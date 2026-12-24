@@ -15,6 +15,8 @@ import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-e
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { basePayload } from './bridge-hook-run'
 import { typedPrompt } from './hook-context'
+import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
+import { ranForCall, withClientGaps } from './client-post-hooks'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -89,7 +91,7 @@ export function registerAntigravityHooks(
   if (!session.bearerHash) return
   try {
     const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
-    queueHookNotices(session.id, 'antigravity', merged.notices)
+    queueHookNotices(session.id, 'antigravity', withClientGaps('antigravity', merged, session, session.id))
     flushHookNotices(session)
     const next = declarations(merged)
     const existing = listSession(session.id).filter((hook) => hook.antigravityHook)
@@ -120,8 +122,7 @@ export function registerAntigravityHooks(
 }
 
 const promptKeys = new WeakMap<PtySession, Map<string, string>>()
-// PostToolUse has no injectSteps field in agy. Keep the original tool result
-// intact and deliver additional context at the next native invocation.
+// PostToolUse has no injectSteps field in agy: keep the tool result, deliver context at the next invocation.
 const pendingContexts = new WeakMap<PtySession, Map<string, string[]>>()
 
 function conversationState<T>(map: WeakMap<PtySession, Map<string, T>>, session: PtySession): Map<string, T> {
@@ -235,7 +236,7 @@ export async function antigravityUserHooks(
       )
         continue
     }
-    if (hook.handler.once && executedOnce.has(hook)) continue
+    if ((hook.handler.once && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
     if (session.launchConfig?.codexHookProtocol !== 1) {
       const reason = 'Hooks require a trusted protocol-v1 client'
       if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
@@ -275,44 +276,32 @@ export async function antigravityUserHooks(
     }
     if (event === 'StopFailure') continue // output and exit code are ignored, as in Claude Code
     if (event === 'SessionStart') reportMissingStartupFile(session, hook, result)
+    // The shared reading of hook output (hook-decision.ts); this is agy's adapter.
+    const decision = parseHookDecision(event, result)
     const data = output(result)
-    const specific = record(data.hookSpecificOutput) ? data.hookSpecificOutput : {}
-    const blocked =
-      result.exitCode === 2 ||
-      data.decision === 'block' ||
-      data.continue === false ||
-      specific.permissionDecision === 'deny'
-    const reason = String(
-      specific.permissionDecisionReason ?? data.reason ?? data.stopReason ?? result.stderr ?? 'Hook blocked',
-    )
+    const blocked = decision.verdict === 'deny'
+    const reason = decision.reason ?? (result.stderr || 'Hook blocked')
     if (event === 'PreToolUse') {
-      if (blocked || result.outcome !== 'success') {
+      if (blocked || decision.failed) {
         answer.decision = 'deny'
-        answer.reason = blocked ? reason : `Hook failed: ${result.stderr || result.outcome}`
+        answer.reason = blocked ? reason : `Hook failed: ${result.stderr || decision.failed}`
       } else if (answer.decision !== 'deny') {
-        if (specific.permissionDecision === 'ask') {
-          answer.decision = 'force_ask'
-          answer.reason = reason
-        }
-        // As in Codex, transformations cannot bypass guards which have already
-        // evaluated the original arguments. Ask the model to make a new call.
-        if (specific.updatedInput !== undefined) {
-          answer.decision = 'deny'
-          answer.reason = 'Hook argument transformations are unavailable in Antigravity; retry as a new tool call'
-        }
+        if (decision.verdict === 'ask') Object.assign(answer, { decision: 'force_ask', reason })
+        // Until agy is seen applying updatedInput to an MCP call (live), a changed call is a new call.
+        if (decision.updatedInput)
+          Object.assign(answer, {
+            decision: 'deny',
+            reason: 'Hook argument transformations are unavailable in Antigravity; retry as a new tool call',
+          })
       }
-    } else if (
-      (event === 'PostToolUse' || event === 'PostToolUseFailure') &&
-      (blocked || result.outcome !== 'success')
-    ) {
+    } else if ((event === 'PostToolUse' || event === 'PostToolUseFailure') && (blocked || decision.failed)) {
       answer.overwriteResult = `Tool already executed; result withheld by hook: ${reason}`
       answer.resultWithheld = true
     } else if (event === 'Stop' && blocked) {
       answer.decision = 'continue'
       answer.reason = reason
     } else if (event === 'UserPromptSubmit' && blocked) answer.terminationBehavior = 'terminate'
-    const context = specific.additionalContext ?? data.systemMessage
-    if (typeof context === 'string' && context) contexts.push(context)
+    if (decision.additionalContext) contexts.push(decision.additionalContext)
     else if (
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&
       result.exitCode === 0 &&
@@ -320,11 +309,9 @@ export async function antigravityUserHooks(
       Object.keys(data).length === 0
     )
       contexts.push(result.stdout)
-    if (specific.updatedMCPToolOutput !== undefined && !answer.resultWithheld)
-      answer.overwriteResult =
-        typeof specific.updatedMCPToolOutput === 'string'
-          ? specific.updatedMCPToolOutput
-          : JSON.stringify(specific.updatedMCPToolOutput)
+    const updated = decision.updatedOutput
+    if (updated !== undefined && !answer.resultWithheld)
+      answer.overwriteResult = typeof updated === 'string' ? updated : JSON.stringify(updated)
   }
   delete answer.resultWithheld
   if (end && answer.decision !== 'continue') prompts.delete(conversation)

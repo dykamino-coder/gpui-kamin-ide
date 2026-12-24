@@ -17,6 +17,15 @@ pub enum TermEvent {
     RestartForWeb(bool),
     /// Терминал: новые данные в grid (перерисовать).
     TermWakeup,
+    /// Шелл завершился (`id` — `TermSession::id`).
+    TermExited {
+        id: u64,
+        code: u32,
+    },
+    /// Запустить завершившийся шелл заново на том же месте.
+    TermRestart,
+    /// Программа в терминале положила текст в буфер обмена (OSC 52).
+    TermClipboard(String),
     /// Background profile snapshots changed; request a frame even without PTY output.
     TermProfilesChanged,
     /// Render requested a visible terminal; create its PTY outside render.

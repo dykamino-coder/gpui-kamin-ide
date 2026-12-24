@@ -1,8 +1,10 @@
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
-import { taskNotificationText } from './task-notification'
-import { assistantBlockDraws, systemEntryDraws } from './entry-draws'
+import { assistantBlockDraws } from './entry-draws'
 import { contentWithThinkingDuration } from './thinking-duration'
+import { hasReaderTool } from './reader-tools'
+import { stableBurst, stableCopy, stablePair } from './stable-copies'
 
 /** JsonlEntry's rendering branches; unknown CLI telemetry draws no row. */
 export const RENDERABLE_ENTRY_TYPES: ReadonlySet<string> = new Set([
@@ -25,87 +27,11 @@ export function formatTokens(n: number): string {
   return String(n)
 }
 
-// Компиляция RegExp на каждый вызов гонялась ×16 на рендер CliXmlContent
-// (аудит #70 B6); имён тегов — фиксированная горстка, кэшируем по имени.
-const extractTagCache = new Map<string, RegExp>()
+export { extractTag, extractTeammateMessages, hasCliXmlTags } from './cli-xml'
 
-export function extractTag(text: string, tagName: string): string | null {
-  let re = extractTagCache.get(tagName)
-  if (!re) {
-    re = new RegExp(`<${tagName}>([\\s\\S]*?)</${tagName}>`, 'i')
-    extractTagCache.set(tagName, re)
-  }
-  const m = text.match(re)
-  return m ? m[1].trim() : null
-}
-
-export function hasCliXmlTags(text: string): boolean {
-  return /<(?:command-name|command-args|command-message|local-command-caveat|local-command-stdout|local-command-stderr|system-reminder|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|user_message|environment[_-]details|antml:thinking|error-details|teammate-message)[\s>]/i.test(text)
-}
-
-export function extractTeammateMessages(text: string): Array<{ id: string; color?: string; body: string; parsed?: any }> {
-  const results: Array<{ id: string; color?: string; body: string; parsed?: any }> = []
-  const re = /<teammate-message\s+teammate_id="([^"]*)"(?:\s+color="([^"]*)")?[^>]*>([\s\S]*?)<\/teammate-message>/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
-    const body = m[3].trim()
-    let parsed: any = undefined
-    try {
-      const obj = JSON.parse(body)
-      if (obj && typeof obj === 'object' && obj.type) parsed = obj
-    } catch { /* not JSON */ }
-    results.push({ id: m[1], color: m[2] || undefined, body, parsed })
-  }
-  return results
-}
-
-/** Entry types the CLI writes as bookkeeping — they have NO rendering path in
- *  JsonlEntry (titles/agent-names are folded into the header chrome; the rest are
- *  internal markers). Every layer must agree on this list, hence one constant.
- *
- *  It emptied a whole chat once: `entryIsVisible` hid only the first four while
- *  this file's burst-grouping already knew about all eight, so hundreds of
- *  consecutive `ai-title` rows (the CLI re-emits one per turn) counted as
- *  VISIBLE, filled the entire 150-entry render window, and each rendered null →
- *  a blank panel with every real message pushed behind "N earlier messages —
- *  scroll up to load". The diagnostic dump named it: storeCount 1059 but only
- *  181 uuids — 878 uuid-less bookkeeping rows. */
-// THE list. `JsonlEntry` renders exactly user / assistant / system / attachment
-// / tool_group — every other type returns null, so every other type MUST be in
-// here. When one isn't, it counts as "visible" while drawing nothing: it eats
-// the render window (blank chat), splits tool bursts in two, and inflates the
-// segment-tab counts.
-//
-// `mode` was the one that got away — 542 of them in a real session, sitting
-// right next to last-prompt/ai-title/permission-mode. It produced exactly those
-// three symptoms, and the user hit all three.
-//
-// The last four came from compact-segments.ts, which had grown its OWN
-// hardcoded copy of this list — one that knew todo-snapshot/compact-summary/
-// tool-call-error but not ai-title/summary. So the segment pill and the viewer
-// disagreed about what counts. One list now, imported by both.
-export const NON_RENDERING_ENTRY_TYPES: ReadonlySet<string> = new Set([
-  'last-prompt',
-  'permission-mode',
-  'queue-operation',
-  'file-history-snapshot',
-  'ai-title',
-  'custom-title',
-  'agent-name',
-  'summary',
-  'mode',
-  'todo-snapshot',
-  'compact-summary',
-  'tool-call-error',
-  // CLI 2.1.313+ ownership/resume/REPL bookkeeping.
-  'session-owner',
-  'resume-head-vouch',
-  'repl-mode',
-  // CLI 2.1.323+ session lineage and data-flow bookkeeping.
-  'derived-from',
-  'data-flow-records',
-  'data-flow-incomplete',
-])
+// What the chat never draws: one list with the server's segment counts.
+import { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS } from '@kamin/bridge-client/transcript'
+export { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS }
 
 /** Does an `attachment` row actually DRAW anything?
  *
@@ -152,43 +78,53 @@ export function isToolOnlyAssistantEntry(entry: JsonlEntryData): boolean {
   return hasTool
 }
 
-/** CLI `thinkingDisplay: "updates"` marks thinking the TUI prints as visible
- *  narration ("Building now, then fixing the header…") between tool calls.
- *  The Bridge Console shows it as assistant speech, so the chat must too. */
+/** The CLI displays these updates even when the message also has prose. */
 export function isNarrationThinkingEntry(entry: JsonlEntryData): boolean {
   return entry.type === 'assistant' && entry.thinkingDisplay === 'updates'
 }
 
-/** Render-copy pass: in narration entries, non-empty thinking blocks become
- *  prose `text` blocks so they render like the console (plain speech, no
- *  lightbulb marker), and prose/tool splitting puts them in their own bubble.
- *
- *  INC-2026-0063: CLI 2.1.x writes such a turn as thinking(empty, signature
- *  only) + thinking(narration) + tool_use under one message.id; after the
- *  msg-id merge the entry looked tool-only and the narration vanished into the
- *  tool group. Entries without narration (and live streaming stubs, whose
- *  identity the derived-cache stub patch relies on) are returned unchanged —
- *  never mutated, since this runs over committed store objects. */
+/** Claude records its display choice on the thinking part, not on the
+ * following tool call. Use the source parts even when the store already
+ * assembled them. The console labels a tool turn without prose with its
+ * summary. Leave unmarked reasoning and the original transcript alone. */
+const narrationRow = stableCopy((e): JsonlEntryData => {
+  const content = e.message?.content
+  if (!Array.isArray(content) || !content.some(b => b.type === 'thinking' && b.thinking?.trim())) return e
+  // A tool call can land on another archive page, even across a compact.
+  // Claude repeats the final stop reason on the summary record itself.
+  const toolOnly = (e.message?.stop_reason === 'tool_use' || content.some(b => b.type === 'tool_use')) &&
+    !content.some(b => b.type === 'text' && b.text?.trim())
+  let copy: ContentBlock[] | undefined
+  let index = 0
+  for (const part of e.__assistantParts ?? [e]) {
+    const blocks = part.message?.content
+    if (!Array.isArray(blocks)) continue
+    const summary = toolOnly && part.thinkingDisplay === 'summarized'
+    const end = index + blocks.length
+    if (!summary && !isNarrationThinkingEntry(part)) {
+      index = end
+      continue
+    }
+    for (; index < end; index++) {
+      const block = content[index]
+      if (block?.type === 'thinking' && block.thinking?.trim()) {
+        copy ??= content.slice()
+        copy[index] = { type: 'text', text: block.thinking, progressSummary: summary }
+      }
+    }
+  }
+  return copy ? { ...e, message: { ...e.message!, content: copy } } : e
+})
+
 export function surfaceNarrationThinking(entries: JsonlEntryData[]): JsonlEntryData[] {
-  let out: JsonlEntryData[] | null = null
+  let out: JsonlEntryData[] | undefined
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]!
-    if (e.__streaming !== undefined || !isNarrationThinkingEntry(e)) continue
-    const content = e.message?.content
-    if (!Array.isArray(content)) continue
-    const blocks = content as ContentBlock[]
-    if (!blocks.some((b) => b?.type === 'thinking' && b.thinking && b.thinking.trim())) continue
+    if (e.type !== 'assistant' || e.__streaming !== undefined || capabilitiesOf(e.engine)?.transcript !== 'native') continue
+    const row = narrationRow(e)
+    if (row === e) continue
     out ??= entries.slice()
-    out[i] = {
-      ...e,
-      message: {
-        ...e.message!,
-        content: blocks.map((b) =>
-          b?.type === 'thinking' && b.thinking && b.thinking.trim()
-            ? ({ type: 'text', text: b.thinking } as ContentBlock)
-            : b),
-      },
-    }
+    out[i] = row
   }
   return out ?? entries
 }
@@ -199,19 +135,6 @@ export function surfaceNarrationThinking(entries: JsonlEntryData[]): JsonlEntryD
  * render, but they still sit in the entries array and would otherwise break
  * a tool burst chain (e.g. Claude "thinks" between two tool_use turns).
  */
-/** CLI-synthesised strings that should never render as speech bubbles.
- *  Mirrors `SYNTHETIC_MESSAGES` in utils/messages.ts:302 plus the
- *  NO_CONTENT_MESSAGE placeholder and the missing-tool_result stub —
- *  they all appear in JSONL streams for internal bookkeeping but the CLI
- *  itself hides them from screen. */
-export const SYNTHETIC_USER_TEXTS: Set<string> = new Set([
-  '[Request interrupted by user]',
-  '[Request interrupted by user for tool use]',
-  '[Skipped by user]',
-  'No response requested.',
-  '(no content)',
-  '[Tool result missing due to internal error]',
-])
 // Avoid hashing entire long answers for a handful of short placeholders.
 const maxSyntheticLength = Math.max(...Array.from(SYNTHETIC_USER_TEXTS, s => s.length))
 /** CLI-synthesised prefixes after a rejection or plan change. */
@@ -260,15 +183,6 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
 }
 
 /**
- * Group runs of 2+ consecutive tool-only assistant entries (plus their
- * immediately-following user tool_result entries) into a single synthetic
- * "tool_group" entry. The UI renders it as a collapsed summary with tool
- * counts and an "Expand" button that restores the original view inline.
- *
- * Why 2+: even two in a row already duplicate the same visual block, and
- * users want a tidy collapsed view whenever tools fire back-to-back.
- */
-/**
  * Split an assistant message that carries BOTH prose and tool_use into the
  * bubble part and the tool part; null when there's nothing to split.
  *
@@ -279,9 +193,7 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
  * Keep the original uuid for chain membership. The group has its own render key.
  * Safe to share `message.id` too: this runs on the render copy, never the store.
  */
-function splitProseFromTools(
-  e: JsonlEntryData,
-): { prose: JsonlEntryData; tools: JsonlEntryData } | null {
+const splitProseFromTools = stableCopy((e): { prose: JsonlEntryData; tools: JsonlEntryData } | null => {
   if (e.type !== 'assistant') return null
   const content = e.message?.content
   if (!Array.isArray(content)) return null
@@ -298,14 +210,10 @@ function splitProseFromTools(
     prose: clone((b) => b.type !== 'tool_use'),
     tools: clone((b) => b.type === 'tool_use'),
   }
-}
+})
 
 export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntryData[] {
-  // Wrap a tool burst around even a single tool call so the user always
-  // gets the consistent burst chrome (header + collapsible body) instead
-  // of a bare assistant entry whenever the model fires one tool. Was
-  // previously gated at ≥2 to keep one-shot Read/Bash entries minimal,
-  // but inconsistency hurt UX more than the saved vertical space.
+  // Even a single tool call gets the burst chrome (header + collapsible body).
   const MIN_GROUP = 1
   const out: JsonlEntryData[] = []
   let i = 0
@@ -329,38 +237,23 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
     if (isToolOnlyAssistantEntry(head) && !hasWidgetTool(head)) {
       if (split) out.push(split.prose)
       const groupEntries: JsonlEntryData[] = [head]
-      const notices: JsonlEntryData[] = []
       let j = i + 1
       while (j < entries.length) {
         const n = entries[j]
         if (n.__streaming === true) break
-        // Служебные события сохраняют собственный рендер, но не делят пакет.
-        // message.id относится к API-ответу, а не ко всему ходу с инструментами.
-        if (taskNotificationText(n) !== null) { notices.push(n); j++; continue }
-        if (n.type === 'user' && n.isMeta) { groupEntries.push(n); j++; continue }
-        if (n.type === 'system' && !['compact_boundary', 'away_summary', 'model_fallback', 'engine_switch', 'hook_summary'].includes(n.subtype || '')) {
-          if (systemEntryDraws(n)) notices.push(n)
-          else groupEntries.push(n)
-          j++; continue
-        }
         // Continuers — strictly part of the tool-call protocol or UI-invisible.
         // Anything that would render a visible bubble (real user message,
         // visible assistant text) ends the burst so it renders standalone.
         if (n.type === 'user' && isToolResultEntry(n)) { groupEntries.push(n); j++; continue }
-        if (isToolOnlyAssistantEntry(n) && !hasWidgetTool(n)) { groupEntries.push(n); j++; continue }
-        if (isInvisibleAssistantEntry(n)) { groupEntries.push(n); j++; continue }
-        // User entries that only contain noise wrappers (system-reminder,
-        // local-command-caveat, environment_details, etc.) are invisible
-        // in the viewer and must not break the burst.
-        if (n.type === 'user' && isCaveatOnlyEntry(n)) { groupEntries.push(n); j++; continue }
+        // A question or a plan has its own row, so the calls around it fold as steps.
+        if (hasReaderTool(head) || hasReaderTool(n)) break
+        if (isToolOnlyAssistantEntry(n)) { groupEntries.push(n); j++; continue }
         // Bookkeeping rows render nothing, so they must not split a tool burst.
         // Match visibility's fallback for new CLI telemetry (api-request*,
         // tools-used, etc.). Invisible rows cannot form a visual burst boundary.
         if (!RENDERABLE_ENTRY_TYPES.has(n.type)) { groupEntries.push(n); j++; continue }
-        // Attachment entries — invisible except for `queued_command` and
-        // `edited_text_file` (those render their own bubble). Everything
-        // else (task_reminder, raw image metadata, …) must not split a burst.
-        if (n.type === 'attachment' && !isVisibleAttachment(n)) { groupEntries.push(n); j++; continue }
+        // Service deliveries remain at their original position. The outer
+        // steps fold owns them; absorbing or moving them here loses ordering.
         break
       }
       const toolCount = groupEntries.filter(x => x.type === 'assistant' && isToolOnlyAssistantEntry(x)).length
@@ -371,8 +264,7 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
           uuid: `tool-group-${groupEntries[0].uuid ?? i}`,
           _groupEntries: groupEntries,
         }
-        out.push(synthetic)
-        out.push(...notices)
+        out.push(stableBurst(synthetic))
         i = j
         continue
       }
@@ -382,6 +274,18 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
   }
   return out
 }
+
+const fuse = stablePair((target, e) => ({
+  ...target,
+  ...e,
+  message: {
+    ...target.message,
+    ...e.message,
+    // Only the thinking row knows its duration; keep it on its blocks.
+    content: contentWithThinkingDuration(target).concat(contentWithThinkingDuration(e)),
+  },
+  __assistantParts: [...(target.__assistantParts ?? [target]), ...(e.__assistantParts ?? [e])],
+}) as JsonlEntryData)
 
 /** Fuse consecutive assistant entries that share the same `message.id` into
  *  one entry by concatenating their `message.content` block arrays.
@@ -415,21 +319,7 @@ export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): Jso
       idxByMsgId.set(msgId, out.length - 1)
       continue
     }
-    const target = out[targetIdx]!
-    // Only the thinking row knows its duration; keep it on its blocks.
-    const targetContent = contentWithThinkingDuration(target)
-    const incomingContent = contentWithThinkingDuration(e)
-    out[targetIdx] = {
-      ...target,
-      ...e,
-      message: {
-        ...target.message,
-        ...e.message,
-        content: targetContent.concat(incomingContent),
-      },
-      // ...e spread adopts the latest uuid so chain walks via `parentUuid`
-      // continue to resolve to the merged bubble.
-    } as JsonlEntryData
+    out[targetIdx] = fuse(out[targetIdx]!, e)
   }
   return out
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { codexAgentRoles, ROLE_DIR } from './agent-roles'
+import { codexAgentRoles, ROLE_DIR, roleToolLimits } from './agent-roles'
 
 // The user's agents reach ChatGPT as codex agent roles: the same list Claude
 // reads from its synced agents folder and Antigravity gets converted, with the
@@ -77,4 +77,52 @@ it('a session without agents or without an owner declares no roles', () => {
   const { session } = fixture()
   expect(codexAgentRoles(session)).toEqual({})
   expect(codexAgentRoles({ ...session, bearerHash: undefined })).toEqual({})
+})
+
+it("records each agent's tool limit as Bridge tool names, which Bridge holds for its role (PP-5)", () => {
+  const { write, session } = fixture()
+  write(
+    'alice/user/agents/reader.md',
+    '---\nname: reader\ndescription: Reads\ntools: mcp__user-tools__Read, Grep, Bash(git status *)\n---\nRead.\n',
+  )
+  write(
+    'alice/user/agents/careful.md',
+    '---\nname: careful\ndescription: C\ndisallowedTools:\n  - Write\n  - Edit\n---\nC.\n',
+  )
+  write('alice/user/agents/free.md', '---\nname: free\ndescription: F\n---\nF.\n')
+  codexAgentRoles(session)
+  const limits = roleToolLimits(session.settingsDir)!
+  // A specifier removes the whole tool, as in Claude.
+  expect(limits.get('reader')).toEqual({ allow: ['Read', 'Grep', 'Bash'], deny: [] })
+  expect(limits.get('careful')).toEqual({ deny: ['Write', 'Edit'] })
+  expect(limits.has('free')).toBe(false)
+  // No limit left: the folder has none to hold.
+  fs.rmSync(path.join(state.root, 'alice/user/agents'), { recursive: true })
+  codexAgentRoles(session)
+  expect(roleToolLimits(session.settingsDir)).toBeUndefined()
+})
+
+it('does not offer a role whose limit cannot be read, and reports what a role does without', () => {
+  const { write, session } = fixture()
+  write('alice/user/agents/broken.md', '---\nname: broken\ndescription: B\ntools: 7\n---\nB.\n')
+  write('alice/user/agents/none.md', '---\nname: none\ndescription: N\ntools: ""\n---\nN.\n')
+  write(
+    'alice/user/agents/rich.md',
+    '---\nname: rich\ndescription: R\nmodel: opus\neffort: high\nmaxTurns: 5\ncolor: blue\n---\nR.\n',
+  )
+  const reports: Array<[string, string]> = []
+  const config = codexAgentRoles(session, (file, error) => reports.push([path.basename(file), String(error)])) as {
+    agents: Record<string, { config_file: string }>
+  }
+  expect(Object.keys(config.agents)).toEqual(['rich'])
+  expect(reports).toEqual(
+    expect.arrayContaining([
+      ['broken.md', expect.stringContaining('tools must be a comma-separated string or a list')],
+      ['none.md', expect.stringContaining('names no tool')],
+      ['rich.md', expect.stringMatching(/without model .*maxTurns \(ChatGPT roles have no turn limit\).*color/)],
+    ]),
+  )
+  // Effort has a ChatGPT equivalent, so it is carried, not reported.
+  expect(reports.find(([file]) => file === 'rich.md')?.[1]).not.toContain('effort')
+  expect(fs.readFileSync(config.agents.rich!.config_file, 'utf8')).toContain('model_reasoning_effort = "high"')
 })

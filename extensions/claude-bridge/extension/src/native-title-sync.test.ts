@@ -4,21 +4,7 @@ import { NativeTitleSync } from './native-title-sync'
 const config = { serverUrl: 'wss://example.invalid', token: 'test-owner' }
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 
-it('keeps cached names provisional and publishes a manual rename even when text is unchanged', async () => {
-  let resolve!: (response: Response) => void
-  const request = vi.fn<typeof fetch>().mockImplementationOnce(() => new Promise(done => { resolve = done }))
-    .mockResolvedValue(new Response(null, { status: 200 }))
-  const sync = new NativeTitleSync(request)
-  sync.update(config, [{ id: 'one', title: 'Matrix', source: 'saved' }])
-  sync.update(config, [{ id: 'one', title: 'Matrix', source: 'custom' }])
-  expect(request.mock.calls[0][1]?.body).toBe(JSON.stringify({ title: 'Matrix', source: 'saved' }))
-  resolve(new Response(null, { status: 200 }))
-  await settle()
-  expect(request.mock.calls[1][1]?.body).toBe(JSON.stringify({ title: 'Matrix', source: 'custom' }))
-  sync.dispose()
-})
-
-it('publishes saved native names and renames, deduplicates, then releases removed chats', async () => {
+it('publishes human renames, deduplicates, then releases removed chats', async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }))
   const sync = new NativeTitleSync(request)
   sync.update(config, [{ id: 'conversation', title: 'Matrix', source: 'custom' }])

@@ -52,6 +52,7 @@ it.each(['claude', 'antigravity'] as const)(
 )
 
 it('holds Codex successors and preserves steering of its ongoing turn', () => {
+  vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1') // successors wait for the turn (Send now on request)
   const session = { id: 's', ws: { readyState: 0 } } as PtySession
   let busy = true
   const delivered: string[] = []
@@ -72,6 +73,7 @@ it('holds Codex successors and preserves steering of its ongoing turn', () => {
   expect(delivered).toEqual(['steer'])
   ready()
   expect(delivered).toEqual(['steer', 'next'])
+  vi.unstubAllEnvs()
 })
 
 it('holds typed successor input with its budget while allowing cancellation', () => {

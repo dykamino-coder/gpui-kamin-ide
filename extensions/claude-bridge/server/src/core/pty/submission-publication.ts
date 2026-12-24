@@ -22,6 +22,7 @@ export function publishQueueSubmission(
     dialogEpoch: !final(item) ? item.dialogEpoch : undefined,
     ...(item.rejected ? { rejected: true } : {}),
     ...(item.committed ? { committed: true } : {}),
+    ...(item.cutIn ? { cutIn: true } : {}),
     createdAt: item.createdAt,
     ...(snapshot ? { snapshot: true } : {}),
   })

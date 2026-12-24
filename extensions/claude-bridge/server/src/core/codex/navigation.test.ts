@@ -17,11 +17,18 @@ function fixture(count = 4, steers = 2) {
   homes.push(home)
   const store = new NavigationStore(path.join(home, 'navigation.json'))
   let turns: HistoryTurn[] = []
+  // One publication for the whole starting history: the incremental writes have their own test below.
+  if (count)
+    store.update((state) => {
+      for (let i = 0; i < count; i++)
+        for (let j = 0; j <= steers; j++)
+          state.sources[`s${i}-${j}`] = {
+            draft: { text: `original ${i}-${j}\n────\n(current)`, attachments: [] },
+            turnId: `t${i}`,
+            boundary: j === 0,
+          }
+    })
   for (let i = 0; i < count; i++) {
-    for (let j = 0; j <= steers; j++) {
-      store.remember(`s${i}-${j}`, { text: `original ${i}-${j}\n────\n(current)`, attachments: [] })
-      store.accepted(`s${i}-${j}`, `t${i}`)
-    }
     turns.unshift({
       id: `t${i}`,
       status: 'completed',

@@ -8,6 +8,11 @@ import { eventBus } from '../events/bus'
 import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
 import { warnLog } from '../logging'
+import { encodeDashboardFrame, readDashboardClientFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { WIRE } from '@kamin/bridge-contracts/wire-versions'
+import { feedWireRefused } from './feed-wire'
+import { sendFeed } from './feed-writes'
+import { SERVER_CLOSING, SERVICE_RESTART_CLOSE_CODE, serverClosing, setServerClosing } from './closing'
 import {
   CommandFeed,
   DashboardFanout,
@@ -80,6 +85,7 @@ export function registerWsRoute(path: string, wss: WebSocketServer): void {
  */
 export function installUpgradeHandler(server: HttpServer): void {
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (serverClosing()) return void socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
     const pathname = request.url?.split('?')[0]
     for (const route of wsRoutes) {
       if (pathname === route.path) {
@@ -92,6 +98,16 @@ export function installUpgradeHandler(server: HttpServer): void {
     // No matching route — reject
     socket.destroy()
   })
+}
+
+/** The shutdown begins: no new client, and none that holds no running session (a
+ *  sleeping chat, one still starting). The others hear how their session ends. */
+export function stopAcceptingClients(): void {
+  setServerClosing()
+  const kept = new Set<unknown>(getAllSessions().map((session) => session.ws))
+  for (const { path, wss } of wsRoutes)
+    if (path === '/ws/session')
+      for (const ws of wss.clients) if (!kept.has(ws)) ws.close(SERVICE_RESTART_CLOSE_CODE, SERVER_CLOSING)
 }
 
 /**
@@ -143,7 +159,10 @@ export function attachWebSocket(_server: HttpServer): void {
             ptySessions: data.ptySessions,
           }
           if (ws.readyState === WS.OPEN) {
-            ws.send(JSON.stringify({ type: 'init', seq, data: initData, timestamp: Date.now() }))
+            sendFeed(
+              ws,
+              encodeDashboardFrame({ type: 'init', seq, data: initData, timestamp: Date.now(), wire: WIRE.dashboard }),
+            )
           }
         })
       } catch (err) {
@@ -160,12 +179,14 @@ export function attachWebSocket(_server: HttpServer): void {
     ws.on('message', (raw) => {
       void (async () => {
         if (Buffer.byteLength(raw.toString()) > 8192) return
-        const msg = JSON.parse(raw.toString()) as { type: string; token?: string; sessionId?: string; id?: string }
+        const msg = readDashboardClientFrame(raw.toString())
+        if (!msg) return
         // The client saw a gap in the event numbers: it gets a new snapshot.
         if (msg.type === 'dashboard:resync') return sendInit()
         if (msg.type === 'commands:subscribe') {
-          if (!(await allowedCommands(msg.token))) return
-          commandFeed.subscribe(ws, msg.token)
+          if (feedWireRefused(ws, msg.wire)) return
+          if (!(await allowedCommands(msg.token ?? undefined))) return
+          commandFeed.subscribe(ws, msg.token ?? undefined)
           await commandFeed.tick()
           return
         }
@@ -191,6 +212,6 @@ export function attachWebSocket(_server: HttpServer): void {
     // No dashboard connected (the common case) → skip the JSON.stringify
     // entirely; otherwise every session/turn event serializes for nobody.
     if (wss.clients.size === 0) return
-    fanout.send(wss.clients, JSON.stringify(stamped))
+    fanout.send(wss.clients, encodeDashboardFrame(stamped))
   })
 }

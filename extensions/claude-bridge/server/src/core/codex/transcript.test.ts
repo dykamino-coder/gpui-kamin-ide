@@ -161,6 +161,32 @@ describe('CodexTranscriptProjector', () => {
     expect(entries[1]!.compactMetadata).toEqual({ trigger: 'manual', contextExport: 'unavailable' })
   })
 
+  it('keeps the engine setup warnings out of the chat and a warning inside a turn in it', () => {
+    const normalizer = new CodexEventNormalizer(() => 0)
+    const projector = new CodexTranscriptProjector('/work/ws')
+    projector.project({
+      kind: 'session.started',
+      threadId: 't',
+      at: 0,
+      engine: 'codex',
+      model: 'gpt-5.5',
+      resumed: true,
+    })
+    const unstable =
+      'Under-development features enabled: mcp_tool_list_changed. Under-development features are incomplete and may behave unpredictably.'
+    const rows = [
+      ['warning', { threadId: 't', message: unstable }], // at thread resume, before any turn
+      ['configWarning', { summary: 'Error parsing rules; custom rules not applied.' }],
+      ['deprecationNotice', { summary: 'a setting is deprecated' }],
+      ['turn/started', { threadId: 't', turn: { id: 'u' } }],
+      ['warning', { threadId: 't', message: 'Model is under heavy load' }],
+    ] as const
+    const entries = rows
+      .flatMap(([method, params]) => normalizer.normalize(method, params))
+      .flatMap((e) => projector.project(e))
+    expect(entries.filter((e) => e.type === 'system').map((e) => e.content)).toEqual(['Model is under heavy load'])
+  })
+
   it('renders web search as WebSearch, commandExecution as Bash, and failed tools with their error', () => {
     const tool = { source: 'builtin', name: 'web_search' } as const
     const [use] = project({
@@ -202,6 +228,23 @@ describe('CodexTranscriptProjector', () => {
     })
   })
 
+  it('a failed call without a reason keeps its output and adds no bare status line', () => {
+    const [, result] = project({
+      ...base,
+      kind: 'tool.completed',
+      id: 'p',
+      turnId: 'u',
+      tool: { source: 'mcp', server: 'user-tools', name: 'PowerShell' },
+      input: { command: 'Write-Output a; Get-ChildItem missing -ErrorAction Ignore' },
+      status: 'failed',
+      output: [{ type: 'text', text: 'Exit code 1\na' }],
+    })
+    expect((result!.message!.content as any[])[0]).toMatchObject({
+      is_error: true,
+      content: [{ type: 'text', text: 'Exit code 1\na' }],
+    })
+  })
+
   it('preserves user images, reasoning duration and turn error details for chat parity', () => {
     const entries = project(
       {
@@ -223,7 +266,7 @@ describe('CodexTranscriptProjector', () => {
     )
     expect(entries[0]!.message?.content).toEqual([
       { type: 'text', text: 'look' },
-      { type: 'image', source: { type: 'url', url: 'data:image/png;base64,aGVsbG8=' } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
     ])
     expect(entries[1]!.thinkingDurationMs).toBe(4200)
     expect(entries[2]!.content).toBe('rate limited\nretry after 30s')

@@ -2,19 +2,60 @@
   padding: 0;
   background: transparent;
 }
-.user-message .entry-role {
-  justify-content: flex-end;
-  margin-bottom: 8px;
+/* One meta line on top of every message (feed rule, assistant-caption.css):
+   the time, then copy/save, which fade in on hover or focus in their kept
+   place, so neither the line's height nor the time moves. */
+.user-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-height: 22px;
+  margin-bottom: 2px;
+  line-height: 22px;
+  color: var(--text-muted);
+  font-size: max(10px, var(--fs-xs));
 }
-.user-message .msg-actions { order: -1; margin: 0; }
+.user-message-meta .msg-actions { margin-left: 0; padding-left: 0; gap: 2px; }
+.user-message-meta > :first-child { font-size: inherit !important; white-space: nowrap; }
+.user-attachment-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-panel-border, var(--border-color));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--vscode-input-background, var(--bg-base));
+  overflow-wrap: anywhere;
+}
 .user-bubble {
   box-sizing: border-box;
   width: fit-content;
   max-width: min(92%, max(18rem, 72%), 46rem);
   margin-left: auto;
-  padding: 10px clamp(12px, 3vw, 20px);
+  padding: 6px clamp(12px, 3vw, 16px) 10px;
   border-radius: 20px;
   background: var(--vscode-input-background, var(--bg-base));
   text-align: left;
   overflow-wrap: anywhere;
 }
+.user-message:has(> [data-state='queued'], > [data-state='native'], > [data-state='sending']) > .user-bubble {
+  outline: 1px dashed var(--text-muted);
+  outline-offset: -1px;
+}
+.user-text-clip { overflow: hidden; }
+.user-text[data-folded='true'] > .user-text-clip {
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.5em), transparent);
+}
+.user-text-toggle {
+  display: block;
+  margin: 4px 0 0 auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid var(--bg-overlay);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: max(10px, var(--fs-xs));
+  cursor: pointer;
+}
+.user-bubble button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }

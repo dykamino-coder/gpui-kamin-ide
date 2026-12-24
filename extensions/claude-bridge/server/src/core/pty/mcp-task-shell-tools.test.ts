@@ -71,7 +71,7 @@ describe('runTaskShellTool', () => {
     const d = deps(task())
     const r = await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, d)
     expect(d.get).toHaveBeenCalledWith('owner-1', TASK_ID)
-    expect(d.cancel).toHaveBeenCalledWith(session, TASK_ID)
+    expect(d.cancel).toHaveBeenCalledWith(session, TASK_ID, 'agent')
     expect(r?.content[0]?.text).toContain('is still running (stop requested)')
   })
 

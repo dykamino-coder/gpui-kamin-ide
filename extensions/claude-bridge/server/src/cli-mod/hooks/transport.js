@@ -4,37 +4,41 @@
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
 import { CLI_MOD_VERSION } from './version.js'
-/** @typedef {{id: number, rejected?: boolean}} Ack */
+import { moduleRequest, readModuleAnswer } from './protocol.js'
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
-/** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
+/** @typedef {{turnId: string | null, commands: number, compacting: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
-/** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] */
-export async function exchange($, state, route, wait = false) {
+/** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
+export async function exchange($, state, route, wait = false, recover = true) {
   const acks = state.acks.splice(0)
   const turns = state.turns.splice(0)
   const inputEvents = state.inputEvents.splice(0)
   const inputObservations = state.inputObservations.splice(0)
   try {
-    const response = await $.http.fetch(`http://bridge${route}`, {
-      socketPath: state.socketPath,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        protocol: 1,
-        session: state.session,
-        instance: state.instance,
-        version: state.version,
+    const request = (path) =>
+      moduleRequest($, state, path, {
         turnId: state.turnId,
         acks,
         turns,
         inputEvents,
         inputObservations,
         // The server holds an idle poll open until a command arrives (long poll).
-        ...(wait ? { wait: true } : {}),
-      }),
-    })
+        ...(wait && path === '/poll' ? { wait: true } : {}),
+      })
+    const response = await request(route)
+    if (response.status === 409 && route !== '/hello' && recover) {
+      // A suspended CLI can outlive the server's lease. Register the SAME
+      // instance again; retained input jobs and completed ids must survive.
+      const hello = await request('/hello')
+      if (!hello.ok) throw new Error('Bridge transport registration unavailable')
+      // /hello accepted these reports. A failed subsequent poll must not
+      // restore them, nor replay a prompt already claimed by this module.
+      acks.length = turns.length = inputEvents.length = inputObservations.length = 0
+      return await exchange($, state, route, wait, false)
+    }
     if (!response.ok) throw new Error('Bridge transport unavailable')
-    return JSON.parse(response.text)
+    return readModuleAnswer(response)
   } catch (error) {
     state.acks.unshift(...acks)
     state.turns.unshift(...turns)
@@ -84,7 +88,7 @@ async function poll($, state, wait) {
     else if (!wait) state.emptyPolls++
     for (const command of commands) {
       if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
-        enqueueInput(state.inputDelivery, command)
+        enqueueInput(state.inputDelivery, command, state)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),
@@ -94,7 +98,7 @@ async function poll($, state, wait) {
     }
     await advanceInput($, state.inputDelivery, state)
   } catch {
-    // PTY remains alive. Lease expiry on the server activates the legacy path.
+    // Keep unsent reports for the next tick after a temporary transport loss.
   }
 }
 
@@ -102,6 +106,8 @@ async function poll($, state, wait) {
 export function createState() {
   return {
     turnId: null,
+    commands: 0,
+    compacting: false,
     active: false,
     polling: false,
     waiting: false,
@@ -143,6 +149,24 @@ export function registerTransport(on, state) {
     }
     return next(e)
   })
+  // Compaction and other local commands have no turn: this is their only start and end.
+  on('command.run', async ($, e, next) => {
+    state.commands++
+    try {
+      return await next(e)
+    } finally {
+      state.commands--
+    }
+  })
+  // The turn's own compaction: ending the turn drops it, and the next message starts it again.
+  on('classic.PreCompact', ($, e, next) => {
+    if (!e.agent_id) state.compacting = e.trigger === 'auto'
+    return next(e)
+  })
+  on('classic.PostCompact', ($, e, next) => {
+    if (!e.agent_id) state.compacting = false
+    return next(e)
+  })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {
       state.turnId = e.turnId
@@ -153,6 +177,7 @@ export function registerTransport(on, state) {
   on('turn.complete', ($, e, next) => {
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
+      state.compacting = false
       if (state.active) state.turns.push({ turnId: null })
     }
     return next(e)

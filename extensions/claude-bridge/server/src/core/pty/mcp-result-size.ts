@@ -1,6 +1,6 @@
 // What a gateway tool's tools/list entry tells the CLI about loading it and
 // keeping its results, and the gateway's own cap on a result.
-import { INTERACTIVE_TOOLS } from './interactive-tools'
+import { upFrontTool } from '../config/tool-schemas'
 
 // Claude CLI writes any MCP result longer than the tool's result size limit
 // (50,000 characters by default in 2.1.322) to a tool-results file next to its
@@ -18,15 +18,15 @@ const TRUNCATION_NOTICE_RESERVE = 2_048
 const DEFAULT_TRUNCATION_BUDGET = MCP_PER_RESULT_CEILING - TRUNCATION_NOTICE_RESERVE
 
 /** A tools/list entry that lets the CLI keep results up to the ceiling inline.
- *  A tool that waits for the person (a question, a plan) is loaded up front:
- *  the model must see it on the first turn, not find it by search after first
- *  reaching for a native tool of that name. Claude Code reads
+ *  The up-front set (config/tool-schemas.ts upFrontTool) is loaded up front:
+ *  the model must see a question or plan tool on the first turn, and the core
+ *  file and shell tools serve nearly every turn. Claude Code reads
  *  `_meta["anthropic/alwaysLoad"]`; Codex gets the same tools from its
- *  interactive server without deferral (config-toml.ts) and Antigravity loads
- *  them eagerly (antigravity-eager-tools.ts). */
+ *  servers without deferral (config-toml.ts) and Antigravity loads them
+ *  eagerly (antigravity-eager-tools.ts). */
 export function withResultSize<T extends object>(tool: T): T & { _meta: Record<string, unknown> } {
   const { _meta: meta, name } = tool as { _meta?: Record<string, unknown>; name?: unknown }
-  const upfront = typeof name === 'string' && INTERACTIVE_TOOLS.has(name) ? { 'anthropic/alwaysLoad': true } : {}
+  const upfront = typeof name === 'string' && upFrontTool(name) ? { 'anthropic/alwaysLoad': true } : {}
   return { ...tool, _meta: { ...meta, ...upfront, 'anthropic/maxResultSizeChars': MCP_PER_RESULT_CEILING } }
 }
 

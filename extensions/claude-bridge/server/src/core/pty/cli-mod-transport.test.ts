@@ -9,7 +9,6 @@ import {
   resetCliVersionProbes,
 } from './cli-mod-transport'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
-
 const transports: CliModTransport[] = []
 const versionProbe = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ execFile: versionProbe }))
@@ -48,7 +47,6 @@ async function setup() {
     })
   return { transport, call }
 }
-
 // The transport is Linux-only in production (createCliModTransport); Windows has no AF_UNIX path listen.
 const socketIt = it.skipIf(process.platform === 'win32')
 
@@ -134,7 +132,7 @@ describe('private mod transport', () => {
     expect(transport.abort('a', vi.fn())).toBe(true)
     expect((await call('/poll')).commands).toEqual([{ kind: 'abort', id: 2, turnId: 'a' }])
   })
-  socketIt('falls back only for unclaimed commands and reports uncertain claimed delivery', async () => {
+  socketIt('retains commands on lease expiry and retires them only on instance replacement', async () => {
     const { transport, call } = await setup()
     const fallback = vi.fn(),
       uncertain = vi.fn()
@@ -146,10 +144,13 @@ describe('private mod transport', () => {
     const now = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(now + 4000)
     expect(transport.healthy()).toBe(false)
-    expect(fallback).toHaveBeenCalledOnce()
-    expect(uncertain).toHaveBeenCalledOnce()
+    expect(fallback).not.toHaveBeenCalled()
+    expect(uncertain).not.toHaveBeenCalled()
     expect(transport.submit('next', fallback)).toBe(false)
     expect((await call('/poll')).status).toBe(409)
+    await call('/hello', { instance: 'replacement' })
+    expect(fallback).toHaveBeenCalledOnce()
+    expect(uncertain).toHaveBeenCalledOnce()
   })
   socketIt('bounds queue/text and cleans only its own paths', async () => {
     const { transport, call } = await setup()

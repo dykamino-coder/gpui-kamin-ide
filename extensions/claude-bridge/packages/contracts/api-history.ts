@@ -1,11 +1,14 @@
 import type { StreamingTextDelta } from './streaming-delta.js'
 import type { HistoryRange } from './history-range.js'
+import type { JsonlStatus } from './jsonl-types.js'
 
 /** The transcript: live entries and streaming, replay, older pages, compact segments, downloads and running commands. */
 export interface HistoryApi {
   // ─── JSONL Viewer (per-tab) ──────────────────────────
+  /** Live text override by journal UUID. Never part of history or model context. */
+  onMessageDisplay?(cb: (tabId: string, messageId: string, displayContent: string) => void): () => void
   onJsonlEntries(cb: (tabId: string, entries: any[]) => void): () => void
-  onJsonlStatus(cb: (tabId: string, status: { status: string; filePath?: string; error?: string }) => void): () => void
+  onJsonlStatus(cb: (tabId: string, status: JsonlStatus) => void): () => void
   onJsonlSubagentEntries(cb: (tabId: string, agentName: string, entries: any[], agentId?: string) => void): () => void
   // ─── Live MITM streaming (replaces by message.id) ────
   onStreamingEntry?(cb: (tabId: string, entry: any) => void): () => void
@@ -24,7 +27,7 @@ export interface HistoryApi {
   loadOlderPage(tabId: string, beforePos: number, count: number, range?: HistoryRange): void
   /** Rows in file order. Empty pages may advance nextPos past skipped lines.
    *  An unavailable page can be retried at the same cursor. */
-  onOlderPage(cb: (tabId: string, p: Partial<HistoryRange> & { beforePos: number; nextPos?: number; records: any[]; unavailable?: boolean }) => void): () => void
+  onOlderPage(cb: (tabId: string, p: Partial<HistoryRange> & { beforePos: number; nextPos?: number | undefined; records: any[]; unavailable?: boolean }) => void): () => void
   /** Ask for the cached server index, including segments outside the live window. */
   requestBoundaries(tabId: string): void
   onBoundaries(cb: (tabId: string, p: { boundaries: { ts: string }[]; counts: number[] }) => void): () => void

@@ -16,6 +16,7 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import { CircularBuffer } from '@kamin/bridge-contracts/circular-buffer'
 
 import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 const entries = new CircularBuffer<LogEntry>(LOG_CAPACITY)
 let targetWindow: BrowserWindow | null = null
@@ -26,7 +27,7 @@ export function pushLog(level: LogEntry['level'], source: string, message: strin
   entries.add(entry)
   const win = targetWindow
   if (win && !win.isDestroyed()) {
-    try { win.webContents.send('logs:entry', entry) } catch { /* webview may be reloading */ }
+    try { emitPageEvent(win.webContents, 'logs:entry', entry) } catch { /* webview may be reloading */ }
   }
 }
 
@@ -38,7 +39,7 @@ export function clearLogs(): void {
   entries.clear()
   const win = targetWindow
   if (win && !win.isDestroyed()) {
-    try { win.webContents.send('logs:cleared', sequence) } catch { /* view closed */ }
+    try { emitPageEvent(win.webContents, 'logs:cleared', sequence) } catch { /* view closed */ }
   }
 }
 

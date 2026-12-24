@@ -1,6 +1,113 @@
 # Runtime backlog: что осталось и как продолжать
 
+## Bridge connectors and Windows setup — 2026-12-22
+
+[KaminIDE 1.0.193 / Bridge 6.3.270](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.193) (`889d6a6b8`, [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006)) includes [#1999](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1999) and the Windows package fix [#2005](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2005). [INC-2026-0191](runtime-issues/INC-2026-0191.md) is done. Clean installation and in-app upgrade passed on Windows. See the [acceptance runs](RUNTIME_EXECUTION.md#bridge-1222-connectors-console). The operator will check the live GitHub sign-in and first tool call after deployment with access to the release download.
+
+## Bridge connectors and Customize — 2026-12-21
+
+Snapshot `1266cd5fa`. [INC-2026-0187](runtime-issues/INC-2026-0187.md) (#1943) and [INC-2026-0188](runtime-issues/INC-2026-0188.md) (#1944) passed automated acceptance. Both shipped in [KaminIDE 1.0.189 / Bridge 6.3.266](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.189) (`bef8b619f`). After deployment the reporting operator will check the live GitHub setup and switch back to hidden Customize pages. See [execution details](RUNTIME_EXECUTION.md).
+
+## KaminIDE 1.0.188 / Bridge 6.3.265 delivery — 2026-12-20
+
+Source snapshot: release commit `21efc0c30`. Published in
+[kaminide-v1.0.188](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.188).
+It ships [#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922), [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929), [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934), [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935).
+
+The live gate ran on a candidate image of the release content (main `b0625fd41`),
+on Claude. The published image has not had its own post-release check yet; the
+details are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10188--сверка-после-релиза-2026-12-20).
+
+- [INC-0186](runtime-issues/INC-2026-0186.md): the remaining paths are
+  delivered by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) and [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932). The live gate passed for an app that is
+  killed and relaunched; the app that does not come back passed in the previous
+  round. The card is done.
+- [INC-0176](runtime-issues/INC-2026-0176.md): in verify. A queued row with an
+  attachment showed the file's local path in this round; a real folder drop is
+  still not run.
+## KaminIDE 1.0.187 / Bridge 6.3.264 delivery — 2026-12-19
+
+Source snapshot: release commit `42fd5c989`. Published in
+[kaminide-v1.0.187](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.187).
+It ships [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911), [#1912](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1912), [#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915), [#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917), [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918), [#1920](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1920) and [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921).
+The published image passed a post-release check on the stand, on Claude. The
+details are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10187--сверка-после-релиза-2026-12-19).
+
+- [INC-0186](runtime-issues/INC-2026-0186.md): its implementation [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911) is
+  delivered, and the live gate passed on the candidate. The card's status is
+  updated by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924).
+- Found during the round, not yet registered: an app restart while children run
+  leaves them RUNNING without a result. It is the same on 6.3.263, so it is not
+  a regression of this release.
+## KaminIDE 1.0.186 / Bridge 6.3.263 delivery — 2026-12-19
+
+Source snapshot: release commit `659067cec`. Published in
+[kaminide-v1.0.186](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.186).
+The published image passed a post-release check on the stand, on Claude. The
+per-card table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10186--сверка-после-релиза-2026-12-19).
+
+- New, open: [INC-0186](runtime-issues/INC-2026-0186.md) (child agents
+  stall after a link cut aborts their tool call; present since at least
+  1.0.185). Fix [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911)
+  is in review. Gate: live Reconnect with children, and a real network cut.
+- No open card was delivered in this release.
+- Still open: INC-0174, 0175 (gate "Antigravity signed in"), 0176, 0177,
+  0180 and 0185.
+## KaminIDE 1.0.185 / Bridge 6.3.262 delivery — 2026-12-19
+
+Source snapshot: release commit `2a4329bb1`. Published in
+[kaminide-v1.0.185](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.185).
+The published image passed a post-release check on the stand, on Claude. The
+per-card table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10185--сверка-после-релиза-2026-12-19).
+
+- Accepted live and `done` (lead, 2026-12-19): [INC-0183](runtime-issues/INC-2026-0183.md)
+  (a CLI panel holds the chat) and [INC-0184](runtime-issues/INC-2026-0184.md)
+  (a left engine's agents stay running after a switch).
+- Delivered, `verify`, gate "Antigravity signed in":
+  [INC-0175](runtime-issues/INC-2026-0175.md) (#1850).
+- Registered, no fix yet: [INC-0185](runtime-issues/INC-2026-0185.md).
+- Still open from earlier batches: INC-0174, 0176, 0177 and 0180.
+## KaminIDE 1.0.184 / Bridge 6.3.261 delivery — 2026-12-19
+
+Source snapshot: release commit `1003b9eb8`. Published in
+[kaminide-v1.0.184](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.184).
+The published image passed a post-release check on the stand. The per-card
+table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10184--сверка-после-релиза-2026-12-19).
+
+- Accepted live and `done`: [INC-0181](runtime-issues/INC-2026-0181.md) and
+  [INC-0182](runtime-issues/INC-2026-0182.md).
+- New, `confirmed`, fix merged after the tag:
+  [INC-0183](runtime-issues/INC-2026-0183.md) (a CLI panel holds the chat;
+  ships in 1.0.185).
+- Still open from 1.0.182: INC-0174, 0175, 0176, 0177 and 0180.
+
+## KaminIDE 1.0.182 / Bridge 6.3.259 delivery — 2026-12-18
+
+Source snapshot: release commit `9d7fafc33`. Published in
+[kaminide-v1.0.182](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.182);
+each card's `Published fix` record is checked against the tag. The per-card
+table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10182--сверка-после-релиза-2026-12-18).
+
+- Accepted live and `done`: [INC-0160](runtime-issues/INC-2026-0160.md),
+  [INC-0168](runtime-issues/INC-2026-0168.md) (held-message remainder in
+  [INC-0174](runtime-issues/INC-2026-0174.md)) and
+  [INC-0169](runtime-issues/INC-2026-0169.md).
+- Delivered, `verify`: INC-0157, 0158, 0159, 0161 (Antigravity remainder in
+  [INC-0175](runtime-issues/INC-2026-0175.md)), 0163, 0164, 0165 and 0167.
+- New after the release: INC-0174, INC-0175,
+  [INC-0176](runtime-issues/INC-2026-0176.md) and
+  [INC-0177](runtime-issues/INC-2026-0177.md).
+
 ## Bridge CPU implementation awaiting acceptance — 2026-12-16
+
+Published in 1.0.182 on 2026-12-18; the remaining gate is in the 1.0.182
+section above.
 
 [INC-2026-0158](runtime-issues/INC-2026-0158.md): shared incremental terminal
 screen, command-scoped refusal observation, event-driven journals and bounded

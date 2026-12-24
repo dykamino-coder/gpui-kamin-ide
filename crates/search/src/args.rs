@@ -26,6 +26,7 @@ pub struct Query {
     pub paths: Vec<PathBuf>,
     pub globs: Vec<String>,
     pub types: Vec<String>,
+    pub sort_path: bool,
     pub hidden: bool,
     pub no_ignore: bool,
     pub follow: bool,
@@ -57,6 +58,7 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         paths: Vec::new(),
         globs: Vec::new(),
         types: Vec::new(),
+        sort_path: false,
         hidden: false,
         no_ignore: false,
         follow: false,
@@ -84,6 +86,7 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         }
         match a.as_str() {
             "--" => rest = true,
+            "--sort" if it.next().is_some_and(|v| v == "path") => q.sort_path = true,
             "--hidden" => q.hidden = true,
             "--no-ignore" => q.no_ignore = true,
             "--follow" => q.follow = true,
@@ -125,6 +128,9 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
     if positional.is_empty() {
         // ripgrep would guess between stdin and ./ here.
         return Err("no path".into());
+    }
+    if q.sort_path && !matches!(q.mode, Mode::Standard | Mode::Count) {
+        return Err("path sort is only supported for content and count".into());
     }
     q.paths = positional.into_iter().map(PathBuf::from).collect();
     q.before_context = before.or(both).unwrap_or(0);
@@ -200,7 +206,7 @@ mod tests {
         for a in [
             &["-P", "-e", "x", "--", "/b"][..],
             &["-e", "x"],
-            &["--sort", "path", "-e", "x", "--", "/b"],
+            &["--sort", "modified", "-e", "x", "--", "/b"],
             &["-A"],
         ] {
             assert!(parse(&s(a)).is_err(), "{a:?}");

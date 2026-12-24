@@ -86,3 +86,18 @@
   gap: 12px;
   color: var(--text-disabled);
 }
+
+/* The virtual window is bounded. Use measured boxes while paging so the
+   intrinsic placeholder of a newly mounted row cannot move the reader. */
+.reading .entryWrapper,
+.reading .entryWrapper :global(.jsonl-entry) {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
+}
+
+/* Keep the anchor boxes measurable. Only defer the markdown inside old
+   replies, and reuse its last measured height when scrolling back. */
+.reading .entryWrapper:not(.liveEntry) :global(.block-text) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
+}

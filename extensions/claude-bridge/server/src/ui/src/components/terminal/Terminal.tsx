@@ -4,8 +4,11 @@ import * as tc from '@kamin/bridge-ui/terminal-console/index'
 import '@kamin/bridge-ui/terminal-console/console.css'
 import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
+import { readTerminalServerFrame, sendTerminalFrame, terminalResize } from '@kamin/bridge-contracts/dashboard-wire'
 import { codexAccountEventAt } from '../../signals/server'
 import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
+import { CONSOLE_SHELL } from '@kamin/bridge-contracts/dashboard-engines'
+import { ShellGroup } from './ShellGroup'
 import {
   dashboardEngines,
   refreshEngineSnapshots,
@@ -17,6 +20,7 @@ import {
   terminalEngines,
   terminalTitleBanner,
   engineAccountAction,
+  STATUS_LABEL,
   type TerminalEngine,
   type QuickCommand,
 } from './quick-commands'
@@ -38,7 +42,8 @@ export function Terminal() {
   const [terminalReady, setTerminalReady] = useState(false)
   const launchRef = useRef<{
     command: string
-    engine: TerminalEngine
+    /** Empty for the console's plain shell. */
+    engine: TerminalEngine | ''
     notice: string | null
     executed: boolean
     active?: boolean
@@ -131,13 +136,7 @@ export function Terminal() {
       setStatus('connected')
       if (termRef.current && fitRef.current) {
         fitRef.current.fit()
-        ws.send(
-          JSON.stringify({
-            type: 'resize',
-            cols: termRef.current.cols,
-            rows: termRef.current.rows,
-          }),
-        )
+        sendTerminalFrame(ws, terminalResize(termRef.current.cols, termRef.current.rows))
       }
     }
 
@@ -146,7 +145,7 @@ export function Terminal() {
     const page = typeof document === 'undefined' ? null : document
     const redrawWhenShown = () => {
       if (page?.visibilityState === 'visible' && current() && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'refresh' }))
+        sendTerminalFrame(ws, { type: 'refresh' })
       }
     }
     page?.addEventListener('visibilitychange', redrawWhenShown)
@@ -163,7 +162,7 @@ export function Terminal() {
       drawn += length
       if (drawn - reported < DRAWN_REPORT_STEP || ws.readyState !== WebSocket.OPEN) return
       reported = drawn
-      ws.send(JSON.stringify({ type: 'drawn', total: drawn }))
+      sendTerminalFrame(ws, { type: 'drawn', total: drawn })
     }
     const flushWrites = () => {
       if (writeTimer) clearTimeout(writeTimer)
@@ -191,7 +190,8 @@ export function Terminal() {
     ws.onmessage = (evt) => {
       if (!current()) return
       try {
-        const msg = JSON.parse(evt.data)
+        const msg = readTerminalServerFrame(evt.data)
+        if (!msg) throw new Error('Invalid terminal response')
         if (msg.type === 'output') {
           setHasOutput(true)
           writeBuf += msg.data
@@ -201,8 +201,9 @@ export function Terminal() {
           flushWrites()
           term.write(`\r\n\x1b[33m[Process exited with code ${msg.code}]\x1b[0m\r\n`)
           retireConnection()
+          setErrorMsg(`Exited with code ${msg.code}`)
           setStatus('disconnected')
-        } else if (msg.type === 'notice' && typeof msg.data === 'string') {
+        } else if (msg.type === 'notice') {
           // Shown above the terminal like the console's other notices, never in the TUI's screen.
           launch.notice = msg.data
           setUsageHint(launch.notice)
@@ -318,7 +319,7 @@ export function Terminal() {
       term.onData((data) => {
         const ws = wsRef.current
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', data, ...(byUser ? { user: true } : {}) }))
+          sendTerminalFrame(ws, { type: 'input', data, ...(byUser ? { user: true as const } : {}) })
         }
       })
 
@@ -336,13 +337,7 @@ export function Terminal() {
           if (term.cols !== prevCols || term.rows !== prevRows) {
             const ws = wsRef.current
             if (ws && ws.readyState === WebSocket.OPEN) {
-              ws.send(
-                JSON.stringify({
-                  type: 'resize',
-                  cols: term.cols,
-                  rows: term.rows,
-                }),
-              )
+              sendTerminalFrame(ws, { type: 'resize', cols: term.cols, rows: term.rows })
             }
           }
         }, 150)
@@ -397,7 +392,7 @@ export function Terminal() {
   function handleRefresh() {
     const ws = wsRef.current
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'refresh' }))
+      sendTerminalFrame(ws, { type: 'refresh' })
     }
   }
 
@@ -446,9 +441,12 @@ export function Terminal() {
     sendCommand(command.launch, command.notice ?? null)
   }
 
+  const openShell = () => requestLaunch({ command: CONSOLE_SHELL.launch, engine: '', notice: null, executed: false })
+
   function sendExit() {
     // Kill terminal session — close WS which kills PTY on server
     launchRef.current = null
+    setErrorMsg('')
     resetConsole()
     setHasOutput(false)
     setStatus('idle')
@@ -470,23 +468,9 @@ export function Terminal() {
         <div class={styles.toolbarLeft}>
           <span
             class={styles.statusDot}
-            data-status={
-              status === 'connected'
-                ? 'connected'
-                : status === 'idle'
-                  ? 'idle'
-                  : status === 'connecting'
-                    ? undefined
-                    : 'disconnected'
-            }
+            data-status={status === 'connecting' ? undefined : status === 'error' ? 'disconnected' : status}
           />
-          <span>
-            {status === 'idle' && 'Terminal'}
-            {status === 'connecting' && 'Connecting...'}
-            {status === 'connected' && 'Terminal'}
-            {status === 'disconnected' && 'Disconnected'}
-            {status === 'error' && (errorMsg || 'Error')}
-          </span>
+          <span>{errorMsg || (status === 'error' ? 'Error' : STATUS_LABEL[status])}</span>
         </div>
         <div class={styles.toolbarRight}>
           {status === 'connected' && (
@@ -506,6 +490,7 @@ export function Terminal() {
 
       {
         <div class={styles.quickActions} role="group" aria-label="Terminal actions">
+          <ShellGroup disabled={status === 'connecting'} onOpen={openShell} />
           {engines.length > 0 && (
             <div role="group" aria-label="Terminal engine" class={styles.engineSwitch}>
               {engines.map((entry) => (

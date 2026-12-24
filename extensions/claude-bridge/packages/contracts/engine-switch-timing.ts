@@ -1,3 +1,8 @@
+/** A running switch's step after the joining engine runs: it takes the conversation, the leaving one stops,
+ *  the joining one opens it. */
+export type EngineSwitchStep = 'handover' | 'stopping' | 'finishing'
+export const ENGINE_SWITCH_STEPS: readonly EngineSwitchStep[] = ['handover', 'stopping', 'finishing']
+
 export interface EngineSwitchTiming {
   prepareMs: number
   startMs: number

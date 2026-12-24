@@ -64,7 +64,8 @@ it('allows exactly one independent process to execute the same receipt key', asy
     await Promise.all(exited)
     expect(claims.map(claim => claim.identity)).toEqual([claims[0]!.identity, claims[0]!.identity])
     expect(claims.filter(claim => claim.state === 'new')).toHaveLength(1)
-    expect(claims.find(claim => claim.state !== 'new')?.state).toBe('indeterminate')
+    // The other claimant sees the winner's run: indeterminate while the winner lives, lost once it has exited.
+    expect(claims.find(claim => claim.state !== 'new')?.state).toMatch(/^(indeterminate|lost)$/)
     expect(await fs.readFile(effect, 'utf8')).toBe('executed\n')
   } finally {
     for (const child of children) if (child.exitCode === null) child.kill()
@@ -244,6 +245,24 @@ it('loads independent receipts concurrently within a bounded read budget and pre
   expect(active).toBe(0)
 })
 
+it('saves a complete UTF-8 prefix without encoding the entire oversized response', async () => {
+  const limit = Math.floor((EXECUTOR_LIMITS.resultBytes - 8192) / 6)
+  const prefix = 'x'.repeat(limit - 1)
+  const text = prefix + '😀' + 'я'.repeat(EXECUTOR_LIMITS.resultBytes)
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode')
+  await journal.claim('owner', 'large')
+  const saved = await journal.complete('owner', { ...outcome('large'), result: text })
+  if (saved.type !== 'mcp:response') throw new Error('expected a completed response')
+  const result = saved.result as { content: { text: string }[] }
+  const head = result.content[0]!.text.split('\n')[0]!
+  expect(head.length).toBe(prefix.length)
+  expect(head.endsWith('x')).toBe(true)
+  expect(encode.mock.calls.some(([input]) => input === text)).toBe(false)
+  expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThan(EXECUTOR_LIMITS.resultBytes)
+  const restored = await new McpExecutorJournal(directory).claim('owner', 'large')
+  expect(restored).toMatchObject({ state: 'completed', outcome: saved })
+})
+
 it('releases result byte reservations on acknowledgement without forgetting stale offers', async () => {
   EXECUTOR_LIMITS.bytes = 2 * (EXECUTOR_LIMITS.resultBytes + 4096) + 1024
   await journal.claim('owner', 'a')
@@ -346,3 +365,37 @@ it.each(Array.from({ length: 12 }, (_, seed) => seed + 1))(
     expect(execute).toHaveBeenCalledOnce()
   },
 )
+
+it('reports a run lost when the process that claimed it was killed, and runs it again only when re-offered (INC-2026-0186)', async () => {
+  const fixture = path.join(directory, 'journal-kill.mjs')
+  await build({ entryPoints: [fileURLToPath(new URL('../../../../packages/client/node.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', outfile: fixture })
+  const source = `
+    import { McpExecutorJournal } from ${JSON.stringify(pathToFileURL(fixture).href)};
+    const journal = new McpExecutorJournal(${JSON.stringify(directory)});
+    const claim = await journal.claim('owner', 'sleeping');
+    process.send(claim.state);
+    setInterval(() => {}, 1000);
+  `
+  const script = path.join(directory, 'claim-and-hang.mjs')
+  await fs.writeFile(script, source)
+  // The app instance that runs the call: it claims, then is killed mid-run.
+  const app = spawn(process.execPath, [script], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+  expect(await new Promise((resolve) => app.once('message', resolve))).toBe('new')
+  const exited = new Promise((resolve) => app.once('exit', resolve))
+  app.kill('SIGKILL')
+  await exited
+  // The relaunched app: a fresh journal on the same profile.
+  const relaunched = new McpExecutorJournal(directory)
+  expect(await relaunched.status('owner', 'sleeping')).toEqual({ state: 'lost' })
+  // An ordinary offer never runs it a second time.
+  expect(await relaunched.claim('owner', 'sleeping')).toEqual({ state: 'lost' })
+  // The server re-offers a call that only reads: it runs here, once.
+  expect(await relaunched.claim('owner', 'sleeping', true)).toEqual({ state: 'new' })
+  expect(await relaunched.status('owner', 'sleeping')).toEqual({ state: 'running' })
+})
+
+it('keeps a run claimed by a live process indeterminate, not lost', async () => {
+  // This process claimed it and still lives, but another journal instance does not run it.
+  expect(await journal.claim('owner', 'elsewhere')).toEqual({ state: 'new' })
+  expect(await new McpExecutorJournal(directory).status('owner', 'elsewhere')).toEqual({ state: 'indeterminate' })
+})

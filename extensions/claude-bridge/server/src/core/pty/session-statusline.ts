@@ -25,11 +25,11 @@ import { quoteCaptureArgument } from '../server/utils/usage-statusline'
 import { sessionUsagePublisher } from './usage-publisher'
 import { currentAccountLimits, onAccountLimitsChanged, recordAccountLimits } from './account-limits'
 import type { PtySession } from '../types/pty'
-import { parseSessionStatus, type SessionUsage } from './session-statusline-snapshot'
+import { parseSessionStatus, type SessionUsage } from '@kamin/bridge-contracts/session-usage'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-statusline')
-export { parseSessionStatus, type SessionUsage, type SessionUsageWindow } from './session-statusline-snapshot'
+export { parseSessionStatus, type SessionUsage, type SessionUsageWindow } from '@kamin/bridge-contracts/session-usage'
 
 export const STATUSLINE_SCRIPT_NAME = 'bridge-statusline.cjs'
 export const STATUSLINE_RESULT_NAME = 'bridge-statusline.json'

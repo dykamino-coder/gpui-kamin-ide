@@ -4,10 +4,11 @@ import os from 'node:os'
 import headless from '@xterm/headless'
 import { devCli } from '../../pty/dev-cli'
 import { loadNodePty, ownPty } from '../../pty/pty-lifetime'
-import { injectProxyEnv } from '../../config/settings'
-import { emptyPlanUsage, combinePlanUsage, parseStatusline, parseUsageScreen } from './plan-usage'
+import { engineProcessEnv } from '../../network/process-env'
+import { emptyPlanUsage, combinePlanUsage, parseUsageScreen } from './plan-usage'
+import { parseStatusline } from '@kamin/bridge-contracts/statusline'
 import { createUsageProbe, quoteCaptureArgument } from './usage-statusline'
-import type { PlanUsageData } from '../../../shared/plan-usage'
+import type { PlanUsageData } from '@kamin/bridge-contracts/plan-usage'
 import { captureControlUsage } from './usage-control'
 import { registeredTimers } from '../../utils/registered-timers'
 
@@ -34,10 +35,8 @@ async function captureSnapshot(): Promise<UsageData> {
   } catch {
     return combinePlanUsage(emptyPlanUsage('capture-error', attemptedAt), null, cachedUsage)
   }
-  const env: Record<string, string> = {}
-  for (const [name, value] of Object.entries(process.env))
-    if (value !== undefined && name !== 'CLAUDECODE') env[name] = value
-  injectProxyEnv(env)
+  const env = engineProcessEnv('claude')
+  delete env.CLAUDECODE
   if (!developmentCli) {
     try {
       return combinePlanUsage(await captureControlUsage(findClaude(), env), null, cachedUsage)

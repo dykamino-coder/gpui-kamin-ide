@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { McpServerState } from './transports/context'
 
 type CatalogState = Pick<McpServerState, 'status' | 'config' | 'resources' | 'resourceTemplates' | 'prompts'>
@@ -19,9 +20,17 @@ function contentScope(config: CatalogState['config']): string {
     : toolScopePart(config.name)
 }
 
-export function exposedToolName(state: Pick<CatalogState, 'config'>, raw: string): string {
+/** `shared`: the names that more than one connector of the chat's view has. */
+export function exposedToolName(state: Pick<McpServerState, 'config'>, raw: string, shared?: ReadonlySet<string>): string {
+  const name = primaryToolName(state, raw)
+  if (!shared?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name
+  const scope = contentScope(state.config).replace(/_+/g, '_').slice(0, 16)
+  const key = createHash('sha256').update(state.config.name).digest('hex').slice(0, 10)
+  return `connector_${scope}_${key}__${name}`
+}
+
+export function primaryToolName(state: Pick<CatalogState, 'config'>, raw: string): string {
   const { config } = state
-  // Only plugin tools use qualified names. User/project tools stay unqualified.
   return config.sourceType === 'plugin' && config.pluginName ? contentScope(config) + '__' + raw : raw
 }
 

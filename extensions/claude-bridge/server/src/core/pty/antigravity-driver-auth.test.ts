@@ -10,7 +10,74 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
+function expectStoppedBeforeRefusal(messages: { type?: string }[]): void {
+  const refusal = messages.findIndex((m) => m.type === 'session:error')
+  expect(refusal).toBeGreaterThan(0)
+  const activity = messages
+    .slice(0, refusal)
+    .filter((m) => m.type === 'session:activity')
+    .at(-1)
+  expect(activity).toMatchObject({ isWorking: false, waiting: false, promptReady: false })
+}
+
 describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+  it('keeps an authenticated chat open when an error or reply links to the documentation', async () => {
+    const home = await import('./antigravity-home')
+    signIn()
+    const cli = await start()
+    const message = 'See https://antigravity.google/docs/faq/ for availability'
+    cli.session.pty.write(message + '\r')
+    await expect
+      .poll(() => cli.output().includes('turn-end ') || cli.session.state === 'exited', { timeout: 10000 })
+      .toBe(true)
+    expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
+    expect(cli.session.state).toBe('running')
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 10000 }).toBe(true)
+    cli.session.pty.write('/exit\r')
+    await exited(cli.session)
+  }, 30000)
+
+  it('keeps a signed-in account and its chat when a message or a reply holds a Google sign-in link', async () => {
+    const home = await import('./antigravity-home')
+    signIn()
+    const cli = await start()
+    const link = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=example'
+    cli.session.pty.write(`what does ${link} do\r`)
+    await expect.poll(cli.output, { timeout: 15_000 }).toContain('turn-end ')
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15_000 }).toBe(true)
+    // The console was held back only while agy was asked.
+    await expect.poll(() => JSON.stringify(cli.messages), { timeout: 15_000 }).toContain('accounts.google.com')
+    expect(cli.session.state).toBe('running')
+    expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+    cli.session.pty.write('/exit\r')
+    await exited(cli.session)
+  }, 40000)
+
+  it.each([
+    ['signed-out', 'output', false],
+    ['unverified', 'unverified', null],
+  ])(
+    'stops a chat at a sign-in link when agy answers %s',
+    async (answer, trigger, observed) => {
+      const home = await import('./antigravity-home')
+      const texts = await import('./antigravity-start')
+      signIn()
+      vi.stubEnv('FAKE_AGY_LOGIN_STATUS', answer)
+      const cli = await start()
+      cli.session.pty.write('/auth\r')
+      await exited(cli.session)
+      const error = observed === false ? home.ANTIGRAVITY_SIGN_IN_REQUIRED : texts.ANTIGRAVITY_SIGN_IN_UNVERIFIED
+      expect(cli.messages).toContainEqual(expect.objectContaining({ type: 'session:error', error }))
+      expect(JSON.stringify(cli.messages)).not.toContain('accounts.google.com')
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ trigger }),
+      )
+      // A failed check says nothing about the account: later chats still start.
+      expect(home.antigravityObservedSignIn()).toBe(observed)
+    },
+    40000,
+  )
+
   it('never hands a chat the sign-in link: it tells the user to ask an administrator and stops the CLI', async () => {
     const home = await import('./antigravity-home')
     const cli = await start({ deferred: true })
@@ -28,6 +95,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(cli.messages).toContainEqual(
       expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
     )
+    expectStoppedBeforeRefusal(cli.messages)
     // No message carries the link (or any Google sign-in URL) to the chat.
     expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
     expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
@@ -52,6 +120,22 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       )
       .toBe(false)
   }, 40000)
+
+  it('honors a successful console status throughout startup and a turn without a known token file', async () => {
+    const home = await import('./antigravity-home')
+    vi.stubEnv('FAKE_AGY_EXTERNAL_LOGIN', '1')
+    home.observeAntigravitySignIn(true, 'admin')
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect.poll(cli.output, { timeout: 10000 }).toContain('turn-end ')
+    expect(home.antigravityAccount(true).loggedIn).toBe(true)
+    expect(cli.session.state).toBe('running')
+    vi.stubEnv('FAKE_AGY_LOGIN_STATUS', 'signed-out')
+    cli.session.pty.write('/auth\r')
+    await exited(cli.session)
+    expect(home.antigravityObservedSignIn()).toBe(false)
+    expect(JSON.stringify(cli.messages)).not.toContain('accounts.google.com')
+  }, 30000)
 
   it('takes the authenticating state agy reports at start as loading a valid token, not as a sign-in request', async () => {
     const home = await import('./antigravity-home')
@@ -87,6 +171,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
           error: (await import('./antigravity-start')).ANTIGRAVITY_START_UNFINISHED,
         }),
       )
+      expectStoppedBeforeRefusal(cli.messages)
       // The refusal promises the receipt: SessionEnd relay keeps the socket
       // until session:closed, which the finalizer sends after the error.
       const refusal = cli.messages.findIndex((m: { type?: string }) => m.type === 'session:error')
@@ -120,6 +205,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
         expect.objectContaining({ reason: 'sign-in refusal', trigger: 'token' }),
       )
+      expectStoppedBeforeRefusal(cli.messages)
       expect(home.antigravityObservedSignIn()).toBe(false)
     } finally {
       launch.setAntigravitySignInGraceForTests(undefined)

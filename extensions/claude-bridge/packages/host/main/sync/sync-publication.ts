@@ -1,7 +1,9 @@
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../sync-namespace'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { homeSyncSettings, withoutDisabled } from './home-sync'
+import { pluginStateChanged } from '../plugins/plugin-state'
 import { explainHomeSyncOnce, reportSyncFailure } from './home-sync-notices'
 
 export interface SyncResult {
@@ -11,13 +13,27 @@ export interface SyncResult {
 }
 
 interface SyncTarget {
+  /** The token's sync URL: the key of its notices and uploads. */
   base: string
   token: string
+  origin: string
+  tokenId: string
 }
 
 export function syncTarget(serverUrl: string, token: string): SyncTarget {
-  const http = serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
-  return { base: `${http}/api/sync/${tokenHash(token)}`, token }
+  const origin = serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
+  const tokenId = tokenHash(token)
+  return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId }
+}
+
+/** A sync route of `target`, authorized by its token, within 10 s. */
+function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'sync.remove', body?: string) {
+  const http = new BridgeHttp(bridgeHttpBase(target.origin), undefined, { timeoutMs: 10_000 })
+  return http.call(route, {
+    params: { tokenId: target.tokenId },
+    headers: { Authorization: `Bearer ${target.token}` },
+    ...(body !== undefined ? { body } : {}),
+  })
 }
 
 const DEBOUNCE_MS = 60_000
@@ -74,14 +90,10 @@ export function publishSync(
     const data = withoutDisabled(collected, off)
     const scope = user ? 'User' : 'Project'
     try {
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${target.token}` },
-        body: budget.serialize(data),
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`)
+      const resp = await syncCall(target, user ? 'sync.user' : 'sync.project', budget.serialize(data))
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
       published.set(key, now)
+      pluginStateChanged('uploaded')
       return { ok: true }
     } catch (err) {
       return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`)
@@ -108,11 +120,8 @@ async function kept(target: SyncTarget, user: boolean, key: string, now: number)
 /** Removes the server's copy of the token's uploads; the error text on failure. */
 export async function removeSnapshots(target: SyncTarget): Promise<string | undefined> {
   try {
-    const response = await fetch(target.base, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${target.token}` },
-      signal: AbortSignal.timeout(10_000),
-    })
+    const response = await syncCall(target, 'sync.remove')
+    if (response.ok) pluginStateChanged('uploaded')
     return response.ok ? undefined : `the server did not remove its copy: ${response.status}`
   } catch (error) {
     return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`

@@ -15,7 +15,7 @@ describe('tab model', () => {
   it('stops at the newest live model even when older pages arrive afterwards', () => {
     const { m, internal } = manager({ engine: 'codex' })
     const readPosition = vi.fn(() => 300)
-    internal.cachedJsonlEntries = [
+    internal.history.cachedJsonlEntries = [
       { type: 'assistant', get _pos() { return readPosition() }, model: 'earlier' },
       { type: 'assistant', model: 'live' },
       { type: 'assistant', model: '<synthetic>' },
@@ -27,13 +27,13 @@ describe('tab model', () => {
 
   it('resolves equal file positions by arrival and stops at a foreign engine', () => {
     const { m, internal } = manager({ engine: 'codex' })
-    internal.cachedJsonlEntries = [
+    internal.history.cachedJsonlEntries = [
       { type: 'assistant', _pos: 200, model: 'early' },
       { type: 'assistant', _ord: 200, model: 'late' },
       { type: 'assistant', _pos: 10, model: 'older' },
     ]
     expect(m.getLastModel()).toBe('late')
-    internal.cachedJsonlEntries.push({ type: 'assistant', engine: 'claude', model: 'other' })
+    internal.history.cachedJsonlEntries.push({ type: 'assistant', engine: 'claude', model: 'other' })
     expect(m.getLastModel()).toBeNull()
   })
 
@@ -104,6 +104,18 @@ describe('collaboration receipts belong to an authenticated engine session', () 
     internal.setState({ status: 'disconnected' })
     expect(live().at(-1)).toMatchObject({ __imageGeneration: true, __streaming: false })
     expect(m.getViewSnapshot().streams.at(-1)?.__streaming).toBe(false)
+  })
+
+  it('persists the switched conversation once even if the identity announcement is delayed or repeated', () => {
+    const { internal } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 'old', engine: 'claude' })
+    const notify = vi.fn()
+    internal.tabHooks.onConversationId = notify
+    const receipt = { sessionId: 'new', engine: 'codex', conversationId: 'target', revision: 1, continues: 'source' }
+    internal.dispatchMessage({ type: 'session:restarted', ...receipt })
+    expect(notify).toHaveBeenCalledWith(internal.tabId, 'target', 'source')
+    internal.dispatchMessage({ type: 'session:conversation-id', ...receipt })
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 
   it.each(['claude', 'codex', 'antigravity'] as const)('ignores old activity after switching to %s', engine => {
@@ -218,7 +230,7 @@ describe('a model pick made while the chat has no socket', () => {
     internal.ws = socket
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
     expect(frames.filter((f) => f.type === 'session:switch-engine')).toEqual([
-      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.2-sol', shownTurn: 'turn-1' },
+      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.2-sol', keepHistory: true, shownTurn: 'turn-1' },
     ])
     // Once: a later reconnect does not repeat it.
     internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })

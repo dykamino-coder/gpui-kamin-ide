@@ -4,6 +4,7 @@
   "private": true,
   "description": "Client core of the Kamin Bridge session protocol: transport, session start, send, receipts and reconnect. Portable session policies and transport, with Node transcript storage behind host ports.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,6 +13,14 @@
     "./http": {
       "types": "./dist/http.d.ts",
       "default": "./dist/http.js"
+    },
+    "./composer": {
+      "types": "./dist/composer.d.ts",
+      "default": "./dist/composer.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
     },
     "./transcript": {
       "types": "./dist/transcript.d.ts",

@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 const h = vi.hoisted(() => ({ file: '', owner: 'owner', rows: vi.fn() }))
 vi.mock('../../stats/database/lifecycle', () => ({
@@ -222,7 +223,7 @@ describe('INC-2026-0018 authorized HTTP export', () => {
       const { serve } = await import('@hono/node-server')
       const { build } = await import('esbuild')
       const { default: puppeteer } = await import('puppeteer-core')
-      const uiRoot = path.resolve('src/ui')
+      const uiRoot = fileURLToPath(new URL('../../../ui/', import.meta.url))
       const bundle = await build({
         stdin: {
           contents:

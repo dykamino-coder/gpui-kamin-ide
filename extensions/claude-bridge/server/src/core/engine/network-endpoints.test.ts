@@ -67,6 +67,7 @@ it.each([
     ...models,
   ])
   expect(model(rows, used)).toMatchObject({ required: true, displayLabel: 'In use' })
+  expect(model(rows, used)?.purpose).toContain('Anonymous connectivity check only')
   expect(model(rows, other)).toMatchObject({ required: false, displayLabel: 'Other account type' })
   expect(rows.find((row) => row.actor === 'admin-browser')?.url).toBe('https://accounts.google.com/o/oauth2/auth')
 })

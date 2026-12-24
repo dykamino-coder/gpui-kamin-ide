@@ -1,8 +1,10 @@
-import { readClientFrame } from './session-wire'
+import { PendingDelivery } from './session-pending-delivery'
+import { readClientFrame, sendFrameNow } from './session-wire'
 import { changePermissionMode } from './permission-mode-change'
-import type { SocketContext } from './session-ws-context'
+import type { SocketContext, SocketStartup } from './session-ws-context'
+import { startupScope, startupStep, withSessionStartup } from './session-startup'
 import { dispatchSocketMessage } from './session-ws-dispatch'
-import { sleepAction, URGENT_WAKE } from './session-ws-policy'
+import { actionInSleep, hibernationFrame, URGENT_WAKE } from './session-ws-policy'
 export { sleepAction } from './session-ws-policy'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
@@ -14,20 +16,19 @@ import { WebSocketServer, WebSocket as WS } from 'ws'
 import { engineOrLegacy } from '../engine/engines'
 import { eventBus } from '../events/bus'
 import { sessionClosing } from '../hooks/session-end'
-import { captureSleepingSessionEnd, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
+import { captureSleepingSessionEnd, NO_SESSION_END, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
 import { debugLog, errorLog, warnLog } from '../logging'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
-import { attachLiveSession } from './session-ws-live'
+import { bindWokenSession } from './session-ws-wake-binding'
 import type { ClientToServerMsg } from '../types/ws'
 import { publishClaudePermissions } from './claude-permissions'
 import { onCommandsChanged } from './commands-change'
 import { engineDriver } from './engine-drivers'
 import { OpeningAgentPreview } from './opening-agent-preview'
 import { sessionCliControl } from './session-cli-control'
-import { codexBinding } from './session-codex'
 import { isDisposableUnattached } from './session-disposable'
 import { sendActionError, sendSessionError } from './session-error'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
@@ -85,10 +86,7 @@ runtimeCounter('sessionSockets', () => sessionWsMap.size)
 runtimeCounter('tokenSocketSets', () => tokenWsMap.size)
 runtimeCounter('tokenSockets', () => [...tokenWsMap.values()].reduce((n, clients) => n + clients.size, 0))
 runtimeCounter('resumeLocks', () => resumeLocks.size)
-// Страховка от повисшего лока, если владелец упал вне внутреннего try.
-const RESUME_LOCK_SAFETY_MS = 30_000
 
-// Model selectors follow sign-in and sign-out of either engine live.
 let agentAuthBroadcast: Promise<void> = Promise.resolve()
 const pushAgentAuth = (): void => {
   agentAuthBroadcast = agentAuthBroadcast
@@ -97,6 +95,7 @@ const pushAgentAuth = (): void => {
 }
 eventBus.on('claude:account-updated', pushAgentAuth)
 eventBus.on('codex:account-updated', pushAgentAuth)
+eventBus.on('antigravity:account-updated', pushAgentAuth)
 
 /** What a message does to a chat whose CLI hibernates: `wake` respawns it
  *  first, `pass` needs no CLI, `ignore` has nothing to act on (its effect, if
@@ -106,13 +105,17 @@ eventBus.on('codex:account-updated', pushAgentAuth)
 // waiting is better than falling back to terminal typing with a warning.
 const WAKE_INPUT_READY_MS = 30_000
 
-/** Resolves once the CLI accepts input (or after `limitMs`: delivery then
- *  takes the ordinary fallback path rather than waiting forever). */
-function untilInputReady(session: PtySession, limitMs: number): Promise<void> {
-  return waitForInput(session, limitMs, () => {
-    const control = sessionCliControl(session)
-    return !control || control.inputReady()
-  })
+/** A wake succeeds only once the CLI accepts input; timeout refuses held input. */
+function untilInputReady(session: PtySession, limitMs: number, signal?: AbortSignal): Promise<void> {
+  return waitForInput(
+    session,
+    limitMs,
+    () => {
+      const control = sessionCliControl(session)
+      return !control || control.inputReady()
+    },
+    { requireReady: true, signal },
+  )
 }
 
 // Preparation can read attachments through the source's workspace executor.
@@ -180,34 +183,25 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     let startLost: string | null = null
     /** Messages that wait for that start, by submission id: a failed start
      *  gives each its text back before the socket is closed. */
-    const heldForStart = new Map<string, string>()
-    const returnHeldForStart = (warning: string) => {
-      for (const [id, text] of heldForStart)
-        sendToClient(ws, {
-          type: 'session:submission',
-          id,
-          text,
-          state: 'cancelled',
-          rejected: true,
-          cancelable: false,
-          warning,
-          createdAt: Date.now(),
-        })
-    }
+    const deliveries = new PendingDelivery(ws)
+    const heldForStart = deliveries.held
+    const returnHeldForStart = (warning: string) => deliveries.returnAll(warning)
     const configMailbox = new ConfigMailbox()
     const liveAttach = { ws, mailbox: configMailbox, sockets: sessionWsMap, tokenSockets: tokenWsMap, broadcastTree }
     // Why the chat has no session after a restart that could start neither the
     // new nor the previous settings: messages that waited for it are refused
     // with this text, not with a fatal 'Not authenticated'.
     let restartLost: string | null = null
-    type Startup = { reason?: 'disconnected' | 'ended' | 'replaced'; destroyReason?: DestroyReason }
+    type Startup = SocketStartup
     let startup: Startup | undefined
     const beginStartup = (reason: DestroyReason): Startup => {
       if (startup) {
         startup.reason ??= 'replaced'
         startup.destroyReason ??= reason
+        startup.abort()
+        startup.dispose()
       }
-      return (startup = {})
+      return (startup = startupScope())
     }
     const ownsStartup = (operation: Startup) =>
       startup === operation && !operation.reason && !socketGone && ws.readyState === WS.OPEN
@@ -217,6 +211,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (startup) {
         startup.reason ??= reason
         if (reason === 'ended') startup.destroyReason ??= 'explicit_end'
+        startup.abort()
+        startup.dispose()
       }
       startup = undefined
       unregisterHibernation.refresh()
@@ -247,7 +243,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       // chat nobody wrote into) cannot be resumed by any client: the grace
       // window only kept a live engine nobody would attach, counted against
       // the token's session limit. A resumed or continued one keeps it.
-      else if (isDisposableUnattached(session)) destroySession(session.id, 'startup_unclaimed')
+      else if ((!operation.reason && operation.signal.aborted) || isDisposableUnattached(session))
+        destroySession(session.id, 'startup_unclaimed')
       else detachSession(session.id)
     }
     const sendError: typeof sendSessionError = (socket, error, code, reason, retry) => {
@@ -338,20 +335,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       hibernate,
     })
 
-    // Hibernation as the client sees it, on the ordinary activity frame: an
-    // asleep chat is idle at its prompt (typing into it sends `session:warm`),
-    // a waking one shows a working status until its new CLI reports itself.
-    const sendHibernationState = (sessionId: string, hibernation: 'asleep' | 'waking' | 'awake') =>
-      sendToClient(ws, {
-        type: 'session:activity',
-        sessionId,
-        hookDriven: true,
-        rawTitle: hibernation === 'waking' ? 'Waking up the session…' : '',
-        isWorking: hibernation === 'waking',
-        waiting: false,
-        ...(hibernation === 'asleep' ? { promptReady: true } : {}),
-        hibernation,
-      })
+    const sendHibernationState = (sessionId: string, state: 'asleep' | 'waking' | 'awake') =>
+      sendToClient(ws, hibernationFrame(sessionId, state))
+    const fallAsleep = (session: SleepingChat, show: () => void) => {
+      const { cols = 120, rows = 40 } = session.launchConfig ?? {}
+      asleep = { session, done: Promise.resolve(), cols, rows, pendingEnd: NO_SESSION_END }
+      authenticatedSessionId = session.id
+      show()
+      sendHibernationState(session.id, 'asleep')
+    }
     ws.once('close', unregisterHibernation)
 
     // The wake in flight, if any: its pool ticket is promoted when a message
@@ -366,19 +358,30 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       // The client shows the chat as waking until the new CLI reports itself.
       sendHibernationState(old.id, 'waking')
       const run = (async (): Promise<boolean> => {
-        const release = await acquireWakeSlot(undefined, ticket)
-        const slotAt = Date.now()
+        let release: (() => void) | undefined
+        let freshSession: PtySession | undefined
+        let created = false
         let spawnedAt: number | undefined
         try {
-          await sleeping.done
-          if (!ownsStartup(operation)) return false
-          const { session: fresh, reused } = await wakeConversationSession(
-            ws,
-            authenticatedUser!,
-            old,
-            sleeping.cols,
-            sleeping.rows,
+          release = await startupStep(
+            operation.signal,
+            'Waiting for a wake slot',
+            () => acquireWakeSlot(undefined, ticket, operation.signal),
+            (late) => late(),
           )
+          const slotAt = Date.now()
+          await startupStep(operation.signal, 'Stopping sleeping session', () => sleeping.done)
+          if (!ownsStartup(operation)) return false
+          const { session: fresh, reused } = await startupStep(
+            operation.signal,
+            'Waking session',
+            () => wakeConversationSession(ws, authenticatedUser!, old, sleeping.cols, sleeping.rows, operation.signal),
+            (late) => {
+              if (!late.reused) releaseLateSession(late.session, operation)
+            },
+          )
+          freshSession = fresh
+          created = !reused
           if (!ownsStartup(operation)) {
             if (!reused) releaseLateSession(fresh, operation)
             return false
@@ -388,51 +391,17 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // well past the spawn, and twenty at once would all finish late.
           // Messages that woke the chat wait until the CLI takes input the normal
           // way; delivered earlier they would fall back to terminal typing.
-          await untilInputReady(fresh, WAKE_INPUT_READY_MS)
+          await untilInputReady(fresh, WAKE_INPUT_READY_MS, operation.signal)
           if (!ownsStartup(operation)) {
             if (!reused) releaseLateSession(fresh, operation)
             return false
           }
           sleeping.pendingEnd.cancel()
+          openingAgent.stop()
           asleep = null
           authenticatedSessionId = fresh.id
           authenticatedTokenId = old.tokenId
-          if (reused) {
-            attachLiveSession({
-              ...liveAttach,
-              live: fresh,
-              tokenId: old.tokenId,
-              msg: {
-                type: 'session:resume',
-                token: '',
-                conversationId: old.conversation?.id ?? old.cliConversationId ?? fresh.id,
-                protocolVersion: old.streamProtocol ?? 0,
-                host: old.host,
-                history: old.history,
-                externalTools: old.registeredTools,
-                basePrompt: old.launchConfig?.basePrompt,
-                workspacePermission: old.launchConfig?.workspacePermission,
-                hookSyncFailed: old.launchConfig?.hookSyncFailed,
-                codexHookProtocol: old.launchConfig?.codexHookProtocol,
-              },
-              created: { type: 'session:restarted' },
-            })
-          } else {
-            fresh.streamProtocol = old.streamProtocol ?? 0
-            sessionWsMap.set(fresh.id, ws)
-            if (!tokenWsMap.has(old.tokenId)) tokenWsMap.set(old.tokenId, new Set())
-            tokenWsMap.get(old.tokenId)!.add(ws)
-            ws.send(
-              JSON.stringify({
-                type: 'session:restarted',
-                sessionId: fresh.id,
-                mcpTaskOwner: fresh.mcpEndpoint?.id,
-                codexCollaboration: codexBinding(fresh)?.agent.collaboration,
-                effort: fresh.effort,
-                model: fresh.model,
-              }),
-            )
-          }
+          bindWokenSession(liveAttach, fresh, old, reused)
           sendHibernationState(fresh.id, 'awake')
           publishAttachedState(fresh)
           const now = Date.now()
@@ -448,16 +417,24 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           })
           return true
         } catch (err) {
+          if (created && freshSession) {
+            operation.abort()
+            releaseLateSession(freshSession, operation)
+          }
           if (!ownsStartup(operation)) return false
           const error = err instanceof Error ? err.message : String(err)
           errorLog('Session wake failed', { sessionId: old.id, error })
+          startLost = `The chat could not wake: ${error}. Retry opening the chat.`
+          returnHeldForStart(startLost)
+          sendActionError(ws, startLost)
           asleep = null
           authenticatedSessionId = null
           // The client's ordinary path for a dead CLI: it resumes the chat.
           sendToClient(ws, { type: 'session:exit', code: -1, sessionId: old.id })
           return false
         } finally {
-          release()
+          release?.()
+          operation.dispose()
           if (startup === operation) startup = undefined
           unregisterHibernation.refresh()
         }
@@ -489,14 +466,20 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         )
         return
       }
-      if (msg.type === 'session:ping') return void ws.send('{"type":"session:pong"}') // liveness: at once, wakes nothing
+      if (msg.type === 'session:ping') return void sendFrameNow(ws, { type: 'session:pong' }) // liveness: at once, wakes nothing
       // In arrival order: an answer for an earlier resume is void; one while this resume awaits its token is kept.
       if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
       const waited = holdWhileWaiting(msg)
       if (waited === false) return
+      deliveries.track(msg)
       try {
         await handleMessage(msg)
+      } catch (error) {
+        const warning = `The message could not be delivered: ${error instanceof Error ? error.message : String(error)}. Retry sending it.`
+        deliveries.reject(msg, warning)
+        warnLog('Socket message failed', { type: msg.type, error: warning })
       } finally {
+        deliveries.finish(msg)
         waited?.()
       }
     })
@@ -593,8 +576,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         startup = value
         unregisterHibernation.refresh()
       },
+      get sleepingTranscript() {
+        return asleep?.session.transcript
+      },
       ws,
       beginStartup,
+      fallAsleep,
       cancelStartup,
       ownsStartup,
       releaseLateSession,
@@ -615,7 +602,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       DOWNLOAD_CHUNK_BYTES,
       DOWNLOAD_DRAIN,
       SEGMENT_RESPONSE_MAX_BYTES,
-      RESUME_LOCK_SAFETY_MS,
       WAKE_INPUT_READY_MS,
       SWITCH_RETURNED_WARNING,
       SWITCH_SUPERSEDED,
@@ -658,7 +644,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         // Focus and cursor reports from the client's terminal answer the stopped
         // CLI; they are not input and must not wake the chat.
         if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return
-        const action = sleepAction(msg.type)
+        const action = actionInSleep(msg, asleep.session, !!waking)
         if (action === 'wake' && msg.type === 'session:submitText' && msg.submissionId)
           sendToClient(ws, {
             type: 'session:submission',
@@ -675,7 +661,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
       }
-      if (cliPending && msg.type === 'jsonl:subagent-select') void openingAgent.select(msg.agentId)
+      if ((cliPending || asleep) && msg.type === 'jsonl:subagent-select') void openingAgent.select(msg.agentId)
       if (cliPending && msg.type === 'session:submitText' && msg.submissionId) {
         heldForStart.set(msg.submissionId, msg.data)
         sendToClient(ws, {
@@ -693,18 +679,17 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         await engineSwitch.catch(() => {})
         if (socketGone || ws.readyState !== WS.OPEN) return
         if (restartLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
-          sendActionError(ws, restartLost)
+          deliveries.reject(msg, restartLost)
           return
         }
         if (startLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
-          // A held message already got its text back (returnHeldForStart).
-          if (msg.type !== 'session:submitText' || !msg.submissionId) sendActionError(ws, startLost)
+          deliveries.reject(msg, startLost)
           return
         }
       }
       if (asleep) {
         const sleeping = asleep
-        switch (sleepAction(msg.type)) {
+        switch (actionInSleep(msg, asleep.session, !!waking)) {
           case 'warm':
             return
           case 'ignore':
@@ -731,23 +716,28 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           case 'release': {
             // A new chat or an explicit end on this socket: the sleeping chat
             // now actually ends, so its deferred SessionEnd hooks run once.
-            await sleeping.done
-            if (asleep === sleeping) {
-              asleep = null
-              authenticatedSessionId = null
-            }
             const releaseReason =
               msg.type === 'session:end'
                 ? 'explicit_end'
                 : msg.type === 'session:create'
                   ? 'replace_start'
                   : 'replace_resume'
-            await sleeping.pendingEnd.run(releaseReason)
+            await withSessionStartup(undefined, async (signal) => {
+              await startupStep(signal, 'Finishing sleeping session', () => sleeping.done)
+              await startupStep(signal, 'Running session end hooks', () => sleeping.pendingEnd.run(releaseReason))
+            })
+            if (asleep === sleeping) {
+              asleep = null
+              authenticatedSessionId = null
+            }
             if (socketGone || ws.readyState !== WS.OPEN) return
             break
           }
           case 'wake':
-            if (!(await (engineSwitch ?? wake(URGENT_WAKE.has(msg.type))))) return
+            if (!(await (engineSwitch ?? wake(URGENT_WAKE.has(msg.type))))) {
+              deliveries.reject(msg, startLost ?? 'The chat could not wake. Retry opening the chat.')
+              return
+            }
             if (socketGone || ws.readyState !== WS.OPEN) return
             break
         }
@@ -820,13 +810,7 @@ function broadcastTree(tokenId: string): void {
   if (!clients || clients.size === 0) return
 
   const tree = getSessionTree(tokenId)
-  const msg = JSON.stringify({ type: 'session:tree-update', tree })
-
-  for (const ws of clients) {
-    if (ws.readyState === WS.OPEN) {
-      ws.send(msg)
-    }
-  }
+  for (const ws of clients) sendFrameNow(ws, { type: 'session:tree-update', tree })
 }
 
 // Listen for tree changes and broadcast to affected clients.

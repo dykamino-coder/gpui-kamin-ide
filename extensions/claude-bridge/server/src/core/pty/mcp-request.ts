@@ -1,6 +1,7 @@
 import { debugLog } from '../logging'
 import type { PtySession } from '../types/pty'
 import type { McpPhases } from './mcp-trace'
+import { countMcpOutcome } from './tool-schema-counters'
 const MCP_LOG_MAX = 50
 
 export function logMcpRequest(
@@ -12,7 +13,20 @@ export function logMcpRequest(
   stickyError = true,
   phases?: McpPhases,
 ): void {
-  session.mcpLog.push({ ts: Date.now(), method, status, error, durationMs, ...(phases ? { phases } : {}) })
+  countMcpOutcome(session, method, status, error)
+  session.mcpLog.push({
+    ts: Date.now(),
+    method,
+    status,
+    error,
+    durationMs,
+    ...(phases ? { phases } : {}),
+    // The revision the engine negotiated (and, on initialize, what it asked for).
+    ...(session.mcpProtocolVersion ? { protocolVersion: session.mcpProtocolVersion } : {}),
+    ...(method === 'initialize' && session.mcpRequestedVersion
+      ? { requestedVersion: session.mcpRequestedVersion }
+      : {}),
+  })
   if (phases) debugLog('MCP tool call phases', { sessionId: session.id, method, durationMs, ...phases })
   if (session.mcpLog.length > MCP_LOG_MAX) {
     session.mcpLog = session.mcpLog.slice(-MCP_LOG_MAX)

@@ -1,8 +1,8 @@
-// A credential-free origin request with explicit transport observations. We
-// resolve the proxy, not the origin, when CONNECT delegates origin DNS.
+// A credential-free origin request with explicit transport observations; with CONNECT the proxy resolves the origin.
 import { lookup } from 'node:dns/promises'
 import net from 'node:net'
 import tls from 'node:tls'
+import { proxyTrustError } from '@kamin/bridge-contracts/tls-trust'
 import { performance } from 'node:perf_hooks'
 import type { NetworkEndpoint, NetworkResult, NetworkStage } from '../../shared/network-check'
 import { effectiveProxy, type NetworkTransport } from './transport'
@@ -208,8 +208,7 @@ export async function probeAddress(
     const addresses = await waitFor(lookup(hostname, { all: true }), controller.signal)
     if (!addresses.length) throw Object.assign(new Error('DNS returned no addresses'), { code: 'ENOTFOUND' })
     result.dns = proxy ? 'Proxy resolved; origin DNS delegated to proxy' : 'Origin resolved'
-    // Try all connection addresses, but never repeat a request after HTTP answers.
-    // A dead first IPv6 address cannot consume the entire address budget.
+    // Try every address (a dead first IPv6 must not eat the budget), never repeating after an HTTP answer.
     for (let i = 0; i < addresses.length; i++) {
       if (controller.signal.aborted) aborted(controller.signal)
       const signal = AbortSignal.any([
@@ -354,6 +353,7 @@ export async function probeAddress(
     clearTimeout(timer)
     outerSignal?.removeEventListener('abort', abort)
     result.stage = stage
+    result.error = proxyTrustError(result) ?? result.error
     result.elapsedMs = Math.round(performance.now() - start)
     result.checkedAt = new Date().toISOString()
   }

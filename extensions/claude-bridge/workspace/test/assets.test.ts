@@ -11,7 +11,11 @@ import { startWorkspaceServer } from '../src/server.js'
 async function directory(t: TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'bridgeweb-assets-'))
   assert.ok(path.resolve(root).startsWith(path.join(os.tmpdir(), 'bridgeweb-assets-')))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  // The test holds no handle here (lstat, readdir and readFile close theirs; this
+  // fixture starts no server), but Windows keeps a just-written file in delete-
+  // pending state while a scanner still has it open, so rmdir sees ENOTEMPTY:
+  // rm retries ENOTEMPTY, EBUSY and EPERM itself, as the other workspace fixtures do.
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   const app = path.join(root, 'app')
   await mkdir(path.join(app, 'assets'), { recursive: true })
   await writeFile(path.join(app, 'browser.html'), '<!doctype html><script src="/assets/ui-A123.js"></script>')

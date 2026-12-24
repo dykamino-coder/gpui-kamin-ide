@@ -45,13 +45,12 @@ The chat library (`webview/src`) reads its display preferences through the
 host's `getLayout()` / `setLayout(patch)` (the `layout:get` / `layout:set`
 channels), the same path in KaminIDE, the browser workspace and any embedder:
 
-- `hideSystemLines: boolean` — hide status/system lines (default `true`);
 - `turnSteps: 'folded' | 'expanded'` — a turn's intermediate steps (tool calls,
   their results, the model's thinking, notes between them) show as one row
   "N steps · worked T" (live while the turn runs), or as every row. Default
   `'folded'`. A turn with neither tool calls nor thinking has no steps. Questions, plan approvals, widgets, errors
   that ended the turn, compactions, visible attachments and the answer are
-  never folded. The time comes from record timestamps, so reload and replay
+  never folded. Status and system lines go with the steps. The time comes from record timestamps, so reload and replay
   show the same value. Each row folds/unfolds on its own; the header button or
   Ctrl+Shift+E expands or collapses all and stores the choice. A host that
   omits the field gets the default; the page also keeps it in its storage.

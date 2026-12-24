@@ -8,7 +8,10 @@ import { ConnectionManager } from './kaminide-tab'
 // answer leaves a receipt for the card.
 
 const managers: ConnectionManager[] = []
-afterEach(() => managers.splice(0).forEach(m => m.dispose()))
+afterEach(() => {
+  managers.splice(0).forEach(m => m.dispose())
+  vi.useRealTimers()
+})
 
 it('answers only a request this session asked, once, with a receipt', () => {
   const publish = vi.fn(), frames: any[] = []
@@ -29,24 +32,33 @@ it('answers only a request this session asked, once, with a receipt', () => {
   expect(receipts()).toEqual([['tab', { requestId: 'asked' }]])
 })
 
-it('an answer the closed socket cannot carry keeps the request and tells the card; it goes once the socket is back', () => {
+it.each(['codex', 'claude', 'antigravity'])('%s queues an answer during a ten-second outage and delivers it once on reattach', (engine) => {
+  vi.useFakeTimers()
   const publish = vi.fn(), frames: any[] = []
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
     { webContents: { send: publish } } as any, 'tab')
   managers.push(manager)
   const internal = manager as any
   internal.ws = { readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'session' })
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'session', engine })
   internal.dispatchMessage({ type: 'elicitation:request', requestId: 'asked', toolName: 'Tool', message: '?' })
   internal.ws.readyState = 3
-  expect(manager.respondElicitation('asked', 'accept', { response: 'yes' })).toBe('undelivered')
+  manager.respondElicitation('asked', 'accept', { response: 'yes' })
   const channel = (name: string) => publish.mock.calls.filter(([c]) => c === name).map(call => call.slice(1))
   expect(channel('elicitation-resolved')).toEqual([])
-  expect(channel('question-undelivered')).toEqual([['tab', expect.objectContaining({ requestId: 'asked', kind: 'elicitation' })]])
+  expect(channel('question-undelivered')).toEqual([])
+  vi.advanceTimersByTime(10_000)
   internal.ws.readyState = 1
-  expect(manager.respondElicitation('asked', 'accept', { response: 'yes' })).toBe('answered')
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'session', reattached: true, engine })
+  internal.dispatchMessage({ type: 'elicitation:request', requestId: 'asked', toolName: 'Tool', message: '?' })
+  internal.dispatchMessage({ type: 'session:open-requests', elicitations: ['asked'], mcpCalls: [] })
   expect(frames.filter(frame => frame.type === 'elicitation:response')).toHaveLength(1)
   expect(channel('elicitation-resolved')).toEqual([['tab', { requestId: 'asked' }]])
+  expect(channel('elicitation-request')).toHaveLength(1)
+  internal.dispatchMessage({ type: 'elicitation:resolved', requestId: 'asked' })
+  internal.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: [] })
+  expect(frames.filter(frame => frame.type === 'elicitation:response')).toHaveLength(1)
+  vi.useRealTimers()
 })
 
 it("carries an engine's permission request to the card with the tool's input", () => {

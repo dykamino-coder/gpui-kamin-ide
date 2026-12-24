@@ -57,17 +57,18 @@ impl RootView {
             Some((secs, tries, tries >= 45))
         };
         // Шторка переключения чата: грейс → 1.0 → фейд 140 мс → снята.
-        // Срок `COVER_TIMEOUT_MS = 2500`, как в оригинале; по сроку без
-        // подтверждения — ошибка с повтором, а не снятие над неготовым чатом.
+        // Срок по этапу (`chat_switch_retry.rs`): 2,5 с до принятия
+        // переключения, дольше — пока страница догоняет принятое; по сроку —
+        // ошибка с причиной и повтором, а не снятие над неготовым чатом.
         // Грейс: ТЁПЛАЯ сессия подтверждается (bridgeShowing false→true)
         // за доли секунды — шторка не показывается вовсе, переключение
         // выглядит мгновенным. Холодная не успевает — шторка как раньше.
-        const COVER_TIMEOUT_MS: u128 = 2500;
+        let cover_timeout_ms = self.cover_timeout_ms();
         const COVER_FADE_MS: f32 = 140.0;
         const COVER_GRACE_MS: u128 = 250;
         let chat_cover = cover_step(
             self.chat_cover,
-            COVER_TIMEOUT_MS,
+            cover_timeout_ms,
             if self.cover_skip_grace {
                 0
             } else {
@@ -76,40 +77,28 @@ impl RootView {
             COVER_FADE_MS,
         );
         let covers_chat = d.id == crate::host::webview_documents::CHAT_VIEW_ID;
+        let cover_hint = cover_failure_hint(self.cover_expect_fresh, self.cover_retries);
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
-        // Крышка: непрозрачна до готовности, потом фейд 180 мс
-        // (`.loader` → `.loaderHidden`)
-        const FADE_MS: f32 = 180.0;
-        // `LOAD_WATCHDOG_MS`: html есть, а вью так и не ожил — вместо крышки
-        // карточка Retry (`WebviewPanelView.tsx:26-31`)
-        const LOAD_WATCHDOG_MS: u128 = 20_000;
-        let mut stalled = false;
-        let cover = if crate::host::webview_documents::has_html(&d.id) {
-            let pinged = crate::web::ready(&d.id);
-            let e = self
-                .webview_cover
+        // CEF may still be recovering at 20s (12s per attempt, two retries).
+        // Do not charge the deadline of a previous document to its replacement.
+        let panel = if visible && alive {
+            self.webview_cover
                 .entry(owner.clone())
-                .or_insert_with(|| (std::time::Instant::now(), None));
-            if e.1.is_none() && pinged {
-                e.1 = Some(std::time::Instant::now());
-            }
-            stalled = crate::web::failed(&d.id)
-                || (e.1.is_none() && e.0.elapsed().as_millis() >= LOAD_WATCHDOG_MS);
-            match e.1 {
-                None => Some(1.0_f32),
-                Some(t) => {
-                    let k = t.elapsed().as_millis() as f32 / FADE_MS;
-                    if k < 1.0 { Some(1.0 - k) } else { None }
-                }
-            }
+                .or_default()
+                .frame(crate::web::panel_load(&d.id), std::time::Instant::now())
         } else {
-            None
+            self.webview_cover.remove(&owner);
+            CoverFrame::Hidden
+        };
+        let cover = match panel {
+            CoverFrame::Shown(opacity) => Some(opacity),
+            _ => None,
         };
         let pending = load.is_some_and(|(_, _, exhausted)| !exhausted)
             || cover.is_some()
             || self.chat_cover.is_some_and(|(started, cleared)| {
-                cleared.map_or(started.elapsed().as_millis() < COVER_TIMEOUT_MS, |at| {
+                cleared.map_or(started.elapsed().as_millis() < cover_timeout_ms, |at| {
                     at.elapsed().as_millis() < COVER_FADE_MS as u128
                 })
             });
@@ -137,10 +126,18 @@ impl RootView {
                     ))
                     // `.loader`: крышка поверх вебвью, пока он не
                     // отрисовался (спиннер 22 на bg-surface)
-                    .when(stalled, |c| {
-                        c.child(crate::ui::webview_skeleton::load_error(&d.id, &self.tx, p))
+                    .when(panel == CoverFrame::Failed, |c| {
+                        c.child(crate::ui::webview_skeleton::error_card(
+                            "This panel didn't start",
+                            "The page didn't become ready. Retry reloads this panel.",
+                            host_link::ShellEvent::Term(crate::events::TermEvent::RetryView(
+                                d.id.clone(),
+                            )),
+                            &self.tx,
+                            p,
+                        ))
                     })
-                    .when_some(cover.filter(|_| !stalled), |c, opacity| {
+                    .when_some(cover, |c, opacity| {
                         c.child(
                             crate::ui::webview_body::panel_overlay()
                                 .rounded(px(kamin_metrics::RADIUS_MD))
@@ -172,7 +169,7 @@ impl RootView {
                         ),
                         CoverFrame::Failed => c.child(crate::ui::webview_skeleton::error_card(
                             "This chat didn't open",
-                            "The session did not answer in time.",
+                            cover_hint,
                             host_link::ShellEvent::RetryChatSwitch,
                             &self.tx,
                             p,
@@ -180,5 +177,16 @@ impl RootView {
                     }),
             )
             .into_any_element()
+    }
+}
+
+/// Причина на карточке: переключение не принято (хост/расширение не ответили)
+/// или принято, но страница чата его не показала; второй повтор перезагружает
+/// страницу.
+fn cover_failure_hint(not_taken: bool, retries: u8) -> &'static str {
+    match (not_taken, retries) {
+        (true, _) => "KaminIDE did not hand this session to the chat. Retry asks again.",
+        (false, 0) => "The chat page has not shown this session yet. Retry asks it again.",
+        (false, _) => "The chat page still does not show it. Retry reloads the chat panel.",
     }
 }

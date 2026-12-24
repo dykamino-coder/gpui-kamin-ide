@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import os from 'node:os'
 import { emptyPlanUsage, finalizePlanUsage } from './plan-usage'
-import type { PlanUsageData } from '../../../shared/plan-usage'
+import type { PlanUsageData } from '@kamin/bridge-contracts/plan-usage'
 import { registeredTimers } from '../../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.utils.usage-control')

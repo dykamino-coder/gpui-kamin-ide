@@ -5,6 +5,33 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 describe('codex chat over the Bridge session WebSocket', () => {
+  it('stays busy between the in-progress receipt and a delayed turn/started', async () => {
+    const client = await Client.open(port)
+    try {
+      await createChat(client, { engine: 'codex' })
+      const from = client.frames.length
+      await say(client, 'fixture delayed start', 'early-rpc')
+      const read = await client.next(
+        (f) => f.type === 'session:submission' && f.id === 'early-rpc' && f.state === 'read',
+        10_000,
+        from,
+      )
+      const frames = client.frames.slice(from, client.frames.indexOf(read))
+      expect(frames.filter((f) => f.type === 'session:activity').at(-1)).toMatchObject({
+        isWorking: true,
+        promptReady: false,
+      })
+      await client.next(
+        (f) => f.type === 'session:activity' && !f.isWorking && f.promptReady,
+        10_000,
+        client.frames.indexOf(read),
+      )
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+  }, 30_000)
+
   it('a lone Escape typed in the console stops the turn; an escape sequence does not', async () => {
     const client = await Client.open(port)
     await createChat(client, { engine: 'codex' })
@@ -25,6 +52,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
   }, 30_000)
 
   it('a message sent during a turn waits for its end; the clarification steers it in; Escape returns the rest', async () => {
+    vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1') // Send now on request (the old way)
     const client = await Client.open(port)
     await createChat(client, { engine: 'codex' })
     const rpc = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
@@ -73,6 +101,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
     expect(client.entries().some((e) => text(e).includes('take it back'))).toBe(false)
     client.send({ type: 'session:end' })
     client.close()
+    vi.unstubAllEnvs()
   }, 30_000)
 
   it('publishes the account window on admission before any model turn', async () => {

@@ -1,3 +1,4 @@
+import { encodeFrame, type EncodedFrame } from '../transport/frames.js'
 // Retain serialized MCP outcomes until the owning server session acknowledges
 // settlement. Retry responses, never tools; bound memory and disconnected lifetime.
 
@@ -22,7 +23,7 @@ export interface McpResultOptions {
 }
 
 type Outcome = McpOutcome & { sessionId?: string }
-type Slot<O> = { taskOwner?: string | undefined; sessionId: string; frame: string; bytes: number; lastSentAt?: number | undefined; expires: number; promise: Promise<O>; resolve: (outcome: O) => void; reject: (error: Error) => void }
+type Slot<O> = { taskOwner?: string | undefined; sessionId: string; frame: EncodedFrame; bytes: number; lastSentAt?: number | undefined; expires: number; promise: Promise<O>; resolve: (outcome: O) => void; reject: (error: Error) => void }
 
 /** UTF-8 length without encoding the string. */
 export function utf8Length(text: string): number {
@@ -41,17 +42,18 @@ export function utf8Length(text: string): number {
 
 // Keep the session field last so a task can follow its owner to a new
 // session without decoding its immutable (possibly multi-megabyte) result.
-function encode(outcome: Outcome, sessionId: string): string {
+function encode(outcome: Outcome, sessionId: string): EncodedFrame {
   const envelope = { ...outcome }
   delete envelope.sessionId
   envelope.sessionId = sessionId
-  return JSON.stringify(envelope)
+  return encodeFrame(envelope)
 }
 
-function rebind<O>(slot: Slot<O>, sessionId: string): string {
+function rebind<O>(slot: Slot<O>, sessionId: string): EncodedFrame {
   const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + '}'
-  if (!slot.frame.endsWith(suffix)) return encode(JSON.parse(slot.frame), sessionId)
-  return slot.frame.slice(0, -suffix.length) + ',"sessionId":' + JSON.stringify(sessionId) + '}'
+  if (!slot.frame.endsWith(suffix)) return encode(JSON.parse(slot.frame) as Outcome, sessionId)
+  // Only the trailing session field of an encoded frame changes.
+  return (slot.frame.slice(0, -suffix.length) + ',"sessionId":' + JSON.stringify(sessionId) + '}') as EncodedFrame
 }
 
 export class McpResultOutbox<O extends McpOutcome = McpOutcome> {
@@ -68,7 +70,7 @@ export class McpResultOutbox<O extends McpOutcome = McpOutcome> {
   private readonly diagnostic: McpResultDiagnostic
 
   constructor(
-    private sendFrame: (frame: string, bytes: number) => boolean,
+    private sendFrame: (frame: EncodedFrame, bytes: number) => boolean,
     options: McpResultOptions = {},
   ) {
     this.byteLength = options.byteLength ?? utf8Length
@@ -81,7 +83,7 @@ export class McpResultOutbox<O extends McpOutcome = McpOutcome> {
     if (outcome.taskOwner && this.sessionId && outcome.taskOwner !== this.taskOwner) return Promise.reject(new Error('MCP result task owner mismatch'))
     if (outcome.taskOwner && outcome.taskOwner === this.taskOwner && this.sessionId) sessionId = this.sessionId
     if (this.slots.size >= MCP_RESULT_LIMITS.count) return Promise.reject(new Error('MCP result delivery count capacity exceeded'))
-    let frame: string
+    let frame: EncodedFrame
     // Reserve room for one compact failure per slot even when payload storage
     // is saturated. A finished tool must still answer its server request.
     const payloadBudget = MCP_RESULT_LIMITS.bytes - MCP_RESULT_LIMITS.count * 1024
@@ -118,6 +120,11 @@ export class McpResultOutbox<O extends McpOutcome = McpOutcome> {
     ;(this.timer as { unref?: () => void }).unref?.()
     this.trySend(outcome.requestId, slot)
     return promise
+  }
+
+  /** An outcome for `requestId` waits here for its acknowledgement. */
+  holds(requestId: string): boolean {
+    return this.slots.has(requestId)
   }
 
   attach(sessionId: string, taskOwner?: string): void {

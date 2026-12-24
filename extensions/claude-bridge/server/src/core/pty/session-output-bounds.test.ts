@@ -99,7 +99,7 @@ it('clears pending debounce on detach and uses ring replay plus resize on reatta
   reattachSession(session, fresh as never)
   vi.advanceTimersByTime(32)
   const output = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === 'session:output')
-  expect(output).toEqual([{ type: 'session:output', data: 'before detachwhile detached' }])
+  expect(output).toEqual([{ type: 'session:output', data: 'before detachwhile detached', screen: 'reconnect' }])
   expect(session.pty.resize).toHaveBeenCalledWith(119, 40)
 })
 it('cancels output timers and callbacks on teardown', () => {
@@ -113,7 +113,7 @@ it('cancels output timers and callbacks on teardown', () => {
 })
 it('includes the UTF-8 serialized new frame in the outbound budget', () => {
   ws.bufferedAmount = 16 * 1024 * 1024 - 100
-  expect(sendToClient(ws as never, { data: 'я'.repeat(100) })).toBe(false)
+  expect(sendToClient(ws as never, { type: 'session:output', data: 'я'.repeat(100) })).toBe(false)
   expect(ws.send).not.toHaveBeenCalled()
 })
 
@@ -142,7 +142,7 @@ it('replays the console exactly as the CLI wrote it, whatever its chunk boundari
   detachSession(session.id)
   reattachSession(session, fresh as never)
   const output = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === 'session:output')
-  expect(output).toEqual([{ type: 'session:output', data: '\x1b[2J\x1b[Habcd\r\nefgh\nij' }])
+  expect(output).toEqual([{ type: 'session:output', data: '\x1b[2J\x1b[Habcd\r\nefgh\nij', screen: 'reconnect' }])
 })
 
 it('bounds a console that writes without line breaks', () => {

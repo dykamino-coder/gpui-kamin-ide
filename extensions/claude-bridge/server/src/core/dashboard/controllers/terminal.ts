@@ -18,6 +18,8 @@ export function registerTerminalRoutes(api: Hono): void {
         url: '/ws/terminal',
         claude: ['interactive', 'resume', 'login', 'logout'],
         codex: ['interactive', 'resume'],
+        // The plain shell: `engine` empty, `command` "shell".
+        shell: '?engine=&command=shell',
       },
     }),
   )

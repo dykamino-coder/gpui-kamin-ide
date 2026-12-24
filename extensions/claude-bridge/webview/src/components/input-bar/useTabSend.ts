@@ -5,6 +5,7 @@
 
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { pendingAttachments as attachSignal } from '../../signals/ui'
+import { hasSubmissionContent } from '@kamin/bridge-submissions'
 import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
@@ -13,6 +14,7 @@ import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 export interface TabSendHandle {
   buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string) => string | null
+  hasContent: (text: string) => boolean
   sendToTerminal: (tabId: string, message: string, steer?: boolean) => void
   stop: (tabId: string) => void
 }
@@ -51,7 +53,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     const tabId = target ?? activeTabId.peek()
     const fileContext = tabId ? captureContext(tabId) : ''
     const trimmed = text.trim()
-    if (!trimmed && !fileContext && attachments.length === 0) return null
+    if (!fileContext && !hasSubmissionContent(text, attachments.length)) return null
     const imagePaths = attachments.length > 0 ? '\n' + attachments.map(a => a.path).join('\n') : ''
     const message = !trimmed && fileContext ? fileContext.trimStart() + imagePaths : text + fileContext + imagePaths
     if (tabId) rememberOriginal(tabId, message, { text, attachments })
@@ -73,5 +75,10 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     bridge.interruptSession(tabId)
   }
 
-  return { buildMessage, sendToTerminal, stop }
+  /** The composer's text with its pending attachments is sendable (submission contract). */
+  function hasContent(text: string): boolean {
+    return hasSubmissionContent(text, attachSignal.value.length)
+  }
+
+  return { buildMessage, hasContent, sendToTerminal, stop }
 }

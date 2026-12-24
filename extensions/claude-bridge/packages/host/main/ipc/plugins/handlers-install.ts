@@ -1,7 +1,7 @@
 // IPC handlers: install / uninstall / install-from-local-folder.
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
-import { ipcMain, BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
+import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { publishPlugin, type PluginInstall, type PluginPublication } from '../../plugins/publish'
 import { enabledDependants, assertCanEnablePlugins, resolveDependencyClosure } from '../../plugins/dependencies'
 import type { PluginCatalog } from '../../plugins/catalog'
@@ -14,6 +14,9 @@ import {
   readEffectivePluginManifest,
 } from '../../plugin-helpers'
 import crypto from 'crypto'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { livePages } from '../../live-pages'
+import { pluginStateChanged } from '../../plugins/plugin-state'
 
 export interface PendingPluginHookApproval {
   pluginId: string
@@ -55,14 +58,40 @@ export async function getPendingHookApproval(pluginId: string, pluginRoot: strin
   return approval
 }
 
-export async function getHookApprovalReviewMarker(pluginId: string): Promise<string | null> {
-  const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === pluginId)
-  if (!plugin) return null
-  const approval = await collectHookApprovalEntries(pluginId, plugin.installPath)
-  return hookReviewMarker(approval.hooks.map(hook => hook.hash))
+/** What a review showed when its button was pressed. */
+export interface SeenReview { hooks?: string[]; approved: string[] }
+
+function assertSeen(pluginId: string, seen: readonly string[], now: readonly string[]): void {
+  const [a, b] = [new Set(seen), new Set(now)]
+  if (a.size === b.size && [...a].every(hash => b.has(hash))) return
+  throw new Error(`The hook review of ${pluginId} changed after it was opened. Nothing was saved.`)
 }
 
-export async function listPendingHookApprovals(): Promise<PendingPluginHookApproval[]> {
+export async function getHookApprovalReviewMarker(pluginId: string, seen?: SeenReview): Promise<string | null> {
+  const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === pluginId)
+  const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map(hook => hook.hash) : []
+  if (seen?.hooks) assertSeen(pluginId, seen.hooks, hooks)
+  return plugin ? hookReviewMarker(hooks) : null
+}
+
+/** The record to store. Read, check and write happen in one step of the host, so
+ *  an answer given meanwhile in another page is never overwritten. */
+export function reviewedHashes(pluginId: string, stored: unknown, hashes: string[], seen?: SeenReview): string[] {
+  if (seen) assertSeen(pluginId, seen.approved, Array.isArray(stored) ? stored : [])
+  return [...new Set(hashes)]
+}
+
+const uploads = new Set<Promise<unknown>>()
+
+/** Reviewed hooks going to the server: until then they neither wait nor are known there. */
+export async function trackHookUpload<T>(upload: Promise<T>): Promise<T> {
+  uploads.add(upload)
+  try { return await upload } finally { uploads.delete(upload) }
+}
+
+/** `uploaded`: answers once the reviews saved so far have reached the server, or failed to. */
+export async function listPendingHookApprovals(uploaded = false): Promise<PendingPluginHookApproval[]> {
+  if (uploaded) await Promise.allSettled(uploads)
   const pending = await Promise.all((await listEnabledInstalledPlugins())
     .map(plugin => getPendingHookApproval(plugin.key, plugin.installPath)))
   return pending.filter((entry): entry is PendingPluginHookApproval => entry !== null)
@@ -71,11 +100,13 @@ export async function listPendingHookApprovals(): Promise<PendingPluginHookAppro
 export async function requestHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<void> {
   const pending = await getPendingHookApproval(pluginId, pluginRoot, catalog)
   if (!pending) return
-  // Chat and Customize can belong to different BridgeHost sinks. Registration
-  // order must not decide which approval UI receives a new request.
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('plugin-hooks:awaiting-approval', pending)
-  }
+  for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:awaiting-approval', pending)
+}
+
+/** Every page drops this plugin's open review and re-reads what it shows of it. */
+export function announceHookReview(pluginId: string): void {
+  pluginStateChanged('changed')
+  for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:reviewed', pluginId)
 }
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {

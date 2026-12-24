@@ -14,7 +14,7 @@
 //
 // `raw()` is the general case: every bridge channel by name, so the surface
 // covers all of Bridge without this file having to enumerate it.
-import { resumeNotFoundError } from '@kamin/bridge-client/session/resume-not-found'
+import { resumeNotFoundError } from '@kamin/bridge-client/transcript'
 import { switchChatEngine } from './switch-chat-engine'
 import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
 import { LEGACY_ENGINE, type AgentEngine, type KaminBridgeApi } from '@kamin/bridge-contracts/types'
@@ -128,7 +128,7 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
         throw new Error('Chat is not ready to switch')
       if (engine === undefined || !isModelSelection(model, engine)) throw new Error('Invalid engine or model')
       if ((tab.engine ?? LEGACY_ENGINE) === engine) bridge.changeModel(tabId, model, engine)
-      else switchChatEngine(bridge, tabId, model, engine)
+      else if (!switchChatEngine(bridge, tabId, model, engine)) throw new Error('A switch of this chat is running')
     },
 
     /** Awaits the switch: the new tab's transcript has to replay and bind, and

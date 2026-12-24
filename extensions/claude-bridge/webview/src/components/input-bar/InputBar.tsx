@@ -25,7 +25,7 @@ import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
 import { ScrollDownPill } from './ScrollDownPill'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
-import { RESUME_NOT_FOUND } from '@kamin/bridge-client/session/resume-not-found'
+import { RESUME_NOT_FOUND } from '@kamin/bridge-client/transcript'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
@@ -42,7 +42,7 @@ import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 export function InputBar({ children }: { children?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [hasText, setHasText] = useState(false)
+  const [, setHasText] = useState(false) // re-renders the send controls as text comes and goes
   // Send pressed before the chat could take it (see send-gate).
   const [held, setHeld] = useState<{ tabId: string; steer: boolean; since: number } | null>(null)
 
@@ -104,7 +104,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const saveFailure = tabId ? draftSaveFailures.value.get(tabId) : undefined
   const currentOwner = tabId ? captureDraftOwner() : undefined
   const currentOperations = operations.filter((op) => op.owner === currentOwner)
-  const sendMode: SendMode = isBusy && !hasText ? 'stop' : 'send'
+  const sendMode: SendMode = isBusy && !(currentOperations.length === 0 && send.hasContent(textareaRef.current?.value ?? '')) ? 'stop' : 'send'
   const preparationType =
     currentOperations.find((op) => op.type !== 'file' && op.type !== 'file-picker')?.type ??
     currentOperations[0]?.type ??
@@ -207,7 +207,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
     ) {
       e.preventDefault()
       e.stopPropagation()
-      if (hasText) handleButtonClick(true)
+      if (sendMode === 'send') handleButtonClick(true)
       return
     }
     if (slashState.visible && e.key !== 'Escape') {
@@ -382,7 +382,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
             steer={
               canSteer
                 ? {
-                    ready: hasText && currentOperations.length === 0,
+                    ready: sendMode === 'send' && currentOperations.length === 0,
                     run: () => {
                       handleButtonClick(true)
                       textareaRef.current?.focus()

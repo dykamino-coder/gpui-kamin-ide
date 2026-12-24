@@ -4,9 +4,13 @@
 //   custom   (4) — explicit user /rename <name> or native custom-title
 //   ai       (3) — engine-generated title (Claude ai-title, Antigravity summary DB)
 //   osc      (2) — PTY OSC 0/2 terminal title
-//   saved  (1.5) — native IDE cache with unknown original title provenance
-//   prompt   (1) — first prompt, only when there is no saved or generated name
+//   prompt   (1) — first prompt, only when there is no generated name
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
+//
+// An IDE name the person did not type is not a title source at all: it is the
+// IDE's automatic "Session N" or this server's own title echoed back. Records
+// such names left in transcripts (`ai-title` with `nativeSaved`, written by
+// 1.0.182 candidates) are ignored when read; see isIdeCachedTitle.
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -15,15 +19,19 @@ import { promptDisplayText } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
 
-export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'saved' | 'custom'
+export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
 
 const SOURCE_RANK: Record<TitleSource, number> = {
   fallback: 0,
   osc: 2,
   ai: 3,
   prompt: 1,
-  saved: 1.5,
   custom: 4,
+}
+
+/** A title record an IDE wrote from a name the person did not type. */
+export function isIdeCachedTitle(entry: unknown): boolean {
+  return !!entry && typeof entry === 'object' && (entry as { nativeSaved?: unknown }).nativeSaved === true
 }
 
 interface TitleState {
@@ -150,7 +158,6 @@ function stripNoise(text: string): string {
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/\s+/g, ' ')
     .trim()
 }
 
@@ -193,8 +200,9 @@ export function extractTranscriptTitle(entry: JsonlEntry): { title: string; sour
     return title ? { title, source: 'custom' } : null
   }
   if (entry.type === 'ai-title') {
+    if (isIdeCachedTitle(raw)) return null
     const title = sanitizeSessionTitle(raw.aiTitle)
-    return title ? { title, source: raw.nativeSaved === true ? 'saved' : 'ai' } : null
+    return title ? { title, source: 'ai' } : null
   }
   return null
 }

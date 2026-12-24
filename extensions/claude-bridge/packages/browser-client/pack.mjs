@@ -3,7 +3,7 @@
 // The tarball name is stable: kaminide-bridge-browser-client-<version>.tgz. Its
 // version defaults to the Bridge server version of this checkout, the same
 // version as the matching @kaminide/bridge-workspace-host tarball.
-import { execFileSync } from 'node:child_process'
+import { runNpm } from '../pack-npm.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -22,7 +22,7 @@ const version = argument('--version') ?? serverVersion
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version)) throw new Error('--version must be semver')
 const destination = path.resolve(argument('--out') ?? path.join(here, 'dist-packages'))
 const stage = path.join(destination, 'browser-client')
-const files = ['index.js', 'index.js.map', 'index.d.ts', 'preview.js', 'preview.js.map', 'preview.d.ts']
+const files = ['index.js', 'index.d.ts', 'preview.js', 'preview.d.ts']
 for (const file of files) if (!fs.existsSync(path.join(here, 'dist', file))) throw new Error(`dist/${file} is missing; run npm run build first`)
 fs.rmSync(stage, { recursive: true, force: true })
 fs.mkdirSync(stage, { recursive: true })
@@ -56,8 +56,8 @@ fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
     .map(name => [name, { optional: true }])),
 }, null, 2) + '\n')
 
-const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', destination], {
-  cwd: stage, encoding: 'utf8', shell: process.platform === 'win32',
+const [packed] = JSON.parse(runNpm(['pack', '--json', '--pack-destination', destination], {
+  cwd: stage, encoding: 'utf8',
 }))
 const expected = `kaminide-bridge-browser-client-${version}.tgz`
 if (packed.filename !== expected) throw new Error(`Unexpected tarball name ${packed.filename}`)

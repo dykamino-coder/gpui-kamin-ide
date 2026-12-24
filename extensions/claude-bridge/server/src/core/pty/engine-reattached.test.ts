@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { parseSessionStatus } from './session-statusline-snapshot'
+import { parseSessionStatus } from '@kamin/bridge-contracts/session-usage'
 import { sessionUsagePublisher } from './usage-publisher'
 import { claudeReattached } from './engine-reattached'
 

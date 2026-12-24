@@ -10,6 +10,8 @@ import type { Hono } from 'hono'
 import { debugLog } from '../logging'
 import { withUserSyncLock } from './lock'
 import { createSyncRoutes, requireOwnedToken } from './routes'
+import { registerDownloadMirrorRoute } from './download-mirrors'
+import { registerCompatibilityRoute } from './plugin-compatibility'
 import { recordSyncOff, resolveSyncBase } from './storage'
 
 const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
@@ -36,6 +38,8 @@ export function removeSyncSnapshots(hash: string, base = resolveSyncBase()): num
  *  removes its snapshots, under the same lock as its uploads. */
 export function createSyncApi(): Hono {
   const api = createSyncRoutes()
+  registerCompatibilityRoute(api)
+  registerDownloadMirrorRoute(api)
   api.delete('/api/sync/:tokenId', async (c) => {
     const authError = await requireOwnedToken(c)
     if (authError) return authError

@@ -3,10 +3,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { antigravityToolLoading, undeclaredBuiltins } from './antigravity-eager-tools'
+import { ownGatewaySchema } from './antigravity-schema-files'
 import { bridgeToolGate } from './antigravity-tool-gate'
 import { mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import type { PtySession } from '../types/pty'
 
 const BUILTINS = MCP_TOOLS.map((tool) => tool.name).filter((name) => !name.startsWith('preview_'))
@@ -23,20 +24,12 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('keeps the common tools eager and specialist tools discoverable, whatever the catalog', () => {
-    const specialist = [
-      'preview_mount',
-      'preview_update',
-      'preview_unmount',
-      'LspDefinition',
-      'LspReferences',
-      'LspHover',
-      'LspDiagnostics',
-      'EnterWorktree',
-      'ExitWorktree',
-      'NotebookEdit',
-      'ShowWidget',
-      'PushNotification',
+  it('keeps the shared set, the 06.12 reservation and the plan tools eager and every other tool discoverable, whatever the catalog', () => {
+    // Exactly the 16 of 1.0.185: the shared set, the 06.12 reservation, plan and skills.
+    const upFront = [
+      ...['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'AskUserQuestion'],
+      ...['BashOutput', 'KillShell', 'WebFetch', 'TodoList', 'TodoWrite'],
+      ...PLAN,
     ]
     const subsets = [
       MCP_TOOLS.map((t) => t.name),
@@ -54,14 +47,36 @@ describe('antigravityToolLoading', () => {
         const declared = { ...host, tools: [...tools] }
         for (const registered of [external(count, size), external(count, size).reverse()]) {
           const catalog = sessionToolCatalog(source(registered, declared)).tools.map((tool) => tool.name)
-          const { eager, onDemand } = antigravityToolLoading(source(registered, declared))
+          const { eager, onDemand } = antigravityToolLoading(source(registered, declared), 'lazy')
           const expected = catalog.filter(
-            (name) => (tools.includes(name) && !specialist.includes(name)) || PLAN.includes(name),
+            (name) => (tools.includes(name) && upFront.includes(name)) || PLAN.includes(name),
           )
           expect(eager).toEqual(expected)
           expect(onDemand).toEqual(catalog.filter((name) => !expected.includes(name)))
         }
       }
+  })
+})
+
+describe('the 06.12 many-external-tools case, modelled', () => {
+  // agy keeps up-front declarations within one shared budget and drops the
+  // largest without a message (Read, Edit, Glob, Grep, Bash, PowerShell were
+  // the ones lost). Model: the up-front schemas of a lazy chat are the shared
+  // set, do not grow with the client's external tools (those stay on demand)
+  // and stay small. The live pass on agy is the gate.
+  const upFrontBytes = (registered: ReturnType<typeof external>) => {
+    const { tools } = sessionToolCatalog(source(registered))
+    const eager = new Set(antigravityToolLoading(source(registered), 'lazy').eager)
+    return JSON.stringify(tools.filter((tool) => eager.has(tool.name))).length
+  }
+
+  it('declares the same small set up front with 0 or 400 large external tools', () => {
+    const none = upFrontBytes(external(0, 0))
+    expect(upFrontBytes(external(400, 4000))).toBe(none)
+    expect(none).toBeLessThan(13 * 1024)
+    const { eager, onDemand } = antigravityToolLoading(source(external(400, 4000)), 'lazy')
+    for (const name of ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell']) expect(eager).toContain(name)
+    expect(onDemand.filter((name) => name.startsWith('ext_'))).toHaveLength(400)
   })
 })
 
@@ -159,6 +174,36 @@ describe('bridgeToolGate', () => {
   it("reads only the schemas of this chat's own tools, not another chat's", () => {
     expect(read(path.join(root, 'ext_1.json'))).toBe('auto_approve')
     expect(read(path.join(root, 'ext_9.json'))).toBe('deny')
+  })
+
+  it('can read and invoke every deferred tool with a large external catalog', () => {
+    const chat = session()
+    chat.registeredTools = external(400, 400)
+    const schemas = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-catalog-'))
+    const check = (name: string, args: unknown) =>
+      bridgeToolGate(chat, { name, args }, 'bridge', schemas, 'plan').decision
+    try {
+      const { onDemand } = antigravityToolLoading(chat, 'lazy')
+      expect(onDemand.length).toBeGreaterThan(400)
+      const catalog = new Map(sessionToolCatalog(chat).tools.map((tool) => [tool.name, tool]))
+      for (const ToolName of onDemand) {
+        const Path = path.join(schemas, ToolName + '.json')
+        fs.writeFileSync(Path, 'other chat')
+        expect(check('read_file', { Path }), ToolName).toBe('auto_approve')
+        const tool = catalog.get(ToolName)!
+        expect(JSON.parse(ownGatewaySchema(chat, Path, schemas)!)).toEqual({
+          name: ToolName,
+          description: tool.description,
+          parameters: tool.inputSchema,
+        })
+        expect(check('call_mcp_tool', { ServerName: 'bridge', ToolName, Arguments: {} }), ToolName).toBe('auto_approve')
+      }
+      chat.registeredTools = []
+      expect(check('read_file', { Path: path.join(schemas, 'ext_0.json') })).toBe('deny')
+      expect(check('call_mcp_tool', { ServerName: 'bridge', ToolName: 'ext_0', Arguments: {} })).toBe('deny')
+    } finally {
+      fs.rmSync(schemas, { recursive: true, force: true })
+    }
   })
 
   it('explains denied delegation without echoing private tool arguments', () => {

@@ -2,11 +2,11 @@
 // (Sprint 5 / Stage E1). Used for the "Sync base" + "Token dir" rows.
 
 import type { JSX } from 'preact'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 
 export function SyncPathRow({ label, value }: { label: string; value: string }): JSX.Element {
   async function copy(): Promise<void> {
-    await copyWithToast(value, 'Path copied')
+    await copyWithFeedback(value, 'Path copied')
   }
   return (
     <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-bottom:6px;font-family:ui-monospace,Consolas,monospace;font-size:var(--fs-code)">

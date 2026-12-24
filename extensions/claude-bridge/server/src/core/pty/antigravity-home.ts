@@ -25,6 +25,7 @@
 // servers on one volume are refused by the shared home lock (codex-home-lock.ts).
 // ============================================================================
 
+import { eventBus } from '../events/bus'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -272,78 +273,72 @@ function mergeJson(file: string, keys: Record<string, unknown>): void {
   writeAtomic(file, JSON.stringify(merged))
 }
 
-// Sign-in of the shared Google account, as last observed by a session: false
-// after the CLI asked for a sign-in, true after a turn completed, null (unknown)
-// before either. Reported on the dashboard and used to refuse new chats.
-let signedIn: boolean | null = null
+// agy does not promise a credential filename. Check both known locations
+// using metadata only. Neither polling nor chat admission should start a CLI.
+function tokenMetadata(): { modified: number | null; error: string | null } {
+  const home = defaultAntigravityHome()
+  let modified: number | null = null
+  let error: string | null = null
+  for (const dir of [home, path.join(home, '.gemini', 'antigravity-cli')]) {
+    try {
+      const file = fs.statSync(path.join(dir, 'antigravity-oauth-token'), { throwIfNoEntry: false })
+      if (file?.isFile() && file.size > 0) modified = Math.max(modified ?? 0, file.mtimeMs)
+    } catch (cause) {
+      const code = (cause as NodeJS.ErrnoException).code ?? 'IO_ERROR'
+      error = `Antigravity token storage metadata check failed (${code})`
+    }
+  }
+  return { modified, error: modified === null ? error : null }
+}
 
-let signedInAt = 0
+let signedIn: boolean | null = null
+let refusedAt = 0
+let confirmedWithoutFile = false
 let accountObservation: string | undefined
 
 export function antigravityAccountObservedAt(): string | undefined {
   return accountObservation
 }
 
-export function observeAntigravitySignIn(value: boolean): void {
+export function observeAntigravitySignIn(value: boolean, source: 'admin' | 'session' = 'session'): void {
+  const changed = signedIn !== value
   signedIn = value
-  signedInAt = Date.now()
+  if (!value) {
+    confirmedWithoutFile = false
+    refusedAt = Date.now()
+  } else if (source === 'admin') {
+    // A successful login/status may use a store we cannot identify. The
+    // dashboard refresh triggered below must not immediately revoke it.
+    confirmedWithoutFile = tokenMetadata().modified === null
+  }
   accountObservation = observationTime()
+  if (changed || source === 'admin')
+    eventBus.emit('antigravity:account-updated', { engine: 'antigravity', loggedIn: value })
 }
 
-/** What a session last saw; null until one has run. Chats are admitted on this alone. */
+function reconcileFile(modified: number | null): void {
+  if (modified === null) return
+  confirmedWithoutFile = false
+  // New credentials invalidate the old refusal. Only the CLI confirms login.
+  if (signedIn === false && modified > refusedAt) signedIn = null
+}
+
 export function antigravityObservedSignIn(): boolean | null {
-  // A token written after the CLI asked for a sign-in means the administrator
-  // has signed in since: the refusal no longer stands.
-  if (signedIn === false && tokenWrittenAt() > signedInAt) signedIn = null
+  if (signedIn === false) reconcileFile(tokenMetadata().modified)
   return signedIn
 }
 
-// File token storage of agy 1.5.20 under AGY_CLI_FORCE_FILE_TOKEN_STORAGE, seen
-// after a real sign-in: <home>/.gemini/antigravity-cli/antigravity-oauth-token.
-const ANTIGRAVITY_TOKEN_FILES = new Set(['antigravity-oauth-token'])
-
-/** When the token file was last written (metadata only); 0 when absent or unreadable. */
-function tokenWrittenAt(): number {
-  let latest = 0
-  for (const name of ANTIGRAVITY_TOKEN_FILES) {
-    try {
-      const file = path.join(defaultAntigravityHome(), '.gemini/antigravity-cli', name)
-      latest = Math.max(latest, fs.statSync(file).mtimeMs)
-    } catch {
-      // absent
-    }
-  }
-  return latest
-}
-
-/** Refresh the dashboard account state using token storage metadata only. */
+/** The dashboard and the interactive driver's startup use the same evidence. */
 export function antigravityAccount(fresh = false): { loggedIn: boolean | null; error: string | null } {
-  if (!fresh && antigravityObservedSignIn() !== null) return { loggedIn: signedIn, error: null }
+  if (!fresh && signedIn === true) return { loggedIn: true, error: null }
+  const { modified, error } = tokenMetadata()
+  if (error) return { loggedIn: fresh ? null : signedIn, error }
   accountObservation = observationTime()
-  // Metadata only: never read credentials or launch the CLI.
-  const dirs = [defaultAntigravityHome(), path.join(defaultAntigravityHome(), '.gemini/antigravity-cli')]
-  try {
-    for (const dir of dirs) {
-      let names: string[]
-      try {
-        names = fs.readdirSync(dir)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
-        throw error
-      }
-      for (const name of names.filter((n) => ANTIGRAVITY_TOKEN_FILES.has(n))) {
-        const metadata = fs.statSync(path.join(dir, name))
-        if (metadata.isFile() && metadata.size > 0) return { loggedIn: true, error: null }
-      }
-    }
-    // Persist a confirmed end of an observed session; ordinary polling must not
-    // resurrect its previous `true`. Metadata alone still does not admit chats.
-    if (signedIn !== null) observeAntigravitySignIn(false)
-    return { loggedIn: false, error: null }
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? 'IO_ERROR'
-    return { loggedIn: null, error: `Antigravity token storage metadata check failed (${code})` }
-  }
+  reconcileFile(modified)
+  if (modified !== null) return { loggedIn: signedIn !== false, error: null }
+  if (confirmedWithoutFile) return { loggedIn: true, error: null }
+  if (signedIn === true) observeAntigravitySignIn(false)
+  return { loggedIn: false, error: null }
 }
 
 /** What a chat is told; no link or code — the administrator signs in. */
@@ -356,4 +351,7 @@ export function releaseAntigravityHomeForTests(): void {
   held = undefined
   prepared = undefined
   signedIn = null
+  confirmedWithoutFile = false
+  refusedAt = 0
+  accountObservation = undefined
 }

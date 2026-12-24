@@ -1,6 +1,6 @@
 import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderItem } from '@kamin/bridge-contracts/folder-transfer'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { encodeBase64 } from '../utils/base64'
+import { encodeBase64 } from '@kamin/bridge-ui/base64'
 import { startDraftOperation, type DraftOwner } from './draft-owner'
 
 export const FOLDER_EXT = '/'

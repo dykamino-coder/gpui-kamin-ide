@@ -143,7 +143,7 @@ export function antigravityEndpoints(
   const setup = (host: string, accounts: string) =>
     endpoint(
       `${host}/v1internal:loadCodeAssist`,
-      `${accounts} account model service authentication`,
+      `${accounts} account · Anonymous connectivity check only. Model access and region eligibility are untested.`,
       [401],
       'POST',
       googleAuth,

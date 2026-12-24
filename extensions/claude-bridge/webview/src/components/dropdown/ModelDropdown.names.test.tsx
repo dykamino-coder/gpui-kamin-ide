@@ -124,8 +124,8 @@ describe('a model is named by its engine, connected or not', () => {
   })
 
   it('prefers the last server label to a built-in default and saves a fast reply received before startup', () => {
-    keepModelNames({ claude: [{ id: 'opus', model: 'claude-opus-5-5', displayName: 'Server Opus' }] }, () => {})
-    expect(trigger('claude', 'claude-opus-5-5').label).toBe('Server Opus')
+    keepModelNames({ claude: [{ id: 'opus', model: 'claude-opus-5-6', displayName: 'Server Opus' }] }, () => {})
+    expect(trigger('claude', 'claude-opus-5-6').label).toBe('Server Opus')
     receiveEngineModels({ engine: 'codex', models: [sol] })
     keepModelNames({}, names => f.saved.push(names))
     expect(f.saved.at(-1)).toMatchObject({ codex: [{ displayName: sol.displayName }] })

@@ -40,6 +40,8 @@ const PEER_FORMS: Record<string, string> = {
   'mid-turn prefix line': `${PEER_PREFIX} while you were working:\n${tag('child-e', 'EPSILON')}\n\n${NOTE}`,
   'system notice with the shut-down child': `${PEER_PREFIX}:\n${shutdown}\n\n${NOTE}`,
   'several messages in one delivery': `${idle('child-a')}\n\n${tag('child-b', 'BETA 2')}`,
+  'agent report': '<agent-message from="reviewer">\nReview done\n</agent-message>',
+  'agent report after the prefix line': `${PEER_PREFIX}:\n<agent-message from="reviewer">\nReview done\n</agent-message>\n\n${NOTE}`,
   'cross-session wrapper': '<cross-session-message from="peer">hello</cross-session-message>',
 }
 
@@ -81,6 +83,17 @@ describe('transcript roles', () => {
       expect(isPeerEnvelope(text)).toBe(false)
       expect(isMainChatUserEntry(user(text))).toBe(true)
     }
+  })
+
+  it("treats a prompt the Bridge delivered through Claude's plugin channel as the user's", () => {
+    // Claude CLI 2.1.336 writes every Bridge-delivered prompt with this origin
+    // (live 1.0.183 candidate): the chat hid these rows and lost their title.
+    const delivered = user('Name three primary colors', {
+      origin: { kind: 'plugin', name: 'kamin-bridge', asUser: true },
+    })
+    expect(isMainChatUserEntry(delivered)).toBe(true)
+    expect(extractTranscriptTitle(delivered)).toEqual({ title: 'Name three primary colors', source: 'prompt' })
+    expect(isMainChatUserEntry(user('plugin text', { origin: { kind: 'plugin', name: 'other' } }))).toBe(false)
   })
 
   it('decides by the structural fields first', () => {

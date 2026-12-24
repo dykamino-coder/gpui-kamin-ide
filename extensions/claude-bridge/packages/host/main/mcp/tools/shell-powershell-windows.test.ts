@@ -111,6 +111,38 @@ for (const [name, executable] of engines) {
   )
 
   it.skipIf(process.platform !== 'win32' || !fs.existsSync(executable))(
+    `${name}: exit code 1 of a last statement whose failure is not in the output names it`,
+    async () => {
+      fixture.executable = executable
+      const { powerShellExecute } = await import('./shell')
+      const missing = path.join(os.tmpdir(), 'bridge-missing-folder-' + process.pid)
+      const text = async (command: string) => {
+        const result = await powerShellExecute({ command })
+        expect(result.exitCode).toBe(1)
+        return result.content[0].text.replaceAll('\r\n', '\n')
+      }
+      // Suppressed by the command itself: no error record exists to quote.
+      expect(await text(`Write-Output a; Get-ChildItem '${missing}' -ErrorAction Ignore`)).toBe(
+        `Exit code 1\na\n[Exit code 1: the last statement \`Get-ChildItem '${missing}' -ErrorAction Ignore\` failed; ` +
+          'its error was suppressed, so PowerShell kept no error record.]',
+      )
+      // Suppressed output, kept record: the record is quoted.
+      expect(await text(`$x = Get-Item '${missing}' -ErrorAction SilentlyContinue`)).toMatch(
+        /^Exit code 1\n\[Exit code 1: the last statement `\$x = Get-Item '[^']+' -ErrorAction SilentlyContinue` failed with Get-Item: .+ \(its error output was suppressed\)\.\]$/,
+      )
+      // A native program: PowerShell reports 1, the result names its own code.
+      expect(await text('Write-Output a; cmd /d /c exit 3')).toBe(
+        'Exit code 1\na\n[Exit code 1: the last statement `cmd /d /c exit 3` exited with code 3.]',
+      )
+      // An error already in the output explains itself: nothing is added.
+      expect(await text("Write-Output a; Write-Error 'boom'")).not.toContain('[Exit code 1:')
+      // A suppressed failure before a later statement is not the command's status.
+      expect((await powerShellExecute({ command: `Get-ChildItem '${missing}' -ErrorAction Ignore; 'b'` })).exitCode).toBe(0)
+    },
+    5 * START_MS,
+  )
+
+  it.skipIf(process.platform !== 'win32' || !fs.existsSync(executable))(
     `${name}: buffered output keeps every line, one table header, live streaming and host order`,
     async () => {
       fixture.executable = executable

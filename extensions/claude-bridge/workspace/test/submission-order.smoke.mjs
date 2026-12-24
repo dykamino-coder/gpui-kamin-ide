@@ -23,6 +23,17 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   send({ ...activity, isWorking: false, promptReady: true })
   await page.waitForFunction(() => !window.bridgeCmd.state().working && window.bridgeCmd.state().promptReady)
   const input = page.locator('#prompt-input')
+  // A hook can reject a submission before the CLI ever changes its activity.
+  // No further readiness event is guaranteed. The next send must still work.
+  await input.fill('refuse-this')
+  await input.press('Enter')
+  const refused = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'refuse-this')
+  send({ type: 'session:submission', id: refused.submissionId, state: 'cancelled',
+    rejected: true, text: refused.data, warning: 'Hook refused', restore: { text: refused.data, attachments: [] } })
+  await page.waitForFunction(() => {
+    const state = window.bridgeCmd.state()
+    return state.promptReady && !state.busy && document.querySelector('#prompt-input')?.value === 'refuse-this'
+  })
   await input.fill('hello-early')
   await input.press('Enter')
   const submitted = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'hello-early')
@@ -51,8 +62,11 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   await input.fill('unsent next prompt')
   const draft = () => page.evaluate(async id =>
     (await window.kaminBridge.invoke('workspace:draft:get', id))?.value?.text, tab.id)
-  await page.waitForFunction(async id =>
-    (await window.kaminBridge.invoke('workspace:draft:get', id))?.value?.text === 'unsent next prompt', tab.id)
+  // waitForFunction takes the promise of an async condition for a pass, so poll here.
+  for (const end = Date.now() + 8000; await draft() !== 'unsent next prompt';) {
+    assert.ok(Date.now() < end, 'the draft typed after a send was not saved')
+    await page.waitForTimeout(50)
+  }
   send({ type: 'session:submission', id: submitted.submissionId, state: 'cancelled',
     rejected: true, text: submitted.data, restore: { text: submitted.data, attachments: [] } })
   send({ ...activity, isWorking: true, promptReady: false })

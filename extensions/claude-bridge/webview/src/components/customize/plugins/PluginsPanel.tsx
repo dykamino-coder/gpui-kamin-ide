@@ -6,6 +6,7 @@ import type { MarketplaceInfo, MarketplacePlugin } from '@kamin/bridge-contracts
 import { PluginsTabs } from './PluginsTabs'
 import { MarketplaceRow } from './MarketplaceRow'
 import { MarketplaceCloneForm } from './MarketplaceCloneForm'
+import { PluginFeedback } from './PluginFeedback'
 import { PluginsGrid } from './PluginsGrid'
 import { PluginCard } from './PluginCard'
 import { showToast } from '../../../signals/toasts'
@@ -332,43 +333,42 @@ export function PluginsPanel(): JSX.Element {
           onSearchChange={setSearch}
         />
       </div>
-
-      {showMarketplaceRow && (
-        <MarketplaceRow
-          marketplaces={marketplaces}
-          selectedName={selectedMarketplace}
-          onSelect={handleMarketplaceSelect}
-          onRefresh={handleRefresh}
-          onAddGithubOrUrl={() => setShowCloneForm(true)}
-          onAddLocal={handleLocalPlugin}
-          allowAdd={tab === 'personal'}
-        />
-      )}
-
-      {showCloneForm && (
-        <MarketplaceCloneForm
-          onDone={handleCloneDone}
-          onCancel={() => setShowCloneForm(false)}
-        />
-      )}
-
-      {bgRefreshing && (
-        <div class={styles.bgBar} role="status" aria-live="polite">
-          <div
-            class={styles.bgBarFill}
-            style={{ width: loadProgress && loadProgress.total > 0 ? `${Math.round((loadProgress.done / loadProgress.total) * 100)}%` : '100%' }}
-            data-indeterminate={loadProgress ? undefined : 'true'}
+      <PluginFeedback>
+        {showMarketplaceRow && (
+          <MarketplaceRow
+            marketplaces={marketplaces}
+            selectedName={selectedMarketplace}
+            onSelect={handleMarketplaceSelect}
+            onRefresh={handleRefresh}
+            onAddGithubOrUrl={() => setShowCloneForm(true)}
+            onAddLocal={handleLocalPlugin}
+            allowAdd={tab === 'personal'}
           />
-          <span class={styles.bgBarLabel}>
-            <i class="fas fa-rotate fa-spin" /> Refreshing{loadProgress ? ` ${loadProgress.done + 1}/${loadProgress.total}` : '…'}
-            {loadProgress?.current ? ` · ${loadProgress.current}` : ''}
-          </span>
-        </div>
-      )}
+        )}
 
-      <PluginsGrid>
-        {content}
-      </PluginsGrid>
+        {showCloneForm && (
+          <MarketplaceCloneForm
+            onDone={handleCloneDone}
+            onCancel={() => setShowCloneForm(false)}
+          />
+        )}
+
+        {bgRefreshing && (
+          <div class={styles.bgBar} role="status" aria-live="polite">
+            <div
+              class={styles.bgBarFill}
+              style={{ width: loadProgress && loadProgress.total > 0 ? `${Math.round((loadProgress.done / loadProgress.total) * 100)}%` : '100%' }}
+              data-indeterminate={loadProgress ? undefined : 'true'}
+            />
+            <span class={styles.bgBarLabel}>
+              <i class="fas fa-rotate fa-spin" /> Refreshing{loadProgress ? ` ${loadProgress.done + 1}/${loadProgress.total}` : '…'}
+              {loadProgress?.current ? ` · ${loadProgress.current}` : ''}
+            </span>
+          </div>
+        )}
+
+        <PluginsGrid>{content}</PluginsGrid>
+      </PluginFeedback>
     </div>
   )
 }

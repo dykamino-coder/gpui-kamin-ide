@@ -3,6 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { exportTranscripts } from './export-transcripts'
+import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/protocol'
 
 let dir: string
 const base = 'https://fixture.invalid/api/dashboard/transcripts'
@@ -20,7 +21,8 @@ it('reads through an exact range boundary without an extra request and stops at 
   const progress = vi.fn()
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     expect(init.redirect).toBe('error')
-    expect(init.headers).toEqual({ Authorization: 'Bearer test-token' })
+    // The token, and the HTTP wire every Bridge request names.
+    expect(init.headers).toEqual({ [WIRE_HEADER]: String(WIRE.http), Authorization: 'Bearer test-token' })
     if (url === base) return Response.json({ transcripts: [
       { conversationId: 'a', size: batch - 1 }, { conversationId: 'b', size: batch },
     ] })

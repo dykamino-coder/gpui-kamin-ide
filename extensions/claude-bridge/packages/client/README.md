@@ -9,8 +9,10 @@ socket through a small transport port.
 
 `session/` also holds the tab's permission and engine policies, and the
 history rules every host and view shares: the display order of transcript rows
-(`order-entries`, by file position, one time scale and parent), the live rows
-kept while a view reads an archive (`pending-history`), the transition a view
+(`order-entries`, by file position, one time scale and parent), the active branch after rewinds
+(`activeBranchIds` returns a UUID set or `null` when the segment cannot be
+filtered), human prompts (`isMainChatUserEntry`), task notices
+(`parseMcpTaskNotification`), the live rows kept while a view reads an archive (`pending-history`), the transition a view
 is in between segments (`range-transitions`), the open question cards a host
 keeps for every page (`question-ledger`) and the bounded index of transcript
 rows that settled a submission (`transcript-claims`). `host/` holds the chat
@@ -32,6 +34,75 @@ Inside this repository the package is resolved by name (`@kamin/bridge-client`)
 through tsconfig `paths`, Vite/Vitest aliases and esbuild plugins, from source;
 it is never installed with a `file:` dependency.
 
+### Main chat and agent transcripts
+
+`@kamin/bridge-client/transcript` exposes the same message rules used by the
+chat and server segment index. Apply them to ordered journal records.
+
+```ts
+import { ConversationMessageCounter, conversationRecordKind, isSubagentRecord } from '@kamin/bridge-client/transcript'
+
+const counter = new ConversationMessageCounter()
+for (const row of entries) {
+  if (isSubagentRecord(row)) renderAgentActivity(row)
+  else renderChatRow(conversationRecordKind(row), row)
+  total += counter.add(row)
+}
+```
+
+`conversationRecordKind` distinguishes human, assistant, action, tool, thought,
+task, teammate and system records. Use `conversationText` for reader-facing text
+and `isConversationMessage` for countable prose and prompts. A visible API error
+can be an assistant notice without being an answer. The counter de-duplicates
+replayed rows and split replies. Keep one counter per conversation, save
+`checkpoint()` alongside the running total and restore it with
+`ConversationMessageCounter.resume(keys)`. For one array use
+`countConversationMessages(entries)`.
+
+`onReply` and `ask()` follow the main agent. A top-level `agentId`,
+`subagentId` or `isSidechain` marks a child record. Its transcript remains
+available through history. A nested tool result naming a child does not
+change the parent record's origin.
+
+### Live presentation
+
+`MessageDisplay` from `@kamin/bridge-client/transcript` applies a live
+`jsonl:display` update to a view. Feed `set(tabId, messageId, displayContent)`
+from the browser client's `onMessageDisplay` event, render `project(tabId, row)`,
+and call `clear(tabId)` when discarding a transcript. Keep the original row
+for history and model input. An override can arrive after the original text
+was visible. It is not a redaction mechanism.
+
+## Drafts and attachments
+
+The optional `@kamin/bridge-client/composer` entry works with both the native
+page transport and the workspace browser client. Connect one binding per
+workspace and watch each open tab before editing it.
+
+```ts
+import { connectWorkspaceDrafts } from '@kamin/bridge-client/composer'
+
+const drafts = connectWorkspaceDrafts(workspace, {
+  changed: () => showSaveStatus(drafts.client.status(tabId)),
+  notice: (id, text) => showNotice(id, text),
+})
+const stop = drafts.client.watch(tabId, draft => renderDraft(draft))
+drafts.client.save(tabId, { text: 'Follow up', attachments: [] })
+const original = await drafts.whole(tabId, pendingMessage)
+stop()
+drafts.dispose()
+```
+
+Use a fresh attachments array when its contents change. The client caches
+the manifest by identity and strips previews only for images the host can
+reopen. `draftOf` checks file references and reports missing fields. Upload
+files through the workspace before passing their references to `save`.
+On reconnect the binding reads the current revision. A write with no reply
+is never sent again automatically. For a conflict, `resolve(id, true)` keeps
+local edits and `resolve(id, false)` loads the host copy. For a returned
+submission, `settleReturned(id, true)` prepends the message to current typing.
+`whole` returns undefined if the host cannot recover a truncated message.
+
 ## Installing
 
 The package is distributed only as an asset of each GitHub Release of this
@@ -45,16 +116,17 @@ gh release download kaminide-v<app version> --repo dykamino-coder/gpui-kamin-ide
 npm install ./kaminide-bridge-client-<version>.tgz
 ```
 
-The tarball carries its only dependency, `@kamin/bridge-submissions`, inside
-(`bundleDependencies`), so the install needs no registry access to either name.
+The tarball carries its two dependencies inside (`bundleDependencies`):
+`@kamin/bridge-submissions` (the submission format) and `@kamin/bridge-elicitation`
+(the question relay contract), so the install needs no registry access to any name.
 
 ## Packing
 
 `node scripts/pack.mjs [--version <semver>] [--out <dir>]` builds `dist/` (ESM
 and declarations of the public entry only, `tsconfig.build.json`) for this
-package and `@kamin/bridge-submissions`, stages the release tarball
+package, `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`, stages the release tarball
 `kaminide-bridge-client-<version>.tgz` (version: the Bridge server version by
-default) with the dependency bundled, installs that one file offline into a
+default) with both dependencies bundled, installs that one file offline into a
 clean project, type-checks and compiles `examples/headless.ts` there against the
 public entry, runs the `./http` and `./transcript` probes, bundles
 `examples/browser.ts` for the browser from the installed package, and checks
@@ -63,6 +135,124 @@ example as its own process against a real Bridge server
 (`server/src/core/pty/client-library-packed.e2e.test.ts`, the Bridge server
 checks of every pull request that touches `packages/`), and the release
 workflow attaches the same tarball (`scripts/release/pack-embedding.mjs`).
+
+## Footprint
+
+`node scripts/release/library-metrics.mjs --tarballs <dir> [--baseline <dir> ...]`
+measures the three release libraries from their tarballs (the output of
+`scripts/release/pack-embedding.mjs --out <dir>`, or a release's assets): each
+is installed into a scratch project and measured there.
+
+- Packed and unpacked size, and file count.
+- Cold import: a new Node process per import, median of 7.
+- For this client: heap after import, and heap, RSS and sockets of 10 idle
+  sessions after 3 s against a local WebSocket server that accepts the session
+  socket and never answers.
+
+It prints the tables below. Measured 2026-12-19 on Windows 11, Node 26.15.0:
+`release-1.0.181` and `release-1.0.182` are the release assets, and
+`main-a7cc6a2` is packed from that commit. This client was first released
+with 1.0.182. The socket count is the library's own.
+
+A live chat, measured once on the acceptance stand (2026-12-19, server
+6.3.261 at main a7cc6a2f1; one web-client tab, one Claude turn, then idle):
+
+- The page holds one WebSocket, `/bridge` to the workspace host. Opening a
+  chat adds none.
+- The host holds one session WebSocket to the server per chat.
+- The server process goes from 13 to 23 sockets of every kind (Node `Socket`
+  handles: the CLI's terminal, its MCP stream and hook calls, upstream
+  connections). That is +10 for the running Claude chat, unchanged after the
+  turn and at idle.
+- Closing the chat ends the session socket and the terminal.
+
+Ten open-turn-close cycles followed. Each opened a chat, waited for a Claude
+reply, closed the tab and waited 10 s. Sockets were read inside the
+containers from `/proc/<pid>/fd` and `/proc/net/tcp`:
+
+| After | server process sockets | session sockets | terminals | host → server |
+| --- | ---: | ---: | ---: | ---: |
+| before the first cycle | 17 | 0 | 0 | 2 |
+| each of cycles 1–10 (23–28 while the chat ran) | 17 | 0 | 0 | 2 |
+| 1, 3 and 5 min after the last | 17 | 0 | 0 | 2 |
+| 20 min after the last | 14 | 0 | 0 | 0 |
+
+The count stays flat from the first cycle on, so no session holds a socket
+after it ends. The rest are HTTP keep-alive connections:
+
+- 2 connections from the server to its own port (both ends are in the
+  server process, so 4 sockets). The dashboard background jobs
+  (`core/dashboard/background-jobs.ts`) fetch the server's own API every 2 and
+  5 minutes through Node's global `fetch` pool. undici keeps an idle socket
+  for at most 600 s by default, and the 2-minute usage refresh reuses it
+  before then, so the pool stays at its two connections.
+- Clients on the Windows side of the port forward (podman gateway): 6
+  connections held idle by their callers. These builds kept an idle inbound
+  connection for 2 h; now 11 minutes (`server/src/core/server/http-timeouts.ts`).
+- The workspace host's 2 connections to the server, which it closed after
+  about 15 minutes idle.
+
+#### @kaminide/bridge-workspace-host
+
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 370.3 KiB | 391.7 KiB |
+| unpacked | 1467.3 KiB | 1555.0 KiB |
+| files | 4 | 4 |
+| cold import, median (min) | 161.9 ms (138.8) | 169.6 ms (159.7) |
+
+#### @kaminide/bridge-browser-client
+
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) | trimmed (6.3.262) |
+| --- | ---: | ---: | ---: |
+| packed | 74.6 KiB | 109.9 KiB | 39.3 KiB |
+| unpacked | 258.4 KiB | 388.4 KiB | 136.4 KiB |
+| files | 8 | 8 | 6 |
+| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) | 6.9 ms (5.9) |
+
+Where the browser client's +35 KiB packed (+47%) went. Sizes are gzip of
+each file. The JS is split by source module through the source map:
+
+- `index.js.map`: 29.0 → 55.5 KiB, which is three quarters of the growth.
+  The map embeds the full source text (`sourcesContent`) of every module
+  newly bundled from this client.
+- `index.js`: 10.5 → 17.4 KiB. Raw source bytes by module:
+  - `client/transport/http.ts` +10.8 KB and `http-routes.ts` +5.5 KB.
+    `workspace-http.ts` uses `BridgeHttp` for five workspace-host routes;
+    the bundle carries the whole Bridge route table.
+  - Submission validation, +5.4 KB: `submission-validation`,
+    `wire-validation`, `navigation` and `wire-version`. It reaches the
+    bundle only through the `@kamin/bridge-client` root entry that
+    `src/socket.ts` imports. The browser client calls none of it, and tree
+    shaking keeps it because of module-level code.
+  - `wire-versions` +1.9 KB, `message-parts`, `invoke-policy` and
+    `workspace-protocol`. These are the same code as before, now shared with
+    this client (`src/parts.ts`, `src/invoke-policy.ts` and others moved
+    out).
+- `index.d.ts`: +1.6 KiB.
+
+A browser client does not need the embedded source text in its map, the
+routes other than the workspace host's, or the submission validation. The
+trimmed column drops all three: the tarball ships no source map, the
+workspace host's five routes have their own table
+(`transport/workspace-routes.ts`) and a route-free `HttpClient`, the socket
+imports the transport subpath, and `sideEffects: false` lets the bundler drop
+unused modules. `scripts/release/library-budget.json` holds the limits CI
+checks.
+
+#### @kamin/bridge-client
+
+| | release-1.0.182 (6.3.259) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 103.8 KiB | 129.4 KiB |
+| unpacked | 346.5 KiB | 432.0 KiB |
+| files | 121 | 144 |
+| cold import, median (min) | 39.3 ms (37.1) | 43.6 ms (35.8) |
+| heap after import | 721.4 KiB | 752.1 KiB |
+| heap per idle session | 203.7 KiB | 202.7 KiB |
+| RSS per idle session | 204.0 KiB | 292.0 KiB |
+| sockets opened per session | 1.0 | 1.0 |
+| sockets open per idle session | 1.0 | 1.0 |
 
 ## Quick start
 
@@ -100,12 +290,13 @@ import graph.
 | Export | What it is |
 | --- | --- |
 | `CLIENT_API_VERSION` | Version of this contract (see below). |
-| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `ask`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onReply`, `onTurn`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`, `working`. `SessionState` is a union: `authenticated` always carries `sessionId`, no other status does. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept). `ask(text)` sends a message and resolves with the last committed reply of the turn that took it. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`. |
+| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `ask`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onReply`, `onTurn`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`, `working`. `SessionState` is a union: `authenticated` always carries `sessionId`, no other status does. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept). `ask(text)` sends a message and resolves with the last committed reply of the turn that took it (a turn that committed only thinking answers with that); asks go one at a time, so two asks never share a turn. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`, `configuration` (the server refused the session's configuration and keeps the socket) for a fixed configuration and `conversation.retry()`, `wire` for an updated client or server. The KaminIDE host reads `session:error` through the same classifier (`session/session-error-frame.ts`). |
 | `SessionError`, `SessionErrorCode`, `WaitOptions`, `WaitSignal`, `READY_WAIT_MS`, `ASK_WAIT_MS`, `SETTLED_WAIT_MS`, `HISTORY_REQUEST_MS` | How every wait ends. `ready`, `ask`, `settled`, `history.olderPage` and `history.segmentPage` take `{ timeoutMs, signal }` and reject only with a `SessionError` whose `code` is `timeout`, `aborted` (the signal), `closed` (`close()`; its message is `CLOSED_WARNING`), `refused` (`ready`: a refusal that would repeat, with `refusal`), `returned` (`ask`: the message came back, with its warning), `changed` (an `ask` or a page request whose conversation the session left: `conversation.startNew()` or the server moving the session to another conversation; the first naming of a new conversation and a reconnect to the same one are not a change), `unsent` (no open session) or `invalid` (a history page whose range, positions or records do not have the protocol's shape: records must be a list of objects; an empty history is `records: []`, never an error; blocks of any kind are kept). `ask` sends its message only for a live wait: with an aborted signal or after `close()` nothing is sent. Ending the wait after the message went does not recall it; `escape()` stops the turn. Each wait settles once and removes its listeners and timer; after `close()` no timer of the session is left. |
 | `AssistantReply`, `TurnChange`, `TranscriptRecord`, `ContentBlock`, `recordText` | The engine's answers. `onReply` hears a reply as it streams (`final: false`) and as it is committed to the transcript (`final: true`). An engine may write one message as several records (one per block, the same message id): each new record is joined to the message (`session/assistant-parts.ts`, the same assembler the chat view uses) and the message comes again, whole so far; a repeated or replayed record adds nothing; `replayed` marks one from the history replay after a (re)connect; subagent messages are not replies. `onTurn` hears a turn start and end. Records of history pages are `TranscriptRecord`s, the transcript model the server writes (`session/transcript-model.ts`, also `@kamin/bridge-contracts/jsonl-types`); a `ContentBlock` is one of its kinds: text, thinking, tool use, tool result, image, attachment, tool reference. A block of a kind the model does not name yet still arrives; keep it. `recordText` joins a record's text and thinking blocks. |
 | `INVALID_TOKEN_NOTICE`, `NOT_FOUND_NOTICE` | The errors of those held states. |
 | `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `RETURNED_BY_ESCAPE`, `UNREADABLE_REFUSAL` | The warnings a returned or held message's receipt carries (`UNREADABLE_REFUSAL`: the server's submission format cannot carry the message). |
 | `SubmissionUpdate`, `ActionRefusal`, `Unsubscribe` | A message row as receipts report it; a refused row action; a listener's remover. |
+| `WIRE`, `WireChannel`, `WireRefusal` | The wire number of each Bridge channel this build speaks. The session opens with `WIRE.session` and the server answers with the number both speak; a server without a number (1.0.182 and older) speaks 1. A server answering with a wire this client cannot read, or refusing the client's, holds the session in `error` with refusal `wire` (`ready` rejects `refused`) and its message says which side to update. |
 | `ACTION_NOT_SENT` | The warning of a refused row action that did not reach the server while connected. |
 | `ToolCallHandler`, `ToolCallContext` | The `toolCall` option: one client tool call, with a `signal` the server's withdrawal aborts and the `sessionId` that asked. Each request id runs once; its outcome is re-sent until that server session acknowledges it. |
 | `SessionSocket`, `SocketListener`, `SocketFactory`, `webSocketFactory`, `webSocketPort`, `WebSocketLike`, `WebSocketConstructor` | The transport port and the standard WebSocket adapter (`webSocketPort` over sockets the caller makes). |
@@ -117,24 +308,68 @@ A chat client that never imports it does not carry it.
 
 | Export | What it is |
 | --- | --- |
-| `BridgeHttp`, `BridgeHttpOptions`, `HttpFetch`, `HttpRequest`, `HttpResponse`, `HttpBody`, `HttpAnswer` | The server at an origin. `pinned` keeps every route on that origin, with no redirects. The token goes only to `/api/sync/` routes. `maxBytes` bounds a body. A deadline also covers reading the body. `fetch` defaults to the runtime's. Methods: `request`, `serverFetch` (never throws), `fetchResponse`, `createToken` (a `BridgeToken`), `serverVersion` (a `ServerVersion` or null). The request's own `signal` and `redirect` are kept (pinned still refuses redirects); the deadline and every listener end with the body. |
+| `BridgeHttp`, `BridgeHttpOptions`, `HttpFetch`, `HttpRequest`, `HttpResponse`, `HttpBody`, `HttpAnswer` | The server at an origin. `pinned` keeps every route on that origin, with no redirects. The token goes only to `/api/sync/` routes. `maxBytes` bounds a body. A deadline also covers reading the body. `fetch` defaults to the runtime's. Methods: `call` and `callResponse` (a declared route by name), `request`, `serverFetch` (never throws), `fetchResponse`, `createToken` (a `BridgeToken`), `serverVersion` (a `ServerVersion` or null). The request's own `signal` and `redirect` are kept (pinned still refuses redirects); the deadline and every listener end with the body. `bearer` authorizes every route the call does not authorize itself; `timeoutMs` is the default deadline; `session` sends a page's cookies. A string body is sent as JSON unless the caller names its type. |
+| `HTTP_ROUTES`, `HttpRouteName`, `HttpRoute`, `HttpMethod`, `RouteCall`, `RouteArgs`, `RouteParams`, `RouteQuery`, `routeTarget`, `HttpInit`, `HttpForm` | Every HTTP route a Bridge client calls, by name: its method and path, `:name` params filled encoded, the query appended. A route served by the browser workspace host is marked `host: 'workspace'`. A multipart `form` body reaches only a fetch that takes one (the runtime's). |
 | `HttpError`, `HttpFailure`, `BridgeToken`, `ServerVersion` | Why a request failed: `reason` is `status` (with the server's `status`, error text and `body`), `invalid-answer`, `too-large`, `timeout`, `aborted` or `transport`. `request` throws it only when no answer came; an error status is an answer. |
 | `deleteConversationOnServer`, `DeletionResult`, `DeletionServer`, `DeletionConnection` | Delete a conversation by the token. A `not-found` answer counts as deleted. A server older than the route also answers 404, and only there is the chat connection used. A confirmed deletion also drops the conversation from the server's statistics (best effort, not awaited). |
 | `exportTranscripts`, `Transcript`, `TranscriptProgress`, `TranscriptSink`, `ExportResult` | Every transcript of the token, in byte ranges into the caller's sink. The size is frozen at the first range. A range that is longer than asked, ends early or shrinks fails that transcript, never the export. |
 
-The third public entry, `@kamin/bridge-client/transcript`, is the transcript wire model: the
+Use `@kamin/bridge-client/protocol` when implementing an adapter. It provides
+`ClientMessage` for typed socket frames, `WIRE` and `agreeWire` for negotiation,
+and the same engine descriptions and permission rules the hosts use. A normal
+chat client can leave negotiation and delivery to `BridgeSession`.
+
+For a workspace adapter, use `ReconnectSchedule`, `RECONNECT_BASE_MS` and
+`SOCKET_OPEN_TIMEOUT_MS` from `/protocol` with the socket port from the root.
+The `/http` entry exports `HttpClient` and `WORKSPACE_ROUTES` for the workspace's
+cookie session and preview. The browser client uses these public entries.
+
+The public entry `@kamin/bridge-client/transcript`, is the transcript wire model: the
+tool name without its MCP server prefix (`stripMcpPrefix`), the
 record and block types (`JsonlEntry`, `ContentBlock` and its kinds, `JsonlStatus`) and the
 pure rule that grows a streaming message by a delta (`appendStreamingText`, `StreamingTextDelta`,
 `STREAM_STUB_TTL_MS`). `@kamin/bridge-contracts` re-exports it (`jsonl-types`,
 `streaming-delta`), so the shared contracts depend on a supported entry of this package, never on
 its internal paths; `scripts/pack.mjs` resolves and runs it from the tarball.
 
+Use `assistantBlocks(record)` when combining replies. It wraps a string
+in a single text block and returns an existing block array unchanged. Treat the
+result as read-only if you still need the original snapshot. For a string,
+`appendStreamingText` accepts only text deltas at block index zero.
+
+To restore agent cards, feed the original ordered records to the index before
+folding assistant messages for display. Keep one index per conversation.
+
+```ts
+import { AgentHistoryIndex, orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
+
+function agentCards(records: readonly JsonlEntry[]) {
+  const agents = new AgentHistoryIndex()
+  for (const row of orderEntries([...records])) agents.add(row)
+  return agents.links()
+}
+```
+
+The same entry provides `lineEngine` and `historyModel` for model labels,
+`TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
+to restore unanswered cards when a tab reconnects.
+
+A transcript reader can pass the stored records and its own `PendingSubmission[]`
+to `pendingSubmissionRows(records, sends)` from the same entry. It returns
+`PendingSubmissionRow[]` for display. Pass these rows to
+`mergeSubmissionRows(records, pending)` to keep an idle send above its first
+streamed answer and active-turn sends at the end. The projection leaves the
+records and receipts unchanged. Only a delivery receipt can commit a send.
+When matching by text, the queue follows journal order and claims each record
+once. A recorded submission ID takes priority over identical text.
+
 Internal entries, for this repository only and not covered by
 `CLIENT_API_VERSION`: `@kamin/bridge-client/host` (everything above plus the
 session machine — `SessionCore`, `SessionLink`, `SubmissionDesk`, its queues,
 the identity machine, frames, reconnect and liveness policy values, transcript
 rules — and a tab's host pieces), `@kamin/bridge-client/node` (the Node storage
-of transcript copies and downloads, the executor journal's file store, and the`nsession socket over the `ws` class the host passes: `nodeSocketFactory(WebSocket)`), and
+of transcript copies and downloads, the executor journal's file store, and the
+session socket over the `ws` class the host passes: `nodeSocketFactory(WebSocket)`), and
 the `session/*`, `transport/*` and `host/*` module paths.
 `BridgeSession` is the simple policy: it resumes the known conversation after
 every reconnect and denies client tool calls unless `toolCall` answers them.
@@ -144,9 +379,27 @@ the session's own work (confirming the session, sending held messages) go on.
 Hosts with their own policy (conversation identity choices, permissions, views)
 compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connection manager does.
 
+There is deliberately no notifications port. When and how to tell the person something is each client's own UI choice: a toast, a badge, a sound, a system notification or nothing. The library already raises every event such a choice needs, and a client renders them itself:
+- `onState` and `SessionState` (with `refusal`);
+- `onReceipt` and its warnings;
+- `onActionRefused`, `onTurn` and `onReply`;
+- the `SessionError` of each wait.
+
+A port would only fix one presentation inside the core.
+
 ## Versioning
 
-`CLIENT_API_VERSION` is `8` (8: see below). Adding an export, an optional option or a new
+Four numbers, each for its own thing:
+
+- the package version (the tarball name): the Bridge server release it was built with;
+- `CLIENT_API_VERSION`: this package's API, below;
+- `SUBMISSION_WIRE` (from `@kamin/bridge-submissions`): the newest submission format
+  this client reads; it goes in every session start and the server answers with the
+  format it speaks, so an older server is still understood;
+- `CLIENT_STREAM_PROTOCOL` (`/host`): the session stream protocol the start asks for
+  (`protocolVersion`); a server that does not know it sends whole snapshots.
+
+`CLIENT_API_VERSION` is `10` (10: see below). Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The source manifest stays `0.0.0`;
@@ -173,6 +426,17 @@ the release tarball carries the Bridge server version of its release.
   above it throw `HttpError` with a `reason`; `fetchResponse` keeps the request's signal and
   redirect; an export counts a transcript only when its sink read it whole. Added:
   `conversation.identified()`.
+- 9: a configuration the server refuses holds the session in `error` with refusal
+  `configuration` (ready() rejects with `refused`; it waited until its timeout); a
+  conversation change ends the running turn and forgets the old conversation's replies;
+  `ask()` calls go one at a time and a thinking-only turn answers with its thinking; a
+  tool call's id stays taken while its outcome waits for the acknowledgement; the tool
+  handler gets a `ToolCall` (a call that names no tool is denied) and `start` returns
+  `SessionStartFields`. Added: `ToolCall`, `SessionStartFields`, `StartFrameFields`.
+- 10: every channel names its wire (`WIRE`): a session the server or this client cannot
+  speak ends with refusal `wire` and a `WireRefusal`, and `request` and the methods above
+  it throw `HttpError` with reason `wire` when the server's HTTP wire is not ours. A peer
+  that names no wire (1.0.182) reads as wire 1. Added: `resolveToken`, `TokenOwner`.
 
 ## Rules
 
@@ -181,6 +445,6 @@ the release tarball carries the Bridge server version of its release.
 - The root API and `session/` use no runtime global beyond `runtime.d.ts`,
   Node built-in or DOM. The portable type check and browser bundle test
   (`test/portability.test.ts`) enforce this; `host/` is checked by the Node hosts.
-- No dependency besides `@kamin/bridge-submissions`.
+- No dependency besides `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`.
 
 Tests: `test/*.test.ts`, run by the extension suite (`npm test` in `extension/`).

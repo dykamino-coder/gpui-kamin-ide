@@ -12,7 +12,8 @@ import type { KaminBridgeApi, StartState } from '@kamin/bridge-contracts/types'
 vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
 import { useInit } from './useInit'
 import { askStartState, takeStartReplay } from '../lib/start-state'
-import { initFailure, initializing, hasToken } from '../signals/ui'
+import { filePanelSplit, initFailure, initializing, hasToken } from '../signals/ui'
+import { turnStepsMode } from '../signals/turn-steps'
 import { lastModelNames, namingModels } from '../signals/agent'
 import { tabs, activeTabId } from '../signals/tabs'
 import { boundTabId } from '../signals/session-binding'
@@ -99,6 +100,19 @@ it('has the real model label when the first tab snapshot arrives, even if layout
     expect(seen).toEqual([astra.displayName])
     expect(api.getLayout).not.toHaveBeenCalled()
   } finally { stop() }
+})
+
+it('a layout saved with the removed hideSystemLines setting still restores everything else', async () => {
+  const layout = { hideSystemLines: false, filePanelSplit: 0.3, turnSteps: 'expanded' } as StartState['layout']
+  const api = bridge({ getStartState: vi.fn(async () => ({ ...start, layout })) })
+  askStartState(api.getStartState)
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(initFailure.value).toBeNull()
+  expect(tabs.value).toHaveLength(3)
+  expect(filePanelSplit.value).toBe(0.3)
+  expect(turnStepsMode.value).toBe('expanded')
+  expect(api.setLayout).not.toHaveBeenCalled()
 })
 
 it('a host without the start reply is read the old way', async () => {

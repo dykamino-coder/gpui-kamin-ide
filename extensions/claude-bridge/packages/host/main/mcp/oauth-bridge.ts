@@ -13,6 +13,7 @@ import {
   refreshAccessToken,
   type OAuthServerMetadata,
 } from './oauth-flow'
+import { canonicalResource } from './oauth-resource'
 import { loadTokens, saveTokens, deleteTokens, type StoredTokens } from './oauth-store'
 import type { McpServerState } from './transports/context'
 
@@ -73,7 +74,7 @@ export function saveOAuthTokensFor(
 /** Merge newly registered OAuth credentials (Dynamic Client Registration)
  *  into the server's persisted config. Called by the oauth-connect handler
  *  after a successful RFC 7591 registration. Returns true if state was
- *  modified (caller should call saveConfigs/notifyChanged). */
+ *  modified (caller should call saveConfig/notifyChanged). */
 export function setOAuthClientCredentialsFor(
   state: McpServerState | undefined,
   clientId: string,
@@ -150,6 +151,8 @@ async function doRefreshTokens(state: McpServerState | undefined): Promise<boole
       state.config.oauth.clientId,
       current.refresh_token,
       state.config.oauth.clientSecret,
+      fetch,
+      canonicalResource(state.config.url),
     )
     const next: StoredTokens = {
       ...current,

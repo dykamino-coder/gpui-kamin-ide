@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type SessionUsage } from '@kamin/bridge-contracts/types'
+import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 // Live subscription limits (5-hour / 7-day) and context fill per tab, pushed by
 // the server from the CLI status line (`session:usage`). Own module, like
@@ -35,4 +36,18 @@ export function usageForEngine(usage: SessionUsage | undefined, engine: AgentEng
 export function forgetOtherEngineUsage(tabId: string, engine: AgentEngine): void {
   const usage = usageByTab.value.get(tabId)
   if (usage && usageEngine(usage) !== engine) setTabUsage(tabId, null)
+}
+
+/** Each chat's cost over its whole conversation, as the server folds its
+ *  journal (session:cost). Unlike usage it belongs to the conversation, not
+ *  to the engine running now: an engine switch keeps it. */
+export const costByTab = signal<Map<string, ConversationCostTotals>>(new Map())
+
+export function setTabCost(tabId: string, cost: ConversationCostTotals | null): void {
+  const cur = costByTab.value
+  if (cost === null && !cur.has(tabId)) return
+  const next = new Map(cur)
+  if (cost === null) next.delete(tabId)
+  else next.set(tabId, cost)
+  costByTab.value = next
 }

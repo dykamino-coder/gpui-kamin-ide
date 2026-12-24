@@ -40,7 +40,7 @@ export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = co
     let dbSizeBytes = 0
     try {
       const db = await getDb()
-      const v = (await db.runAndReadAll(`SELECT version() AS v`)).getRowObjects()[0] as any
+      const v = (await db.runAndReadAll(`SELECT version() AS v`)).getRowObjects()[0]
       dbVersion = String(v?.v ?? '')
     } catch {
       /* DB unavailable — leave nulls */
@@ -88,7 +88,7 @@ export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = co
   // GET /api/dashboard/db/diag -- per-table size diagnostics (in-process
   // version of the manual MODE=diag maintenance script).
   api.get('/api/dashboard/db/diag', async (c) => {
-    const { dbDiag } = await import('../../stats/database/maintenance')
+    const { dbDiag } = await import('../../stats/database/size')
     return c.json(await dbDiag())
   })
 

@@ -6,6 +6,16 @@ export function newId(): string {
   return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+/** This client process, named in its command reports (CommandReport.instance). */
+export const CLIENT_INSTANCE = newId()
+
+/** Bounded by insertion order. A replacement becomes the newest entry. */
+export function keepLatest<T>(map: Map<string, T>, id: string, value: T, limit: number): void {
+  map.delete(id)
+  map.set(id, value)
+  if (map.size > limit) map.delete(map.keys().next().value!)
+}
+
 export type Unsubscribe = () => void
 
 export function subscribe<T>(set: Set<T>, listener: T): Unsubscribe {

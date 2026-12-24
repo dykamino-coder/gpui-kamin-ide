@@ -37,10 +37,7 @@ fn draw(cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn toast_card_hover_and_child_focus_pause_the_actual_timer(cx: &mut TestAppContext) {
-    let _guard = focus_ring::TEST_SERIAL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    focus_ring::reset_for_tests();
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let timer = Arc::new(ToastTimer::new(false, "info", 100));
     let (tx, rx) = smol::channel::unbounded();

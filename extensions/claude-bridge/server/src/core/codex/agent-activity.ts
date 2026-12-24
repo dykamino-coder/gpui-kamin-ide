@@ -1,4 +1,4 @@
-import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import type { AgentEvent, AgentToolOutput } from '@kamin/bridge-contracts/agent-events'
 import type { CodexTranscriptProjector, CodexTranscriptEntry } from './transcript'
 
 type Notice = Extract<AgentEvent, { kind: 'notice' }>
@@ -17,12 +17,35 @@ export function agentActivity(
   return { level: kind === 'interrupted' ? 'warning' : 'info', message: `Subagent ${who} ${kind}`, activity }
 }
 
-/** A spawn's receipt names the one thread it started, as Claude's background
- *  Agent receipt does: the child runs on, and a task notification ends it. */
-export function spawnedAgent(event: Extract<AgentEvent, { kind: 'tool.completed' }>): { asyncAgentId?: string } {
-  const agents = (event.input as { agents?: unknown } | null)?.agents
-  if (event.tool.source !== 'builtin' || event.tool.name !== 'agent:spawnAgent' || !Array.isArray(agents)) return {}
-  return agents.length === 1 && typeof agents[0] === 'string' && agents[0] ? { asyncAgentId: agents[0] } : {}
+interface Card {
+  id: string
+  input: Record<string, unknown>
+  output: AgentToolOutput[]
+  asyncAgentId?: string
+}
+
+/** The cards of one call. A spawn's receipt names the thread it started, as
+ *  Claude's background Agent receipt does: the child runs on, and a task
+ *  notification ends it. A spawn naming several threads is one card per
+ *  thread, as several Agent calls in one Claude response are. */
+export function toolCards(event: Extract<AgentEvent, { kind: 'tool.completed' }>): Card[] {
+  const input = (event.input && typeof event.input === 'object' ? event.input : { value: event.input }) as Record<
+    string,
+    unknown
+  >
+  const { id, output } = event
+  const agents = Array.isArray(input.agents)
+    ? input.agents.filter((a): a is string => typeof a === 'string' && !!a)
+    : []
+  if (event.tool.source !== 'builtin' || event.tool.name !== 'agent:spawnAgent' || !agents.length)
+    return [{ id, input, output }]
+  if (agents.length === 1) return [{ id, input, output, asyncAgentId: agents[0] }]
+  return agents.map((agent, i) => ({
+    id: `${id}:${i}`,
+    input: { ...input, agents: [agent] },
+    output: output.filter((o) => o.type !== 'text' || (o.text.includes(agent) && !o.text.startsWith('agent_id:'))),
+    asyncAgentId: agent,
+  }))
 }
 
 export function projectActivity(

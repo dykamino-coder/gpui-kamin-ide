@@ -9,6 +9,8 @@ export interface TaskOffer {
   taskOwner?: string
   executorId?: string
   cancelRequested?: boolean
+  /** A lost run of a tool that only reads, offered again (ExecutionClaim 'lost'). */
+  rerunLost?: boolean
 }
 /** mcp:task-status and mcp:receipt-ack name their owner; mcp:result-ack may not. */
 type Frame = { type?: string; sessionId?: string; requestId: string; taskOwner: string; executorId?: string; cancelRequested?: boolean }
@@ -43,7 +45,7 @@ export class McpTaskExecutor {
   }
   async offer<T extends TaskOffer>(msg: T, transport: Transport & { execute: (offer: T) => Promise<void> }): Promise<void> {
     if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return
-    const claim = await this.journal.claim(msg.taskOwner, msg.requestId)
+    const claim = await this.journal.claim(msg.taskOwner, msg.requestId, msg.rerunLost === true)
     this.announce(msg, claim, transport)
     if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId)
     if (claim.state !== 'new') return
@@ -69,7 +71,7 @@ export class McpTaskExecutor {
     if (transport.current()) {
       try { transport.send({ type: 'mcp:receipt', sessionId: transport.sessionId,
         taskOwner: msg.taskOwner!, requestId: msg.requestId, executorId: msg.executorId!,
-        state: claim.state === 'indeterminate' ? 'indeterminate' : claim.state === 'acknowledged' ? 'acknowledged' : 'running' }) }
+        state: claim.state === 'indeterminate' || claim.state === 'lost' || claim.state === 'acknowledged' ? claim.state : 'running' }) }
       catch (error) { console.warn('[Bridge] MCP receipt delivery failed; next offer retries', error) }
     }
   }

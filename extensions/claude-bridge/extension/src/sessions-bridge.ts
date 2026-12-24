@@ -1,5 +1,6 @@
-// Bind native sessions to Bridge conversations and mirror the active chat's title and settings.
+// Bind native sessions to Bridge conversations; mirror the active chat's title and settings.
 import { SessionIndicators } from './session-indicators'
+import { DisplayGap } from './display-gap'
 import { sessionMenu } from './session-menu'
 import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import * as kaminide from 'kaminide'
@@ -15,7 +16,7 @@ import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
-import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host/session-record'
+import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host'
 import { catchUp, resyncParts } from '@kamin/bridge-host/catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
@@ -120,6 +121,7 @@ export class SessionsBridge {
     this.subs.push(
       kaminide.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true)
+        if (s) this.displayGap.activated(s.id)
         this.publishDisplayGap()
       }),
     )
@@ -394,22 +396,20 @@ export class SessionsBridge {
     }
   }
 
-  /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
-   *  the gap: every other session's chat is not on screen at all, so a stale
-   *  flag left on it would render as a permanent spinner nothing would clear. */
+  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
+   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   private publishDisplayGap(): void {
     const tm = this.host.getTabManager()
     const activeTab = tm.getActiveTabId()
     if (!activeTab) return
     const kid = this.tabToKamin.get(activeTab)
     if (!kid) return
-    const showing = getDisplayedTab() === activeTab
-    if (this.lastPublishedGap === `${kid}:${String(showing)}`) return
-    this.lastPublishedGap = `${kid}:${String(showing)}`
-    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
+    this.displayGap.changed(kid, getDisplayedTab() === activeTab)
   }
 
-  private lastPublishedGap = ''
+  private readonly displayGap = new DisplayGap((kid, showing) => {
+    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
+  })
 
   /** Native sessions whose chat tab was closed. Only the user opening the
    *  session again brings the tab back; the warm pool and a config change do not. */
@@ -517,7 +517,7 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     const existing = this.kaminToTab.get(s.id)
     if (existing && tm.getTab(existing)) {
-      if (userOpened) tm.attachDormant(existing)
+      if (userOpened) tm.attachDormant(existing, true)
       tm.switchTab(existing)
       this.openChat()
       return
@@ -536,14 +536,14 @@ export class SessionsBridge {
       if (!draft?.engine) this.pendingChoice = null
       record = { ...record, ...choice }
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record)
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened })
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
     const reused = this.tabToKamin.has(tabId)
     if (reused) this.forgetTab(tabId, true)
     this.bind(s.id, tabId)
     if (reused) {
-      if (userOpened) tm.attachDormant(tabId)
+      if (userOpened) tm.attachDormant(tabId, true)
       tm.switchTab(tabId)
     }
     this.openChat()

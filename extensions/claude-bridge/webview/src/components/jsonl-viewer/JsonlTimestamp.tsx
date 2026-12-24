@@ -22,12 +22,13 @@ export const stampClock = signal(Date.now(), {
   },
 })
 
-// Rows rendered together share locale setup. The next batch picks up any
-// change to the system language or time zone while the window was open.
+// Rows rendered together share formatter setup. Chat text is English, so
+// dates are too, whatever the machine's language; the time zone stays the
+// machine's, and the next batch picks up a change to it.
 let formatters: { full: Intl.DateTimeFormat; date?: Intl.DateTimeFormat } | undefined
 function stampFormatters() {
   if (!formatters) {
-    formatters = { full: new Intl.DateTimeFormat([], { dateStyle: 'full', timeStyle: 'medium' }) }
+    formatters = { full: new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'medium' }) }
     queueMicrotask(() => { formatters = undefined })
   }
   return formatters
@@ -52,7 +53,7 @@ export function formatRelativeStamp(ts: string, now = Date.now()): { short: stri
     else if (secs < 86400) short = `${Math.floor(secs / 3600)}h ago`
     else if (secs < 604800) short = `${Math.floor(secs / 86400)}d ago`
     else {
-      formats.date ??= new Intl.DateTimeFormat([], { year: 'numeric', month: 'short', day: 'numeric' })
+      formats.date ??= new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
       short = formats.date.format(d)
     }
     return { short, full }

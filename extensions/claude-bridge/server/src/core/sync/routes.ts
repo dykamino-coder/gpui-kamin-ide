@@ -302,7 +302,7 @@ export function createSyncRoutes(): Hono {
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
           : undefined
-        refreshUserConfigurations(hash, undefined, telemetry, transaction.validation)
+        refreshUserConfigurations(hash, undefined, telemetry, transaction)
         return c.json({
           ok: true,
           ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
@@ -444,7 +444,7 @@ export function createSyncRoutes(): Hono {
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
           : undefined
-        refreshUserConfigurations(hash, body.projectPath, telemetry, transaction.validation)
+        refreshUserConfigurations(hash, body.projectPath, telemetry, transaction)
         return c.json({
           ok: true,
           ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
@@ -559,14 +559,14 @@ export function createSyncRoutes(): Hono {
           if (entry.isDirectory()) {
             out.push({ name: entry.name, type: 'dir', children: buildTree(full) })
           } else if (entry.isFile()) {
-            let size = 0
-            try {
-              size = fs.statSync(full).size
-            } catch {}
+            // Without a size: deleted since the listing.
+            const size = fs.statSync(full, { throwIfNoEntry: false })?.size ?? 0
             out.push({ name: entry.name, type: 'file', size })
           }
         }
-      } catch {}
+      } catch (error) {
+        warnLog('Listing synced files failed', { dir, err: String(error) })
+      }
       return out
     }
 

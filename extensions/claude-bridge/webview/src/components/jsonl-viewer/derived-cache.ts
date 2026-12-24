@@ -24,7 +24,7 @@
 
 import type { JsonlEntryData } from '../../types/jsonl'
 import { getToolResults, dropToolResults, type ToolResultMap } from '../../lib/tool-result-cache'
-import { computeChainUuids } from './compute-chain-uuids'
+import { activeBranchIds } from '@kamin/bridge-client/transcript'
 import {
   groupChatSegment,
   buildInterruptSkipFlags,
@@ -33,7 +33,7 @@ import {
   isSkippedUserEntry,
   type CompactSegmentRange,
 } from './prepare-jsonl-entries'
-import { countHideableSystemLines } from './system-line-filter'
+import { isWorkStop, workPauses, type WorkPauses } from './turn-work-pauses'
 
 export interface RenderModel {
   /** Full merged/grouped active-segment list (pre-visibility). */
@@ -44,7 +44,8 @@ export interface RenderModel {
    *  windows (renderCap) and mounts. */
   visibleMerged: JsonlEntryData[]
   /** Number of drawable system/status rows in `visibleMerged` hidden by the toggle. */
-  systemLineCount: number
+  /** Timing survives invisible CLI interruption markers, without prompt badges. */
+  workPauses?: WorkPauses
   /** vnode-cache invalidation key: tool-result revision + interrupt/skip counts. */
   ver: string
 }
@@ -77,11 +78,17 @@ export function dropRenderModelCache(tabId: string): void {
   dropToolResults(tabId) // the heaviest part of the model — drop it too
 }
 
+/** A cold, detached archive page has no active conversation tip. */
+export function archiveModel(entries: JsonlEntryData[], map: ToolResultMap) {
+  return computeModel(entries, [], 0, { map, revision: 0 }, false)
+}
+
 function computeModel(
   currentEntries: JsonlEntryData[],
   segs: CompactSegmentRange[],
   segIdx: number,
   tools: { map: ToolResultMap | undefined; revision: number },
+  isLatestSegment = segs.length === 0 || segIdx === segs.length - 1,
 ): RenderModel {
   const range = segs[segIdx]
   const scopedEntries = range ? currentEntries.slice(range.from, range.to) : currentEntries
@@ -91,8 +98,7 @@ function computeModel(
   // per tab (see getToolResults): every segment model referencing the SAME map
   // instead of building its own is what stopped the duplication.
   const toolResults = tools.map
-  const isLatestSegment = segs.length === 0 || segIdx === segs.length - 1
-  const chainUuids = isLatestSegment ? computeChainUuids(scopedEntries) : null
+  const chainUuids = isLatestSegment ? activeBranchIds(scopedEntries) : null
   const visCtx = { toolResults, isLatestSegment, chainUuids }
   const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged)
 
@@ -107,9 +113,13 @@ function computeModel(
   }
   const tipCtx = { ...visCtx, chainUuids: null }
   const visibleMerged: JsonlEntryData[] = []
+  const timingRows: JsonlEntryData[] = []
   for (let i = 0; i < merged.length; i++) {
     const e = merged[i]!
-    if (isInterruptUserEntry(e) || isSkippedUserEntry(e) || !entryIsVisible(e, i >= tip ? tipCtx : visCtx)) continue
+    const ctx = i >= tip ? tipCtx : visCtx
+    const visible = entryIsVisible(e, ctx)
+    if (visible || (isWorkStop(e) && (!e.uuid || !ctx.chainUuids || ctx.chainUuids.has(e.uuid)))) timingRows.push(e)
+    if (isInterruptUserEntry(e) || isSkippedUserEntry(e) || !visible) continue
     const interrupted = interruptFlags.has(e)
     const skipped = skippedFlags.has(e)
     visibleMerged.push(interrupted || skipped
@@ -118,9 +128,8 @@ function computeModel(
   }
 
   const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
-  const systemLineCount = countHideableSystemLines(visibleMerged)
 
-  return { merged, toolResults, visibleMerged, systemLineCount, ver }
+  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows) }
 }
 
 interface StreamPosition {

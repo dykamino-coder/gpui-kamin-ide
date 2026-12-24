@@ -8,6 +8,62 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 describe('codex chat over the Bridge session WebSocket', () => {
+  it('checks an expanded command through the client before starting a Codex turn', async () => {
+    const owner = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
+    const sync = async (data: Record<string, unknown>) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/sync/${owner}/user`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer tok-a', 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+      expect(await response.json()).toMatchObject({ ok: true })
+    }
+    const client = await Client.open(port)
+    client.ws.on('message', (raw) => {
+      const frame = JSON.parse(String(raw))
+      if (frame.type !== 'hook:execute' || frame.event !== 'UserPromptExpansion') return
+      const output =
+        frame.payload.command_args === 'private'
+          ? { decision: 'block', reason: 'restricted' }
+          : { hookSpecificOutput: { additionalContext: 'HOOK-MARK' } }
+      client.send({
+        type: 'hook:response',
+        requestId: frame.requestId,
+        result: { exitCode: 0, outcome: 'success', stdout: JSON.stringify(output), stderr: '', durationMs: 1 },
+      })
+    })
+    try {
+      await sync({
+        commands: { 'audit.md': 'REVIEW $ARGUMENTS' },
+        settings: JSON.stringify({
+          hooks: { UserPromptExpansion: [{ matcher: 'audit', hooks: [{ type: 'command', command: 'check' }] }] },
+        }),
+      })
+      const created = await createChat(client, {
+        engine: 'codex',
+        cwd: path.join(state.home, 'audit'),
+        codexHookProtocol: 1,
+      })
+      expect(created.type).toBe('session:created')
+      const blocked = await say(client, '/audit private', 'audit-1')
+      expect(blocked).toMatchObject({
+        rejected: true,
+        state: 'cancelled',
+        warning: expect.stringContaining('restricted'),
+      })
+      await say(client, '/audit src', 'audit-2')
+      const answer = await client.entry((e) => text(e).startsWith('echo:') && text(e).includes('REVIEW src'))
+      expect(text(answer)).toContain('HOOK-MARK')
+      expect(client.frames.filter((f) => f.type === 'hook:execute' && f.event === 'UserPromptExpansion')).toHaveLength(
+        2,
+      )
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+      await sync({ settings: '{}', commands: {} })
+    }
+  }, 30_000)
+
   it('gates the first Codex MCP tool at the client hook before dispatch and retains post-tool ordering', async () => {
     const { getProjectSyncDir, getUserSyncDir } = await import('../sync/storage')
     const owner = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
@@ -162,6 +218,14 @@ describe('codex chat over the Bridge session WebSocket', () => {
       15_000,
     )
     expect(boundary).toMatchObject({ type: 'system', content: 'Conversation compacted' })
+    const progress = client.frames
+      .slice(from)
+      .flatMap((frame) => (frame.type === 'streaming:entry' && frame.entry.__compaction ? [frame.entry] : []))
+    expect(progress).toMatchObject([
+      { __streaming: true, message: { content: [] } },
+      { __streaming: false, message: { content: [] } },
+    ])
+    expect(progress[0].message.id).toEqual(progress[1].message.id)
     // The thread was never told the command as text, and nothing answered it.
     const mark = client.frames.length
     await say(client, '/fake-recall HANDOFF-K9', 'k3')

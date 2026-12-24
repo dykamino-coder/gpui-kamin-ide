@@ -54,7 +54,8 @@ beforeAll(async () => {
   claudeMonitor.record({ loggedIn: false })
   engineAuthMod.setClaudeAuthForTests(claudeMonitor)
   const { registerCodexAccountRoutes } = await import('../dashboard/controllers/codex-account')
-  ;({ app, server, port } = await listen((router) => {
+  ;({ app, server, port } = await listen(async (router) => {
+    router.route('/', (await import('../sync/routes')).createSyncRoutes())
     registerCodexAccountRoutes(router, () => runtimeMod.codexRuntime())
   }))
 }, 30_000)

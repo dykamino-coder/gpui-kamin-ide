@@ -1,0 +1,47 @@
+import type { PtySession } from '../types/pty'
+import type { SleepingChat } from './session-wake'
+import { attachLiveSession, type LiveAttach } from './session-ws-live'
+import { codexBinding } from './session-codex'
+import { sendFrameNow } from './session-wire'
+
+export function bindWokenSession(
+  binding: Omit<LiveAttach, 'live' | 'tokenId' | 'msg'>,
+  fresh: PtySession,
+  old: SleepingChat,
+  reused: boolean,
+): void {
+  if (reused) {
+    attachLiveSession({
+      ...binding,
+      live: fresh,
+      tokenId: old.tokenId,
+      msg: {
+        type: 'session:resume',
+        token: '',
+        conversationId: old.conversation?.id ?? old.cliConversationId ?? fresh.id,
+        protocolVersion: old.streamProtocol ?? 0,
+        host: old.host,
+        history: old.history,
+        externalTools: old.registeredTools,
+        basePrompt: old.launchConfig?.basePrompt,
+        workspacePermission: old.launchConfig?.workspacePermission,
+        hookSyncFailed: old.launchConfig?.hookSyncFailed,
+        codexHookProtocol: old.launchConfig?.codexHookProtocol,
+      },
+      created: { type: 'session:restarted' },
+    })
+  } else {
+    fresh.streamProtocol = old.streamProtocol ?? 0
+    binding.sockets.set(fresh.id, binding.ws)
+    if (!binding.tokenSockets.has(old.tokenId)) binding.tokenSockets.set(old.tokenId, new Set())
+    binding.tokenSockets.get(old.tokenId)!.add(binding.ws)
+    sendFrameNow(binding.ws, {
+      type: 'session:restarted',
+      sessionId: fresh.id,
+      mcpTaskOwner: fresh.mcpEndpoint?.id,
+      codexCollaboration: codexBinding(fresh)?.agent.collaboration,
+      effort: fresh.effort,
+      model: fresh.model,
+    })
+  }
+}

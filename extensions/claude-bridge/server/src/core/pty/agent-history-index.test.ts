@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { SegmentIndexBuilder } from './segment-index-builder'
+import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
+import { ChildAgentIndex } from './child-agent-index'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 function add(index: SegmentIndexBuilder, type: string, content: unknown, extra = {}) {
   index.add({ type, message: { content }, ...extra } as JsonlEntry, 42)
@@ -117,4 +122,104 @@ it('bounds retained spawns and emits a snapshot again on resumed indexing', () =
   expect(rows).toHaveLength(128)
   expect(index.clone().build().agentRows).toEqual(rows)
   expect(new SegmentIndexBuilder().build()).not.toHaveProperty('agentRows')
+})
+
+// INC-2026-0184: a teammate's journal never records an end when an engine switch
+// retires its process, so the switch marker is the end of the left engine's agents.
+it('ends the agents of the engine a switch left, and only those', () => {
+  const index = new AgentHistoryIndex()
+  const entry = (row: object) => index.add(row as JsonlEntry)
+  const spawn = (id: string, engine?: string) => {
+    entry({
+      type: 'assistant',
+      ...(engine && { engine }),
+      message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { name: id } }] },
+    })
+    const text = `Spawned successfully.\nagent_id: a${id}-1\nname: ${id}\nThe agent is now running.`
+    entry({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text }] }] },
+    })
+  }
+  spawn('claude1')
+  entry({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'done1', name: 'Agent', input: {} }] } })
+  entry({
+    type: 'user',
+    message: {
+      content: [
+        { type: 'tool_result', tool_use_id: 'done1', asyncAgentId: 'adone1-1', content: 'Async agent launched' },
+      ],
+    },
+  })
+  entry({ type: 'system', subtype: 'task_notification', task_id: 'adone1-1', status: 'completed' })
+  entry({
+    type: 'system',
+    subtype: 'engine_switch',
+    fromEngine: 'claude',
+    engine: 'codex',
+    timestamp: '2026-12-19T10:00:00Z',
+  })
+  spawn('codex1', 'codex')
+  entry({
+    type: 'system',
+    subtype: 'engine_switch',
+    fromEngine: 'codex',
+    engine: 'codex',
+    timestamp: '2026-12-19T10:01:00Z',
+  })
+  const links = Object.fromEntries(index.links().map((link) => [link.call, [link.child, link.status, link.endedAt]]))
+  expect(links).toEqual({
+    claude1: ['aclaude1-1', 'stopped', '2026-12-19T10:00:00Z'],
+    done1: ['adone1-1', 'completed', undefined],
+    codex1: ['acodex1-1', undefined, undefined],
+  })
+  const rows = index.snapshot()!
+  expect(rows.filter((row) => row.subtype === 'engine_switch')).toEqual([
+    {
+      type: 'system',
+      subtype: 'engine_switch',
+      engine: 'codex',
+      fromEngine: 'claude',
+      timestamp: '2026-12-19T10:00:00Z',
+    },
+  ])
+  expect(rows.find((row) => JSON.stringify(row).includes('"codex1"'))).toMatchObject({ engine: 'codex' })
+})
+// The frames the Agents view rebuilds from after a switch (the shape the webview's
+// useBridgeListeners-engine-switch-agents test feeds): a retired teammate reads stopped.
+it('sends a teammate of the engine a switch left as stopped, in the rows and the child records', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'inc-0184-'))
+  const journal = {
+    type: 'assistant',
+    timestamp: new Date(0).toISOString(),
+    message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'working' }] },
+  }
+  writeFileSync(path.join(dir, 'agent-asleeper1-1.jsonl'), JSON.stringify(journal) + '\n')
+  const children = new ChildAgentIndex()
+  await children.scan([dir])
+  const index = new SegmentIndexBuilder(children)
+  const text = 'Spawned successfully.\nagent_id: asleeper1-1\nname: sleeper1\nThe agent is now running.'
+  add(index, 'assistant', [
+    { type: 'tool_use', name: 'Agent', id: 'toolu_sleeper1', input: { name: 'sleeper1', description: 'sleeper1' } },
+  ])
+  add(index, 'user', [{ type: 'tool_result', tool_use_id: 'toolu_sleeper1', content: [{ type: 'text', text }] }])
+  expect(index.build().childAgents?.map((child) => child.state)).toEqual(['running'])
+  add(index, 'system', undefined, {
+    subtype: 'engine_switch',
+    fromEngine: 'claude',
+    engine: 'codex',
+    timestamp: '2026-12-19T10:00:00Z',
+  })
+  const { agentRows, childAgents } = index.build()
+  expect(agentRows?.at(-1)).toEqual({
+    type: 'system',
+    subtype: 'engine_switch',
+    engine: 'codex',
+    fromEngine: 'claude',
+    timestamp: '2026-12-19T10:00:00Z',
+  })
+  expect(agentRows?.[1]).toMatchObject({ toolUseResult: { agentId: 'asleeper1-1' } })
+  expect(childAgents).toMatchObject([
+    { id: 'asleeper1-1', parent: null, call: 'toolu_sleeper1', state: 'stopped', endedAt: '2026-12-19T10:00:00Z' },
+  ])
 })

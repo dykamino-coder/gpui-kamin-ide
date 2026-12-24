@@ -4,7 +4,8 @@ import path from 'node:path'
 
 // This indexes synthetic browser checks only. A real image and live upstream
 // require separate evidence. Never promote a smoke pass into a live result.
-const groups = {
+export const fixtureGroups = Object.freeze({
+  'message-display': 'message-display', 'sdk-drafts': 'sdk-engines', 'sdk-progress': 'sdk-engines',
   files: 'files', preview: 'preview', interaction: 'interaction', terminal: 'terminal', catalog: 'catalog', hooks: 'hooks',
   plugins: 'plugins', agents: 'agents', attachments: 'attachments', 'console-flow': 'console-flow',
   preferences: 'preferences', 'task-history': 'task-history',
@@ -12,7 +13,7 @@ const groups = {
   'model-labels': 'model-labels', 'chat-images': 'chat-images',
   'core-tool': 'core-tools', lsp: 'lsp', 'mcp-browser': 'mcp-browser', monitor: 'monitors',
   'session-delete': 'composer-drafts', 'session-restart': 'session-restart',
-}
+})
 
 export function fixtureIndex(reports, supported, env) {
   const { BRIDGEWEB_ACC_SOURCE: source, BRIDGEWEB_ACC_RUN: run } = env
@@ -22,7 +23,7 @@ export function fixtureIndex(reports, supported, env) {
   assert.ok(typeof browserVersion === 'string' && browserVersion.trim(), 'Missing browser version')
   const seen = new Set()
   const checks = []
-  for (const [group, test] of Object.entries(groups)) {
+  for (const [group, test] of Object.entries(fixtureGroups)) {
     const report = reports[group]
     assert.ok(report && report.source === source && report.sourceDirty === sourceDirty && report.run === run,
       'Missing or stale fixture group: ' + group)
@@ -30,7 +31,7 @@ export function fixtureIndex(reports, supported, env) {
       report.upstream === 'synthetic' && report.candidateImageTested === false, 'Mixed fixture environments')
     assert.ok(Array.isArray(report.checks) && report.checks.length, 'Empty fixture group')
     for (const check of report.checks) {
-      assert.ok(supported.has(check.id) && !seen.has(check.id), 'Unknown or duplicate fixture ID')
+      assert.ok(supported.has(check.id) && !seen.has(check.id), 'Unknown or duplicate fixture ID in ' + group + ': ' + check.id)
       assert.ok(check.status === 'PASS' && check.test === 'test/' + test + '.smoke.mjs' &&
         typeof check.assertion === 'string' && check.assertion.trim(), 'Invalid fixture result')
       seen.add(check.id)
@@ -44,7 +45,7 @@ export function fixtureIndex(reports, supported, env) {
 
 export async function summarizeFixtures(directory) {
   const reports = {}
-  for (const group of Object.keys(groups)) {
+  for (const group of Object.keys(fixtureGroups)) {
     reports[group] = JSON.parse(await readFile(path.join(directory, group + '-checks.json'), 'utf8'))
   }
   const supported = new Set()

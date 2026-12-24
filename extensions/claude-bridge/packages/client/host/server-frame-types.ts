@@ -4,6 +4,9 @@ import type { ExtendedConnectionState } from './connection-state.js'
 import type { JsonlBatcher } from './jsonl-batcher.js'
 import type { LiveStreamCache } from './live-stream-cache.js'
 import type { SessionActivity } from '../session/session-activity.js'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
+import type { ConsoleScreen } from './tab-console.js'
+import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 /** A frame from the Bridge server, as it comes off the wire: the dispatch reads
  *  and checks each field it uses. */
@@ -52,7 +55,6 @@ export interface HandlerCtx {
    *  order): the mirror must not take it, or its cursor jumps to the end of the
    *  file and the gap not yet sent is filtered as a "duplicate" forever. */
   pushJsonlCache: (entries: any[], replay?: boolean) => void
-  getCachedJsonl: () => any[]
   streams: LiveStreamCache
   pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
   setCachedJsonlStatus: (status: any) => void
@@ -61,8 +63,8 @@ export interface HandlerCtx {
    *  round-trip; cleared on compaction (the file changed). */
   setSegmentIndex: (index: { boundaries: { ts: string }[]; counts: number[] } | null) => void
   isIntentionallyDisconnected: () => boolean
-  /** A console frame stamped with the server's count: the mark the views report it by. */
-  markConsoleFrame?: (total: unknown) => number | undefined
+  /** Console output: stamped with the server's count, or the whole console (`screen`). */
+  consoleOutput: (data: string, total: unknown, screen?: ConsoleScreen) => void
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
   terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
@@ -72,13 +74,15 @@ export interface HandlerCtx {
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
-  notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => void
+  notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => boolean | void
   /** The server no longer asks this (answered in the Console or the menu, or ended). */
   settleElicitation: (requestId: string) => void
   /** After a reattach: what the server still asks; other cards of the session close. */
   reconcileOpenRequests: (open: { elicitations: string[]; mcpCalls: string[] }) => void
   /** The last usage snapshot (limits, context), given back to a reloaded page. */
-  noteUsage: (usage: object) => void
+  noteUsage: (usage: SessionUsage) => void
+  /** The conversation's cost (session:cost), given back to a reloaded page. */
+  noteCost: (cost: ConversationCostTotals) => void
   notifySessionTitle: (title: string) => void
   notifyConversationId: (id: string, continues?: string) => void // continues: the chat's identity it takes over
   notifySessionInfo: (effort?: string, model?: string) => void

@@ -9,6 +9,7 @@ import type { McpResourceInfo, McpResourceTemplateInfo, McpPromptInfo } from '..
 import type { McpServerState } from './transports/context'
 import { collectMcpList } from './pagination'
 import { noteMcpProgress } from './transports/request-deadline'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface MessageHandlerCtx {
   servers: Map<string, McpServerState>
@@ -146,7 +147,7 @@ function handleServerNotification(ctx: MessageHandlerCtx, serverId: string, msg:
     noteMcpProgress(state, msg.params?.progressToken)
     // Forward to renderer; UI may show a progress bar for long-running tools.
     try {
-      ctx.window.webContents.send('mcp-progress', {
+      emitPageEvent(ctx.window.webContents, 'mcp-progress', {
         serverId,
         serverName: state.config.name,
         progressToken: msg.params?.progressToken,

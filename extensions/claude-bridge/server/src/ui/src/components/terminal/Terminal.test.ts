@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ShellGroup } from './ShellGroup'
 
 const h = vi.hoisted(() => {
   class Node {
@@ -510,6 +511,8 @@ describe('dashboard terminal shared console integration', () => {
     const writes = h.term.write.mock.calls.map(([text]: [string]) => text).filter(Boolean)
     expect(writes[0]).toBe('last-output')
     expect(writes[1]).toContain('Process exited with code 3')
+    // The toolbar states it too: "running" while connected, then the exit code.
+    expect(h.setters[1]!.mock.calls.at(-1)?.[0]).toBe('Exited with code 3')
     expect(ws.send).not.toHaveBeenCalled()
   })
 
@@ -579,6 +582,19 @@ describe('dashboard terminal shared console integration', () => {
     expect(h.ws.url).toContain('/ws/terminal?engine=claude&command=interactive')
     exit.props.onClick()
     expect(h.ws.close).toHaveBeenCalledOnce()
+  })
+  it('opens the plain server shell from its own group, with no engine command', async () => {
+    const tree = await mount()
+    let shell: any
+    const visit = (node: any) => {
+      if (!node || typeof node !== 'object') return
+      if (node.type === ShellGroup) shell = node
+      for (const child of [node.props?.children].flat(Infinity)) visit(child)
+    }
+    visit(tree)
+    expect(shell.props.disabled).toBe(false)
+    shell.props.onOpen()
+    expect(h.ws.url).toContain('/ws/terminal?engine=&command=shell')
   })
   it('shows only terminal-owned history, including a normal-buffer CLI repainting with mouse reporting', async () => {
     await mount()

@@ -54,7 +54,7 @@ export function anthropicRate(modelId: string | undefined | null): AnthropicRate
   if (m.includes('haiku')) return TIER_HAIKU
   if (m.includes('fable-5-2')) return TIER_FABLE_5_2
   if (m.includes('fable-5-1')) return TIER_FABLE_5_1
-  if (m.includes('opus-5-5')) return TIER_4_20
+  if (/opus-5-[56]/.test(m)) return TIER_4_20
   // Opus 5 and legacy 4.5+ use the previous rate.
   if (m.includes('opus-5')) return TIER_5_25
   if (m.includes('opus-4')) {
@@ -64,7 +64,7 @@ export function anthropicRate(modelId: string | undefined | null): AnthropicRate
       return TIER_5_25
     return TIER_15_75
   }
-  if (m.includes('sonnet-5-5')) return { ...TIER_2_10, cacheRead: 0.1 }
+  if (/sonnet-5-[56]/.test(m)) return { ...TIER_2_10, cacheRead: 0.1 }
   if (m.includes('sonnet-5')) return TIER_2_10
   return TIER_3_15
 }
@@ -100,4 +100,30 @@ export function anthropicCost(
         tokens.cacheRead * tier.cacheRead)) /
     1_000_000
   )
+}
+
+/** Compatibility name used by raw session usage estimates. */
+export type CostTier = AnthropicRate
+
+export interface UsageBlock {
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number }
+  /** `'fast'` on fast-mode turns; absent or `null` at standard speed. */
+  speed?: string | null
+}
+
+export function costForUsage(usage: UsageBlock, base: CostTier): number {
+  const tokens = {
+    input: usage.input_tokens ?? 0,
+    output: usage.output_tokens ?? 0,
+    cacheRead: usage.cache_read_input_tokens ?? 0,
+    cacheWrite: usage.cache_creation_input_tokens ?? 0,
+    cacheWrite1h: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
+  }
+  // A raw usage block knows its own prompt size and speed.
+  const longPrompt = !!base.above && tokens.input + tokens.cacheRead + tokens.cacheWrite > base.above.tokens
+  return anthropicCost(base, tokens, { longPrompt, fast: usage.speed === 'fast' })
 }

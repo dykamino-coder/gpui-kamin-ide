@@ -65,7 +65,7 @@ it('recounts an archived segment when a late block finishes a previously empty a
   expect(visible().map(e => e.type)).toEqual(['user', 'assistant'])
 })
 
-it('keeps the selected history stable across live compactions and counts only drawable system rows', () => {
+it('keeps the selected history stable across live compactions and excludes service rows from the message count', () => {
   appendJsonlEntries(tab, [prompt(1),
     { type: 'system', subtype: 'engine_switch', _pos: 2, uuid: 'switch' },
     { type: 'system', subtype: 'away_summary', _pos: 3, uuid: 'empty', content: ' ' }])
@@ -75,9 +75,20 @@ it('keeps the selected history stable across live compactions and counts only dr
     expect(compactSegments.value).toHaveLength(i + 1)
     if (i === 1) setActiveSegment(0)
     expect(activeSegmentIdx.value).toBe(0)
-    expect(compactSegments.value[0]?.visibleCount).toBe(2)
+    expect(compactSegments.value[0]?.visibleCount).toBe(1)
     expect(visible().map(e => e.uuid)).toEqual(['user-1', 'switch'])
   }
   setActiveSegment(-1)
   expect(visible().map(e => e.uuid)).toEqual(['boundary-50', 'user-51'])
 })
+
+for (const engine of ['claude', 'codex', 'antigravity']) {
+  it(`${engine}: a prompt, sixty calls and a text answer are two conversation messages`, () => {
+    appendJsonlEntries(tab, [prompt(1), ...Array.from({ length: 60 }, (_, i) => tool(i + 2)),
+      { type: 'user', _pos: 63, message: { role: 'user', content:
+        'MCP task 12345678-1234-1234-1234-123456789abc (user-tools/PowerShell) completed.' } },
+      { type: 'assistant', _pos: 64, message: { role: 'assistant', id: 'answer',
+        content: [{ type: 'text', text: 'Answer' }] } }, boundary(65)])
+    expect(compactSegments.value[0]?.visibleCount).toBe(2)
+  })
+}

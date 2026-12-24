@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/protocol'
 
 let onSessionsChangedHandler: ((e: { added: any[]; removed: any[]; changed: any[] }) => void) | undefined
 const kaminState = vi.hoisted(() => ({
@@ -125,7 +126,7 @@ describe('SessionsBridge explicit conversation deletion', () => {
       expect(res).toEqual({ ok: true })
       expect(fetch.mock.calls[0]).toEqual([
         `http://127.0.0.1:3456/api/conversations/conv-${engine}`,
-        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer synthetic-token' } }),
+        expect.objectContaining({ method: 'DELETE', headers: { [WIRE_HEADER]: String(WIRE.http), Authorization: 'Bearer synthetic-token' } }),
       ])
       // The other request is the conversation's statistics, after the confirmation.
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([

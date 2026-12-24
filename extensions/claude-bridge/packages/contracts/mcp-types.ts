@@ -1,4 +1,5 @@
 import type { AgentEngine } from './engine-types.js'
+import type { ToolCategory } from './client-tools.js'
 
 // MCP tool call from server
 export interface McpToolCall {
@@ -25,7 +26,7 @@ export interface PermissionRequest {
   requestId: string
   toolName: string
   input: Record<string, unknown>
-  category: 'read-only' | 'write' | 'shell' | 'git' | 'network' | 'agent' | 'task' | 'team' | 'ui'
+  category: ToolCategory
 }
 
 // Elicitation (interactive prompt from Claude)
@@ -36,7 +37,7 @@ export interface ElicitationRequest {
   requestedSchema?: Record<string, unknown>
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
-  permission?: { input: Record<string, unknown>; always: boolean }
+  permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
 }
 
 export interface ElicitationResponse {
@@ -94,6 +95,10 @@ export interface ExternalMcpServerConfig {
   sourcePath?: string
   /** Where this server config came from */
   sourceType?: 'plugin' | 'claude-config' | 'project'
+  /** Folder of the project the server belongs to: only the chats inside it see the server. */
+  projectRoot?: string
+  /** A server that came with the project's files: it starts only once the person agreed. */
+  consent?: { key: string; given: boolean }
   /** Plugin name (for plugin-sourced servers) */
   pluginName?: string
   /** Original server key inside the plugin before bridge-internal scoping. */
@@ -122,7 +127,15 @@ export interface McpToolInfo {
   description?: string
 }
 
+// The client's report of each MCP server's start is a client frame: the packed client library carries no contracts.
+import type { McpServerStart } from '@kamin/bridge-client/protocol'
+export type { McpServerStart }
+
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
+  /** How far the server got in starting, and why it stopped there (host start-report.ts). */
+  start?: McpServerStart
+  /** Advertised from the local schema cache until first use. */
+  onDemand?: boolean
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
   toolInfos?: McpToolInfo[]
@@ -130,6 +143,10 @@ export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
   resourceTemplates?: McpResourceTemplateInfo[]
   prompts?: McpPromptInfo[]
   error?: string
+  /** The MCP revision this server answered in initialize. */
+  protocolVersion?: string
+  /** The server answered a revision this client does not speak (mcp-revisions.ts). */
+  revisionRefusal?: import('./mcp-revisions.js').McpRevisionRefusal
 }
 
 export interface McpResourceInfo {

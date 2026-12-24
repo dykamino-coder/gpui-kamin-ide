@@ -3,6 +3,7 @@ import { registerOptionsHandlers } from './plugins/handlers-options'
 import { registerBrowseHandlers } from './plugins/handlers-browse'
 import { registerInstallHandlers } from './plugins/handlers-install'
 import { registerSourceHandlers } from './plugins/handlers-source'
+import { registerCompatibilityIPC } from './plugins/compatibility'
 import { invalidateSkillsCache } from './skills-agents'
 
 /** Context passed to registerPluginsIPC — provides side-effect entry points
@@ -11,6 +12,8 @@ export interface PluginsIPCContext {
   /** Trigger an MCP re-discovery so plugin-sourced servers become live after
    *  install / sync / uninstall / refresh. Returns a promise when supplied. */
   reloadPluginRuntime?: () => Promise<void> | void
+  /** What the compatibility report is made of besides the plugins themselves. */
+  compatibility?: Parameters<typeof registerCompatibilityIPC>[0]
 }
 
 export function registerPluginsIPC(ctx: PluginsIPCContext = {}): () => Promise<void> {
@@ -31,5 +34,6 @@ export function registerPluginsIPC(ctx: PluginsIPCContext = {}): () => Promise<v
   registerBrowseHandlers()
   registerInstallHandlers(reloadRuntime)
   registerSourceHandlers(reloadRuntime)
+  if (ctx.compatibility) registerCompatibilityIPC(ctx.compatibility)
   return reloadRuntime
 }

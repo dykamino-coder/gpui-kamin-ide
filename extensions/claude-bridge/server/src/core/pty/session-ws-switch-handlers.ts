@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { codexRuntime } from '../codex/codex-runtime'
 import { mainAgentRefusal } from '../engine/engine-auth'
 import { isAgentEngineId } from '../engine/engines'
@@ -5,6 +6,7 @@ import { errorLog } from '../logging'
 import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
 import { codexBinding } from './session-codex'
+import { switchConversationIdentity } from './session-conversation-identity'
 import { sendToClient } from './session-io'
 import { getSession, submitText, switchSessionEngine } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
@@ -14,18 +16,18 @@ export async function handleSessionSwitchEngine(
   ctx: SocketContext,
   msg: SocketMessage<'session:switch-engine'>,
 ): Promise<void> {
+  // Every switch that does not commit answers so, from the first check on: the client undoes its
+  // request and names the reason instead of waiting for a reply that never comes.
+  const refuse = (error: string) => sendToClient(ctx.ws, { type: 'session:engine-switch-failed', error })
   if (!ctx.authenticatedSessionId || !ctx.authenticatedUser) {
-    ctx.sendError(ctx.ws, 'Not authenticated — send session:create first')
+    refuse('The chat is not connected to the server yet')
     return
   }
   const session = getSession(ctx.authenticatedSessionId)
   if (!session) {
-    ctx.sendError(ctx.ws, 'Session not found')
+    refuse('The chat has no running session on the server')
     return
   }
-  // Every switch that does not commit answers so: the client undoes its
-  // request instead of waiting for a reply that never comes.
-  const refuse = (error: string) => sendToClient(ctx.ws, { type: 'session:engine-switch-failed', error })
   const model = typeof msg.model === 'string' && msg.model ? msg.model : null
   if (!isAgentEngineId(msg.engine) || (model !== null && !isSafeModelId(model))) {
     refuse('Unsupported engine or model')
@@ -61,6 +63,7 @@ export async function handleSessionSwitchEngine(
       contextBytes,
       carried,
       engineNotice,
+      historyKept,
     } = await switchSessionEngine(
       oldSessionId,
       { engine: msg.engine, model },
@@ -68,6 +71,7 @@ export async function handleSessionSwitchEngine(
       ctx.authenticatedUser,
       session.tokenId,
       msg.shownTurn,
+      msg.keepHistory === true,
     )
     if (!ctx.ownsStartup(operation)) {
       ctx.releaseLateSession(next, operation)
@@ -77,19 +81,20 @@ export async function handleSessionSwitchEngine(
     ctx.sessionWsMap.delete(oldSessionId)
     ctx.authenticatedSessionId = next.id
     ctx.sessionWsMap.set(next.id, ctx.ws)
-    ctx.ws.send(
-      JSON.stringify({
-        type: 'session:restarted',
-        sessionId: next.id,
-        mcpTaskOwner: next.mcpEndpoint?.id,
-        codexCollaboration: codexBinding(next)?.agent.collaboration,
-        effort: next.effort,
-        model: next.model || model,
-        engine: next.engine ?? 'claude',
-        engineSwitch: { ...timings, contextBytes },
-        ...(engineNotice ? { engineNotice } : {}),
-      }),
-    )
+    sendFrameNow(ctx.ws, {
+      type: 'session:restarted',
+      sessionId: next.id,
+      // A disconnect can lose the separate announcement sent for older clients.
+      ...switchConversationIdentity(next),
+      mcpTaskOwner: next.mcpEndpoint?.id,
+      codexCollaboration: codexBinding(next)?.agent.collaboration,
+      effort: next.effort,
+      model: next.model || model,
+      engine: next.engine ?? 'claude',
+      engineSwitch: { ...timings, contextBytes },
+      ...(engineNotice ? { engineNotice } : {}),
+      ...(historyKept ? { historyKept: true as const } : {}),
+    })
     ctx.publishAttachedState(next)
     // The leaving CLI's queue, after the client knows the new session
     // and before the gate lets later prompts through (their order).

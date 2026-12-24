@@ -5,6 +5,8 @@
 // The page answers by re-reading everything a cold start reads, so nothing
 // derived from the previous folder stays on screen.
 
+import { pageEventFrame, type PageEventFrame } from '@kamin/bridge-contracts/page-events'
+
 export const FOLDER_CHANGED = 'workspace:folder-changed'
 
 export class FolderChanges<V extends object> {
@@ -24,13 +26,13 @@ export class FolderChanges<V extends object> {
   /** Tells `view` about the latest switch unless it already knows or is hidden.
    *  `post` resolves whether the view took the frame; a refused one is retried
    *  on the next call. */
-  deliver(view: V, hidden: boolean, post: (frame: { kind: 'event'; channel: string; args: unknown[] }) => PromiseLike<boolean> | boolean): void {
+  deliver(view: V, hidden: boolean, post: (frame: PageEventFrame<typeof FOLDER_CHANGED>) => PromiseLike<boolean> | boolean): void {
     const epoch = this.epoch
     if (hidden || (this.seen.get(view) ?? 0) >= epoch) return
     this.seen.set(view, epoch)
     let taken: Promise<boolean>
     try {
-      taken = Promise.resolve(post({ kind: 'event', channel: FOLDER_CHANGED, args: [epoch] }))
+      taken = Promise.resolve(post(pageEventFrame(FOLDER_CHANGED, epoch)))
     } catch {
       taken = Promise.resolve(false)
     }

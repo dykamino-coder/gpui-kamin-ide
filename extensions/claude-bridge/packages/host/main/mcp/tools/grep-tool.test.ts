@@ -27,6 +27,14 @@ describe('ripgrep arguments (native Grep parity)', () => {
     expect(args.slice(-4)).toEqual(['-e', '-foo', '--', o.searchPath])
   })
 
+  it.each(['content', 'count', 'files_with_matches'])('orders %s before applying offset and head_limit', output_mode => {
+    const options = grepOptions({ pattern: 'needle', path: '/repo', output_mode, offset: 20, head_limit: 20 }, '/repo')
+    if (typeof options === 'string') throw new Error(options)
+    const args = ripgrepArgs(options)
+    if (output_mode === 'files_with_matches') expect(args).not.toContain('--sort')
+    else expect(args.join(' ')).toContain('--sort path')
+  })
+
   it('splits globs on whitespace and commas outside braces', () => {
     expect(splitGlobs('*.{ts,tsx}  a.js,b.js')).toEqual(['*.{ts,tsx}', 'a.js', 'b.js'])
   })

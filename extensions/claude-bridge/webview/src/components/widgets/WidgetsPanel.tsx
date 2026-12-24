@@ -7,6 +7,9 @@ import { McpElicitationWidget, type McpElicitationData } from './McpElicitationW
 import { PermissionWidget } from './PermissionWidget'
 import { AskUserWidget } from './AskUserWidget'
 import { QueueWidget } from './QueueWidget'
+import { WidgetHeader } from './WidgetHeader'
+import { WidgetBody } from './WidgetBody'
+import cardStyles from './ElicitationWidget.module.css'
 import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import styles from './WidgetsPanel.module.css'
 
@@ -30,6 +33,12 @@ export function WidgetsPanel() {
     <div class={panelClass}>
       {widgets.map(w => {
         const key = JSON.stringify([w.data?.tabId, w.type, w.requestId])
+        if (w.closed) {
+          return <div key={key} class={cardStyles.card} role="status">
+            <WidgetHeader icon="fas fa-ban" title={w.data.request.toolName || 'Question'} />
+            <WidgetBody><div class="widget-message">{w.data.request.message}</div><p>Cancelled: connection lost</p></WidgetBody>
+          </div>
+        }
         if (w.type === 'elicitation') {
           return (
             <ElicitationWidget

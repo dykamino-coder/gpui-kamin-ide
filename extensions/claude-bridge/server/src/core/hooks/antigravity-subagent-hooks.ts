@@ -3,7 +3,7 @@
 import type { PtySession } from '../types/pty'
 import { antigravitySubagents } from '../pty/antigravity-steps'
 import { parentReply } from '../pty/antigravity-tool-gate'
-import { AntigravityChildTranscript, verifiedChildFile } from '../pty/antigravity-child-transcript'
+import { AntigravityChildTranscript, conversationJournal, verifiedChildFile } from '../pty/antigravity-child-transcript'
 import type { AntigravityTranscript } from '../pty/antigravity-transcript'
 import { createdChild } from '../pty/antigravity-child'
 import { runObservedLifecycle } from './bridge-lifecycle'
@@ -14,6 +14,10 @@ interface Invocation {
   ended?: boolean
   transcript?: AntigravityChildTranscript
   parent: string
+  /** The session's own conversation: `parent`, or the root of the child that started this one. */
+  root: string
+  /** The invocation of the child that started this one, whose journal records its end. */
+  up?: Invocation
   agents: Array<{ agentId: string; agentType: string }>
 }
 const sessions = new WeakMap<PtySession, Map<string, Invocation>>()
@@ -27,7 +31,7 @@ export function interruptChildren(session: PtySession, owner: Owner | undefined)
   const jobs = sessions.get(session)
   if (!jobs || !owner) return
   for (const [id, job] of jobs) {
-    if (job.parent !== owner.nativeId || job.interrupted) continue
+    if (job.root !== owner.nativeId || job.interrupted) continue
     job.interrupted = true
     if (!id.startsWith('[')) end(session, owner, id, job)
   }
@@ -36,7 +40,13 @@ export function interruptChildren(session: PtySession, owner: Owner | undefined)
 function end(session: PtySession, owner: Owner, child: string, job: Invocation) {
   job.ended = true
   finish(session, job)
-  owner.transcript.childStopped(child, 'stopped')
+  stopped(owner, child, job, 'stopped')
+}
+
+/** Each end goes into the journal of the conversation that started the child. */
+function stopped(owner: Owner, child: string, job: Invocation, status: 'completed' | 'failed' | 'stopped') {
+  if (job.up) job.up.transcript?.childStopped(child, status)
+  else owner.transcript.childStopped(child, status)
 }
 
 export function childToolDecision(
@@ -47,13 +57,14 @@ export function childToolDecision(
 ) {
   if (typeof id !== 'string' || id === owner.nativeId) return
   const job = sessions.get(session)?.get(id)
-  if (!job || job.parent !== owner.nativeId) return
+  if (!job || job.root !== owner.nativeId) return
   if (job.interrupted) return { decision: 'deny', reason: 'Parent turn interrupted' }
   if (session.launchConfig?.permissionMode === 'plan' || job.agents[0]?.agentType === 'image-generator') return
   const reply = parentReply(call, job.parent)
   if (!reply) return
   try {
-    if (verifiedChildFile(owner.transcript.input, job.parent, id)) return reply
+    const input = conversationJournal(owner.transcript.input, job.parent)
+    if (verifiedChildFile(input, job.parent, id)) return reply
   } catch {
     // An incomplete or unavailable journal cannot prove ownership.
   }
@@ -85,7 +96,9 @@ export function observeAntigravitySubagents(
       agentId: subagents.length > 1 ? `${call.id}:${index}` : String(call.id),
       agentType: typeName,
     }))
-    jobs.set(key, { parent, agents })
+    // A child's own call: the child's invocation is keyed by its conversation.
+    const up = jobs.get(parent)
+    jobs.set(key, { parent, root: up?.root ?? parent, ...(up && { up }), agents })
     for (const agent of agents) void runObservedLifecycle(session, { event: 'SubagentStart', ...agent })
     return
   }
@@ -113,7 +126,7 @@ export function observeAntigravityChild(
   if (typeof id !== 'string' || id === owner?.nativeId) return
   const jobs = sessions.get(session)
   const job = jobs?.get(id)
-  if (!jobs || !job || job.parent !== owner?.nativeId) return
+  if (!jobs || !job || job.root !== owner?.nativeId) return
   if (event !== 'Stop' && event !== 'PreInvocation' && event !== 'PreToolUse' && event !== 'PostToolUse') return
   // A child created after the user's Stop ends at its first event.
   if (job.interrupted && !job.ended) end(session, owner, id, job)
@@ -146,8 +159,5 @@ export function observeAntigravityChild(
       teamName: job.parent,
     })
   }
-  owner.transcript.childStopped(
-    id,
-    reason === 'ERROR' ? 'failed' : reason === 'USER_CANCELED' ? 'stopped' : 'completed',
-  )
+  stopped(owner, id, job, reason === 'ERROR' ? 'failed' : reason === 'USER_CANCELED' ? 'stopped' : 'completed')
 }

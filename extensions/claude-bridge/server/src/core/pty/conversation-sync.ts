@@ -170,6 +170,7 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
               engines: [...new Set(manifest.segments.map((s) => s.engine))],
               target: segment.engine,
               legacyContexts: legacyContextReceipts(manifest, log),
+              messageFileRoots: [manifest.dir, ...manifest.segments.map((s) => s.settingsDir)],
             },
             undefined,
             () => saveManifest(manifest),

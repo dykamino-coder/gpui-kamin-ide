@@ -12,7 +12,7 @@ vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 
 import { handleMcpRequest } from './mcp-http-handler'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { mcpToolsFor, normalizeHostDeclaration, sameHostDeclaration, type HostDeclaration } from './host-declaration'
 import { mcpInstructions } from './mcp-instructions'
 import { BRIDGE_DEFAULT_CLAUDE_MD, bridgeClaudeMd } from './bridge-default-claude-md'

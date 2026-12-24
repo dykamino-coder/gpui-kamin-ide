@@ -13,10 +13,11 @@ import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
-import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
-import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
+import { type SessionTabs, openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
+import { readWorkspaceSync } from '@kamin/bridge-contracts/workspace-protocol'
 import type { WebSocket } from 'ws'
+import { invokeFailure } from '@kamin/bridge-contracts/workspace-protocol'
 
 export interface SharedBackendOptions {
   root: string
@@ -111,7 +112,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
       openSessionRecord(sessions, config.get(),
         sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
-        { background: true, restored: tab })
+        { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
@@ -169,8 +170,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
-            const id = (frame.args[0] as { syncId?: unknown } | null)?.syncId
-            snapshot(undefined, true, typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined)
+            snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
             return
           }
           // A network client names only drafts of the tabs this workspace has.
@@ -186,9 +186,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
-          await host.sendTo(webview, { kind: 'invoke-reply', id: frame.id, generation: frame.generation,
-            ok: false, error: error instanceof Error ? error.message : 'Workspace dispatch failed',
-            errorCode: (error as { code?: string } | null)?.code }).catch(() => false)
+          await host.sendTo(webview, invokeFailure(frame, error, 'Workspace dispatch failed',
+            (error as { code?: string } | null)?.code)).catch(() => false)
         }
       },
       dispose() {

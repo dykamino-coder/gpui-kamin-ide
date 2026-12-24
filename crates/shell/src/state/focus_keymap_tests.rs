@@ -2,7 +2,7 @@
 
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
-use crate::ui::focus_ring::TEST_SERIAL as SERIAL;
+use crate::ui::activate::Activate as _;
 use crate::ui::focus_ring::*;
 use gpui::{
     Context, Entity, IntoElement, Keystroke, Render, TestAppContext, VisualTestContext, Window,
@@ -17,11 +17,13 @@ const SECOND: &str = "srow:keymap-second";
 struct Keys {
     root: Entity<RootView>,
     webview: bool,
+    presses: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
 impl Render for Keys {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
+        let presses = self.presses.clone();
         self.root.update(cx, |root, cx| {
             let p = kamin_theme::ThemeKind::Dark.palette();
             let mut content = div()
@@ -41,12 +43,14 @@ impl Render for Keys {
                 ));
             } else {
                 for id in [FIRST, SECOND] {
+                    let presses = presses.clone();
                     content = content.child(
                         div()
                             .id(id)
                             .w(px(100.))
                             .h(px(24.))
                             .focus_ring(id, 2., gpui::red().into())
+                            .on_press(move |_, _| presses.set(presses.get() + 1))
                             .child(id),
                     );
                 }
@@ -64,7 +68,6 @@ fn fixture(
     Receiver<ShellEvent>,
     &mut VisualTestContext,
 ) {
-    reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let (keys, visual) = cx.add_window_view(|window, cx| {
@@ -73,6 +76,7 @@ fn fixture(
         Keys {
             root,
             webview: false,
+            presses: Default::default(),
         }
     });
     let root = keys.read_with(visual, |keys, _| keys.root.clone());
@@ -118,7 +122,7 @@ fn commits(rx: &Receiver<ShellEvent>) -> usize {
 
 #[gpui::test]
 fn enter_commits_the_focused_rename_input_once_and_escape_still_cancels(cx: &mut TestAppContext) {
-    let _guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (_, root, rx, cx) = fixture(cx);
     rename(&root, cx);
     assert!(press("enter", cx));
@@ -138,8 +142,21 @@ fn enter_commits_the_focused_rename_input_once_and_escape_still_cancels(cx: &mut
 }
 
 #[gpui::test]
+fn enter_reaches_the_focused_control_unless_something_above_waits_for_it(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+    let (keys, root, _rx, cx) = fixture(cx);
+    let presses = keys.read_with(cx, |keys, _| keys.presses.clone());
+    press("tab", cx);
+    press("enter", cx);
+    assert_eq!(presses.get(), 1);
+    root.update(cx, |root, _| root.palette_open = true);
+    press("enter", cx);
+    assert_eq!(presses.get(), 1, "Enter belongs to the open palette");
+}
+
+#[gpui::test]
 fn keyboard_rename_exit_returns_focus_to_its_row(cx: &mut TestAppContext) {
-    let _guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (_, root, rx, cx) = fixture(cx);
     for key in ["enter", "escape"] {
         rename(&root, cx);
@@ -166,7 +183,7 @@ fn keyboard_rename_exit_returns_focus_to_its_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn tab_and_shift_tab_move_the_visible_focus_ring_and_respect_webview(cx: &mut TestAppContext) {
-    let _guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (keys, _, _, cx) = fixture(cx);
     cx.update(|window, cx| assert!(focus_id(FIRST, window, cx)));
     draw(cx);

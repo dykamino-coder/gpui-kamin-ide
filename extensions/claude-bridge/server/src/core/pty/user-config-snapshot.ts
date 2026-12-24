@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { getProjectSyncDir, getUserSyncDir } from '../sync/storage'
-import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
+import { replaceSkillsOverlay, type ConfigurationRejection, type SkillRenderer } from './skills-snapshot'
 
 // A nonempty or unreadable root still requires normal discovery through
 // ListWorkspaceSkills. Never walk a whole plugin tree on the prompt path.
@@ -42,8 +42,14 @@ export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: User
     settings: [path.join(user, 'settings.json'), ...(project ? [path.join(project, 'settings.json')] : [])],
     plugins: path.join(pluginOwner, 'plugins.json'),
     pluginRoot: path.join(pluginOwner, 'plugins'),
-    overlay(destination: string, component: string, reject?: ConfigurationRejection) {
-      replaceSkillsOverlay(destination, path.join(user, component), project && path.join(project, component), reject)
+    overlay(destination: string, component: string, reject?: ConfigurationRejection, render?: SkillRenderer) {
+      replaceSkillsOverlay(
+        destination,
+        path.join(user, component),
+        project && path.join(project, component),
+        reject,
+        render,
+      )
     },
   }
 }

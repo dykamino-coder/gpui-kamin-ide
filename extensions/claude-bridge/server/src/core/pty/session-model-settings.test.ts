@@ -16,6 +16,7 @@ vi.mock('../sync/storage', () => ({
   getProjectSyncDir: () => roots.sync,
 }))
 
+import { DEFAULT_MODEL_ID } from '@kamin/bridge-contracts/claude-models'
 import { writeSessionSettings } from './session-settings'
 import { buildClaudeArgs } from './session-env'
 
@@ -34,15 +35,18 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 
 describe('Bridge launch model settings', () => {
-  it.each([undefined, 'claude-opus-5', 'claude-opus-5-5'])('launches %s without a second model pin', (model) => {
-    writeSessionSettings('synthetic-session', settingsDir, 'synthetic-mcp-token')
-    const local = JSON.parse(fs.readFileSync(localFile(), 'utf8'))
-    expect(local).not.toHaveProperty('model')
-    expect(local.skipDangerousModePermissionPrompt).toBe(true)
-    expect(local.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS).toBe('1')
-    const args = buildClaudeArgs({ model })
-    expect(args[args.indexOf('--model') + 1]).toBe(model ?? 'claude-opus-5-5')
-  })
+  it.each([undefined, 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5-6'])(
+    'launches %s without a second model pin',
+    (model) => {
+      writeSessionSettings('synthetic-session', settingsDir, 'synthetic-mcp-token')
+      const local = JSON.parse(fs.readFileSync(localFile(), 'utf8'))
+      expect(local).not.toHaveProperty('model')
+      expect(local.skipDangerousModePermissionPrompt).toBe(true)
+      expect(local.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS).toBe('1')
+      const args = buildClaudeArgs({ model })
+      expect(args[args.indexOf('--model') + 1]).toBe(model ?? DEFAULT_MODEL_ID)
+    },
+  )
 
   it('removes the generated pin from a previous Bridge version on resume', () => {
     fs.mkdirSync(path.dirname(localFile()), { recursive: true })
@@ -67,7 +71,7 @@ describe('Bridge launch model settings', () => {
     fs.writeFileSync(userFile, shared)
     writeSessionSettings('synthetic-session', settingsDir, 'synthetic-mcp-token')
     const args = buildClaudeArgs({})
-    expect(args[args.indexOf('--model') + 1]).toBe('claude-opus-5-5')
+    expect(args[args.indexOf('--model') + 1]).toBe(DEFAULT_MODEL_ID)
     expect(fs.readFileSync(userFile, 'utf8')).toBe(shared)
   })
 })

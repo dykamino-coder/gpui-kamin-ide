@@ -5,6 +5,9 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
+import { installedPluginsFile } from '../../plugins/installed'
+import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
+import { readPluginJson } from '../../plugins/json-file'
 
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.
@@ -32,8 +35,8 @@ export function countPluginContents(
     // every such plugin claim "N sub-plugins" where N was the parent
     // marketplace's own plugin count.
     const isSameAsMarketplaceRoot = !!marketplaceRoot && path.resolve(pluginDir) === path.resolve(marketplaceRoot)
-    const hasPluginJson = fs.existsSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'))
-    const hasMarketplaceJson = fs.existsSync(path.join(pluginDir, '.claude-plugin', 'marketplace.json'))
+    const hasPluginJson = hasPluginManifest(pluginDir)
+    const hasMarketplaceJson = findMarketplaceFile(pluginDir) !== undefined
     if (!hasPluginJson && hasMarketplaceJson && !isSameAsMarketplaceRoot) {
       counts.isBrokenMarketplace = true
       // Enumerate the nested marketplace so the UI can show
@@ -41,12 +44,12 @@ export function countPluginContents(
       // names are matched against `installed_plugins.json` under the
       // nested marketplace's own name — NOT our parent marketplace.
       try {
-        const raw = fs.readFileSync(path.join(pluginDir, '.claude-plugin', 'marketplace.json'), 'utf-8')
+        const raw = fs.readFileSync(findMarketplaceFile(pluginDir) ?? '', 'utf-8')
         const m = JSON.parse(raw)
         if (Array.isArray(m?.plugins)) counts.subPluginTotal = m.plugins.length
         if (typeof m?.name === 'string') counts.nestedMarketplaceName = m.name
         if (counts.nestedMarketplaceName && counts.subPluginTotal !== undefined) {
-          const installedPath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
+          const installedPath = installedPluginsFile()
           if (fs.existsSync(installedPath)) {
             const inst = JSON.parse(fs.readFileSync(installedPath, 'utf-8'))
             if (inst?.version === 2 && inst?.plugins) {
@@ -140,7 +143,9 @@ export function countPluginContents(
         }
       }
     } catch { /* manifest paths optional — silent skip */ }
-  } catch {}
+  } catch (error) {
+    console.warn(`[plugins] the contents of ${pluginDir} were not counted: ${(error as Error).message}`)
+  }
   return counts
 }
 
@@ -148,38 +153,20 @@ export function countPluginContents(
 function countPluginLspServers(pluginName: string, marketplace: string, pluginDir: string, spec: unknown): number {
   if (pluginDir && fs.existsSync(pluginDir)) {
     const lspJson = path.join(pluginDir, '.lsp.json')
-    if (fs.existsSync(lspJson)) {
-      try {
-        const data = JSON.parse(fs.readFileSync(lspJson, 'utf-8'))
-        if (data && typeof data === 'object' && !Array.isArray(data)) return Object.keys(data).length
-      } catch {}
-    }
-    if (spec) {
-      try {
-        if (spec && typeof spec === 'object' && !Array.isArray(spec)) return Object.keys(spec).length
-        if (Array.isArray(spec)) return spec.length
-        if (typeof spec === 'string') {
-          const resolved = path.isAbsolute(spec) ? spec : path.join(pluginDir, spec)
-          if (fs.existsSync(resolved)) {
-            const lsp = JSON.parse(fs.readFileSync(resolved, 'utf-8'))
-            if (lsp && typeof lsp === 'object' && !Array.isArray(lsp)) return Object.keys(lsp).length
-          }
-        }
-      } catch {}
+    const data = readPluginJson(lspJson)
+    if (data && typeof data === 'object' && !Array.isArray(data)) return Object.keys(data).length
+    if (Array.isArray(spec)) return spec.length
+    if (spec && typeof spec === 'object') return Object.keys(spec).length
+    if (typeof spec === 'string') {
+      const lsp = readPluginJson(path.isAbsolute(spec) ? spec : path.join(pluginDir, spec))
+      if (lsp && typeof lsp === 'object' && !Array.isArray(lsp)) return Object.keys(lsp).length
     }
   }
   if (marketplace) {
-    try {
-      const mktJson = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace, '.claude-plugin', 'marketplace.json')
-      if (fs.existsSync(mktJson)) {
-        const mkt = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
-        const found = mkt.plugins?.find((p: any) => p.name === pluginName)
-        if (found?.lspServers && typeof found.lspServers === 'object' && !Array.isArray(found.lspServers)) {
-          return Object.keys(found.lspServers).length
-        }
-        if (Array.isArray(found?.lspServers)) return found.lspServers.length
-      }
-    } catch {}
+    const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
+    const declared = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p: any) => p?.name === pluginName)?.lspServers : undefined
+    if (Array.isArray(declared)) return declared.length
+    if (declared && typeof declared === 'object') return Object.keys(declared).length
   }
   return 0
 }

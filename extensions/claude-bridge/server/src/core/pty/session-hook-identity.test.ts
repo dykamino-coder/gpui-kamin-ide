@@ -239,8 +239,8 @@ it('hands the auto-compact policy to the spawned CLI at the --settings level', a
   const call = h.spawn.mock.calls[0]!
   const file = call[1][call[1].indexOf('--settings') + 1]!
   expect(JSON.parse(fs.readFileSync(file, 'utf8')).env).toEqual({
-    CLAUDE_CODE_AUTO_COMPACT_WINDOW: '530k',
-    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '92',
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: '600k',
+    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '86.2069',
   })
   // The regenerated local file no longer carries a competing value.
   const local = JSON.parse(fs.readFileSync(path.join(settingsDir, '.claude', 'settings.local.json'), 'utf8'))

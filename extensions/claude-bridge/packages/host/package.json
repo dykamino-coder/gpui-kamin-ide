@@ -57,6 +57,7 @@
     "./main/mcp/tool-context": "./main/mcp/tool-context.ts",
     "./main/mcp/tool-registry": "./main/mcp/tool-registry.ts",
     "./main/mcp/tool-result": "./main/mcp/tool-result.ts",
+    "./main/mcp/transports/http": "./main/mcp/transports/http.ts",
     "./main/mcp/tools/file-system": "./main/mcp/tools/file-system.ts",
     "./main/mcp/tools/glob-tool": "./main/mcp/tools/glob-tool.ts",
     "./main/mcp/tools/grep-tool": "./main/mcp/tools/grep-tool.ts",

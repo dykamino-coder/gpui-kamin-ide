@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 const mock = vi.hoisted(() => ({ pending: new Map(), tasks: [] as any[], send: vi.fn() }))
-vi.mock('./session-mcp-call', () => ({ pendingMcpCalls: mock.pending, redeliverCallsMissingFromReport: vi.fn() }))
+vi.mock('./session-mcp-call', () => ({ pendingMcpCalls: mock.pending }))
+vi.mock('./mcp-call-report', () => ({ reconcileReportedCalls: vi.fn(), holdForPerson: vi.fn() }))
 vi.mock('./mcp-tasks', () => ({
   mcpTasks: {
     working: vi.fn(async () => mock.tasks),

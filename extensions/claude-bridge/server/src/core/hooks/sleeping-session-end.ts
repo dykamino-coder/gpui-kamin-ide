@@ -5,9 +5,9 @@
 
 import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
-import { nativeConversationIdentity } from '../pty/session-conversation-identity'
+import { conversationIdentityStamp, nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
-import { queueSessionEndItem } from './hook-notices'
+import { clearHookNotices, flushHookNotices, queueSessionEndItem } from './hook-notices'
 import { removeSessionHooks, restoreSessionHooks } from './registry'
 import { SESSION_END_TIMEOUT_MS, snapshotSessionHooks } from './session-end'
 import { matcherAccepts } from './tool-names'
@@ -26,6 +26,13 @@ export interface SleepingSessionEnd {
   scheduleOnDisconnect(graceMs: number, waitStop: Promise<void>, isContinued: () => boolean): void
 }
 
+/** A chat that never started has no session to end. */
+export const NO_SESSION_END: SleepingSessionEnd = {
+  run: async () => {},
+  cancel: () => {},
+  scheduleOnDisconnect: () => {},
+}
+
 function formatFailure(result: HookExecutionResult): string {
   if (result.receipt === 'unacknowledged') {
     return 'ran without an execution receipt; whether it finished is unknown'
@@ -41,6 +48,8 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
   const cwd = session.cwd
   const tokenId = session.tokenId
   const conversationId = nativeConversationIdentity(session) ?? session.id
+  const noticeTarget = { id: sessionId, conversation: session.conversation }
+  const noticeIdentity = conversationIdentityStamp(session)
 
   let settled = false
   let pending: Promise<void> | null = null
@@ -115,7 +124,14 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
         resolve()
       })
     }).finally(() => {
-      removeSessionHooks(sessionId, (hook) => mine.has(hook))
+      try {
+        // Normal teardown ran at hibernation, before these failures existed.
+        // Retain only the log reference and identity, never the stopped PTY.
+        flushHookNotices({ ...noticeTarget, ws: getWs() }, noticeIdentity)
+      } finally {
+        clearHookNotices(sessionId)
+        removeSessionHooks(sessionId, (hook) => mine.has(hook))
+      }
     })
 
     return pending

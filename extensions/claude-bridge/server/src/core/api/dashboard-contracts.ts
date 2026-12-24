@@ -2,6 +2,9 @@ import { z } from 'zod'
 import { operation as op, type Contract } from './contract'
 import { dashboardStatus } from './dashboard-status'
 import * as s from './schemas'
+import { networkContracts } from './network-contracts'
+import { caContracts } from './ca-contracts'
+import { mcpLogResponse } from './mcp-log-contract'
 
 const p = '/api/dashboard'
 const d = (method: string, path: string, summary: string, response?: z.ZodType, extra: Partial<Contract> = {}) =>
@@ -9,13 +12,7 @@ const d = (method: string, path: string, summary: string, response?: z.ZodType, 
 const admin = { security: ['basicAuth', 'adminBearer'] }
 const building = z.looseObject({ ready: s.bool, pct: s.num })
 export const dashboardContracts: Contract[] = [
-  d('GET', '/network-check', 'Read network inventory and current check progress', s.networkSnapshot, admin),
-  d('POST', '/network-check', 'Start or reuse the active bounded network check', s.networkSnapshot, {
-    ...admin,
-    statuses: [202],
-    description:
-      'Checks only registered addresses. Poll GET for per-address progress; concurrent starts reuse the active run. Credentials are never returned.',
-  }),
+  ...networkContracts,
   op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
     ...admin,
     query: s.forceQuery,
@@ -61,11 +58,11 @@ export const dashboardContracts: Contract[] = [
       actions: z.array(
         z.object({ engine: z.enum(['claude', 'codex']), action: s.str, method: z.enum(['GET', 'POST']), url: s.str }),
       ),
-      interactive: z.object({ url: s.str, claude: z.array(s.str), codex: z.array(s.str) }),
+      interactive: z.object({ url: s.str, claude: z.array(s.str), codex: z.array(s.str), shell: s.str }),
     }),
     {
       description:
-        'Status, usage and Codex account actions use these HTTP endpoints. CLI TUI launch/resume and Claude /login,/logout use the documented /ws/terminal transport.',
+        'Status, usage and Codex account actions use these HTTP endpoints. CLI TUI launch/resume, Claude /login,/logout and the plain server shell (`interactive.shell`, no engine command) use the documented /ws/terminal transport.',
     },
   ),
   d(
@@ -96,11 +93,7 @@ export const dashboardContracts: Contract[] = [
       'Partial update. null or an empty string clears a proxy/logging override. maxRequests is a positive integer. Other configuration fields are read-only legacy projections.',
   }),
   d('DELETE', '/proxy-settings', 'Reset configuration overrides', s.settings, admin),
-  d('POST', '/proxy-settings/cert', 'Upload a corporate CA certificate', s.proxy.extend({ path: s.str }), {
-    ...admin,
-    media: 'multipart/form-data',
-    body: z.object({ cert: z.file() }),
-  }),
+  ...caContracts,
   d(
     'GET',
     '/db/diag',
@@ -204,18 +197,7 @@ export const dashboardContracts: Contract[] = [
     admin,
   ),
   d('POST', '/sessions/:id/kill', 'Terminate a live session', s.ok.extend({ id: s.str })),
-  d(
-    'GET',
-    '/sessions/:id/mcp-log',
-    'Recent MCP calls for a session',
-    z.object({
-      sessionId: s.str,
-      mcpInitialized: s.bool,
-      mcpLastError: s.nullableString,
-      mcpCallCount: s.num,
-      log: z.array(s.object),
-    }),
-  ),
+  d('GET', '/sessions/:id/mcp-log', 'Recent MCP calls for a session', mcpLogResponse),
   d('GET', '/sessions/tree', 'Agent hierarchy for a token', z.object({ tree: z.array(s.object) }), {
     query: z.object({ tokenId: s.str.min(1) }),
   }),
@@ -252,10 +234,10 @@ export const dashboardContracts: Contract[] = [
     'DELETE',
     '/sessions/:sessionId',
     'Delete historical session data',
-    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool }),
+    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool, removed: z.array(s.str) }),
     {
       query: z.object({ rmFile: z.enum(['0', '1']).optional() }),
-      description: 'Soft-deletes statistics/transcript data. Does not terminate a live process; use /kill.',
+      description: 'Unlists the session, keeps its cost. rmFile=1 deletes the whole chat; 409 while it is open.',
     },
   ),
   d(

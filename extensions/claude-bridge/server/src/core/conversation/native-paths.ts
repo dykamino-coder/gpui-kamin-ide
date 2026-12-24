@@ -48,6 +48,27 @@ export function transcriptPathOf(settingsDir: string, conversationId: string, pr
   return path.join(slugDirOf(settingsDir, projects), `${conversationId}.jsonl`)
 }
 
+/**
+ * The conversation a file of a slug directory is the transcript of; undefined
+ * for anything else. Bridge keeps its own rows of a chat beside the transcript
+ * (`<id>.jsonl.bridge-switches.jsonl`, `<id>.jsonl.bridge-notices.jsonl`), often
+ * written last: a listing that took them for transcripts found the chat's newest
+ * file there, and the chat went on from it. Every such listing asks here.
+ */
+export function transcriptIdOf(name: string): string | undefined {
+  if (!name.endsWith('.jsonl')) return undefined
+  const id = name.slice(0, -'.jsonl'.length)
+  return isSideFileId(id) ? undefined : id
+}
+
+const isSideFileId = (id: string) => id.includes('.jsonl.')
+
+/** The chat's own id for one that earlier versions took from a Bridge side file
+ *  (clients and the compact map may still hold it). */
+export function ownConversationId(id: string): string {
+  return isSideFileId(id) ? id.slice(0, id.indexOf('.jsonl.')) : id
+}
+
 /** Native transcript of a segment (Claude JSONL or Bridge's codex projection). */
 export function nativeTranscriptPath(segment: Pick<ConversationSegment, 'nativeId' | 'settingsDir'>): string | null {
   return segment.nativeId ? transcriptPathOf(segment.settingsDir, segment.nativeId) : null

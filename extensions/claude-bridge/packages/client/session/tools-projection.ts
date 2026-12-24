@@ -12,6 +12,7 @@
 // webview test feeds both the full and the projected transcript to the real
 // readers and compares what each panel would show.
 
+import { messageFilePrompt } from '@kamin/bridge-submissions'
 import { stripMcpPrefix } from './mcp-tool-name.js'
 
 /** Tool calls whose input a panel reads (plan, todos, agent tree). */
@@ -69,13 +70,14 @@ function user(entry: Entry, content: unknown): Entry | undefined {
   return { ...base, ...(stats ? { toolUseResult: stats } : {}), message: { ...entry.message, content: kept } }
 }
 
-/** The local mirror paints only the chat. An empty host also needs the page
- * that seeds the Agents panel when the visible tail contains agent calls. */
-export function hasAgentCalls(records: readonly unknown[]): boolean {
+/** A delta cannot seed the Agents panel or replace a mirrored file request
+ *  with the original message. Check both conditions in one bounded pass. */
+export function needsReplayPage(records: readonly unknown[]): boolean {
   return records.some(raw => {
     const entry = raw as Entry
     const content = entry?.message?.content
-    return entry?.type === 'assistant' && Array.isArray(content) &&
+    if (entry?.type !== 'assistant') return !!messageFilePrompt(raw)
+    return Array.isArray(content) &&
       content.some(b => b?.type === 'tool_use' && AGENT_TOOLS.has(b.name))
   })
 }
@@ -90,10 +92,16 @@ export function projectAgentReplayRow(raw: unknown) {
     const { type, subtype, task_type, task_id, description, status } = entry
     return { ...order, type, subtype, task_type, task_id, description, status }
   }
+  // An engine switch ends the agents of the engine left; a spawn's engine says whose they are.
+  if (entry.type === 'system' && entry.subtype === 'engine_switch') {
+    const { type, subtype, engine, fromEngine } = entry
+    return { ...order, type, subtype, engine, fromEngine }
+  }
   const row = entry.type === 'assistant' && Array.isArray(content) ? assistant(entry, content, true)
     : entry.type === 'user' ? user(entry, content) : undefined
   if (!row) return { ...order, type: undefined }
-  return { ...order, type: row.type, message: { content: row.message?.content }, toolUseResult: row.toolUseResult }
+  const engine = entry.type === 'assistant' && entry.engine !== undefined ? { engine: entry.engine } : {}
+  return { ...order, type: row.type, ...engine, message: { content: row.message?.content }, toolUseResult: row.toolUseResult }
 }
 
 /** The part of these records a tools panel reads; records it reads nothing of

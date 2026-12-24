@@ -1,4 +1,4 @@
-import type { ChatDisk } from '../../../../shared/chat-disk'
+import type { ChatDisk } from '@kamin/bridge-contracts/chat-disk'
 
 export function formatDiskSize(n: number): string {
   if (n >= 1024 ** 4) return `${(n / 1024 ** 4).toFixed(2)} TiB`

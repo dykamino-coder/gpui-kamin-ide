@@ -16,6 +16,7 @@ import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { getRenderModel } from './derived-cache'
 import { JsonlEntry } from './JsonlEntry'
+import { foldTurnSteps, isTurnSteps } from './turn-steps'
 import { selectDrawableWindow } from './render-window'
 import { getChatWindowDiag, noteChatWindow, resetChatWindowDiag } from './chat-window-diag'
 
@@ -74,14 +75,16 @@ describe('INC-2026-0071: the chat window always mounts the last drawable rows', 
     const all = [...rows, ...tail(parent, 200, invisibleAttachment)]
     const m = model(all)
 
-    // The projection ends with the real last answer, not 200 invisible rows.
-    expect(m.visibleMerged).toHaveLength(600)
-    expect(m.visibleMerged.at(-1)?.type).toBe('assistant')
+    // Service records are retained, but their fold costs only one render slot.
+    expect(m.visibleMerged).toHaveLength(800)
+    const folded = foldTurnSteps(m.visibleMerged, { working: false }).rows
+    expect(folded).toHaveLength(601)
+    expect(isTurnSteps(folded.at(-1)!)).toBe(true)
 
-    const win = selectDrawableWindow(m.visibleMerged, CAP, (e) => JsonlEntry({ entry: e, toolResults: m.toolResults }))
+    const win = selectDrawableWindow(folded, CAP, (e) => JsonlEntry({ entry: e, toolResults: m.toolResults }))
     expect(win.drawn).toHaveLength(CAP)
-    expect(win.start).toBe(450) // "450 earlier messages", with the window full of real rows
-    expect(textOf(win.drawn.at(-1)!.value)).toBe('answer 299')
+    expect(win.start).toBe(451)
+    expect(textOf(win.drawn.at(-2)!.value)).toBe('answer 299')
   })
 
   it('filters empty summaries and recovers even if raw rows reach the window', () => {

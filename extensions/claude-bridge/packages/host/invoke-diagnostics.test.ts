@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InvokeDiagnostics, type SafeInvokeBoundary } from './invoke-diagnostics'
+import { WIRE } from '@kamin/bridge-client/protocol'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname, basename } from 'node:path'
@@ -115,4 +116,11 @@ describe('BR-24 host invoke boundaries', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+})
+
+it('reports the page IPC wire in every boundary record (host and page ship in one bundle)', () => {
+  const { records, observer, view } = fixture()
+  observer.begin(view, 1, 'tab:list', 'document').handler('resolved')
+  expect(records.length).toBeGreaterThan(0)
+  expect(records.every(record => record.wire === WIRE.page)).toBe(true)
 })

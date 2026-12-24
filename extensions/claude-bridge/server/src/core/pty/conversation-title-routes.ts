@@ -12,7 +12,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { findSessionByConversation } from './session-core'
 import { SESSIONS_BASE } from './session-settings'
 import { publishSessionTitle } from './session-io'
-import { getSessionTitleState, sanitizeSessionTitle } from './session-title'
+import { sanitizeSessionTitle } from './session-title'
 
 export function createConversationTitleRoutes(): Hono {
   const api = new Hono()
@@ -36,29 +36,20 @@ export function createConversationTitleRoutes(): Hono {
     ) {
       return c.json({ error: 'Invalid conversation title' }, 400)
     }
+    // 'saved' is an IDE name the person did not type: its automatic "Session N"
+    // or this server's title echoed back. 1.0.182 candidate clients still send
+    // it; it is answered and dropped, so it can never pin a chat's title.
+    if (source === 'saved') return c.json({ ok: true as const })
     const session = findSessionByConversation(owner.tokenId, id)
-    const record =
-      source === 'custom'
-        ? { type: 'custom-title', customTitle: title, sessionId: id }
-        : { type: 'ai-title', aiTitle: title, nativeSaved: true, sessionId: id }
+    const record = { type: 'custom-title', customTitle: title, sessionId: id }
     if (session) {
-      // A server title echoed through the native store must not become a rename.
-      // Cached names can fill missing history, but cannot demote engine/user titles.
-      const current = getSessionTitleState(session)
-      if (
-        source === 'saved' &&
-        current &&
-        (current.title === title || !['fallback', 'prompt', 'saved'].includes(current.source))
-      ) {
-        return c.json({ ok: true as const })
-      }
       const file = session.conversation
         ? unifiedLogPath(session.conversation)
         : transcriptPathOf(session.settingsDir, session.cliConversationId || id)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       if (session.conversation) UnifiedLog.of(file).append([record as unknown as JsonlEntry])
       else fs.appendFileSync(file, JSON.stringify(record) + '\n')
-      publishSessionTitle(session, title, source)
+      publishSessionTitle(session, title, 'custom')
       return c.json({ ok: true as const })
     }
     // Rename a saved, closed chat without starting its engine. Only owned slugs

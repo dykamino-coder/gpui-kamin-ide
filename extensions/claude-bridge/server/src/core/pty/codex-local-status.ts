@@ -1,3 +1,4 @@
+import { warnLog } from '../logging'
 export function showCodexStatus(
   account: { checkFailed?: boolean; loggedIn?: boolean } | null | undefined,
   agent: { model?: string | null; reasoningEffort?: string | null },
@@ -8,9 +9,14 @@ export function showCodexStatus(
   reply(status)
 }
 
+/** The user's stop has no reply to carry a failure. */
+export function interruptOrLog(interrupt: () => Promise<unknown>): void {
+  void interrupt().catch((error) => warnLog('Interrupting ChatGPT failed', { err: String(error) }))
+}
+
 export function interruptCodexInput(data: string, interrupt: () => Promise<unknown>, idle: () => void): boolean {
   if (!data.includes('\x03') && data !== '\x1b') return false
-  void interrupt().catch(() => undefined)
+  interruptOrLog(interrupt)
   idle()
   return true
 }

@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { subagentRevision } from './subagent-revision'
 import { stat } from 'node:fs/promises'
 import type { SessionPlacement } from './session-core'
@@ -7,7 +8,7 @@ import { SubagentFiles } from './subagent-files'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { subagentTranscriptPath, subagentTranscriptRoot } from './subagent-transcript-path'
 
-type Send = (frame: Record<string, unknown>) => boolean
+type Send = (frame: ServerMessage) => boolean
 type Owner = { file: string; sessionId: string; send: Send; delivered?: { key: string; call?: string; until: number } }
 
 /** The parent page is visible before the CLI accepts input. Preview only the

@@ -64,7 +64,7 @@ ARG CLAUDE_CODE_CACHE_BUST=1
 # (src/core/codex/tool-gate.codex.test.ts; CI installs this exact ARG).
 # The npm package carries the native binary as a per-platform optional
 # dependency — no install script, no download from OpenAI at build time.
-ARG CODEX_VERSION=0.177.3
+ARG CODEX_VERSION=0.179.0
 RUN CLAUDE_CODE_VERSION=$(node --input-type=module -e 'import { CLI_MOD_VERSION } from "file:///tmp/bridge-cli-version.mjs"; process.stdout.write(CLI_MOD_VERSION)') \
     && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" tsx@4 \
     && npm cache clean --force \
@@ -90,9 +90,9 @@ ENV BRIDGE_CODEX_VERSION=${CODEX_VERSION}
 # image (docker.yml), and no pinned arm64 digest is recorded: other
 # architectures fail here instead of installing an unverified binary. The
 # in-CLI updater stays off for managed launches and manual image commands.
-ARG AGY_VERSION=1.5.30
-ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/linux-x64/cli_linux_x64.tar.gz
-ARG AGY_SHA512=de52a594377781005cf96e28736e15f9e198abec6c473a366ada3c96072798d37a6327c8af4e6297e9bada5f3a1419c686588d85d09ac59a38335525d99dc868
+ARG AGY_VERSION=1.6.1
+ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
 RUN test "$(dpkg --print-architecture)" = amd64 \
     && mkdir -p /tmp/agy \
     && node -e 'const [url, file] = process.argv.slice(1); fetch(url).then(async (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) }).catch((e) => { console.error(e); process.exit(1) })' "${AGY_URL}" /tmp/agy/agy.tar.gz \
@@ -141,7 +141,7 @@ ENV CLAUDE_PROXY_PORT=3456
 ENV HOME=/home/bridge
 # An interactive `claude` inside the container (`/login`, manual checks) uses the
 # same default model as Bridge sessions (DEFAULT_SESSION_MODEL in src/core/config).
-ENV ANTHROPIC_MODEL=claude-opus-5-5
+ENV ANTHROPIC_MODEL=claude-opus-5-6
 # libuv threadpool default is 4 — too small for our stack (DuckDB pool=8 +
 # node-pty + native-mitm TLS + webcrypto leaf-cert + fs.promises). At 4
 # threads, fs.createReadStream readers can starve and never emit. Must be

@@ -3,6 +3,13 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 const fixture = vi.hoisted(() => ({ root: '' }))
+// Exercise the PTY fallback deterministically. The control probe runs before
+// Bash reads BASH_ENV and would otherwise start an installed account CLI.
+vi.mock('./usage-control', () => ({
+  captureControlUsage: async () => {
+    throw new Error('control unavailable in PTY fixture')
+  },
+}))
 vi.mock('../../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('../../config/settings', () => ({
   injectProxyEnv: (env: Record<string, string>) => {

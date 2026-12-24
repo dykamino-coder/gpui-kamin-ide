@@ -5,12 +5,12 @@
 
 import { clientTool, isCatalogRelay } from '@kamin/bridge-contracts/client-tools'
 import type { PtySession } from '../types/pty'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { hasWorkspaceSkills, hostHasTool, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
-import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 
 /** What the catalog reads of a session; a driver can ask before the session
  *  exists, from its launch config. */
@@ -33,6 +33,18 @@ function externalName(name: string): boolean {
     !isCatalogRelay(name) &&
     !isProjectSessionTool(name)
   )
+}
+
+/** Registered tools the gateway will not offer, each with the reason (PP-3 registration stage). */
+export function refusedExternalTools(tools: readonly { name: string }[]): { name: string; reason: string }[] {
+  const seen = new Set<string>()
+  return tools.flatMap(({ name }) => {
+    if (typeof name !== 'string' || !name.trim()) return [{ name: String(name), reason: 'it has no name' }]
+    if (!externalName(name)) return [{ name, reason: 'its name is taken by a Bridge tool' }]
+    if (seen.has(name)) return [{ name, reason: 'another server registered the same name first' }]
+    seen.add(name)
+    return []
+  })
 }
 
 export function sessionToolCatalog(session: CatalogSource) {

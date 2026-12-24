@@ -4,7 +4,8 @@ import { assistantHasVisibleContent } from './entry-draws'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
-import { activeSessionTitle } from '../../signals/tabs'
+import { activeSessionTitle, activeTabId } from '../../signals/tabs'
+import { displayedMessage } from '../../signals/message-display'
 import { serverPathVisible } from '../../signals/ui'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { JsonlTimestamp } from './JsonlTimestamp'
@@ -70,7 +71,7 @@ function assistantText(content: ContentBlock[] | string | undefined): string {
 export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps): JSX.Element | null {
   // A live stream can hold the start of Bridge's hidden history block (an
   // answer that quotes its prompt) long before the closing tag arrives.
-  const entry = row.__streaming === undefined ? row : streamingView(row)
+  const entry = row.__streaming === undefined ? displayedMessage(activeTabId.value, row) : streamingView(row)
   const usage = entry.usage || entry.message?.usage
   const content = entry.message?.content
 
@@ -136,15 +137,20 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
     : modelName?.startsWith('gemini-') ? 'antigravity' : undefined)
 
   return (
-    <div class="jsonl-entry jsonl-entry-assistant" style={cardStyle}>
-      <div class="entry-header">
+    <div class="jsonl-entry jsonl-entry-assistant assistant-message" style={cardStyle}>
+      <div class="entry-header assistant-caption">
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label" data-tooltip={modelName}>
-            <EngineIcon engine={engine} size={17} />
+            <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
             {entry.localCommand && (entry.localResponseTitle ?? 'CLI · Local command')}
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
+          {Array.isArray(content) && content[0]?.progressSummary && <span class="assistant-progress">· summary</span>}
         </span>
+        <MessageActions
+          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
+          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
+        />
         {entry.isSidechain && (
           <span class="entry-sidechain">Subagent</span>
         )}
@@ -172,10 +178,6 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             {badge.title}
           </span>
         )}
-        <MessageActions
-          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
-          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
-        />
       </div>
       {entry.localCommand && entry.navigation
         ? <NavigationPanel panel={entry.navigation} />

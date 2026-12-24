@@ -89,6 +89,35 @@ it('renames an owned closed transcript without creating an engine or touching fo
   expect((await rename('')).status).toBe(400)
 })
 
+// Live acceptance 1.0.182-b (TITLE-DEFAULT-NAME-182): candidate clients send the
+// IDE's automatic "Session N" as source 'saved'. It is answered and dropped.
+it.each(['claude', 'codex', 'antigravity'])(
+  '%s: an automatic IDE name from an older client neither titles nor is stored',
+  async (engine) => {
+    const dir = root()
+    h.session = {
+      id: 'live',
+      tokenId: 'owner',
+      engine,
+      settingsDir: dir,
+      cliConversationId: 'conversation',
+      sessionTitle: null,
+    } as PtySession
+    expect((await rename('Session 112', 'owner', 'conversation', 'saved')).status).toBe(200)
+    expect(h.session.sessionTitle).toBeNull()
+    acceptSessionTitle(h.session, 'First question', 'prompt')
+    expect((await rename('Session 112', 'owner', 'conversation', 'saved')).status).toBe(200)
+    expect(h.session.sessionTitle).toBe('First question')
+    expect(fs.readdirSync(dir)).toEqual([])
+    // A closed chat is not written either.
+    h.session = undefined
+    fs.mkdirSync(path.join(dir, 'owned'))
+    fs.writeFileSync(path.join(dir, 'owned', 'conversation.jsonl'), '')
+    expect((await rename('Session 112', 'owner', 'conversation', 'saved')).status).toBe(200)
+    expect(fs.readFileSync(path.join(dir, 'owned', 'conversation.jsonl'), 'utf8')).toBe('')
+  },
+)
+
 it.each(['claude', 'codex', 'antigravity'])('%s native prompt echoes never lock out engine titles', async (engine) => {
   const dir = root()
   h.session = {

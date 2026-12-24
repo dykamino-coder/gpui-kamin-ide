@@ -2,8 +2,10 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { McpServerManager } from '../mcp/manager'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { listMcpRegistry } from '../mcp/registry'
+import { canonicalResource } from '../mcp/oauth-resource'
 
 export interface McpIpcContext {
+  config: () => { serverUrl?: string; token?: string } | null | undefined
   getMcpServerManager: () => McpServerManager | null
   openUrlInBrowser: (url: string) => Promise<void>
 }
@@ -25,8 +27,26 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     return mgr() != null
   })
 
-  ipcMain.handle('mcp:add-server', (_event: IpcMainInvokeEvent, config: Omit<ExternalMcpServerConfig, 'id'>) => {
-    return mgr()?.addServer(config) ?? null
+  ipcMain.handle('mcp:add-server', async (_event: IpcMainInvokeEvent, config: Omit<ExternalMcpServerConfig, 'id'>) => {
+    const manager = mgr()
+    if (!manager) return null
+    if (config.type === 'stdio' && config.command === 'kamin:github-mcp-server') {
+      const { installGitHubMcp } = await import('../mcp/github-preset')
+      const { readGitHubMirror } = await import('../mcp/download-mirrors')
+      const { serverUrl, token } = ctx.config() ?? {}
+      const checkConnection = () => {
+        const current = ctx.config()
+        if (serverUrl !== current?.serverUrl || token !== current?.token)
+          throw new Error('Bridge connection changed. Please retry.')
+      }
+      const mirror = await readGitHubMirror(serverUrl, token)
+      checkConnection()
+      const command = await installGitHubMcp(config.env, mirror)
+      checkConnection()
+      if (manager !== mgr()) throw new Error('Connector manager restarted. Please retry.')
+      return manager.addInstalledPreset({ ...config, command })
+    }
+    return manager.addServer(config)
   })
 
   ipcMain.handle('mcp:update-server', (_event: IpcMainInvokeEvent, id: string, config: Partial<Omit<ExternalMcpServerConfig, 'id'>>) => {
@@ -125,6 +145,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         scope: server.oauth.scope,
         callbackPort,
         serverId: id,
+        resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => { await ctx.openUrlInBrowser(url) },
       })
       mcpServerManager.saveOAuthTokens(id, {

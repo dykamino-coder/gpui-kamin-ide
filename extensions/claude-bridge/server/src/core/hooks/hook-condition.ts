@@ -5,9 +5,10 @@
 // CLI is given the Bridge tool name; an argument pattern is evaluated here,
 // before the relayed hook is dispatched, with the native tool's rule.
 
-import { NATIVE_REPLACED_TOOL_NAMES } from '../pty/mcp-tools-defs'
+import { NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { pathRuleMatches, type PathRuleContext } from './path-rule'
-import { bashRuleMatches, powershellRuleMatches, wildcardMatches } from './rule-matchers'
+import { bashRuleMatches } from './bash-rule'
+import { powershellRuleMatches, wildcardMatches } from './rule-matchers'
 import { BRIDGE_TOOL_PREFIX } from './tool-names'
 import type { HookInputPayload } from './types'
 

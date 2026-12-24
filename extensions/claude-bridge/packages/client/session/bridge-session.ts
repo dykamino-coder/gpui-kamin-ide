@@ -1,3 +1,4 @@
+import type { ClientMessage } from './client-frames.js'
 // BridgeSession: one chat on a Bridge server for any shell (script, service, page).
 // It runs the same SessionCore as a KaminIDE tab, with the simplest policy:
 // resume the known conversation after every reconnect, deny unanswered tool
@@ -7,7 +8,7 @@ import { sessionEndpoint } from '../transport/endpoint.js'
 import type { ServerFrame } from '../transport/frames.js'
 import { INVALID_TOKEN_CLOSE_CODE } from '../transport/policy.js'
 import { webSocketFactory, type SessionSocket } from '../transport/socket.js'
-import { SessionCore } from './core.js'
+import { SessionProtocol } from './core.js'
 import type { CoreHost } from './core-host.js'
 import { RETURNED_BY_ESCAPE, type SubmissionAction } from './desk.js'
 import { CLOSED_WARNING } from './outbox.js'
@@ -24,7 +25,7 @@ import { Channel, describe, newId } from './util.js'
 import { Lifetime, type WaitOptions } from './wait.js'
 
 export class BridgeSession extends SessionEvents {
-  private readonly core: SessionCore<SessionSocket, ServerFrame>
+  private readonly core: SessionProtocol<SessionSocket, ServerFrame>
   /** Paged history: ask for older pages and archived segments, hear them. */
   readonly history: SessionHistoryView
   /** The conversation this session is bound to (KaminIDE's identity rules) and the way out of it. */
@@ -35,6 +36,9 @@ export class BridgeSession extends SessionEvents {
   private token: string
   /** A new conversation on a new socket names no previous session: the server would continue it. */
   private leaving = false
+  /** The ask() in progress: the next one sends its message after it ends. */
+  private asking: Promise<unknown> = Promise.resolve()
+  private asks = 0
   private readonly tools: SessionToolCalls
   private readonly pager: SessionHistory
   private readonly bond: SessionConversation
@@ -48,7 +52,7 @@ export class BridgeSession extends SessionEvents {
     super()
     this.token = options.token
     const socket = options.socket ?? webSocketFactory()
-    this.core = new SessionCore(this.coreHost(), socket, options.conversationId ?? null, undefined, options.heartbeat)
+    this.core = new SessionProtocol(this.coreHost(), socket, options.conversationId ?? null, undefined, options.heartbeat)
     const conversation = (this.conversation = this.bond = new SessionConversation(this.core.identity, {
       startNew: () => this.core.chooseNewConversation(),
       retry: () => this.core.retryStoredConversation(),
@@ -58,8 +62,8 @@ export class BridgeSession extends SessionEvents {
     this.replies = new SessionReplies({ conversationId: () => conversation.id, replayComplete: () => history.replayComplete }, this.fault)
     this.tools = new SessionToolCalls(options.toolCall, (frame) => this.core.sendSerialized(frame), (frame) => this.core.send(frame))
     this.target = {
-      core: this.core, tools: this.tools, history, receipts: this.receipts, replies: this.replies,
-      current: () => this.current, sessionId: () => this.sessionId, setState: (state) => this.setState(state),
+      core: this.core, conversation, tools: this.tools, history, receipts: this.receipts, replies: this.replies,
+      current: () => this.current, setState: (state) => this.setState(state),
       started: () => (this.leaving = false), emit: (frame) => this.frames.emit(frame),
     }
   }
@@ -102,21 +106,34 @@ export class BridgeSession extends SessionEvents {
    *  (the message came back unsent), `timeout` (10 min by default),
    *  `aborted` or `closed`. The message goes only for a live wait: an
    *  aborted signal or a closed session sends nothing. Aborting after it went
-   *  stops only the wait; the engine still answers it (escape() stops the turn). */
+   *  stops only the wait; the engine still answers it (escape() stops the turn).
+   *  Asks go one at a time: a second ask() sends its message once the first
+   *  ended, and its timeout counts from then. A submit() taken by the same turn
+   *  shares that turn's answer. */
   ask(text: string, options: WaitOptions & { id?: string } = {}): Promise<AssistantReply> {
     const id = options.id ?? newId()
-    return untilAnswer(
-      id,
-      {
-        onReceipt: this.onReceipt.bind(this),
-        onLeave: (listener) => this.leaves.on(listener),
-        replies: this.replies,
-        conversationId: () => this.conversation.id,
-        send: () => void this.submit(text, { id }),
-      },
-      this.life,
-      options,
+    const answer = (): Promise<AssistantReply> =>
+      untilAnswer(
+        id,
+        {
+          onReceipt: this.onReceipt.bind(this),
+          onLeave: (listener) => this.leaves.on(listener),
+          replies: this.replies,
+          conversationId: () => this.conversation.id,
+          send: () => void this.submit(text, { id }),
+        },
+        this.life,
+        options,
+      )
+    // One ask at a time: two messages taken by one turn would get one answer.
+    // The first one listens and sends at once, as a lone ask always did.
+    const turn = this.asks === 0 ? answer() : this.asking.then(answer, answer)
+    this.asks += 1
+    this.asking = turn.then(
+      () => void (this.asks -= 1),
+      () => void (this.asks -= 1),
     )
+    return turn
   }
 
   /** Send one message. Returns its id, or null when it was returned at once:
@@ -157,7 +174,7 @@ export class BridgeSession extends SessionEvents {
   }
 
   /** One raw protocol frame; false when no open session socket took it. */
-  send(frame: { type: string; [field: string]: unknown }): boolean {
+  send(frame: ClientMessage): boolean {
     return this.core.send(frame)
   }
 
@@ -182,6 +199,7 @@ export class BridgeSession extends SessionEvents {
 
   /** The session start on `socket`: resume the bound conversation, or create one. */
   private start(fresh = false): void {
+    this.setState({ status: 'connected' })
     if (this.life.ended) return // closed from a state listener: no session starts
     const previous = this.leaving && fresh ? undefined : this.core.authenticatedSessionId
     this.core.link.send(this.bond.startFrame({ ...this.options, token: this.token }, previous))
@@ -198,15 +216,9 @@ export class BridgeSession extends SessionEvents {
       authenticated: () => this.current.status === 'authenticated',
       connecting: () => this.setState({ status: 'connecting' }),
       socketError: (error) => this.setState(failedState(this.current, describe(error))),
-      opened: () => {
-        this.setState({ status: 'connected' })
-        this.start(true)
-      },
+      opened: () => this.start(true),
       // A new conversation on the open socket: the server ends its session first.
-      start: () => {
-        this.setState({ status: 'connected' })
-        this.start()
-      },
+      start: () => this.start(),
       dispatch: (frame) => dispatchFrame(frame, this.target),
       socketClosed: () => this.tools.detached(),
       disconnected: () => this.setState({ status: 'disconnected' }),

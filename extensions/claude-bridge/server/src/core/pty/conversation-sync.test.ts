@@ -1,22 +1,17 @@
-// Same polyfill the entry point loads (the archive module pulls in the proxy).
 import 'reflect-metadata'
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import v8 from 'node:v8'
+import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContinuationOutcome } from '../conversation/continuation'
-
-// Background sync of a multi-engine conversation: the other engines' idle
-// native sessions get whole turns through their driver, never the running
-// one, never while a switch runs or a stopping process still writes.
 
 const holder = vi.hoisted(() => ({
   dataDir: '',
   sync: vi.fn<(...args: unknown[]) => Promise<ContinuationOutcome>>(),
   inputLimit: null as number | null,
-  // The driver's own budget: 100k tokens, one per 4 characters of text.
   budget: {
     tokens: 100_000,
     estimate: (content: unknown) =>
@@ -44,9 +39,16 @@ import {
   slugDirOf,
   unifiedLogPath,
 } from '../conversation/conversation'
-import { activeSegment, loadManifest, resetManifestCacheForTests } from '../conversation/manifest'
+import {
+  activeSegment,
+  loadManifest,
+  resetManifestCacheForTests,
+  saveManifest,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
+import { prepareMessageFile } from './message-file'
 import {
   holdConversationSync,
   noteRetiring,
@@ -55,8 +57,15 @@ import {
   syncConversation,
 } from './conversation-sync'
 
+v8.setFlagsFromString('--expose-gc')
+const collect = vm.runInNewContext('gc') as () => void
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
+// The conversation the test runs, held the way its live session's pump holds
+// it. The shared manifest lives only while something holds it: a sync reads an
+// unheld one from disk again, and the fixture's unsaved edits and the segment
+// objects the test checks would then belong to a copy a GC already dropped.
+const running = new Set<ConversationManifest>()
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
@@ -71,6 +80,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  running.clear()
   resetConversationSyncForTests()
   vi.useRealTimers()
   resetManifestCacheForTests()
@@ -89,7 +99,6 @@ const line = (uuid: string, type: 'user' | 'assistant', text: string) => ({
   message: { role: type, content: text },
 })
 
-/** Claude A ran the chat; ChatGPT runs it now. */
 async function codexRunning() {
   const sessionsDir = path.join(home, '.claude', 'bridge-sessions', 'tok')
   const settingsDir = path.join(sessionsDir, 'chat-1')
@@ -103,6 +112,7 @@ async function codexRunning() {
     target: { engine: 'codex', model: null },
   }))!
   const manifest = commitSwitch(plan)
+  running.add(manifest)
   activeSegment(manifest).nativeId = 'thread-1'
   return { ref: plan.ref, settingsDir, manifest, log: UnifiedLog.of(unifiedLogPath(plan.ref)) }
 }
@@ -120,12 +130,41 @@ describe('background sync of the other engines', () => {
     idle.nativeId = 'idle-codex'
     activeSegment(state.manifest).engine = 'antigravity'
     idle.syncedTo = state.log.size()
+    // The manifest cache is weak: a timer may reload this fixture from disk after GC.
+    saveManifest(state.manifest)
     vi.useFakeTimers()
     return { ...state, idle }
   }
 
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'syncs the complete original file-backed message into an idle %s session',
+    async (engine) => {
+      const { ref, manifest, log } = await codexRunning()
+      const idle = manifest.segments[0]!
+      idle.engine = engine
+      idle.syncedTo = log.size()
+      const running = activeSegment(manifest)
+      running.engine = engine === 'codex' ? 'antigravity' : 'codex'
+      saveManifest(manifest)
+      const original = 'Review every line.\n' + 'full original text\n'.repeat(3000) + 'FINAL-LINE\n'
+      const input = await prepareMessageFile(running.settingsDir, original)
+      log.append([line('file-ask', 'user', input) as never, line('file-reply', 'assistant', 'done') as never])
+      await syncConversation(ref)
+      expect(holder.sync).toHaveBeenCalledOnce()
+      const delivered = holder.sync.mock.calls[0]![1] as Array<{
+        entry: { uuid: string; message?: { content: unknown } }
+      }>
+      expect(delivered.find(({ entry }) => entry.uuid === 'file-ask')?.entry.message?.content).toBe(original)
+      expect(idle.syncedTo).toBe(log.size())
+    },
+  )
+
   it('batches an idle Codex resume for a prompt and its answer without advancing the cursor early', async () => {
     const { ref, log, idle } = await backgroundCodex()
+    for (let round = 0; round < 3; round++) {
+      await vi.advanceTimersByTimeAsync(1)
+      collect()
+    }
     const before = idle.syncedTo
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
@@ -137,7 +176,7 @@ describe('background sync of the other engines', () => {
     scheduleConversationSync(ref)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(uuids()).toEqual(['ask', 'reply'])
-    expect(idle.syncedTo).toBe(log.size())
+    expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
     await vi.advanceTimersByTimeAsync(60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
@@ -206,7 +245,7 @@ describe('background sync of the other engines', () => {
   })
 
   it.each([true, false])('flushes a lone prompt on explicit sync or once quiet (explicit=%s)', async (explicit) => {
-    const { ref, log, idle } = await backgroundCodex()
+    const { ref, log } = await backgroundCodex()
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
     await vi.advanceTimersByTimeAsync(2_000)
@@ -214,7 +253,7 @@ describe('background sync of the other engines', () => {
     if (explicit) await syncConversation(ref)
     else await vi.advanceTimersByTimeAsync(30_000)
     expect(uuids()).toEqual(['ask'])
-    expect(idle.syncedTo).toBe(log.size())
+    expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
     await vi.advanceTimersByTimeAsync(60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
@@ -342,7 +381,6 @@ describe('background sync of the other engines', () => {
       } as never,
     ])
     await syncConversation(ref)
-    // The tool call waits for its result: only the user's message is whole.
     expect(holder.sync).toHaveBeenCalledTimes(1)
     const [target] = holder.sync.mock.calls[0] as [{ engine: string; nativeId: string; settingsDir: string }]
     expect(target).toMatchObject({ engine: 'claude', nativeId: NATIVE, settingsDir })
@@ -362,7 +400,6 @@ describe('background sync of the other engines', () => {
     resetManifestCacheForTests()
     expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
 
-    // Nothing new: no call.
     holder.sync.mockClear()
     await syncConversation(ref)
     expect(holder.sync).not.toHaveBeenCalled()
@@ -396,7 +433,6 @@ describe('background sync of the other engines', () => {
 
   it('never gives a session its own entries back, even those that land after the switch', async () => {
     const { ref, manifest, log } = await codexRunning()
-    // Claude was left mid-answer: its last entry reached the log after the marker.
     log.append([
       { ...line('late', 'assistant', 'Claude, late.'), sessionId: NATIVE } as never,
       line('c1', 'user', 'teal') as never,
@@ -404,7 +440,6 @@ describe('background sync of the other engines', () => {
     await syncConversation(ref)
     expect(uuids()).toEqual(['c1'])
     expect(manifest.segments[0]!.syncedTo).toBe(log.size())
-    // Only its own entries since: the position moves on with no write.
     holder.sync.mockClear()
     log.append([{ ...line('late2', 'assistant', 'Claude, later.'), sessionId: NATIVE } as never])
     await syncConversation(ref)

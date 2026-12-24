@@ -23,6 +23,7 @@ impl Render for Fixture {
 
 #[gpui::test]
 fn tool_menu_and_cascade_fit_short_and_narrow_windows(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let (_, mut visual) = cx.add_window_view(|_, _| Fixture);
     for [w, h] in [[640., 120.], [120., 640.], [120., 120.]] {

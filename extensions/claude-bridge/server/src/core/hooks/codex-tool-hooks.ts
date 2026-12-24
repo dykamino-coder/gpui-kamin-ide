@@ -15,7 +15,14 @@ import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS 
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 import { relayCondition } from './hook-condition'
-import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
+import type { HookInputPayload, RegisteredHook } from './types'
+import {
+  applyPostDecision,
+  foldDecisions,
+  parseHookDecision,
+  type HookDecision,
+} from '@kamin/bridge-contracts/hook-decision'
+import { takeClientRan, withClientGaps } from './client-post-hooks'
 
 export const HOOK_SYNC_ERROR =
   'Workspace hooks could not be synchronized. Reconnect this chat after workspace sync succeeds.'
@@ -61,7 +68,7 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
     merged.hooks,
     (group) => merged.sourceByMatcher.get(group) ?? { kind: 'user', client: true },
   )
-  queueHookNotices(session.id, 'codex', selected.notices)
+  queueHookNotices(session.id, 'codex', withClientGaps('codex', selected, session, session.id))
   flushHookNotices(session)
   const signature = createHash('sha256')
     .update(
@@ -92,41 +99,18 @@ export async function refreshCodexToolHooks(session: PtySession, signal?: AbortS
     })
 }
 
-function hookProblem(event: ToolEvent, result: HookExecutionResult): string | undefined {
-  if (result.exitCode === 2) return 'blocked by the hook'
-  if (result.outcome !== 'success' || result.exitCode !== 0) return 'the hook failed (' + result.outcome + ')'
-  if (typeof result.stdout !== 'string') return 'invalid hook output'
-  const stdout = result.stdout.trim()
-  let output: unknown = result.jsonOutput
-  if (!output && stdout.startsWith('{')) {
-    try {
-      output = JSON.parse(stdout)
-    } catch {
-      return 'invalid hook output'
-    }
-  }
-  if (!output) return
-  const fields = record(output)
-  const detail = record(fields?.hookSpecificOutput)
-  if (!fields || (fields.hookSpecificOutput !== undefined && !detail)) return 'invalid hook output'
-  if (fields.continue !== undefined && typeof fields.continue !== 'boolean') return 'invalid continuation decision'
-  if (detail?.hookEventName !== undefined && detail.hookEventName !== event) return 'unexpected hook event'
-  if (fields.continue === false || fields.decision === 'block' || detail?.permissionDecision === 'deny')
-    return 'blocked by the hook'
-  // Changing arguments after guards have seen them, or acknowledging an ask
-  // without a user decision, would authorize a different operation.
-  if (
-    (fields.decision !== undefined && fields.decision !== 'approve') ||
-    (detail?.permissionDecision !== undefined && detail.permissionDecision !== 'allow') ||
-    detail?.updatedInput !== undefined ||
-    detail?.updatedMCPToolOutput !== undefined
-  )
-    return 'the hook requested a decision or transformation unavailable in Codex'
-}
-
 export function hookToolError(message: string) {
   return { isError: true, content: [{ type: 'text', text: message }] }
 }
+
+/** Puts a hook's `ask` to the person: why the call must not run, or undefined
+ *  once allowed. The gateway gives it (hook-ask.ts): the card reaches the
+ *  session core, which this relay does not import. */
+export type HookAsk = (
+  tool: string,
+  input: Record<string, unknown>,
+  reason: string | undefined,
+) => Promise<string | undefined>
 
 export function codexToolCall(session: PtySession, tool: string, input: Record<string, unknown>) {
   if (session.engine !== 'codex') return
@@ -149,16 +133,20 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
   if (!hooks.length) return
   const callId = randomUUID()
   const context = { cwd: session.cwd || session.host?.home, home: session.host?.home, bashHome: session.host?.home }
-  async function run(event: ToolEvent, data: Record<string, unknown> = {}) {
+  // Every Codex hook is required: one that gives no decision denies the call.
+  async function run(event: ToolEvent, data: Record<string, unknown> = {}): Promise<HookDecision> {
+    const decisions: { decision: HookDecision; required: boolean }[] = []
+    let current = input // a later hook sees the arguments an earlier one gave
     for (const { h, toolName } of hooks) {
-      if (h.event !== event) continue
+      // The client already ran this post hook on the result before sending it (client-post-hooks).
+      if (h.event !== event || (event !== 'PreToolUse' && takeClientRan(session.id, h.id, tool, input))) continue
       const payload: HookInputPayload = {
         hook_event_name: event,
         session_id: session.cliConversationId || session.id,
         ...(session.cwd ? { cwd: session.cwd } : {}),
         tool_use_id: callId,
         tool_name: toolName,
-        tool_input: input,
+        tool_input: current,
         ...data,
       }
       const applies = matchesCondition(h)
@@ -176,40 +164,54 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
             session.tokenId,
             context,
           )
-          reason =
-            snapshots.get(session) !== signature
-              ? 'hook configuration changed during execution; retry the call'
-              : hookProblem(event, result)
+          const decision = parseHookDecision(event, result)
+          if (snapshots.get(session) !== signature)
+            reason = 'hook configuration changed during execution; retry the call'
+          else if (decision.failed) reason = decision.failed
+          else if (decision.verdict === 'deny')
+            reason = decision.reason ? `blocked by the hook: ${decision.reason}` : 'blocked by the hook'
+          else {
+            if (event === 'PreToolUse' && decision.updatedInput) current = decision.updatedInput
+            decisions.push({ decision, required: true })
+          }
         }
       }
-      if (reason)
-        return (
-          event +
-          ' (' +
-          tool +
-          '): ' +
-          reason +
-          (event === 'PreToolUse' ? '. Tool was not run.' : '. Tool already ran; its result was withheld.')
-        )
+      if (reason) return { verdict: 'deny', reason }
     }
+    return foldDecisions(decisions)
   }
+  const refusal = (event: ToolEvent, reason = 'blocked by the hook') =>
+    `${event} (${tool}): ${reason}${event === 'PreToolUse' ? '. Tool was not run.' : '. Tool already ran; its result was withheld.'}`
+  let preContext: string | undefined
   function matchesCondition(h: RegisteredHook): boolean | undefined {
     return relayCondition(h.handler.if, tool, [cliName, codexName], input, context)
   }
   const mustFinishInline = hooks.some(({ h }) => h.event !== 'PreToolUse' && matchesCondition(h) !== false)
   return {
     mustFinishInline,
-    before: async () => {
+    before: async (ask: HookAsk) => {
       if (mustFinishInline && ['Bash', 'PowerShell'].includes(tool) && input.run_in_background === true)
         return 'A workspace hook checks the finished command. Run this command in the foreground.'
-      return run('PreToolUse')
+      const decision = await run('PreToolUse')
+      if (decision.verdict === 'deny') return refusal('PreToolUse', decision.reason)
+      // The call goes on with the hook's arguments; the client checks its permissions on those.
+      if (decision.updatedInput) {
+        for (const key of Object.keys(input)) delete input[key]
+        Object.assign(input, decision.updatedInput)
+      }
+      if (decision.verdict === 'ask') {
+        const refused = await ask(tool, input, decision.reason)
+        if (refused) return refusal('PreToolUse', refused)
+        // The card can stay open for long: the approval is for the hooks it was asked under.
+        if (snapshots.get(session) !== signature)
+          return refusal('PreToolUse', 'hook configuration changed during execution; retry the call')
+      }
+      preContext = decision.additionalContext
     },
     after: async (result: unknown) => {
-      const failed = record(result)?.isError === true
-      const problem = failed
-        ? await run('PostToolUseFailure', { error: result })
-        : await run('PostToolUse', { tool_response: result })
-      return problem ? hookToolError(problem) : result
+      const event = record(result)?.isError === true ? 'PostToolUseFailure' : 'PostToolUse'
+      const decision = await run(event, event === 'PostToolUse' ? { tool_response: result } : { error: result })
+      return applyPostDecision(result, decision, (reason) => refusal(event, reason), [preContext])
     },
   }
 }

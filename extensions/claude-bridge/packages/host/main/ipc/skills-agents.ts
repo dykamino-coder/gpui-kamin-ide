@@ -1,4 +1,5 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
+import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import { readCatalogText } from './catalog-read'
@@ -18,6 +19,8 @@ import {
 } from '../plugin-helpers'
 import type { TabManager } from '../tab-manager'
 import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
+import { installedPluginsFile } from '../plugins/installed'
+import { findMarketplaceFile } from '../plugins/manifest-file'
 
 export interface SkillsAgentsContext {
   getTabManager: () => TabManager | null
@@ -127,7 +130,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
           if (e.isDirectory()) {
             return scanCommandsDir(path.join(dir, e.name), prefix ? `${prefix}/${e.name}` : e.name)
           }
-          if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
+          if ((e.isFile() || e.isSymbolicLink()) && e.name.toLowerCase().endsWith('.md')) {
             const name = e.name.replace(/\.md$/i, '')
             return [{ relName: prefix ? `${prefix}/${name}` : name, filePath: path.join(dir, e.name) }]
           }
@@ -140,16 +143,16 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     async function scanSkillDirs(skillsDir: string, source: string): Promise<SkillItem[]> {
       let dirs: import('fs').Dirent[]
       try {
-        dirs = (await fs.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory())
+        dirs = (await fs.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory() || d.isSymbolicLink())
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
         throw error
       }
       const rows = await Promise.all(
         dirs.map(async (d): Promise<SkillItem | null> => {
-          const entry = (await fs.promises.readdir(path.join(skillsDir, d.name), { withFileTypes: true })).find(
-            (file) => file.isFile() && file.name.toLowerCase() === 'skill.md',
-          )
+          // A link to a file or to nothing is no skill; an unreadable folder still fails the list.
+          const files = await fs.promises.readdir(path.join(skillsDir, d.name), { withFileTypes: true }).catch((error) => { if (d.isSymbolicLink()) return []; throw error })
+          const entry = files.find((file) => !file.isDirectory() && file.name.toLowerCase() === 'skill.md')
           if (!entry) return null
           const skillMd = path.join(skillsDir, d.name, entry.name)
           const content = await readCatalogText(skillMd)
@@ -228,7 +231,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
           )
           for (const r of scanRows) if (r) rows.push(r)
 
-          const marketplaceRootSource = fs.existsSync(path.join(pluginRoot, '.claude-plugin', 'marketplace.json'))
+          const marketplaceRootSource = findMarketplaceFile(pluginRoot) !== undefined
           const skillRefs = [
             ...(!(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),
             ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills]).filter(
@@ -335,23 +338,6 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
 
   // List subagents available to the CLI.
   ipcMain.handle('agents:list', async () => {
-    interface AgentInfo {
-      name: string
-      fileName: string
-      description: string
-      model: string | null
-      tools: string[]
-      path: string
-      source: string
-      color?: string
-      effort?: string | number
-      maxTurns?: number
-      disallowedTools?: string[]
-      memory?: string
-      isolation?: string
-      background?: boolean
-      skills?: string[]
-    }
 
     async function parseAgent(
       filePath: string,
@@ -420,7 +406,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
         throw error
       }
-      const mdFiles = files.filter((f) => f.isFile() && f.name.endsWith('.md'))
+      const mdFiles = files.filter((f) => (f.isFile() || f.isSymbolicLink()) && f.name.endsWith('.md'))
       const parsed = await Promise.all(mdFiles.map((f) => parseAgent(path.join(dir, f.name), source)))
       return parsed.filter((p): p is AgentInfo => p !== null)
     }
@@ -443,10 +429,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     const userPromise = scanAgentsDir(path.join(os.homedir(), '.claude', 'agents'), 'user')
 
     const pluginsPromise = (async (): Promise<AgentInfo[]> => {
-      const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
       let raw: string
       try {
-        raw = await fs.promises.readFile(pluginsFile, 'utf-8')
+        raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8')
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
         throw error
@@ -541,10 +526,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     type StyleRow = { name: string; description: string; path: string; source: string }
     const rows: StyleRow[] = []
     const enabled = await loadEnabledPluginsMap()
-    const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
     let raw: string
     try {
-      raw = await fs.promises.readFile(pluginsFile, 'utf-8')
+      raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8')
     } catch {
       return []
     }

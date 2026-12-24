@@ -71,7 +71,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
   }, 40000)
 
   it("compacts at Claude chats' point and makes it the context meter's 100%", async () => {
-    const { autoCompactThreshold } = await import('./auto-compact')
+    const { autoCompactThreshold } = await import('@kamin/bridge-contracts/auto-compact')
     const cli = await start()
     const point = autoCompactThreshold(null)
     expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
@@ -81,7 +81,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
   }, 40000)
 
   it("compacts a model with a window smaller than Bridge's within that window from its next launch", async () => {
-    const { autoCompactThreshold } = await import('./auto-compact')
+    const { autoCompactThreshold } = await import('@kamin/bridge-contracts/auto-compact')
     vi.stubEnv('FAKE_AGY_CONTEXT', '1')
     vi.stubEnv('FAKE_AGY_CONTEXT_SIZE', '200000')
     const cli = await start({ config: { model: 'fake-flash' } })

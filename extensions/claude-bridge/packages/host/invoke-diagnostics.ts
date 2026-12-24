@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto'
+import { WIRE } from '@kamin/bridge-client/host'
 
 const key = randomBytes(32)
 const boot = randomBytes(8).toString('hex')
@@ -7,7 +8,7 @@ const MAX_ID = Number.MAX_SAFE_INTEGER
 const rendererStages = new Set(['renderer-sent', 'renderer-received', 'renderer-duplicate', 'renderer-unknown', 'renderer-other-document', 'renderer-ended', 'renderer-send-threw'])
 const knownChannels = new Set(['view:start', 'get-config', 'tab:list', 'tab:get-active', 'tabs:restore-state',
   'hooks:set-plugin-approval', 'hooks:get-plugin-approval', 'hooks:list-pending-plugin-approvals',
-  'plugins:list-marketplaces', 'plugins:list-installed', 'mcp:get-servers', 'session:get-saved'])
+  'plugins:list-marketplaces', 'plugins:list-installed', 'plugins:compatibility', 'mcp:get-servers', 'session:get-saved'])
 
 export interface SafeInvokeBoundary {
   event: 'invoke-boundary'
@@ -25,6 +26,8 @@ export interface SafeInvokeBoundary {
   hidden: boolean
   elapsedMs: number
   count: number
+  /** The page IPC wire (WIRE.page): host and page ship in one bundle, so it is only reported. */
+  wire: number
 }
 interface ViewState { id: number; documentRef: string; detached: boolean; hidden: boolean }
 
@@ -63,7 +66,7 @@ export class InvokeDiagnostics<T extends object> {
     try {
       this.emit({ event: 'invoke-boundary', boot, view: state.id, documentRef,
         channelRef: ref('channel', channel), channel: typeof channel === 'string' && knownChannels.has(channel) ? channel : 'other',
-        id: safeId(id), stage, hidden: state.hidden, count,
+        id: safeId(id), stage, hidden: state.hidden, count, wire: WIRE.page,
         elapsedMs: Math.min(1_000_000_000, Math.max(0, Math.trunc(elapsedMs))) })
     } catch { /* diagnostic sink failure must not alter handler or delivery */ }
   }

@@ -45,6 +45,7 @@ import crypto from 'crypto'
 import type { Context } from 'hono'
 import { engineOrLegacy } from '../engine/engines'
 import { codexToolCall, hookToolError } from '../hooks/codex-tool-hooks'
+import { askForHook } from '../hooks/hook-ask'
 import { debugLog, errorLog, warnLog } from '../logging'
 import { runForSession } from '../project-sessions/session-glue'
 import { isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
@@ -62,13 +63,13 @@ import { awaitMcpTask, cancelMcpTask, createMcpTask, mcpTasks, resolveMcpEndpoin
 import { deliveredByteStream, openToolNotificationStream, type DeliveryFrame } from './mcp-tool-notify'
 import { traceEnd, traceStart } from './mcp-trace'
 import { runPlanModeTool } from './plan-mode-gateway'
-import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 import { getSession, sendMcpCall } from './session-manager'
 import { McpCallInterrupted } from './session-mcp-call'
 
 import { periodic, type Periodic } from '../utils/periodic-timers'
 export { truncateMcpResult, withResultSize } from './mcp-result-size'
-export { MCP_TOOLS } from './mcp-tools-defs' // keep last N entries per session
+export { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools' // keep last N entries per session
 
 import { truncateMcpResult } from './mcp-result-size'
 
@@ -140,7 +141,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     (body.id !== undefined && typeof body.id !== 'string' && typeof body.id !== 'number')
   )
     return c.json(jsonRpcError(undefined, -32600, 'Invalid request'), 400)
-  const negotiated = modernRequest(body, (name) => c.req.header(name))
+  const negotiated = modernRequest(body, (name) => c.req.header(name), session)
   const modern = negotiated.modern
   if (negotiated.error) return c.json({ jsonrpc: '2.0', id: body.id, error: negotiated.error }, 400)
   function jsonRpcResponse(id: string | number | undefined, result: unknown): unknown {
@@ -311,10 +312,9 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     const stopped = new AbortController()
     const untrack = trackForegroundCall(sid, body.id, () => stopped.abort())
     try {
-      const reason = await hooks.before()
-      if (reason) return reason
-      if (stopped.signal.aborted || c.req.raw.signal.aborted || session?.teardown)
-        return 'Tool cancelled before execution.'
+      const signal = AbortSignal.any([stopped.signal, c.req.raw.signal, disconnected.signal])
+      const reason = await hooks.before((tool, input, why) => askForHook(session!, tool, input, why, signal))
+      return reason || (signal.aborted || session?.teardown ? 'Tool cancelled before execution.' : undefined)
     } finally {
       untrack()
     }
@@ -401,7 +401,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       // host has no executor for it, so the call ends here with the reason.
       if (session.host && isUndeclaredBuiltin(session.host, toolName)) {
         const message = undeclaredToolMessage(session.host, toolName)
-        logMcpRequest(session, `tools/call:${toolName}`, 'error', message)
+        logMcpRequest(session, `tools/call:${toolName}`, 'error', `Unknown tool: ${toolName}: ${message}`)
         return jsonResponse(jsonRpcError(body.id, -32602, message), 400)
       }
 
@@ -418,7 +418,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       }
 
       const hooks = codexToolCall(session, toolName, toolInput)
-      const denied = hooks && (await beforeTool(hooks))
+      const denied = (await driver.toolLimit?.(session, toolName, params)) || (hooks && (await beforeTool(hooks)))
       if (denied) return jsonResponse(jsonRpcResponse(body.id, hookToolError(denied)))
       const finish = async (result: unknown, onUnmodified?: () => void) => {
         const output = hooks ? await hooks.after(result) : result
@@ -526,7 +526,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
               const interrupted = new AbortController()
               let stopping: ReturnType<typeof requestTaskCancellation> | undefined
               const release = trackForegroundCall(session.id, body.id, () => {
-                stopping = requestTaskCancellation(session, taskId)
+                stopping = requestTaskCancellation(session, taskId, cancelMcpTask, undefined, 'interrupt')
                 interrupted.abort(new McpCallInterrupted())
               })
               try {

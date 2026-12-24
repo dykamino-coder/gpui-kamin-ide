@@ -2,13 +2,14 @@
 
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
+use crate::file_names::file_name_error;
 pub(crate) use crate::ui::fmenu::contrib::contributed_items;
 use crate::ui::fmenu::items::{
     FA_COPY, FA_CUT, FA_LINK, FA_NEW_FILE, FA_NEW_FOLDER, FA_PASTE, FA_PEN, FA_ROUTE, FA_TRASH,
     divider, item, item_owned,
 };
+use crate::ui::fmenu::model::FileMenu;
 use crate::ui::fmenu::model::base_name;
-use crate::ui::fmenu::model::{FileMenu, name_error};
 use crate::ui::modal::{Modal, ModalAction};
 use gpui::SharedString;
 use gpui::prelude::*;
@@ -44,7 +45,7 @@ pub(crate) fn builtin_items(
                         danger: false,
                         prompt: Some(String::new()),
                         placeholder: Some("name".into()),
-                        validate: Some(name_error),
+                        validate: Some(file_name_error),
                         cancel_label: None,
                         action: ModalAction::CreateEntry {
                             dir: dir_nf.clone(),
@@ -70,7 +71,7 @@ pub(crate) fn builtin_items(
                             danger: false,
                             prompt: Some(String::new()),
                             placeholder: Some("name".into()),
-                            validate: Some(name_error),
+                            validate: Some(file_name_error),
                             cancel_label: None,
                             action: ModalAction::CreateEntry {
                                 dir: dir_nd.clone(),
@@ -89,15 +90,17 @@ pub(crate) fn builtin_items(
     } else {
         vec![path.to_string()]
     };
-    rest = rest
-        .child(item("fm-cut", FA_CUT, "Cut", false, p, {
+    if !menu.is_root {
+        rest = rest.child(item("fm-cut", FA_CUT, "Cut", false, p, {
             let tx = tx.clone();
             let paths = clip_paths.clone();
             move || {
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::FsCut(paths.clone())));
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
             }
-        }))
+        }));
+    }
+    rest = rest
         .child(item("fm-copy", FA_COPY, "Copy", false, p, {
             let tx = tx.clone();
             let paths = clip_paths;
@@ -116,8 +119,9 @@ pub(crate) fn builtin_items(
         .child(divider(p));
 
     // ── Modify
-    let name = base_name(path);
-    rest = rest
+    if !menu.is_root {
+        let name = base_name(path);
+        rest = rest
             .child(item("fm-rename", FA_PEN, "Rename…", false, p, {
                 let tx = tx.clone();
                 let path = path.to_string();
@@ -131,7 +135,7 @@ pub(crate) fn builtin_items(
                         danger: false,
                         prompt: Some(name.clone()),
                         placeholder: None,
-                        validate: Some(name_error),
+                        validate: Some(file_name_error),
                         cancel_label: None,
                         action: ModalAction::RenameFs { path: path.clone() },
                     }));
@@ -204,6 +208,7 @@ pub(crate) fn builtin_items(
                 }
             })
             .child(divider(p));
+    }
 
     // ── Copy path
     rest = rest

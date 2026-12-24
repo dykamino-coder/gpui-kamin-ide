@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { api } from '../../services/api-client'
 import { Card, SectionHeader } from '../shared'
 import { McpUsageTable, catalogKB } from './McpUsageTable'
-import type { McpUsageReport as Report } from '../../../../shared/mcp-report'
+import type { McpUsageReport as Report } from '@kamin/bridge-contracts/mcp-report'
 import styles from './McpUsageReport.module.css'
 
 export function McpUsageReport() {

@@ -6,6 +6,7 @@ import { dispatchHook } from './dispatcher'
 import { clearSession, registerSessionHooks } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
+import { hookOffer, noteClientRan } from './call-offer'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult } from './types'
 
@@ -16,6 +17,7 @@ vi.mock('../sync/storage', () => ({
   syncTurnedOff: (owner: string | undefined) => !!owner && paths.off.has(owner),
 }))
 vi.mock('./dispatcher', () => ({ dispatchHook: vi.fn() }))
+const unasked = async () => 'no question was expected'
 const local = { type: 'command', command: 'reviewed-guard' }
 const success = { exitCode: 0, outcome: 'success' as const, stdout: '', stderr: '', durationMs: 1 }
 const chat = (id: string, owner: string, cwd: string, protocol?: number) =>
@@ -68,7 +70,7 @@ describe('workspace tool hook policy', () => {
     }
     const call = codexToolCall(a, 'PowerShell', { command: 'echo test', run_in_background: true })!
     expect(call.mustFinishInline).toBe(false)
-    expect(await call.before()).toBeUndefined()
+    expect(await call.before(unasked)).toBeUndefined()
     expect(await call.after(success)).toBe(success)
     expect(dispatchHook).toHaveBeenCalledTimes(1)
     expect(vi.mocked(dispatchHook).mock.calls[0]![2].hook_event_name).toBe('PreToolUse')
@@ -79,15 +81,15 @@ describe('workspace tool hook policy', () => {
     write(['owner'], guard('PreToolUse', 'Read'))
     for (const session of sessions) registerCodexToolHooks(session)
     const [a, b, c] = sessions
-    expect(await codexToolCall(a, 'Grep', {})?.before()).toContain('project commands')
+    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('project commands')
     expect(hookNoticeEntries(a.id)).toEqual([
       expect.objectContaining({ content: expect.stringContaining('project commands') }),
     ])
     expect(codexToolCall(b, 'Grep', {})).toBeUndefined()
-    expect(await codexToolCall(b, 'Read', {})?.before()).toContain('update the client')
+    expect(await codexToolCall(b, 'Read', {})?.before(unasked)).toContain('update the client')
     expect(codexToolCall(c, 'Read', {})).toBeUndefined()
     expect(dispatchHook).not.toHaveBeenCalled()
-    expect(await codexToolCall(a, 'Read', {})?.before()).toBeUndefined()
+    expect(await codexToolCall(a, 'Read', {})?.before(unasked)).toBeUndefined()
     expect(dispatchHook).toHaveBeenCalledOnce()
     expect(codexToolCall({ ...a, engine: 'claude' }, 'Read', {})).toBeUndefined()
   })
@@ -110,7 +112,7 @@ describe('workspace tool hook policy', () => {
     expect(codexToolCall(b, 'Glob', {})).toBeUndefined()
     fs.unlinkSync(path.join(paths.home, 'owner', 'b', 'codex-tool-hooks.json'))
     expect(() => registerCodexToolHooks(b)).not.toThrow()
-    expect(await codexToolCall(b, 'Read', {})?.before()).toContain(HOOK_SYNC_ERROR)
+    expect(await codexToolCall(b, 'Read', {})?.before(unasked)).toContain(HOOK_SYNC_ERROR)
     expect(hookNoticeEntries(b.id)).toEqual([
       expect.objectContaining({ content: expect.stringContaining('Missing snapshot') }),
     ])
@@ -128,7 +130,7 @@ describe('workspace tool hook policy', () => {
     write(['owner', 'a'], { ...guard('PreToolUse', 'Grep'), disableAllHooks: true })
     registerCodexToolHooks(a)
     expect(codexToolCall(a, 'Grep', {})).toBeUndefined()
-    await codexToolCall(a, 'Read', {})?.before()
+    await codexToolCall(a, 'Read', {})?.before(unasked)
     expect(dispatchHook).toHaveBeenCalledOnce()
   })
 
@@ -138,8 +140,8 @@ describe('workspace tool hook policy', () => {
     registerCodexToolHooks(a)
     const background = codexToolCall(a, 'Bash', { command: 'echo sample', run_in_background: true })!
     expect(background.mustFinishInline).toBe(true)
-    expect(await background.before()).toContain('foreground')
-    expect(await codexToolCall(a, 'Bash', { command: 'echo sample' })?.before()).toBeUndefined()
+    expect(await background.before(unasked)).toContain('foreground')
+    expect(await codexToolCall(a, 'Bash', { command: 'echo sample' })?.before(unasked)).toBeUndefined()
   })
 
   it.each(['timeout', 'error', 'cancelled'] as const)(
@@ -151,7 +153,7 @@ describe('workspace tool hook policy', () => {
       registerCodexToolHooks(a)
       vi.mocked(dispatchHook).mockResolvedValue({ ...success, outcome, exitCode: 1 })
       const invoke = codexToolCall(a, 'Read', {})!
-      expect(await invoke.before()).toContain('Tool was not run')
+      expect(await invoke.before(unasked)).toContain('Tool was not run')
       expect(await invoke.after({ content: [] })).toMatchObject({ isError: true })
       expect(await invoke.after({ isError: true })).toMatchObject({ isError: true })
       expect(vi.mocked(dispatchHook).mock.calls.map((c) => c[2].hook_event_name)).toEqual([
@@ -172,14 +174,14 @@ describe('workspace tool hook policy', () => {
         complete = resolve
       }),
     )
-    const pending = codexToolCall(a, 'Read', {})!.before()
+    const pending = codexToolCall(a, 'Read', {})!.before(unasked)
     write(['owner'], guard('PreToolUse', 'Write'))
     registerCodexToolHooks(a)
     complete(success)
     expect(await pending).toContain('configuration changed')
     write(['owner'], { hooks: { PreToolUse: [{ matcher: 'Read', hooks: null }] } })
     expect(() => registerCodexToolHooks(a)).not.toThrow()
-    expect(await codexToolCall(a, 'Read', {})?.before()).toContain('the hook handler must be an object')
+    expect(await codexToolCall(a, 'Read', {})?.before(unasked)).toContain('the hook handler must be an object')
     expect(codexToolCall(a, 'Write', {})).toBeUndefined()
     write(['owner'], {})
     registerCodexToolHooks(a)
@@ -203,10 +205,72 @@ describe('workspace tool hook policy', () => {
       },
     })
     expect(() => registerCodexToolHooks(a)).not.toThrow()
-    expect(await codexToolCall(a, 'Write', {})?.before()).toContain('Tool was not run')
+    expect(await codexToolCall(a, 'Write', {})?.before(unasked)).toContain('Tool was not run')
     expect(dispatchHook).not.toHaveBeenCalled()
-    expect(await codexToolCall(a, 'Read', {})?.before()).toBeUndefined()
+    expect(await codexToolCall(a, 'Read', {})?.before(unasked)).toBeUndefined()
     expect(dispatchHook).toHaveBeenCalledOnce()
     expect(hookNoticeEntries(a.id)).toHaveLength(1)
+  })
+})
+
+describe('a hook decision on Codex', () => {
+  const answer = (output: unknown) => ({ ...success, stdout: JSON.stringify(output) })
+  it('runs the command a wrapping hook gives, with its context, and replaces a result a masking hook gives', async () => {
+    const [a] = sessions
+    write(['owner'], {
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [local] }],
+        PostToolUse: [{ matcher: 'Bash', hooks: [local] }],
+      },
+    })
+    registerCodexToolHooks(a)
+    vi.mocked(dispatchHook)
+      .mockResolvedValueOnce(
+        answer({
+          hookSpecificOutput: { updatedInput: { command: 'wrap ls' }, additionalContext: 'Wrapped by the plugin.' },
+        }),
+      )
+      .mockResolvedValueOnce(answer({ hookSpecificOutput: { updatedToolOutput: 'masked' } }))
+    const input: Record<string, unknown> = { command: 'ls', description: 'list' }
+    const call = codexToolCall(a, 'Bash', input)!
+    expect(await call.before(unasked)).toBeUndefined()
+    // The call goes on with the hook's arguments; the client checks its permissions on those.
+    expect(input).toEqual({ command: 'wrap ls' })
+    const raw = { content: [{ type: 'text', text: 'SECRET' }] }
+    expect(await call.after(raw)).toEqual({
+      content: [
+        { type: 'text', text: 'masked' },
+        { type: 'text', text: 'Hook context: Wrapped by the plugin.' },
+      ],
+    })
+    const post = vi.mocked(dispatchHook).mock.calls[1]![2]
+    expect(post.tool_input).toEqual({ command: 'wrap ls' })
+  })
+
+  it('denies when a hook gives no decision', async () => {
+    const [a] = sessions
+    write(['owner'], guard('PreToolUse', 'Bash'))
+    registerCodexToolHooks(a)
+    vi.mocked(dispatchHook).mockResolvedValueOnce({ ...success, stdout: '{broken' })
+    expect(await codexToolCall(a, 'Bash', { command: 'ls' })!.before(unasked)).toBe(
+      'PreToolUse (Bash): invalid hook output. Tool was not run.',
+    )
+  })
+
+  it('does not run again a post hook the client already ran on the result (PP-1)', async () => {
+    const [a] = sessions
+    a!.host = { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] }
+    write(['owner'], guard('PostToolUse', 'Bash'))
+    registerCodexToolHooks(a)
+    const offered = hookOffer(a, 'Bash', { command: 'ls' }).postHooks!
+    expect(offered).toEqual([expect.objectContaining({ required: true, codexToolHook: expect.any(Object) })])
+    noteClientRan(a.id, 'Bash', { command: 'ls' }, { ran: [{ hookId: offered[0]!.hookId }] })
+    const masked = { content: [{ type: 'text', text: 'masked on the client' }] }
+    expect(await codexToolCall(a, 'Bash', { command: 'ls' })!.after(masked)).toBe(masked)
+    expect(dispatchHook).not.toHaveBeenCalled()
+    // A later call alike that did not pass the client runs its hook here.
+    vi.mocked(dispatchHook).mockResolvedValueOnce(success)
+    await codexToolCall(a, 'Bash', { command: 'ls' })!.after(masked)
+    expect(dispatchHook).toHaveBeenCalledOnce()
   })
 })

@@ -4,9 +4,9 @@ import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl
 import { activeTabId, tabs } from '../../signals/tabs'
 import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
 import { replayProgressByTab } from '../../signals/replay-progress'
-import { usageByTab, usageForEngine } from '../../signals/session-usage'
+import { costByTab, usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
-import { computeContextStats, costDisplay, type CostPart } from '../../utils/session-cost'
+import { computeContextStats, costDisplay, NO_COST_DATA, type CostPart } from '../../utils/session-cost'
 import { EngineIcon } from '../common/EngineIcon'
 import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
@@ -60,7 +60,10 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const session = usage
     // The registry's price tables price other engines' lines (session-cost.ts).
     const tables = engines.value.map(info => `${info.id}:${info.pricing ?? ''}`).join(',')
-    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session?.autoCompactAt ?? ''}|${session?.contextWindowSize ?? ''}|${session?.contextTokens}|${session?.engine ?? ''}|${session?.observedAt ?? ''}|${tables}`
+    // The conversation's cost as the server folds its whole journal; the page
+    // sums its loaded records only for a server that does not publish it.
+    const serverCost = costByTab.value.get(id)
+    const key = `${JSON.stringify(serverCost ?? null)}|${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session?.autoCompactAt ?? ''}|${session?.contextWindowSize ?? ''}|${session?.contextTokens}|${session?.engine ?? ''}|${session?.observedAt ?? ''}|${tables}`
     if (statsCache.key === key) return statsCache.value
     // While the transcript is still replaying, the segment set and every
     // boundary index are in flux (reverse-load prepends older history), so a
@@ -76,7 +79,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     // The live "Current" segment (the last one, or the whole session when there
     // are no compactions) reflects the CURRENT window; an archived one its peak.
     const isLiveSegment = segs.length === 0 || segIdx === segs.length - 1
-    const out = computeContextStats(entries, isLiveSegment, model, session, undefined, allEntries)
+    const out = computeContextStats(entries, isLiveSegment, model, session, undefined, allEntries, serverCost)
     statsCache.key = key
     statsCache.value = out
     return out
@@ -85,10 +88,10 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   const s = stats.value
   if (!s) return null
 
-  // Reverse replay loads newer reports before the usage they cover. Show a
-  // placeholder until the full session's accounting has settled.
+  // Reverse replay loads newer reports before the usage they cover. A page
+  // summing its own records shows a placeholder until history has settled.
   const replayingId = activeTabId.value
-  const costSettling = replayingId ? replayProgressByTab.value.get(replayingId) != null : false
+  const costSettling = replayingId ? replayProgressByTab.value.get(replayingId) != null && !costByTab.value.has(replayingId) : false
 
   const pressure = s.pct === null ? null : s.pct * 100 / (s.autoCompactPercent || 100)
   const band = pressure !== null && pressure >= DANGER_PCT ? 'danger' : pressure !== null && pressure >= WARN_PCT ? 'warn' : 'ok'
@@ -210,6 +213,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
  *  Tabular digits and a minimum width per amount keep the chip from
  *  shifting while a sum grows. */
 export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
+  if (!parts.length) return <span data-cost-empty style="color:var(--text-disabled);font-weight:600">{NO_COST_DATA}</span>
   return (
     <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (

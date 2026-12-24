@@ -37,6 +37,17 @@
 .signIn {
   width: 100%;
 }
+/* In the account slot, the height of the button it replaces. */
+.signInNote {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-primary);
+  border-radius: var(--radius-md);
+}
 .signIn[data-primary='true'] {
   color: var(--bg-terminal);
   background: var(--accent-green);

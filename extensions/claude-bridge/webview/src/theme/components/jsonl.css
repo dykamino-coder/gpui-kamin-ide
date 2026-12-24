@@ -1,3 +1,4 @@
+@import './assistant-caption.css';
 /* ─── JSONL Entry Cards ──────────────────────── */
 .jsonl-entry {
   margin: var(--chat-msg-gap) 0;
@@ -95,7 +96,7 @@
   border-radius: var(--radius-md);
   overflow: clip;
   background: transparent;
-  padding: 0 var(--chat-pad-x) var(--chat-pad-y);
+  padding: 0 var(--chat-pad-x) var(--chat-pad-y) var(--chat-gutter);
 }
 .asst-merge-container .jsonl-entry-assistant {
   background: transparent;
@@ -306,13 +307,17 @@
 .turn-steps-summary {
   display: flex; align-items: center; gap: 8px;
   min-height: calc(var(--fs-md) * var(--lh-relaxed));
-  max-width: calc(100% - var(--chat-pad-x)); margin-left: var(--chat-pad-x);
+  max-width: calc(100% - var(--chat-gutter)); margin-left: var(--chat-gutter);
   padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: inherit; font: inherit; text-align: left;
 }
-button.turn-steps-summary { cursor: pointer; }
-button.turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
-button.turn-steps-summary:hover .turn-steps-note,
+button.turn-steps-summary:enabled { cursor: pointer; }
+.turn-steps-running .turn-steps-summary { overflow: hidden; }
+.turn-steps-summary:disabled { opacity: 1; max-width: 100%; }
+.turn-steps-summary:disabled [role=status] { max-width: 100%; }
+.turn-steps-running .turn-steps-note { flex: 0 0 auto; max-width: 45%; }
+button.turn-steps-summary:enabled:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+button.turn-steps-summary:enabled:hover .turn-steps-note,
 .turn-steps-summary:focus-visible .turn-steps-note { color: var(--text-primary); }
 .turn-steps-summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
 .turn-steps-mark { flex: none; font-size: var(--fs-sm); color: var(--text-secondary); }
@@ -325,7 +330,6 @@ button.turn-steps-summary:hover .turn-steps-note,
 .turn-steps-chevron { flex: none; font-size: 10px; color: var(--text-muted); transition: transform 0.12s ease; }
 .turn-steps-open .turn-steps-chevron { transform: rotate(90deg); }
 .turn-steps-body.asst-merge-container { margin-top: 2px; }
-.turn-steps-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .block-tool-use {
   margin: var(--space-2) 0; border: 1px solid var(--bg-surface);
   border-radius: var(--radius-sm); overflow: hidden;
@@ -433,17 +437,18 @@ button.turn-steps-summary:hover .turn-steps-note,
 .block-tool-result.expanded .result-body { display: block; }
 
 /* Уведомление задачи — служебная строка без карточки пользователя. */
-.task-notification { margin: 6px 12px; color: var(--text-primary); font-size: var(--fs-base); }
+.task-notification { margin: 4px 0; color: var(--text-secondary); font-size: var(--fs-sm); }
 .task-notification-header {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 2px 0;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.task-notification-summary { flex: 1; overflow-wrap: anywhere; }
-.task-notification-header small { color: var(--text-secondary); overflow-wrap: anywhere; }
+.task-notification-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-notification-status { border-radius: var(--radius-sm); padding: 2px 6px; font-size: var(--fs-sm); background: var(--bg-surface); }
 .task-notification-status.completed { color: var(--accent-green); }
 .task-notification-status.failed { color: var(--accent-red); }
 .task-notification-status.running { color: var(--accent-blue); }
+.task-notification-status.stopped { color: var(--accent-yellow); }
+.task-notification-status.cancelled { color: var(--text-secondary); text-decoration: line-through; }
 .task-notification-details .block-tool-result { margin: 4px 0; }
 .task-notification-details .result-body { color: var(--text-primary); word-break: normal; overflow-wrap: anywhere; }
 .task-notification-details dl { margin: 8px 0; font-size: var(--fs-sm); }

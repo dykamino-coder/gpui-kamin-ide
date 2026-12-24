@@ -6,7 +6,7 @@
 // the route answers a plain 404 as well: only there a chat's connection is the
 // way to delete, so the two 404s are told apart by that code. A confirmed
 // deletion takes the conversation out of the server's statistics as well.
-import { BridgeHttp, bridgeHttpBase, deadline, runtimeFetch, type HttpFetch } from '../transport/http.js'
+import { BridgeHttp, HttpError, bridgeHttpBase, runtimeFetch, type HttpAnswer, type HttpFetch } from '../transport/http.js'
 
 export interface DeletionResult {
   ok: boolean
@@ -50,29 +50,18 @@ async function deleteConversation(
   connection: () => DeletionConnection | null,
   fetch: HttpFetch,
 ): Promise<DeletionResult> {
-  const limit = deadline(HTTP_DELETION_TIMEOUT_MS)
-  let status: number
-  let body: unknown = null
+  let result: HttpAnswer
   try {
-    const response = await fetch(`${bridgeHttpBase(serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-      signal: limit.signal,
-    })
-    status = response.status
-    try {
-      body = JSON.parse(await response.text())
-    } catch {
-      body = null
-    }
-    if (response.ok && (body as { ok?: unknown } | null)?.ok === true) return { ok: true }
+    const http = new BridgeHttp(bridgeHttpBase(serverUrl), undefined, { fetch })
+    result = await http.call('conversation.delete', { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS })
   } catch (error) {
     // A host's transport may report its own deadline the way AbortSignal.timeout does.
-    if (limit.timedOut() || (error as { name?: unknown } | null)?.name === 'TimeoutError') return { ok: false, error: 'The server did not confirm the deletion in time; try again.' }
+    const cause = error instanceof HttpError ? error.cause : error
+    if ((error instanceof HttpError && error.reason === 'timeout') || (cause as { name?: unknown } | null)?.name === 'TimeoutError') return { ok: false, error: 'The server did not confirm the deletion in time; try again.' }
     return { ok: false, error: 'The Bridge server could not be reached; the conversation was not deleted.' }
-  } finally {
-    limit.clear()
   }
+  const { status, data: body } = result
+  if (result.ok && (body as { ok?: unknown } | null)?.ok === true) return { ok: true }
   const answer = body && typeof body === 'object' ? (body as { error?: unknown; code?: unknown }) : {}
   if (status === 404 && answer.code === 'not-found') return { ok: true }
   if (typeof answer.error === 'string') return { ok: false, error: answer.error }
@@ -90,10 +79,10 @@ async function deleteConversation(
  *  and never awaited by the deletion: a refusal or an older server leaves only
  *  numbers behind, never the conversation. */
 async function forgetConversationStats(serverUrl: string, token: string, conversationId: string, fetch: HttpFetch): Promise<void> {
-  const route = `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`
   try {
-    await new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch }).serverFetch(route, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+    const http = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch })
+    await http.call('dashboard.session.delete', { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } })
   } catch {
-    /* an invalid origin: the conversation itself is already deleted */
+    /* an invalid origin or no answer: the conversation itself is already deleted */
   }
 }

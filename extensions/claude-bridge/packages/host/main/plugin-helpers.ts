@@ -7,7 +7,8 @@ import type { PluginCatalog } from './plugins/catalog'
 
 import fs from 'fs'
 import path from 'path'
-import { readJsonObject } from './json-settings'
+import { installedPluginDir, installedPluginsFile } from './plugins/installed'
+import { findMarketplaceFile, pluginManifestObject, pluginManifestObjectAsync } from './plugins/manifest-file'
 import os from 'os'
 import YAML from 'yaml'
 
@@ -194,12 +195,9 @@ export function matchYamlField(fm: string, key: string): string | undefined {
   try { return JSON.stringify(v) } catch { return undefined }
 }
 
-/** Read `<pluginRoot>/.claude-plugin/plugin.json` if it exists. Returns the
- *  parsed manifest object or null on missing / malformed JSON. */
+/** The plugin's manifest in any format (plugins/manifest-file.ts), or null. */
 export async function readPluginManifest(pluginRoot: string): Promise<any | null> {
-  const manifestPath = path.join(pluginRoot, '.claude-plugin', 'plugin.json')
-  try { return JSON.parse((await fs.promises.readFile(manifestPath, 'utf-8')).replace(/^\uFEFF/, '')) }
-  catch { return null }
+  return (await pluginManifestObjectAsync(pluginRoot)) ?? null
 }
 
 export function readMarketplacePluginEntry(pluginName: string, marketplace: string) {
@@ -283,9 +281,7 @@ export function readEffectivePluginManifestSync(
 ): Record<string, any> {
   let manifest: Record<string, any> | null = null
   let entry: Record<string, any> | null = null
-  try {
-    manifest = readJsonObject(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))
-  } catch { /* optional local manifest */ }
+  manifest = pluginManifestObject(pluginRoot) ?? null
   if (marketplace && marketplace !== 'local') {
     try {
       const known = JSON.parse(fs.readFileSync(
@@ -294,7 +290,7 @@ export function readEffectivePluginManifestSync(
       ))
       const root = known?.[marketplace]?.installLocation
       if (typeof root === 'string') {
-        const catalog = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'marketplace.json'), 'utf-8'))
+        const catalog = JSON.parse(fs.readFileSync(findMarketplaceFile(root) ?? '', 'utf-8'))
         const match = Array.isArray(catalog?.plugins)
           ? catalog.plugins.find((candidate: any) => candidate?.name === pluginName)
           : null
@@ -307,7 +303,7 @@ export function readEffectivePluginManifestSync(
 
 export function pluginSkillRefs(root: string, manifest: Record<string, unknown>): string[] {
   const defaultSkills = path.join(root, 'skills')
-  const marketplaceRootSource = fs.existsSync(path.join(root, '.claude-plugin', 'marketplace.json'))
+  const marketplaceRootSource = findMarketplaceFile(root) !== undefined
   const declared = typeof manifest.skills === 'string' ? [manifest.skills] : manifest.skills
   const skillsRefs = [
     ...(fs.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),
@@ -468,7 +464,7 @@ let binDirsCache: { key: string; dirs: string[] } | null = null
 function pluginStateKey(): string {
   return [
     path.join(os.homedir(), '.claude', 'settings.json'),
-    path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json'),
+    installedPluginsFile(),
   ]
     .map(file => {
       try {
@@ -495,10 +491,8 @@ export function loadPluginOptions(pluginId: string): Record<string, unknown> {
 
   // Schema defaults participate even before the user opens Configure.
   try {
-    const installedPath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    const installed = JSON.parse(fs.readFileSync(installedPath, 'utf-8'))
-    const root = installed?.plugins?.[pluginId]?.[0]?.installPath
-    if (typeof root === 'string') {
+    const root = installedPluginDir(pluginId)
+    if (root) {
       const at = pluginId.lastIndexOf('@')
       const pluginName = at > 0 ? pluginId.slice(0, at) : pluginId
       const marketplace = at > 0 ? pluginId.slice(at + 1) : ''
@@ -551,9 +545,8 @@ export function substituteUserConfig(value: string, options: Record<string, unkn
  *  (e.g. `plugins:list-installed`, which shows disabled plugins too). */
 export async function loadInstalledPluginsMap(workspace?: { cwd?: string }): Promise<Map<string, { installPath: string }>> {
   const out = new Map<string, { installPath: string }>()
-  const filePath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
   let raw: string
-  try { raw = await fs.promises.readFile(filePath, 'utf-8') } catch { return out }
+  try { raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8') } catch { return out }
   try {
     const data = JSON.parse(raw)
     if (data?.version !== 2 || !data?.plugins) return out

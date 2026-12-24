@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { PROJECT_SESSION_TOOLS } from '../project-sessions/tools'
 import { advertisedTool } from './mcp-session-catalog'

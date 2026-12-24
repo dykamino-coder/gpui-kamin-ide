@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import type { SessionUsage } from './session-statusline-snapshot'
+import type { SessionUsage } from '@kamin/bridge-contracts/session-usage'
 import { sendToClient } from './session-io'
 
 interface UsageOptions {

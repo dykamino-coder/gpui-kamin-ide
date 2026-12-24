@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
+import { onPageShown } from '../../lib/page-shown'
 import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
@@ -51,10 +52,10 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
       setNow(Date.now())
     }
     refresh()
-    document.addEventListener('visibilitychange', refresh)
+    const unshown = onPageShown(refresh)
     return () => {
       off()
-      document.removeEventListener('visibilitychange', refresh)
+      unshown()
     }
   }, [bridge, tabId])
   // Running tasks show how long they have run: a local clock, no host request.

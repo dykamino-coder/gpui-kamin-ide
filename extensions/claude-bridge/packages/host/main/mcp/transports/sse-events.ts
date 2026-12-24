@@ -2,7 +2,10 @@
 // current event only, even when a server sends hours of progress updates.
 const MAX_EVENT_BYTES = 16 * 1024 * 1024
 
-export async function* sseEvents(response: Response): AsyncGenerator<{ event: string; data: string }> {
+/** Where a stream can be resumed: its last event id and the server's `retry` delay. */
+export interface SseCursor { id?: string; retryMs?: number }
+
+export async function* sseEvents(response: Response, cursor?: SseCursor): AsyncGenerator<{ event: string; data: string }> {
   if (!response.body) throw new Error('Missing MCP event stream')
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
@@ -43,6 +46,8 @@ export async function* sseEvents(response: Response): AsyncGenerator<{ event: st
         const name = colon < 0 ? field : field.slice(0, colon)
         const value = colon < 0 ? '' : field.slice(colon + (field[colon + 1] === ' ' ? 2 : 1))
         if (name === 'event') event = value
+        if (name === 'id' && cursor && !value.includes('\0')) cursor.id = value
+        if (name === 'retry' && cursor && /^\d+$/.test(value)) cursor.retryMs = Number(value)
         if (name === 'data') {
           data += (hasData ? '\n' : '') + value
           hasData = true

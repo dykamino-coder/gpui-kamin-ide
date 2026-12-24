@@ -5,6 +5,7 @@
 // failures, not authority.
 import { captureRuntime, shareRefresh, connectHot, supportsHot, type RefreshRuntime, type RemoteRequire } from './hot'
 import { prepareEntry } from './entry'
+import { fetchEntry } from './dev-server'
 import { hostAddresses, type HostAddresses, type HostBase } from '../address'
 import type { PreviewDescriptor } from '../types'
 
@@ -137,9 +138,7 @@ export function createPreviewRenderer(options: PreviewRendererOptions): RenderRe
     const before = new Set(Object.keys(globals))
     const context = { before, runtimes: [] as RemoteRequire[], cleanups: [] as (() => void)[] }
     const cleanup = () => context.cleanups.splice(0).reverse().forEach(dispose => dispose())
-    const response = await fetch(entry, { credentials: 'same-origin', cache: 'no-store' })
-    if (!response.ok) throw new Error('Preview dev server is unavailable')
-    context.cleanups.push(prepareEntry(await response.text(), globals, require => adopt(context, descriptor.name, require)))
+    context.cleanups.push(prepareEntry(await fetchEntry(entry), globals, require => adopt(context, descriptor.name, require)))
     pending.set(descriptor.name, context)
     registerRemotes([{ name: descriptor.name, entry: entry.href, type: descriptor.type }], { force: true })
     let module: RemoteModule | null = null

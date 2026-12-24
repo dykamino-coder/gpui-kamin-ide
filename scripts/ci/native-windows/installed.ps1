@@ -37,12 +37,31 @@ try {
     $baselineDir = Join-Path $PackageDir 'baseline'
     $previous = (Get-Content (Join-Path $baselineDir 'version.txt') -Raw).Trim()
     $baselineExe = Join-Path $baselineDir "KaminIDE_${previous}_x64-setup.exe"
+    # 1.0.192 shipped without CEF. Only an upgrade from a full installation
+    # can run that published client. Recreate this exact path for its successor.
+    if ($previous -eq '1.0.192' -and (Get-FileHash $baselineExe).Hash -eq '0ff80059058b75c3806b6c43c561a2ebe5b0629b44d10195440fbecd53661c63') {
+        $seed = Join-Path $baselineDir 'KaminIDE_1.0.191_x64-setup.exe'
+        $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/kaminide-v1.0.191/"
+        Invoke-WebRequest -Uri ($url + [IO.Path]::GetFileName($seed)) -OutFile $seed -TimeoutSec 120
+        if ((Get-FileHash $seed).Hash -ne '02a308a558065104371921ea7a81de396385a18a11edc31a2fb67e8d80f1558c') {
+            throw 'Predecessor installer digest mismatch'
+        }
+        $setup = Start-Process -FilePath $seed -ArgumentList '/S' -PassThru
+        if (!$setup.WaitForExit(120000) -or $setup.ExitCode -ne 0) { throw 'Predecessor install failed' }
+        $log = Join-Path $env:TEMP 'kaminide-install.log'
+        $deadline = [DateTime]::UtcNow.AddSeconds(100)
+        while (!(Test-Path $log) -or !(Select-String -Quiet -SimpleMatch '[1.0.191] install done' -Path $log)) {
+            if ([DateTime]::UtcNow -gt $deadline) { throw 'Predecessor install did not complete' }
+            Start-Sleep -Milliseconds 500
+        }
+        $checks.upgradedBaseline = $true
+    }
     $setup = Start-Process -FilePath $baselineExe -ArgumentList '/S' -PassThru
     if (!$setup.WaitForExit(120000) -or $setup.ExitCode -ne 0) { throw 'Silent installer failed or timed out' }
     # The setup may break out of the invoking job; its own final marker certifies completion.
     $installLog = Join-Path $env:TEMP 'kaminide-install.log'
     $deadline = [DateTime]::UtcNow.AddSeconds(100)
-    while (!(Test-Path $installLog) -or !(Select-String -Quiet -SimpleMatch 'install done' -Path $installLog)) {
+    while (!(Test-Path $installLog) -or !(Select-String -Quiet -SimpleMatch "[$previous] install done" -Path $installLog)) {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Installer did not finish in this profile' }
         Start-Sleep -Milliseconds 500
     }

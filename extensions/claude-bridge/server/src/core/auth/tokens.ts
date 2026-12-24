@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { randomUUID } from 'node:crypto'
+import type { DuckDBValue } from '@duckdb/node-api'
 import { getDb } from '../stats/database/lifecycle'
 
 export interface ApiToken {
@@ -11,6 +12,14 @@ export interface ApiToken {
   token: string
   createdAt: string
 }
+
+/** One `api_tokens` row; all four columns are text. */
+const tokenOf = (row: Record<string, DuckDBValue>): ApiToken => ({
+  id: row.id as string,
+  name: row.name as string,
+  token: row.token as string,
+  createdAt: row.created_at as string,
+})
 
 export interface ResolvedToken {
   tokenId: string
@@ -25,11 +34,10 @@ let tokenCache: Map<string, ResolvedToken> | null = null
 async function ensureCache(): Promise<Map<string, ResolvedToken>> {
   if (tokenCache) return tokenCache
   const d = await getDb()
-  const reader = await d.runAndReadAll('SELECT id, token, name FROM api_tokens')
-  const rows = reader.getRowObjects() as any[]
+  const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens')
   const next = new Map<string, ResolvedToken>()
-  for (const row of rows) {
-    next.set(row.token, { tokenId: row.id, userName: row.name })
+  for (const { id, token, name } of reader.getRowObjects().map(tokenOf)) {
+    next.set(token, { tokenId: id, userName: name })
   }
   tokenCache = next
   return tokenCache
@@ -77,13 +85,7 @@ export async function deleteToken(id: string): Promise<boolean> {
 export async function listTokens(): Promise<ApiToken[]> {
   const d = await getDb()
   const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens ORDER BY created_at DESC')
-  const rows = reader.getRowObjects() as any[]
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    token: r.token,
-    createdAt: r.created_at,
-  }))
+  return reader.getRowObjects().map(tokenOf)
 }
 
 /** Mask a token value for responses that must not leak the raw secret to a
@@ -101,10 +103,11 @@ export function maskToken(token: string): string {
 export async function findTokenByValue(token: string): Promise<Pick<ApiToken, 'id' | 'name' | 'createdAt'> | null> {
   if (!token) return null
   const d = await getDb()
-  const reader = await d.runAndReadAll('SELECT id, name, created_at FROM api_tokens WHERE token = ?', [token])
-  const rows = reader.getRowObjects() as any[]
-  if (!rows.length) return null
-  return { id: rows[0].id, name: rows[0].name, createdAt: rows[0].created_at }
+  const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens WHERE token = ?', [token])
+  const row = reader.getRowObjects()[0]
+  if (!row) return null
+  const { id, name, createdAt } = tokenOf(row)
+  return { id, name, createdAt }
 }
 
 export async function updateToken(id: string, patch: { name?: string }): Promise<ApiToken | null> {
@@ -120,13 +123,7 @@ export async function updateToken(id: string, patch: { name?: string }): Promise
   invalidateCache()
 
   const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens WHERE id = ?', [id])
-  const row = reader.getRowObjects()[0] as any
-  return {
-    id: row.id,
-    name: row.name,
-    token: row.token,
-    createdAt: row.created_at,
-  }
+  return tokenOf(reader.getRowObjects()[0]!)
 }
 
 // ---------------------------------------------------------------------------

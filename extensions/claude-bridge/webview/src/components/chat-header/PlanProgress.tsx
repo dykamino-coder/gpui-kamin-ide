@@ -1,47 +1,13 @@
 import type { JSX } from 'preact'
-import { useSignal, useSignalEffect } from '@preact/signals'
 import { activeTabId } from '../../signals/tabs'
 import { activePlan } from '../../signals/plan'
 import { replayProgressByTab } from '../../signals/replay-progress'
-import { showToast } from '../../signals/toasts'
-
-// Долго читать не нужно, совпадает с остальными completion-тостами.
-const PLAN_COMPLETE_TOAST_MS = 4000
 
 /** Compact "N/M tasks" badge in the header. Reads the shared `activePlan`
  *  signal so it stays in sync with the RightPanel (same ID resolution,
- *  same deleted-tombstone handling). Fires a single toast when a plan
- *  flips partial → complete. */
+ *  same deleted-tombstone handling). A finished plan shows here as "done";
+ *  it is not a toast (owner's rule, 18.12: toasts only where attention is needed). */
 export function PlanProgress(): JSX.Element | null {
-  // Per-tab last seen ratio. Toast fires ONLY on a LIVE transition to
-  // complete: the first settled snapshot of a tab is a baseline — a plan
-  // that was already finished before the chat was opened/switched-to is
-  // old news, not an event (user feedback).
-  const seen = useSignal<Map<string, string>>(new Map())
-  useSignalEffect(() => {
-    const id = activeTabId.value
-    const p = activePlan.value
-    // While the transcript is still replaying, `activePlan` walks a partial
-    // history and flickers through every PAST count — don't celebrate a
-    // transient "all done" that a mid-replay snapshot briefly shows.
-    if (!id || !p || replayProgressByTab.value.get(id) != null) return
-    const key = `${p.completed}/${p.total}`
-    const prev = seen.value.get(id)
-    if (prev === key) return
-    const next = new Map(seen.value)
-    next.set(id, key)
-    seen.value = next
-    if (prev === undefined) return // baseline, not a transition
-    if (p.allDone && p.total > 0) {
-      showToast({
-        type: 'success',
-        title: 'Plan complete',
-        message: `All ${p.total} task${p.total === 1 ? '' : 's'} finished`,
-        duration: PLAN_COMPLETE_TOAST_MS,
-      })
-    }
-  })
-
   // Hide the badge entirely during replay: the count is rebuilt from a growing
   // partial stream, so it appears/disappears and counts up through every past
   // task. Show it only once the transcript has settled (replay cleared to null).

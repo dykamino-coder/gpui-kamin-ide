@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
+import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './SetTokenModal.module.css'
@@ -12,6 +13,7 @@ interface Props {
 
 export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.Element {
   const bridge = useBridge()
+  const confirm = usePluginFeedback()
   const [username, setUsername] = useState('oauth2')
   const [token, setToken] = useState('')
   const [saving, setSaving] = useState(false)
@@ -28,13 +30,9 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
         return
       }
       if (result.warning) {
-        showToast({ type: 'warning' as any, title: marketplaceName, message: result.warning })
+        showToast({ type: 'info', title: marketplaceName, message: result.warning })
       } else {
-        showToast({
-          type: 'success',
-          title: marketplaceName,
-          message: next === 'clear' ? 'Credentials cleared' : 'Token updated',
-        })
+        confirm(`${marketplaceName} · ${auth?.token ? 'Token updated' : 'Credentials cleared'}`)
       }
       onDone?.()
       onClose()

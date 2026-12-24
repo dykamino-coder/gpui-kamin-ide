@@ -5,15 +5,17 @@
 // through the host's per-view queue, so live frames wait behind it.
 import { entryFrames } from './view-outbox'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { pageEventFrame, type PageEventFrame } from '@kamin/bridge-contracts/page-events'
 import type { TabManager } from './main/tab-manager'
 
 type Send = (channel: string, ...args: unknown[]) => void
-type Event = { kind: 'event'; channel: string; args: unknown[] }
+type Event = PageEventFrame
 
 export interface CatchUpHost<View = never> {
   getTabManager(): Pick<TabManager, 'tabListSnapshot' | 'activeSwitch' | 'getConnection'>
   catchUpSink(views: View[], syncId?: number): Send
   needsTranscript?(view: View): boolean
+  takeMissedConsoles?(views: readonly View[]): string[]
   catchUpFrames?(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }>
   openQuestions?(): Array<{ channel: string; args: unknown[] }>
 }
@@ -66,6 +68,9 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
     const { tabId, seq, generation } = tabs.activeSwitch()
     send('tab:switched', tabId, seq, generation)
   }
+  // The server holds the text: the page asks for the consoles it draws.
+  const consoles = host.takeMissedConsoles?.(views) ?? []
+  if (consoles.length) send('pty-missed', consoles)
   const transcript = parts.transcript && (!host.needsTranscript || views.some(view => host.needsTranscript?.(view)))
     ? parts.transcript : undefined
   if (transcript?.source === 'replay') {
@@ -89,7 +94,7 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
 /** A tab's latest records as the connection holds them, captured now. */
 function* windowFrames(tabs: Pick<TabManager, 'getConnection'>, id: string): Generator<Event> {
   const state = tabs.getConnection(id)?.getViewSnapshot()
-  const event = (channel: string, ...args: unknown[]): Event => ({ kind: 'event', channel, args })
+  const event = pageEventFrame
   yield event('jsonl-status', id, { status: 'watching', replayComplete: false })
   // Sliced by count and serialized size, as every snapshot is.
   const slices = (entries: readonly unknown[], frame: (slice: unknown[]) => Event) =>

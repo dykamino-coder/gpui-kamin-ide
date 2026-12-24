@@ -4,7 +4,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
 import { isBrowserHost } from '../../../lib/webview-api'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import styles from './PluginCardActions.module.css'
 
@@ -74,7 +74,7 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
     try {
       const sourcePath = await bridge.getPluginSourcePath(name, marketplace)
       if (!sourcePath) throw new Error('Plugin source path is unavailable. Refresh the plugin and try again.')
-      if (isBrowserHost()) await copyWithToast(sourcePath, 'Container source path copied')
+      if (isBrowserHost()) await copyWithFeedback(sourcePath, 'Container source path copied')
       else await bridge.openFolder(sourcePath)
     } catch (err) {
       showToast({ type: 'error', title: 'Plugin source', message: err instanceof Error ? err.message : String(err) })

@@ -7,7 +7,7 @@ import { HttpFields } from './HttpFields'
 import { StdioFields } from './StdioFields'
 import { OAuthFields } from './OAuthFields'
 import { PresetButtonRow } from './PresetButtonRow'
-import { PRESETS } from './add-server-presets'
+import { GITHUB_INSTALL, PRESETS } from './add-server-presets'
 import type { PresetDefinition, PresetContext, ServerType } from './add-server-presets'
 import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
@@ -53,6 +53,9 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
     })
   }, [bridge])
 
+  const [githubPreset, setGithubPreset] = useState(false)
+  const managed = command === GITHUB_INSTALL
+  const github = !isEdit && type === 'stdio' && (githubPreset || managed)
   const availablePresets = PRESETS.filter(p => !existingNames.has(p.key))
 
   const presetCtx: PresetContext = {
@@ -62,6 +65,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
 
   function applyPreset(preset: PresetDefinition): void {
     setError(null)
+    setGithubPreset(preset.key === 'github')
     preset.apply(presetCtx)
   }
 
@@ -111,10 +115,22 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       }
     } else {
       if (!command) { setError('Command is required'); return }
+      if (github && !managed && !/^[a-z]:[\\/](?:[^<>:"|?*\r\n]+[\\/])?github-mcp-server\.exe$/i.test(command)) {
+        setError('Enter the full path to a trusted github-mcp-server.exe or click GitHub to restore the installer.')
+        return
+      }
       config.command = command
       if (args) config.args = args.split(',').map((s: string) => s.trim()).filter(Boolean)
       if (env) {
-        try { config.env = JSON.parse(env) } catch { setError('Env JSON is invalid'); return }
+        try {
+          const values = JSON.parse(env)
+          if (!values || typeof values !== 'object' || Array.isArray(values) ||
+              Object.values(values).some(value => typeof value !== 'string')) {
+            setError('Env vars must be a JSON object with string values.')
+            return
+          }
+          config.env = values
+        } catch { setError('Env JSON is invalid'); return }
       }
     }
 
@@ -139,6 +155,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
           return
         }
       }
+      setGithubPreset(false)
       setName(''); setUrl(''); setHeaders(''); setCommand(''); setArgs(''); setEnv('')
       setUseOAuth(false); setAuthServerUrl(''); setClientId(''); setClientSecret(''); setScope('')
       onSaved()
@@ -168,10 +185,28 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
           />
         </Field>
         <ServerTypeSelect value={type} onChange={setType} />
+        {github && (
+          <Field label="GitHub tool access" hint={managed
+            ? 'Save downloads and verifies the Windows server on this PC. To skip the download, replace Command with the full path to a trusted github-mcp-server.exe.'
+            : 'This PC will run the file you specify. Kamin will not download or verify it.'}>
+            <select class={styles.input} aria-label="GitHub tool access" value={args}
+              onChange={event => setArgs(event.currentTarget.value)}>
+              <option value="stdio,--read-only">Read only</option>
+              <option value="stdio">Read and write</option>
+            </select>
+          </Field>
+        )}
         {isHttp
           ? <HttpFields url={url} headers={headers} onUrlChange={setUrl} onHeadersChange={setHeaders} />
-          : <StdioFields command={command} args={args} env={env} onCommandChange={setCommand} onArgsChange={setArgs} onEnvChange={setEnv} />
+          : <StdioFields github={github} command={command} args={args} env={env} onCommandChange={value => { setCommand(value); setError(null) }} onArgsChange={setArgs} onEnvChange={setEnv} />
         }
+        {github && (
+          <p class={styles.hint}>
+            Sign in through your browser. Default OAuth scopes include repo (private repositories) and read:user.
+            Tool access limits the operations available to the assistant.
+            {managed && ' Set HTTPS_PROXY in Env vars to use a proxy for installation and the connector.'}
+          </p>
+        )}
         {isHttp && (
           <OAuthFields
             useOAuth={useOAuth}
@@ -187,7 +222,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
           />
         )}
         {error && (
-          <div style="margin-top:10px;padding:8px 10px;background:color-mix(in srgb, var(--accent-red) 13%, transparent);border:1px solid var(--accent-red);border-radius:var(--radius-sm);color:var(--accent-red);font-size:var(--fs-sm)">
+          <div role="alert" style="margin-top:10px;padding:8px 10px;background:color-mix(in srgb, var(--accent-red) 13%, transparent);border:1px solid var(--accent-red);border-radius:var(--radius-sm);color:var(--accent-red);font-size:var(--fs-sm)">
             {error}
           </div>
         )}

@@ -3,6 +3,7 @@
 // session's bearer token. Fire-and-forget by design — never blocks the
 // caller, errors are swallowed (a missing emit should never crash the app).
 
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import type { ConfigStore } from '../config/store'
 
 let configStoreRef: ConfigStore | null = null
@@ -16,15 +17,10 @@ export function setHookEmitConfigStore(cs: ConfigStore): void {
 export function emitBridgeHookEvent(event: string, payload: Record<string, unknown> = {}): void {
   const cfg = configStoreRef?.get()
   if (!cfg?.serverUrl || !cfg?.token) return
-  const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, m => m === 'wss://' ? 'https://' : 'http://').replace(/\/ws.*$/, '')
-  const url = `${httpBase}/api/hooks/emit/${encodeURIComponent(event)}`
-  // Fire-and-forget; ignore both fetch and parse errors.
-  fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cfg.token}`,
-    },
-    body: JSON.stringify(payload),
-  }).catch(() => { /* swallow */ })
+  // Fire-and-forget; ignore every failure (an invalid origin included).
+  try {
+    void new BridgeHttp(bridgeHttpBase(cfg.serverUrl), undefined, { bearer: () => cfg.token })
+      .call('hooks.emit', { params: { event }, json: payload })
+      .catch(() => { /* swallow */ })
+  } catch { /* swallow */ }
 }

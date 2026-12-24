@@ -4,6 +4,9 @@ import { MCP_RESULT_LIMITS } from '../session/mcp-results.js'
 import { checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
 import type { McpActivityValue, McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 import type { McpOutcome } from './mcp-types.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { PostHookCall, PostHookRun } from '@kamin/bridge-contracts/hook-decision'
+import { runPostToolHooks, WITHHELD_OUTPUT } from './post-tool-hooks.js'
 
 /** Bounds of the durable task executor; a stored result leaves room for its frame. */
 export const EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 }
@@ -60,6 +63,8 @@ export interface McpCallOffer {
   taskDeadlineMs?: number
   serverSkillCatalog?: boolean
   progress?: boolean
+  /** Post hooks this host runs on the result before sending it (post-tool-hooks.ts). */
+  postHooks?: PostHookCall[]
 }
 
 /** Handle incoming MCP tool call from server. Stores as pending, checks
@@ -84,6 +89,8 @@ export async function handleMcpCall<D extends string>(
     executorId: msg.executorId,
     controller,
   }
+  const postHooks = ctx.runHook && msg.postHooks?.length ? msg.postHooks : undefined
+  if (postHooks) call.output = WITHHELD_OUTPUT
   ctx.pendingMcpCalls.set(msg.requestId, call)
   ctx.commandsChanged?.()
   if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner))
@@ -92,7 +99,7 @@ export async function handleMcpCall<D extends string>(
   // A detached renderer must not prevent a durably admitted execution from
   // reaching its outcome. Its snapshot is reconciled when the view reattaches.
   const activity = (value: McpActivityValue): void => {
-    try { ctx.window.webContents.send('mcp-activity', ctx.tabId, value) }
+    try { emitPageEvent(ctx.window.webContents, 'mcp-activity', ctx.tabId, value) }
     catch (error) { console.warn('[Bridge] MCP activity view unavailable', error) }
   }
   activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: 'pending' })
@@ -146,7 +153,8 @@ export async function handleMcpCall<D extends string>(
       cwd: ctx.workingDirectory?.(),
       signal: controller.signal,
       resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
-      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : undefined,
+      // The server moves the deadline by the time the card was open; so does this copy of it.
+      taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== undefined ? msg.taskDeadlineMs + Math.round(waitedMs) : undefined,
       shellOwner: ctx.commandOwner?.(),
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
@@ -162,6 +170,12 @@ export async function handleMcpCall<D extends string>(
   const toolEndedAt = performance.now()
   tools.diagnostic('execution-finished', { ...correlation, durationMs: Date.now() - start })
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+  let ran: PostHookRun[] | undefined
+  if (postHooks) {
+    const cwd = ctx.workingDirectory?.()
+    ;({ result, ran } = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result))
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+  }
   try {
     const delivery = ctx.deliverResult({
       type: 'mcp:response',
@@ -169,6 +183,7 @@ export async function handleMcpCall<D extends string>(
       result: withUserWait(result, waitedMs),
       taskOwner: msg.taskOwner,
       timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs),
+      ...(ran ? { postHooks: { ran } } : {}),
     } as McpOutcome)
     // The outbox owns its bounded serialized frame while awaiting an ack.
     result = undefined

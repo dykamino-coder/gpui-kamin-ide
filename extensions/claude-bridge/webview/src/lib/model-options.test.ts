@@ -15,21 +15,21 @@ const entry = (id: string, model: string, extra: Partial<CodexModelInfo> = {}): 
   ({ id, model, displayName: id, description: '', isDefault: false, defaultReasoningEffort: null, reasoningEfforts: [], ...extra })
 
 describe('model picker choices', () => {
-  it('stands in for the legacy engine with current versions only, Opus 5.5 the default', () => {
+  it('stands in for the legacy engine with current versions only, Opus 5.6 the default', () => {
     expect(modelsOf(first!.id, undefined).map(m => m.model)).toEqual([
-      'claude-opus-5-5',
-      'claude-sonnet-5-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-haiku-5-5',
       'claude-fable-5-2',
     ])
-    expect(FALLBACK_MODELS.find(m => m.isDefault)?.model).toBe('claude-opus-5-5')
+    expect(FALLBACK_MODELS.find(m => m.isDefault)?.model).toBe('claude-opus-5-6')
     // Another engine without its list has none until the server sends it.
     expect(modelsOf(second!.id, undefined)).toEqual([])
   })
 
   it('orders menu families without changing the catalog, default or effort variants', () => {
     for (const [engine, ids] of [
-      [first!, ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5']],
+      [first!, ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-haiku-5-5']],
       [second!, ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna']],
       [third!, ['gemini-4-neon-high', 'gemini-4-carbon-medium', 'gemini-4-argon-low', 'gemini-4-hydrogen-low']],
     ] as const) {
@@ -38,7 +38,17 @@ describe('model picker choices', () => {
       expect(modelOptions(catalog, engine).map(o => o.value)).toEqual([...ids, 'custom'])
       expect(catalog.find(m => m.isDefault)?.model).toBe(ids[1])
     }
-    expect(modelOptions(FALLBACK_MODELS, first!).map(o => o.name)).toEqual(['Opus 5.5', 'Fable 5.2', 'Sonnet 5.5', 'Haiku 5.5'])
+    expect(modelOptions(FALLBACK_MODELS, first!).map(o => o.name)).toEqual(['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5'])
+  })
+
+  it('hides retired versions in the trigger during a switch, with and without a catalog', () => {
+    for (const id of ['claude-opus-5-5[1m]', 'claude-sonnet-5-5-high']) {
+      const old = entry(id, id)
+      expect(modelOptions([old], first!)).toEqual([])
+      for (const catalog of [[], [old]]) {
+        expect(selectedOption(id, catalog, first!)).toMatchObject({ value: id, name: id.includes('opus') ? 'Opus' : 'Sonnet' })
+      }
+    }
   })
 
   it('keeps a session already running on a model its engine does not list', () => {
@@ -75,11 +85,11 @@ describe('an engine list in the picker', () => {
   })
 
   it('changes the model inside the same agent and continues the chat across agents', () => {
-    expect(planModelSelection(first!.id, 'claude-sonnet-5-5', first!.id)).toEqual({ kind: 'change', model: 'claude-sonnet-5-5' })
+    expect(planModelSelection(first!.id, 'claude-sonnet-5-6', first!.id)).toEqual({ kind: 'change', model: 'claude-sonnet-5-6' })
     expect(planModelSelection(first!.id, 'gpt-5.5', second!.id)).toEqual({ kind: 'switch', engine: second!.id, model: 'gpt-5.5' })
     // A model id one engine shares with another goes where its group belongs.
-    expect(planModelSelection(first!.id, 'claude-opus-5-5-high', third!.id))
-      .toEqual({ kind: 'switch', engine: third!.id, model: 'claude-opus-5-5-high' })
+    expect(planModelSelection(first!.id, 'claude-opus-5-6-high', third!.id))
+      .toEqual({ kind: 'switch', engine: third!.id, model: 'claude-opus-5-6-high' })
   })
 
   it('without a tab remembers a pick of the legacy engine and opens a chat on another', () => {

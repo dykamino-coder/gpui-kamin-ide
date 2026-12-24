@@ -165,7 +165,7 @@ describe('INC-2026-0057 manager lifecycle', () => {
     m.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 's', requestId: 'r', accepted: true })
     await vi.waitFor(() => expect(m.manager.hasPendingMcp('r')).toBe(false))
     m.internal.dispatchMessage({ type: 'mcp:call', requestId: 'r', toolName: 'Write', input: {} })
-    expect(m.commands.at(-1)).toEqual({ calls: [], shells: [] })
+    expect(m.commands.at(-1)).toEqual({ calls: [], shells: [], instance: expect.any(String) })
     expect(execute).toHaveBeenCalledOnce()
     expect(m.publish.mock.calls.filter(call => call[2]?.status === 'completed')).toHaveLength(1)
   })

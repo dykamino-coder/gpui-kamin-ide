@@ -2,6 +2,7 @@ import type { ChatHistoryStore } from './chat-history-store.js'
 import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import { MAX_ENTRIES_PER_IPC } from './jsonl-batcher.js'
 import { LiveStreamCache } from './live-stream-cache.js'
+import { pageEventSender, type PageEventSender } from '@kamin/bridge-contracts/page-events'
 const REPLAY_FRAME_ENTRIES = 150
 
 export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): {
@@ -29,10 +30,10 @@ export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): {
   }
 }
 
-export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void {
+export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPainted?: boolean; to?: PageEventSender } = {}): void {
   // `to`: one view catching up after it was hidden (BridgeHost.catchUp);
   // without it the replay goes to every view.
-  const send = opts.to ?? ((channel: string, ...args: unknown[]) => this.window.webContents.send(channel, ...args))
+  const send = opts.to ?? pageEventSender(this.window.webContents)
   this.host.replayHandoff()
   // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
   // stale cache first and a 50ms-later batch with overlapping entries

@@ -96,7 +96,11 @@ export function codexTransport(): NetworkTransport {
 export function antigravityTransport(): NetworkTransport {
   const env = { ...process.env } as Record<string, string>
   injectProxyEnv(env)
-  return fromEnvironment('antigravity', env)
+  const route = fromEnvironment('antigravity', env)
+  if (env.AGY_LLM_GATEWAY_PROXY_URL) route.source = 'Environment: AGY_LLM_GATEWAY_PROXY_URL'
+  else if (!route.proxy && (env.HTTP_PROXY || env.http_proxy))
+    route.chain = 'Antigravity CLI → direct (HTTPS_PROXY is unset)'
+  return route
 }
 
 export function bridgeTransport(): NetworkTransport {

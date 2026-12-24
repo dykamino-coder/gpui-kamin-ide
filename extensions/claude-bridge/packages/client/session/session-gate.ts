@@ -3,6 +3,7 @@
 import type { RetryPlan } from '../transport/link-host.js'
 import { SESSION_TAKEN_NOTICE } from '../transport/policy.js'
 import type { SessionRefusal, SessionState } from './session-types.js'
+import { wireRefusalPrefix } from '../transport/wire-versions.js'
 
 export const INVALID_TOKEN_NOTICE = 'The Bridge server refused the token. Call reauthenticate() with a valid one.'
 export const NOT_FOUND_NOTICE = 'The conversation to resume was not found on the server'
@@ -23,6 +24,7 @@ export function refusalOf(error: string): SessionRefusal {
   if (error === SESSION_TAKEN_NOTICE) return 'session-taken'
   if (error === INVALID_TOKEN_NOTICE) return 'invalid-token'
   if (error === NOT_FOUND_NOTICE) return 'not-found'
+  if (error.startsWith(wireRefusalPrefix('session'))) return 'wire'
   return 'rejected' // the server said a retry would be refused the same way
 }
 

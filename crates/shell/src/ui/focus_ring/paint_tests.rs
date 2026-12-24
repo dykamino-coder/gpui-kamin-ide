@@ -76,8 +76,6 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 fn assert_rings_survive_clip(cx: &mut TestAppContext, chips: bool) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
-    reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
     let rows = RowBounds::default();
@@ -128,10 +126,12 @@ fn assert_rings_survive_clip(cx: &mut TestAppContext, chips: bool) {
 
 #[gpui::test]
 fn session_rows_paint_complete_rings_including_first_and_last(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_rings_survive_clip(cx, false);
 }
 
 #[gpui::test]
 fn tab_chips_paint_complete_rings_including_first_and_last(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_rings_survive_clip(cx, true);
 }

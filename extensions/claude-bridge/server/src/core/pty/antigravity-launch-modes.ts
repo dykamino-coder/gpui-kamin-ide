@@ -20,3 +20,18 @@ export const AGY_PERMISSION_MODES: readonly string[] = Object.keys(AGY_MODE_FLAG
  *  Slash Command; live 1.5.21, 02.12). The chat shows the user's own text:
  *  the projection drops a mode command the step itself marks as one. */
 export const AGY_MODE_COMMANDS: readonly string[] = ['/plan']
+
+/** Validate the PTY options before repairing a journal or starting the CLI. */
+export function interactiveModeFlags(mode: string | undefined, extra: readonly string[]): readonly string[] {
+  if (mode && !Object.hasOwn(AGY_MODE_FLAGS, mode))
+    throw new Error(`Unsupported Antigravity permission mode: ${mode.slice(0, 32)}`)
+  const modeFlags = AGY_MODE_FLAGS[mode ?? 'default'] ?? []
+  if (extra.some((arg) => /^-{1,2}(?:server|no-server|hub|hub-port)(?:=|$)/.test(arg)))
+    throw new Error('The session owns its Antigravity server mode.')
+  if (extra.some((arg) => /^-{1,2}(?:input-format|output-format|print|prompt|p)(?:=|$)/.test(arg)))
+    throw new Error('Antigravity chat requires interactive terminal input and output.')
+  if (mode && extra.some((arg) => /^--(mode|dangerously-skip-permissions)(=|$)/.test(arg)))
+    throw new Error('Conflicting launch flags for the selected Antigravity permission mode.')
+  if (extra.some((arg) => /^--log-file(?:=|$)/.test(arg))) throw new Error('The session owns its Antigravity log file.')
+  return modeFlags
+}

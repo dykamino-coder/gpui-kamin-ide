@@ -1,160 +1,25 @@
-import type { CommandReport, CommandSnapshot } from './commands'
-import type { SessionCreateMessage } from './session-create-message'
-import type { ChatPermissionPolicy } from './permission-policy'
-import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, TabInfo } from './types'
-// VSIX bridge host → Server
-export type ClientMessage =
-  | { type: 'mcp:permission-check'; requestId: string }
-  | { type: 'mcp:todo-check'; requestId: string; ids: string[]; createdIds?: string[] }
-  | { type: 'mcp:progress'; requestId: string; step: number }
-  | { type: 'mcp:executor-ready'; executorId: string }
-  | {
-      type: 'mcp:receipt'
-      sessionId: string
-      requestId: string
-      taskOwner: string
-      executorId: string
-      state: 'running' | 'indeterminate' | 'acknowledged'
-    }
-  | { type: 'commands:list' }
-  | { type: 'commands:clear' }
-  | { type: 'commands:stop'; id: string }
-  | { type: 'commands:output'; id: string }
-  | { type: 'commands:report'; report: CommandReport }
-  | { type: 'jsonl:subagent-select'; agentId: string | null }
-  | SessionCreateMessage
-  | { type: 'agent:set-default-engine'; engine: AgentEngine }
-  | { type: 'codex:models' }
-  | {
-      type: 'engine:models'
-      engine: AgentEngine
-      preferences?: true
-    }
-  | { type: 'session:input'; data: string }
-  | { type: 'session:interrupt'; returnQueue?: boolean }
-  | { type: 'session:warm' }
-  | {
-      type: 'session:conversation-id-ack'
-      sessionId: string
-      conversationId: string
-      revision: number
-    }
-  | import('@kamin/bridge-submissions').SubmissionRequest
-  | import('@kamin/bridge-submissions').SubmissionActionRequest
-  | { type: 'session:resize'; cols: number; rows: number }
-  | { type: 'session:drawn'; total: number }
-  | {
-      type: 'mcp:response'
-      executorId?: string
-      taskOwner?: string
-      sessionId?: string
-      requestId: string
-      result: unknown
-      /** Durations on this host, read by the server's per-call trace. */
-      timing?: import('./mcp-timing.js').ClientTiming
-    }
-  | {
-      type: 'mcp:denied'
-      executorId?: string
-      taskOwner?: string
-      sessionId?: string
-      requestId: string
-      reason: string
-    }
-  | {
-      type: 'elicitation:response'
-      requestId: string
-      action: 'accept' | 'deny' | 'dismiss'
-      content?: Record<string, unknown>
-    }
-  | {
-      type: 'session:resume'
-      workspacePermission?: ChatPermissionPolicy
-      hookSyncFailed?: boolean
-      codexHookProtocol?: 1
-      noSpawnOnNotFound?: boolean
-      token: string
-      conversationId: string
-      cwd?: string
-      cols?: number
-      rows?: number
-      protocolVersion?: number
-      history?: { mode: 'paged' }
-      engine?: AgentEngine
-      /** The hook upload is still running: history now, the CLI after
-       *  `session:config-ready`. */
-      configPending?: true
-      configOnAttach?: true
-    }
-  /** The hook upload of a `configPending` resume finished. */
-  | { type: 'session:config-ready'; attachId?: string; hookSyncFailed: boolean; codexHookProtocol: 1 }
-  | {
-      type: 'session:change-claude-permission-mode'
-      sessionId: string
-      mode: string
-    }
-  | {
-      type: 'session:codex-collaboration'
-      sessionId: string
-      mode: 'default' | 'plan'
-    }
-  | { type: 'session:workspace-permission'; sessionId: string; mode: ChatPermissionPolicy }
-  | { type: 'session:change-effort'; effort: string }
-  | { type: 'session:change-model'; model: string; basePrompt?: string }
-  | {
-      type: 'session:switch-engine'
-      engine: AgentEngine
-      model: string
-      basePrompt?: string
-      shownTurn?: unknown
-    }
-  | { type: 'session:update-base-prompt'; basePrompt: string }
-  | { type: 'session:delete-data'; conversationId: string }
-  | {
-      type: 'hook:response'
-      requestId: string
-      result: {
-        stdout: string
-        stderr: string
-        exitCode: number
-        outcome: 'success' | 'error' | 'timeout' | 'cancelled'
-        jsonOutput?: Record<string, unknown>
-        durationMs: number
-      }
-    }
-  | {
-      type: 'mcp:register-external-content'
-      resources: Array<{
-        uri: string
-        name: string
-        description?: string
-        mimeType?: string
-        serverId: string
-        rawUri: string
-      }>
-      resourceTemplates: Array<{
-        uriTemplate: string
-        name: string
-        description?: string
-        mimeType?: string
-        serverId: string
-        rawUriTemplate: string
-      }>
-      prompts: Array<{
-        name: string
-        description?: string
-        arguments?: unknown[]
-        serverId: string
-        rawName: string
-      }>
-    }
+import type { CommandSnapshot } from './commands'
+import type { PostHookCall } from './hook-decision'
+import type { ConversationCostTotals } from './conversation-cost'
+import type { WireRefusal } from './wire-versions'
+import type {
+  AgentEngine,
+  AgentPreferencesPayload,
+  CodexAccountInfo,
+  CodexModelsPayload,
+  EngineModelsPayload,
+  SessionUsage,
+  TabInfo,
+} from './types'
+// Client → server frames: client-frames.ts.
+export type { ClientMessage } from './client-frames'
 
 // Server → VSIX bridge host
 export type ServerMessage =
   | {
       type: 'session:claude-permissions'
       sessionId: string
-      available: string[]
+      available: readonly string[]
       selected?: string
       requested?: string
       reason?: string
@@ -164,6 +29,8 @@ export type ServerMessage =
       conversationId: string
       ok: boolean
       error?: string
+      /** Stable failure code, without paths (deletion-error.ts). */
+      code?: string
     }
   | { type: 'commands:request' }
   | {
@@ -193,11 +60,11 @@ export type ServerMessage =
       type: 'mcp:result-ack'
       taskOwner?: string
       executorId?: string
-      sessionId: string
+      sessionId?: string
       requestId: string
       accepted: boolean
     }
-  | { type: 'session:resume-not-found' }
+  | { type: 'session:resume-not-found' } | { type: 'session:not-running' }
   | { type: 'session:config-request'; attachId: string }
   | {
       type: 'session:codex-collaboration'
@@ -206,13 +73,21 @@ export type ServerMessage =
     }
   | {
       type: 'session:created'
-      sessionEndProtocol?: 1
+      /** The session wire both sides speak (the client's WIRE.session or lower); absent: 1. */
+      wire?: number
+      sessionEndProtocol?: 1; consoleReplay?: 1 // the server answers session:console-request
+      /** Newest submission format the server reads. */
+      submissionWire?: number
+      /** Elicitation relay version the server speaks (CLIENT_ELICITATION_FEATURE). */
+      clientElicitation?: number
+      /** Largest input the server takes in one frame. */
+      inputBytes?: number
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       settingsDir?: string
       engine?: AgentEngine
       /** The requested engine is signed out; this chat runs the other one. */
@@ -224,13 +99,17 @@ export type ServerMessage =
   /** The CLI of a `cliPending` session runs (same session, same transcript). */
   | {
       type: 'session:started'
-      sessionEndProtocol?: 1
+      wire?: number
+      sessionEndProtocol?: 1; consoleReplay?: 1
+      submissionWire?: number
+      clientElicitation?: number
+      inputBytes?: number
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       settingsDir?: string
       engine?: AgentEngine
     }
@@ -241,27 +120,27 @@ export type ServerMessage =
       type: 'codex:auth'
       sessionId?: string
     } & CodexAccountInfo)
-  | { type: 'session:output'; data: string; total?: number }
+  | { type: 'session:output'; sessionId?: string; data: string; total?: number; screen?: 'reconnect' | 'asked' }
   | { type: 'session:closing'; sessionId: string }
   | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
   | { type: 'session:exit'; code: number; sessionId: string }
   | {
       type: 'session:error'
+      sessionId?: string
       error: string
       fatal?: boolean
       configurationRejected?: boolean
-      /** The server stops the session and relays its SessionEnd on this
-       *  socket first; session:closed ends it (sessionEndProtocol 1). */
-      awaitClosed?: true
-      /** `false`: the same start would be refused again (signed-out or
-       *  disabled engine); no automatic retry until the user retries. */
+      /** The client's session wire is one this server cannot read (with retry: false). */
+      wireRefused?: WireRefusal
+      /** The server relays SessionEnd here first; session:closed ends it (sessionEndProtocol 1). */
+      awaitClosed?: boolean
+      /** `false`: the same start would be refused again (signed-out or disabled engine): no auto retry. */
       retry?: false
     }
   | {
       type: 'mcp:call'
-      permissionHook?: boolean
-      taskCompletionHook?: boolean
-      taskCreationHook?: boolean
+      permissionHook?: boolean; taskCompletionHook?: boolean; taskCreationHook?: boolean; rerunLost?: boolean
+      postHooks?: PostHookCall[] // run on the result before it is sent (client post-tool-hooks.ts)
       progress?: boolean
       serverSkillCatalog?: boolean
       preparation?: boolean // Bounded Read during cold resume, before session binding.
@@ -274,8 +153,16 @@ export type ServerMessage =
       input: Record<string, unknown>
     }
   | {
+      type: 'jsonl:display'
+      sessionId: string
+      messageId: string
+      displayContent: string
+    }
+  | {
       type: 'jsonl:entries'
       entries: unknown[]
+      /** Part of a history replay, not live. */
+      replay?: boolean
       sessionId?: string
       conversationId?: string
       revision?: number
@@ -302,6 +189,7 @@ export type ServerMessage =
       records: unknown[]
       beforePos?: number
       nextPos?: number
+      unavailable?: boolean
     }
   | {
       type: 'elicitation:request'
@@ -310,15 +198,15 @@ export type ServerMessage =
       message: string
       requestedSchema?: Record<string, unknown>
       /** A tool waits for the person's permission (Allow / Always / Deny). */
-      permission?: { input: Record<string, unknown>; always: boolean }
-    }  | {
+      permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+    }
+  | {
       /** The server no longer asks this request: the client withdraws its card. */
       type: 'elicitation:resolved'
       requestId: string
     }
   | {
-      /** After a reattach replay: the questions and tool calls the server still
-       *  holds for this session. The client closes any other open card of it. */
+      /** After a reattach replay: the questions and tool calls still held; the client closes any other card. */
       type: 'session:open-requests'
       elicitations: string[]
       mcpCalls: string[]
@@ -333,26 +221,33 @@ export type ServerMessage =
   | { type: 'session:tree-update'; tree: unknown[] }
   | {
       type: 'session:restarted'
+      /** Committed public identity, if known at switch time. Also announced separately for older clients. */
+      conversationId?: string
+      revision?: number
+      continues?: string
       engineNotice?: string
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       sessionId: string
-      effort?: string
-      model?: string
+      effort?: string | null
+      model?: string | null
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
       engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
+      /** The joining engine goes on from the records the client shows: keep them (no reload). */
+      historyKept?: true
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }
+  /** Where a running switch is: the client shows it beside the pick (engine-switch-timing). */
+  | { type: 'session:engine-switch-progress'; step: import('./engine-switch-timing').EngineSwitchStep }
   // Горячая смена модели (/model в живой PTY) — sessionId прежний, без реплея.
   | {
       type: 'session:model-changed'
       sessionId: string
-      effort?: string
-      model?: string
-      /** Горячая смена: PTY не перезапускался, консоль чистить нечего.
-       *  Сервер старого образца поля не шлёт — это настоящий перезапуск. */
+      effort?: string | null
+      model?: string | null
+      /** Горячая смена: PTY не перезапускался; без поля (старый сервер) — настоящий перезапуск. */
       inPlace?: boolean
     }
   | {
@@ -364,28 +259,40 @@ export type ServerMessage =
       entries: unknown[]
       agentId?: string
     }
-  | { type: 'session:title'; title: string }
-  | { type: 'session:usage'; sessionId: string; usage: unknown }
+  /** Answers to jsonl:sync-request: start over, or the missing tail between begin and end. */
+  | { type: 'jsonl:sync-reset'; reason?: 'no-transcript'; head?: string; size?: number }
+  | { type: 'jsonl:sync-begin'; from?: number; head?: string; size?: number }
+  | { type: 'jsonl:sync-end'; head?: string; size?: number }
+  | { type: 'session:pong' } // the answer to session:ping, at once
+  | { type: 'session:title'; sessionId?: string; title: string }
+  | { type: 'session:usage'; sessionId: string; usage: SessionUsage }
+  | { type: 'session:cost'; sessionId: string; cost: ConversationCostTotals }
   | {
       type: 'session:conversation-id'
       sessionId: string
       conversationId: string
-      revision?: number; continues?: string // continues: the identity of this chat it takes over (its history entry)
+      revision?: number
+      continues?: string // continues: the identity of this chat it takes over (its history entry)
     }
-  | import('@kamin/bridge-client/session/session-activity-frame').SessionActivityFrame
+  | import('@kamin/bridge-client/protocol').SessionActivityFrame
   | {
       type: 'jsonl:download-response'
+      /** Echoed from the request, so the client tells transfers apart. */
+      transferId?: string
       content: string | null
       fileName: string | null
       error?: string
     }
   | import('@kamin/bridge-submissions').SubmissionReceipt
+  | import('@kamin/bridge-elicitation').ClientElicitationAnswer
   | { type: 'session:handoff'; sessionId: string; transferable: string[] }
-  | { type: 'jsonl:download-begin'; fileName: string | null; total: number }
-  | { type: 'jsonl:download-chunk'; chunk: string; sent: number; total: number }
-  | { type: 'jsonl:download-end'; fileName: string | null; total: number }
+  | { type: 'jsonl:download-begin'; transferId?: string; fileName: string | null; total: number }
+  | { type: 'jsonl:download-chunk'; transferId?: string; chunk: string; sent: number; total: number }
+  | { type: 'jsonl:download-end'; transferId?: string; fileName: string | null; total: number; sent?: number }
   | {
       type: 'hook:execute'
+      /** A Codex tool hook: the client runs it as Codex would (source, matcher, handler). */
+      codexToolHook?: { source: string; matcher?: string; handler: unknown }
       requestId: string
       sessionId: string
       hookId: string
@@ -393,7 +300,8 @@ export type ServerMessage =
       command: string
       args?: string[]
       pluginId?: string
-      shell?: 'bash' | 'powershell' | 'sh' | 'zsh'
+      /** Unset: the client picks (Git Bash, else PowerShell on Windows). */
+      shell?: string
       cwd?: string
       env?: Record<string, string>
       payload: Record<string, unknown>
@@ -402,7 +310,8 @@ export type ServerMessage =
   | {
       type: 'streaming:entry'
       sessionId: string
-      entry: Record<string, unknown>
+      /** A transcript entry with its live-only fields. */
+      entry: object
     }
   | {
       type: 'streaming:delta'

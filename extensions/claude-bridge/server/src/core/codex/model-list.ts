@@ -2,6 +2,7 @@ import type { CodexHost } from './codex-host'
 import type { ModelCatalog } from './model-catalog'
 import { currentModels } from './model-list-filter'
 import { catalogCapacity } from '../engine/native-capacity'
+import { codexAutoCompactThreshold } from '@kamin/bridge-contracts/auto-compact'
 
 export interface CodexModelOption {
   id: string
@@ -12,12 +13,24 @@ export interface CodexModelOption {
   defaultReasoningEffort: string | null
   reasoningEfforts: string[]
   capacity?: import('../engine/native-capacity').NativeCapacity
+  /** Where codex compacts a chat of this model (auto-compact.ts). */
+  autoCompactAt?: number
 }
 
 export interface ModelObservation {
   at: number
   observedAt: string
   list: CodexModelOption[]
+}
+
+/** The model's window and compaction point from codex's catalog entry: the
+ *  window codex resolves (`context_window`, else `max_context_window`). */
+function catalogFacts(entry: Record<string, unknown> | undefined) {
+  const window = entry?.context_window ?? entry?.max_context_window
+  return {
+    capacity: catalogCapacity(entry),
+    autoCompactAt: codexAutoCompactThreshold(typeof window === 'number' ? window : null),
+  }
 }
 
 export async function fetchModelList(host: CodexHost, catalog?: ModelCatalog): Promise<CodexModelOption[]> {
@@ -55,7 +68,7 @@ export async function fetchModelList(host: CodexHost, catalog?: ModelCatalog): P
         reasoningEfforts: (m.supportedReasoningEfforts ?? [])
           .map((e) => (typeof e === 'string' ? e : e.reasoningEffort))
           .filter((e): e is string => typeof e === 'string'),
-        capacity: catalogCapacity(catalog?.models.find((entry) => entry.slug === m.model || entry.slug === m.id)),
+        ...catalogFacts(catalog?.models.find((entry) => entry.slug === m.model || entry.slug === m.id)),
       })
     }
     cursor = res.nextCursor

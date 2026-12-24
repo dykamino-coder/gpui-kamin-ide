@@ -59,13 +59,13 @@ test('plan and todos follow rapid edits and refusals across desktop and compact 
 test('two chat windows agree on tasks and selected tool history', { timeout: 35000 }, async t => {
   const evidence = fixtureEvidence('task-history', {
     list: { ids: ['api:commandAction', 'send:commands:action', 'api:onCommandsSnapshot', 'event:commands:snapshot',
-      'forward:packages/client/host/session-tab.ts#event', 'forward:packages/host/bridge-host.ts#channel'],
+      'forward:packages/host/bridge-host.ts#channel'],
       assertion: 'Both views receive only current-session tasks, and clearing completed tasks keeps the running one.' },
     output: { ids: ['api:onCommandOutput', 'event:commands:output'],
       assertion: 'The requested remote command output reaches both windows tagged with the originating tab and command.' },
     open: { ids: ['api:openToolUsage', 'send:toolusage:open', 'api:onToolUsageOpen', 'event:toolusage-open'],
       assertion: 'Opening a tool broadcasts the selected tool name once per attached window.' },
-    background: { ids: ['forward:packages/client/host/chat-history-replay.ts#channel'],
+    background: { ids: ['forward:packages/contracts/page-events.ts#channel'],
       assertion: 'Creating another chat mutes the old transcript. Both windows recover withheld history before activation and resume an in-flight stream once.' },
     history: { ids: ['api:getToolUsageEntries', 'invoke:toolusage:entries'],
       assertion: 'Mixed messages return only the requested tool and its paired result in both windows, with no leakage to an unknown tab.' },
@@ -114,10 +114,15 @@ test('two chat windows agree on tasks and selected tool history', { timeout: 350
     await fixture.wait(frame => frame.type === 'commands:list')
     fixture.send(sessionId, { type: 'commands:snapshot', snapshot: { sessionId: 'stale', commands: [done] } })
     fixture.send(sessionId, { type: 'commands:snapshot', snapshot: { sessionId, commands: [active, done] } })
+    // A Commands view that mounts or shows again in either window asks for the
+    // snapshot once more (TabCommands.list with force) and every window of the tab
+    // receives it: the same snapshot may repeat, a different one may not.
     for (const page of pages) {
       await page.waitForFunction(() => window.tasks.some(s => s.serverAvailable))
-      assert.deepEqual(await page.evaluate(() => window.tasks.filter(s => s.serverAvailable)),
-        [{ tab: id, sessionId, serverAvailable: true, commands: [done, active] }])
+      const available = await page.evaluate(() => window.tasks.filter(s => s.serverAvailable))
+      for (const snapshot of available) {
+        assert.deepEqual(snapshot, { tab: id, sessionId, serverAvailable: true, commands: [done, active] })
+      }
     }
     await action('clear')
     await fixture.wait(frame => frame.type === 'commands:clear')

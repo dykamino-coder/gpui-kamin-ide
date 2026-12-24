@@ -1,14 +1,13 @@
 [
+  {"id":"forward:packages/contracts/page-events.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1}},
   {"id":"forward:packages/host/bridge-host.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/bridge-host.ts":5}},
   {"id":"forward:packages/host/main/plugin-monitors.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/plugin-monitors.ts":1}},
   {"id":"forward:packages/host/main/sent-draft.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/sent-draft.ts":1}},
-  {"id":"forward:packages/client/host/chat-history-replay.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/chat-history-replay.ts":1}},
-  {"id":"forward:packages/client/host/session-tab.ts#event","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-tab.ts":1}},
   {"id":"forward:packages/client/session/question-ledger.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/session/question-ledger.ts":1}},
   {"id":"forward:packages/browser-client/src/transport.ts#channel","status":"supported-in-browser-host","provider":"transport","sources":{"packages/browser-client/src/transport.ts":2}},
+  {"id":"forward:webview/src/lib/webview-api.ts#channel","status":"supported-in-browser-host","provider":"transport","sources":{"webview/src/lib/webview-api.ts":1}},
   {"id":"forward:packages/browser-client/src/tab-open.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/browser-client/src/tab-open.ts":1}},
   {"id":"forward:workspace/src/file-watches.ts#channel","status":"supported-in-browser-host","provider":"files","sources":{"workspace/src/file-watches.ts":1}},
-  {"id":"forward:packages/host/catch-up.ts#channel","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/catch-up.ts":1}},
   {"id":"forward:packages/host/catch-up.ts#frame.channel","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/catch-up.ts":2}},
   {"id":"forward:workspace/src/terminals.ts#channel","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}}
 ]

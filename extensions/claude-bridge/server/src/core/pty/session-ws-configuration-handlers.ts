@@ -3,6 +3,7 @@ import { debugLog, warnLog } from '../logging'
 import { deletionFailure } from './deletion-error'
 import { applyBasePromptUpdate } from './instruction-note'
 import { replaceRegisteredTools } from './mcp-tool-notify'
+import { noteServerStarts } from './mcp-start-report'
 import { settlePlanApproval } from './plan-approval'
 import { codexBinding, saveCodexChoice } from './session-codex'
 import { sendActionError } from './session-error'
@@ -98,6 +99,8 @@ export async function handleMcpRegisterExternalTools(
   // array removes tools from disabled/uninstalled/disconnected servers;
   // the previous name-based merge kept every disappeared old tool.
   const catalogChanged = replaceRegisteredTools(session, externalTools, 'register-external-tools')
+  // How far each of the client's servers got in starting: a failure becomes a chat notice (PP-3).
+  noteServerStarts(session, msg.servers, externalTools)
 
   debugLog('External MCP tools registered', {
     catalogChanged,

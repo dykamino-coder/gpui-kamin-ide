@@ -16,7 +16,6 @@ import {
   initializing,
   initFailure,
 } from '../signals/ui'
-import { hydrateHideSystemLines } from '../signals/system-lines'
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
@@ -25,6 +24,7 @@ import { setFrameRetentionProvider } from '../lib/host-ready'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { snd } from '../lib/bridge-transport'
+import { SEND } from '@kamin/bridge-contracts/page-channels'
 import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
 import { noteStartReplay, takeStartState } from '../lib/start-state'
 import { firstScreenShown } from '../lib/first-screen'
@@ -56,7 +56,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
   useEffect(() => {
     const report = (): void => {
       snd(
-        'diag:renderer-sample',
+        SEND.reportRendererSample,
         buildRendererIncidentSample(
           role,
           jsonlEntriesByTab.value,
@@ -79,7 +79,6 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
         filePanelSplit.value = l.filePanelSplit
-      if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
       hydrateTurnSteps(l?.turnSteps)
       keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }

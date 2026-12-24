@@ -25,7 +25,7 @@ it('publishes edits, renames and deletion before use even inside the ordinary sy
     'fetch',
     vi.fn(async (url, options) => {
       uploads.push({ url, body: JSON.parse(options.body) })
-      return { ok: true, json: async () => ({}) }
+      return new Response('{}')
     }),
   )
   for (const base of [root, cwd]) {
@@ -65,7 +65,7 @@ it('ordinary sync joins forced publication instead of racing it with an older up
   const fetch = vi.fn(async () => {
     started()
     await uploaded
-    return { ok: true }
+    return new Response('{}')
   })
   vi.stubGlobal('fetch', fetch)
   const forced = refreshComponents('ws://test', root)
@@ -90,7 +90,7 @@ it('collects fresh files once for all refreshes arriving during an older upload'
   vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
     uploaded.push(JSON.parse(String(options.body)).skills['check/SKILL.md'])
     if (uploaded.length === 1) { uploading(); await gate }
-    return { ok: true }
+    return new Response('{}')
   })
   const first = refreshComponents('ws://test', root)
   await started
@@ -107,7 +107,7 @@ it('shares user collection across simultaneous projects and keeps project public
   const uploads: string[] = []
   vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
     uploads.push(JSON.parse(String(options.body)).projectPath ?? 'user')
-    return { ok: true }
+    return new Response('{}')
   })
   const projects = ['a', 'b', 'c'].map(p => path.join(root!, p))
   await Promise.all([...projects, ...projects].map(p => refreshComponents('ws://test', root!, p)))
@@ -151,7 +151,7 @@ it('sends byte-identical file maps when disk operations finish in opposite order
   const uploads: string[] = []
   vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
     uploads.push(String(options.body))
-    return { ok: true }
+    return new Response('{}')
   })
   for (const last of ['a.md', 'z.md']) {
     let release!: () => void
@@ -169,4 +169,23 @@ it('sends byte-identical file maps when disk operations finish in opposite order
   }
   expect(uploads).toHaveLength(2)
   expect(uploads[0]).toEqual(uploads[1])
+})
+
+it('publishes a linked skill with its text resources, but not what is linked inside it', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-linked-skill-'))
+  const installed = path.join(root, '.agents/skills/linked')
+  const skills = path.join(root, '.claude/skills')
+  fs.mkdirSync(path.join(installed, 'references'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'outside'))
+  fs.mkdirSync(skills, { recursive: true })
+  fs.writeFileSync(path.join(installed, 'SKILL.md'), 'SKILL')
+  fs.writeFileSync(path.join(installed, 'references/note.md'), 'NOTE')
+  fs.writeFileSync(path.join(root, 'outside/private.md'), 'PRIVATE')
+  fs.symlinkSync(path.join(root, 'outside'), path.join(installed, 'outside'), 'junction')
+  fs.symlinkSync(installed, path.join(skills, 'linked'), 'junction')
+  fs.symlinkSync(path.join(root, 'gone'), path.join(skills, 'gone'), 'junction')
+  const sources: Record<string, string> = {}
+  const files = await readEntrypointMd(skills, 'skills', sources)
+  expect(Object.keys(files).sort()).toEqual(['linked/SKILL.md', 'linked/references/note.md'])
+  expect(sources['skills/linked/SKILL.md']).toBe(path.join(skills, 'linked', 'SKILL.md'))
 })

@@ -21,6 +21,7 @@ it('adds up where a chat open spends its time, from the open on', async () => {
   expect(s.totals['chat:layout']?.count).toBe(2)
   expect(s.totals['chat:markdown']?.count).toBe(1)
   expect(s.firstRowsMs).toBeGreaterThanOrEqual(0)
+  expect(chatPerfSummary(performance.now() + 1).firstRowsMs).toBeNull()
   expect(window.chatPerfSummary).toBe(chatPerfSummary)
 })
 

@@ -63,6 +63,16 @@ impl RootView {
             ShellEvent::Term(TermEvent::RetryView(id)) => {
                 crate::web::dispose(&id);
                 let id = crate::host::webview_owner::key(&id);
+                self.webview_cover.remove(&id);
+                self.webviews_alive.remove(&id);
+                // A successful resolve RPC without a document would otherwise
+                // suppress every new request, including this explicit retry.
+                if !crate::host::webview_documents::has_html(&id) {
+                    crate::host_link::view_resolution()
+                        .lock()
+                        .unwrap()
+                        .forget(&id);
+                }
                 // Сброс бюджета: следующий кадр отправит resolve заново
                 self.view_resolve_tries.remove(&id);
                 self.view_resolve_at.remove(&id);
@@ -78,7 +88,7 @@ impl RootView {
     /// (`cef_app.h`): веб-панели возвращает только новый процесс. Несохранённые
     /// правки редактора штатный выход не спасает — тогда решает пользователь.
     fn restart_for_web(&mut self, manual: bool, cx: &mut Context<Self>) {
-        let unsaved = self.ed.editor_tabs.iter().any(|t| t.dirty);
+        let unsaved = !self.unsaved_files().is_empty();
         let message = match crate::web::recovery(unsaved, manual) {
             crate::web::Recovery::Wait => None,
             crate::web::Recovery::AskUser if manual => {

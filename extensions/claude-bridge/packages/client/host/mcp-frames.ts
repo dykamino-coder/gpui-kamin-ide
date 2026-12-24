@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // The server frames about this tab's tool calls, read by TabMcpCalls.
 import type { TabMcpCalls } from './mcp-calls.js'
 import type { McpCall, McpOutcome } from './mcp-types.js'
@@ -17,7 +18,7 @@ export function receiveMcpFrame<C extends McpCall, O extends McpOutcome, D>(tab:
           calls: [...tab.calls]
             .filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner)
             .slice(0, 128)
-            .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
+            .map(([id, call]) => ({ id, output: call.output?.last() ?? '', ...(tab.permissions.has(id) ? { waiting: true as const } : {}) })),
           shells: port.shells.snapshot(tab.owner),
         },
       })
@@ -60,7 +61,7 @@ function durable<C extends McpCall, O extends McpOutcome, D>(tab: TabMcpCalls<C,
   const port = tab.port
   const transport = {
     ...tab.bound(sessionId),
-    send: (frame: Frame) => port.send(frame),
+    send: (frame: ClientMessage) => port.send(frame),
     deliver: (outcome: O) => port.results.deliver(sessionId, outcome),
   }
   void (

@@ -15,6 +15,7 @@ import { unifiedLogPath } from '../conversation/conversation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { promptTitle, sanitizeSessionTitle, titleSnippet } from './session-title'
 import type { PtySession } from '../types/pty'
+import { restoreMessageFileEntry } from './message-file'
 
 /** Bound transcript reads so title derivation never loads multi-MB logs into memory. */
 const MAX_TRANSCRIPT_SCAN_BYTES = 64 * 1024
@@ -46,6 +47,15 @@ function textFromContent(content: string | ContentBlock[] | undefined): string {
  *  next prompt then names the chat. Only a chat without a prompt falls back to
  *  recent assistant text. */
 export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: string | null): string | null {
+  return titleFromEntries(entries, avoid)?.title ?? null
+}
+
+/** The derived title and whether it is a user prompt (rank `prompt`) or
+ *  assistant text (rank `fallback`). */
+function titleFromEntries(
+  entries: readonly JsonlEntry[],
+  avoid?: string | null,
+): { title: string; source: 'prompt' | 'fallback' } | null {
   const prompts: string[] = []
   const assistantCandidates: string[] = []
   for (const entry of entries) {
@@ -60,19 +70,17 @@ export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: s
   }
   const all = [...prompts, ...assistantCandidates.reverse()]
   if (!all.length) return null
-  if (avoid) {
-    const distinct = all.find((candidate) => candidate.toLowerCase() !== avoid.toLowerCase())
-    if (distinct) return distinct
-  }
-  return all[0]!
+  const at = avoid ? all.findIndex((candidate) => candidate.toLowerCase() !== avoid.toLowerCase()) : -1
+  const index = Math.max(at, 0)
+  return { title: all[index]!, source: index < prompts.length ? 'prompt' : 'fallback' }
 }
 
-function parseEntries(raw: string): JsonlEntry[] {
+function parseEntries(raw: string, root?: string): JsonlEntry[] {
   const entries: JsonlEntry[] = []
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue
     try {
-      entries.push(JSON.parse(line) as JsonlEntry)
+      entries.push(restoreMessageFileEntry(JSON.parse(line) as JsonlEntry, root))
     } catch {
       /* skip malformed or truncated leading line */
     }
@@ -89,15 +97,40 @@ function fallbackTitle(session: PtySession, fallbackHint?: string | null): strin
   return sanitizeSessionTitle(dirName ? `Chat in ${dirName}` : 'Untitled chat')
 }
 
-function transcriptFileFor(session: PtySession): string | null {
+/** A resumed session knows its native id before the watcher declares it. */
+function transcriptFileFor(session: PtySession, nativeId?: string | null): string | null {
   if (session.conversation) return unifiedLogPath(session.conversation)
-  if (!session.cliConversationId || !session.settingsDir) return null
-  return path.join(
-    session.settingsDir,
-    'projects',
-    computeProjectSlug(session.settingsDir),
-    `${session.cliConversationId}.jsonl`,
-  )
+  const id = session.cliConversationId || nativeId
+  if (!id || !session.settingsDir) return null
+  return path.join(session.settingsDir, 'projects', computeProjectSlug(session.settingsDir), `${id}.jsonl`)
+}
+
+/** The title the start of a session's transcript gives (its first 64 KB, where
+ *  the first prompt is) with its source, or null when there is no transcript or
+ *  nothing to name. */
+export async function transcriptTitleAsync(
+  session: PtySession,
+  nativeId?: string | null,
+): Promise<{ title: string; source: 'prompt' | 'fallback' } | null> {
+  const file = transcriptFileFor(session, nativeId)
+  if (!file) return null
+  let fh: fsp.FileHandle | undefined
+  try {
+    fh = await fsp.open(file, 'r')
+    const { size } = await fh.stat()
+    if (size === 0) return null
+    const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
+    const buf = Buffer.allocUnsafe(len)
+    await fh.read(buf, 0, len, 0)
+    return titleFromEntries(
+      parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir),
+      session.sessionTitle,
+    )
+  } catch {
+    return null /* best-effort */
+  } finally {
+    await fh?.close().catch(() => {})
+  }
 }
 
 /** Asynchronously read up to the first 64 KB of a session's transcript (the
@@ -106,26 +139,7 @@ export async function deriveSessionTitleAsync(
   session: PtySession,
   fallbackHint?: string | null,
 ): Promise<string | null> {
-  const file = transcriptFileFor(session)
-  if (file) {
-    let fh: fsp.FileHandle | undefined
-    try {
-      fh = await fsp.open(file, 'r')
-      const { size } = await fh.stat()
-      if (size > 0) {
-        const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
-        const buf = Buffer.allocUnsafe(len)
-        await fh.read(buf, 0, len, 0)
-        const derived = deriveTitleFromEntries(parseEntries(buf.toString('utf8')), session.sessionTitle)
-        if (derived) return derived
-      }
-    } catch {
-      /* best-effort */
-    } finally {
-      await fh?.close().catch(() => {})
-    }
-  }
-  return fallbackTitle(session, fallbackHint)
+  return (await transcriptTitleAsync(session))?.title ?? fallbackTitle(session, fallbackHint)
 }
 
 /** Bounded synchronous variant (reads at most the first 64 KB) for sync submit paths. */
@@ -140,7 +154,8 @@ export function deriveSessionTitle(session: PtySession, fallbackHint?: string | 
         const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
         const buf = Buffer.allocUnsafe(len)
         fs.readSync(fd, buf, 0, len, 0)
-        const derived = deriveTitleFromEntries(parseEntries(buf.toString('utf8')), session.sessionTitle)
+        const entries = parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir)
+        const derived = deriveTitleFromEntries(entries, session.sessionTitle)
         if (derived) return derived
       }
     } catch {

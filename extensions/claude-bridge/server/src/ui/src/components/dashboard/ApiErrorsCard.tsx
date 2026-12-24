@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/compat'
 import { Card, Modal } from '../shared'
 import { EngineBadge, asEngine } from './engine'
+import { callJson } from '../../services/http'
 
 interface ErrorPoint {
   period: string
@@ -24,11 +25,6 @@ interface ErrorRow {
   raw: string
 }
 
-function authFetch(url: string): Promise<Response> {
-  const sessTok = localStorage.getItem('dashboard_session_token')
-  return fetch(url, { headers: sessTok ? { Authorization: `Bearer ${sessTok}` } : {} })
-}
-
 /** Card with API error count + click → modal with timeseries chart and
  *  recent error list. Captures retry log lines from the CLI's terminal
  *  output (server-side regex in session-io). */
@@ -38,8 +34,7 @@ export function ApiErrorsCard() {
 
   async function refresh() {
     try {
-      const res = await authFetch('/api/dashboard/errors/count')
-      if (res.ok) setCounts(await res.json())
+      setCounts((await callJson('dashboard.errors.count')) as { total: number; last24h: number; lastAt: string | null })
     } catch {
       /* ignore */
     }
@@ -113,18 +108,15 @@ function ErrorsChartAndList() {
   const [recent, setRecent] = useState<ErrorRow[] | null>(null)
 
   useEffect(() => {
-    const params =
-      tab === 'daily' ? 'period=hour&days=1' : tab === 'weekly' ? 'period=day&days=7' : 'period=day&days=30'
-    authFetch(`/api/dashboard/errors/timeseries?${params}`)
-      .then((r) => r.json())
-      .then(setPoints)
+    const query = tab === 'daily' ? { period: 'hour', days: 1 } : { period: 'day', days: tab === 'weekly' ? 7 : 30 }
+    callJson('dashboard.errors.timeseries', { query })
+      .then((points) => setPoints(points as ErrorPoint[]))
       .catch(() => setPoints([]))
   }, [tab])
 
   useEffect(() => {
-    authFetch('/api/dashboard/errors/recent?limit=100')
-      .then((r) => r.json())
-      .then(setRecent)
+    callJson('dashboard.errors.recent', { query: { limit: 100 } })
+      .then((rows) => setRecent(rows as ErrorRow[]))
       .catch(() => setRecent([]))
   }, [])
 

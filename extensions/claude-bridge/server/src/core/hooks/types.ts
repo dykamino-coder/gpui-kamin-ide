@@ -83,6 +83,10 @@ export interface RegisteredHook {
   blockedReason?: string
   /** Executed at an observed Bridge lifecycle boundary, not by the CLI. */
   bridgeHook?: true
+  /** A post hook added after launch, with no native relay URL. */
+  offerOnly?: true
+  /** A native relay whose client approval has been withdrawn. */
+  retired?: true
   antigravityHook?: true
   /** The host verifies this scoped declaration before executing it for Codex. */
   codexToolHook?: true
@@ -102,7 +106,7 @@ export type HookSource =
   // name programs and files of the client host, not of the container.
   | { kind: 'user'; client?: true }
   | { kind: 'project'; projectPath: string; client?: true }
-  | { kind: 'plugin'; pluginId: string; manifestPath: string }
+  | { kind: 'plugin'; pluginId: string; manifestPath: string; client?: true }
   | { kind: 'library'; templateId: string }
   | { kind: 'bridge' } // bridge-emit defaults
 

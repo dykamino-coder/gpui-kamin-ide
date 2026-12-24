@@ -7,14 +7,12 @@ import { useBridge } from '../../hooks/useBridge'
 import { submissions } from '../../signals/submissions'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { Button } from '../ui/Button'
+import { hasPromptAttachment, promptDisplayText } from '@kamin/bridge-submissions'
 
-function hasAttachment(msg: string): boolean {
-  return /\.(png|jpg|jpeg|gif|webp|svg|pdf)$/im.test(msg)
-}
-
-function truncateMsg(msg: string): string {
-  const lines = msg.split('\n').filter(l => !/^\/.+\.(png|jpg|jpeg|gif|webp)$/i.test(l) && !/^[A-Z]:\\.+\.(png|jpg|jpeg|gif|webp)$/i.test(l))
-  const text = lines.join('\n').trim() || '(image attachment)'
+/** The queued message as a person reads it: the shared projection every place
+ *  outside the feed uses, so an attachment shows its name, never its path. */
+function rowText(content: string): string {
+  const text = promptDisplayText(content)
   return text.length > 200 ? text.slice(0, 200) + '...' : text
 }
 
@@ -67,7 +65,7 @@ export function QueueWidget(): JSX.Element | null {
     if (!list) return
     if (list.find(item => item.id === id)?.hostOwned) {
       // Host обновляет receipt всех страниц, без interrupt и повторной отправки CLI.
-      void bridge.invoke('workspace:queue-dismiss', tabId, [id]).catch(() => {
+      void bridge.dismissQueued(tabId, [id]).catch(() => {
         showToast({ type: 'error', title: 'Queue removal failed', message: 'Reconnect and try again.' })
       })
     } else removeLocalQueueItem(tabId, id)
@@ -99,8 +97,8 @@ export function QueueWidget(): JSX.Element | null {
             <span style="color:var(--text-disabled);font-size:var(--fs-xs);flex-shrink:0;margin-top:2px">#{i + 1}</span>
             <span style="flex:1;display:flex;flex-direction:column;gap:4px;min-width:0">
               <span style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
-                {hasAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
-                {truncateMsg(item.content)}
+                {hasPromptAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
+                {rowText(item.content)}
               </span>
               {item.hostOwned && tabId && <HostReceipt tabId={tabId} id={item.id} />}
             </span>

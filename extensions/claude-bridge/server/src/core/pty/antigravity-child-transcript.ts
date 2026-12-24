@@ -8,6 +8,12 @@ const { setTimeout } = registeredTimers('core.pty.antigravity-child-transcript')
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 
+/** The native journal of conversation `id`, beside the session's own `input`
+ *  in the same brain folder: a nested child's parent is a child too. */
+export function conversationJournal(input: string, id: string) {
+  return path.join(path.resolve(input, '../../../..'), id, '.system_generated/logs/transcript_full.jsonl')
+}
+
 // Never follow a hook-supplied transcript path. Verify the native parent
 // message independently of the creation receipt before publishing any rows.
 export function verifiedChildFile(input: string, parent: string, child: string) {
@@ -43,6 +49,8 @@ export class AntigravityChildTranscript {
   private scheduled = false
   private final = false
   private retries = 0
+  /** `owner`: the session's own conversation, whose folder holds every child's
+   *  journal at any depth; `parent`: the conversation that started this child. */
   constructor(
     private readonly owner: Pick<AntigravityTranscript, 'input' | 'output'>,
     private readonly parent: string,
@@ -58,18 +66,26 @@ export class AntigravityChildTranscript {
     setImmediate(() => this.flush())
   }
 
+  /** A child this one started ended: its end goes into this child's journal. */
+  childStopped(id: string, status: 'completed' | 'failed' | 'stopped') {
+    this.flush()
+    if (this.mapper) this.mapper.childStopped(id, status)
+    else warnLog('AGY nested child end not recorded', { agentId: id })
+  }
+
   private flush() {
     this.scheduled = false
     try {
-      const file = verifiedChildFile(this.owner.input, this.parent, this.child)
+      const file = verifiedChildFile(conversationJournal(this.owner.input, this.parent), this.parent, this.child)
       if (!file) {
         if (this.final && ++this.retries <= 3) setTimeout(() => this.update(), 100).unref()
         return
       }
       if (!this.mapper) {
         const slug = path.dirname(this.owner.output)
-        const dir = path.join(slug, this.parent, 'subagents')
-        if (path.basename(this.owner.output) !== this.parent + '.jsonl') return
+        const root = path.basename(path.resolve(this.owner.input, '../../..'))
+        const dir = path.join(slug, root, 'subagents')
+        if (path.basename(this.owner.output) !== root + '.jsonl') return
         for (const folder of [path.dirname(dir), dir]) {
           if (!fs.existsSync(folder)) fs.mkdirSync(folder, { mode: 0o700 })
           if (fs.realpathSync(folder) !== folder) return

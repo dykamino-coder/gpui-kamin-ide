@@ -21,22 +21,20 @@ import { ipcMain } from "@kaminide/host-compat"
 import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
 import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
+import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
 // Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
 // each, independently pinnable). All load the one `tools.html`; it reads its view
 // id from the iframe URL and renders only that section. Console shows the raw
 // Claude CLI terminal for the active session. Match contributes.views.
-const TOOLS_VIEW_IDS = ["claudeBridgePlanView", "claudeBridgeTodosView", "claudeBridgeAgentsView", "claudeBridgeConsoleView", "claudeBridgeToolsUsageView"]
-// Each customize section is its OWN webview view (a separate page) under the
-// `claudeBridgeCustomize` container — KaminIDE renders them as a TOC tree. They
-// all load the same bundle; the bundle reads its view id from the iframe URL and
-// renders only that section. Must match contributes.views in package.json.
-const CUSTOMIZE_VIEW_IDS = [
-  "claudeBridgeCzSettings", "claudeBridgeCzSkills", "claudeBridgeCzAgents", "claudeBridgeCzMcp",
-  "claudeBridgeCzHooks", "claudeBridgeCzPlugins", "claudeBridgeCzMonitors", "claudeBridgeCzSync",
-  "claudeBridgeCzLogs", "claudeBridgeCzStats",
-]
+const TOOLS_VIEWS = new Map([
+  ["claudeBridgePlanView", "Plan"],
+  ["claudeBridgeTodosView", "Todos"],
+  ["claudeBridgeAgentsView", "Agents"],
+  ["claudeBridgeConsoleView", "Console"],
+  ["claudeBridgeToolsUsageView", "Tools"],
+])
 
 export function activate(context: vscode.ExtensionContext): void {
   // Saved Bash/PowerShell outputs from earlier runs are bounded by age and
@@ -64,7 +62,7 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.commands.executeCommand(`${CHAT_VIEW_ID}.focus`)
       .then(undefined, () => vscode.commands.executeCommand("workbench.view.extension.claudeBridge"))
   }
-  const openTools = (): void => { void vscode.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`) }
+  const openTools = (): void => { void vscode.commands.executeCommand('claudeBridgePlanView.focus') }
 
   const host = new BridgeHost(context, {
     // A KaminIDE page takes at most 1 MiB in one post.
@@ -98,21 +96,27 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Each contributed webview-view (chat + the Plan/Todos/Agents side panel) is
   // its own iframe; both attach to the one BridgeHost (shared session state).
-  // Session-consuming views report visibility to the host: a hidden webview view
-  // drops postMessage (VS Code semantics), so the host records the gap per view
-  // at the dropped send and catches that view up when it's revealed.
+  // Every retained view can refuse posts while hidden. Track visibility
+  // per page so only a visible view can exhaust its catch-up attempts.
   const viewLifetimes = new ViewLifetimes()
   context.subscriptions.push(viewLifetimes)
   // A panel that refused its catch-up again and again is not fed snapshots
   // forever: the user is told, and Reload starts its page over.
-  const reloads = new WeakMap<vscode.Webview, { name: string; reload: () => void }>()
-  host.setResyncStalledHandler(webview => {
+  const reloads = new WeakMap<vscode.Webview, { name: string; reload: () => void; warned?: boolean }>()
+  host.setResyncStalledHandler(async webview => {
     const panel = reloads.get(webview)
-    if (!panel) return
-    void vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
-      .then(choice => { if (choice === 'Reload') panel.reload() })
+    if (!panel || panel.warned) return
+    panel.warned = true
+    try {
+      const choice = await vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
+      if (choice === 'Reload' && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload()
+    } catch (error) {
+      console.warn('[bridge] panel recovery failed', error)
+    } finally {
+      panel.warned = false
+    }
   })
-  const registerView = (viewId: string, htmlFile: string, role: WebviewRole, trackVisibility = false): void => {
+  const registerView = (viewId: string, htmlFile: string, role: WebviewRole): void => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`)
@@ -126,7 +130,8 @@ export function activate(context: vscode.ExtensionContext): void {
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html
         }
         load()
-        reloads.set(view.webview, { name: view.title ?? role, reload: load })
+        const webview = view.webview
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load })
         // The role withholds the per-session firehose (jsonl/streaming/pty) from
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is
@@ -141,19 +146,12 @@ export function activate(context: vscode.ExtensionContext): void {
         // visibility/stale bookkeeping) rather than linger as a dead target,
         // and nothing of it stays in the extension's subscriptions
         // (view-lifetime.ts; extension teardown disposes the live views).
-        const owned: { dispose(): unknown }[] = [attached]
-        // Message DELIVERY to a hidden view is refused by the host, faithfully to
-        // VS Code ("You cannot send messages to a hidden webview, even with
-        // retainContextWhenHidden enabled"), so a panel that missed entries while
-        // hidden is caught up on reveal — not by delivery-while-hidden.
-        if (trackVisibility) {
-          host.setWebviewVisible(view.webview, view.visible) // seed (visible at resolve)
-          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)))
-        } else {
-          // Customize pages consume no session data (nothing to resync), but a
-          // request they sent while hidden still has to get its reply on reveal.
-          owned.push(view.onDidChangeVisibility(() => { if (view.visible) void host.flushDeferredReplies(view.webview) }))
-        }
+        const owned: { dispose(): unknown }[] = [attached, { dispose: () => reloads.delete(webview) }]
+        // Customize also receives replayable tab events. Showing a page
+        // flushes deferred replies and recovers any missed state once.
+        const visibility = () => host.setWebviewVisible(view.webview, view.visible)
+        visibility()
+        owned.push(view.onDidChangeVisibility(visibility))
         viewLifetimes.bind(view, ...owned)
       },
     }
@@ -162,14 +160,12 @@ export function activate(context: vscode.ExtensionContext): void {
     )
   }
   host.setResyncHandler(views => sessionsBridge.resyncActive(views))
-  registerView(CHAT_VIEW_ID, "chat.html", "chat", true)
+  registerView(CHAT_VIEW_ID, "chat.html", "chat")
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.
-  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true)
+  for (const id of TOOLS_VIEWS.keys()) registerView(id, "tools.html", "tools")
   // Bridge's Settings/Skills/MCP/… pages, hosted inside KaminIDE's Customize as a
-  // tree of separate pages. One bundle (customize.html) per view; it self-selects
-  // the section from its iframe URL. No visibility wiring — customize consumes no
-  // session data, so it has nothing to resync.
+  // tree of separate pages. Each selects its section from the iframe URL.
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize")
 
   context.subscriptions.push(

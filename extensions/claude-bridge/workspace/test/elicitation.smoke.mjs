@@ -25,8 +25,8 @@ test('a question survives reload and leaves both pages on answer or cancellation
     cli: { ids: ['api:onElicitationRequest', 'event:elicitation-request', 'api:onElicitationResolved',
       'event:elicitation-resolved', 'api:respondElicitation', 'send:elicitation-response', 'forward:packages/client/session/question-ledger.ts#channel'],
       assertion: 'CLI receives one typed answer after reload. A late answer is ignored and remote resolution removes the next question.' },
-    retry: { ids: ['api:onQuestionUndelivered', 'event:question-undelivered', 'event:workspace:question-resolved'],
-      assertion: 'An offline answer reopens with the same input, retries once, and retires in both pages with its tab and kind.' },
+    retry: { ids: ['event:workspace:question-resolved'],
+      assertion: 'An offline typed answer is retained, delivered automatically after reconnect, and retires once in both pages.' },
     legacy: { ids: ['api:connect', 'send:connect', 'api:disconnect', 'send:disconnect'],
       assertion: 'Disconnect publishes an empty tab list to both views while an MCP question stays live. Connect opens a fresh peer.' },
     mcp: { ids: ['api:onMcpElicitation', 'event:mcp-elicitation-request', 'api:onMcpElicitationResolved',
@@ -71,6 +71,7 @@ test('a question survives reload and leaves both pages on answer or cancellation
     assert.equal(answer.requestId, request.requestId)
     assert.equal(answer.action, 'accept')
     assert.deepEqual(answer.content, expected)
+    send({ type: 'elicitation:resolved', requestId: 'first' })
     await check(request.message, 'hidden')
     await b.evaluate(tab => window.kaminBridge.respondElicitation('first', 'deny', undefined, tab), id)
     send({ ...request, requestId: 'second' })
@@ -87,31 +88,23 @@ test('a question survives reload and leaves both pages on answer or cancellation
     await Promise.any(notices.map(notice => notice.waitFor()))
     for (const page of pages) assert.equal(await page.locator('dialog:modal').count(), 0)
     const start = fixture.receivedFrames().length
-    await a.evaluate(id => {
-      window.kaminBridge.onQuestionUndelivered((tab, data) => { window.failure = { tab, data } })
-      window.kaminBridge.disconnectTab(id)
-    }, id)
+    await a.evaluate(id => window.kaminBridge.disconnectTab(id), id)
     await fixture.wait((frame, i) => i >= start && frame.type === 'session:end' && frame.handoff)
     send({ type: 'session:handoff', transferable: [] })
     await waitRead(async () => (await window.kaminBridge.getConnectionState()).status === 'disconnected')
     await fill(a)
-    await a.waitForFunction(() => !!window.failure)
-    const { tab, data } = await a.evaluate(() => window.failure)
-    assert.equal(tab, id)
-    assert.equal(data.requestId, 'retry')
-    assert.equal(data.kind, 'elicitation')
-    assert.ok(data.reason)
-    await a.locator('.browser-notice').filter({ hasText: 'Answer not delivered: ' + data.reason }).waitFor()
+    assert.equal(fixture.receivedFrames().filter(frame => frame.type === 'elicitation:response' && frame.requestId === 'retry').length, 0)
     await a.evaluate(id => window.kaminBridge.reconnectTab(id), id)
     await fixture.wait((frame, i) => i >= start && frame.type === 'session:resume' && frame.conversationId === sessionId)
     await waitRead(async cid => (await window.kaminBridge.getConnectionState()).sessionId === cid, sessionId)
+    // The server announces open requests on reattach, then replays each card.
+    // Reconciliation must deliver the retained answer without another click.
+    send({ type: 'session:open-requests', elicitations: ['retry'], mcpCalls: [] })
     send(request)
-    await check(request.message)
-    assert.equal(await a.getByPlaceholder('label', { exact: true }).inputValue(), 'false')
-    assert.equal(await b.getByPlaceholder('label', { exact: true }).inputValue(), '')
-    await a.getByRole('button', { name: 'Submit', exact: true }).click()
     const answer = await fixture.wait(frame => frame.type === 'elicitation:response' && frame.requestId === 'retry')
     assert.deepEqual(answer.content, expected)
+    assert.equal(answer.action, 'accept')
+    send({ type: 'elicitation:resolved', requestId: 'retry' })
     await check(request.message, 'hidden')
     await Promise.all(notices.map(notice => notice.waitFor({ state: 'detached' })))
     for (const events of receipts) assert.deepEqual(events.filter(args => args[0] === 'retry'),

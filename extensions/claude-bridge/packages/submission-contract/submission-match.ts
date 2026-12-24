@@ -7,9 +7,9 @@ export interface LocalQueueItem {
   engine?: string | undefined
   content: string
   enqueuedAt: number
-  /** РўРѕР»СЊРєРѕ СЃС‚СЂРѕРєРё РїРѕСЃР»Рµ СЌС‚РѕР№ РїРѕР·РёС†РёРё РјРѕРіСѓС‚ РїРѕРґС‚РІРµСЂРґРёС‚СЊ РѕС‚РїСЂР°РІРєСѓ. */
+  /** Only later transcript rows can confirm this send. */
   afterOrd: number
-  /** Browser queue РѕС‚РѕР±СЂР°Р¶Р°РµС‚ СЂРµС€РµРЅРёРµ host, desktop РёСЃРїРѕР»СЊР·СѓРµС‚ Р»РѕРєР°Р»СЊРЅС‹Р№ matcher. */
+  /** Browser queues defer to the host. Desktop queues reconcile locally. */
   hostOwned?: boolean
   /** Server time (ms): a row with an older CLI timestamp cannot confirm it. */
   notBefore?: number
@@ -70,7 +70,7 @@ type QueueRow = {
 
 // Positions are sorted, but timestamps and ordinal cutoffs can differ for
 // adjacent submissions. Skip only the prefix already claimed by earlier items.
-function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem): QueueRow | undefined {
+function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, used: ReadonlySet<number>): QueueRow | undefined {
   let lo = 0,
     hi = rows.length
   while (lo < hi) {
@@ -80,6 +80,7 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem): 
   }
   for (; lo < rows.length; lo++) {
     const row = rows[lo]!
+    if (used.has(row.position)) continue
     if (!(row.ord > item.afterOrd) || (item.requireOrdinal && typeof row.entry._ord !== 'number')) continue
     if (item.requireUuid && !row.entry.uuid) continue
     if (item.uuid && row.entry.uuid !== item.uuid) continue
@@ -91,8 +92,8 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem): 
   }
 }
 
-/** РћРґРёРЅ matcher РґР»СЏ desktop queue Рё headless host; СЃРёСЃС‚РµРјРЅС‹Рµ notices Рё
- * tool_result РЅРµ РїРѕРґС‚РІРµСЂР¶РґР°СЋС‚ РѕС‚РїСЂР°РІРєСѓ. РћРґРЅР° СЃС‚СЂРѕРєР° РїСЂРёРЅРёРјР°РµС‚ С‚РѕР»СЊРєРѕ РѕРґРёРЅ item.
+/** Match each main user row at most once, in both the desktop and headless host.
+ * System notices and tool results cannot acknowledge a send.
  * A slash command is confirmed only by a row recording that same command, never
  * by position: an empty command-output row cannot acknowledge an arbitrary item. */
 export function matchSubmissionQueue(
@@ -114,6 +115,9 @@ export function matchSubmissionQueue(
     if (command !== undefined) commands.set(command, [])
     return { item, text, command }
   })
+  // Hashing an unrelated trimmed history string can copy its entire backing text.
+  // Only equal-length normalized keys can match any pending prompt.
+  const textLengths = new Set([...rows.keys()].map((text) => text.length))
   const identities = new Map<string, QueueRow[]>()
   for (const { item } of pending) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, [])
   const textFallback = items.some((item) => !item.uuid)
@@ -166,9 +170,9 @@ export function matchSubmissionQueue(
         repeated = norm(content[0].text)
       }
     } else continue
-    const exact = rows.get(text)
+    const exact = textLengths.has(text.length) ? rows.get(text) : undefined
     const echo = command && commands.get(command)
-    const duplicate = repeated && rows.get(repeated)
+    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
     const image = !command && IMAGE_PLACEHOLDER.test(text)
     if (!exact && !echo && !duplicate && !image) continue
     const row = { entry, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
@@ -184,11 +188,7 @@ export function matchSubmissionQueue(
   // Reserve explicit identities before any text fallback can steal their rows.
   for (const { item } of pending) {
     const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? []
-    const match = firstEligible(
-      candidates.filter((row) => !used.has(row.position)),
-      0,
-      item,
-    )
+    const match = firstEligible(candidates, 0, item, used)
     if (match) {
       directMatches.set(item, match)
       used.add(match.position)
@@ -196,14 +196,13 @@ export function matchSubmissionQueue(
   }
   for (const { item, text, command } of pending) {
     let match = directMatches.get(item)
-    const available = (rows: QueueRow[]) => rows.filter((row) => !used.has(row.position))
-    if (!match && !item.uuid) match = firstEligible(available(rows.get(text)!), cursor, item)
+    if (!match && !item.uuid) match = firstEligible(rows.get(text)!, cursor, item, used)
     if (!match && !item.uuid && command !== undefined) {
-      const echo = firstEligible(available(commands.get(command)!), cursor, item)
+      const echo = firstEligible(commands.get(command)!, cursor, item, used)
       if (echo) match = echo
     }
     if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(available(attachments), cursor, item)
+      match = firstEligible(attachments, cursor, item, used)
     if (match) {
       matches.push({ item, entry: match.entry })
       used.add(match.position)

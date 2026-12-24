@@ -8,13 +8,11 @@ import {
   surfaceNarrationThinking,
   isInvisibleAssistantEntry,
   isToolResultEntry,
-  isCaveatOnlyEntry,
-  isVisibleAttachment,
   NON_RENDERING_ENTRY_TYPES,
   RENDERABLE_ENTRY_TYPES,
 } from './utils'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
-import { taskNotificationText } from './task-notification'
+import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 import { systemEntryDraws } from './entry-draws'
 
 export interface CompactSegmentRange {
@@ -83,7 +81,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     }
     return false
   }
-  if (e.type === 'attachment') return isVisibleAttachment(e)
+  if (e.type === 'attachment') return true
   if (e.type === 'system') return systemEntryDraws(e)
   if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
   // Chain membership — orphans (cancelled prompts, dead /branch siblings)
@@ -93,9 +91,6 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     if (typeof u === 'string' && !ctx.chainUuids.has(u)) return false
   }
   if (e.type === 'user') {
-    if (taskNotificationText(e) !== null) return true
-    if ((e as any).isMeta) return false
-    if (isCaveatOnlyEntry(e)) return false
     if (isToolResultEntry(e) && ctx.toolResults && ctx.toolResults.size > 0) {
       const content = e.message?.content
       if (Array.isArray(content)) {
@@ -157,9 +152,7 @@ export function buildInterruptSkipFlags(merged: JsonlEntryData[]): {
       if (lastUser) skippedFlags.add(lastUser)
       continue
     }
-    if ((e as any).isMeta) continue
-    if (isCaveatOnlyEntry(e)) continue
-    lastUser = e
+    if (conversationRecordKind(e) === 'human') lastUser = e
   }
   return { interruptFlags, skippedFlags }
 }

@@ -1,88 +1,23 @@
 import { commandSnapshots, commandOutput } from '../signals/commands'
 import { engineAccountsEventAt } from '../signals/engines'
 import { getSessionToken } from '../signals/auth'
+import * as wire from '@kamin/bridge-contracts/dashboard-wire'
+import { WIRE, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
   serverHealth,
   healthCheckedAt,
   serverStats,
   isConnected,
+  feedWireRefusal,
   terminalSessions,
   ptySessions,
-  cachedAccount,
-  accountCheckedAt,
-  cachedUsage,
   codexAccountEventAt,
   type PtySessionInfo,
 } from '../signals/server'
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
-import { addRequest, updateRequest, addError, seedErrors } from '../signals/requests'
+import { addError, seedErrors } from '../signals/requests'
 import type { BridgeEvent, InitData, ExtendedStats, HealthCheck, RequestLogEntry } from '../types'
-
-/** A row of GET /api/dashboard/sessions. */
-export interface SessionRow {
-  id: string
-  userName: string
-  tokenId?: string
-  engine?: string
-  cwd: string
-  state: string
-  createdAt: string
-  lastActivityAt: string
-  mcpCallCount: number
-  inputCount?: number
-  mcpInitialized?: boolean
-  mcpLastError?: string | null
-  cpuPercent?: number | null
-  memBytes?: number | null
-  attached?: boolean
-  detachedForSec?: number | null
-  userMessages?: number
-  assistantMessages?: number
-  contextTokens?: number
-  totalTokens?: number
-  engineCosts?: PtySessionInfo['engineCosts']
-}
-
-function newRow(st: SessionRow): PtySessionInfo {
-  return {
-    id: st.id,
-    userName: st.userName,
-    tokenId: st.tokenId,
-    engine: st.engine ?? 'claude',
-    cwd: st.cwd || '',
-    state: st.state || 'running',
-    createdAt: st.createdAt,
-    lastActivityAt: st.lastActivityAt,
-    mcpCallCount: st.mcpCallCount || 0,
-    inputCount: st.inputCount || 0,
-    mcpInitialized: st.mcpInitialized,
-    mcpLastError: st.mcpLastError,
-  }
-}
-
-// Live CPU%/RSS, presence and counters from the REST list over the WS row,
-// which carries the richer title/model fields.
-function mergeRow(p: PtySessionInfo, st: SessionRow): PtySessionInfo {
-  return {
-    ...p,
-    tokenId: st.tokenId ?? p.tokenId,
-    engine: st.engine ?? p.engine,
-    userName: st.userName ?? p.userName,
-    state: st.state ?? p.state,
-    lastActivityAt: st.lastActivityAt ?? p.lastActivityAt,
-    mcpCallCount: st.mcpCallCount ?? p.mcpCallCount,
-    cpuPercent: st.cpuPercent ?? null,
-    memBytes: st.memBytes ?? null,
-    // The WS snapshot omits presence; only this merge lights "detached".
-    attached: st.attached,
-    detachedForSec: st.detachedForSec ?? null,
-    userMessages: st.userMessages ?? p.userMessages,
-    assistantMessages: st.assistantMessages ?? p.assistantMessages,
-    contextTokens: st.contextTokens ?? p.contextTokens,
-    totalTokens: st.totalTokens ?? p.totalTokens,
-    engineCosts: st.engineCosts ?? p.engineCosts,
-  }
-}
+import { mergeRow, newRow, type SessionRow } from './session-rows'
 
 class DashboardWSClient {
   private ws: WebSocket | null = null
@@ -141,8 +76,8 @@ class DashboardWSClient {
     commandOutput.value = null
   }
 
-  send(msg: object) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
+  send(msg: wire.DashboardClientFrame) {
+    if (this.ws?.readyState === WebSocket.OPEN) wire.sendDashboardFrame(this.ws, msg)
   }
 
   private doConnect(generation: number) {
@@ -158,7 +93,7 @@ class DashboardWSClient {
       socket.onopen = () => {
         if (current()) {
           isConnected.value = true
-          this.send({ type: 'commands:subscribe', token: getSessionToken() })
+          this.send({ type: 'commands:subscribe', token: getSessionToken(), wire: WIRE.dashboard })
         }
       }
       socket.onclose = () => {
@@ -174,13 +109,20 @@ class DashboardWSClient {
       }
       socket.onmessage = (e: MessageEvent) => {
         if (!current()) return
-        try {
-          this.handleMessage(JSON.parse(e.data))
-        } catch {}
+        const frame = wire.readDashboardServerFrame(e.data)
+        // No feed wire both sides speak (the server's refusal, or its snapshot's wire).
+        if (frame?.type === 'wire-refused') return this.refuseWire(frame.refusal)
+        if (frame) this.handleMessage(frame)
       }
     } catch {
       this.scheduleReconnect(generation)
     }
+  }
+
+  /** No wire both sides speak: stop for good and say which side to update. */
+  private refuseWire(refusal: WireRefusal) {
+    this.disconnect()
+    feedWireRefusal.value = refusal
   }
 
   private scheduleReconnect(generation: number) {
@@ -232,24 +174,12 @@ class DashboardWSClient {
         const d = msg.data as InitData & {
           terminalSessions?: number
           ptySessions?: PtySessionInfo[]
-          account?: unknown
           healthCheckedAt?: number
-          accountCheckedAt?: number
-          usage?: unknown
         }
         serverStats.value = d.stats
         if (d.health) {
           serverHealth.value = d.health
           healthCheckedAt.value = d.healthCheckedAt ? new Date(d.healthCheckedAt) : new Date()
-        }
-        if (d.account) {
-          cachedAccount.value = d.account as any
-        }
-        if (d.accountCheckedAt) {
-          accountCheckedAt.value = new Date(d.accountCheckedAt)
-        }
-        if (d.usage) {
-          cachedUsage.value = d.usage
         }
         if (d.stats?.requestLog) seedErrors(d.stats.requestLog)
         if (typeof d.terminalSessions === 'number') terminalSessions.value = d.terminalSessions
@@ -273,24 +203,11 @@ class DashboardWSClient {
         engineAccountsEventAt.value++
         break
       case 'account:updated':
-        // The ChatGPT (codex) account shares the event name; it must not
-        // replace the cached Claude account.
-        if (isCodexAccountEvent(msg.data)) {
-          codexAccountEventAt.value = Date.now()
-          break
-        }
-        cachedAccount.value = msg.data as any
-        accountCheckedAt.value = new Date()
-        break
-      case 'usage:updated':
-        cachedUsage.value = msg.data
-        break
-      case 'request:start':
-        addRequest(msg.data as RequestLogEntry)
+        // The Claude account shares the event name; only the ChatGPT card listens here.
+        if (isCodexAccountEvent(msg.data)) codexAccountEventAt.value = Date.now()
         break
       case 'request:complete': {
         const e = msg.data as RequestLogEntry
-        updateRequest(e.id, e)
         if (e.status === 'error') addError(e)
         break
       }

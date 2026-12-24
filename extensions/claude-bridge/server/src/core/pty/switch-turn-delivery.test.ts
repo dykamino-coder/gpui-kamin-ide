@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,7 +34,11 @@ describe('the delivery owner preserves what either client has already seen', () 
             const shown =
               point === 'before-first' ? '' : '001 A newly generated story. '.repeat(20).slice(0, 1 + (seed % 500))
             const prefix = shown.slice(0, Math.floor(shown.length / 2))
-            const entry = { type: 'streaming:entry', sessionId: session.id, entry: assistant(prefix) }
+            const entry = {
+              type: 'streaming:entry',
+              sessionId: session.id,
+              entry: assistant(prefix),
+            } satisfies ServerMessage
             observeSwitchTurn(entry)
             observeSwitchTurn(entry) // The same broadcast goes to two clients.
             const delta = {
@@ -43,7 +48,7 @@ describe('the delivery owner preserves what either client has already seen', () 
               blockIdx: 0,
               kind: 'text',
               appendText: shown.slice(prefix.length),
-            }
+            } satisfies ServerMessage
             observeSwitchTurn(delta)
             observeSwitchTurn(delta)
             observeSwitchTurn({ type: 'session:activity', sessionId: session.id, isWorking: false })

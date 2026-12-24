@@ -3,6 +3,7 @@
 //! a process per call.
 //!
 //! Protocol: one JSON object per line on stdin and stdout.
+//! - pass absolute search roots. Relative roots fall back to ripgrep in the caller's cwd.
 //! - request `{"id":1,"args":[…],"cwd":"…","timeoutMs":N,"maxBytes":N,"maxRecords":N}`;
 //! - opt in with `"progress":true` for occasional `{"id":1,"progress":true,"stdoutLen":0}` frames;
 //! - optional `"newest":N` for files-with-matches: when echoed, paths are newest first, NUL-delimited;
@@ -77,6 +78,12 @@ fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>)
         Ok(q) => q,
         Err(why) => return unsupported(why),
     };
+    // WalkBuilder::current_dir scopes ignore rules, not filesystem reads.
+    // Each request may come from a different workspace. Let ripgrep run in
+    // the requested directory rather than resolving paths in the daemon.
+    if q.paths.iter().any(|path| path.is_relative()) {
+        return unsupported("relative search path".into());
+    }
     if !q.no_config && config_path_set() {
         return unsupported("RIPGREP_CONFIG_PATH is set".into());
     }
@@ -214,4 +221,27 @@ fn main() {
         });
     }
     // stdin closed: the extension host is gone.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delegates_relative_roots_without_reading_the_daemons_working_directory() {
+        let cwd = std::env::temp_dir();
+        for args in [
+            serde_json::json!(["--files", "--", "."]),
+            serde_json::json!(["-l", "-e", "needle", "--", cwd, "src"]),
+        ] {
+            let req = serde_json::from_value(serde_json::json!({
+                "id": 7, "cwd": cwd, "args": args,
+            }))
+            .unwrap();
+            let (reply, body) = answer(&req, &AtomicBool::new(false));
+            assert_eq!(reply["id"], 7);
+            assert_eq!(reply["unsupported"], "relative search path");
+            assert!(body.is_empty());
+        }
+    }
 }

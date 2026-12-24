@@ -6,9 +6,7 @@
 // transcript never changes, so a cursor keyed by transcript stays valid while
 // files grow; conversations started after the first page are not revisited.
 
-import type { Stats } from 'node:fs'
-import fsp from 'node:fs/promises'
-import path from 'node:path'
+import { bounds } from './tool-schemas'
 import {
   ArgError,
   boolArg,
@@ -21,13 +19,14 @@ import {
   timeArg,
   type Cursor,
 } from './args'
-import { isLineStart, openTranscript, readLines, readWindow } from './line-reader'
-import { isPlainFile } from './plain-files'
+import { isLineStart, openTranscript, readLines } from './line-reader'
+import { includeReceipts, possibleReceipt, projectEntry } from './message-files'
+import { searchTargets } from './search-targets'
 import { redact } from './redact'
 import { compileSearch, findSnippets, literalBytes, literalPrefilter } from './search-pattern'
 export { compileSearch } from './search-pattern'
-import { KINDS, classify, inTimeRange, parseEntry, searchableText, timestampOf, type Kind } from './render'
-import { listTranscripts, resolveScope, subagentDirs, validConversationId, type CallerContext } from './scope'
+import { KINDS, classify, inTimeRange, searchableText, timestampOf, type Kind } from './render'
+import { validConversationId, type CallerContext } from './scope'
 import type { ToolOutput } from './types'
 
 /** Broad searches and regex use one slice. A named transcript can consume
@@ -37,95 +36,8 @@ const TARGET_BYTES = 320 * 1024 * 1024
 const TARGET_MS = 1500
 const MAX_REGEX_CHARS = 2 * 1024 * 1024
 
-interface SearchTarget {
-  key: string
-  conversationId: string
-  agentId: string | null
-  file: string
-  started: string
-}
-
-const starts = new Map<string, { identity: string; size: number; mtime: number; ctime: number; value: string }>()
-async function startedAt(file: string, st: Stats): Promise<string> {
-  try {
-    const identity = `${st.dev}:${st.ino}:${st.birthtimeMs}`
-    const cached = starts.get(file)
-    // An undated header may gain its first timestamp on the next append.
-    if (
-      cached?.identity === identity &&
-      (st.size > cached.size
-        ? cached.value !== ''
-        : st.size === cached.size && st.mtimeMs === cached.mtime && st.ctimeMs === cached.ctime)
-    ) {
-      cached.size = st.size
-      cached.mtime = st.mtimeMs
-      cached.ctime = st.ctimeMs
-      return cached.value
-    }
-    const fh = await openTranscript(file)
-    try {
-      const b = await readWindow(fh, Buffer.allocUnsafe(Math.min(st.size, 16 * 1024)), 0)
-      let value = ''
-      for (const line of b.toString('utf8').split('\n')) {
-        const t = timestampOf(parseEntry(line) ?? {})
-        if (t) {
-          value = t
-          break
-        }
-      }
-      starts.delete(file)
-      starts.set(file, { identity, size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs, value })
-      if (starts.size > 512) starts.delete(starts.keys().next().value!)
-      return value
-    } finally {
-      await fh.close()
-    }
-  } catch {
-    /* unreadable — sorts last */
-  }
-  return ''
-}
-
-async function targets(ctx: CallerContext, ids: Set<string> | null, withSubagents: boolean): Promise<SearchTarget[]> {
-  const scope = resolveScope(ctx)
-  const want = ids ? new Set([...ids].map((id) => scope.aliases.get(id) ?? id)) : null
-  const refs = listTranscripts(ctx, scope, true).filter((r) => !want || want.has(r.conversationId))
-  const out: SearchTarget[] = []
-  const withStart = []
-  for (let i = 0; i < refs.length; i += 8) {
-    ctx.signal?.throwIfAborted()
-    withStart.push(
-      ...(await Promise.all(
-        refs.slice(i, i + 8).map(async (ref) => ({ ref, started: await startedAt(ref.file, ref.stat) })),
-      )),
-    )
-  }
-  withStart.sort((a, b) =>
-    a.started === b.started ? a.ref.conversationId.localeCompare(b.ref.conversationId) : a.started < b.started ? 1 : -1,
-  )
-  for (const { ref, started } of withStart) {
-    ctx.signal?.throwIfAborted()
-    out.push({ key: ref.conversationId, conversationId: ref.conversationId, agentId: null, file: ref.file, started })
-    for (const dir of withSubagents ? subagentDirs(ref) : [])
-      for (const name of (await fsp.readdir(dir)).sort()) {
-        const m = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/.exec(name)
-        const file = path.join(dir, name)
-        if (m && isPlainFile(file)) {
-          out.push({
-            key: `${ref.conversationId}/${m[1]}`,
-            conversationId: ref.conversationId,
-            agentId: m[1]!,
-            file,
-            started,
-          })
-        }
-      }
-  }
-  return out
-}
-
 export async function searchSessions(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const query = strArg(args.query, 'query', 1000)
+  const query = strArg(args.query, 'query', bounds.query)
   if (!query) throw new ArgError('query is required')
   const isRegex = boolArg(args.regex, 'regex', false)
   const caseSensitive = boolArg(args.case_sensitive, 'case_sensitive', false)
@@ -133,14 +45,17 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
   const kinds: Set<Kind> = kindsArg(args.kinds) ?? new Set(KINDS.filter((k) => k !== 'other'))
   const since = timeArg(args.since, 'since')
   const until = timeArg(args.until, 'until')
-  const maxResults = intArg(args.max_results, 'max_results', 30, 1, 200)
-  const context = intArg(args.context_chars, 'context_chars', 120, 0, 1000)
+  const maxResults = intArg(args.max_results, 'max_results', bounds.results)
+  // Older clients may ask for the entire message as context. Limit the
+  // preview, preserving the hit and its index for a subsequent full read.
+  const requested = intArg(args.context_chars, 'context_chars', { ...bounds.context, maximum: Number.MAX_SAFE_INTEGER })
+  const context = Math.min(requested, bounds.context.maximum)
   const maxChars = maxCharsArg(args.max_chars)
   const withSubagents = boolArg(args.include_subagents, 'include_subagents', false)
   let ids: Set<string> | null = null
   if (args.session_ids !== undefined && args.session_ids !== null) {
-    if (!Array.isArray(args.session_ids) || args.session_ids.length > 200) {
-      throw new ArgError('session_ids must be a list of at most 200 ids')
+    if (!Array.isArray(args.session_ids) || args.session_ids.length > bounds.sessions) {
+      throw new ArgError('session_ids must be a list of at most ' + bounds.sessions + ' ids')
     }
     ids = new Set(args.session_ids.filter(validConversationId))
   }
@@ -148,7 +63,8 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
 
   const prefilter = isRegex ? null : literalPrefilter(query, caseSensitive)
   const possible = isRegex ? undefined : literalBytes(query, caseSensitive)
-  const list = await targets(ctx, ids, withSubagents)
+  const withReceipts = includeReceipts(possible)
+  const list = await searchTargets(ctx, ids, withSubagents)
   let ti = 0
   if (cursor) {
     ti = list.findIndex((t) => t.key === cursor.k)
@@ -181,15 +97,23 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
         startByte = Math.min(cursor.b, size)
         startIndex = cursor.i
       }
-      for await (const line of readLines(fh, startByte, startIndex, undefined, ctx.signal, possible)) {
+      for await (const line of readLines(
+        fh,
+        startByte,
+        startIndex,
+        undefined,
+        ctx.signal,
+        t.messageRoots ? withReceipts : possible,
+      )) {
         scanned += line.end - line.start + 1
         const after: Cursor = { k: t.key, i: line.index + 1, b: line.end + 1, c: 0 }
         if (line.text === null) oversized++
-        else if (!prefilter || prefilter.test(line.text)) {
-          const entry = parseEntry(line.text)
+        else if (!prefilter || prefilter.test(line.text) || (t.messageRoots && possibleReceipt(line.text))) {
+          const entry = projectEntry(line.text, t.messageRoots)
           const kind = entry ? classify(entry) : null
           if (entry && kind && kinds.has(kind) && inTimeRange(entry, since, until)) {
             let text = searchableText(entry, kind)
+            if (entry.sentAsFile) scanned += Buffer.byteLength(text)
             if (isRegex && text.length > MAX_REGEX_CHARS) {
               text = text.slice(0, MAX_REGEX_CHARS)
               truncated++
@@ -230,6 +154,7 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
   const footer = JSON.stringify({
     query_kind: isRegex ? 'regex' : 'literal',
     transcripts: list.length,
+    ...(context < requested && { context_chars: context, context_capped: true }),
     results,
     scanned_bytes: scanned,
     oversized_rows: oversized,

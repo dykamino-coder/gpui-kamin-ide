@@ -13,9 +13,9 @@ import { createRevisionCache } from '../../stats/database/revision-cache'
 import { hourlySpendRows, reportedCosts } from '../../stats/database/engine-costs'
 import { parseEngineFilter, type EngineFilter } from '../../stats/engine-filter'
 import { denyApiToken } from '../authz'
-import type { CostSeries } from '../../../shared/engine-spend'
+import type { CostSeries } from '@kamin/bridge-contracts/engine-spend'
 import { addReported, addTableRow, SpendBook, spendSummary } from './engine-spend'
-import { costWindow, costTimezone } from '../../../shared/cost-window'
+import { costWindow, costTimezone } from '@kamin/bridge-contracts/cost-window'
 
 const TOTAL = '*'
 export const MAX_COST_DAYS = 400

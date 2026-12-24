@@ -44,17 +44,17 @@ describe('turn steps fold', () => {
     const { rows: out } = foldTurnSteps(rows, { working: false })
     expect(keys(out)).toEqual(['p', 'n1', '[tool-group-a,tool-group-b]', 'ans'])
     const fold = out[2] as TurnStepsEntry
-    expect(fold._turnSteps).toMatchObject({ steps: 2, failed: 0, running: false, startMs: Date.parse(at(0)), endMs: Date.parse(at(192)) })
-    expect(workedText(fold._turnSteps.endMs! - fold._turnSteps.startMs!)).toBe('3 min 12 s')
+    expect(fold._turnSteps).toMatchObject({ steps: 2, failed: 0, running: false, startMs: Date.parse(at(2)), endMs: Date.parse(at(192)) })
+    expect(workedText(fold._turnSteps.endMs! - fold._turnSteps.startMs!)).toBe('3 min 10 s')
   })
 
-  it('keeps a question, an error that ended the turn and a compaction in view', () => {
+  it('keeps a question visible and folds errors and compaction in service order', () => {
     const ask = tools('q', 5, 'AskUserQuestion', { questions: [] })
     const error: JsonlEntryData = { type: 'system', subtype: 'api_error', uuid: 'err', timestamp: at(20) } as JsonlEntryData
     const compact: JsonlEntryData = { type: 'system', subtype: 'compact_boundary', uuid: 'cb', timestamp: at(30) } as JsonlEntryData
     const rows = [prompt('p', 0), tools('a', 1), ask, tools('b', 6), error, compact, tools('c', 31), say('ans', 40, 'ok')]
     expect(keys(foldTurnSteps(rows, { working: false }).rows)).toEqual(
-      ['p', '[tool-group-a]', 'tool-group-q', '[tool-group-b]', 'err', 'cb', '[tool-group-c]', 'ans'],
+      ['p', '[tool-group-a]', 'tool-group-q', '[tool-group-b,err,cb,tool-group-c]', 'ans'],
     )
   })
 
@@ -64,7 +64,7 @@ describe('turn steps fold', () => {
     const { rows: out } = foldTurnSteps(rows, { working: true, toolResults: results })
     const [first, live] = out.filter(isTurnSteps)
     expect(first!._turnSteps.running).toBe(false)
-    expect(live!._turnSteps).toMatchObject({ running: true, failed: 1, current: 'Bash npm test' })
+    expect(live!._turnSteps).toMatchObject({ running: true, steps: 2, failed: 1, current: 'Bash' })
     // Progress prose stays visible even while the turn is running.
     const more = foldTurnSteps([...rows, say('note', 13, 'Now step 3.')], { working: true }).rows
     expect(keys(more).slice(-2)).toEqual(['[tool-group-a,tool-group-b]', 'note'])
@@ -72,11 +72,11 @@ describe('turn steps fold', () => {
     expect(keys(foldTurnSteps([...rows, say('note', 13, 'Done.')], { working: false }).rows).slice(-2)).toEqual(['[tool-group-a,tool-group-b]', 'note'])
   })
 
-  it('folds a turn continued after a compaction, timed from its first row', () => {
+  it('folds a turn continued after a compaction, timed from its first engine row', () => {
     const summary: JsonlEntryData = { type: 'user', uuid: 'sum', isCompactSummary: true, timestamp: at(0), message: { role: 'user', content: 'summary' } }
     const out = foldTurnSteps([summary, tools('a', 10), tools('b', 20), say('x', 70, 'hi')], { working: false }).rows
-    expect(keys(out)).toEqual(['sum', '[tool-group-a,tool-group-b]', 'x'])
-    expect((out[1] as TurnStepsEntry)._turnSteps).toMatchObject({ startMs: Date.parse(at(0)), endMs: Date.parse(at(70)) })
+    expect(keys(out)).toEqual(['[sum,tool-group-a,tool-group-b]', 'x'])
+    expect((out[0] as TurnStepsEntry)._turnSteps).toMatchObject({ startMs: Date.parse(at(10)), endMs: Date.parse(at(70)) })
   })
 
   it('leaves the streaming row alone, and returns the same array when nothing folds', () => {
@@ -101,8 +101,9 @@ describe('turn steps fold', () => {
       type: 'user', uuid: 'cmd', timestamp: at(90), isMeta: true,
       message: { role: 'user', content: '<command-name>/compact</command-name>' },
     }
-    const fold = foldTurnSteps([prompt('p', 0), tools('a', 1), say('ans', 36, 'DONE'), command], { working: false }).rows[1] as TurnStepsEntry
-    expect(fold._turnSteps.endMs).toBe(Date.parse(at(36)))
+    const folds = foldTurnSteps([prompt('p', 0), tools('a', 1), say('ans', 36, 'DONE'), command], { working: false }).rows.filter(isTurnSteps)
+    expect(folds.at(-1)!._turnSteps.endMs).toBe(Date.parse(at(36)))
+    expect(folds.reduce((sum, fold) => sum + fold._turnSteps.endMs! - fold._turnSteps.startMs!, 0)).toBe(35_000)
   })
 
   it('leaves a running turn of prose alone: only a turn with tool calls has steps', () => {
@@ -115,7 +116,8 @@ describe('turn steps fold', () => {
     const rows = [prompt('p', 0), think('t1', 3), say('n', 4, 'Let me see.'), think('t2', 9), say('ans', 20, 'Answer.')]
     const done = foldTurnSteps(rows, { working: false }).rows
     expect(keys(done)).toEqual(['p', '[t1]', 'n', '[t2]', 'ans'])
-    expect((done[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 1, running: false, endMs: Date.parse(at(20)) })
+    expect((done[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 1, running: false, startMs: Date.parse(at(3)), endMs: Date.parse(at(3)) })
+    expect((done[3] as TurnStepsEntry)._turnSteps).toMatchObject({ startMs: Date.parse(at(3)), endMs: Date.parse(at(20)) })
     const live = foldTurnSteps(rows.slice(0, 2), { working: true }).rows
     expect(keys(live)).toEqual(['p', '[t1]'])
     expect((live[1] as TurnStepsEntry)._turnSteps).toMatchObject({ running: true, current: 'thinking' })
@@ -123,10 +125,10 @@ describe('turn steps fold', () => {
     expect(keys(foldTurnSteps(rows.slice(0, 3), { working: true }).rows)).toEqual(['p', '[t1]', 'n'])
   })
 
-  it('gives no time when the prompt has no timestamp', () => {
+  it('uses the engine clock even when the prompt has no timestamp', () => {
     const p = prompt('p', 0)
     delete p.timestamp
     const fold = foldTurnSteps([p, tools('a', 1), say('ans', 2, 'ok')], { working: false }).rows[1] as TurnStepsEntry
-    expect(fold._turnSteps.startMs).toBeUndefined()
+    expect(fold._turnSteps.startMs).toBe(Date.parse(at(1)))
   })
 })

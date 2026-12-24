@@ -7,7 +7,7 @@ use ignore::{WalkBuilder, overrides::OverrideBuilder, types::TypesBuilder};
 use std::path::Path;
 
 /// ripgrep's choice: one thread for a single file, else min(cores, 12).
-fn threads(q: &Query) -> usize {
+pub(crate) fn threads(q: &Query) -> usize {
     if let Some(n) = q.threads {
         return n;
     }

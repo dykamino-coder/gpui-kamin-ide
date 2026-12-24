@@ -23,6 +23,7 @@ function fixture(signal?: AbortSignal) {
     process: { stdin: { writable: true, write: (line: string) => frames.push(JSON.parse(line)) } },
     ws: { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) },
     pendingRequests: new Map(),
+    toolSchemas: new Map(),
     nextRequestId: 1,
   } as unknown as McpServerState
   const servers = new Map([['picker', state]])

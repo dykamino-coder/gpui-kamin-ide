@@ -1,4 +1,5 @@
 //! Executes a query in parallel and returns the collected file blocks in path order.
+mod ordered;
 use crate::args::{Mode, Query};
 use crate::config::{matcher, searcher, walk_builder};
 use crate::output::{OutputBuffer, Printer, SharedBuf};
@@ -130,7 +131,10 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
     let with_filename = q.paths.len() != 1 || q.paths[0].is_dir();
     let newest = q.newest.map(crate::newest::Newest::new);
     let mut file_separator: Option<Vec<u8>> = None;
-    if q.mode == Mode::Files {
+    let mut output = OutputBuffer::new(control.max_bytes, control.max_records, shared.terminator);
+    if q.sort_path {
+        ordered::collect(q, walker, &shared, &mut output, with_filename)?;
+    } else if q.mode == Mode::Files {
         let mut printer = PathPrinterBuilder::new();
         printer.terminator(if q.null { b'\0' } else { b'\n' });
         let printer = &printer;
@@ -211,7 +215,6 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
             })
         });
     }
-    let mut output = OutputBuffer::new(control.max_bytes, control.max_records, shared.terminator);
     if let Some(newest) = newest {
         newest.write(&mut output);
     }
@@ -242,3 +245,9 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod binary_tests;
+
+#[cfg(test)]
+mod ordered_tests;

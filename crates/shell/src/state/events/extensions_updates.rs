@@ -36,12 +36,22 @@ impl RootView {
                 }
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        crate::host::rpc::request_on(
-                            &c,
-                            "kamin:extensions:uninstall",
-                            vec![serde_json::json!(id)],
-                        );
+                    let result = host_link::client()
+                        .ok_or_else(|| "host is not connected".to_string())
+                        .and_then(|client| {
+                            let args = vec![serde_json::json!(id)];
+                            client.request("kamin:extensions:uninstall", args)
+                        });
+                    if let Err(error) = result {
+                        let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                            id: "ext-uninstall-failed".into(),
+                            severity: "error".into(),
+                            title: None,
+                            message: format!("Could not uninstall {id}: {error}"),
+                            actions: Vec::new(),
+                            duration_ms: None,
+                            sticky: false,
+                        }));
                     }
                     request_extensions_blocking(&tx);
                 });
@@ -49,11 +59,25 @@ impl RootView {
             ShellEvent::Commands(cmds) => self.commands = cmds,
             ShellEvent::Cz(CzEvent::StatusCounts(counts)) => self.status_counts = counts,
             ShellEvent::Cz(CzEvent::StartUpdateInstall) => {
-                if self.update_progress.is_none()
-                    && let Some((_, url)) = self.update_available.clone()
+                // Инсталлер закроет это окно сам: правки спасаем до запуска.
+                if let Some(path) = self.unsaved_files().first() {
+                    let name = crate::file_names::basename_of(path);
+                    let _ = self
+                        .tx
+                        .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                            id: "update-unsaved".into(),
+                            severity: "warning".into(),
+                            title: None,
+                            message: format!("Save “{name}” first, then update KaminIDE."),
+                            actions: Vec::new(),
+                            duration_ms: None,
+                            sticky: false,
+                        }));
+                } else if self.update_progress.is_none()
+                    && let Some(info) = self.update_available.clone()
                 {
                     self.update_progress = Some((0, None));
-                    crate::updater::install(url, self.tx.clone());
+                    crate::updater::install(info, self.tx.clone());
                 }
             }
             ShellEvent::Cz(CzEvent::UpdateProgress(done, total)) => {
@@ -82,6 +106,7 @@ impl RootView {
                 crate::theme_sync::set_contrib_syntax(None);
                 let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
                 self.contrib_theme_id = None;
+                self.contrib_theme_asked = None;
                 self.theme_choice = choice;
                 self.theme = match choice {
                     "light" => kamin_theme::ThemeKind::Light,
@@ -98,25 +123,10 @@ impl RootView {
                 }));
             }
             ShellEvent::Cz(CzEvent::SetContributedTheme(id, path, dark_ui)) => {
-                let base = if dark_ui {
-                    kamin_theme::ThemeKind::Dark
-                } else {
-                    kamin_theme::ThemeKind::Light
-                };
-                if crate::theme_sync::apply_contributed(&path, dark_ui, cx) {
-                    self.theme = base;
-                    self.rebake_welcome_glow();
-                    crate::ui::webview_theme::push_live();
-                    // Persist как kamin.contributedThemeId оригинала; dark_ui
-                    // нужен буту из кэша (kind до чтения самой темы)
-                    crate::layout_store::save_patch(serde_json::json!({
-                        "contributedThemeId": &id,
-                        "contributedThemeDarkUi": dark_ui,
-                    }));
-                    self.contrib_theme_id = Some(id);
-                } else {
-                    self.push_syslog("error", "theme", &format!("failed to load {path}"));
-                }
+                self.request_contributed_theme(id, path, dark_ui);
+            }
+            ShellEvent::Cz(CzEvent::ThemeRead(id, dark_ui, theme)) => {
+                self.apply_read_theme(id, dark_ui, theme, cx);
             }
             ShellEvent::RunCommand(id) => {
                 self.palette_open = false;

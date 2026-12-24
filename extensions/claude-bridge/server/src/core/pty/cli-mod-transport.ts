@@ -1,36 +1,40 @@
 import { cleanupModPaths } from './cli-mod-cleanup'
-// Per-process private UDS transport. A claimed prompt is never silently replayed.
+// Per-process private UDS transport. Recovery keeps command IDs within one CLI instance.
 import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { createConditionsPlugin } from './cli-mod-plugin'
 import { probeCliVersion } from './cli-version-probe'
 export { probeCliVersion, resetCliVersionProbes, CLI_VERSION_PROBE_TTL_MS } from './cli-version-probe'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
+import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.js'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import { promptCommand, type Command, type Pending } from './cli-mod-command'
-export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
-/** The module files of the entry with hook handler conditions (hooks/bridge-conditions.js and what it imports). */
-const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'input-delivery.js', 'version.js']
+import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod-command'
+export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
-/** How long an idle /poll is held open. Below the 3 s lease, so a module that
- * stops polling still expires on time. */
+/** An idle /poll is held for less than the 3 s lease: a module that stops polling expires on time. */
 export const POLL_HOLD_MS = 2000
+/** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn;
+ * `compacting`: the turn compacts its conversation first. */
+const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as const
+export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
+  readonly storesPrompts = true
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
   terminalDelivery?: {
     needs(text: string): boolean
-    send(text: string, done: (sent: boolean | 'waiting') => void): void
+    /** `stopped`: the interrupted line is back in the composer. */
+    send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void
   }
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
-  onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
+  onInputState: (state: InputState) => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -59,26 +63,26 @@ export class CliModTransport {
       req.on('error', () => {})
       req.on('end', async () => {
         try {
-          const data = JSON.parse(body)
-          if (
-            req.method !== 'POST' ||
-            data.protocol !== 1 ||
-            data.session !== this.sessionId ||
-            data.version !== CLI_MOD_VERSION ||
-            typeof data.instance !== 'string' ||
-            !data.instance ||
-            data.instance.length > 128
-          ) {
+          const data = readModuleRequest(body, this.sessionId)
+          if (req.method !== 'POST' || !data) {
             res.writeHead(409).end()
             return
           }
           if (req.url === '/hello') {
-            if (this.instance && this.instance !== data.instance) this.expire()
+            if (this.instance && this.instance !== data.instance) {
+              if (this.heartbeat) this.expire()
+              for (const item of this.pending.values()) {
+                if (!item.claimed) item.fallback()
+                else if (item.command.kind !== 'abort') this.onUncertain(item.command.submissionId)
+              }
+              this.pending.clear()
+            }
             if (this.instance !== data.instance) this.observationSequence = 0
             this.instance = data.instance
           } else if (
-            !['/poll', '/hooks/prepare', '/hooks/restore', '/hooks/release', '/hooks/wait'].includes(req.url ?? '') ||
+            !CLI_MOD_ROUTES.includes(req.url ?? '') ||
             !this.instance ||
+            !this.heartbeat ||
             this.instance !== data.instance
           ) {
             res.writeHead(409).end()
@@ -124,28 +128,18 @@ export class CliModTransport {
               pending.progressAt = Date.now()
               if (Number.isSafeInteger(event.sequence) && event.sequence >= this.observationSequence) {
                 this.observationSequence = event.sequence
-                this.onInputState(pending.waiting ? (event.reason === 'turn' ? 'turn' : 'dialog') : 'ready')
+                this.onInputState(pending.waiting ? (event.reason ?? 'dialog') : 'ready')
               }
             }
           }
           for (const observation of Array.isArray(data.inputObservations) ? data.inputObservations.slice(0, 128) : []) {
             if (!Number.isSafeInteger(observation.sequence) || observation.sequence <= this.observationSequence)
               continue
-            if (!['ready', 'dialog', 'turn'].includes(observation.state)) continue
+            if (!INPUT_STATES.includes(observation.state)) continue
             this.observationSequence = observation.sequence
             this.onInputState(observation.state)
           }
-          if (Array.isArray(data.acks)) {
-            for (const ack of data.acks.slice(0, 128)) {
-              const pending = this.pending.get(ack.id)
-              if (!pending?.claimed) continue
-              this.pending.delete(ack.id)
-              // A rejected submit can have passed another plugin's gate; do not replay it.
-              if (ack.rejected) {
-                if (pending.command.kind !== 'abort') this.onUncertain(pending.command.submissionId)
-              } else pending.accepted?.()
-            }
-          }
+          settleAcks(this.pending, data.acks, (id) => this.onUncertain(id))
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)
@@ -180,30 +174,18 @@ export class CliModTransport {
    * root loads only the transport; this one, in the private directory, loads the
    * same plugin with the condition gates added. */
   conditionsPlugin(): string {
-    const root = path.join(this.directory, 'plugin')
-    if (this.created.length) return root
-    const write = (relative: string, data: string | Buffer) => {
-      const file = path.join(root, relative)
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-      fs.writeFileSync(file, data, { mode: 0o600, flag: 'wx' })
-      this.created.push(file)
-    }
-    write('.claude-plugin/plugin.json', fs.readFileSync(path.join(CLI_MOD_PLUGIN, '.claude-plugin', 'plugin.json')))
-    write('hooks/hooks.json', JSON.stringify({ modules: ['./bridge-conditions.js'] }))
-    for (const name of CONDITION_MODULES)
-      write(`hooks/${name}`, fs.readFileSync(path.join(CLI_MOD_PLUGIN, 'hooks', name)))
-    return root
+    return createConditionsPlugin(this.directory, this.created)
   }
 
   private takeCommands(): Command[] {
     const commands: Command[] = []
     for (const pending of this.pending.values()) {
-      // An arm only tags the next serialized PTY transaction. Until its
-      // ack reaches us no text has been written, so repeating the same
-      // command/id repairs a lost poll response without replaying input.
-      if (!pending.claimed || pending.command.kind === 'arm') {
+      // Same-instance recovery repeats IDs, not deliveries: the module keeps
+      // pending jobs and completed receipts. Arms can also repair a lost poll.
+      if (!pending.claimed || pending.replay || pending.command.kind === 'arm') {
         pending.progressAt ??= Date.now()
         pending.claimed = true
+        pending.replay = false
         commands.push(pending.command)
       }
     }
@@ -236,16 +218,16 @@ export class CliModTransport {
     this.armHealthDeadline()
   }
 
-  /** No clock for an absent module. Requests and command progress move the
-   * lease deadline; a claimed command has its own finite acknowledgement wait. */
+  /** Requests move the lease deadline; retained commands have a finite
+   * acknowledgement wait even while their module is unavailable. */
   private armHealthDeadline(): void {
     clearTimeout(this.timer)
     this.timer = undefined
-    if (this.closed || !this.heartbeat) return
-    let at = this.held ? Infinity : this.heartbeat + 3001
+    if (this.closed) return
+    let at = this.held || !this.heartbeat ? Infinity : this.heartbeat + 3001
     if (this.turnId === null)
       for (const item of this.pending.values()) {
-        if (item.claimed && item.progressAt !== undefined) at = Math.min(at, item.progressAt + 30_001)
+        if (item.progressAt !== undefined) at = Math.min(at, item.progressAt + 30_001)
       }
     if (at === Infinity) return
     this.timer = setTimeout(
@@ -261,14 +243,10 @@ export class CliModTransport {
 
   healthy(): boolean {
     for (const [id, pending] of this.pending) {
-      if (
-        pending.claimed &&
-        pending.progressAt !== undefined &&
-        Date.now() - pending.progressAt > 30_000 &&
-        this.turnId === null
-      ) {
+      if (pending.progressAt !== undefined && Date.now() - pending.progressAt > 30_000 && this.turnId === null) {
         this.pending.delete(id)
-        if (pending.command.kind !== 'abort') this.onUncertain(pending.command.submissionId)
+        if (!pending.claimed) pending.fallback()
+        else if (pending.command.kind !== 'abort') this.onUncertain(pending.command.submissionId)
       }
     }
     if (this.closed || !this.heartbeat) return false
@@ -283,16 +261,19 @@ export class CliModTransport {
     this.heartbeat = 0
     clearTimeout(this.timer)
     this.timer = undefined
-    this.instance = ''
     this.turnId = null
     this.resetHookConditions()
-    const pending = [...this.pending.values()]
-    this.pending.clear()
-    this.onUnavailable()
-    for (const item of pending) {
-      if (!item.claimed) item.fallback()
-      else if (item.command.kind !== 'abort') this.onUncertain(item.command.submissionId)
+    // A paused process still owns its input jobs and completed IDs. Only that
+    // same instance may recover these commands; replacement retires them.
+    for (const [id, item] of this.pending) {
+      if (item.command.kind === 'abort') this.pending.delete(id)
+      else {
+        item.replay = true
+        item.progressAt = Date.now()
+      }
     }
+    this.onUnavailable()
+    this.armHealthDeadline()
   }
 
   private recordTurn(turnId: string | null): void {
@@ -325,19 +306,20 @@ export class CliModTransport {
     deferred?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    if (submissionId && this.terminalDelivery?.needs(userText)) {
-      return this.arm(
-        submissionId,
+    const typed = (stopped = false) =>
+      this.arm(
+        submissionId!,
         () =>
-          this.terminalDelivery!.send(text, (sent) => {
-            if (sent === 'waiting') deferred?.()
-            else if (sent) accepted?.()
-            else dropped?.()
-          }),
+          this.terminalDelivery!.send(
+            text,
+            (sent) => (sent === 'waiting' ? deferred?.() : sent ? accepted?.() : dropped?.()),
+            stopped,
+          ),
         fallback,
       )
-    }
-    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId)
+    if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
+    const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
   }
 
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
@@ -350,9 +332,10 @@ export class CliModTransport {
     fallback: () => void,
     accepted?: () => void,
     submissionId?: string,
+    stopped?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    const pending = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    const pending = { ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped }
     this.pending.set(pending.command.id, pending)
     this.answerHeld()
     return true

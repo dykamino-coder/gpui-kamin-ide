@@ -20,6 +20,9 @@ export interface JournalStore {
   remove(name: string): Promise<void>
   /** Hex SHA-256 of the text. */
   hash(text: string): string
+  /** This process, named in the receipts it claims; and whether a claiming process is gone for good. */
+  runner?(): number
+  runnerGone?(runner: number): boolean
   /** A new random UUID. */
   uuid(): string
   /** The runtime's native UTF-8 length, when it has one. */
@@ -30,6 +33,8 @@ export type Receipt = {
   owner: string
   requestId: string
   state: 'running' | 'completed' | 'acknowledged'
+  /** The process that claimed it (JournalStore.runner). */
+  runner?: number
   outcome?: McpOutcome
   acknowledgedAt?: number
 }

@@ -157,6 +157,19 @@ export function handlerSummary(handler: ApprovalHandler): string {
   }
 }
 
+const SCRIPT_FILE = /[^\s\\/"'=]+\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|ps1|cmd|bat|rb|pl|php|lua|jar)(?=$|[\s"';&|])/i
+
+/** The summary in two parts: what may be cut short, and what says WHAT runs, the
+ *  script's name with its arguments, or the program's when it runs no script. */
+export function splitSummary(summary: string): [head: string, tail: string] {
+  const script = SCRIPT_FILE.exec(summary)
+  if (script) return [summary.slice(0, script.index), summary.slice(script.index)]
+  // The first word may be a quoted path with spaces.
+  const program = /^(?:"[^"]*"|'[^']*'|\S+)/.exec(summary)?.[0] ?? ''
+  const name = Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1
+  return [summary.slice(0, name), summary.slice(name)]
+}
+
 /** Handler timeout in seconds, if the declaration sets one. */
 export function handlerTimeout(handler: ApprovalHandler): number | null {
   if (!handler || typeof handler !== 'object') return null

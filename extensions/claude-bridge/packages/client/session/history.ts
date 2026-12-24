@@ -33,6 +33,8 @@ export interface HistoryPage {
   records: TranscriptRecord[]
   beforePos?: number | undefined
   nextPos?: number | undefined
+  /** The host has no readable transcript yet. Keep the current cursor. */
+  unavailable?: boolean
 }
 
 /** The `history` field of a session start: paged, from `cursor` when the client
@@ -69,7 +71,7 @@ export interface InvalidPage {
 }
 
 export type PageReading<F> =
-  | { kind: 'older'; page: F & HistoryPage }
+  | { kind: 'older'; page: F & HistoryPage & { beforePos: number } }
   | { kind: 'segment'; page: HistoryPage }
   | { kind: 'invalid'; older: boolean; page: InvalidPage }
 
@@ -81,7 +83,7 @@ const record = (value: unknown): boolean => typeof value === 'object' && value !
  *  before anyone reads them: the range is strings, positions are whole
  *  numbers, records an array of objects (their blocks, of any kind, are kept
  *  as they are). Anything else is `invalid`, never a page. */
-export function historyPage<F extends { fromTs?: unknown; toTs?: unknown; records?: unknown; beforePos?: unknown; nextPos?: unknown }>(
+export function historyPage<F extends { fromTs?: unknown; toTs?: unknown; records?: unknown; beforePos?: unknown; nextPos?: unknown; bytesRead?: unknown; endPos?: unknown; unavailable?: unknown }>(
   frame: F,
 ): PageReading<F> {
   const older = frame.beforePos !== undefined
@@ -89,18 +91,28 @@ export function historyPage<F extends { fromTs?: unknown; toTs?: unknown; record
   const toTs = typeof frame.toTs === 'string' ? frame.toTs : ''
   const beforePos = older && position(frame.beforePos) ? (frame.beforePos as number) : undefined
   const reason =
-    typeof frame.fromTs !== 'string' || typeof frame.toTs !== 'string'
+    frame.fromTs !== fromTs || frame.toTs !== toTs
       ? 'the page range is not a pair of strings'
       : !position(frame.beforePos) || !position(frame.nextPos)
         ? 'a page position is not a whole number'
-        : !Array.isArray(frame.records)
-          ? 'the records are not a list'
-          : !frame.records.every(record)
-            ? 'a record is not an object'
-            : null
+        : frame.unavailable !== undefined && typeof frame.unavailable !== 'boolean'
+          ? 'unavailable must be boolean'
+          : !Array.isArray(frame.records)
+            ? 'the records are not a list'
+            : !frame.records.every(record)
+              ? 'a record is not an object'
+              : null
   if (reason) return { kind: 'invalid', older, page: { fromTs, toTs, ...(older ? { beforePos } : {}), reason: `Invalid history page: ${reason}` } }
   // An older page goes on whole: the window it extends reads its other fields.
-  if (older) return { kind: 'older', page: frame as F & HistoryPage }
+  if (older) {
+    const page = frame as F & HistoryPage & { beforePos: number }
+    // In 6.3.267 a mirror can ask for the preceding live page before the
+    // watcher knows its file. A real read always reports endPos, even at EOF.
+    if (page.beforePos > 0 && !fromTs && !toTs && !page.records.length &&
+        page.nextPos === 0 && page.bytesRead === 0 && page.endPos === undefined)
+      return { kind: 'older', page: { ...page, unavailable: true } }
+    return { kind: 'older', page }
+  }
   return {
     kind: 'segment',
     page: { fromTs, toTs, records: frame.records as TranscriptRecord[], nextPos: frame.nextPos as number | undefined },

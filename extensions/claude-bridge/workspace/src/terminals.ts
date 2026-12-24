@@ -5,6 +5,7 @@ import { PtySessions, pickProfile } from '@kamin/bridge-host/pty-sessions'
 import { discoverShells, type ShellProfile } from '@kamin/bridge-host/shells'
 import { TerminalScreen, TerminalSnapshotCache, SCROLLBACK } from './terminal-screen.js'
 import type { ClientFrame, ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
+import { invokeFailure, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
 
 const SENDS = new Set(['pty:write', 'pty:resize', 'pty:kill', 'workspace:terminal-sync'])
 const INVOKES = new Set(['shells:list', 'pty:spawn'])
@@ -164,10 +165,9 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
           try {
             if (frame.args.length !== (frame.channel === 'pty:spawn' ? 1 : 0)) throw new Error('Invalid terminal argument count')
             const result = frame.channel === 'shells:list' ? await this.shells() : await this.spawn(frame.args[0])
-            await attachment.deliver({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
+            await attachment.deliver(invokeResult(frame, result))
           } catch (error) {
-            await attachment.deliver({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
-              ok: false, error: error instanceof Error ? error.message : 'Terminal operation failed' })
+            await attachment.deliver(invokeFailure(frame, error, 'Terminal operation failed'))
           }
           return
         }

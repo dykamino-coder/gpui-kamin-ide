@@ -1,10 +1,9 @@
-// Хостовые черновики подключаются только к браузерной оболочке общего composer.
+// The native and browser pages bind the same SDK to their host transport.
 import { signal } from '@preact/signals'
 import { inv, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
-import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
-import type { WorkspaceDraftWireReply, WorkspaceDraftWireState, WorkspaceDraftState } from '@kamin/bridge-contracts/workspace-draft'
+import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import { withReturned } from '@kamin/bridge-submissions'
 import { activeTabId } from '../signals/tabs'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
@@ -33,12 +32,25 @@ function migrateLegacy(id: string): void {
   void client.edit(id, value => withReturned(value, draft).draft).then(() => clearLegacyDraft(id),
     error => console.warn('An earlier draft stays in this document until the host takes it', error))
 }
-const client = new WorkspaceDraftClient({
-  get: id => inv('workspace:draft:get', id) as Promise<WorkspaceDraftState>,
-  update: (id, base, value) => inv('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftWireReply>,
-}, () => { revision.value++ })
+let client: WorkspaceDraftClient
+function retainDrafts(keep: ReadonlySet<string>): void {
+  for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
+  const current = notices.peek()
+  if (!current.size) return
+  const retained = new Map([...current].filter(([id]) => keep.has(id)))
+  if (retained.size !== current.size) notices.value = retained
+}
 
 export function connectDrafts(): void {
+  client = connectWorkspaceDrafts({
+    invoke: inv,
+    on: sub,
+    onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
+  }, {
+    changed: () => { revision.value++ },
+    notice: setNotice,
+    retained: retainDrafts,
+  }).client
   installInputDraftPort({ watch: (id, apply) => {
     const unwatch = client.watch(id, apply)
     migrateLegacy(id)
@@ -47,19 +59,6 @@ export function connectDrafts(): void {
     edit: (id, change) => { void client.edit(id, change) },
     restore: (id, value) => client.restore(id, value),
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
-  sub('workspace:draft:state', (id, state) => client.observe(id as string, state as WorkspaceDraftWireState))
-  sub('workspace:draft:notice', (id, text) => { if (typeof id === 'string' && typeof text === 'string') setNotice(id, text) })
-  sub('bridge:reconnected', () => client.refresh())
-  sub('tab:list-changed', list => {
-    const ids = (list as { id: string }[]).map(tab => tab.id)
-    const keep = client.retain(ids)
-    for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
-    const current = notices.peek()
-    if (!current.size) return
-    const retained = new Map([...current].filter(([id]) => keep.has(id)))
-    if (retained.size !== current.size) notices.value = retained
-  })
-  vscodeApi.onDisconnect?.(() => client.disconnected())
 }
 
 const PREVIEW_CHARS = 80

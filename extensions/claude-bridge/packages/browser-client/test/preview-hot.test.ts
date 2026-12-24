@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { connectHot } from '../src/preview/hot'
+import { readDevServerMessage } from '../src/preview/dev-server'
 
 type FakeSocket = { onmessage?: (event: { data: string }) => void; close(): void }
 let socket: FakeSocket | undefined
@@ -59,6 +60,24 @@ test('two compilers: a rebuild of the other remote neither checks nor remounts t
 test('two compilers: a rebuild of this remote checks and applies its update', async () => {
   const { calls, dispose, build } = remote('aaaa', 'dddd')
   await build('dddd' + 'bbbb')
+  assert.deepEqual(calls, { check: 1, applied: 1, invalidated: 0 })
+  dispose()
+})
+
+test('the dev-server reader keeps only the messages the hot runtime acts on', () => {
+  assert.deepEqual(readDevServerMessage('{"type":"hash","data":"abc"}'), { type: 'hash', data: 'abc' })
+  assert.deepEqual(readDevServerMessage('{"type":"hash"}'), { type: 'hash', data: '' })
+  assert.deepEqual(readDevServerMessage('{"type":"ok"}'), { type: 'ok' })
+  assert.deepEqual(readDevServerMessage('{"type":"still-ok","data":1}'), { type: 'still-ok' })
+  assert.deepEqual(readDevServerMessage('{"type":"invalid"}'), { type: 'invalid' })
+  for (const raw of ['not json', 'null', '7', '"ok"', '{"type":"progress"}', '{}']) assert.equal(readDevServerMessage(raw), null)
+})
+
+test('a message that is not an object neither breaks the socket nor skips the next build', async () => {
+  const { calls, dispose, build } = remote('aaaa', 'dddd')
+  socket!.onmessage?.({ data: 'null' })
+  socket!.onmessage?.({ data: '{"type":"progress"}' })
+  await build('dddd')
   assert.deepEqual(calls, { check: 1, applied: 1, invalidated: 0 })
   dispose()
 })

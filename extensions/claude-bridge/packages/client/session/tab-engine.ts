@@ -1,3 +1,4 @@
+import type { StartFrameFields } from './start.js'
 import { historyModel } from './model-label.js'
 import { cachePosition } from './jsonl-cache-order.js'
 
@@ -39,6 +40,8 @@ export class TabEngine implements StartFields {
     chosenModel: string | null
   } | null = null
   heldModelLists = new Map<AgentEngine, boolean>()
+  /** A pick or a model list request waits for the session. */
+  get unsent(): boolean { return !!this.unsentEffort || !!this.unsentPick || this.heldModelLists.size > 0 }
 
   changeEffort(effort: string): boolean {
     if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false
@@ -50,10 +53,12 @@ export class TabEngine implements StartFields {
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
     const engine = picked ?? this.getEngine()
     const switching = engine !== this.getEngine()
+    // One switch at a time: another while one runs (a second click) is not sent; the page shows the running one.
+    if (switching && this.switchUndo) return
     const basePrompt = this.host.basePrompt()
     const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
     const sent = this.host.authenticated() && this.host.port.send(switching
-      ? { type: 'session:switch-engine', ...common, engine, ...(shownTurn === undefined ? {} : { shownTurn }) }
+      ? { type: 'session:switch-engine', ...common, engine, keepHistory: true, ...(shownTurn === undefined ? {} : { shownTurn }) }
       : { type: 'session:change-model', ...common })
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn }
@@ -169,7 +174,7 @@ export class TabEngine implements StartFields {
     this.host.infoChanged(effort, model)
   }
 
-  startFields(): Record<string, unknown> {
+  startFields(): StartFrameFields {
     const effort = this.unsentEffort || this.lastEffort || this.host.config.effort
     if (this.host.conversationId() && !this.host.pendingNewConversation())
       return { ...(this.engine ? { engine: this.engine } : {}), ...(effort ? { effort } : {}) }

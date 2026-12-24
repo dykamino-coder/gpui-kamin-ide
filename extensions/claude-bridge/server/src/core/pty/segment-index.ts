@@ -1,5 +1,11 @@
+import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntry, ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
+import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 import type { ChildAgentRecord } from './child-agent-index'
+import {
+  NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
+  SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS,
+} from '@kamin/bridge-client/transcript'
 // The streaming builder lives beside; existing importers keep this path.
 export { SegmentIndexBuilder } from './segment-index-builder'
 
@@ -9,6 +15,8 @@ export interface SegmentIndex {
    *  compaction cut is timed from its prompt in the next segment too. */
   boundaries: SegmentBoundary[]
   agentRows?: unknown[]
+  /** The Todos and Plan lists of the whole transcript. */
+  lists?: TaskHistory
   /** Every child agent of the session at any depth, independent of the open reader. */
   childAgents?: ChildAgentRecord[]
   /** One count per segment, including the open segment. */
@@ -20,65 +28,6 @@ export interface SegmentBoundary {
   pos?: number
   turnStart?: string
 }
-
-// Bookkeeping types the CLI emits per turn/tick that draw nothing in the chat.
-// INTENTIONALLY a superset of the webview's NON_RENDERING_ENTRY_TYPES (utils.ts):
-// the two live in different packages (server vs webview) with no shared runtime
-// module to import, so this cannot be the same array. The extra members here
-// (agent-color, tag, worktree-state, …) all render `null` in the webview anyway,
-// so excluding them from the count is additively-correct, never wrong. A future
-// divergence only mis-counts a badge — it can't affect what renders. If strict
-// sync is ever needed, add a cross-package diff-test rather than sharing the literal.
-const NON_RENDERING = new Set<string>([
-  'last-prompt',
-  'permission-mode',
-  'queue-operation',
-  'file-history-snapshot',
-  'ai-title',
-  'custom-title',
-  'agent-name',
-  'summary',
-  'mode',
-  'todo-snapshot',
-  'compact-summary',
-  'tool-call-error',
-  'attribution-snapshot',
-  'agent-color',
-  'agent-setting',
-  'tag',
-  'task-summary',
-  'pr-link',
-  'worktree-state',
-  'content-replacement',
-  'progress',
-  'speculation-accept',
-  'session-owner',
-  'resume-head-vouch',
-  'repl-mode',
-  'api-request',
-  'api-request-shape',
-  'api-request-blob',
-  'api-request-resumed',
-  'api-request-route',
-  'cost-state',
-  'atis-latch',
-  'tools-used',
-  // CLI 2.1.323+ session lineage and data-flow bookkeeping.
-  'derived-from',
-  'data-flow-records',
-  'data-flow-incomplete',
-])
-
-// CLI-synthesised placeholder texts that never render as a bubble (mirrors
-// SYNTHETIC_USER_TEXTS). A lone-synthetic turn is invisible.
-const SYNTHETIC_TEXTS = new Set<string>([
-  '[Request interrupted by user]',
-  '[Request interrupted by user for tool use]',
-  '[Skipped by user]',
-  'No response requested.',
-  '(no content)',
-  '[Tool result missing due to internal error]',
-])
 
 // User turns whose text is ONLY CLI noise wrappers (slash-command echoes, local
 // caveats, system-reminders, injected skill bodies) — the model reads them, the
@@ -171,9 +120,10 @@ export function isPromptEntry(e: JsonlEntry): boolean {
  *  segment folds into the previous slot rather than desyncing the pairing, which
  *  would otherwise mislabel every later segment and load the wrong ts range. */
 export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): SegmentIndex {
+  let counter = new ConversationMessageCounter()
   const countRange = (from: number, to: number): number => {
     let n = 0
-    for (let i = from; i < to; i++) if (isVisibleEntry(all[i]!)) n++
+    for (let i = from; i < to; i++) n += counter.add(all[i]!)
     return n
   }
   const boundaries: SegmentBoundary[] = []
@@ -194,8 +144,9 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
   for (let k = 0; k < boundaryIdx.length; k++) {
     const from = boundaryIdx[k]! + 1 // skip the boundary divider row itself
     const to = k + 1 < boundaryIdx.length ? boundaryIdx[k + 1]! : all.length
-    const segCount = countRange(from, to)
     const ts = String(all[boundaryIdx[k]!]?.timestamp ?? '')
+    if (ts) counter = new ConversationMessageCounter()
+    const segCount = countRange(from, to)
     if (ts) {
       counts.push(current) // close the slot this boundary ends
       const turnStart = promptBefore(boundaryIdx[k]!)

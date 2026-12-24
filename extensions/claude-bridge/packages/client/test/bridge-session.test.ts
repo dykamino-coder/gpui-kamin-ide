@@ -1,7 +1,7 @@
 // The public session API end to end against a scripted server: connect, start,
 // send, receipt, reconnect with resume, held messages, close.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { BridgeSession, CLOSED_WARNING, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../host.js'
+import { BridgeSession, CLOSED_WARNING, MAX_RESUME_FAILURES_BEFORE_FRESH, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
@@ -17,6 +17,74 @@ function session(extra: Partial<ConstructorParameters<typeof BridgeSession>[0]> 
   chat.onReceipt((update) => receipts.push(update))
   return { chat, net, receipts }
 }
+
+it.each(['claude', 'codex', 'antigravity'])('keeps the switched chat on %s across a reconnect', async (engine) => {
+  const old = engine === 'claude' ? 'codex' : 'claude'
+  const { chat, net } = session({ engine: old, model: 'previous', start: () => ({ engine: old, model: 'previous' }) })
+  chat.connect()
+  const socket = net.latest()
+  socket.open()
+  socket.frame({ type: 'session:restarted', sessionId: 'early', engine })
+  expect(chat.sessionId).toBeUndefined()
+  socket.frame({ type: 'session:created', sessionId: 's1' })
+  socket.frame({ type: 'session:conversation-id', sessionId: 's1', conversationId: 'chat', revision: 3 })
+  socket.frame({ type: 'session:restarted', sessionId: '' })
+  expect(chat.sessionId).toBe('s1')
+  chat.send({ type: 'session:switch-engine', engine, model: 'next' })
+  socket.frame({ type: 'jsonl:status', status: 'watching', sessionId: 's2', conversationId: 'chat', revision: 1, segmentIndex: { segments: [] } })
+  socket.frame({ type: 'session:restarted', sessionId: 's2', engine, model: 'next' })
+  expect(chat.sessionId).toBe('s2')
+  socket.frame({ type: 'session:conversation-id', sessionId: 's2', conversationId: 'chat', revision: 1 })
+  expect(chat.history.segmentIndex).toEqual({ segments: [] })
+  socket.frame({ type: 'session:activity', sessionId: 's2', isWorking: true })
+  socket.frame({ type: 'session:activity', sessionId: 's1', isWorking: false })
+  socket.frame({ type: 'session:exit', sessionId: 's1' })
+  expect(chat.working).toBe(true)
+  expect(chat.sessionId).toBe('s2')
+  socket.drop()
+  await vi.advanceTimersByTimeAsync(1000)
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:resume', conversationId: 'chat', engine })
+  expect(net.latest().sent[0]).not.toHaveProperty('model')
+  chat.close()
+})
+
+it('can disconnect on the switch receipt itself and resume the joining journal before any later frame', async () => {
+  const { chat, net } = session({ engine: 'claude', conversationId: 'source' })
+  chat.connect()
+  const socket = net.latest()
+  socket.open()
+  socket.frame({ type: 'session:created', sessionId: 's1' })
+  const seen: Array<string | null> = []
+  chat.onState((state) => {
+    if (state.sessionId === 's2') seen.push(chat.conversationId)
+  })
+  socket.frame({ type: 'session:restarted', sessionId: 's2', engine: 'codex', conversationId: 'target', revision: 1 })
+  socket.drop()
+  await vi.advanceTimersByTimeAsync(1000)
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:resume', conversationId: 'target', engine: 'codex' })
+  expect(seen).toEqual(['target'])
+  chat.close()
+})
+
+it('reconnects a restarted, still unnamed chat with the last confirmed model and session', async () => {
+  const { chat, net } = session({ engine: 'claude', model: 'previous' })
+  chat.connect()
+  const socket = net.latest()
+  socket.open()
+  socket.frame({ type: 'session:created', sessionId: 's1' })
+  socket.frame({ type: 'session:restarted', sessionId: 's2', engine: 'codex', model: 'next' })
+  socket.frame({ type: 'session:model-changed', sessionId: 's2', model: 'current', inPlace: true })
+  socket.frame({ type: 'session:model-changed', sessionId: 's1', model: 'late' })
+  chat.send({ type: 'session:switch-engine', engine: 'antigravity' })
+  socket.frame({ type: 'session:engine-switch-failed', error: 'unavailable' })
+  socket.drop()
+  await vi.advanceTimersByTimeAsync(1000)
+  net.latest().open()
+  expect(net.latest().sent[0]).toMatchObject({ type: 'session:create', previousSessionId: 's2', engine: 'codex', model: 'current' })
+  chat.close()
+})
 
 it('names its previous session when a chat without a conversation reconnects', async () => {
   const { chat, net } = session({ engine: 'antigravity' })
@@ -168,24 +236,24 @@ it('a refusal that would repeat is held instead of retried', async () => {
 })
 
 it('answers a client tool call, or denies it without a handler', async () => {
-  const answered = session({ toolCall: async (call) => ({ echoed: call.name }) })
+  const answered = session({ toolCall: async (call) => ({ echoed: call.toolName, input: call.input }) })
   answered.chat.connect()
   answered.net.latest().open()
   answered.net.latest().frame({ type: 'session:created', sessionId: 's', mcpTaskOwner: 'o' })
-  answered.net.latest().frame({ type: 'mcp:call', requestId: 'r1', name: 'read', taskOwner: 'o', sessionId: 's' })
+  answered.net.latest().frame({ type: 'mcp:call', requestId: 'r1', toolName: 'read', taskOwner: 'o', sessionId: 's' })
   await vi.advanceTimersByTimeAsync(0)
   expect(answered.net.latest().last('mcp:response')).toEqual({
     type: 'mcp:response',
     requestId: 'r1',
     taskOwner: 'o',
     sessionId: 's',
-    result: { echoed: 'read' },
+    result: { echoed: 'read', input: {} }, // the server sent no arguments: an empty input
   })
   const denied = session()
   denied.chat.connect()
   denied.net.latest().open()
   denied.net.latest().frame({ type: 'session:created', sessionId: 's2' })
-  denied.net.latest().frame({ type: 'mcp:call', requestId: 'r2', name: 'read' })
+  denied.net.latest().frame({ type: 'mcp:call', requestId: 'r2', toolName: 'read' })
   await vi.advanceTimersByTimeAsync(0)
   expect(denied.net.latest().last('mcp:denied')).toMatchObject({ requestId: 'r2', reason: 'This client executes no tools' })
   answered.chat.close()
@@ -200,5 +268,22 @@ it('a session the server never confirms is torn down and retried', async () => {
   expect(net.sockets[0]!.closed).toEqual({ code: 1006 })
   await vi.advanceTimersByTimeAsync(1000)
   expect(net.sockets).toHaveLength(2)
+  chat.close()
+})
+
+it('takes a message the ending session returns, also when that exit is the one that parks the chat', () => {
+  const { chat, net, receipts } = session({ conversationId: 'A' })
+  chat.connect()
+  net.latest().open()
+  for (let i = 0; i < MAX_RESUME_FAILURES_BEFORE_FRESH; i++) {
+    net.latest().frame({ type: 'session:created', sessionId: `s${i}` })
+    // The server's order: what the engine did not take, then the exit.
+    net.latest().frame({ type: 'session:submission', sessionId: `s${i}`, id: `m${i}`, text: 'unsent', state: 'cancelled', rejected: true })
+    net.latest().frame({ type: 'session:exit', sessionId: `s${i}`, code: 1 })
+  }
+  expect(chat.state.status).toBe('error')
+  expect(receipts.map((row) => [row.id, row.state, row.rejected, row.text])).toEqual(
+    Array.from({ length: MAX_RESUME_FAILURES_BEFORE_FRESH }, (_, i) => [`m${i}`, 'cancelled', true, 'unsent']),
+  )
   chat.close()
 })

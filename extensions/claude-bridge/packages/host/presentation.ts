@@ -1,12 +1,11 @@
 import { endSubmission, obsoleteSubmission, reconcileReturn } from '@kamin/bridge-submissions'
-import { TranscriptClaims } from '@kamin/bridge-client/session/transcript-claims'
+import { QuestionLedger, TranscriptClaims } from '@kamin/bridge-client/transcript'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, SubmissionWindow, type DraftRef, type Held, type Receipt, type SentDraft, type WindowLimits } from './submission-window.js'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
-import { QuestionLedger } from '@kamin/bridge-client/session/question-ledger'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { confirmedReceiptIds, LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
@@ -21,7 +20,7 @@ function trackPending(tabs: Map<string, Set<string>>, tabId: string, id: string)
   if (ids) ids.add(id)
   else tabs.set(tabId, new Set([id]))
 }
-const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:title', 'connection-state-changed'])
+const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200

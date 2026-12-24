@@ -31,6 +31,7 @@ import {
   readEffectivePluginManifest,
 } from './plugin-helpers'
 import { MonitorLog, type MonitorLine } from '@kamin/bridge-contracts/monitor-log'
+import { emitPageEvent, type PageEventArgs, type PageEventChannel } from '@kamin/bridge-contracts/page-events'
 
 let nextLine = 0
 const MAX_PENDING_LINE_CHARS = 64 * 1024
@@ -83,9 +84,9 @@ export function setMonitorsWindow(w: BrowserWindow | null): void {
   mainWindow = w
 }
 
-function broadcast(channel: string, payload: unknown): void {
+function broadcast<C extends PageEventChannel>(channel: C, ...args: PageEventArgs<C>): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
-  mainWindow.webContents.send(channel, payload)
+  emitPageEvent(mainWindow.webContents, channel, ...args)
 }
 
 function flushClaudeNotifications(inst: MonitorInstance): void {

@@ -27,7 +27,7 @@ it('renders only server-advertised actions, including an empty or absent list', 
     actions: ['cancel', 'push'],
   })
   act(() => render(<SubmissionBadge entry={{ submissionId: 'capabilities' } as JsonlEntryData} />, root))
-  expect([...root.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Cancel', 'Send now'])
+  expect([...root.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Send now', 'Cancel'])
   expect(root.querySelector('button[title*="without interrupting"]')).not.toBeNull()
   act(() =>
     receiveSubmission('tab', {
@@ -46,6 +46,17 @@ it('renders only server-advertised actions, including an empty or absent list', 
   act(() => render(<SubmissionBadge entry={{ submissionId: 'legacy' } as JsonlEntryData} />, root))
   expect(root.querySelectorAll('button')).toHaveLength(0)
 })
+it('says a message went into the running turn, also once it is read; a queued one says Queued', () => {
+  activeTabId.value = 'tab'
+  receiveSubmission('tab', { id: 'cut', text: 'clarify', state: 'queued', actions: ['cancel', 'push'] })
+  act(() => render(<SubmissionBadge entry={{ submissionId: 'cut' } as JsonlEntryData} />, root))
+  expect(root.querySelector('[role="status"]')!.textContent).toContain('Queued')
+  act(() => receiveSubmission('tab', { id: 'cut', state: 'sending', cutIn: true, actions: [] }))
+  expect(root.querySelector('[role="status"]')!.textContent).toContain('Sent into the running turn')
+  act(() => receiveSubmission('tab', { id: 'cut', state: 'read', committed: true, actions: [] }))
+  expect(root.querySelector('[role="status"]')!.textContent).toContain('Sent into the running turn')
+  expect(root.querySelectorAll('button')).toHaveLength(0)
+})
 it('sends Dismiss to the receipt owner instead of deleting local state', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', {
@@ -59,7 +70,7 @@ it('sends Dismiss to the receipt owner instead of deleting local state', () => {
   expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'old', 'dismiss')
   expect(submissions.value.get('tab')![0].state).toBe('uncertain')
 })
-it('renders the original message before its status, reason and actions', () => {
+it('puts the queue caption, the reason and the actions under the message', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', {
     id: 'order',
@@ -84,6 +95,7 @@ it('renders the original message before its status, reason and actions', () => {
   const text = root.querySelector('.entry-text')!
   const status = root.querySelector('[role="status"]')!
   expect(text.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(text.compareDocumentPosition(root.querySelector('.submission-actions')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(root.textContent!.indexOf('CLI is waiting')).toBeLessThan(root.textContent!.indexOf('Open terminal'))
 })
 it('shows the dialog action with its epoch and removes it when that state ends', () => {

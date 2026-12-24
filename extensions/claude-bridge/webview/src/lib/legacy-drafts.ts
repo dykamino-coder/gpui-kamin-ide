@@ -3,7 +3,7 @@
 // the host's draft port they are read once per tab, checked by the library's
 // one draft check and joined into the host's draft; the text is never dropped
 // and an attachment that fails the check is named in the draft notice.
-import { canRestorePreview } from './upload-reference'
+import { canRestorePreview } from '@kamin/bridge-client/composer'
 import { storage } from './storage'
 import { draftOf, hasImageDataPrefix, unrestoredNotice, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 

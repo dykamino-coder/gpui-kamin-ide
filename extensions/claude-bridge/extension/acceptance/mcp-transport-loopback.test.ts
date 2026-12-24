@@ -121,7 +121,7 @@ describe('INC-2026-0080 local transport acceptance', () => {
     const bridge = await loopback()
     bridge.client.pause()
     let frames = 0
-    while (sendToClient(bridge.server, { type: 'synthetic-load', text: 'x'.repeat(128 * 1024) })) {
+    while (sendToClient(bridge.server, { type: 'session:output', data: 'x'.repeat(128 * 1024) })) {
       frames++
       if (frames > 1000) throw new Error('Socket never reached its bounded send budget')
     }

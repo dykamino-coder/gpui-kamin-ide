@@ -1,12 +1,13 @@
 // Session-scoped projection of the execution owners. Never consumes BashOutput.
-import { pendingMcpCalls, redeliverCallsMissingFromReport } from './session-mcp-call'
+import { pendingMcpCalls } from './session-mcp-call'
+import { holdForPerson, reconcileReportedCalls } from './mcp-call-report'
 import { mcpTasks } from './mcp-tasks'
 import { taskPending } from './mcp-task-record'
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
 import { shellCommand, type CommandReport, type CommandSnapshot } from '@kamin/bridge-contracts/commands'
 
-const reports = new Map<string, { shells: CommandReport['shells']; ws: PtySession['ws'] }>()
+const reports = new Map<string, { shells: CommandReport['shells']; ws: WeakRef<PtySession['ws']> }>()
 const output = new Map<string, string>()
 const OUTPUT_CAP = 16 * 1024
 const MAX_RETAINED = 256
@@ -37,10 +38,14 @@ export function rememberCommandResult(session: PtySession, id: string, result: u
 export async function acceptCommandReport(session: PtySession, report: CommandReport): Promise<void> {
   if (!report || !Array.isArray(report.calls) || !Array.isArray(report.shells)) return
   // The client caps its list at 128; only a complete list proves absence.
-  if (report.calls.length < 128) {
-    const held = new Set(report.calls.map((call) => call?.id).filter((id): id is string => typeof id === 'string'))
-    redeliverCallsMissingFromReport(session, held)
-  }
+  const ids = report.calls.map((call) => call?.id).filter((id): id is string => typeof id === 'string')
+  const instance = typeof report.instance === 'string' && report.instance.length <= 64 ? report.instance : undefined
+  reconcileReportedCalls(session, report.calls.length < 128 ? new Set(ids) : undefined, instance)
+  holdForPerson(
+    session,
+    new Set(report.calls.filter((call) => call?.waiting === true).map((call) => call.id)),
+    new Set(ids),
+  )
   const key = owner(session)
   const shells = report.shells
     .slice(0, 100)
@@ -70,7 +75,8 @@ export async function acceptCommandReport(session: PtySession, report: CommandRe
       tool: s.tool.slice(0, 64),
       output: s.output.slice(-OUTPUT_CAP),
     }))
-  const latest = { shells, ws: session.ws }
+  // Cached metadata outlives its executor, not the socket and its chat listeners.
+  const latest = { shells, ws: new WeakRef(session.ws) }
   reports.delete(key)
   reports.set(key, latest)
   // Bounded metadata, refreshed when the execution owner changes.
@@ -143,7 +149,7 @@ export async function commandSnapshot(session: PtySession): Promise<CommandSnaps
   const latest = reports.get(owner(session))
   for (const shell of latest?.shells ?? []) {
     if (shell.hiddenFromCommands) continue
-    commands.push(shellCommand(shell, latest!.ws !== session.ws || session.ws.readyState !== 1))
+    commands.push(shellCommand(shell, latest!.ws.deref() !== session.ws || session.ws.readyState !== 1))
   }
   commands.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt)
   return { sessionId: session.id, commands }

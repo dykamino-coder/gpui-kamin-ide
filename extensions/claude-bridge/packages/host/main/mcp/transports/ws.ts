@@ -11,6 +11,7 @@ import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { TransportContext } from './context'
 import { awaitMcpReply, endMcpStream, withProgressToken } from './request-deadline'
+import { acceptInitialize, initializeRequest } from './handshake'
 
 export async function connectWs(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -22,7 +23,7 @@ export async function connectWs(ctx: TransportContext, id: string): Promise<void
     for (const [k, v] of Object.entries(state.config.headers)) headers[k] = resolveEnvVars(v)
   }
   if (state.config.oauth) {
-    const tokens = loadTokens(id)
+    const tokens = loadTokens(url)
     if (tokens) headers['Authorization'] = `Bearer ${tokens.access_token}`
   }
 
@@ -58,18 +59,7 @@ export async function connectWs(ctx: TransportContext, id: string): Promise<void
 
   // initialize
   ctx.appendLog(id, 'info', '[ws] → initialize')
-  const initResult: any = await wsJsonRpc(ctx, id, {
-    jsonrpc: '2.0', id: state.nextRequestId++, method: 'initialize',
-    params: {
-      protocolVersion: '2024-11-05',
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: 'open-claude-bridge', version: '4.0.0' },
-    },
-  })
-  state.capabilities = initResult?.capabilities ?? {}
-  ctx.appendLog(id, 'info', initResult?.serverInfo?.name
-    ? `[ws] ← initialize ok: server "${initResult.serverInfo.name}" v${initResult.serverInfo.version ?? '?'}`
-    : '[ws] ← initialize ok')
+  acceptInitialize(ctx, id, 'ws', await wsJsonRpc(ctx, id, initializeRequest(state.nextRequestId++)))
 
   // initialized notification
   state.ws!.send(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }))
@@ -97,7 +87,7 @@ export async function callWsTool(
       jsonrpc: '2.0', id: state.nextRequestId++, method: 'tools/call',
       params: { name: toolName, arguments: input },
     })
-    return externalToolResult(result)
+    return externalToolResult(result, state.toolSchemas.get(toolName))
   } catch (err) {
     return errorResult(err instanceof Error ? err.message : String(err))
   }

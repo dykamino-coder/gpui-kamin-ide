@@ -23,7 +23,7 @@ export function mcpCallFrame(
   { toolName, input, onProgress }: Pick<PendingMcpCall, 'toolName' | 'input' | 'onProgress'>,
 ) {
   return {
-    type: 'mcp:call',
+    type: 'mcp:call' as const,
     requestId,
     toolName,
     input,

@@ -64,6 +64,7 @@ export function serviceResponse(
 }
 
 export function serviceAnswered(endpoint: NetworkEndpoint, response: ServiceResponse): boolean {
+  if (endpoint.anyResponse) return true
   if (!endpoint.expectedStatuses.includes(response.status) || !endpoint.responseChecks?.length) return false
   let body: unknown
   try {

@@ -1,43 +1,10 @@
-export interface RunningCommand {
-  id: string
-  tool: string
-  command: string
-  description?: string | undefined
-  background: boolean
-  status: 'running' | 'stopping' | 'disconnected' | 'indeterminate' | 'completed' | 'failed' | 'stopped'
-  startedAt: number
-  finishedAt?: number | undefined
-  exitCode?: number | null | undefined
-  exitSignal?: string | undefined
-  pipesOpen?: boolean
-}
-export interface CommandSnapshot {
-  sessionId: string
-  commands: RunningCommand[]
-  /** False when only local shells are known (older or disconnected server). */
-  serverAvailable?: boolean
-  /** The session's commands could not be read this time (dashboard feed). */
-  error?: string
-}
-export interface ShellSnapshot {
-  id: string
-  tool: string
-  command: string
-  description?: string
-  startedAt: number
-  finishedAt?: number
-  exitCode?: number | null
-  exitSignal?: string
-  stopped?: boolean
-  pipesOpen?: boolean
-  hiddenFromCommands?: boolean
-  running: boolean
-  output: string
-}
-export interface CommandReport {
-  calls: Array<{ id: string; output: string }>
-  shells: ShellSnapshot[]
-}
+import type { RunningCommand, ShellSnapshot } from '@kamin/bridge-client/protocol'
+export type {
+  CommandReport,
+  CommandSnapshot,
+  RunningCommand,
+  ShellSnapshot,
+} from '@kamin/bridge-client/protocol'
 
 /** The local view and remote command feed use the same terminal state. */
 export function shellCommand(shell: ShellSnapshot, disconnected = false): RunningCommand {

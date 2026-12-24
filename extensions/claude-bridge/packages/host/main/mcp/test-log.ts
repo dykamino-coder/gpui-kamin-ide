@@ -5,6 +5,7 @@
 // staring at a 30-second timeout. The buffer survives reconnects.
 
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 /** A single line in the per-server connection log. Shown in the "Test" pane
  *  so the user can see what happened during connect instead of just staring
@@ -44,7 +45,7 @@ export function appendLog(
     state.testLog.shift()
   }
   if (!window.isDestroyed()) {
-    window.webContents.send('mcp:test-log', { id, entry })
+    emitPageEvent(window.webContents, 'mcp:test-log', { id, entry })
   }
 }
 
@@ -62,6 +63,6 @@ export function clearTestLog(
   if (!state) return
   state.testLog = []
   if (!window.isDestroyed()) {
-    window.webContents.send('mcp:test-log-cleared', { id })
+    emitPageEvent(window.webContents, 'mcp:test-log-cleared', { id })
   }
 }

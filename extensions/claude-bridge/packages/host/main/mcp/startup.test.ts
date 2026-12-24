@@ -40,6 +40,10 @@ beforeEach(async () => {
     expect(new URL(url).origin).toBe('https://fixture.invalid')
     const route = new URL(url).pathname.slice(1)
     const body = JSON.parse(String(options.body))
+    // A handshake-era server: the stateless probe is refused as the TypeScript SDK does before initialize.
+    if (body.method === 'server/discover') {
+      return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Bad Request: Server not initialized' } }, { status: 400 })
+    }
     calls.push(route + '/' + body.method)
     if (body.method === 'initialize') await pendingHandshakes.get(route)
     const first = firstStatus.get(route)

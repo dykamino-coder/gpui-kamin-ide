@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ClientToServerMsg } from '../types/ws'
-import { sleepAction } from './session-ws-policy'
+import { actionInSleep, sleepAction } from './session-ws-policy'
 const expected = {
   'agent:set-default-engine': 'pass',
   'codex:models': 'pass',
@@ -12,8 +12,8 @@ const expected = {
   'elicitation:response': 'ignore',
   'engine:models': 'pass',
   'hook:response': 'pass',
-  'jsonl:download-request': 'wake',
-  'jsonl:segment-request': 'wake',
+  'jsonl:download-request': 'pass',
+  'jsonl:segment-request': 'pass',
   'jsonl:subagent-select': 'ignore',
   'jsonl:sync-request': 'wake',
   'mcp:denied': 'ignore',
@@ -28,12 +28,15 @@ const expected = {
   'session:change-claude-permission-mode': 'wake',
   'session:change-effort': 'wake',
   'session:change-model': 'wake',
+  'client-elicitation:cancel': 'pass',
+  'client-elicitation:request': 'pass',
   'session:codex-collaboration': 'wake',
   'session:config-ready': 'wake',
   'session:conversation-id-ack': 'ignore',
   'session:create': 'release',
   'session:delete-data': 'pass',
   'session:drawn': 'ignore',
+  'session:console-request': 'ignore',
   'session:end': 'release',
   'session:input': 'wake',
   'session:interrupt': 'ignore',
@@ -54,4 +57,13 @@ describe('sleep message policy', () => {
     expect(sleepAction('commands:future')).toBe('pass')
     expect(sleepAction('constructor')).toBe('wake')
   })
+})
+
+it('starts a sleeping chat for a changed permission mode, not for the one it was opened with', () => {
+  const chat = { launchConfig: { workspacePermission: 'readOnly' } } as never
+  const mode = (value: string) => ({ type: 'session:workspace-permission', mode: value })
+  expect(actionInSleep(mode('readOnly'), chat, false)).toBe('ignore')
+  expect(actionInSleep(mode('ask'), chat, false)).toBe('wake')
+  // Changed and changed back while the engine starts: the last one must reach it.
+  expect(actionInSleep(mode('readOnly'), chat, true)).toBe('wake')
 })

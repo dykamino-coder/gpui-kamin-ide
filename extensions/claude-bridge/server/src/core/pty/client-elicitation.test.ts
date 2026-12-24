@@ -33,6 +33,7 @@ function socket() {
     bufferedAmount: 0,
     send: (frame: string) => frames.push(JSON.parse(frame)),
     once: (name: string, listener: () => void) => events.once(name, listener),
+    off: (name: string, listener: () => void) => events.off(name, listener),
   } as unknown as WS
   return { ws, frames, close: () => events.emit('close') }
 }

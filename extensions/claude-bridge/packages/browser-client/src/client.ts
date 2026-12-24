@@ -1,7 +1,7 @@
 // Framework-agnostic client of one workspace host: the same socket and frame
 // transport as the bundled browser UI, plus a typed facade over the channels
 // an embedding chat UI needs. Raw invoke/send/on remain available for the rest
-// (see the channel tables in webview/src/lib/bridge-channels.ts).
+// (see the channel tables in packages/contracts/page-channels.ts and page-events.ts).
 import { createBrowserSocket, type BridgeSocket, type BridgeSocketLike, type BridgeSocketOptions, type ConnectionState } from './socket'
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
 import { sessionStorageIdentity } from './file-view'
@@ -9,8 +9,16 @@ import { deferred } from './deferred'
 import { workspaceSync } from './workspace-sync'
 import { mintTabId, openTab } from './tab-open'
 import { hostAddresses, type HostBase } from './address'
+import type { HttpFetch } from '@kamin/bridge-client/http'
+import type { SubmissionApi } from '@kamin/bridge-contracts/types'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { workspaceHttp } from './workspace-http'
 import type {
   Agent,
+  AgentEngine,
+  EngineModelsPayload,
+  EngineSwitchProgress,
+  SessionRestarted,
   BrowseProgress,
   CreatedDirectory,
   CreatedSkill,
@@ -39,7 +47,7 @@ import type {
   MonitorEvent,
   MonitorInfo,
   MonitorLine,
-  PendingPluginHookApproval,
+  PendingPluginHookApproval, ShownHookReview,
   PermissionDecision,
   PermissionRequest,
   PluginContents,
@@ -82,7 +90,7 @@ export interface WorkspaceSnapshot {
   active: TabId | null
 }
 
-export interface BridgeClient {
+export interface BridgeClient extends SubmissionApi {
   readonly connectionState: ConnectionState
   onConnectionState(listener: (state: ConnectionState) => void): Dispose
   /** Opens /bridge with the existing cookie session. Resolves when connected;
@@ -105,6 +113,7 @@ export interface BridgeClient {
   closeTab(id: TabId): void
   submitPrompt(tab: TabId, text: string, submissionId?: string, original?: unknown): void
   interrupt(tab: TabId): void
+  onMessageDisplay(listener: (tab: TabId, messageId: string, displayContent: string) => void): Dispose
   onJsonlEntries(listener: (tab: TabId, entries: JsonlEntry[]) => void): Dispose
   onStreaming(listener: (tab: TabId, entry: JsonlEntry) => void): Dispose
   onStatus(listener: (tab: TabId, status: JsonlStatus) => void): Dispose
@@ -126,8 +135,14 @@ export interface BridgeClient {
   onElicitation(listener: (tab: TabId, request: ElicitationRequest) => void): Dispose
   respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>, tab?: TabId): void
 
-  /** CLI model alias or id, e.g. 'haiku', 'opus', 'default'. Applied when the session is idle. */
-  setModel(tab: TabId, model: string): void
+  /** Request this engine's catalog and availability. Subscribe before requesting. */
+  requestEngineModels(tab: TabId, engine: AgentEngine): void
+  onEngineModels(listener: (tab: TabId, data: EngineModelsPayload) => void): Dispose
+  /** Pass the engine to continue the same chat on another engine. Omit it to stay on the current one. */
+  setModel(tab: TabId, model: string, engine?: AgentEngine): void
+  onEngineSwitchProgress(listener: (tab: TabId, data: EngineSwitchProgress) => void): Dispose
+  /** Also delivered on refusal, with engineNotice and no new session id. */
+  onSessionRestarted(listener: (tab: TabId, data: SessionRestarted) => void): Dispose
   setEffort(tab: TabId, effort: string): void
   setToolPermissionMode(tab: TabId, mode: ToolPermissionMode): void
 
@@ -223,7 +238,8 @@ export interface BridgeClient {
     test(draft: Omit<HookDraft, 'index'> & { mockPayload?: Record<string, unknown> }): Promise<HookTestResult>
     pendingPluginApprovals(): Promise<PendingPluginHookApproval[]>
     pluginApproval(pluginId: string): Promise<{ approved: boolean; hashes: string[] }>
-    setPluginApproval(pluginId: string, hashes: string[]): Promise<RestartResult>
+    /** Pass the review as it was shown: an outdated answer is refused. A bare id overwrites whatever is stored. */
+    setPluginApproval(plugin: ShownHookReview | string, hashes: string[]): Promise<RestartResult>
   }
 
   readonly preview: {
@@ -241,7 +257,13 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   const origin = new URL(options.origin ?? location.origin).origin
   const addresses = hostAddresses(options.base, origin)
   const socketUrl = addresses.ws('/bridge')
-  const request = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
+  // The host's HTTP methods, with the page's session cookie; a passed fetch replaces the runtime's.
+  const request = options.fetch
+  const http = workspaceHttp({
+    origin,
+    ...(options.base ? { base: options.base } : {}),
+    ...(request ? { fetch: ((url, init) => request(url, init as RequestInit)) as HttpFetch } : {}),
+  })
   const stateListeners = new Set<(state: ConnectionState) => void>()
   let connectionState: ConnectionState = 'closed'
   let socket: BridgeSocket | undefined
@@ -402,9 +424,20 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       if (original !== undefined) args.push(original)
       live().snd('pty-submit-text', ...args)
     },
+    onSubmission: listener => on('session:submission', (tab, update) => listener(tab as TabId, update as SubmissionUpdate)),
+    submissionAction: (...args) => live().snd('submission-action', ...args),
+    escapeSession: (...args) => live().snd('session:escape', ...args),
+    claimRefusalRestores: (...args) => client.invoke('submission:claim-restores', ...args),
+    resolveKeptRefusal: (...args) => client.invoke('submission:resolve-kept', ...args),
+    submissionDraft: (...args) => client.invoke('submission:draft', ...args),
+    dismissQueued: (...args) => client.invoke('workspace:queue-dismiss', ...args),
+    getWorkspaceDraft: (...args) => client.invoke('workspace:draft:get', ...args),
+    updateWorkspaceDraft: (...args) => client.invoke('workspace:draft:update', ...args),
     interrupt(tab) {
       live().snd('session:interrupt', tab)
     },
+    onMessageDisplay: (listener) =>
+      on('jsonl-display', (tab, id, text) => listener(tab as TabId, id as string, text as string)),
     onJsonlEntries: (listener) =>
       on('jsonl-entries', (tab, entries) =>
         listener(tab as TabId, Array.isArray(entries) ? (entries as JsonlEntry[]) : []),
@@ -441,9 +474,17 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       live().snd('elicitation-response', requestId, action, ...(tab !== undefined ? [content, tab] : content ? [content] : []))
     },
 
-    setModel(tab, model) {
-      live().snd('change-model', tab, model)
+    requestEngineModels(tab, engine) {
+      live().snd('engine:models', tab, engine)
     },
+    onEngineModels: (listener) => on('engine-models', (tab, data) => listener(tab as TabId, data as EngineModelsPayload)),
+    setModel(tab, model, engine) {
+      live().snd('change-model', tab, model, ...(engine === undefined ? [] : [engine]))
+    },
+    onEngineSwitchProgress: (listener) =>
+      on('engine-switch-progress', (tab, data) => listener(tab as TabId, data as EngineSwitchProgress)),
+    onSessionRestarted: (listener) =>
+      on('session-restarted', (tab, data) => listener(tab as TabId, data as SessionRestarted)),
     setEffort(tab, effort) {
       live().snd('change-effort', tab, effort)
     },
@@ -568,10 +609,9 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
         client.invoke<RestartResult>('hooks:delete', event, matcherIdx, handlerIdx),
       test: (draft) => client.invoke<HookTestResult>('hooks:test', draft),
       pendingPluginApprovals: () => client.invoke<PendingPluginHookApproval[]>('hooks:list-pending-plugin-approvals'),
-      pluginApproval: (pluginId) =>
-        client.invoke<{ approved: boolean; hashes: string[] }>('hooks:get-plugin-approval', pluginId),
-      setPluginApproval: (pluginId, hashes) =>
-        client.invoke<RestartResult>('hooks:set-plugin-approval', pluginId, hashes),
+      pluginApproval: (pluginId) => client.invoke<{ approved: boolean; hashes: string[] }>('hooks:get-plugin-approval', pluginId),
+      setPluginApproval: (plugin, hashes) => client.invoke<RestartResult>('hooks:set-plugin-approval', ...(typeof plugin === 'string' ? [plugin, hashes]
+        : [plugin.pluginId, hashes, { hooks: plugin.hooks?.map(({ hash }) => hash), approved: plugin.approvedHashes }])),
     },
 
     preview: {
@@ -581,20 +621,10 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
         return on('workspace:preview-state', (state) => listener(state as PreviewState))
       },
       async fetchState() {
-        const response = await request(addresses.http('/preview/state'), {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (!response.ok)
-          throw new Error(response.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
-        return (await response.json()) as PreviewState
+        return http.previewState()
       },
       async unmount() {
-        const response = await request(addresses.http('/preview/unmount'), {
-          method: 'POST',
-          credentials: 'same-origin',
-        })
-        if (!response.ok) throw new Error('Preview unmount failed')
+        await http.unmountPreview()
       },
     },
   }

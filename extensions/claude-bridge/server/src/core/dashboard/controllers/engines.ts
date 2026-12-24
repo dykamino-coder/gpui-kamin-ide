@@ -9,7 +9,8 @@ import { getDb } from '../../stats/database/lifecycle'
 import { derivedSource } from '../../stats/database/rollup'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
-import { projectAccountSnapshot } from '../../../shared/engine-observations'
+import { trustCause } from '../../network/trust-cause'
+import { projectAccountSnapshot } from '@kamin/bridge-contracts/engine-observations'
 import { observationTime } from '../../engine/observation'
 import type { EngineAuthObservation } from '../../engine/admin-driver'
 
@@ -87,6 +88,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             } catch (error) {
               account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
             }
+            // An untrusted chain names the re-signing proxy and where to upload its CA.
+            account.error = (await trustCause(descriptor.id, account.error)) ?? account.error
           }
           authAt ??= observationTime()
           let statisticsError: string | undefined

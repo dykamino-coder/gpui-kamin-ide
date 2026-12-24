@@ -10,6 +10,7 @@ import {
   args,
   attachWebSocket,
   installUpgradeHandler,
+  stopAcceptingClients,
   attachTerminalWebSocket,
   cleanupTerminal,
   attachSessionWebSocket,
@@ -22,8 +23,11 @@ import {
   SERVICE_NAME,
 } from './core'
 import type { HealthCheck } from './core'
+import type { Server } from 'node:http'
 import { errorLog } from './core/logging'
-import { getSetting, injectProxyEnv } from './core/config/settings'
+import { setHttpTimeouts } from './core/server/http-timeouts'
+import { getSetting } from './core/config/settings'
+import { engineProcessEnv } from './core/network/process-env'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
 import { registeredTimers } from './core/utils/registered-timers'
 
@@ -134,23 +138,7 @@ async function startup(): Promise<void> {
     hostname: config.host,
   })
 
-  // MCP elicitation/tool calls can legitimately hang for hours while a user
-  // decides. Node's default requestTimeout (300s in 18+) kills the connection
-  // mid-wait. We're a local bridge — not exposed — so disabling is safe.
-  try {
-    const raw = nodeServer as unknown as {
-      requestTimeout?: number
-      keepAliveTimeout?: number
-      headersTimeout?: number
-      timeout?: number
-    }
-    raw.requestTimeout = 0 // no per-request timeout
-    raw.keepAliveTimeout = 7_200_000 // 2h idle between requests on a socket
-    raw.headersTimeout = 60_000 // headers must still arrive in 60s
-    raw.timeout = 0 // legacy socket timeout off
-  } catch {
-    /* older node-server — ignore */
-  }
+  setHttpTimeouts(nodeServer as Server)
 
   server = nodeServer
 
@@ -190,16 +178,9 @@ async function startup(): Promise<void> {
     console.warn(`[bridge] db-maintenance unavailable: ${e instanceof Error ? e.message : e}`)
   }
 
-  // Pin the global ~/.claude/CLAUDE.md to the bridge default so even non-PTY
-  // CLI invocations (slash commands, /init) see the right "you're in a
-  // container, tools are remote" preamble instead of stale per-tenant content
-  // left over by older bridge builds.
-  try {
-    const { ensureGlobalBridgeClaudeMd } = await import('./core/pty/session-settings')
-    ensureGlobalBridgeClaudeMd()
-  } catch (e) {
-    console.warn(`[bridge] global CLAUDE.md init failed: ${e instanceof Error ? e.message : e}`)
-  }
+  // The user's own ~/.claude/CLAUDE.md stays as it is; only text an older Bridge wrote there goes.
+  const { removeBridgeGlobalClaudeMd } = await import('./core/pty/global-claude-md')
+  removeBridgeGlobalClaudeMd()
 
   const base = `http://${config.host}:${config.port}`
   console.log(`[bridge] Server running at ${base}`)
@@ -228,8 +209,7 @@ async function startup(): Promise<void> {
       const { execFile } = await import('child_process')
       const { promisify } = await import('util')
       const execFileAsync = promisify(execFile)
-      const env = { ...process.env, HOME: process.env.HOME || '/home/bridge' } as Record<string, string>
-      injectProxyEnv(env)
+      const env = engineProcessEnv('claude', process.env, { HOME: process.env.HOME || '/home/bridge' })
       const cli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'], 'claude')
       const { stdout } = await execFileAsync(cli.command, cli.args, {
         timeout: 10_000,
@@ -289,15 +269,13 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
   console.log('\n[bridge] Shutting down...')
-  // Hard deadline: keepAliveTimeout is 2h, so server.close() can hang on a live
-  // keep-alive socket, and a dynamic import() could stall — never let a graceful
-  // shutdown wedge the process forever. .unref() so it can't keep us alive.
+  // Hard deadline: an import() or a session's teardown could stall. .unref(): it must not keep us alive.
   setTimeout(() => {
     console.error('[bridge] Shutdown watchdog fired — forcing exit')
     process.exit(1)
   }, SHUTDOWN_WATCHDOG_MS).unref()
 
-  // Stop background jobs and session reaper
+  stopAcceptingClients()
   stopSessionReaper()
   try {
     const { stopBackgroundJobs } = await import('./core/dashboard/background-jobs')

@@ -41,7 +41,7 @@ test('browser restores named open sessions, selection and pins after real host r
     forget: { ids: ['api:removeSavedSession', 'invoke:session:remove-saved'],
       assertion: 'Forgetting one closed conversation survives a host restart and leaves the other tab intact.' },
     history: { ids: ['api:getSavedSessions', 'invoke:session:get-saved', 'api:resumeSession', 'invoke:session:resume',
-      'forward:browser-client/src/tab-open.ts#channel'],
+      'forward:packages/browser-client/src/tab-open.ts#channel'],
       assertion: 'Closed conversation retains its exact title across host restart and reopens from browser history' },
   })
   async function observe() {

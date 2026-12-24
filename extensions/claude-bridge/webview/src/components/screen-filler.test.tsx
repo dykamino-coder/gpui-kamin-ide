@@ -1,13 +1,36 @@
 // @vitest-environment jsdom
 // What a row or panel shows once: no caption repeating the row's own text or
 // style, empty states as one status line, chat text in English.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { render, type ComponentChild } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../types/jsonl'
 import { JsonlEntry } from './jsonl-viewer/JsonlEntry'
 import { PlanList } from './right-panel/PlanList'
 import { TodoList } from './right-panel/TodoList'
+
+// The machine's language must not reach the screen: every formatter that
+// falls back to the default locale gets a Russian one here, on any machine.
+const native = { DateTimeFormat: Intl.DateTimeFormat, date: Date.prototype.toLocaleString, number: Number.prototype.toLocaleString }
+const machine = (locales?: string | string[]) => (locales === undefined || (Array.isArray(locales) && !locales.length) ? 'ru-RU' : locales)
+beforeAll(() => {
+  const Format = function (locales?: string | string[], options?: Intl.DateTimeFormatOptions) {
+    return new native.DateTimeFormat(machine(locales), options)
+  } as unknown as typeof Intl.DateTimeFormat
+  Object.assign(Format, { supportedLocalesOf: native.DateTimeFormat.supportedLocalesOf })
+  Intl.DateTimeFormat = Format
+  Date.prototype.toLocaleString = function (this: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) {
+    return native.date.call(this, machine(locales), options)
+  }
+  Number.prototype.toLocaleString = function (this: number, locales?: string | string[], options?: Intl.NumberFormatOptions) {
+    return native.number.call(this, machine(locales), options)
+  }
+})
+afterAll(() => {
+  Intl.DateTimeFormat = native.DateTimeFormat
+  Date.prototype.toLocaleString = native.date
+  Number.prototype.toLocaleString = native.number
+})
 
 const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))

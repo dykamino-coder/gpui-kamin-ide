@@ -10,10 +10,29 @@ import { mintLeafCert } from '../proxy/leaf-cert'
 import { probeAddress, sanitizeNetworkError } from './probe'
 import { publicRoute, type NetworkTransport } from './transport'
 
+const fixture = vi.hoisted(() => ({ origin: '', proxy: '' }))
 vi.mock('../config/settings', () => ({
-  getSetting: () => null,
+  getSetting: (key: string) => (key === 'httpsProxy' ? fixture.proxy || null : null),
   getSettingSource: () => 'None',
   injectProxyEnv: () => {},
+}))
+// The engine card and console probe an engine's host through Bridge's upstream route.
+vi.mock('../engine/engines', () => ({
+  ADMIN_ENGINES: ['claude', 'codex', 'antigravity'].map((id) => ({
+    id,
+    network: {
+      endpoints: async () => [
+        {
+          url: fixture.origin,
+          actor: 'server',
+          purpose: 'Test',
+          required: true,
+          method: 'GET',
+          expectedStatuses: [200],
+        },
+      ],
+    },
+  })),
 }))
 const dnsState = vi.hoisted(() => ({ multi: false, duplicate: false }))
 let requests = 0
@@ -191,7 +210,10 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
     expect(result).toMatchObject({ reachable: false, stage: 'TLS', tcp: true, tls: false })
     expect(result.code).toMatch(/CERT|VERIFY/)
     expect(result.certificate?.authorized).toBe(false)
-    expect(result.error).toBeTruthy()
+    // The row names the re-signing CA and where to upload it, not a raw x509 line.
+    expect(result.error).toBe(
+      'The proxy re-signs TLS with "Network Test CA" (certificate for "origin.test"); upload its root certificate in Settings → Network / Proxy → CA Certificate.',
+    )
   })
   it('honors disabled TLS verification while showing the certificate error', async () => {
     const transport = route(proxied, false)
@@ -367,3 +389,31 @@ it.each([
     })
   },
 )
+
+describe('an engine reporting an untrusted chain (console, engine card)', () => {
+  it.each([
+    ['codex', 'Error: invalid peer certificate: UnknownIssuer'],
+    ['claude', 'API Error: unable to get local issuer certificate'],
+    [
+      'antigravity',
+      'Post "https://oauth2.googleapis.com/token": tls: failed to verify certificate: x509: certificate signed by unknown authority',
+    ],
+  ])('%s: names the issuer the corporate proxy presents', async (engine, message) => {
+    fixture.origin = address()
+    fixture.proxy = `http://user:private-password@127.0.0.1:${proxyPort}`
+    const { trustCause } = await import('./trust-cause')
+    expect(await trustCause(engine, message)).toBe(
+      'The proxy re-signs TLS with "Network Test CA" (certificate for "origin.test"); upload its root certificate in Settings → Network / Proxy → CA Certificate.',
+    )
+  })
+  it('takes the issuer Go names and leaves other errors alone', async () => {
+    const { trustCause } = await import('./trust-cause')
+    expect(
+      await trustCause(
+        'antigravity',
+        'x509: certificate signed by unknown authority (possibly because of "crypto/rsa: verification error" while trying to verify candidate authority certificate "Corp Root")',
+      ),
+    ).toMatch(/^The proxy re-signs TLS with "Corp Root";/)
+    expect(await trustCause('codex', 'connection refused')).toBeNull()
+  })
+})

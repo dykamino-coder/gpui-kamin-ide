@@ -79,6 +79,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
         sessionId ? bridge.hooksActive(sessionId) : { hooks: [] },
       ])
       if (request !== generation.current) return
+      if (!Array.isArray(active?.hooks)) throw new Error("Missing active hooks")
       const flat = (active?.hooks ?? []) as unknown as FlatHook[]
       const user = (settingsList?.hooks ?? {}) as unknown as HooksByEvent
       setFlatHooks(flat)
@@ -127,10 +128,10 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
   return (
     <ThreeColumnPanel>
       <ThreeColumnList
-        title="Hooks"
+        title="Active hooks"
         searchValue={filter}
         onSearchChange={setFilter}
-        searchPlaceholder="Search by event, matcher, source, or command…"
+        searchPlaceholder="Search hooks, plugins or scripts…"
         footer={
           <ThreeColumnListFooter
             label="New hook"
@@ -139,7 +140,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
         }
       >
         {loading && <div style="padding:var(--space-3);color:var(--text-muted);font-size:var(--fs-sm)">Loading…</div>}
-        {!loading && loadError && flatHooks.length === 0 && (
+        {!loading && loadError && (
           <PanelError message="Could not load hooks." onRetry={() => { setLoading(true); void refresh() }} />
         )}
         {!loading && !loadError && filtered.length === 0 && (
@@ -181,15 +182,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
               }}
               onDelete={async () => {
                 const idx = findUserIndex(selected)
-                if (!idx) {
-                  showToast({
-                    type: 'info',
-                    title: 'Read-only hook',
-                    message: `Comes from ${selected.source.kind}${selected.source.pluginId ? `: ${selected.source.pluginId}` : ''}. Edit its source file directly.`,
-                    duration: 5000,
-                  })
-                  return
-                }
+                if (!idx) return
                 const ok = await customConfirm(
                   'Delete hook?',
                   `Delete this ${selected.event} hook from your user settings? This cannot be undone.`,
@@ -221,7 +214,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
             <i class="fas fa-link" style="font-size:32px;opacity:0.3;margin-bottom:var(--space-3)" />
             <div style="font-size:var(--fs-md);margin-bottom:var(--space-2);color:var(--text-secondary)">Select a hook to inspect</div>
             <div style="font-size:var(--fs-sm);max-width:380px;line-height:var(--lh-base)">
-              Pick any hook from the list to see its event, source, runtime location, command and recent executions.
+              Choose a hook to see when and where it runs. Open Log for recent executions.
             </div>
           </div>
         )}

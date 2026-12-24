@@ -13,39 +13,43 @@ use crate::host_link::ShellEvent;
 #[derive(Debug, Default)]
 struct Queue {
     /// The latest click not sent yet.
-    waiting: Option<(u64, String)>,
+    waiting: Option<Select>,
     /// A sender thread is running.
     sending: bool,
 }
 
 impl Queue {
     /// Record a click; true when a sender has to be started for it.
-    fn offer(&mut self, generation: u64, id: String) -> bool {
-        self.waiting = Some((generation, id));
+    fn offer(&mut self, select: Select) -> bool {
+        self.waiting = Some(select);
         !std::mem::replace(&mut self.sending, true)
     }
 
     /// The next click to send; None ends the sender.
-    fn next(&mut self) -> Option<(u64, String)> {
+    fn next(&mut self) -> Option<Select> {
         let next = self.waiting.take();
         self.sending = next.is_some();
         next
     }
 }
 
+/// (generation, session, announce it again although it is already active).
+type Select = (u64, String, bool);
+
 static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     waiting: None,
     sending: false,
 });
 
-/// Ask the host to make `id` active for selection `generation`. The host's
+/// Ask the host to make `id` active for selection `generation`; `again`
+/// announces it to its owner even when it is active already. The host's
 /// answer (its active session after the request), a refusal, or no host to
 /// ask comes back as `ShellEvent::SessionSelectSettled`.
-pub(crate) fn select(generation: u64, id: String) {
+pub(crate) fn select(generation: u64, id: String, again: bool) {
     let start = QUEUE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .offer(generation, id);
+        .offer((generation, id, again));
     if start {
         std::thread::spawn(send_all);
     }
@@ -57,12 +61,18 @@ fn send_all() {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .next();
-        let Some((generation, id)) = next else { return };
+        let Some((generation, id, again)) = next else {
+            return;
+        };
         let answer = match crate::host_link::client() {
             Some(client) => client
                 .request(
                     "kamin:sessions:setActive",
-                    vec![json!(id), json!("active-only")],
+                    if again {
+                        vec![json!(id), json!("active-only"), json!("again")]
+                    } else {
+                        vec![json!(id), json!("active-only")]
+                    },
                 )
                 .map(|snapshot| active_of(&snapshot)),
             None => Err("kamin-host is not connected".to_string()),
@@ -99,16 +109,16 @@ mod tests {
     fn clicks_made_while_one_is_sent_collapse_into_the_latest() {
         let mut queue = Queue::default();
         assert!(
-            queue.offer(1, "b".into()),
+            queue.offer((1, "b".into(), false)),
             "the first click starts the sender"
         );
-        assert_eq!(queue.next(), Some((1, "b".into())));
-        assert!(!queue.offer(2, "c".into()), "one sender at a time");
-        assert!(!queue.offer(3, "d".into()));
-        assert_eq!(queue.next(), Some((3, "d".into())));
+        assert_eq!(queue.next(), Some((1, "b".into(), false)));
+        assert!(!queue.offer((2, "c".into(), false)), "one sender at a time");
+        assert!(!queue.offer((3, "d".into(), true)));
+        assert_eq!(queue.next(), Some((3, "d".into(), true)));
         assert_eq!(queue.next(), None);
         assert!(
-            queue.offer(4, "e".into()),
+            queue.offer((4, "e".into(), false)),
             "an idle queue starts a new sender"
         );
     }

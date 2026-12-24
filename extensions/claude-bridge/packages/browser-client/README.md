@@ -41,15 +41,24 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `createTab({ cwd, engine })` | invoke `tab:create`; optional engine selects the agent, omission uses the host default |
 | `resumeSession(conversationId, { cwd, label })` | invoke `session:resume` |
 | `switchTab(id)`, `closeTab(id)` | send `tab:switch`, `tab:close` |
-| `submitPrompt(tab, text, submissionId?)` | send `pty-submit-text` |
+| `submitPrompt(tab, text, submissionId?, original?)` | send `pty-submit-text` |
+| `onSubmission((tab, update) => …)` | event `session:submission` |
+| `submissionAction(tab, id, action, dialogEpoch?)` | send `submission-action` |
+| `escapeSession(tab, ids?, 'restore')` | send `session:escape` |
+| `submissionDraft(tab, id)`, `dismissQueued(tab, ids)` | invoke `submission:draft`, `workspace:queue-dismiss` |
+| `claimRefusalRestores(tab, ids?)`, `resolveKeptRefusal(tab, id, action)` | invoke `submission:claim-restores`, `submission:resolve-kept` |
+| `getWorkspaceDraft(tab)`, `updateWorkspaceDraft(tab, revision, value)` | invoke `workspace:draft:get`, `workspace:draft:update` |
 | `interrupt(tab)` | send `session:interrupt` |
 | `onJsonlEntries`, `onStreaming`, `onStatus` | events `jsonl-entries`, `streaming-entry`, `jsonl-status` |
+| `onMessageDisplay` | event `jsonl-display` (tab ID, journal UUID, replacement text for the current view only) |
 | `onStreamingDelta` | event `streaming-delta` (only when the Bridge server streams for this credential) |
 | `onActivity` (busy/idle), `onUsage` (model, effort, context, limits) | events `session:activity`, `session:usage` |
 | `savedSessions()` | invoke `session:get-saved`; pass `conversationId` to `resumeSession` |
 | `onPermissionRequest`, `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny', tab?)` | event `permission-request`, send `permission-response` |
 | `onQuestion`, `answerQuestion(id, text, tab?)` | event `ask-user-question`, send `ask-user-response` |
 | `onElicitation`, `respondElicitation(id, action, content?, tab?)` | event `elicitation-request`, send `elicitation-response` |
+| `requestEngineModels(tab, engine)`, `onEngineModels(listener)` | subscribe first, then request a catalog per engine. Check `signedOut`, `unavailable` and `error` before offering a model |
+| `setModel(tab, model, engine)`, `onEngineSwitchProgress(listener)`, `onSessionRestarted(listener)` | continue the same chat on the selected engine. A refusal arrives with `engineNotice` and no session id. Keep showing the previous engine until the host confirms the change |
 | `setModel(tab, 'haiku')`, `setEffort(tab, 'low')`, `setToolPermissionMode(tab, 'ask')` | send `change-model`, `change-effort`, `change-permission-mode` |
 | `saveImage(base64, mime)`, `saveAttachment(base64, name)` → path | invoke `save-clipboard-image`, `save-dropped-file` |
 | `files.createDirectory(path)` → `{ created, path, mtimeMs }` | invoke `file-tree:create-dir` |
@@ -67,13 +76,13 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `plugins.onMarketplaceUpdated()`, `plugins.onBrowseProgress()`, `plugins.onHooksAwaitingApproval()` | events `marketplace-updated`, `plugins:browse-progress`, `plugin-hooks-pending-approval` |
 | `hooks.list()`, `hooks.listAll(cwd?)`, `hooks.save(draft)`, `hooks.remove(event, matcherIdx, handlerIdx)`, `hooks.test(draft)` | invoke `hooks:list`, `hooks:list-all`, `hooks:save`, `hooks:delete`, `hooks:test` |
 | `hooks.library()`, `hooks.installTemplate(id)` | invoke `hooks:library`, `hooks:install-template` |
-| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(id, hashes)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval` |
+| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
 
 Channel names and argument shapes for the raw methods are the tables in
-`webview/src/lib/bridge-channels.ts` of the source repository. Types `Tab`,
+`packages/contracts/page-channels.ts` and `page-events.ts` of the source repository. Types `Tab`,
 `JsonlEntry`, `JsonlStatus`, `PreviewState`, `McpServer`, `Skill`, `InstalledPlugin`,
 `HookEntry` and the other types of these signatures are exported from the
 package; do not import engine paths.
@@ -121,9 +130,14 @@ Connection semantics are those of the KaminIDE browser UI:
 Chat semantics an embedding UI has to follow, checked live against a Bridge
 server with the packaged client:
 
-- A turn ends with an assistant entry whose `message.stop_reason` is
-  `end_turn`; `onActivity` reports `isWorking` around it. A prompt sent during
-  a turn is queued by the CLI (`queue-operation` entries) and runs afterwards.
+- Subscribe with `onSubmission` before calling `submitPrompt` with a unique ID.
+  Track updates by tab and ID. A running turn can accept a prompt immediately
+  or queue it. Offer only actions listed in the latest `update.actions`, passing
+  its `dialogEpoch` for `close-dialog`. Use `onActivity` to track the turn.
+- Use `submissionDraft` for the full text of a truncated message. Claim refused
+  drafts once. Save edits against the revision from `getWorkspaceDraft` and
+  check `accepted` before replacing local edits. After a disconnect, read the
+  current state before retrying any change.
 - Attachments are files in the workspace: save the bytes with `saveImage` or
   `saveAttachment` and append each returned path on its own line after the
   prompt text, as the KaminIDE input bar does.
@@ -220,7 +234,12 @@ embedding deployment decides what persists by what it mounts.
   the handler at `index`; `remove` addresses it by indexes from `list()`.
   `test(draft)` runs the handler once in the workspace host and returns its
   output. Plugin hooks run only after approval: `pendingPluginApprovals()` /
-  `onHooksAwaitingApproval` give the hashes to pass to `setPluginApproval`;
+  `onHooksAwaitingApproval` give the hashes to pass to `setPluginApproval`.
+  Its first argument is that review as you showed it: when the hooks or the
+  stored approval have changed since, the host saves nothing and answers
+  `{ ok: false, error }`; read the pending list again. To withdraw a stored
+  approval, pass `{ pluginId, approvedHashes: hashes }` with the `hashes` of
+  `pluginApproval(id)`. A bare plugin id overwrites whatever is stored.
   `pluginApproval(id).hashes` may also hold the host's own `reviewed:<hash>`
   bookkeeping entries, and `approved` only says that an approval is stored:
   compare `hashes` with the pending ones.
@@ -348,3 +367,7 @@ npm --prefix extensions/claude-bridge/browser-client test
 npm --prefix extensions/claude-bridge/browser-client run build      # dist/*.js and generated dist/*.d.ts
 npm --prefix extensions/claude-bridge/browser-client run pack:client
 ```
+
+## Footprint
+
+Packed size, cold import time and the size of earlier releases: [client README, Footprint](../client/README.md#footprint).

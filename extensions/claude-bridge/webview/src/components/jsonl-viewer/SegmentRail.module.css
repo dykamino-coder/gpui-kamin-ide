@@ -1,0 +1,50 @@
+.rail {
+  position: absolute;
+  inset: 12px auto auto 0;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 5;
+}
+.rail button {
+  display: flex;
+  align-items: center;
+  width: 25px;
+  height: 8px;
+  background: transparent;
+  padding: 0 0 0 5px;
+  border: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.rail span {
+  width: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.5;
+}
+.rail button:is(:hover, :focus-visible) span {
+  opacity: 0.85;
+}
+.rail button[aria-current='true'] span {
+  width: 20px;
+  color: #fff;
+  opacity: 1;
+}
+:global([data-theme='light']) .rail button[aria-current='true'] span {
+  color: var(--text-primary);
+}
+.rail + :global(.chat-panel) {
+  padding-left: 24px;
+}
+.failure {
+  position: absolute;
+  inset: 0 12px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bg-primary);
+  z-index: 6;
+}

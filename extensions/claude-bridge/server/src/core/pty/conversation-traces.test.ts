@@ -117,7 +117,7 @@ describe('conversation deletion is complete in the Claude home', { timeout: 0 },
     expect(fs.existsSync(claude('teams', 'session-22222222'))).toBe(true)
     expect(fs.readFileSync(claude('history.jsonl'), 'utf8')).toBe([...kept, ''].join('\n'))
     expect(fs.readdirSync(claude('paste-cache')).sort()).toEqual(['bbbbbbbb22.txt', 'cccccccc33.txt'])
-    expect(fs.existsSync(settingsDir)).toBe(false)
+    expect(fs.existsSync(settingsDir)).toBe(true) // the other conversation runs from it
   })
 
   it('finds a conversation whose session path is long enough for the CLI to hash its project slug', async () => {
@@ -136,7 +136,7 @@ describe('conversation deletion is complete in the Claude home', { timeout: 0 },
     await deleteSessionByConversationId(CONV, 'owner', TOKEN)
 
     expect(fs.readdirSync(slugDir)).toEqual([`${OTHER}.jsonl`])
-    expect(fs.existsSync(settingsDir)).toBe(false)
+    expect(fs.existsSync(settingsDir)).toBe(true) // the other conversation runs from it
   })
 
   it('removes the slug directory a deleted conversation leaves empty', async () => {

@@ -7,40 +7,29 @@ import fs from 'fs'
 import os from 'os'
 import { resolvePluginSource } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
+import { readPluginJson } from '../../plugins/json-file'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { installedPluginRows } from '../../plugins/installed'
+import { findPluginManifest, findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
     const knownFile = path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json')
     try {
-      if (!fs.existsSync(knownFile)) return []
-      const known = JSON.parse(fs.readFileSync(knownFile, 'utf-8'))
-      const marketplace = known[marketplaceName]
+      const marketplace = readPluginJson(knownFile)?.[marketplaceName]
       if (!marketplace?.installLocation) return []
 
       const baseDir = marketplace.installLocation
 
-      let installedKeys = new Set<string>()
-      // Parse installed_plugins.json ONCE (was re-read + re-parsed per plugin
-      // inside the loop for the isCached check — a real N+1 on a 400-plugin
-      // marketplace). Keep the plugins map to resolve installPath below.
-      let installedPluginsMap: Record<string, Array<{ installPath?: string }>> = {}
-      const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-      if (fs.existsSync(installedFile)) {
-        try {
-          const instData = JSON.parse(fs.readFileSync(installedFile, 'utf-8'))
-          if (instData.version === 2 && instData.plugins) {
-            installedKeys = new Set(Object.keys(instData.plugins))
-            installedPluginsMap = instData.plugins
-          }
-        } catch {}
-      }
+      // Read once: a marketplace can list hundreds of plugins.
+      const installedPluginsMap = installedPluginRows()
+      const installedKeys = new Set(Object.keys(installedPluginsMap))
 
       const results: any[] = []
 
-      const marketplaceJsonPath = path.join(baseDir, '.claude-plugin', 'marketplace.json')
-      if (fs.existsSync(marketplaceJsonPath)) {
+      const mktData = readPluginJson(findMarketplaceFile(baseDir))
+      if (mktData) {
         try {
-          const mktData = JSON.parse(fs.readFileSync(marketplaceJsonPath, 'utf-8'))
           if (Array.isArray(mktData.plugins)) {
             // Emit progress events so the renderer can show "Resolving
             // plugin N of TOTAL — name" instead of a bare "Loading...".
@@ -64,7 +53,7 @@ export function registerBrowseHandlers(): void {
             })
             const total = uniquePlugins.length
             const progressChannel = 'plugins:browse-progress'
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: 0, total, current: null })
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null })
 
             // Resolve one plugin → its result row. Extracted so the driver
             // below can run several concurrently. resolvePluginSource handles
@@ -111,13 +100,10 @@ export function registerBrowseHandlers(): void {
 
               let author = ''
               let keywords: string[] = []
-              const pluginJsonPath = path.join(pluginDir, '.claude-plugin', 'plugin.json')
-              if (fs.existsSync(pluginJsonPath)) {
-                try {
-                  const pj = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf-8'))
-                  author = pj.author?.name || (typeof pj.author === 'string' ? pj.author : '')
-                  keywords = Array.isArray(pj.keywords) ? pj.keywords : []
-                } catch {}
+              const pj = readPluginJson(findPluginManifest(pluginDir)?.file)
+              if (pj) {
+                author = pj.author?.name || (typeof pj.author === 'string' ? pj.author : '')
+                keywords = Array.isArray(pj.keywords) ? pj.keywords : []
               }
 
               if (!author && mktData.owner?.name) author = mktData.owner.name
@@ -177,10 +163,10 @@ export function registerBrowseHandlers(): void {
                 if (idx >= total) return
                 const p = uniquePlugins[idx]
                 const pluginName = p.name || 'unknown'
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
                 rows[idx] = await buildPluginRow(p, pluginName)
                 done++
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
               }
             }
             await Promise.all(
@@ -188,7 +174,7 @@ export function registerBrowseHandlers(): void {
             )
             for (const row of rows) if (row) results.push(row)
             // Signal completion so the renderer can clear its progress badge.
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: total, total, current: null })
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null })
             const seen = new Set<string>()
             const deduped = results.filter(p => {
               if (seen.has(p.name)) return false
@@ -197,7 +183,9 @@ export function registerBrowseHandlers(): void {
             })
             return deduped
           }
-        } catch {}
+        } catch (error) {
+          console.warn(`[plugins] the plugins ${marketplaceName} declares were not read: ${(error as Error).message}`)
+        }
       }
 
       let scanDir: string
@@ -209,7 +197,7 @@ export function registerBrowseHandlers(): void {
       if (!fs.existsSync(scanDir)) return results
 
       function scanPluginDir(dir: string, pluginDirName: string) {
-        const manifestPath = path.join(dir, '.claude-plugin', 'plugin.json')
+        const manifestPath = findPluginManifest(dir)?.file ?? ''
         const commandsDir = path.join(dir, 'commands')
         const hasManifest = fs.existsSync(manifestPath)
         const hasCommands = fs.existsSync(commandsDir) && fs.statSync(commandsDir).isDirectory()
@@ -223,14 +211,14 @@ export function registerBrowseHandlers(): void {
         let keywords: string[] = []
 
         if (hasManifest) {
-          try {
-            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
+          const manifest = readPluginJson(manifestPath)
+          if (manifest) {
             name = manifest.name || pluginDirName
             version = manifest.version || ''
             description = manifest.description || ''
             author = manifest.author?.name || (typeof manifest.author === 'string' ? manifest.author : '')
             keywords = Array.isArray(manifest.keywords) ? manifest.keywords : []
-          } catch {}
+          }
         }
 
         const key = `${name}@${marketplaceName}`
@@ -258,7 +246,7 @@ export function registerBrowseHandlers(): void {
       const entries = fs.readdirSync(scanDir, { withFileTypes: true }).filter(e => e.isDirectory())
       for (const entry of entries) {
         const entryPath = path.join(scanDir, entry.name)
-        const hasManifest = fs.existsSync(path.join(entryPath, '.claude-plugin', 'plugin.json'))
+        const hasManifest = hasPluginManifest(entryPath)
         const hasCommands = fs.existsSync(path.join(entryPath, 'commands'))
 
         if (hasManifest || hasCommands) {
@@ -269,12 +257,17 @@ export function registerBrowseHandlers(): void {
             for (const sub of subEntries) {
               scanPluginDir(path.join(entryPath, sub.name), sub.name)
             }
-          } catch {}
+          } catch (error) {
+            console.warn(`[plugins] ${entryPath} was not read: ${(error as Error).message}`)
+          }
         }
       }
 
       return results
-    } catch { return [] }
+    } catch (error) {
+      console.warn(`[plugins] the marketplace ${marketplaceName} was not read: ${(error as Error).message}`)
+      return []
+    }
   })
 
   // Browse plugins DECLARED in a nested marketplace.json (the "broken
@@ -286,19 +279,12 @@ export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-nested-marketplace', (_event: IpcMainInvokeEvent, pluginPath: string) => {
     try {
       if (!pluginPath || !fs.existsSync(pluginPath)) return []
-      const mktJson = path.join(pluginPath, '.claude-plugin', 'marketplace.json')
-      if (!fs.existsSync(mktJson)) return []
-      const mktData = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
+      const mktData = readPluginJson(findMarketplaceFile(pluginPath))
+      if (!mktData) return []
       const nestedName: string = typeof mktData?.name === 'string' ? mktData.name : path.basename(pluginPath)
       const plugins: any[] = Array.isArray(mktData?.plugins) ? mktData.plugins : []
-      const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-      let installedKeys = new Set<string>()
-      if (fs.existsSync(installedFile)) {
-        try {
-          const inst = JSON.parse(fs.readFileSync(installedFile, 'utf-8'))
-          if (inst?.version === 2 && inst?.plugins) installedKeys = new Set(Object.keys(inst.plugins))
-        } catch {}
-      }
+      const installed = installedPluginRows()
+      const installedKeys = new Set(Object.keys(installed))
       const results: any[] = []
       for (const p of plugins) {
         const name: string = p.name || 'unknown'
@@ -320,11 +306,8 @@ export function registerBrowseHandlers(): void {
         const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, name, marketplace: nestedName }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
         let isCached = false
         if (installedKeys.has(key)) {
-          try {
-            const instData = JSON.parse(fs.readFileSync(installedFile, 'utf-8'))
-            const ie = instData.plugins?.[key]?.[0]
-            if (ie?.installPath && fs.existsSync(ie.installPath)) isCached = true
-          } catch {}
+          const ie = installed[key]?.[0]
+          if (ie?.installPath && fs.existsSync(ie.installPath)) isCached = true
         }
         results.push({
           name,
@@ -341,6 +324,9 @@ export function registerBrowseHandlers(): void {
         })
       }
       return results
-    } catch { return [] }
+    } catch (error) {
+      console.warn(`[plugins] the marketplace in ${pluginPath} was not read: ${(error as Error).message}`)
+      return []
+    }
   })
 }

@@ -41,16 +41,19 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
     const item = add(kind, channel, file, node)
     methodRoutes.set(method, [...(methodRoutes.get(method) ?? []), item.id])
   }
-  const tables = path.join(base, 'webview/src/lib/bridge-channels.ts')
   const foundTables = new Set<string>()
-  walk(source(tables), node => {
+  const tableChannels = new Map<string, string>()
+  for (const tables of ['page-channels.ts', 'page-events.ts'].map(file => path.join(base, 'packages/contracts', file))) walk(source(tables), node => {
     if (!ts.isVariableDeclaration(node) || !['INVOKE', 'SEND', 'EVENT'].includes(name(node.name) ?? '')) return
     const kind = name(node.name)!.toLowerCase()
     foundTables.add(kind)
-    if (!node.initializer || !ts.isObjectLiteralExpression(node.initializer)) throw new Error('Unclassified channel table')
-    for (const prop of node.initializer.properties) {
+    let table = node.initializer
+    while (table && (ts.isSatisfiesExpression(table) || ts.isAsExpression(table))) table = table.expression
+    if (!table || !ts.isObjectLiteralExpression(table)) throw new Error('Unclassified channel table')
+    for (const prop of table.properties) {
       if (!ts.isPropertyAssignment(prop) || !name(prop.name) || !literal(prop.initializer)) throw new Error('Unclassified channel table member')
       route(name(prop.name)!, kind, literal(prop.initializer)!, tables, prop)
+      tableChannels.set(`${kind.toUpperCase()}.${name(prop.name)}`, literal(prop.initializer)!)
     }
   })
   if (foundTables.size !== 3) throw new Error('Missing channel tables')
@@ -83,6 +86,8 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
   const { shared, all } = inventoryFiles(base, source)
   function channel(file: string, node: ts.Node | undefined): string | undefined {
     const value = literal(node)
+    // A page calls a declared channel by its table entry: INVOKE.getHomeSync.
+    if (!value && node && ts.isPropertyAccessExpression(node)) return tableChannels.get(node.getText())
     if (value || !node || !ts.isIdentifier(node)) return value
     let result: string | undefined
     walk(source(file), declaration => {
@@ -144,6 +149,12 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
           relative === 'packages/client/host/session-tab.ts' && expression === 'send') {
           outbound('event', file, node.arguments[0], node)
         }
+        // The host's one typed sender of page events: emitPageEvent(target, channel, ...args).
+        if (expression === 'emitPageEvent') outbound('event', file, node.arguments[1], node)
+        // A browser page's sends outside the page API: sendToWorkspaceHost(api, channel, ...args).
+        if (expression === 'sendToWorkspaceHost') outbound('send', file, node.arguments[1], node)
+        if (relative.startsWith('packages/client/composer/') && (expression === 'port.invoke' || expression === 'port.on'))
+          outbound(expression === 'port.invoke' ? 'invoke' : 'event', file, node.arguments[0], node)
         if (['inv', 'snd', 'sub'].includes(expression) && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)
       }
       // Explicit wire frames include private workspace channels absent from the public API.

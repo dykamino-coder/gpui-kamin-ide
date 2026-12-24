@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
+import { RECONNECT_BASE_MS, WIRE, agreeWire } from '@kamin/bridge-client/protocol'
 import { createBrowserSocket } from './browser-socket'
 
 // Retries follow the one reconnect policy of every Bridge client (first retry after RECONNECT_BASE_MS).
@@ -40,7 +40,8 @@ it('sends only on an open socket, forwards trusted frames and keeps state in mem
   api.postMessage({ kind: 'send', channel: 'diag:renderer-sample', args: [] })
   sockets[0].open()
   api.postMessage({ kind: 'send', channel: 'test', args: [1] })
-  expect(sockets[0].sent.map(value => JSON.parse(value))).toEqual([{ kind: 'send', channel: 'test', args: [1] }])
+  // The connection's first command names the page's workspace wire.
+  expect(sockets[0].sent.map(value => JSON.parse(value))).toEqual([{ kind: 'send', channel: 'test', args: [1], wire: WIRE.workspace }])
   sockets[0].receive(JSON.stringify({ kind: 'event', channel: 'tab:updated', args: [] }))
   expect(received).toEqual([{ kind: 'event', channel: 'tab:updated', args: [] }])
   api.setState({ ls: { theme: 'dark' } })
@@ -126,7 +127,7 @@ it('handles the console send on this page and retires its owner without socket t
   expect(current.mock.calls).toEqual([['active']])
   expect(sockets[0].sent).toEqual([])
   snd('tab:switch', 'next')
-  expect(sockets[0].sent.map(row => JSON.parse(row))).toEqual([{ kind: 'send', channel: 'tab:switch', args: ['next'] }])
+  expect(sockets[0].sent.map(row => JSON.parse(row))).toEqual([{ kind: 'send', channel: 'tab:switch', args: ['next'], wire: WIRE.workspace }])
   api.dispose()
 })
 
@@ -177,7 +178,7 @@ it('retains only an opaque host file-view identity and adds it to read-only sync
   expect(sockets[1].sent).toEqual([])
   api.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
   expect(sockets[1].sent.map(text => JSON.parse(text))).toEqual([
-    { kind: 'send', channel: 'workspace:sync', args: [{ fileViewId: 'host-opaque-id' }] },
+    { kind: 'send', channel: 'workspace:sync', args: [{ fileViewId: 'host-opaque-id' }], wire: WIRE.workspace },
   ])
   expect(sockets[0].sent.filter(text => text.includes('file-viewer:write'))).toHaveLength(1)
   api.dispose()
@@ -265,4 +266,39 @@ it('does not schedule another connection when a disconnect listener disposes the
   sockets[0].open()
   sockets[0].ended()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('names its workspace wire once per connection and keeps a 1.0.182 host that never answers', () => {
+  const { api, sockets, states } = fixture()
+  sockets[0].open()
+  api.postMessage({ kind: 'send', channel: 'a', args: [] })
+  api.postMessage({ kind: 'send', channel: 'b', args: [] })
+  sockets[0].receive(JSON.stringify({ kind: 'event', channel: 'workspace:wire', args: [WIRE.workspace] }))
+  expect(sockets[0].sent.map(text => JSON.parse(text).wire)).toEqual([WIRE.workspace, undefined])
+  sockets[0].ended(); vi.advanceTimersByTime(RECONNECT_BASE_MS); sockets[1].open()
+  api.postMessage({ kind: 'send', channel: 'c', args: [] })
+  expect(JSON.parse(sockets[1].sent[0]).wire).toBe(WIRE.workspace)
+  expect(states.at(-1)).toBe('connected')
+  api.dispose()
+})
+
+it.each([
+  ['answers with a wire this page does not speak', { kind: 'event', channel: 'workspace:wire', args: [WIRE.workspace + 1] }],
+  ['refuses the page wire', { kind: 'event', channel: 'workspace:wire-refused', args: [(agreeWire('workspace', 0) as { refusal: unknown }).refusal] }],
+])('stops for good with a readable refusal when the host %s', (_case, frame) => {
+  const refused = vi.fn()
+  const sockets: FakeSocket[] = []
+  const states: string[] = []
+  const api = createBrowserSocket({ url: 'ws://127.0.0.1:3460/bridge', onState: state => states.push(state), onWireRefused: refused,
+    createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s } })
+  api.connect(); sockets[0].open()
+  api.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
+  sockets[0].receive(JSON.stringify(frame))
+  expect(sockets[0].close).toHaveBeenCalledWith(4002, 'Workspace wire refused')
+  expect(states.at(-1)).toBe('closed')
+  expect(refused.mock.calls[0][0]).toMatchObject({ kind: 'wire-refused', channel: 'workspace' })
+  expect(refused.mock.calls[0][0].message).toMatch(/workspace wire .* Update the older side/)
+  vi.advanceTimersByTime(60_000)
+  expect(sockets).toHaveLength(1)
+  api.dispose()
 })

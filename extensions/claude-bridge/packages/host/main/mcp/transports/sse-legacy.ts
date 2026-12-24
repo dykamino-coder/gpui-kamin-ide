@@ -11,6 +11,8 @@ import type { TransportContext } from './context'
 import { collectMcpList } from '../pagination'
 import { sseEvents } from './sse-events'
 import { awaitMcpReply, endMcpStream, mcpRequestDeadline, withProgressToken } from './request-deadline'
+import { acceptInitialize, initializeRequest } from './handshake'
+import { mcpFrames } from '../server-frames'
 
 export async function connectSseLegacy(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -55,17 +57,7 @@ export async function connectSseLegacy(ctx: TransportContext, id: string): Promi
   state.sseMessageEndpoint = endpoint.startsWith('http') ? endpoint : new URL(endpoint, url).toString()
   ctx.appendLog(id, 'info', `[sse] message endpoint: ${state.sseMessageEndpoint}`)
 
-  const initResult = await sseJsonRpcRequest(ctx, id, {
-    jsonrpc: '2.0',
-    id: state.nextRequestId++,
-    method: 'initialize',
-    params: {
-      protocolVersion: '2024-11-05',
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: 'open-claude-bridge', version: '4.0.0' },
-    },
-  })
-  state.capabilities = (initResult as any)?.capabilities ?? {}
+  acceptInitialize(ctx, id, 'sse', await sseJsonRpcRequest(ctx, id, initializeRequest(state.nextRequestId++)))
 
   await ssePostMessage(ctx, id, { jsonrpc: '2.0', method: 'notifications/initialized' })
 
@@ -89,21 +81,23 @@ async function sseReaderLoop(
       continue
     }
     if (event !== 'message' || !data) continue
-    let msg
-    try { msg = JSON.parse(data) } catch { continue }
-    if (!msg || typeof msg !== 'object') continue
-    if (msg.method) {
-      ctx.handleServerMessage(id, msg, reply => {
-        if (owner.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner) return
-        void ssePostMessage(ctx, id, reply).catch(() => {
-          if (!owner.signal.aborted) ctx.appendLog(id, 'error', '[sse] failed to send server response')
+    let parsed
+    try { parsed = JSON.parse(data) } catch { continue }
+    // A 2025-03-26 server may send a batch: each member on its own.
+    for (const msg of mcpFrames(parsed)) {
+      if (msg.method) {
+        ctx.handleServerMessage(id, msg, reply => {
+          if (owner.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner) return
+          void ssePostMessage(ctx, id, reply).catch(() => {
+            if (!owner.signal.aborted) ctx.appendLog(id, 'error', '[sse] failed to send server response')
+          })
         })
-      })
-      continue
+        continue
+      }
+      const pending = state.pendingRequests.get(msg.id)
+      if (msg.error) pending?.reject(new Error(msg.error.message))
+      else if ('result' in msg) pending?.resolve(msg.result)
     }
-    const pending = state.pendingRequests.get(msg.id)
-    if (msg.error) pending?.reject(new Error(msg.error.message))
-    else if ('result' in msg) pending?.resolve(msg.result)
   }
   throw new Error('MCP SSE stream closed')
 }

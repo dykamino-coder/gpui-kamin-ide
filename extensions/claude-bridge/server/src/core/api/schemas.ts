@@ -1,89 +1,12 @@
 import { z } from 'zod'
 import { ADMIN_ENGINES } from '../engine/engines'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
-import type { NetworkSnapshot } from '../../shared/network-check'
 
 export const str = z.string()
 export const num = z.number()
 export const bool = z.boolean()
 export const nullableString = str.nullable()
-const networkRoute = z.object({
-  enabled: bool,
-  address: nullableString,
-  source: str,
-  applies: bool,
-  tlsVerify: bool,
-  chain: str.optional(),
-})
-export const networkSnapshot = z.object({
-  id: nullableString,
-  running: bool,
-  startedAt: nullableString,
-  finishedAt: nullableString,
-  currentProxy: networkRoute,
-  groups: z.array(
-    z.object({
-      id: str,
-      name: str,
-      icon: z.object({ paths: z.array(str) }).nullable(),
-      route: networkRoute,
-      rows: z.array(
-        z.object({
-          id: str,
-          url: str,
-          purpose: str,
-          required: bool,
-          actor: z.enum(['server', 'admin-browser']),
-          method: z.enum(['GET', 'POST']),
-          expectedStatuses: z.array(num),
-          responseChecks: z
-            .array(z.object({ path: str, value: z.union([str, num]), contains: bool.optional() }))
-            .optional(),
-          headers: z.record(str, str).optional(),
-          body: str.optional(),
-          notice: str.optional(),
-          route: networkRoute,
-          state: z.enum(['idle', 'queued', 'running', 'done']),
-          result: z
-            .object({
-              reachable: bool,
-              stage: z.enum([
-                'Configuration',
-                'Proxy DNS',
-                'Proxy TCP',
-                'Proxy TLS',
-                'Proxy CONNECT',
-                'DNS',
-                'TCP',
-                'TLS',
-                'HTTP',
-              ]),
-              code: nullableString,
-              error: nullableString,
-              status: num.nullable(),
-              elapsedMs: num,
-              checkedAt: str,
-              dns: str,
-              tcp: bool,
-              tls: bool.nullable(),
-              certificate: z
-                .object({
-                  subject: str,
-                  issuer: str,
-                  validFrom: str,
-                  validTo: str,
-                  fingerprint: str,
-                  authorized: bool,
-                  error: nullableString,
-                })
-                .nullable(),
-            })
-            .nullable(),
-        }),
-      ),
-    }),
-  ),
-}) satisfies z.ZodType<NetworkSnapshot>
+export { networkCustomSnapshot, networkSnapshot } from './network-schemas'
 export const dashboardEngineId = z.enum(ADMIN_ENGINES.map((engine) => engine.id))
 const engineTimes = z.object({
   auth: str,
@@ -171,8 +94,7 @@ export const dashboardEngine = z.object({
     })
     .optional(),
 }) satisfies z.ZodType<DashboardEngine>
-// Values arrive through JSON.parse (or Response.json), so {} is precisely the
-// JSON-valued extension contract, without recursive local $refs in OpenAPI.
+// Values arrive through JSON.parse, so {} is the JSON-valued extension contract (no recursive $refs in OpenAPI).
 export const json = z.unknown()
 export const object = z.record(str, json)
 export const numbers = z.record(str, num)
@@ -199,6 +121,7 @@ export const proxy = z.object({
   caCert: nullableString,
 })
 export const settings = proxy.extend({
+  githubReleasesMirror: nullableString.optional(),
   maxConcurrent: num,
   maxConcurrentOpus: num,
   maxConcurrentSonnet: num,
@@ -211,12 +134,10 @@ export const settings = proxy.extend({
   compression: bool,
   maxRequests: num,
   sessionCache: bool,
+  sendCutIn: bool,
 })
-export const settingsPatch = z.object({
-  httpProxy: nullableString.optional(),
-  httpsProxy: nullableString.optional(),
-  noProxy: nullableString.optional(),
-  caCert: nullableString.optional(),
+export const settingsPatch = proxy.partial().extend({
+  githubReleasesMirror: nullableString.optional(),
   logLevel: nullableString.optional(),
   maxRequests: num.int().positive().optional(),
 })
@@ -408,6 +329,18 @@ export const mcpReport = z.object({
   observedSessions: num,
   wastedBytes: num,
 })
+export const engineSpend = z.object({
+  usd: num,
+  reportedUsd: num,
+  estimated: z.boolean(),
+  unpricedTokens: num,
+  unpricedModels: z.array(str),
+  estimatedModelTokens: num.optional(),
+  pricesAsOf: nullableString,
+  note: str,
+  basis: str,
+})
+
 export const user = z.object({
   userName: str,
   activeSessions: num,
@@ -418,26 +351,13 @@ export const user = z.object({
   /** Plan-billed engines' API-equivalent cost, by engine id. */
   apiEquivalent: object,
   /** Every engine's spend by engine id (dashboard/controllers/engine-spend.ts). */
-  costs: z.record(
-    str,
-    z.lazy(() => engineSpend),
-  ),
+  costs: z.record(str, engineSpend),
   engines: object,
   firstSeen: nullableString,
   lastSeen: nullableString,
   periodTokens: z.object({ d7: num, d30: num }),
 })
 
-export const engineSpend = z.object({
-  usd: num,
-  reportedUsd: num,
-  estimated: z.boolean(),
-  unpricedTokens: num,
-  unpricedModels: z.array(str),
-  pricesAsOf: nullableString,
-  note: str,
-  basis: str,
-})
 export const costSeries = z.object({
   ready: z.boolean(),
   building: num.optional(),

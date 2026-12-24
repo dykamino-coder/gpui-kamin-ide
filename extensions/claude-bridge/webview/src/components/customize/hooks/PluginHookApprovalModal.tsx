@@ -1,5 +1,8 @@
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { CopyDeclaration } from './CopyDeclaration'
+import { HookSummaryLine } from './HookSummaryLine'
+import { useHookApprovalQueue } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
 import { showToast } from '../../../signals/toasts'
@@ -8,19 +11,11 @@ import {
   eventHint,
   formatHookDeclaration,
   formatReviewText,
-  handlerSummary,
   handlerTimeout,
   initiallySelectedHookHashes,
   isReviewableHandler,
   looksDangerous,
-  type ApprovalHandler,
 } from './hook-approval-display'
-
-interface PendingApproval {
-  pluginId: string
-  hooks: Array<{ event: string; matcher?: string; handler: ApprovalHandler; hash: string }>
-  approvedHashes?: string[]
-}
 
 interface SelectionState {
   approvalKey: string
@@ -59,34 +54,23 @@ function showRestartNotice(pluginId: string): void {
 /** Modal that pops when a freshly installed plugin declares hooks. User
  *  must explicitly approve each (or all) before they can fire. Approved
  *  set is stored as sha256 hashes per plugin — re-install of the same
- *  manifest auto-approves; any change re-prompts. */
-export function PluginHookApprovalModal(): JSX.Element | null {
+ *  manifest auto-approves; any change re-prompts. Every waiting plugin is
+ *  reviewed in turn (hook-approval-queue.ts); `requestedOnly` opens one only
+ *  when asked by name. */
+export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue] = useState<PendingApproval[]>([])
+  const [queue, setQueue, reread, known] = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
-  const [saving, setSaving] = useState(false)
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const saving = pending !== null && savingId === pending.pluginId
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
-  const hasPending = pending !== null
+  const open = pending !== null && known // closed, with its selection kept, until a page just shown has read the queue
   const pendingApprovalKey = pending
     ? approvalSelectionKey(pending.pluginId, pending.hooks, pending.approvedHashes ?? [])
     : ''
   const selected = selection.approvalKey === pendingApprovalKey ? selection.hashes : EMPTY_SELECTION
-
-  useEffect(() => {
-    const enqueue = (data: PendingApproval) => {
-      setQueue(current => [...current.filter(item => item.pluginId !== data.pluginId), data])
-    }
-    const off = bridge.onPluginHooksAwaitingApproval(enqueue)
-    void bridge.hooksListPendingPluginApprovals().then((items) => {
-      setQueue(current => {
-        const refreshed = new Set(items.map(item => item.pluginId))
-        return [...current.filter(item => !refreshed.has(item.pluginId)), ...items]
-      })
-    }).catch(() => { /* keep runtime event fallback */ })
-    return () => { try { off?.() } catch { /* ignore */ } }
-  }, [])
 
   useEffect(() => {
     if (!pending) return
@@ -99,7 +83,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
   }, [pendingApprovalKey])
 
   useLayoutEffect(() => {
-    if (!hasPending) return
+    if (!open) return
     // One focus session spans the entire queue. Switching its head must not
     // restore/re-capture a button in the preceding dialog as the return target.
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -114,34 +98,33 @@ export function PluginHookApprovalModal(): JSX.Element | null {
       document.removeEventListener('focusin', keepFocusInDialog)
       if (previousFocus?.isConnected) previousFocus.focus()
     }
-  }, [hasPending])
+  }, [open])
 
   useLayoutEffect(() => {
     if (pendingApprovalKey) dialogRef.current?.focus()
-  }, [pendingApprovalKey])
+  }, [pendingApprovalKey, open])
 
-  if (!pending) return null
+  if (!open) return null
 
   async function save(hashes: string[], failure: string): Promise<void> {
     if (!pending) return
-    const pluginId = pending.pluginId
-    setSaving(true)
+    const { pluginId, hooks, approvedHashes = [] } = pending
+    const saved = () => setSavingId(id => (id === pluginId ? null : id))
+    setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes))
+      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
       if (result.restartRequired) showRestartNotice(pluginId)
-      setQueue(current => current.slice(1))
-      setSaving(false)
+      setQueue(current => current.filter(item => item.pluginId !== pluginId))
+      saved()
     } catch (err) {
-      // Hand the dialog back first: the recovery read below travels the same
-      // transport and must not extend `Saving…` by a second timeout.
-      setSaving(false)
+      saved() // not after the recovery read below: it may take a second timeout
       showToast({ type: 'error', title: pluginId, message: err instanceof Error ? err.message : String(err) })
       // The host may have written the store even though we never saw the reply.
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
       try {
-        setQueue(await withSaveTimeout(bridge.hooksListPendingPluginApprovals()))
+        await withSaveTimeout(reread())
       } catch { /* keep the queue as-is — the toast already asked for a retry */ }
     }
   }
@@ -171,15 +154,6 @@ export function PluginHookApprovalModal(): JSX.Element | null {
     } else if (!event.shiftKey && active === last) {
       event.preventDefault()
       first.focus()
-    }
-  }
-
-  async function copyDeclaration(handler: ApprovalHandler): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(formatHookDeclaration(handler))
-      showToast({ type: 'success', title: pending.pluginId, message: 'Hook declaration copied' })
-    } catch (err) {
-      showToast({ type: 'error', title: pending.pluginId, message: err instanceof Error ? err.message : String(err) })
     }
   }
 
@@ -242,7 +216,6 @@ export function PluginHookApprovalModal(): JSX.Element | null {
             const matcher = h.matcher ? formatReviewText(h.matcher) : ''
             const hint = eventHint(h.event)
             const timeout = handlerTimeout(h.handler)
-            const summary = handlerSummary(h.handler)
             const open = expanded.has(h.hash)
             const checkboxId = `plugin-hook-${h.hash}`
             return (
@@ -306,12 +279,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
                         )}
                       </div>
                     )}
-                    <div
-                      title={summary}
-                      style="margin-top:2px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
-                    >
-                      {summary}
-                    </div>
+                    <HookSummaryLine handler={h.handler} />
                   </label>
                 </div>
                 {open && (
@@ -324,14 +292,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
                     ">
                       {formatHookDeclaration(h.handler)}
                     </pre>
-                    <button
-                      type="button"
-                      onClick={() => { void copyDeclaration(h.handler) }}
-                      disabled={saving}
-                      style="position:absolute;top:6px;right:6px;padding:2px 8px;background:var(--bg-surface);border:none;color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-xxs)"
-                    >
-                      Copy
-                    </button>
+                    <CopyDeclaration disabled={saving} pluginId={pending.pluginId} handler={h.handler} />
                   </div>
                 )}
               </div>

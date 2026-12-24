@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { activeWidgets, showQuestion } from '../../signals/widgets'
 import { LiveLoopWarning, LoopWarning } from './LoopWarning'
 
 const fixture = vi.hoisted(() => ({
   states: [] as unknown[],
   cursor: 0,
-  effects: [] as Array<() => void | (() => void)>,
   observations: new Map<string, unknown>(),
   live: new Set<string>(),
   waiting: new Map<string, boolean>(),
-  widgets: [] as unknown[],
   segments: new Map<string, string>(),
   archived: false,
   tabs: [] as Array<{ id: string; status: string }>,
@@ -26,9 +25,6 @@ vi.mock('preact/hooks', () => ({
         fixture.states[index] = typeof value === 'function' ? value(fixture.states[index]) : value
       },
     ]
-  },
-  useEffect: (effect: () => void | (() => void)) => {
-    fixture.effects.push(effect)
   },
 }))
 vi.mock('../../signals/loop-observation', () => ({
@@ -72,14 +68,6 @@ vi.mock('../../signals/tabs', () => ({
     },
   },
 }))
-vi.mock('../../signals/widgets', () => ({
-  activeWidgets: {
-    get value() {
-      return fixture.widgets
-    },
-  },
-}))
-
 const interrupt = vi.fn()
 const sendMessage = vi.fn()
 const bridge = { interruptSession: interrupt, sendMessage } as unknown as KaminBridgeApi
@@ -106,10 +94,9 @@ beforeEach(() => {
   sendMessage.mockClear()
   fixture.states = []
   fixture.cursor = 0
-  fixture.effects = []
   fixture.live = new Set(['tab'])
   fixture.waiting = new Map()
-  fixture.widgets = []
+  activeWidgets.value = []
   fixture.segments = new Map()
   fixture.archived = false
   fixture.tabs = [{ id: 'tab', status: 'connected' }]
@@ -137,15 +124,22 @@ it('connects the shipped chat notice to the selected tab state without subscribi
   expect(LiveLoopWarning({ bridge, tabId: 'tab' }).props).toMatchObject({ connected: false, working: false })
 })
 
-it('renders a polite inline notice and timer without sending input or interrupting', () => {
+it('stays quiet on a long turn with many different calls', () => {
+  fixture.observations.set('tab', {
+    current: { key: 'turn', startedAt: 1_700_000_000_000, toolCalls: 100, repeatedCalls: 1, repeatedErrors: 0 },
+    baseline: { samples: 10, toolCalls: 2, durationMs: 1000 },
+  })
+  expect(render()).toBeNull()
+  expect(interrupt).not.toHaveBeenCalled()
+})
+
+it('renders a polite inline notice without a timer, without sending input or interrupting', () => {
   const notice = render()
   expect(notice?.props.role).toBe('status')
   expect(notice?.props['aria-live']).toBe('polite')
-  const cleanup = fixture.effects[0]()
   vi.advanceTimersByTime(60_000)
   expect(interrupt).not.toHaveBeenCalled()
   expect(sendMessage).not.toHaveBeenCalled()
-  if (typeof cleanup === 'function') cleanup()
   expect(vi.getTimerCount()).toBe(0)
 })
 it('interrupts exactly the selected tab only after a user clicks Interrupt', () => {
@@ -171,12 +165,12 @@ it.each(['replay', 'archived', 'segment', 'waiting', 'widget', 'disconnected', '
     if (state === 'archived') fixture.archived = true
     if (state === 'segment') fixture.segments.set('tab', 'old')
     if (state === 'waiting') fixture.waiting.set('tab', true)
-    if (state === 'widget') fixture.widgets.push({ resolved: false, data: { tabId: 'tab' } })
+    if (state === 'widget') showQuestion('tab', 'askUser', 'choice', { tabId: 'tab' })
     expect(render({ connected: state !== 'disconnected', working: state !== 'idle' })).toBeNull()
     expect(interrupt).not.toHaveBeenCalled()
   },
 )
 it('keeps other tabs permission prompts from hiding the current tab signal', () => {
-  fixture.widgets.push({ resolved: false, data: { tabId: 'other' } })
+  showQuestion('other', 'askUser', 'choice', { tabId: 'other' })
   expect(render()).not.toBeNull()
 })

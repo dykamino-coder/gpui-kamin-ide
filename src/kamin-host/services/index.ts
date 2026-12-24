@@ -194,7 +194,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:sessions:setPinned", (id, pinned) => sessions.setSessionPinned(id as string, pinned as boolean))
   methods.set("kamin:sessions:delete", (id) => sessions.deleteSession(id as string))
   methods.set("kamin:sessions:deleteProject", (projectId) => sessions.deleteProject(projectId as string))
-  methods.set("kamin:sessions:setActive", (id, reply) => sessions.setActiveSession(id as string | null, reply))
+  methods.set("kamin:sessions:setActive", (id, reply, again) => sessions.setActiveSession(id as string | null, reply, again))
   methods.set("kamin:sessions:deactivate", (id) => sessions.deactivateSession(id as string))
   methods.set("kamin:sessions:reorder", (id, beforeId) => sessions.moveSessionBefore(id as string, beforeId as string | null))
   methods.set("kamin:sessions:setState", (id, st) => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1]))

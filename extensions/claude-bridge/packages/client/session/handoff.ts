@@ -1,19 +1,23 @@
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
-/** Tab-owned outbox survives manual PTY replacement, unlike server receipts. */
-export class SubmissionHandoff {
-  private pending = new Map<string, SubmissionUpdate & { text: string; original?: unknown }>()
-  private ready = new Set<string>()
+/** Submissions awaiting a receipt or a safe reconnect. */
+export class SubmissionLedger {
+  protected readonly pending = new Map<string, SubmissionUpdate & { text: string; original?: unknown }>()
+  protected readonly ready = new Set<string>()
   private inFlight = new Set<string>()
   /** Sent ids the server answered for; the rest may have died with their socket. */
   private confirmed = new Set<string>()
 
-  constructor(private emit: (update: SubmissionUpdate) => void) {}
+  constructor(protected readonly emit: (update: SubmissionUpdate) => void) {}
 
   /** A message went out on the socket; it is in flight until the server answers. */
   remember(id: string, text: string, original?: unknown): void {
     if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: 'queued' })
     if (!this.confirmed.has(id)) this.inFlight.add(id)
+  }
+
+  get empty(): boolean {
+    return this.pending.size === 0
   }
 
   /** The draft a remembered submission was sent from, while it is pending. */
@@ -42,30 +46,6 @@ export class SubmissionHandoff {
       })
   }
 
-  end(transferable: readonly string[], confirmed: boolean): void {
-    const safe = new Set(transferable)
-    for (const item of this.pending.values()) {
-      // A repeated Disconnect while offline must retain the first handoff.
-      if (this.ready.has(item.id) || item.retryable) continue
-      if (safe.has(item.id)) {
-        item.state = 'queued'
-        item.cancelable = true
-        item.actions = ['cancel']
-        item.warning = 'Waiting to reconnect before delivering this message.'
-        this.ready.add(item.id)
-      } else {
-        item.state = 'uncertain'
-        item.retryable = true
-        item.cancelable = true
-        item.actions = ['push', 'cancel']
-        item.warning = confirmed
-          ? 'The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel.'
-          : 'The previous server did not confirm the handoff. Check the transcript, then retry or cancel.'
-      }
-      this.emit({ ...item })
-    }
-  }
-
   /** A snapshot may race the new session's first receipts. */
   tracked(): string[] {
     return [...this.ready, ...this.inFlight]
@@ -86,9 +66,9 @@ export class SubmissionHandoff {
     for (const item of [...this.pending.values()]) {
       if (this.ready.has(item.id) || item.retryable) continue
       if (this.confirmed.has(item.id)) {
-        // A receipt for a queue in a vanished CLI cannot be acted on in
-        // its replacement. Never assume the old CLI didn't take the text.
-        if (sameSession || item.state !== 'queued' || item.committed || item.uuid) continue
+        // A receipt of a vanished CLI, queued there or handed to its turn, cannot
+        // be acted on in its replacement. Never assume the old CLI didn't take the text.
+        if (sameSession || item.committed || item.uuid) continue
         this.confirmed.delete(item.id)
       }
       if (sameSession) {
@@ -156,5 +136,32 @@ export class SubmissionHandoff {
       this.emit({ ...item })
     }
     return true
+  }
+}
+
+/** Only a tab can deliberately transfer pending messages to another CLI. */
+export class SubmissionHandoff extends SubmissionLedger {
+  end(transferable: readonly string[], confirmed: boolean): void {
+    const safe = new Set(transferable)
+    for (const item of this.pending.values()) {
+      // A repeated Disconnect while offline must retain the first handoff.
+      if (this.ready.has(item.id) || item.retryable) continue
+      if (safe.has(item.id)) {
+        item.state = 'queued'
+        item.cancelable = true
+        item.actions = ['cancel']
+        item.warning = 'Waiting to reconnect before delivering this message.'
+        this.ready.add(item.id)
+      } else {
+        item.state = 'uncertain'
+        item.retryable = true
+        item.cancelable = true
+        item.actions = ['push', 'cancel']
+        item.warning = confirmed
+          ? 'The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel.'
+          : 'The previous server did not confirm the handoff. Check the transcript, then retry or cancel.'
+      }
+      this.emit({ ...item })
+    }
   }
 }

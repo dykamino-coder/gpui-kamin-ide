@@ -10,10 +10,10 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
-import { AgentHistoryIndex, type AgentLink } from './agent-history-index'
+import { AgentHistoryIndex, type AgentLink } from '@kamin/bridge-client/transcript'
 import { readJsonlLines } from './jsonl-lines'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { childJournalModel } from '../../../../packages/agent-journal/model'
+import { childJournalModel } from '@kamin/bridge-agent-journal/model'
 
 /** Journals followed per session; older ones beyond it are retired by id. */
 export const MAX_CHILD_AGENTS = 256
@@ -41,9 +41,15 @@ export interface ChildAgentRecord {
   state: ChildAgentState
   startedAt?: string
   endedAt?: string
+  /** Why it ended, when no record of its own says so (its process stopped). */
+  endReason?: string
   /** Lifecycle rows of the agents this child spawned (AgentHistoryIndex). */
   rows?: unknown[]
 }
+
+/** An agent lives in the engine process that spawned it: one that started
+ *  before the session's process can never report again (INC-2026-0186). */
+export const PROCESS_ENDED = 'Ended when the engine process that ran it stopped (the chat was reconnected or restarted)'
 
 interface Journal {
   id: string
@@ -66,6 +72,8 @@ export class ChildAgentIndex {
   private journals = new Map<string, Journal>()
   private retired = new Set<string>()
   private dirty = false
+  /** `processStartedAt`: when the session's current engine process started (ms). */
+  constructor(public processStartedAt?: () => number | undefined) {}
 
   /** Reads what the journals in `dirs` (every segment of the chat) added since
    *  the last scan, the newest folder first; true when the index changed. */
@@ -142,15 +150,18 @@ export class ChildAgentIndex {
       const parent = found?.owner && found.owner !== id ? found.owner : null
       parents.set(id, parent)
       const status = found?.link.status
+      const since = this.processStartedAt?.()
+      const orphan = !status && since !== undefined && !!journal.startedAt && Date.parse(journal.startedAt) < since
       records.push({
         id,
         parent,
         call: call ?? found?.link.call,
         type: journal.meta?.type,
         model: journal.model,
-        state: status ?? (found ? 'running' : 'unknown'),
+        state: orphan ? 'stopped' : (status ?? (found ? 'running' : 'unknown')),
         startedAt: journal.startedAt,
         endedAt: status ? found?.link.endedAt : undefined,
+        ...(orphan && { endReason: PROCESS_ENDED }),
         rows: journal.rows.length ? journal.rows : undefined,
       })
     }

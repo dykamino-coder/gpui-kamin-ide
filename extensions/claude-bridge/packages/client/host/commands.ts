@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // The tab's Commands view: the server's tasks merged with the tab's own local
 // shells (authoritative for what runs on this machine). Every change is
 // published, so the view never polls.
@@ -17,9 +18,15 @@ export interface CommandSnapshotOf<R extends CommandRow> {
   serverAvailable?: boolean
 }
 
+/** Where the view's changes go: the tab's page events of the Commands view. */
+export interface CommandsPublisher<R extends CommandRow> {
+  (channel: 'commands:snapshot', snapshot: CommandSnapshotOf<R>): void
+  (channel: 'commands:output', result: { id: string; output: string }): void
+}
+
 /** The tab's local background shells. */
 export interface LocalShells<R extends CommandRow, S extends { id: string; hiddenFromCommands?: boolean }> {
-  snapshot(includeOutput: boolean, id?: string): (S & { output?: unknown })[]
+  snapshot(includeOutput: boolean, id?: string): (S & { output?: string })[]
   /** Calls back on every change of this tab's shells; returns the unsubscribe. */
   onChange(listener: () => void): () => void
   stop(id: string): void
@@ -40,7 +47,7 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
    *  server snapshot. Local changes also notify the server. */
   constructor(
     private readonly shells: LocalShells<R, S>,
-    private readonly publish: (event: string, value: unknown) => void,
+    private readonly publish: CommandsPublisher<R>,
     private readonly ask: () => void = () => {},
   ) {
     this.offShells = shells.onChange(() => { this.list(this.sessionId); this.ask() })
@@ -60,12 +67,12 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
       return true
     }
     if (msg.type !== 'commands:output') return false
-    this.publish('commands:output', { id: msg.id, output: msg.output })
+    if (typeof msg.id === 'string' && typeof msg.output === 'string') this.publish('commands:output', { id: msg.id, output: msg.output })
     return true
   }
 
   /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
-  action(action: 'list' | 'stop' | 'output' | 'clear', id: string, sessionId: string, send: (frame: { type: string; id?: string }) => void): void {
+  action(action: 'list' | 'stop' | 'output' | 'clear', id: string, sessionId: string, send: (frame: ClientMessage) => void): void {
     if (action === 'list') {
       // A view that just mounted needs the snapshot even when nothing changed.
       this.list(sessionId, id === 'refresh')
@@ -122,7 +129,7 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
     const shell = this.shells.snapshot(action === 'output', id).find((s) => s.id === id)
     if (!shell) return false
     if (action === 'stop') this.shells.stop(id)
-    else this.publish('commands:output', { id, output: shell.output })
+    else this.publish('commands:output', { id, output: shell.output ?? '' })
     return true
   }
 }

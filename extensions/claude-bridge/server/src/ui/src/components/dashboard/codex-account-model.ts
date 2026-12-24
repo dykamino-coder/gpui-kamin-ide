@@ -2,7 +2,7 @@
 // the card shows, and when the card keeps polling. Kept free of Preact so the
 // server's vitest suite can test it without the dashboard dependencies.
 
-import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../../shared/engine-account'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
 
 export type CodexErrorKind = EngineAccountError['kind']
 export type CodexErrorInfo = EngineAccountError
@@ -149,15 +149,4 @@ export interface CodexStatus {
   reason: string | null
   /** Version the image pins (BRIDGE_CODEX_VERSION), if any. */
   pinned: string | null
-}
-
-/** Status-page row: the codex version Bridge runs, or why it cannot. */
-export function codexStatusRow(status: CodexStatus | undefined): { text: string; ok: boolean } {
-  if (!status) return { text: '—', ok: true }
-  if (!status.available) return { text: `unavailable — ${status.reason ?? 'unknown reason'}`, ok: false }
-  const version = status.version ?? 'unknown version'
-  if (status.pinned && status.version && status.pinned !== status.version) {
-    return { text: `${version} (image pins ${status.pinned})`, ok: false }
-  }
-  return { text: version, ok: true }
 }

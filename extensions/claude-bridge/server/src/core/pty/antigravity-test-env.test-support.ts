@@ -6,7 +6,7 @@ import http from 'node:http'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { stopRecordedRelays } from '../../../test-support/fake-relays'
+import { removeSessionHome } from '../../../test-support/session-home'
 
 const h = vi.hoisted(() => ({
   // Import-time MCP paths must already be absolute, before beforeEach runs.
@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   apiErrors: vi.fn(async () => {}),
   models: new Map<string, string>(),
   failEnter: false,
+  afterSpawn: undefined as ((pty: import('node-pty').IPty) => void) | undefined,
 }))
 vi.mock('./pty-launch', async (original) => {
   const real = await original<typeof import('./pty-launch')>()
@@ -28,6 +29,7 @@ vi.mock('./pty-launch', async (original) => {
         if (h.failEnter && data === '\r') throw new Error('injected Enter failure')
         write(data)
       }
+      h.afterSpawn?.(pty)
       return pty
     },
   }
@@ -82,10 +84,11 @@ function runFixtureCase(body: () => Promise<void>) {
 }
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-e2e-'))
   h.root = root
   h.watches.length = 0
   h.failEnter = false
+  h.afterSpawn = undefined
   vi.stubEnv('NODE_ENV', 'test')
   vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
   vi.stubEnv('BRIDGE_FAKE_CLI_HOME', root)
@@ -102,13 +105,11 @@ afterEach(async () => {
   const core = sessions.length ? await import('./session-core') : null
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
-    if (session.state !== 'exited') {
-      session.pty.kill()
-      await exits.get(session)
-    }
+    // The CLI exit event can precede release of the Windows console and cwd.
+    const { killPtyAndWait } = await import('./session-stop')
+    await killPtyAndWait(session, { immediate: true })
     core!.sessions.delete(session.id)
   }
-  await stopRecordedRelays(root)
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
   ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
@@ -116,7 +117,7 @@ afterEach(async () => {
   ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
-  fs.rmSync(root, { recursive: true, force: true })
+  await removeSessionHome(root)
 }, 60_000)
 
 async function closeServers() {

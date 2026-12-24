@@ -1,6 +1,7 @@
 import type headless from '@xterm/headless'
 import { ViewportRows } from './viewport-rows'
 import { LineIndex } from './line-index'
+import { moveRowCache, moveRowProof } from './terminal-row-move'
 
 interface DirtyRows {
   markDirty(row: number): void
@@ -33,6 +34,8 @@ export class TerminalScreenRows {
   constructor(
     private readonly terminal: headless.Terminal,
     private readonly scrolled: () => void,
+    private readonly moving: () => void,
+    private readonly moved: (start: number, end: number, delta: number) => void,
   ) {
     const core = terminal as unknown as {
       _core: { _inputHandler: Record<string, any> & { _dirtyRowTracker: DirtyRows } }
@@ -87,6 +90,34 @@ export class TerminalScreenRows {
       })
     }
     const service = handler._bufferService
+    for (const [name, direction] of [
+      ['insertLines', 1],
+      ['deleteLines', -1],
+    ] as const) {
+      const original = handler[name]
+      if (typeof original !== 'function') throw new Error(`Unsupported xterm operation: ${name}`)
+      handler[name] = (params: { params: number[] }) => {
+        // Settle edits before moving them: a partial frame must not regain proof.
+        this.moving()
+        const buffer = service.buffer
+        const start = buffer.y
+        const end = buffer.scrollBottom
+        const delta = direction * Math.min(params.params[0] || 1, end - start + 1)
+        const result = original.call(handler, params)
+        if (start >= buffer.scrollTop && start <= end) {
+          moveRowCache(this.text.values, start, end, delta, '')
+          moveRowCache(this.raw, start, end, delta, '')
+          moveRowCache(this.wrapped, start, end, delta, false)
+          moveRowProof(this.printed, start + this.origin, end + this.origin, delta)
+          for (let row = start; row <= end; row++) this.index.update(row)
+          this.moved(start, end, delta)
+        }
+        return result
+      }
+      this.restore.push(() => {
+        handler[name] = original
+      })
+    }
     const originalScroll = service.scroll
     service.scroll = (...args: unknown[]) => {
       const buffer = service.buffer

@@ -1,44 +1,20 @@
+import type { InputSurface } from './terminal-input-screen'
 // Completion receipts for slash commands the terminal delivers on purpose.
 // `/resume`, `/clear` and `/compact` produce no matching transcript row.
 // The CLI's SessionStart hook correlates their source and conversation ID.
 import type { PtySession } from '../types/pty'
+import { beginCompaction, endCompaction } from './compaction-progress'
 import type { SubmissionReceipt } from '@kamin/bridge-submissions'
 import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
-import type { InputSurface } from './terminal-input-screen'
+import type { PendingCommand, SessionStartSource, TerminalCommandOutcome } from './terminal-command-types'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { commandObserver, forgetCommandObserver } from './terminal-command-observers'
 import { inputActivity } from './input-activity'
 export { driverNavigation, driverSettles, terminalTextDelivered } from './terminal-command-observers'
 
-/** `rewind`: only a driver that declares it settles it (driverSettles). */
-export type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
-export type TerminalCommandOutcome =
-  | { committed: true }
-  | { rejected: true; warning: string }
-  | { cancelled: true }
-  | { state: 'uncertain'; warning: string }
-
-export interface PendingCommand {
-  id: string
-  text: string
-  source: SessionStartSource
-  /** Conversation the command asked for; undefined accepts any (picker, search). */
-  target?: string
-  createdAt: number
-  deliveredAt: number
-  /** Immutable input owner immediately before this request's native Enter. */
-  inputBoundary?: InputSurface
-  /** Picker closed; the next turn may run, but only its history can confirm it. */
-  awaitingHistory?: boolean
-  /** Owning queue stores and publishes the final receipt, including replay. */
-  onSettled?: (outcome: TerminalCommandOutcome) => void
-  onProgress?: (warning: string) => void
-  /** The command left the pending list, whatever its outcome (a watcher's disarm). */
-  onEnd?: () => void
-  outcome?: TerminalCommandOutcome
-}
+export type { PendingCommand, SessionStartSource, TerminalCommandOutcome } from './terminal-command-types'
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PENDING = 32
@@ -92,10 +68,16 @@ export function trackTerminalCommand(
   if (!command) return
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
-  list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, inputBoundary, ...command })
-  if (list.length > MAX_PENDING) list.shift()?.onEnd?.()
+  const item = { id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, inputBoundary, ...command }
+  list.push(item)
+  if (list.length > MAX_PENDING) {
+    const expired = list.shift()!
+    endCompaction(session, expired)
+    expired.onEnd?.()
+  }
   pending.set(session, list)
-  commandObserver(session)?.delivered?.(list[list.length - 1]!)
+  if (command.source === 'compact') beginCompaction(session, item)
+  commandObserver(session)?.delivered?.(item)
   // The chat's /compact reached the CLI: PreCompact (manual), before the CLI
   // compacts. A CLI with its own PreCompact runs it itself (no Bridge hook).
   if (command.source === 'compact') void runObservedLifecycle(session, { event: 'PreCompact', trigger: 'manual' })
@@ -105,8 +87,11 @@ export function trackTerminalCommand(
 export function untrackTerminalCommand(session: PtySession, id: string): void {
   const list = pending.get(session)
   const index = list?.findIndex((item) => item.id === id) ?? -1
-  if (index >= 0) list!.splice(index, 1)[0]!.onEnd?.()
-  if (index >= 0) queueMicrotask(() => inputActivity(session))
+  if (!list || index < 0) return
+  const item = list.splice(index, 1)[0]!
+  endCompaction(session, item)
+  item.onEnd?.()
+  queueMicrotask(() => inputActivity(session))
 }
 
 /** Only one command may own the driver's completion/refusal observer. */

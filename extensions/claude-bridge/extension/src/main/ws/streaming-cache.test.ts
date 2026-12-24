@@ -23,6 +23,17 @@ it('accumulates streaming text and thinking in the host while every renderer is 
   expect(streams.snapshot()).toEqual([])
 })
 
+it('drops disconnected compaction markers without dropping a withheld answer', () => {
+  const streams = new LiveStreamCache()
+  const answer = { __streaming: true, message: { id: 'text', content: 'partial' } }
+  streams.set(answer, true)
+  streams.set({ __streaming: true, __compaction: true, message: { id: 'compact' } }, true)
+  streams.clearCompaction()
+  expect(streams.snapshot()).toEqual([answer])
+  expect(streams.takeWithheld()).toEqual([answer])
+  streams.clearText()
+})
+
 it('drops a cached compaction marker once the compaction result arrives', () => {
   const streams = new LiveStreamCache()
   const cache: any[] = []
@@ -30,7 +41,6 @@ it('drops a cached compaction marker once the compaction result arrives', () => 
     tabId: 'tab', window: { webContents: { send: vi.fn() } }, isRendererMuted: () => false,
     streams,
     pushJsonlCache: (entries: any[]) => cache.push(...entries),
-    getCachedJsonl: () => cache,
     batcher: { queueMain: vi.fn() },
   } as unknown as HandlerCtx
   const message = (data: unknown) => handleServerMessage(data as any, ctx)
@@ -106,4 +116,26 @@ it('bounds lost snapshots and retires idle text without dropping a growing answe
     expect(streams.snapshot()).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
   } finally { vi.useRealTimers() }
+})
+
+it('delivers the continuation of a string snapshot when the tab is shown without changing queued frames', () => {
+  const cache = new LiveStreamCache()
+  const start = { __streaming: true, message: { id: 'reply', content: 'before' } }
+  const delta = { kind: 'text' as const, msgId: 'reply', blockIdx: 0, appendText: ' after' }
+  cache.set(start, false)
+  try {
+    cache.append({ ...delta, blockIdx: 1 }, true)
+    cache.append({ ...delta, kind: 'thinking' }, true)
+    expect(cache.takeWithheld()).toEqual([])
+    cache.append(delta, true)
+    const [first] = cache.takeWithheld()
+    expect(first?.message?.content).toBe('before after')
+    expect(start.message.content).toBe('before')
+    cache.append(delta, true)
+    expect(cache.takeWithheld()[0]?.message?.content).toBe('before after after')
+    expect(first?.message?.content).toBe('before after')
+    expect(cache.takeWithheld()).toEqual([])
+  } finally {
+    cache.clearText()
+  }
 })

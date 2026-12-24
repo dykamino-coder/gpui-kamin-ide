@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 
-const bridge = vi.hoisted(() => ({ invoke: vi.fn() }))
+const bridge = vi.hoisted(() => ({ getHomeSync: vi.fn(), setHomeSync: vi.fn() }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
 import { HomeSyncSettings, type HomeSyncView } from './HomeSyncSettings'
@@ -17,8 +17,9 @@ const onChanged = vi.fn()
 
 beforeEach(() => {
   view = { enabled: true, off: [], categories, server: 'bridge.example:8443' }
-  bridge.invoke.mockReset().mockImplementation(async (channel: string, patch?: Partial<HomeSyncView>) => {
-    if (channel === 'home-sync:set') view = { ...view, ...patch }
+  bridge.getHomeSync.mockReset().mockImplementation(async () => view)
+  bridge.setHomeSync.mockReset().mockImplementation(async (patch: Partial<HomeSyncView>) => {
+    view = { ...view, ...patch }
     return view
   })
   root = document.createElement('div')
@@ -40,7 +41,7 @@ it('names the server and turns a single category off', async () => {
   expect(switches().map(item => item.textContent)).toEqual([expect.stringContaining('Upload'), 'Agents', 'Skills'])
   await act(() => switches()[2]!.click())
   await flush()
-  expect(bridge.invoke).toHaveBeenLastCalledWith('home-sync:set', { off: ['skills'] })
+  expect(bridge.setHomeSync).toHaveBeenLastCalledWith({ off: ['skills'] })
   expect(switches()[2]!.getAttribute('aria-checked')).toBe('false')
   expect(onChanged).toHaveBeenCalled()
 })
@@ -48,16 +49,16 @@ it('names the server and turns a single category off', async () => {
 it('turned off hides the categories and shows a failed removal', async () => {
   await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
   await flush()
-  bridge.invoke.mockImplementationOnce(async () => ({ ...view, enabled: false, error: 'the server did not remove its copy: 500' }))
+  bridge.setHomeSync.mockImplementationOnce(async () => ({ ...view, enabled: false, error: 'the server did not remove its copy: 500' }))
   await act(() => switches()[0]!.click())
   await flush()
-  expect(bridge.invoke).toHaveBeenLastCalledWith('home-sync:set', { enabled: false })
+  expect(bridge.setHomeSync).toHaveBeenLastCalledWith({ enabled: false })
   expect(switches()).toHaveLength(1)
   expect(root.textContent).toContain('the server did not remove its copy: 500')
 })
 
 it('renders nothing where the host has no such setting', async () => {
-  bridge.invoke.mockRejectedValue(new Error('No handler'))
+  bridge.getHomeSync.mockRejectedValue(new Error('No handler'))
   await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
   await flush()
   expect(root.innerHTML).toBe('')

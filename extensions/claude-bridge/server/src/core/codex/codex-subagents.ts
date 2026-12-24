@@ -46,6 +46,8 @@ interface Child {
   readonly normalizer: CodexEventNormalizer
   activeTurnId: string | null
   role?: string | null
+  /** The model its journal names, announced once. */
+  model?: string
   detach?: () => void
 }
 
@@ -80,7 +82,10 @@ export class CodexSubagents {
    *  or from the parent's spawn call naming it, whichever comes first. A thread
    *  another Bridge session owns stays with it. */
   adopt(threadId: string, parent: string | null, model?: string): void {
-    if (typeof threadId !== 'string' || !threadId || this.closed || this.children.has(threadId)) return
+    if (typeof threadId !== 'string' || !threadId || this.closed) return
+    const known = this.children.get(threadId)
+    // Claimed first by its own start, which may name no model: the spawn item does.
+    if (known) return this.announce(threadId, known, model)
     if (!parent || !this.host.canAdoptChild(threadId, parent)) return
     if (this.children.size >= MAX_SUBAGENTS) {
       warnLog('Codex subagent not followed: session holds the maximum', { threadId, max: MAX_SUBAGENTS })
@@ -88,9 +93,7 @@ export class CodexSubagents {
     }
     const child: Child = { normalizer: new CodexEventNormalizer(), activeTurnId: null, parent }
     this.children.set(threadId, child)
-    // First, so the child's journal names the model it runs, as a Claude child's does.
-    if (model)
-      this.emit(threadId, { kind: 'session.started', threadId, at: Date.now(), engine: 'codex', model, resumed: false })
+    this.announce(threadId, child, model)
     const sink: ThreadSink = {
       onNotification: (method, params, at) => {
         if (this.children.get(threadId) === child) this.onChild(threadId, child, method, params, at)
@@ -114,6 +117,18 @@ export class CodexSubagents {
     }
   }
 
+  /** First, so the child's journal names the model it runs, as a Claude child's
+   *  does: from the spawn item or the child's own start, whichever names it first. */
+  private announce(threadId: string, child: Child, model: string | undefined): void {
+    if (!model || child.model || this.children.get(threadId) !== child) return
+    child.model = model
+    this.emit(
+      threadId,
+      { kind: 'session.started', threadId, at: Date.now(), engine: 'codex', model, resumed: false },
+      child.role,
+    )
+  }
+
   private onChild(threadId: string, child: Child, method: string, params: unknown, at: unknown): void {
     const turnId = (params as { turn?: { id?: string } } | undefined)?.turn?.id
     if (method === 'turn/started' && turnId) child.activeTurnId = turnId
@@ -121,6 +136,8 @@ export class CodexSubagents {
       const thread = (params as { thread?: { agentRole?: unknown; agentNickname?: unknown } } | undefined)?.thread
       if (typeof thread?.agentRole === 'string' && thread.agentRole) child.role = thread.agentRole
       if (typeof thread?.agentNickname === 'string' && thread.agentNickname) child.nickname = thread.agentNickname
+      const model = (thread as { model?: unknown } | undefined)?.model
+      if (typeof model === 'string' && model) this.announce(threadId, child, model)
     }
     // A subagent's own subagents belong to the same session, at any depth.
     for (const spawned of spawnedThreads(method, params)) this.adopt(spawned.id, threadId, spawned.model)
@@ -153,7 +170,9 @@ export class CodexSubagents {
     await Promise.all(
       [...this.children].map(([threadId, child]) =>
         child.activeTurnId
-          ? this.host.rpc.request('turn/interrupt', { threadId, turnId: child.activeTurnId }).catch(() => undefined)
+          ? this.host.rpc
+              .request('turn/interrupt', { threadId, turnId: child.activeTurnId })
+              .catch((error) => warnLog('Interrupting a ChatGPT subagent failed', { threadId, err: String(error) }))
           : undefined,
       ),
     )

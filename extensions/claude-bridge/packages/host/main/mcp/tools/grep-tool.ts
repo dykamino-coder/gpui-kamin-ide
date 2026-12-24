@@ -78,7 +78,11 @@ export function ripgrepArgs(o: GrepOptions): string[] {
   const args = ['--hidden', '--max-columns', String(MAX_GREP_COLUMNS)]
   for (const dir of VCS_DIRECTORIES) args.push('--glob', `!${dir}`)
   if (o.outputMode === 'files_with_matches') args.push('--files-with-matches')
-  else if (o.outputMode === 'count') args.push('--count')
+  else {
+    // Select the same prefix at every offset, even when readers finish out of order.
+    args.push('--sort', 'path')
+    if (o.outputMode === 'count') args.push('--count')
+  }
   if (o.caseInsensitive) args.push('-i')
   if (o.outputMode === 'content' && o.showLineNumbers) args.push('-n')
   if (o.multiline) args.push('-U', '--multiline-dotall')

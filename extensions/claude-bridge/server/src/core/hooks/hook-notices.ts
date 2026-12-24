@@ -14,11 +14,10 @@ import type { HookNotice } from './hook-capabilities'
 import { UnifiedLog } from '../conversation/unified-log'
 import { unifiedLogPath } from '../conversation/conversation'
 import type { HookSource, RegisteredHook } from './types'
-
-export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
-
 import type { HookSummaryItem, SessionNotices } from './hook-notice-types'
 export type { HookSummaryItem } from './hook-notice-types'
+
+export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
 
 const sessions = new Map<string, SessionNotices>()
 runtimeCounter('hookNoticeSessions', () => sessions.size)
@@ -190,7 +189,7 @@ function summaryEntry(state: SessionNotices, scope: string): Summary | undefined
   const components = items.length - hooks - ended.length
   const parts = [
     ...(hooks ? [`${plural(hooks, 'hook')} will not run${state.engine ? ` on ${state.engine}` : ''}`] : []),
-    ...(components ? [`${plural(components, 'configuration component')} skipped`] : []),
+    ...(components ? [`${plural(components, 'configuration component')} not fully loaded`] : []),
     ...(ended.length
       ? [
           `${plural(ended.length, 'SessionEnd hook')} did not finish${ended[0]?.engine ? ` on ${ended[0]?.engine}` : ''}`,
@@ -217,28 +216,27 @@ function summaryEntry(state: SessionNotices, scope: string): Summary | undefined
   }
 }
 
-function entriesOf(state: SessionNotices, scope: string): JsonlEntry[] {
-  return withSummary(state, scope).entries
-}
-
 function withSummary(state: SessionNotices, scope: string): { entries: JsonlEntry[]; summary?: Summary } {
   const summary = summaryEntry(state, scope)
   return { summary, entries: [...(summary ? [summary.entry] : []), ...state.single.values()] }
 }
 
-export function flushHookNotices(session: PtySession): void {
+export function flushHookNotices(
+  session: Pick<PtySession, 'id' | 'conversation'> & { ws: PtySession['ws'] | null },
+  identity = conversationIdentityStamp(session),
+): void {
   const state = sessions.get(keyOf(session.id))
   if (!state) return
   state.scope = session.conversation?.id ?? session.id
   const { entries, summary } = withSummary(state, state.scope)
   if (!entries.length) return
-  // Persist before delivery: a closed tab, sleeping client or replacement
-  // socket must still see the result when it next opens this conversation.
-  // A row the conversation already holds was shown with its history.
+  // Persist before delivery: whoever opens this conversation next must see the
+  // result. A row the conversation already holds was shown with its history.
   let fresh = entries
   if (session.conversation) {
     try {
       const log = UnifiedLog.of(unifiedLogPath(session.conversation))
+      if (log.later(() => flushHookNotices(session, identity))) return // kept in `state` until then
       fresh = entries.filter((entry) => !log.has(entry.uuid as string))
       log.append(fresh)
       for (const entry of entries) state.persisted.add(entry.uuid as string)
@@ -255,7 +253,7 @@ export function flushHookNotices(session: PtySession): void {
       trySendToClient(session.ws, {
         type: 'jsonl:entries',
         sessionId: session.id,
-        ...conversationIdentityStamp(session),
+        ...identity,
         entries: [entry],
         replay: true,
       }) === 'sent'
@@ -271,7 +269,7 @@ export function hookNoticeEntries(sessionId: string): JsonlEntry[] {
   const key = keyOf(sessionId)
   const state = sessions.get(key)
   if (!state) return []
-  return entriesOf(state, state.scope ?? key).filter((entry) => !state.persisted.has(entry.uuid as string))
+  return withSummary(state, state.scope ?? key).entries.filter((entry) => !state.persisted.has(entry.uuid as string))
 }
 
 /** A session ends. The chat's notices go only with its last session: a

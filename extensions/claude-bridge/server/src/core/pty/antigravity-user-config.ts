@@ -9,11 +9,10 @@ import { engineDescriptor } from '../engine/engines'
 import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { sessionInstructions } from './session-instructions'
-import { noteSyncedInstructionsUpdated } from './instruction-note'
+import { applyGeneration, nativeReloadPending, walk } from './antigravity-publication'
 import { sessionToolCatalog } from './mcp-session-catalog'
 import {
   prepareAntigravityHooks,
-  registerAntigravityHooks,
   invalidateAntigravityHookPolicy,
   releaseAntigravityHookPolicy,
   failAntigravityHookPolicy,
@@ -24,6 +23,7 @@ import type { SessionConfig } from '../types/pty'
 import { projectSnapshotMissing } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
+import { antigravityAgentTools } from './antigravity-agent'
 import { antigravitySubagents } from './antigravity-steps'
 
 /** A failed upload is not permission to launch against old data; sync turned off means server defaults. */
@@ -60,7 +60,24 @@ function markdown(text: string, source: string): { meta: Metadata; body: string 
   return parseUserFrontmatter(text, source)
 }
 
-function write(file: string, meta: Metadata, body: string): void {
+function declaration(meta: Metadata, body: string): string {
+  return `---\n${stringify(meta)}---\n${body}`
+}
+
+function skillDeclaration(source: string, name: string): string {
+  const { meta, body } = markdown(fs.readFileSync(source, 'utf8'), source)
+  return declaration(
+    {
+      ...meta,
+      name,
+      description: description(meta, body, name),
+      ...(meta['user-invocable'] === false ? { 'disable-slash-command': true } : {}),
+    },
+    body,
+  )
+}
+
+function write(file: string, content: string): void {
   // Another component may already occupy a name on this path as a file (a
   // skill "review" without extension, a command "review"). That is a conflict
   // of these components, not a storage failure: report it as theirs.
@@ -81,17 +98,7 @@ function write(file: string, meta: Metadata, body: string): void {
   if (fs.existsSync(file) && fs.statSync(file).isDirectory())
     throw new Error(`${path.basename(file)} is already a directory in this configuration`)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  fs.writeFileSync(file, `---\n${stringify(meta)}---\n${body}`, { mode: 0o600 })
-}
-
-function walk(dir: string, visit: (file: string, relative: string) => void, prefix = ''): void {
-  if (!fs.existsSync(dir)) return
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
-    const file = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(file, visit, relative)
-    else if (entry.isFile()) visit(file, relative)
-  }
+  fs.writeFileSync(file, content, { mode: 0o600 })
 }
 
 /** Orchestration stays native; every child tool still passes the shared relay. */
@@ -152,24 +159,7 @@ function convertAgent(
   if (!relative.endsWith('.md')) return
   const { meta, body } = markdown(source, file)
   const name = typeof meta.name === 'string' ? meta.name : nameOf(relative)
-  const tools =
-    typeof meta.tools === 'string'
-      ? meta.tools.split(/[,\s]+/)
-      : Array.isArray(meta.tools)
-        ? meta.tools
-        : availableTools
-  const excluded =
-    typeof meta.disallowedTools === 'string'
-      ? meta.disallowedTools.split(/[,\s]+/)
-      : Array.isArray(meta.disallowedTools)
-        ? meta.disallowedTools
-        : []
-  const bare = (tool: string) => tool.replace(/^mcp__user-tools__|^mcp_bridge_/, '')
-  const allowed = tools
-    .flatMap((tool) => (tool === '*' ? availableTools : [tool]))
-    .filter((tool): tool is string => typeof tool === 'string' && !!tool && !excluded.includes(tool))
-    .map(bare)
-    .filter((tool) => !excluded.some((item) => typeof item === 'string' && bare(item) === tool))
+  const allowed = antigravityAgentTools(meta, availableTools)
   // AgentFrontmatter.McpServers is a sequence of inline McpServerYaml values.
   // MCP names are not native component names in the tools field (agy 1.5.21).
   const native: Metadata = {
@@ -193,7 +183,7 @@ function convertAgent(
           ]
         : [],
   }
-  write(file, native, body)
+  write(file, declaration(native, body))
 }
 
 function convert(
@@ -218,28 +208,22 @@ function convert(
   }
   // agy 1.5.21's embedded migration guide: commands become invocable skills;
   // skills require name + description, agents subagent/mainAgent, rules trigger.
-  walk(
-    path.join(root, 'skills'),
-    component((file, relative) => {
-      const flat = !relative.includes('/') && /\.md$/i.test(relative)
-      if (!flat && !/\/skill\.md$/i.test(relative)) return
-      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
-      const name = flat ? nameOf(relative) : path.basename(path.dirname(file))
-      const target = flat ? path.join(root, 'skills', name, 'SKILL.md') : path.join(path.dirname(file), 'SKILL.md')
-      if (flat && fs.existsSync(target)) throw new Error(`Duplicate Antigravity skill: ${name}`)
-      if (target !== file) fs.rmSync(file)
-      write(
-        target,
-        {
-          ...meta,
-          name,
-          description: description(meta, body, name),
-          ...(meta['user-invocable'] === false ? { 'disable-slash-command': true } : {}),
-        },
-        body,
-      )
-    }),
-  )
+  // Nested declarations are already in native form. Only flat skills need
+  // resolving against the merged tree, including project overrides.
+  const skills = path.join(root, 'skills')
+  if (fs.existsSync(skills)) {
+    const convertFlat = component((file, relative) => {
+      const name = nameOf(relative)
+      const target = path.join(skills, name, 'SKILL.md')
+      if (fs.existsSync(target)) throw new Error(`Duplicate Antigravity skill: ${name}`)
+      const content = skillDeclaration(file, name)
+      fs.rmSync(file)
+      write(target, content)
+    })
+    for (const entry of fs.readdirSync(skills, { withFileTypes: true })) {
+      if (entry.isFile() && /\.md$/i.test(entry.name)) convertFlat(path.join(skills, entry.name), entry.name)
+    }
+  }
   walk(
     commands,
     component((file, relative) => {
@@ -250,8 +234,10 @@ function convert(
       if (fs.existsSync(target)) throw new Error(`Command and skill share the Antigravity name: ${name}`)
       write(
         target,
-        { name, description: description(meta, body, name) },
-        `Apply this command to the user's arguments as Claude Code does: $ARGUMENTS is the complete argument string; split it like a shell line (quotes group words and are dropped), then $0, $1, etc. and $ARGUMENTS[0], $ARGUMENTS[1], etc. are the arguments counting from zero.\n\n${body}`,
+        declaration(
+          { name, description: description(meta, body, name) },
+          `Apply this command to the user's arguments as Claude Code does: $ARGUMENTS is the complete argument string; split it like a shell line (quotes group words and are dropped), then $0, $1, etc. and $ARGUMENTS[0], $ARGUMENTS[1], etc. are the arguments counting from zero.\n\n${body}`,
+        ),
       )
     }),
   )
@@ -281,7 +267,7 @@ function convert(
       const native = patterns.length ? { trigger: 'glob', globs: patterns.join(',') } : { trigger: 'always_on' }
       if (Buffer.byteLength(body, 'utf8') > 24_000)
         throw new Error('Antigravity rules are limited to 24000 bytes per file; split the rule')
-      write(file, native, body)
+      write(file, declaration(native, body))
       if (patterns.length) conditionalRules.push({ patterns, body })
     }),
   )
@@ -317,9 +303,14 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
     const workspace = path.join(stage, 'workspace')
     fs.mkdirSync(workspace)
     for (const component of ['skills', 'agents', 'commands', 'rules'])
-      snapshot.overlay(path.join(workspace, component), component, (source, error) => {
-        if (session.id) queueConfigurationNotice(session, source, error)
-      })
+      snapshot.overlay(
+        path.join(workspace, component),
+        component,
+        (source, error) => {
+          if (session.id) queueConfigurationNotice(session, source, error)
+        },
+        component === 'skills' ? skillDeclaration : undefined,
+      )
     const workspaceSource = (file: string) => {
       const relative = path.relative(workspace, file)
       const project = snapshot.project && path.join(snapshot.project, relative)
@@ -362,9 +353,15 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
           }),
         )
         for (const component of ['skills', 'agents', 'commands', 'rules'])
-          replaceSkillsOverlay(path.join(target, component), path.join(source, component), undefined, (file, error) => {
-            if (session.id) queueConfigurationNotice(session, file, error)
-          })
+          replaceSkillsOverlay(
+            path.join(target, component),
+            path.join(source, component),
+            undefined,
+            (file, error) => {
+              if (session.id) queueConfigurationNotice(session, file, error)
+            },
+            component === 'skills' ? skillDeclaration : undefined,
+          )
         convert(
           target,
           path.join(target, 'commands'),
@@ -433,12 +430,35 @@ export function refreshAntigravityUserConfiguration(session: PtySession): boolea
   }
 }
 
-const nativeReloadPending = new WeakSet<PtySession>()
-const activeGenerations = new WeakMap<PtySession, object>()
+type Generation = { key?: string; fingerprint?: string }
+const generations = new WeakMap<PtySession, Generation>()
+
+// The user and project uploads can describe the same merged snapshot.
+// Include session-specific inputs to the generated instructions and agents.
+// Keep only a digest, never a second copy of the MCP credentials or prompt.
+function generationKey(session: PtySession, revision: string, tools = availableAgentTools(session)) {
+  const { bearerHash, cwd, settingsDir, launchConfig, mcpEndpoint } = session
+  const instructions = launchConfig && sessionInstructions(launchConfig, 'antigravity')
+  const inputs = [bearerHash, cwd, settingsDir, revision, instructions, tools, mcpEndpoint, serverConfig.port]
+  return crypto.createHash('sha256').update(JSON.stringify(inputs)).digest('hex')
+}
+
+export function prepareSyncedAntigravityConfiguration(session: PtySession, revision?: string) {
+  if (!revision) return prepareAntigravityUserConfiguration(session)
+  const key = generationKey(session, revision)
+  const current = generations.get(session)
+  if (current?.key === key) {
+    if (!current.fingerprint) return // already queued, including its pending hook policy
+    const marker = path.join(session.settingsDir, '.agents', '.bridge-config-revision')
+    if (fs.existsSync(marker) && fs.readFileSync(marker, 'utf8') === current.fingerprint) return
+  }
+  return prepareAntigravityUserConfiguration(session, { revision, key })
+}
 
 /** Own the immutable generation until it is applied, replaced, or cancelled. */
-export function prepareAntigravityUserConfiguration(session: PtySession) {
+export function prepareAntigravityUserConfiguration(session: PtySession, sync?: { revision: string; key: string }) {
   const prepared = prepareGeneration(session)
+  const owner: Generation = { key: sync?.key }
   let active = false
   let disposed = false
   let applied = false
@@ -449,19 +469,27 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
       if (disposed) throw new Error('Configuration generation was disposed')
       invalidateAntigravityHookPolicy(session, prepared.hooks)
       active = true
-      activeGenerations.set(session, prepared)
+      generations.set(session, owner)
     },
     apply() {
       if (disposed) throw new Error('Configuration generation was disposed')
       if (!applied) {
         try {
+          if (!active) generations.delete(session)
+          delete owner.key
           // Sources belong to the accepted snapshot; inherited capabilities belong
           // to the publication boundary, after registrations received while busy.
           const tools = availableAgentTools(session)
           for (const agent of prepared.agents)
             convertAgent(agent.file, agent.relative, agent.source, tools, session.mcpEndpoint)
+          // Resolve all mutable inputs before replacing the workspace pointer.
+          const reusable = sync && sync.key === generationKey(session, sync.revision, tools)
           changed = applyGeneration(session, prepared, publication)
           applied = true
+          if (reusable) {
+            owner.key = sync.key
+            owner.fingerprint = publication.fingerprint
+          }
         } catch (error) {
           failAntigravityHookPolicy(session, error)
           throw error
@@ -479,114 +507,15 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
         if (!fs.existsSync(pointer) || fs.realpathSync(pointer) !== prepared.workspace)
           fs.rmSync(prepared.stage, { recursive: true, force: true })
         disposed = true
-        if (active && activeGenerations.get(session) === prepared) {
-          activeGenerations.delete(session)
+        if (active && generations.get(session) === owner) {
+          if (!applied || !owner.key || nativeReloadPending.has(session)) generations.delete(session)
           releaseAntigravityHookPolicy(session)
         }
       } catch (error) {
+        generations.delete(session)
         failAntigravityHookPolicy(session, error)
         throw error
       }
     },
-  }
-}
-
-function applyGeneration(
-  session: PtySession,
-  prepared: ReturnType<typeof prepareGeneration>,
-  publication: { fingerprint?: string; cleanup: string[] },
-): boolean {
-  const { settingsDir } = session
-  const hash = crypto.createHash('sha256')
-  walk(prepared.workspace, (file, relative) => hash.update(JSON.stringify([relative, fs.readFileSync(file, 'utf8')])))
-  hash.update(JSON.stringify([...prepared.hooks.sourceByMatcher.entries()]))
-  const fingerprint = (publication.fingerprint ??= hash.digest('hex'))
-  const pointer = path.join(settingsDir, '.agents')
-  const revisionFile = path.join(pointer, '.bridge-config-revision')
-  const previousGeneration = fs.existsSync(pointer) ? path.dirname(fs.realpathSync(pointer)) : undefined
-  const aliases: { file: string; backup?: string }[] = []
-  let published = false
-  const cleanup = () => {
-    while (publication.cleanup.length) {
-      fs.rmSync(publication.cleanup[0]!, { recursive: true, force: true })
-      publication.cleanup.shift()
-    }
-  }
-  try {
-    if (fs.existsSync(revisionFile) && fs.readFileSync(revisionFile, 'utf8') === fingerprint) {
-      cleanup()
-      registerAntigravityHooks(session, prepared.hooks)
-      return false
-    }
-    const mcp = path.join(pointer, 'mcp_config.json')
-    if (fs.existsSync(mcp)) fs.copyFileSync(mcp, path.join(prepared.workspace, 'mcp_config.json'))
-    fs.writeFileSync(path.join(prepared.workspace, '.bridge-config-revision'), fingerprint)
-    // Stable aliases all resolve through one generation pointer. The account's
-    // shared home contains only the fixed authenticated relay, never these assets.
-    for (const [alias, target] of [
-      ['GEMINI.md', 'GEMINI.md'],
-      ['.bridge-agy-plugins', 'plugins'],
-    ]) {
-      const file = path.join(settingsDir, alias!)
-      const exists =
-        fs.existsSync(file) ||
-        (fs.existsSync(path.dirname(file)) &&
-          (() => {
-            try {
-              return fs.lstatSync(file).isSymbolicLink()
-            } catch {
-              return false
-            }
-          })())
-      if (!exists || !fs.lstatSync(file).isSymbolicLink()) {
-        const backup = exists ? path.join(prepared.stage, `previous-${alias}`) : undefined
-        if (backup) fs.renameSync(file, backup)
-        aliases.push({ file, backup })
-        fs.symlinkSync(
-          path.join(pointer, target!),
-          file,
-          target === 'plugins' ? (process.platform === 'win32' ? 'junction' : 'dir') : 'file',
-        )
-      }
-    }
-    const nextPointer = path.join(prepared.stage, 'pointer')
-    if (!fs.existsSync(nextPointer))
-      fs.symlinkSync(prepared.workspace, nextPointer, process.platform === 'win32' ? 'junction' : 'dir')
-    const legacy = path.join(prepared.stage, 'previous')
-    const needsBackup =
-      fs.existsSync(pointer) && (!fs.lstatSync(pointer).isSymbolicLink() || process.platform === 'win32')
-    if (needsBackup) fs.renameSync(pointer, legacy)
-    try {
-      fs.renameSync(nextPointer, pointer)
-    } catch (error) {
-      if (needsBackup) fs.renameSync(legacy, pointer)
-      throw error
-    }
-    published = true
-    // Publication creates reload debt before hooks or reclamation can fail.
-    if (session.state === 'running') {
-      nativeReloadPending.add(session)
-      noteSyncedInstructionsUpdated(session)
-    }
-    // Only reclaim a generation created directly inside this session's directory.
-    if (
-      previousGeneration &&
-      path.dirname(previousGeneration) === settingsDir &&
-      path.basename(previousGeneration).startsWith('.agy-config-') &&
-      previousGeneration !== prepared.stage
-    )
-      publication.cleanup.push(previousGeneration)
-    publication.cleanup.push(legacy)
-    for (const alias of aliases) if (alias.backup) publication.cleanup.push(alias.backup)
-    cleanup()
-    registerAntigravityHooks(session, prepared.hooks)
-    return true
-  } finally {
-    if (!published)
-      for (const alias of aliases.reverse()) {
-        fs.rmSync(alias.file, { recursive: true, force: true })
-        if (alias.backup) fs.renameSync(alias.backup, alias.file)
-      }
-    // The accepted snapshot belongs to its owner until dispose succeeds.
   }
 }

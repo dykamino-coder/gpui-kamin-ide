@@ -1,3 +1,4 @@
+import { openHotSocket } from './dev-server'
 /** The react-refresh/runtime members the host shares with remotes (pass the module namespace). */
 export interface RefreshRuntime {
   injectIntoGlobalHook(globalObject: Window): void
@@ -108,14 +109,11 @@ export function connectHot(require: RemoteRequire, url: URL,
   hot.addStatusHandler(status)
   function connect() {
     if (disposed) return
-    socket = new WebSocket(url)
-    socket.onmessage = event => {
-      let message: { type: string; data?: string }
-      try { message = JSON.parse(String(event.data)) } catch { return }
+    socket = openHotSocket(url, message => {
       if (message.type === 'invalid') ready = false
-      if (message.type === 'hash') hash = message.data ?? ''
+      if (message.type === 'hash') hash = message.data
       if (message.type === 'ok' || message.type === 'still-ok') { ready = true; void update() }
-    }
+    })
     socket.onclose = () => { if (!disposed) reconnect = setTimeout(connect, 1000) }
     socket.onerror = () => socket?.close()
   }

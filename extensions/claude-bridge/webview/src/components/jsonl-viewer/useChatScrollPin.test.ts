@@ -21,6 +21,31 @@ function listen(name: string, callback: (e?: any) => void): void {
   if (name === 'scroll') harness.scroll = callback
 }
 
+it('asks for an older page when a late fold leaves no scroll range', () => {
+  const frames: Array<() => void> = []
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb))
+  vi.stubGlobal('window', WINDOW)
+  const host = {
+    scrollTop: 0, scrollHeight: 832, clientHeight: 832,
+    addEventListener: listen, removeEventListener() {},
+  }
+  const load = vi.fn()
+  const hook = useChatScrollPin('tab', [1], load)
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
+  for (const effect of harness.effects) effect()
+  while (frames.length) frames.shift()!()
+  host.scrollTop = 0
+  harness.on.wheel!({ deltaY: 2 })
+  expect(load).not.toHaveBeenCalled()
+  harness.on.wheel!({ deltaY: -20 })
+  expect(load).toHaveBeenCalledWith(true)
+  harness.on.keydown!({ key: 'PageUp' })
+  expect(load).toHaveBeenCalledTimes(2)
+  host.clientHeight = 0
+  harness.on.wheel!({ deltaY: -20 })
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
 it('releases the pin on the first upward scroll after a no-op bottom snap', () => {
   const frames: Array<() => void> = []
   const flush = () => { for (let n = 0; n < 20 && frames.length; n++) frames.shift()!() }

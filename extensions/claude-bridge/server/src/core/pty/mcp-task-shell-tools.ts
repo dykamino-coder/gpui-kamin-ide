@@ -13,6 +13,7 @@
 
 import { cancelMcpTask, mcpTasks } from './mcp-tasks'
 import { taskPending, type TaskRecord } from './mcp-task-store'
+import { TASK_ASKED, TASK_CANCEL_REASON, type TaskCancelReason } from './mcp-task-record'
 import type { PtySession } from '../types/pty'
 
 export interface ShellToolResult {
@@ -53,6 +54,7 @@ function describe(task: TaskRecord): ShellToolResult {
         true,
       )
     case 'working':
+      if (task.person?.asked && !task.cancelRequested) return text(`Task: ${label}. ${TASK_ASKED}`)
       return text(
         `${label} is still running${task.cancelRequested ? ' (stop requested)' : ''}. Its output arrives with the task's completion notification; KillShell with this id stops it.`,
       )
@@ -66,7 +68,12 @@ function describe(task: TaskRecord): ShellToolResult {
       )
     }
     case 'cancelled':
-      return text((`${label} was stopped.\n\n` + resultText(task)).trimEnd())
+      return text(
+        (
+          `${label} was stopped.${task.cancelReason ? ` ${TASK_CANCEL_REASON[task.cancelReason]}` : ''}\n\n` +
+          resultText(task)
+        ).trimEnd(),
+      )
     default:
       return text(`${label} failed: ${task.error?.message ?? 'unknown error'}`, true)
   }
@@ -78,9 +85,10 @@ export async function requestTaskCancellation(
   id: string,
   cancel: typeof cancelMcpTask = cancelMcpTask,
   outcome?: (task: TaskRecord) => void,
+  reason: TaskCancelReason = 'agent',
 ): Promise<ShellToolResult> {
   try {
-    const task = await cancel(session, id)
+    const task = await cancel(session, id, reason)
     if (task && !taskPending(task)) outcome?.(task)
     return task
       ? describe(task)

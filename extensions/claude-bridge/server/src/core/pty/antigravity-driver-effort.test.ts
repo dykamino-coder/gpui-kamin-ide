@@ -12,6 +12,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     expect(argv).toEqual([
       '--model',
       'fake-pro-high',
+      '--no-server',
       '--log-file',
       path.join(cli.session.settingsDir, 'cli-debug.log'),
     ])
@@ -130,6 +131,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
       'fake-pro-low',
       '--conversation',
       id,
+      '--no-server',
       '--log-file',
       path.join(resumed.session.settingsDir, 'cli-debug.log'),
     ])

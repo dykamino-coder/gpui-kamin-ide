@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import { ensurePrivateDirectory, shellStorage } from './shell-storage'
 import path from 'node:path'
 import { powerShellSingleQuote, shellSingleQuote, toPosixShellPath } from './command-runtime'
+import { powerShellStatusTrailer } from './powershell-status'
 
 export type ScriptShellKind = 'bash' | 'sh' | 'zsh' | 'powershell'
 
@@ -118,8 +119,9 @@ export function removeScriptFile(file: string, deps: RemovalDeps = realRemoval):
   attempt(REMOVE_FIRST_PAUSE_MS)
 }
 
-/** Writes `content` exactly (UTF-8 without BOM, line endings untouched). */
-export function writeScriptFile(content: string, extension: '.sh' | '.ps1'): ScriptFile {
+/** Writes `content` exactly (UTF-8 without BOM, line endings untouched); a
+ *  function receives the file's path first. */
+export function writeScriptFile(content: string | ((file: string) => string), extension: '.sh' | '.ps1'): ScriptFile {
   return createFile(content, 'cmd', extension)
 }
 
@@ -127,14 +129,14 @@ export function writeShellSnapshot(content: string): ScriptFile {
   return createFile(content, 'snapshot', '.sh')
 }
 
-function createFile(content: string, prefix: 'cmd' | 'snapshot', extension: '.sh' | '.ps1'): ScriptFile {
+function createFile(content: string | ((file: string) => string), prefix: 'cmd' | 'snapshot', extension: '.sh' | '.ps1'): ScriptFile {
   const directory = scriptDirectory()
   ensurePrivateDirectory(directory)
   sweepStale(directory)
   const file = path.join(directory, `${prefix}-${process.pid}-${randomBytes(8).toString('hex')}${extension}`)
   const fd = fs.openSync(file, 'wx', 0o600)
   try {
-    try { fs.writeFileSync(fd, content, 'utf8') } finally { fs.closeSync(fd) }
+    try { fs.writeFileSync(fd, typeof content === 'function' ? content(file) : content, 'utf8') } finally { fs.closeSync(fd) }
   } catch (error) {
     removeScriptFile(file)
     throw error
@@ -149,11 +151,6 @@ function createFile(content: string, prefix: 'cmd' | 'snapshot', extension: '.sh
     },
   }
 }
-
-// -Command sets exit code 1 when the last statement failed; Invoke-Expression
-// itself succeeds, so the script reports that status explicitly. The newline
-// ends a trailing comment of the user's script.
-export const POWERSHELL_STATUS_TRAILER = '\nif (-not $?) { exit 1 }\n'
 
 /**
  * Writes `script` to a file and returns the arguments that run it.
@@ -171,7 +168,9 @@ export function scriptInvocation(
   platform: NodeJS.Platform = process.platform,
 ): ScriptInvocation {
   if (kind === 'powershell') {
-    const file = writeScriptFile(script + POWERSHELL_STATUS_TRAILER, '.ps1')
+    // The trailer reports the last statement's status (powershell-status.ts); its
+    // first newline ends a trailing comment of the user's script.
+    const file = writeScriptFile((at) => script + powerShellStatusTrailer(at, script.length), '.ps1')
     // Windows PowerShell 5.1 can treat brackets in the startup directory as
     // wildcards and silently start native commands in $PSHOME.
     const location = platform === 'win32'

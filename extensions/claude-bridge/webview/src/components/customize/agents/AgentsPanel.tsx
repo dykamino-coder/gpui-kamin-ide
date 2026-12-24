@@ -14,22 +14,7 @@ import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 
-interface AgentInfo {
-  name: string
-  fileName: string
-  description: string
-  model: string | null
-  tools: string[]
-  path: string
-  source: string
-  color?: string
-  effort?: string | number
-  maxTurns?: number
-  disallowedTools?: string[]
-  memory?: string
-  isolation?: string
-  background?: boolean
-}
+type AgentInfo = import('@kamin/bridge-contracts/agent-info').AgentInfo
 
 // Map Claude's agent-color tokens to visible hex accents. Fallback to the
 // catppuccin green if the plugin author used a non-standard value.

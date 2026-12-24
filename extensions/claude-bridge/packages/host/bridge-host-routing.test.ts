@@ -78,6 +78,15 @@ it('sends the commands snapshot only to chat views and the diagnostic logs only 
   expect(f.got.get('customize')).toEqual(['mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
 })
 
+it('keeps the session tree API on the chat without sending snapshots to tools or customize', () => {
+  const f = fanOut()
+  const tree = [{ id: 'tab', children: [{ id: 'child' }] }]
+  f.host.broadcast('tree-update', tree)
+  expect(f.got.get('chat')).toEqual(['tree-update'])
+  expect(f.got.get('tools')).toEqual([])
+  expect(f.got.get('customize')).toEqual([])
+})
+
 it('coalesces refused state delivery into one resync and never replays a one-shot', async () => {
   const f = fanOut()
   const resync = vi.fn()

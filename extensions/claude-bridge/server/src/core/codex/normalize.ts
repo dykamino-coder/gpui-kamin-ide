@@ -39,6 +39,8 @@ export class CodexEventNormalizer {
   /** The last final error notice of each open turn. codex reports a turn-failing
    *  error as an `error` notification and again as the failed turn's error. */
   private readonly turnErrors = new Map<string, string>()
+  /** Turns started and not completed: a warning outside every turn is about the engine's setup. */
+  private readonly running = new Set<string>()
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -59,11 +61,13 @@ export class CodexEventNormalizer {
         return name ? [{ ...base, kind: 'session.title', title: name, source: 'ai' }] : []
       }
       case 'turn/started':
+        this.running.add(p.turn.id)
         return [{ ...base, kind: 'turn.started', turnId: p.turn.id }]
       case 'turn/completed': {
         const turn = p.turn as Turn
         const ev: Ev = { ...base, kind: 'turn.completed', turnId: turn.id, status: turnStatus(turn) }
         const reported = this.turnErrors.get(turn.id)
+        this.running.delete(turn.id)
         this.turnErrors.delete(turn.id)
         if (turn.error) {
           ev.error = {
@@ -152,10 +156,22 @@ export class CodexEventNormalizer {
         ]
       case 'warning':
       case 'configWarning':
-      case 'deprecationNotice':
+      case 'deprecationNotice': {
+        // Configuration and deprecation notices, and a warning at thread start or resume (such as the
+        // under-development features one), are about the engine's setup, not the chat.
+        const setup = method !== 'warning' || this.running.size === 0
         return typeof p.message === 'string' || typeof p.summary === 'string'
-          ? [{ ...base, kind: 'notice', level: 'warning', message: p.message ?? p.summary }]
+          ? [
+              {
+                ...base,
+                kind: 'notice',
+                level: 'warning',
+                message: p.message ?? p.summary,
+                ...(setup ? { setup: true } : {}),
+              },
+            ]
           : []
+      }
       default:
         return []
     }

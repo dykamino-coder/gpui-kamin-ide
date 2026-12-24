@@ -1,0 +1,57 @@
+// Send now by default. A message sent while a turn runs goes into that turn
+// without a click whenever the engine can take it there: the same offer the
+// Send now button is drawn from (submission-actions.ts for Claude and
+// Antigravity, codex-held-submissions.ts for ChatGPT). Until the engine can
+// take it, it stays queued with the reason, and goes in the moment it can, or
+// as the next turn when the running one ends first. The server setting
+// `sendCutIn` off brings back the old way: queued for the next turn, Send now
+// on request.
+//
+// Every action a client asks for gets an answer it can see: it runs, or the
+// row is published again with the reason and the actions that work now.
+
+import { getSettingBool } from '../config/settings'
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+
+/** Whether a message sent during a turn goes into it without a click. */
+export function cutInByDefault(): boolean {
+  return getSettingBool('sendCutIn')
+}
+
+/** A message that may go into a running turn: not a terminal command, not one
+ *  the user asked to interrupt for, and not one the engine already turned away. */
+export function mayCutIn(item: { userText: string; interrupt?: boolean; steerRefused?: string }): boolean {
+  return !item.interrupt && !item.steerRefused && !TERMINAL_COMMAND.test(item.userText)
+}
+
+/** Why an action the client asked for did not run now. */
+export function actionNotTaken(action: string, busy: boolean, why?: string): string {
+  if (!busy) return 'The turn has ended: this message goes as the next turn.'
+  const name = action === 'interrupt' ? 'Interrupt and send' : 'Send now'
+  const reason = why ? `: ${why.replace(/\.$/, '')}` : ''
+  return `${name} cannot run right now${reason}. The message stays queued and goes as soon as it can.`
+}
+
+/** "Interrupt and send" was asked of the engine: the row says so until the turn ends. */
+export const INTERRUPTING = 'Interrupting the current turn before delivering this message.'
+
+/** The turn asked about has ended; the CLI already runs the message that was next. */
+export const INTERRUPTED = 'The turn was interrupted. This message goes after the one the CLI has just taken.'
+
+/** An action on a message that no longer waits (or that this session never held). */
+export function notWaiting(state?: string): string {
+  if (state === 'sending' || state === 'native' || state === 'fallback')
+    return 'This message is already on its way to the agent: it can no longer be changed.'
+  return 'This message is no longer waiting: it was already delivered, cancelled or returned.'
+}
+
+/** A session with no message queue to act on: the real reason. */
+export function noSubmissionQueue(state: string): string {
+  if (state !== 'running') return 'This chat’s agent has stopped: the message was not sent. Send it again.'
+  return 'This chat does not hold that message any more. Send it again if it did not arrive.'
+}
+
+/** The engine turned a steer away; the message goes as the next turn. */
+export function steerRefusedWarning(reason: string): string {
+  return `Could not go into the running turn (${reason.replace(/\.$/, '')}). Queued: it goes as the next turn.`
+}

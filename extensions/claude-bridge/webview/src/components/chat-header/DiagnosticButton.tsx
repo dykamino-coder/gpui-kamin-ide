@@ -1,8 +1,9 @@
+import { diagnosticPreview } from '@kamin/bridge-client/transcript'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { showToast } from '../../signals/toasts'
 import { useBridge } from '../../hooks/useBridge'
-import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
+import { compactSegmentsFor, segmentIndexFor } from '../../signals/compact-segments'
 import { collectSessionDiag, jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
 import { getRenderModel } from '../jsonl-viewer/derived-cache'
 import { getChatWindowDiag } from '../jsonl-viewer/chat-window-diag'
@@ -27,8 +28,8 @@ interface DiagnosticButtonProps {
 function collectRenderDiag(tabId: string): unknown {
   try {
     const entries = jsonlEntriesByTab.value.get(tabId) ?? []
-    const segs = compactSegments.value
-    const idx = activeSegmentIdx.value
+    const segs = compactSegmentsFor(tabId)
+    const idx = segmentIndexFor(tabId, segs)
     const model = getRenderModel(tabId, entries, segs, idx, getJsonlStructureVersion(tabId))
     const byType: Record<string, number> = {}
     for (const e of model.visibleMerged) byType[e.type] = (byType[e.type] ?? 0) + 1
@@ -45,13 +46,7 @@ function collectRenderDiag(tabId: string): unknown {
       // `streaming` is still true with an empty `preview`: the stub never took
       // the canonical text (the exact shape of the reported bug).
       visibleTail: model.visibleMerged.slice(-40).map((e) => {
-        const c = (e as { message?: { content?: unknown } }).message?.content
-        let preview = ''
-        if (typeof c === 'string') preview = c.slice(0, 80)
-        else if (Array.isArray(c)) {
-          const t = c.find((b) => (b as { type?: string })?.type === 'text') as { text?: string } | undefined
-          if (t?.text) preview = t.text.slice(0, 80)
-        }
+        const preview = diagnosticPreview(e.message?.content)
         return { type: e.type, uuid: e.uuid, streaming: (e as { __streaming?: unknown }).__streaming ?? false, preview }
       }),
       ver: model.ver,
@@ -78,7 +73,7 @@ export function DiagnosticButton({ tabId }: DiagnosticButtonProps): JSX.Element 
   }, [savedTab])
   const dump = async (): Promise<void> => {
     const json = JSON.stringify({
-      ...(collectSessionDiag(tabId) as Record<string, unknown>),
+      ...collectSessionDiag(tabId),
       render: collectRenderDiag(tabId),
       // INC-2026-0071: counts of empty-window-with-rows episodes and skipped
       // counted-but-empty rows since this webview loaded (numbers only).

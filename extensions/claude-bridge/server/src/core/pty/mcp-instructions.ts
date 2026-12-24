@@ -1,4 +1,4 @@
-import { legacyShellGuidance, taskShellGuidance } from './shell-contract'
+import { legacyShellGuidance, taskShellGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 import { hostHasTool, hostPlace, hostShells, type HostDeclaration } from './host-declaration'
 
 // Одинаковый текст для initialize и server/discover при одинаковых возможностях клиента.

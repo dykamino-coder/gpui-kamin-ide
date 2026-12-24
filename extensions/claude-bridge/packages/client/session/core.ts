@@ -2,13 +2,19 @@
 // with its own views and policy (the KaminIDE tab). CoreBase owns the link,
 // the desk, the identity and the refusals that hold a reconnect; this half
 // decides what the protocol frames mean. The host (CoreHost) shows it.
+import { writeFrame } from '../transport/frames.js'
+import { admits } from './admission.js'
 import { CoreBase, type Frame } from './core-base.js'
 import type { ReceiptFrame } from './desk.js'
-import type { SessionSocket } from '../transport/socket.js'
+import type { SessionSocket, SocketFactory } from '../transport/socket.js'
+import type { LinkLiveness } from '../transport/liveness.js'
+import type { CoreHost } from './core-host.js'
+import type { IdentityRecord } from './identity.js'
+import { SubmissionHandoff } from './handoff.js'
 
 const DEFERRED_LIMIT = 256
 
-export class SessionCore<S extends SessionSocket, M extends { type: string }> extends CoreBase<S, M> {
+export class SessionProtocol<S extends SessionSocket, M extends { type: string }> extends CoreBase<S, M> {
   /** History frames stamped with an identity revision the tab has not adopted yet. */
   private deferred: M[] = []
 
@@ -16,15 +22,7 @@ export class SessionCore<S extends SessionSocket, M extends { type: string }> ex
    *  undefined when it was consumed here. */
   receive(frame: M): M | undefined {
     const msg = frame as unknown as Frame
-    if (msg.type === 'session:handoff') {
-      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable as string[] | undefined, true)
-      return undefined
-    }
-    if (msg.type === 'session:closed') {
-      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(undefined, true)
-      return undefined
-    }
-    if (msg.type === 'session:closing') return undefined
+    if (msg.type === 'session:handoff' || msg.type === 'session:closed' || msg.type === 'session:closing') return undefined
     // A live refusal keeps its draft here before anything else forgets it:
     // the view that sent it may no longer exist.
     if (msg.type === 'session:submission') frame = this.desk.receipt(msg as unknown as ReceiptFrame) as unknown as M
@@ -37,6 +35,29 @@ export class SessionCore<S extends SessionSocket, M extends { type: string }> ex
       return undefined
     }
     return frame
+  }
+
+  // Bind the new session before notifying listeners. A restart on the same
+  // socket must never re-send the old queue.
+  admit(frame: M, bound?: (frame: M) => boolean): boolean {
+    if (!admits(frame, {
+      authenticated: this.host.authenticated(),
+      sessionId: this.host.sessionId(),
+      held: !!this.identity.hold,
+      ...(bound ? { bound } : {}),
+      holdsHistory: (held) => this.holdsHistory(held),
+    })) return false
+    if (frame.type === 'session:restarted') {
+      const msg = frame as unknown as Frame
+      const id = msg.conversationId
+      const session = msg.sessionId as string
+      this.authenticatedSessionId = session
+      // Bind the journal before state listeners see the replacement session.
+      // Unstamped restarts still wait for the separate identity announcement.
+      if (typeof id === 'string' && id && typeof msg.revision === 'number' && this.adopt(id, msg.revision, session, session))
+        this.host.switchedConversation?.(id, typeof msg.continues === 'string' ? msg.continues : undefined)
+    }
+    return true
   }
 
   /** A history frame stamped with an identity revision: true when it must wait
@@ -101,8 +122,8 @@ export class SessionCore<S extends SessionSocket, M extends { type: string }> ex
 
   /** The server reported conversation `id` for this tab's live session. Returns
    *  whether the tab adopted it. Stale and repeated announcements change nothing. */
-  adopt(id: string, revision?: number, sessionId?: string): boolean {
-    const outcome = this.identity.announce(id, { revision, sessionId }, this.host.sessionId())
+  adopt(id: string, revision?: number, sessionId?: string, current = this.host.sessionId()): boolean {
+    const outcome = this.identity.announce(id, { revision, sessionId }, current)
     if (outcome.kind === 'stale') return false
     if (outcome.kind === 'repeated') {
       this.send({ type: 'session:conversation-id-ack', conversationId: id, ...outcome.ack })
@@ -131,5 +152,75 @@ export class SessionCore<S extends SessionSocket, M extends { type: string }> ex
     this.link.clearEstablish()
     this.link.cancelReconnect()
     this.host.showNotFound()
+  }
+}
+
+/** A tab may deliberately hand its CLI and queued messages to another tab.
+ *  A standalone BridgeSession only reconnects to its own conversation. */
+export class SessionCore<S extends SessionSocket, M extends { type: string }> extends SessionProtocol<S, M> {
+  readonly handoff: SubmissionHandoff
+
+  constructor(host: CoreHost<S, M>, socket: SocketFactory<S>, id: string | null, log?: (entry: IdentityRecord) => void, heartbeat?: LinkLiveness) {
+    const handoff = new SubmissionHandoff((update) => host.desk.emit(update))
+    super(host, socket, id, log, heartbeat, handoff)
+    this.handoff = handoff
+  }
+
+  override receive(frame: M): M | undefined {
+    const msg = frame as unknown as Frame
+    if (msg.type === 'session:handoff') {
+      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable as string[] | undefined, true)
+      return undefined
+    }
+    if (msg.type === 'session:closed') {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(undefined, true)
+      return undefined
+    }
+    return super.receive(frame)
+  }
+
+  /** Manual reconnect: a live session first hands off its queue, then the replacement opens. */
+  reconnect(): void {
+    if (this.host.disposed()) return
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true
+      return
+    }
+    if (this.link.open) {
+      this.reconnectAfterHandoff = true
+      this.disconnectForRebind()
+      return
+    }
+    this.redial()
+  }
+
+  /** End the session, handing its queued messages to the next one first. */
+  disconnectForRebind(): void {
+    if (this.handoffWait) return
+    this.link.intentional = true
+    this.host.rebinding()
+    this.link.cancelReconnect()
+    const socket = this.link.socket
+    if (!socket || !this.link.open) {
+      this.handoff.end([], false)
+      this.host.disconnect({ endSession: true })
+      return
+    }
+    const finish = (transferable?: string[], acknowledged = false) => {
+      if (!this.handoffWait) return
+      this.handoffWait = undefined
+      this.handoff.end(transferable ?? [], transferable !== undefined)
+      // An acknowledged handoff needs local cleanup only. Never send a second end.
+      this.host.disconnect({ endSession: true, linger: false, acknowledged })
+      const reconnect = this.reconnectAfterHandoff
+      this.reconnectAfterHandoff = false
+      if (reconnect) this.redial()
+    }
+    this.handoffWait = { sessionId: this.host.sessionId(), finish }
+    try {
+      writeFrame(socket, { type: 'session:end', handoff: true })
+    } catch {
+      finish()
+    }
   }
 }

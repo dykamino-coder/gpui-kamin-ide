@@ -263,7 +263,9 @@ export function findMatchingUserDenyRule(
     accesses: fileAccesses(tool, input, cwd, homeDir, ignoreCase),
     pathCtx: { cwd, homeDir, ignoreCase },
   }
-  return rules.find((rule) => ruleMatches(rule, call))?.raw ?? null
+  const original = /^connector_[a-zA-Z0-9_-]{1,16}_[a-f0-9]{10}__(.+)$/.exec(tool)?.[1]
+  const alias = original && { ...call, tool: original, accesses: fileAccesses(original, input, cwd, homeDir, ignoreCase) }
+  return rules.find(rule => ruleMatches(rule, call) || (alias && ruleMatches(rule, alias)))?.raw ?? null
 }
 
 function windowsHost(cwd: string | undefined): boolean {

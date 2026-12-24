@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { terminalEnv } from './terminal-env'
+import { launchEngineCommand } from '../engine/admin-commands'
 import { defaultCodexHome } from '../codex/codex-home'
 import { engineDescriptor } from '../engine/engines'
 
@@ -124,6 +125,36 @@ describe('admin terminal codex network env', () => {
     expect(env.NODE_EXTRA_CA_CERTS).toBe('/data/certs/corp.pem')
     expect(env.CODEX_CA_CERTIFICATE).toBe('/data/certs/corp.pem')
   })
+  it('passes the dashboard CA to agy as AGY_CA_CERT, as the Bridge agy processes get it', () => {
+    const env = terminalEnv({ HOME: '/home/bridge' }, '/codex', dashboardCa)
+    expect(env.AGY_CA_CERT).toBe('/data/certs/corp.pem')
+  })
+  it.skipIf(process.platform === 'win32')(
+    'the Antigravity console commands inherit the dashboard CA and proxy',
+    async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-ca-'))
+      try {
+        const bin = path.join(root, 'bin')
+        fs.mkdirSync(bin)
+        fs.writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\necho "$AGY_CA_CERT|$HTTPS_PROXY"\n', { mode: 0o755 })
+        const env = terminalEnv(
+          { HOME: root, PATH: `${bin}:/usr/bin:/bin`, BRIDGE_ANTIGRAVITY_HOME: path.join(root, 'agy') },
+          '/c',
+          (target) => {
+            target.NODE_EXTRA_CA_CERTS = '/data/certs/corp.pem'
+            target.HTTPS_PROXY = 'http://proxy:3128'
+          },
+        )
+        for (const command of ['interactive', 'resume', 'login', 'models', 'usage', 'status']) {
+          const launch = await launchEngineCommand('antigravity', command)
+          const output = execFileSync(launch.file, launch.args, { env: launch.env ?? env, encoding: 'utf8' })
+          expect(output.trim(), command).toBe('/data/certs/corp.pem|http://proxy:3128')
+        }
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    },
+  )
   it('keeps an explicit CODEX_CA_CERTIFICATE', () => {
     const env = terminalEnv({ CODEX_CA_CERTIFICATE: '/own/ca.pem' }, '/codex', dashboardCa)
     expect(env.CODEX_CA_CERTIFICATE).toBe('/own/ca.pem')

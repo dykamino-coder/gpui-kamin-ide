@@ -4,6 +4,8 @@ import os from 'os'
 import { randomUUID } from 'node:crypto'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
+import { installedPluginsFile } from './installed'
+import { pluginStateChanged } from './plugin-state'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
 const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
@@ -53,7 +55,7 @@ function settings(settingsFile: string) {
 export class PluginRegistry {
   readonly catalog = new PluginCatalog()
   private readonly home = path.join(os.homedir(), '.claude')
-  private readonly installed = path.join(this.home, 'plugins', 'installed_plugins.json')
+  private readonly installed = installedPluginsFile()
   private readonly settingsFile = path.join(this.home, 'settings.json')
   private readonly before = revision(this.installed)
   private readonly initial = readJsonObject(this.installed)
@@ -159,7 +161,10 @@ let tail = Promise.resolve()
 export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>): Promise<T> {
   const result = tail.then(async () => {
     const registry = new PluginRegistry()
-    try { return await run(registry) } finally { await registry.discard() }
+    try { return await run(registry) } finally {
+      await registry.discard()
+      pluginStateChanged('changed')
+    }
   })
   tail = result.then(() => {}, () => {})
   return result

@@ -28,11 +28,34 @@ it.each(Object.entries(ROWS))('draws a teammate %s as a teammate row, not a user
   for (const content of [text, [{ type: 'text', text }]]) {
     const entry = { type: 'user', uuid: 'peer', message: { role: 'user', content } } as JsonlEntryData
     const root = draw(entry)
-    expect(root.querySelector('.jsonl-entry-teammate')).not.toBeNull()
+    expect(root.querySelector('.service-entry')).not.toBeNull()
     expect(root.querySelector('.user-message')).toBeNull()
     expect(isMainChatUserEntry(entry)).toBe(false)
     act(() => render(null, root))
   }
+})
+
+it('names the agent that reported inside a running turn and opens its whole report', () => {
+  const report = Array.from({ length: 85 }, (_, i) => `Line ${i + 1} of the report`).join('\n')
+  const entry = { type: 'attachment', uuid: 'q', attachment: { type: 'queued_command', commandMode: 'prompt', isMeta: true,
+    origin: { kind: 'peer', from: 'repo-reviewer' }, prompt: `<agent-message from="repo-reviewer">\n${report}\n</agent-message>` } } as unknown as JsonlEntryData
+  const root = draw(entry)
+  expect(root.querySelector('.user-message')).toBeNull()
+  expect(root.querySelector('.jsonl-entry-teammate')).not.toBeNull()
+  expect(root.textContent).toContain('repo-reviewer')
+  expect(root.textContent).not.toContain('<agent-message')
+  expect(root.textContent).not.toContain('Line 85')
+  act(() => root.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click())
+  expect(root.textContent).toContain('Line 85 of the report')
+  act(() => render(null, root))
+})
+
+it.each(['agent-message', 'system-reminder', 'env'])('keeps every word of a question that quotes a whole <%s>', (tag) => {
+  const text = `Why does the chat show <${tag} from="x">hi</${tag}> here?`
+  const root = draw({ type: 'user', uuid: 'q2', message: { role: 'user', content: text } } as unknown as JsonlEntryData)
+  expect(root.querySelector('.user-message')).not.toBeNull()
+  expect(root.textContent).toContain(text)
+  act(() => render(null, root))
 })
 
 it('still draws the user own prompt as the user bubble', () => {

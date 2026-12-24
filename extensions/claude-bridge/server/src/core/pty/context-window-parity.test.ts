@@ -9,8 +9,9 @@ import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector, codexContextFact } from '../codex/transcript'
 import { agyContextReading } from './antigravity-context'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { CodexSessionBinding, codexPlanUsage } from './session-codex'
-import { engineContextUsage, parseSessionStatus } from './session-statusline-snapshot'
+import { CodexSessionBinding } from './session-codex'
+import { codexPlanUsage } from './session-codex-usage'
+import { engineContextUsage, parseSessionStatus } from '@kamin/bridge-contracts/session-usage'
 
 const tokens = (input: number, cached: number, output: number, total: number) => ({
   inputTokens: input,
@@ -77,7 +78,7 @@ describe('codex: its own count of its context window', () => {
       new CodexSessionBinding(
         { engine: 'codex', settingsDir: dir, clients: new Set() } as any,
         agent as any,
-        { rateLimits: async () => null } as any,
+        { rateLimits: async () => null, knownModel: () => undefined } as any,
         file,
       )
       emit({ ...report, at: report.at + 1 })
@@ -143,9 +144,12 @@ describe('codex: its own count of its context window', () => {
       contextTokens: 21468,
       contextPercent: 5,
       contextWindowSize: 475000,
+      autoCompactAt: 500_000,
       observedAt: at,
       engine: 'codex',
     })
+    // The catalog's window caps codex's point at 90 %: 272k → 244,800.
+    expect(codexPlanUsage(null, 'gpt-6.2-sol', 'high', { fact, at }, 244_800).autoCompactAt).toBe(244_800)
     const unknown = codexPlanUsage(null, 'gpt-6.2-sol', 'high')
     expect(unknown.contextPercent).toBeNull()
     expect(unknown).not.toHaveProperty('contextTokens')

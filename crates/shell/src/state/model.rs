@@ -124,10 +124,7 @@ pub struct RootView {
     /// Вью, чей скрипт уже слал ipc; остальные показывают loading cover.
     pub webviews_alive: std::collections::HashSet<String>,
     pub(crate) webview_slots: super::webview_visibility::Slots,
-    /// Крышка загрузки вебвью: (когда появился html, когда вью «отрисовалось»).
-    /// Второе — `__kaminReady` оригинала: пинг страницы либо фолбэк 1200 мс.
-    pub webview_cover:
-        std::collections::HashMap<String, (std::time::Instant, Option<std::time::Instant>)>,
+    pub(crate) webview_cover: std::collections::HashMap<String, super::loader_schedule::PanelCover>,
     /// Contributed statusbar items от exthost (id → item), сорт при рендере.
     pub status_items: std::collections::HashMap<String, crate::ui::status_bar::ContribItem>,
     /// Problems: (owner, uri) → диагностики; пусто = ключ удалён.
@@ -137,10 +134,13 @@ pub struct RootView {
     /// Contributed темы (id, label, path, dark_ui) + активная.
     pub contrib_themes: Vec<(String, String, String, bool)>,
     pub contrib_theme_id: Option<String>,
+    /// Тема, которую последней попросили у хоста: ответ на прежний выбор
+    /// не перебивает новый.
+    pub contrib_theme_asked: Option<String>,
     /// Contributed keybindings: нормализованный key → command.
     pub contrib_keys: std::collections::HashMap<String, String>,
     /// Доступное обновление (version, url) — пилюля в статус-баре.
-    pub update_available: Option<(String, String)>,
+    pub update_available: Option<crate::updater::UpdateInfo>,
     /// showQuickPick от exthost + фильтр-инпут.
     pub quick_pick: Option<crate::ui::quick_pick::QuickPickState>,
     /// Отложенный Tab-переход из probe (`apply` не видит `Window`).
@@ -168,9 +168,9 @@ pub struct RootView {
     /// Шторка ждёт СВЕЖИЙ bridgeShowing:true (протокол false→true):
     /// залежавшийся true с прошлого показа сессии снимать шторку не должен.
     pub cover_expect_fresh: bool,
-    /// Шторка поднята повтором из ошибки: она уже на экране, грейса тёплого
-    /// переключения нет — иначе первые 250 мс открывали прежний кадр чата.
+    /// Шторка поднята повтором из ошибки: без грейса (`chat_switch_retry.rs`).
     pub cover_skip_grace: bool,
+    pub cover_retries: u8,
     pub cover_target: Option<String>,
     /// Выбор чата по поколениям: поздний снапшот прежнего клика не
     /// возвращает к нему (`state/session_select.rs`).
@@ -242,6 +242,7 @@ pub struct RootView {
     /// `onFocus → select()` адресной строки уже отработал для ТЕКУЩЕГО фокуса
     /// (`BrowserPane.tsx:96`); сбрасывается, когда фокус ушёл.
     pub browser_addr_selected: bool,
+    pub(crate) page_address: crate::state::browser_address::PageAddress,
     /// Оверлеи поиска: Quick Open, Find in Files, Go to Symbol.
     pub sov: crate::state::model_search::SearchOverlays,
     /// Состояние интерактивных семплов Design-панели.

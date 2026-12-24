@@ -1,15 +1,14 @@
 // State persistence for `McpServerManager` — extracted from `manager.ts`
 // (Sprint 2 / Stage C, C3). Owns:
 //   1. Legacy electron-store cache (gradual deprecation, kept for migration).
-//   2. `~/.claude.json` mutator (the actual source of truth, shared with CLI).
-//   3. Serialise-and-write helpers used by the manager class.
+//   2. The tool schemas of stdio connectors, kept between runs.
+// The connectors themselves live in `~/.claude.json`: ./claude-json.ts.
 //
 // All functions are pure / class-free so the manager file shrinks and the
 // FS-touching code can be unit-tested in isolation.
 
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { bridgeStatePath } from '../bridge-state'
 
@@ -48,41 +47,6 @@ export function getMcpStore(): McpLegacyStore {
   return _store
 }
 
-/** Serialise a server config into `~/.claude.json` `mcpServers` entry shape.
- *  Stripping unset fields keeps the file tidy (CLI re-emits the same shape
- *  on its own writes). */
-export function configToClaudeJsonEntry(config: ExternalMcpServerConfig): Record<string, unknown> {
-  const entry: Record<string, unknown> = { type: config.type }
-  if (config.type === 'http' || config.type === 'sse' || config.type === 'ws') {
-    if (config.url) entry.url = config.url
-    if (config.headers && Object.keys(config.headers).length > 0) entry.headers = config.headers
-  } else {
-    if (config.command) entry.command = config.command
-    if (config.args && config.args.length > 0) entry.args = config.args
-    if (config.env && Object.keys(config.env).length > 0) entry.env = config.env
-  }
-  if (config.oauth) entry.oauth = config.oauth
-  return entry
-}
-
-/** Read-modify-write of `~/.claude.json` so MCP config stays consistent.
- *  The file is shared with Claude Code CLI — the mutator only touches the
- *  `mcpServers` slice; everything else is preserved verbatim. */
-export async function mutateClaudeJson(
-  mutate: (mcpServers: Record<string, any>, root: any) => void,
-): Promise<void> {
-  const claudeJsonPath = path.join(os.homedir(), '.claude.json')
-  let parsed: any = {}
-  try {
-    const raw = await fs.promises.readFile(claudeJsonPath, 'utf-8')
-    parsed = JSON.parse(raw)
-  } catch { /* fresh file */ }
-  if (!parsed || typeof parsed !== 'object') parsed = {}
-  if (!parsed.mcpServers || typeof parsed.mcpServers !== 'object') parsed.mcpServers = {}
-  mutate(parsed.mcpServers, parsed)
-  await fs.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), 'utf-8')
-}
-
 // ─── Кэш схем тулов для ленивых stdio-серверов (экономия RAM) ────────────────
 // stdio-MCP = child-процесс; со второго запуска IDE тулы регистрируются в CLI
 // ИЗ ЭТОГО КЭША, а процесс поднимается только при первом tools/call
@@ -100,7 +64,16 @@ export function loadToolSchemaCache(): Record<string, CachedToolSchema[]> {
     const toolSchemaCacheFile = bridgeStatePath('mcp-tool-schemas.json')
     const parsed: unknown = JSON.parse(fs.readFileSync(toolSchemaCacheFile, 'utf8'))
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, CachedToolSchema[]>
+      // A partial entry must trigger discovery, never hide a connector or
+      // break publication of the other servers in the same snapshot.
+      const valid: Record<string, CachedToolSchema[]> = Object.create(null)
+      for (const [key, tools] of Object.entries(parsed)) {
+        if (Array.isArray(tools) && tools.length && tools.every(t =>
+          t && typeof t.name === 'string' && t.name.trim() && typeof t.description === 'string' &&
+          t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema)
+        )) valid[key] = tools
+      }
+      return valid
     }
   } catch { /* нет кэша / бит — первый коннект пересоздаст */ }
   return {}

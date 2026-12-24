@@ -120,7 +120,7 @@ export function chatPerfSummary(from = 0): ChatPerfSummary {
   }
   const tasks = longTasks.filter((s) => s.start >= from)
   return {
-    firstRowsMs: firstRowsAt === null ? null : firstRowsAt - from,
+    firstRowsMs: firstRowsAt === null || firstRowsAt < from ? null : firstRowsAt - from,
     totals,
     longTasks: {
       count: tasks.length,

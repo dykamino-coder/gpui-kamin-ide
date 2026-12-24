@@ -1,42 +1,17 @@
 // Persist admission and settlement before HTTP replies and WebSocket acknowledgements.
-import { SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
 import { McpTaskIssuedIndex } from './mcp-task-issued-index'
-import { awaitBoth, prepareTask, taskFiles, unlinkIfPresent } from './mcp-task-files'
+import { awaitBoth, openTaskDirectory, prepareTask, taskFiles, temporaryName, unlinkIfPresent } from './mcp-task-files'
 import { taskResult } from './mcp-task-result'
 import { errorLog } from '../logging'
-import { commandRow, taskPending, type TaskRecord } from './mcp-task-record'
+import { commandRow, taskDeadline, taskPending, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { setTimeout } = registeredTimers('core.pty.mcp-task-store')
-export { taskPending, taskView, type TaskRecord } from './mcp-task-record'
-// Sized for one server's ceiling of about 50 Bridge sessions. Commands run on the
-// users' machines, so a working task costs the server only its record.
-const SESSION_CEILING = 50
-export const TASK_LIMITS = {
-  activePerOwner: 8,
-  active: SESSION_CEILING * 8,
-  retained: 2048,
-  perOwner: 256,
-  // Includes worst-case reservations for 400 working results plus the old
-  // 128 MiB store on upgrade. Terminal payloads are not held in the RAM index.
-  bytes: 512 * 1024 * 1024,
-  resultBytes: 512 * 1024,
-  inputBytes: 64 * 1024,
-  ttlMs: 86_400_000,
-  executionMs: SHELL_MAX_MS,
-  backgroundExecutionMs: 86_340_000, // Leave cancellation grace before the 24-hour retention expires.
-  // A foreground command that settles within this window answers inline, like
-  // native Bash's default 2-minute timeout; only longer runs stay a task.
-  foregroundGraceMs: 120_000,
-  queued: 1024,
-}
-export function taskDeadline(task: TaskRecord): number {
-  return task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs
-}
+export { taskDeadline, taskPending, taskView, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
 export class McpTaskStore {
   private records = new Map<string, TaskRecord>()
   private sizes = new Map<string, number>()
@@ -110,8 +85,7 @@ export class McpTaskStore {
   }
   private async load(): Promise<void> {
     if (!this.loaded) {
-      await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
-      for (const name of await fs.readdir(this.directory)) {
+      for (const name of await openTaskDirectory(this.directory)) {
         if (/^[a-f0-9-]{36}\.json$/.test(name)) this.unreadable.add(name)
         const owner = /^([a-f0-9-]{36})\.([a-f0-9]{64})\.(owner|settled)$/.exec(name)
         if (owner) {
@@ -518,7 +492,7 @@ export class McpTaskStore {
     const text = JSON.stringify(task)
     const size = this.admit(task, text)
     const file = path.join(this.directory, `${task.taskId}.json`)
-    const temporary = file + '.tmp'
+    const temporary = temporaryName(file)
     const newReservation = !this.reservationOwners.has(task.taskId)
     let published = false
     try {
@@ -699,10 +673,23 @@ export class McpTaskStore {
   isDurable(id: string): boolean {
     return this.records.has(id) && !this.memory.has(id)
   }
+  private async readOwned(owner: string, id: string): Promise<TaskRecord | undefined> {
+    const task = await this.current(owner, id)
+    return task?.owner === owner ? this.read(task) : undefined
+  }
   get(owner: string, id: string): Promise<TaskRecord | undefined> {
+    return this.run(() => this.readOwned(owner, id))
+  }
+  // A completion between two independent reads would be sent before the new
+  // stream exists. Install it in the same queue slot as the initial snapshot.
+  subscribe<T>(owner: string, ids: readonly string[], open: (tasks: TaskRecord[]) => T): Promise<T> {
     return this.run(async () => {
-      const task = await this.current(owner, id)
-      return task?.owner === owner ? this.read(task) : undefined
+      const tasks: TaskRecord[] = []
+      for (const id of new Set(ids)) {
+        const task = await this.readOwned(owner, id)
+        if (task) tasks.push(task)
+      }
+      return open(tasks)
     })
   }
   // A permission check must never load a completed result from disk. The
@@ -715,7 +702,7 @@ export class McpTaskStore {
         task.status !== 'working' ||
         !task.delivered ||
         task.cancelRequested ||
-        !(this.now() < taskDeadline(task))
+        !(this.now() < taskDeadline(task, this.now()))
       )
         return
       return { toolName: task.toolName, input: includeInput ? structuredClone(task.input) : undefined }

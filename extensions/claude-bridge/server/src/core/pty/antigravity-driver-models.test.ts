@@ -54,7 +54,13 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     // No startup keystrokes before /mcp: a partial /effort can become a real prompt.
     const cli = await start({ model: null, effort: 'low' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-pro-low', '--log-file', path.join(cli.session.settingsDir, 'cli-debug.log')])
+    expect(argv).toEqual([
+      '--model',
+      'fake-pro-low',
+      '--no-server',
+      '--log-file',
+      path.join(cli.session.settingsDir, 'cli-debug.log'),
+    ])
     expect(cli.output()).not.toContain('/effort')
     await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
     expect(cli.session.effort).toBe('low')

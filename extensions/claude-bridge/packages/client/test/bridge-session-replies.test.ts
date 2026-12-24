@@ -54,6 +54,24 @@ it('streams a reply, then commits it once; a replay and a subagent are not new r
   chat.close()
 })
 
+it('a new conversation starts with no turn and no memory of the old one', () => {
+  const { chat, replies, turns, server } = session()
+  server({ type: 'session:conversation-id', sessionId: 's1', conversationId: 'c1', revision: 1 })
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  server(activity(true))
+  server({ type: 'jsonl:entries', entries: [assistant('m1', 'in c1')] })
+  server({ type: 'jsonl:entries', entries: [assistant('m1', 'in c1')] }) // a repeat on reconnect: not new
+  expect(replies.filter((reply) => reply.final)).toHaveLength(1)
+  expect(chat.working).toBe(true)
+  // The server moves the session to another conversation (a fork carries the same record ids).
+  server({ type: 'session:conversation-id', sessionId: 's1', conversationId: 'c2', revision: 2 })
+  expect(chat.working).toBe(false)
+  expect(turns.at(-1)).toEqual({ working: false })
+  server({ type: 'jsonl:entries', entries: [assistant('m1', 'in c1')] })
+  const finals = replies.filter((reply) => reply.final)
+  expect(finals.map((reply) => reply.conversationId)).toEqual(['c1', 'c2'])
+  chat.close()
+})
 it('reports a turn starting and ending once each', () => {
   const { chat, turns, server } = session()
   server(activity(true))
@@ -61,6 +79,24 @@ it('reports a turn starting and ending once each', () => {
   server(activity(false))
   expect(turns).toEqual([{ working: true }, { working: false }])
   expect(chat.working).toBe(false)
+  chat.close()
+})
+
+it.each(['claude', 'codex', 'antigravity'])('%s keeps child records out of onReply and ask even without isSidechain', async engine => {
+  const { chat, server, replies } = session()
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  const answer = chat.ask('question', { id: 'q' })
+  server({ type: 'session:submission', id: 'q', state: 'read', text: 'question' })
+  server(activity(true))
+  server({ type: 'jsonl:entries', entries: [assistant('main', 'main answer', { engine })] })
+  const child = assistant('child', 'child answer', { engine, agentId: 'reviewer' })
+  const stream = assistant('child', 'child stream', { engine, subagentId: 'reviewer', __streaming: true })
+  server({ type: 'streaming:entry', sessionId: 's1', entry: stream })
+  server({ type: 'streaming:delta', sessionId: 's1', msgId: 'child', blockIdx: 1, appendText: '!', kind: 'text' })
+  server({ type: 'jsonl:entries', entries: [child] })
+  server(activity(false))
+  await expect(answer).resolves.toMatchObject({ messageId: 'main', text: 'main answer' })
+  expect(replies.map(reply => reply.text)).toEqual(['main answer'])
   chat.close()
 })
 
@@ -133,5 +169,20 @@ it('drops a streaming reply when the conversation changes', () => {
   server({ type: 'session:created', sessionId: 's2' }) // the new conversation's session
   server({ type: 'streaming:delta', sessionId: 's2', msgId: 'm1', blockIdx: 0, appendText: 'b', kind: 'text' })
   expect(replies.map((reply) => reply.text)).toEqual(['a'])
+  chat.close()
+})
+
+it('keeps string snapshots and mixed committed parts through repeated delivery', () => {
+  const { chat, replies, server } = session()
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  server({ type: 'streaming:entry', sessionId: 's1', entry: { __streaming: true, message: { id: 'mixed', content: 'First' } } })
+  server({ type: 'streaming:delta', sessionId: 's1', msgId: 'mixed', blockIdx: 0, appendText: ' part', kind: 'text' })
+  const first = assistant('mixed', '', { uuid: 'a', message: { id: 'mixed', role: 'assistant', content: 'First' } })
+  const second = assistant('mixed', 'Second', { uuid: 'b' })
+  server({ type: 'jsonl:entries', entries: [first, second, first] })
+  expect(replies.map(({ final, text }) => [final, text])).toEqual([
+    [false, 'First'], [false, 'First part'], [true, 'First'], [true, 'First\nSecond'],
+  ])
+  expect(replies.at(-1)?.thinking).toBe('hm')
   chat.close()
 })

@@ -6,7 +6,9 @@ import type { FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 const host = vi.hoisted(() => ({ receivers: new Set<(frame: unknown) => void>(), postMessage: vi.fn() }))
 const getItem = vi.hoisted(() => vi.fn((_key: string): string | null => null))
 vi.mock('@bridge/storage', () => ({ storage: { getItem, setItem: vi.fn(), removeItem: vi.fn() } }))
-vi.mock('../lib/webview-api', () => ({ vscodeApi: {
+vi.mock('../lib/webview-api', () => ({
+  sendToWorkspaceHost: (api: { postMessage(message: unknown): void }, channel: string, ...args: unknown[]) => api.postMessage({ kind: 'send', channel, args }),
+  vscodeApi: {
   postMessage: host.postMessage,
   onHostMessage: (fn: (frame: unknown) => void) => { host.receivers.add(fn); return () => host.receivers.delete(fn) },
 } }))

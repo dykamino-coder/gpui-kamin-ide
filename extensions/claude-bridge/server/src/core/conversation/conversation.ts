@@ -143,13 +143,14 @@ export interface SwitchDriver {
 }
 
 function handoffSource(
-  id: string,
+  ref: ConversationRef,
   manifest: ConversationManifest | null,
   from: SwitchFrom,
   target: AgentEngineId,
 ): HandoffSource {
   return {
-    conversationId: id,
+    conversationId: ref.id,
+    messageFileRoots: [ref.dir, from.settingsDir, ...(manifest?.segments.map((s) => s.settingsDir) ?? [])],
     engine: from.engine,
     model: from.model,
     engines: [...new Set([...(manifest?.segments.map((s) => s.engine) ?? []), from.engine])],
@@ -174,7 +175,7 @@ async function freshSegment(
   // after it, and reaches the new session later (`syncedTo`).
   const syncedTo = wholeLinesEnd(file)
   const source: HandoffSource = {
-    ...handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+    ...handoffSource(plan.ref, manifest, plan.from, target.engine),
     ...(options.switchMarker ? { switchMarker: options.switchMarker } : {}),
   }
   const handoff =
@@ -330,7 +331,7 @@ export async function refreshSwitchContext(plan: SwitchPlan, driver: SwitchDrive
     ...continuation,
     budget: { ...continuation.budget, capacity: plan.segment.inputCapacity },
   }
-  if (!exceedsContext(file, plan.segment, handoffSource(plan.ref.id, manifest, plan.from, plan.segment.engine), scoped))
+  if (!exceedsContext(file, plan.segment, handoffSource(plan.ref, manifest, plan.from, plan.segment.engine), scoped))
     return null
   const replacement = await seedSegment(
     plan,
@@ -355,16 +356,7 @@ export async function refreshSwitchContext(plan: SwitchPlan, driver: SwitchDrive
  * any user or assistant message in the archived conversation. */
 export function publishHistoryBoundary(plan: SwitchPlan): void {
   if (!plan.segment.historyBoundary) return
-  UnifiedLog.of(unifiedLogPath(plan.ref)).append([
-    {
-      type: 'system',
-      subtype: 'history_boundary',
-      uuid: `history-boundary:${plan.segment.settingsDir}:${plan.segment.contextFrom}`,
-      sessionId: plan.ref.id,
-      timestamp: plan.segment.startedAt,
-      content: plan.segment.historyBoundary,
-    } as never,
-  ])
+  UnifiedLog.of(unifiedLogPath(plan.ref)).appendHistoryBoundary(plan.segment, plan.ref.id)
 }
 
 /** The engine joins the conversation for the first time: its driver creates a
@@ -397,7 +389,7 @@ async function seedSegment(
   const delivery = prepareDelivery(
     null,
     all,
-    handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+    handoffSource(plan.ref, manifest, plan.from, target.engine),
     driver?.continuation?.budget,
   )
   const settingsDir = path.join(plan.sessionsDir, randomUUID())
@@ -521,7 +513,7 @@ async function resumeHeld(
   // the switch marker inside the new segment — and that tail reaches the
   // session from here, never lost behind the segment boundary.
   const source: HandoffSource = {
-    ...handoffSource(manifest.id, manifest, from, target.engine),
+    ...handoffSource(manifest, manifest, from, target.engine),
     ...(switchMarker ? { switchMarker } : {}),
   }
   const delivery =
@@ -700,17 +692,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
       },
       plan.ref.id,
     )
-    if (segment.historyBoundary)
-      log.append([
-        {
-          type: 'system',
-          subtype: 'history_boundary',
-          uuid: `history-boundary:${segment.settingsDir}:${segment.contextFrom}`,
-          sessionId: plan.ref.id,
-          timestamp: segment.startedAt,
-          content: segment.historyBoundary,
-        } as never,
-      ])
+    if (segment.historyBoundary) log.appendHistoryBoundary(segment, plan.ref.id, true)
     // When the target already captured everything up to `beforeMarker` (plus
     // `plan.switchMarker`), advance syncedTo past the committed marker so
     // post-commit tail checks do not trigger a redundant reopen or re-delivery.
@@ -760,6 +742,7 @@ export async function restartSegmentFresh(manifest: ConversationManifest): Promi
   segment.syncedTo = wholeLinesEnd(unifiedLogPath(manifest))
   const handoff = await handoffFromLog(unifiedLogPath(manifest), {
     conversationId: manifest.id,
+    messageFileRoots: [manifest.dir, ...manifest.segments.map((s) => s.settingsDir)],
     engine: previous.engine,
     model: previous.model,
     engines: [...new Set(manifest.segments.map((s) => s.engine))],
@@ -870,7 +853,7 @@ export async function deliverOpened(
   const block = async (reason: ContinuationFallback) => {
     if (nativeOnly) throw new Error(`Native continuation is pending: ${reason}`)
     const source: HandoffSource = {
-      ...handoffSource(plan.ref.id, manifest, plan.from, plan.segment.engine),
+      ...handoffSource(plan.ref, manifest, plan.from, plan.segment.engine),
       ...(plan.switchMarker ? { switchMarker: plan.switchMarker } : {}),
     }
     const handoff =
@@ -901,7 +884,7 @@ export async function deliverOpened(
       plan.segment,
       target,
       items,
-      handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+      handoffSource(plan.ref, manifest, plan.from, target.engine),
       session === 'resume' || (plan.segment.syncedTo ?? 0) > 0 ? undefined : budget,
       () => {
         if (!manifest) return
@@ -1010,7 +993,7 @@ export async function deliverSwitchTail(
     const start =
       plan.continuation.session === 'resume' && prior !== null && manifest ? syncedEnd(manifest, prior, to) : 0
     const blockSource: HandoffSource = {
-      ...handoffSource(plan.ref.id, manifest, plan.from, plan.segment.engine),
+      ...handoffSource(plan.ref, manifest, plan.from, plan.segment.engine),
       ...(plan.continuation.session === 'resume' ? { delta: true } : {}),
       ...(plan.switchMarker ? { switchMarker: plan.switchMarker } : {}),
     }
@@ -1161,8 +1144,6 @@ export function startSegmentPump(ref: ConversationRef, onCopied?: () => void, in
     dir: slugDirOf(segment.settingsDir),
     log: UnifiedLog.of(unifiedLogPath(ref)),
     from: segment.pump,
-    // A brand-new segment's transcript is written after it started; the
-    // directory is its own, so a small clock margin is enough.
     since: segment.pump.file ? 0 : Date.parse(segment.startedAt) - 5_000,
     onProgress: (at) => {
       segment.pump = at

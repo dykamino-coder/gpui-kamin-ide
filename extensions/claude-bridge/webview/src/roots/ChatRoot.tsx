@@ -22,7 +22,7 @@ import { NoSessionEmptyContent, RestoringContent, StartupFailure } from '../comp
 import { JsonlViewer } from '../components/jsonl-viewer/JsonlViewer'
 import { ToolCounterToast } from '../components/chat-header/ToolCounterToast'
 import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
-import { ActivityStrip } from '../components/chat-header/ActivityStrip'
+import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { InputBar } from '../components/input-bar/InputBar'
 import { Tooltip } from '../components/overlays/Tooltip'
@@ -108,14 +108,11 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
     <Fragment>
       <div style={COLUMN}>
         <ChatHeaderStrip />
-        {/* Compact-segment tabs (Current · from … ) — sits above the scrollable
-            chat so it stays visible; self-hides when there are no compactions. */}
-        <ConversationSegmentTabs />
-        <ContentArea>
+        <ContentArea navigation={<ConversationSegmentTabs />}>
           <ChatPanelContents />
         </ContentArea>
-        <ActivityStrip />
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
+        <CliPanelNotice bridge={bridge} tabId={tabId} />
         <WidgetsPanel />
         <InputBar>{aboveInput}</InputBar>
       </div>

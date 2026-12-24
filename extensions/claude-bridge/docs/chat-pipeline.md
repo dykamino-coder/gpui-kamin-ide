@@ -15,7 +15,7 @@ All fixtures are synthetic. No text, id or timing comes from a real session.
 | 1 | CLI writes the session JSONL | Claude Code CLI | the canonical transcript (file) |
 | 2 | Server watcher / pages / replay | `server/src/core/pty/jsonl-watcher.ts`, `jsonl-page.ts`, `jsonl-replay.ts` | consumed byte offset, segment index |
 | 3 | Host cache + mirror | `extension/src/main/ws/connection-manager.ts`, `handle-server-message.ts`, `transcript-mirror.ts`, `jsonl-batcher.ts` | `cachedJsonlEntries` (cap 20 000), `cachedStreamingEntry`, disk mirror + cursor |
-| 4 | Webview listeners | `webview/src/hooks/useBridgeListeners.ts` | per-tab live flags, compaction clear |
+| 4 | Webview listeners | `webview/src/hooks/bridge-listeners/` | per-tab live flags, compaction clear |
 | 5 | Store | `webview/src/signals/jsonl.ts` | `jsonlEntriesByTab`, seen-uuid set, seen-ord set, structure version, refill debt, archived gate |
 | 6 | Render model | `components/jsonl-viewer/derived-cache.ts`, `utils.ts`, `compute-chain-uuids.ts`, `prepare-jsonl-entries.ts` | per (tab, segment, structure version) memo |
 | 7 | Drawable window + viewer | `render-window.ts`, `JsonlViewer.tsx`, `useChatScrollPin.ts` | `renderCap`, page cursor, `reachedStart`, vnode cache |
@@ -39,8 +39,10 @@ spinner" class is one of these copies diverging from (1) (§10).
   replay (changes on every replay and restart). Live-tail records carry
   `_pos`/`_posEnd` too (`jsonl-tail.ts`), no `_ord`; servers before that sent them untagged.
 - **Host cache.** Every batch goes into `cachedJsonlEntries` (dedup key
-  `_pos ?? uuid`; rows with neither are always appended), capped by
-  `trimJsonlCache`. `requestJsonlReplay` from the webview never reaches the
+  `_pos ?? uuid`; rows with neither are always appended). Limits are in
+  `chat-history-memory.ts`: 16 MB and 20 000 rows per chat, 64 MB for all chats,
+  the chat heard from least recently first. Rows go only after the mirror has
+  them; during a replay none goes by size. `requestJsonlReplay` from the webview never reaches the
   server: the host re-sends its newest 4 500 cached rows in 150-row IPC chunks,
   then status, tree and the cached streaming stub.
 - **Older pages.** `loadOlderPage(beforePos)` → server `readHistoryPage`
@@ -115,6 +117,11 @@ spinner" class is one of these copies diverging from (1) (§10).
 - `compact_boundary` (parentUuid null, `logicalParentUuid`) starts a segment.
   `compactSegments` splits the resident store at boundaries; the latest segment
   is shown by default; older resident segments are selectable.
+- The segment index (`jsonl:status`, `jsonl:boundaries-result`) also carries what
+  Agents, Todos and Plan show of rows no page holds any more: `agentRows`,
+  `childAgents` and `lists` (`packages/contracts/task-history-index.ts`). A
+  panel applies its own rows from `lists.end` on top. Each field is sent when it
+  changed; the host and the page keep the last one.
 - An out-of-window segment is loaded from the mirror by `replaceWindowWithSegment`
   with `setArchivedView(tab, ts)`. While archived, live rows and stream snapshots
   are buffered (capped) and replayed into the live window on return to Current.

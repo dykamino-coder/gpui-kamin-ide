@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 import { byteLength, transcriptStorage, type DownloadFile } from './transcript-storage.js'
 
 export interface DownloadResult { error?: string }
@@ -27,7 +28,7 @@ export class TranscriptDownload {
   private active: Transfer | null = null
 
   constructor(
-    private readonly send: (msg: Record<string, unknown>) => void,
+    private readonly send: (msg: ClientMessage) => void,
     private readonly progress: (p: { received: number; total: number }) => void,
     private readonly options: { timeoutMs?: number; mintId?: () => string } = {},
   ) {}
@@ -55,7 +56,7 @@ export class TranscriptDownload {
       stream.on('drain', () => this.resume(t))
       stream.once('error', error => this.fail(t, error.message))
       stream.once('close', () => { void this.closed(t) })
-      try { this.send({ type: 'jsonl:download-request', agentId, transferId: id }) }
+      try { this.send({ type: 'jsonl:download-request', ...(agentId !== undefined ? { agentId } : {}), transferId: id }) }
       catch (error) { this.fail(t, String(error)) }
     })
   }

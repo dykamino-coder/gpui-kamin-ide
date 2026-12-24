@@ -1,6 +1,6 @@
 {
   "name": "open-claude-bridge",
-  "version": "6.3.258",
+  "version": "6.3.274",
   "description": "Bridge server for the KaminIDE client and Claude CLI PTY sessions",
   "type": "module",
   "main": "./src/index.ts",
@@ -21,6 +21,7 @@
     "build:dashboard": "cd src/ui && npm install && npx vite build",
     "build": "npm run build:dashboard",
     "jsonl-inspect": "npx tsx packages/jsonl-viewer-cli/src/cli.ts",
+    "agent-tree-compare": "tsx bin/agent-tree-compare.ts",
     "native-format-map": "tsx bin/native-format-map.ts",
     "native-format-map:check": "tsx bin/native-format-map.ts check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/managed-cli.json",
     "native-format-map:decisions": "tsx bin/native-format-map.ts decisions",
@@ -31,8 +32,9 @@
     "knip": "node --test ../../../scripts/ci/bridge-knip.integration.mjs && node ../../../scripts/ci/bridge-knip.mjs server",
     "knip:all": "knip",
     "knip:production": "node ../../../scripts/ci/bridge-knip.mjs server",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "node --test test-support/lint-ratchet.test.mjs && node test-support/lint-ratchet.mjs && eslint .",
+    "lint:fix": "node test-support/lint-ratchet.mjs && eslint . --fix",
+    "lint:prune": "eslint . --prune-suppressions && prettier --write eslint-suppressions.json",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

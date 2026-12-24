@@ -1,6 +1,7 @@
 // Capacity belongs to a model of a driver. An unknown value is never replaced
 // with the window of another model (including when switching to a smaller one).
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { NATIVE_OUTPUT_RESERVE_TOKENS } from '@kamin/bridge-contracts/auto-compact'
 
 export interface NativeCapacity {
   windowTokens: number | null
@@ -10,9 +11,6 @@ export interface NativeCapacity {
   automaticCompaction: 'proven' | 'unproven'
   source: 'catalog' | 'runtime' | 'unavailable'
 }
-
-/** Bridge's existing output allowance, not an invented model window. */
-export const NATIVE_OUTPUT_RESERVE_TOKENS = 20_000
 
 export function unknownCapacity(compact: NativeCapacity['compact']): NativeCapacity {
   return {

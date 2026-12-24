@@ -5,6 +5,7 @@ import type { HostPort } from '@kamin/bridge-browser-client/socket'
 import type { PreviewState } from '@kamin/bridge-browser-client/types'
 import { createPreviewView } from '@kamin/bridge-browser-client/preview/view'
 import type { RenderRemote } from '@kamin/bridge-browser-client/preview/renderer'
+import { workspaceHttp } from '@kamin/bridge-browser-client/workspace-http'
 
 /** Host event frames from the installed socket; this module must not import the
  * shared transport, which binds to the API only after authentication. */
@@ -59,7 +60,8 @@ export function installPreviewPanel(port: Required<Pick<HostPort, 'onHostMessage
         : view.status === 'error' ? `Preview: ${view.error?.message || 'Remote failed'}` : ''
   })
   retry.onclick = () => view.reload()
-  close.onclick = () => { void fetch('/preview/unmount', { method: 'POST', credentials: 'same-origin' }).catch(fail) }
+  const workspace = workspaceHttp()
+  close.onclick = () => { void workspace.unmountPreview().catch(fail) }
   const width = (value: number) => { panel.style.width = `${Math.max(240, Math.min(innerWidth - 1106, value))}px` }
   separator.onpointerdown = event => { separator.setPointerCapture(event.pointerId) }
   separator.onpointermove = event => { if (separator.hasPointerCapture(event.pointerId)) width(innerWidth - event.clientX) }

@@ -3,7 +3,6 @@
 // ============================================================================
 
 import { Hono, type Context } from 'hono'
-import { cors } from 'hono/cors'
 import { serveStatic } from '@hono/node-server/serve-static'
 import fs from 'fs'
 import path from 'path'
@@ -20,6 +19,8 @@ import { errorHandlerMiddleware } from '../middleware/error-handler'
 import { VERSION } from '../config'
 import { contractMiddleware } from '../api/registry'
 import { registerDocumentation } from '../api/docs'
+import { useHttpEdge } from './http-wire'
+import { mountKaminideUpdates } from './kaminide-updates'
 
 /** Find latest desktop-app installer in ./installer/ (semver-aware sort).
  *  Matches both the KaminIDE NSIS setup (`KaminIDE_X.Y.Z_x64-setup.exe`,
@@ -57,21 +58,7 @@ function findInstaller(): { path: string; name: string } | null {
 export function createApp() {
   const app = new Hono()
 
-  // CORS — restricted to localhost origins
-  app.use(
-    '*',
-    cors({
-      origin: ['http://localhost:3456', 'http://localhost:5173', 'http://127.0.0.1:3456'],
-      credentials: true,
-    }),
-  )
-
-  // Security headers
-  app.use('*', async (c, next) => {
-    await next()
-    c.header('X-Content-Type-Options', 'nosniff')
-    c.header('X-Frame-Options', 'DENY')
-  })
+  useHttpEdge(app)
 
   // Request context — attaches reqCtx to every request (includes token auth)
   app.use('*', requestContextMiddleware)
@@ -294,87 +281,13 @@ export function createApp() {
     return serveFromInstaller(c, file, 'application/octet-stream')
   })
 
-  // ── KaminIDE self-update feed ───────────────────────────────────────────
-  // The app polls this with its target/arch/current version. We compare against
-  // the KaminIDE installer sitting in ./installer/ and either return 204 (up to
-  // date) or an update manifest. Поле `signature`/.sig убрано в 6.3.92:
-  // это был рудимент tauri-plugin-updater — GPUI-клиент подпись не проверяет,
-  // а «требование .sig» лишь блокировало выдачу манифеста.
-  app.get('/updates/kaminide/:target/:arch/:current', (c) => {
-    const info = findKaminInstaller()
-    if (!info) return c.body(null, 204) // nothing to offer
-    const current = c.req.param('current')
-    if (!isNewer(info.version, current)) return c.body(null, 204) // already current
-    const base = c.req.url.replace(/\/updates\/kaminide\/.*$/, '')
-    return c.json({
-      version: info.version,
-      pub_date: new Date(fs.statSync(info.path).mtimeMs).toISOString(),
-      // Имя файла в URL обязательно: клиент сохраняет скачанное под последним
-      // сегментом пути — без него получался `%TEMP%\artifact` без .exe,
-      // который Windows отказывался запускать (установка молча не происходила).
-      url: `${base}/updates/kaminide/artifact/${encodeURIComponent(info.name)}`,
-      notes: `KaminIDE ${info.version}`,
-    })
-  })
-
-  // The update artifact itself (the NSIS setup.exe the updater downloads+runs).
-  // Также по /artifact/:name — имя игнорируется (отдаём текущий инсталлер),
-  // оно нужно клиенту как имя сохраняемого файла.
-  app.get('/updates/kaminide/artifact/:name', (c) => serveKaminArtifact(c))
-  app.get('/updates/kaminide/artifact', (c) => serveKaminArtifact(c))
-  const serveKaminArtifact = (c: Context) => {
-    const info = findKaminInstaller()
-    if (!info) return c.text('No update artifact', 404)
-    const stat = fs.statSync(info.path)
-    c.header('Content-Type', 'application/octet-stream')
-    c.header('Content-Disposition', `attachment; filename="${info.name}"`)
-    c.header('Content-Length', String(stat.size))
-    const s = fs.createReadStream(info.path)
-    s.on('error', () => {
-      try {
-        s.destroy()
-      } catch {
-        /* gone */
-      }
-    })
-    return c.body(s as unknown as ReadableStream)
-  }
+  mountKaminideUpdates(app)
 
   // Legacy redirect /dashboard → /ui
   app.get('/dashboard', (c) => c.redirect('/ui'))
   app.get('/dashboard/*', (c) => c.redirect(c.req.path.replace(/^\/dashboard/, '/ui')))
 
   return app
-}
-
-/** KaminIDE installer only (NSIS `KaminIDE_X.Y.Z_x64-setup.exe`) + its
- *  parsed version — the updater manifest needs the exact version. */
-function findKaminInstaller(): { path: string; name: string; version: string } | null {
-  for (const dir of ['./installer', './dist/electron']) {
-    const resolved = path.resolve(dir)
-    if (!fs.existsSync(resolved)) continue
-    const files = fs.readdirSync(resolved).filter((f) => /kamin/i.test(f) && /setup/i.test(f) && f.endsWith('.exe'))
-    let best: { path: string; name: string; version: string } | null = null
-    for (const f of files) {
-      const m = f.match(/(\d+)\.(\d+)\.(\d+)/)
-      if (!m) continue
-      const version = `${m[1]}.${m[2]}.${m[3]}`
-      if (!best || isNewer(version, best.version)) best = { path: path.join(resolved, f), name: f, version }
-    }
-    if (best) return best
-  }
-  return null
-}
-
-/** True iff semver `a` > `b` (plain numeric X.Y.Z; missing parts → 0). */
-function isNewer(a: string, b: string): boolean {
-  const pa = a.split('.').map((n) => parseInt(n, 10) || 0)
-  const pb = b.split('.').map((n) => parseInt(n, 10) || 0)
-  for (let i = 0; i < 3; i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
-    if (d !== 0) return d > 0
-  }
-  return false
 }
 
 export type App = ReturnType<typeof createApp>

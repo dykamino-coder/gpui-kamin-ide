@@ -17,6 +17,25 @@ async function fixture() {
 const line = (row: unknown) => `${JSON.stringify(row)}\n`
 
 describe('bounded history pages', () => {
+  it('keeps a split Claude summary, prose and calls together across a page limit', async () => {
+    const file = await fixture()
+    const parts = ['thinking', 'text', 'tool_use'].map((type, apiBlockIndex) => ({
+      type: 'assistant',
+      uuid: type,
+      message: { id: 'answer', content: [{ type }] },
+      apiBlockIndex,
+    }))
+    await writeFile(file, [...parts, { type: 'user', uuid: 'result' }].map(line).join(''))
+    const end = await readHistoryPage(file, Infinity, 0, 3)
+    expect(end.records.map((r) => r.uuid)).toEqual(['result'])
+    const previous = await readHistoryPage(file, end.nextPos, 0, 3)
+    expect(previous.records.map((r) => r.uuid)).toEqual(['thinking', 'text', 'tool_use'])
+    expect(previous.nextPos).toBe(0)
+    // When a message itself exceeds the limit, make progress without dropping a block.
+    const bounded = await readHistoryPage(file, end.nextPos, 0, 2)
+    expect(bounded.records.map((r) => r.uuid)).toEqual(['text', 'tool_use'])
+    expect(bounded.nextPos).toBeLessThan(end.nextPos)
+  })
   it('pages every transcript row across bookkeeping windows and oversized rows', async () => {
     const file = await fixture()
     let seed = 42

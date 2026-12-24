@@ -6,6 +6,7 @@ import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces }
 import type { PluginPublication } from '../plugins/publish'
 import { pullAllSubClones, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface RefreshResult {
   ok: boolean
@@ -154,7 +155,7 @@ export async function refreshAllMarketplaces(
     // слушателей, исход добавлен рядом. Без него чип гасил спиннер и молча
     // перечитывал список, как будто обновление прошло.
     if (window && !window.isDestroyed()) {
-      window.webContents.send('marketplaces:updated', {
+      emitPageEvent(window.webContents, 'marketplaces:updated', {
         name,
         ok: outcome.ok,
         ...(outcome.error === undefined ? {} : { error: outcome.error }),

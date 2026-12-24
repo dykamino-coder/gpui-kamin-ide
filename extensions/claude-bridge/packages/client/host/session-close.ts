@@ -1,3 +1,5 @@
+import { parseFrame, writeFrame } from '../transport/frames.js'
+import type { ClientMessage } from '../session/client-frames.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 
 const closing = new Set<() => void>()
@@ -20,7 +22,7 @@ export interface ClosingSocket {
 /** The server's session owns completion. No client grace timer cuts off a hook. */
 export function waitForSessionClosed(
   sock: ClosingSocket,
-  runHook: (msg: unknown, send: (reply: unknown) => void) => Promise<void>,
+  runHook: (msg: unknown, send: (reply: ClientMessage) => void) => Promise<void>,
   onMessage: (msg: unknown) => void = () => {},
   onClosed: () => void = () => {},
   handoffSession?: string,
@@ -33,16 +35,16 @@ export function waitForSessionClosed(
     onClosed()
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close()
   }
-  const send = (reply: unknown) => {
-    if (sock.readyState === SOCKET_OPEN) sock.send(JSON.stringify(reply))
+  const send = (reply: ClientMessage) => {
+    if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply)
   }
   sock.removeAllListeners()
   sock.on('error', finish)
   sock.on('close', finish)
   sock.on('message', (raw) => {
     if (closed) return
-    let msg: { type?: string; sessionId?: string }
-    try { msg = JSON.parse(raw.toString()) as typeof msg } catch { return }
+    const msg = parseFrame(raw)
+    if (!msg) return
     if (msg.type === 'hook:execute') void runHook(msg, send).catch(() => {})
     else if (msg.type === 'session:closed' ||
       (msg.type === 'session:handoff' && handoffSession && msg.sessionId === handoffSession)) finish()

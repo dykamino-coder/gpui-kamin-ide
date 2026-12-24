@@ -38,8 +38,10 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     },
     review: {
       ids: ['api:hooksListPendingPluginApprovals', 'invoke:hooks:list-pending-plugin-approvals',
-        'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval'],
-      assertion: 'The pending installed plugin leaves the review queue after its exact handler hash is accepted',
+        'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval',
+        'api:onPluginHooksReviewed', 'event:plugin-hooks:reviewed', 'api:pluginCompatibility', 'invoke:plugins:compatibility',
+        'api:onPluginCompatibilityChanged', 'event:plugins:compatibility-changed'],
+      assertion: 'The pending installed plugin leaves the review queue and the kept compatibility report after its exact handler hash is accepted, and the page is told',
     },
     library: {
       ids: ['api:hooksGetLibrary', 'invoke:hooks:get-library', 'api:hooksInstallTemplate', 'invoke:hooks:install-template',
@@ -49,7 +51,11 @@ test('workspace hooks retain settings, execute locally and report rejected clear
   })
   let cleared = false, fail = true
   const requests = []
-  const fixture = await previewFixture(t, { prepare, onHooks(req, res) {
+  const fixture = await previewFixture(t, { prepare, onSync(req, res) {
+    req.resume()
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify(req.url.includes('/compatibility') ? { scope: { kind: 'user' }, plugins: [], versions: { server: 'fixture', engines: {} } } : { ok: true }))
+  }, onHooks(req, res) {
     requests.push(req.url)
     const send = data => res.end(JSON.stringify(data))
     if (req.url === '/api/hooks/library') return send({ templates: [template] })
@@ -97,7 +103,19 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     const item = pending.find(row => row.pluginId === pluginId)
     const hash = item.hooks[0].hash
     assert.ok(hash)
+    const report = await call('pluginCompatibility', { read: 'settled' })
+    assert.deepEqual(report.state.waiting.map(row => row.pluginId), [pluginId])
+    assert.deepEqual(await call('pluginCompatibility', { read: 'ready', version: report.version }), { version: report.version, unchanged: true })
+    await page.evaluate(() => {
+      window.compatibilityChanged = 0
+      window.kaminBridge.onPluginCompatibilityChanged(() => window.compatibilityChanged++)
+      window.reviewed = []
+      window.kaminBridge.onPluginHooksReviewed(id => window.reviewed.push(id))
+    })
     assert.equal((await call('hooksSetPluginApproval', pluginId, [hash])).ok, true)
+    await page.waitForFunction(id => window.reviewed.includes(id), pluginId)
+    await page.waitForFunction(() => window.compatibilityChanged > 0)
+    assert.deepEqual((await call('pluginCompatibility', { read: 'settled', version: report.version })).state.waiting, [])
     assert.ok((await call('hooksGetPluginApproval', pluginId)).hashes.includes(hash))
     assert.deepEqual(await call('hooksListPendingPluginApprovals'), [])
   })

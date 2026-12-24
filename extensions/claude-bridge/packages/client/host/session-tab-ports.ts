@@ -4,6 +4,7 @@
 // the tab is the library's.
 import type { ShellSnapshot } from '@kamin/bridge-contracts/commands'
 import type { AgentEngineInfo } from '@kamin/bridge-contracts/types'
+import type { TabEventPublisher } from '@kamin/bridge-contracts/page-events'
 import type { SessionSocket, SocketFactory } from '../transport/socket.js'
 import type { IdentityChoice } from '../session/core-host.js'
 import type { IdentityRecord } from '../session/identity.js'
@@ -28,14 +29,8 @@ export interface TabTodos extends HistoryTodos {
 }
 
 /** The result of a hook command, sent back as `hook:response`. */
-export interface HookResult {
-  stdout: string
-  stderr: string
-  exitCode: number
-  outcome: string
-  durationMs: number
-  [field: string]: unknown
-}
+/** What a hook run answers, as the server reads it in `hook:response`. */
+export type HookResult = import('../session/client-frames-transfer.js').HookResponseFrame['result']
 
 /** A notice choice the user makes in the host's own notice. */
 export interface TabNotices {
@@ -75,7 +70,7 @@ export interface SessionTabPorts<S extends TabSocket = TabSocket, Skills extends
   /** The folder tools run in for a configured `cwd`. */
   workingDirectory(cwd: string | undefined): string | undefined
   /** The tab's local commands view. */
-  commands(tabId: string, publish: (event: string, value: unknown) => void, ask: () => void): TabCommandsView
+  commands(tabId: string, publish: TabEventPublisher, ask: () => void): TabCommandsView
   /** Local background shells of the tab. */
   shells: {
     prewarm(): Promise<void> | void

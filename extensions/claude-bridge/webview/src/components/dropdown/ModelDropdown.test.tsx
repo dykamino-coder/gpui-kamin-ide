@@ -28,6 +28,7 @@ vi.mock('preact/hooks', () => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 
 import { ModelDropdown } from './ModelDropdown'
+import { engineSwitchByTab } from '../../signals/engine-switch'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -105,6 +106,7 @@ function tab(engine: AgentEngine, model: string, extra: Record<string, unknown> 
 }
 
 function reset(): void {
+  engineSwitchByTab.value = new Map() // a switch a test started is not the next test's
   f.state = []
   for (const fn of Object.values(f.bridge)) fn.mockReset()
   engines.value = KNOWN_ENGINES
@@ -147,21 +149,56 @@ describe('two-level model selector built from the engine registry', () => {
     }
   })
 
+  it.each(['opus', 'sonnet'])('hides previous %s versions even on a resumed tab with an old catalog', family => {
+    const old = 'claude-' + family + '-5-5'
+    const current = 'claude-' + family + '-5-6'
+    tab('claude', old)
+    const name = family === 'opus' ? 'Opus' : 'Sonnet'
+    receiveEngineModels({ engine: 'claude', models: [old, current].map(id => ({
+      ...gpt, id, model: id, displayName: name + (id === old ? ' 5.5' : ' 5.6'),
+    })) })
+    const node = render()
+    expect(submenu(node, 'Claude').map(option => option.name)).toEqual([name + ' 5.6'])
+    expect(row(node, 'Claude').current).toBeNull()
+  })
+
+  it.each([
+    ['opus', 'Claude Opus 5.5 (High)', 'Opus'],
+    ['sonnet', 'Sonnet 5.5', 'Sonnet'],
+    ['claude-opus-5-5', 'Custom model', 'Opus'],
+  ])('hides a retired catalog alias %s and its saved label', (id, displayName, family) => {
+    tab('claude', 'alias')
+    receiveEngineModels({ engine: 'claude', models: [
+      { ...gpt, id, model: 'alias', displayName },
+      { ...gpt, id: 'haiku', model: 'haiku', displayName: 'Haiku 5.5' },
+    ] })
+    for (const live of [true, false]) {
+      if (!live) engineCatalogs.value = {}
+      const node = render()
+      expect(node.props.trigger.props.label).toBe(family)
+      expect(row(node, 'Claude').current).toBeNull()
+      const choices = submenu(node, 'Claude').map(option => option.name)
+      expect(choices).toContain('Haiku 5.5')
+      expect(choices).not.toContain(displayName)
+      expect(choices).not.toContain(family)
+    }
+  })
+
   it('has one row per registered engine and a main-agent row, in registry order', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     expect(rows(render()).map(r => r.name)).toEqual([...KNOWN_ENGINES.map(info => info.name), 'Effort level', 'Main agent for new chats'])
   })
 
   it('follows the registry the server sends, names and order included', () => {
     receiveAgentPreferences({ engines: [{ ...KNOWN_ENGINES[1]!, name: 'GPT' }, KNOWN_ENGINES[0]!] })
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     expect(rows(render()).map(r => r.name)).toEqual(['GPT', 'Claude', 'Effort level', 'Main agent for new chats'])
   })
 
   it('shows the chat model on its engine row and opens one submenu at a time', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     const node = render()
-    expect(row(node, 'Claude').current).toBe('Opus 5.5')
+    expect(row(node, 'Claude').current).toBe('Opus 5.6')
     expect(row(node, 'ChatGPT').current).toBeNull()
     expect(row(node, 'Main agent for new chats').current).toBe('Claude')
     ;(row(node, 'ChatGPT') as unknown as { onToggle: () => void }).onToggle()
@@ -170,7 +207,7 @@ describe('two-level model selector built from the engine registry', () => {
   })
 
   it('asks the server for every engine list when it opens, sign-in state with the first', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     render().props.onToggle()
     expect(f.bridge.requestEngineModels.mock.calls).toEqual(KNOWN_ENGINES.map((info, i) => ['t1', info.id, i === 0]))
     expect([...catalogsLoading.value]).toEqual(KNOWN_ENGINES.map(info => info.id))
@@ -180,7 +217,7 @@ describe('two-level model selector built from the engine registry', () => {
     const request = f.bridge.requestEngineModels
     ;(f.bridge as { requestEngineModels?: unknown }).requestEngineModels = undefined
     try {
-      tab('claude', 'claude-opus-5-5')
+      tab('claude', 'claude-opus-5-6')
       render().props.onToggle()
       expect([...catalogsLoading.value]).toEqual([])
     } finally {
@@ -190,10 +227,10 @@ describe('two-level model selector built from the engine registry', () => {
 
   it('loads the lists as soon as the chat connects, before the menu is opened', () => {
     engineCatalogs.value = {}
-    tab('claude', 'claude-opus-5-5', { status: 'connecting' })
+    tab('claude', 'claude-opus-5-6', { status: 'connecting' })
     render()
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
-    tab('claude', 'claude-opus-5-5', { status: 'connected' })
+    tab('claude', 'claude-opus-5-6', { status: 'connected' })
     render()
     // The server's age is not known until its first agent:preferences.
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
@@ -211,7 +248,7 @@ describe('two-level model selector built from the engine registry', () => {
     engineCatalogs.value = {}
     // agent:preferences of a server older than engine:models: no `engines`.
     receiveAgentPreferences({ defaultEngine: 'claude' })
-    tab('claude', 'claude-opus-5-5', { status: 'connected' })
+    tab('claude', 'claude-opus-5-6', { status: 'connected' })
     render()
     expect(f.bridge.requestCodexModels.mock.calls).toEqual([['t1']])
     render().props.onToggle()
@@ -221,7 +258,7 @@ describe('two-level model selector built from the engine registry', () => {
     receiveLegacyModels({ models: [gpt], account: { loggedIn: true } })
     const node = render()
     expect(submenu(node, 'ChatGPT').map(o => o.name)).toEqual(['GPT-5.5'])
-    expect(submenu(node, 'Claude').some(o => o.name === 'Opus 5.5')).toBe(true)
+    expect(submenu(node, 'Claude').some(o => o.name === 'Opus 5.6')).toBe(true)
     expect(text(node)).not.toContain('Loading')
     // An engine the old protocol has no list for says so instead of loading forever.
     expect(text(node)).toContain('No Antigravity models reported by the server.')
@@ -231,16 +268,16 @@ describe('two-level model selector built from the engine registry', () => {
   })
 
   it('says the list is loading, then that the server reported none', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     expect(text(render())).toContain('Loading Antigravity models…')
     receiveEngineModels({ engine: 'antigravity', models: [] })
     expect(text(render())).toContain('No Antigravity models reported by the server.')
   })
 
   it('in a Claude chat a model of another engine continues the chat there, a Claude model changes in place', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     const node = render()
-    expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
+    expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')?.selected).toBe(true)
     const gptOption = submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!
     // The model describes itself; what a pick does is said once per submenu.
     expect(gptOption.description).toBe('Frontier')
@@ -250,8 +287,8 @@ describe('two-level model selector built from the engine registry', () => {
     gptOption.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
-    submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.5')!.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-5', 'claude')
+    submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.6')!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-6', 'claude')
   })
 
   it('in a GPT chat the trigger shows the GPT model and a Claude pick continues the chat on Claude', () => {
@@ -259,11 +296,11 @@ describe('two-level model selector built from the engine registry', () => {
     const node = render()
     expect(node.props.trigger.props.label).toBe('GPT-5.5')
     expect(submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')?.selected).toBe(true)
-    const opus = submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')!
+    const opus = submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')!
     expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
     expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
     opus.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
   })
 
@@ -275,7 +312,7 @@ describe('two-level model selector built from the engine registry', () => {
   })
 
   it('sets the main agent for new chats', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     submenu(render(), 'Main agent for new chats').find(o => o.name === 'ChatGPT')!.onClick()
     expect(f.bridge.setDefaultEngine).toHaveBeenCalledWith('t1', 'codex')
     expect(defaultEngine.value).toBe('codex')
@@ -293,13 +330,13 @@ describe('two-level model selector built from the engine registry', () => {
   })
 
   it('says why GPT chats cannot answer when ChatGPT is not signed in', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     receiveEngineModels({ engine: 'codex', models: [gpt], signedOut: 'ChatGPT is not signed in.' })
     expect(row(render(), 'ChatGPT').detail).toMatch(/not signed in/)
   })
 
   it('shows an engine the server cannot run as unavailable without letting it be chosen', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     receiveEngineModels({ engine: 'codex', models: [], unavailable: 'codex is not installed on this Bridge server' })
     const node = render()
     const reason = 'ChatGPT is unavailable: codex is not installed on this Bridge server'
@@ -312,7 +349,7 @@ describe('two-level model selector built from the engine registry', () => {
 describe('model selector follows which engines the server is signed in to', () => {
   beforeEach(() => {
     reset()
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
   })
 
   const claudeModels = (node: VNode<any>) => submenu(node, 'Claude')
@@ -391,8 +428,8 @@ describe('model selector with a family-variant engine', () => {
     defaultReasoningEffort: 'high', reasoningEfforts: ['low', 'high'], efforts: { low: 'gemini-4-neon-low', high: 'gemini-4-neon-high' },
   }
   const opus = {
-    id: 'claude-opus-5-5', model: 'claude-opus-5-5-medium', displayName: 'Claude Opus 5.5', description: '', isDefault: false,
-    defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'], efforts: { low: 'claude-opus-5-5-low', medium: 'claude-opus-5-5-medium' },
+    id: 'claude-opus-5-6', model: 'claude-opus-5-6-medium', displayName: 'Claude Opus 5.6', description: '', isDefault: false,
+    defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'], efforts: { low: 'claude-opus-5-6-low', medium: 'claude-opus-5-6-medium' },
   }
   const loggedIn = { loggedIn: true, reason: null }
 
@@ -405,7 +442,7 @@ describe('model selector with a family-variant engine', () => {
   it('is absent while the server neither signs it in nor lists it', () => {
     engineCatalogs.value = { codex: { engine: 'codex', models: [gpt] } }
     receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn } })
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     const node = render()
     expect(rows(node).map(r => r.name)).not.toContain('Antigravity')
     node.props.onToggle()
@@ -413,16 +450,16 @@ describe('model selector with a family-variant engine', () => {
   })
 
   it('continues a Claude chat on it with the engine named; the same family in another engine is not selected', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     const node = render()
-    const agyOpus = submenu(node, 'Antigravity').find(o => o.name === 'Claude Opus 5.5')!
+    const agyOpus = submenu(node, 'Antigravity').find(o => o.name === 'Claude Opus 5.6')!
     // No text from the engine: the model's levels describe it.
     expect(agyOpus).toMatchObject({ selected: false, description: 'Low, Medium effort' })
     expect(submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')?.description).toBe('Default Antigravity model · Low, High effort')
     expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
-    expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
+    expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')?.selected).toBe(true)
     agyOpus.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
   })
 
   it('selects the family of any variant, picking it again changes nothing, another family keeps the level', () => {
@@ -436,12 +473,12 @@ describe('model selector with a family-variant engine', () => {
     expect(pickNote(node, 'Antigravity')).toBeUndefined()
     family.onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
-    submenu(render(), 'Antigravity').find(o => o.name === 'Claude Opus 5.5')!.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-low', 'antigravity')
+    submenu(render(), 'Antigravity').find(o => o.name === 'Claude Opus 5.6')!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6-low', 'antigravity')
   })
 
   it('offers it as the main agent and greys it out when signed out', () => {
-    tab('claude', 'claude-opus-5-5')
+    tab('claude', 'claude-opus-5-6')
     submenu(render(), 'Main agent for new chats').find(o => o.name === 'Antigravity')!.onClick()
     expect(f.bridge.setDefaultEngine).toHaveBeenCalledWith('t1', 'antigravity')
     defaultEngine.value = 'claude'
@@ -467,7 +504,7 @@ describe('another engine\'s model switches the chat at once, for every engine', 
   const loggedIn = { loggedIn: true, reason: null }
   const neon = { id: 'gemini-4-neon', model: 'gemini-4-neon-low', displayName: 'Gemini 4 Neon', description: '', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }
 
-  it.each([['claude', 'claude-opus-5-5'], ['codex', 'gpt-5.5'], ['antigravity', 'gemini-4-neon-low']] as const)(
+  it.each([['claude', 'claude-opus-5-6'], ['codex', 'gpt-5.5'], ['antigravity', 'gemini-4-neon-low']] as const)(
     'a %s chat names its engine on the trigger and moves on the first pick, without a question', (engine, model) => {
       receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: loggedIn } })
       receiveEngineModels({ engine: 'antigravity', models: [neon] })

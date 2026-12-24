@@ -36,7 +36,7 @@ import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
 import { inputDraftPort } from '../lib/input-draft-port'
-import { wholeDraft } from '../lib/whole-draft'
+import { wholeDraft } from '@kamin/bridge-client/composer'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
@@ -93,13 +93,6 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
             message: 'A long queued message could not be taken back whole from the host, so it was not put into the input.' })
         }))
       clearLocalQueue(tabId)
-
-      showToast({
-        type: 'info',
-        title: 'Queue restored',
-        message: `${queued.length} message${queued.length === 1 ? '' : 's'} moved back to input`,
-        duration: 2500,
-      })
       return true
     }
 

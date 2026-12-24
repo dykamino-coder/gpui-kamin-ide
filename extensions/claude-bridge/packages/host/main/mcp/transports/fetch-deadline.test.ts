@@ -35,7 +35,7 @@ async function mcpServer(respond: Responder): Promise<TransportContext> {
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`
   return {
-    servers: new Map([['remote', { config: { url }, nextRequestId: 1 }]]),
+    servers: new Map([['remote', { config: { url }, nextRequestId: 1, toolSchemas: new Map() }]]),
     buildHttpHeaders: async () => ({}),
     handleServerMessage: () => {},
   } as unknown as TransportContext

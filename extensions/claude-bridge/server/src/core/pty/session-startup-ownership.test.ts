@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   rememberEffort: vi.fn(),
   wss: null as any,
   root: '',
+  drain: vi.fn(async () => undefined),
+  settleAbandoned: vi.fn(async () => undefined),
   reattach: vi.fn((session: any, ws: any) => (session.ws = ws)),
   restartEffort: vi.fn(),
   restartModel: vi.fn(),
@@ -86,6 +88,8 @@ vi.mock('./session-ws-agent', { spy: true })
 vi.mock('./mcp-tasks', () => ({
   mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
   startMcpTaskDelivery: vi.fn(),
+  drainMcpTasks: h.drain,
+  settleAbandonedTasks: h.settleAbandoned,
   settleMcpTask: vi.fn(async () => false),
   cancelEndedSessionTasks: vi.fn(async () => undefined),
   mcpTasks: { hasWorkingOwner: () => false },
@@ -357,7 +361,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
       socket.close()
       release(session)
       await request
-      expect(h.detach).toHaveBeenCalledWith(session.id)
+      await vi.waitFor(() => expect(h.detach).toHaveBeenCalledWith(session.id))
       expect(getSessionWs(session.id)).toBeUndefined()
       expect(socket.send.mock.calls.some(([raw]) => JSON.parse(raw).type === 'session:created')).toBe(false)
     },
@@ -371,6 +375,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         }),
     )
     const request = socket.message({ type, token: 'synthetic', conversationId: 'conversation' })
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
     socket.close()
     release({ userName: 'tester', tokenId: 'token' })
     await request
@@ -386,12 +391,12 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         }),
     )
     const request = socket.message({ type: 'session:create', token: 'synthetic' })
-    await Promise.resolve()
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
     await socket.message({ type: 'session:end' })
     const session = makeSession('ended', socket)
     release(session)
     await request
-    expect(h.destroy).toHaveBeenCalledWith('ended', 'explicit_end')
+    await vi.waitFor(() => expect(h.destroy).toHaveBeenCalledWith('ended', 'explicit_end'))
     expect(h.detach).not.toHaveBeenCalled()
     expect(getSessionWs('ended')).toBeUndefined()
   })
@@ -412,16 +417,16 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
           }),
       )
     const first = socket.message({ type: 'session:create', token: 'synthetic' })
-    await Promise.resolve()
+    await vi.waitFor(() => expect(old).toBeTypeOf('function'))
     const second = socket.message({ type: 'session:create', token: 'synthetic' })
-    await Promise.resolve()
+    await vi.waitFor(() => expect(newer).toBeTypeOf('function'))
     const current = makeSession('new', socket)
     h.sessions.set('new', current)
     newer(current)
     await second
     old(makeSession('old', socket))
     await first
-    expect(h.destroy).toHaveBeenCalledWith('old', 'replace_start')
+    await vi.waitFor(() => expect(h.destroy).toHaveBeenCalledWith('old', 'replace_start'))
     expect(getSessionWs('old')).toBeUndefined()
     expect(getSessionWs('new')).toBe(socket)
   })
@@ -434,7 +439,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         }),
     )
     const first = socket.message({ type: 'session:resume', token: 'synthetic', conversationId: 'same' })
-    await Promise.resolve()
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
     const waiter = new Socket()
     sockets.push(waiter)
     h.wss.emit('connection', waiter)
@@ -506,7 +511,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         }),
     )
     const request = socket.message({ type: 'session:create', token: 'synthetic' })
-    await Promise.resolve()
+    await vi.waitFor(() => expect(reject).toBeTypeOf('function'))
     socket.close()
     socket.send.mockClear()
     reject(new Error('synthetic startup error'))
@@ -549,7 +554,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     }
     release(late)
     await request
-    expect(h.detach).toHaveBeenCalledWith(late.id)
+    await vi.waitFor(() => expect(h.detach).toHaveBeenCalledWith(late.id))
     expect(getSessionWs(late.id)).toBeUndefined()
   })
   it.each(['session:create', 'session:change-model'])(
@@ -743,6 +748,8 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         await lost
         expect(session.detachGraceTimer).toBeTruthy()
         expect(getSessionWs(session.id)).toBeUndefined()
+        h.drain.mockClear()
+        h.settleAbandoned.mockClear()
         const next = await connect()
         const resumed = new Promise<void>((resolve) =>
           next.on('message', (raw) => {
@@ -752,11 +759,13 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         next.send(JSON.stringify({ type: 'session:resume', token: 'synthetic', conversationId: 'conversation' }))
         await resumed
         expect(getSessionWs(session.id)?.readyState).toBe(WebSocket.OPEN)
+        expect(h.drain).toHaveBeenCalledTimes(1)
         expect(session.detachGraceTimer).toBeNull()
         expect(h.create).toHaveBeenCalledTimes(1)
         const exited = new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
         next.close()
         await exited
+        expect(h.settleAbandoned).toHaveBeenCalledWith(session, 200)
         expect(core.sessions.size).toBe(0)
         expect(getSessionWs(session.id)).toBeUndefined()
       } finally {
@@ -828,7 +837,6 @@ describe('AB-01 delete-data authentication', () => {
     })
   })
 })
-
 describe('INC-2026-0099 effort selection through the real WebSocket handler', () => {
   it('applies a picked effort by a restart with --effort and types no /effort into the CLI', async () => {
     // `/effort <level>` typed into the CLI saves the level as the user's

@@ -2,6 +2,7 @@
 // Listing stats every candidate but opens only the files of the returned page,
 // and then reads only a bounded head and tail of each.
 
+import { bounds } from './tool-schemas'
 import type fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -40,8 +41,8 @@ function engines(
 }
 
 export async function listSessions(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const limit = intArg(args.limit, 'limit', 50, 1, 200)
-  const offset = intArg(args.offset, 'offset', 0, 0, 1_000_000)
+  const limit = intArg(args.limit, 'limit', bounds.conversations)
+  const offset = intArg(args.offset, 'offset', bounds.offset)
   const includeArchived = boolArg(args.include_archived, 'include_archived', true)
   const scope = resolveScope(ctx)
   const refs = listTranscripts(ctx, scope, includeArchived).sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)
@@ -93,8 +94,8 @@ export async function listSessions(ctx: CallerContext, args: Record<string, unkn
 }
 
 export async function listSubagents(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const limit = intArg(args.limit, 'limit', 100, 1, 500)
-  const offset = intArg(args.offset, 'offset', 0, 0, 1_000_000)
+  const limit = intArg(args.limit, 'limit', bounds.agents)
+  const offset = intArg(args.offset, 'offset', bounds.offset)
   const target = await resolveTarget(ctx, { session_id: args.session_id })
   const found: Array<{ id: string; dir: string; file: string; size: number; mtimeMs: number; stat: fs.Stats }> = []
   for (const dir of subagentDirs(target.ref)) {

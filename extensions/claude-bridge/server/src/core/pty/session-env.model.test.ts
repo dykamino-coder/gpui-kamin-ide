@@ -60,13 +60,13 @@ describe('Claude CLI thinking display (INC-2026-0098)', () => {
 })
 
 describe('Claude CLI model selection', () => {
-  it('launches new sessions with Opus 5.5 and keeps an explicit user choice', () => {
+  it('launches new sessions with Opus 5.6 and keeps an explicit user choice', () => {
     const defaultArgs = buildClaudeArgs(session())
-    const chosenArgs = buildClaudeArgs(session('claude-sonnet-5-5'))
+    const chosenArgs = buildClaudeArgs(session('claude-sonnet-5-6'))
     const oldOpusArgs = buildClaudeArgs(session('claude-opus-5'))
 
-    expect(defaultArgs[defaultArgs.indexOf('--model') + 1]).toBe('claude-opus-5-5')
-    expect(chosenArgs[chosenArgs.indexOf('--model') + 1]).toBe('claude-sonnet-5-5')
+    expect(defaultArgs[defaultArgs.indexOf('--model') + 1]).toBe('claude-opus-5-6')
+    expect(chosenArgs[chosenArgs.indexOf('--model') + 1]).toBe('claude-sonnet-5-6')
     expect(oldOpusArgs[oldOpusArgs.indexOf('--model') + 1]).toBe('claude-opus-5')
   })
 
@@ -94,8 +94,8 @@ describe('Claude CLI model selection', () => {
   })
 
   it('keeps the existing fallback only for retired Opus 4 and 4.1', () => {
-    expect(modelForResume('claude-opus-4-20250514')).toBe('claude-opus-5-5')
-    expect(modelForResume('claude-opus-4-1-20250805')).toBe('claude-opus-5-5')
+    expect(modelForResume('claude-opus-4-20250514')).toBe('claude-opus-5-6')
+    expect(modelForResume('claude-opus-4-1-20250805')).toBe('claude-opus-5-6')
   })
 
   it('recovers the last real model from a prior transcript', () => {
@@ -140,21 +140,18 @@ it('starts a retained native permission mode directly and rejects ambiguous laun
 
 // Live 1.0.170 candidate: a Bypass chat relaunched in Plan (`--permission-mode
 // plan` alone) approved its plan with setMode bypassPermissions and the CLI
-// stayed in Default, its Bridge tools waiting for permission in the Console.
-it('only a chat that ran in Bypass before Plan keeps Bypass available in its Plan launch', () => {
-  const fromBypass = buildClaudeArgs({ ...session(), claudePermissionMode: 'plan', claudeBypassBeforePlan: true })
-  expect(fromBypass).toContain('--allow-dangerously-skip-permissions')
-  expect(fromBypass).not.toContain('--dangerously-skip-permissions')
-  // A Manual/Default/AcceptEdits chat in Plan, or one resumed in Plan without
-  // knowing its earlier mode, can not reach Bypass through its launch.
-  expect(buildClaudeArgs({ ...session(), claudePermissionMode: 'plan' })).not.toContain(
-    '--allow-dangerously-skip-permissions',
-  )
-  for (const mode of ['default', 'acceptEdits', 'dontAsk'] as const)
-    expect(buildClaudeArgs({ ...session(), claudePermissionMode: mode, claudeBypassBeforePlan: true })).not.toContain(
-      '--allow-dangerously-skip-permissions',
-    )
-})
+// stayed in Default. Live 1.0.182: a saved-mode chat without Bypass in its
+// cycle restarted its CLI to enter Bypass. Every saved mode keeps Bypass
+// available; the saved mode stays the one the CLI starts in.
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'a saved %s launch keeps Bypass available without starting in it',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).toContain('--allow-dangerously-skip-permissions')
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)
 
 it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
   'launches the explicitly retained %s permission mode after resume',

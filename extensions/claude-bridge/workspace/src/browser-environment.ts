@@ -10,6 +10,7 @@ import { flush, type DownloadContext } from './browser-downloads.js'
 import { browserNotices, type BrowserEffect } from './browser-notices.js'
 import type { WorkspaceEnvironment } from './environment.js'
 import type { WorkspaceBackend } from './protocol.js'
+import { invokeFailure, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
 
 const EFFECT = 'workspace:effect'
 const RESULT = 'workspace:effect-result'
@@ -215,9 +216,9 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
                 try {
                   const name = frame.channel === 'save-clipboard-image' ? clipboardImageName(frame.args[1]) : frame.args[1]
                   const result = await upload({ name, base64: frame.args[0], operationId: frame.args[2] })
-                  await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
+                  await view.postMessage(invokeResult(frame, result))
                 } catch (error) {
-                  await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: false, error: error instanceof Error ? error.message : 'Upload failed' })
+                  await view.postMessage(invokeFailure(frame, error, 'Upload failed'))
                 }
               } else await inner.receive(frame)
             })

@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { codexPlanUsage } from './session-codex-usage'
 import {
   codexChatCommand,
-  codexPlanUsage,
   undeclaredCodexCommands,
   loadCodexChoice,
   modelLine,
@@ -55,7 +55,8 @@ describe('codex plan windows for the chat status row', () => {
       ],
       contextPercent: null,
       contextWindowSize: null,
-      autoCompactAt: null,
+      // gpt-5.5 is not in a list read here: codex's own limit, 500k.
+      autoCompactAt: 500_000,
       model: 'gpt-5.5',
       effort: 'high',
       observedAt: '2026-11-19T20:00:00.000Z',

@@ -113,6 +113,8 @@ export type AgentEvent = Base &
         message: string
         turnId?: string
         willRetry?: boolean
+        /** About the engine's own setup (its configuration, a deprecation), not this chat: diagnostics, no chat row. */
+        setup?: true
       }
     /** An engine item Bridge does not render yet; surfaced instead of silently dropped. */
     | { kind: 'item.unsupported'; id?: string; turnId: string; itemType: string }

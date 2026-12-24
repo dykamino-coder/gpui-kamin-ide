@@ -1,14 +1,6 @@
-// =====================================================================// What the session core asks of an agent engine's driver.
-//
-// The core (session-core.ts) owns the settings directory and its compact
-// chain, the conversation manifest, the choice of engine, admission, the
-// sessions map, teardown and the engine switch. How an engine is started —
-// Claude CLI in a PTY, the codex app-server behind a virtual PTY — is the
-// driver's: it returns a PtySession whose `pty` owns the process.
-//
-// Ремонт родного журнала и параметры возобновления принадлежат драйверу;
-// ядро перезапускает сеанс с прежним движком и его конфигурацией.
-// =====================================================================
+// Session core owns admission, settings, the transcript chain and switching.
+// Each driver starts its own process, repairs native history and supplies
+// resume parameters. Its PtySession owns the process through the pty handle.
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
@@ -84,6 +76,8 @@ export interface EngineDriver {
     interrupt(session: PtySession): void | Promise<void>
   }
   readonly inputGrammar?: TerminalInputGrammar
+  /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
+  toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
@@ -110,16 +104,22 @@ export interface EngineDriver {
   readonly userConfiguration?: {
     validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
     invalidate?(session: PtySession): void
-    /** Capture a validated generation while the upload still owns its source lock. */
-    prepare?(session: PtySession): {
-      activate(): void
-      apply(): boolean | void
-      submitted?(): void
-      dispose(): void
-    }
+    /** Capture under the source lock. Undefined keeps an identical queued generation. */
+    prepare?(
+      session: PtySession,
+      revision?: string,
+    ):
+      | undefined
+      | {
+          activate(): void
+          apply(): boolean | void
+          submitted?(): void
+          dispose(): void
+        }
     /** Validate the attached host's snapshot before allowing the next turn. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
     readonly applyAtIdle?: boolean
+    hookInOpenChats?(event: string, handler: import('../hooks/types').HookHandler): boolean // absent: every hook
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */
     readonly retainOnRefreshFailure?: boolean

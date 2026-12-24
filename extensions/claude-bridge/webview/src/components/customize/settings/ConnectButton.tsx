@@ -142,7 +142,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
                 <div style="color:var(--accent-green);font-weight:600">Connected</div>
                 <div style="color:var(--text-muted);font-size:var(--fs-xs);margin-top:2px">
                   Token: <span style="color:var(--text-primary)">{testResult.tokenName}</span>
-                  {testResult.createdAt && <> · Created: <span style="color:var(--text-primary)">{new Date(testResult.createdAt).toLocaleDateString()}</span></>}
+                  {testResult.createdAt && <> · Created: <span style="color:var(--text-primary)">{new Date(testResult.createdAt).toLocaleDateString('en-US')}</span></>}
                 </div>
               </div>
             </div>

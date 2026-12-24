@@ -21,6 +21,7 @@ from html_source_inventory import texts, PREFIX
 from html_guard_paths import logical_path, normalize
 from git_blobs import read_blob
 from bridge_wire_gate import wire_debt
+from mcp_revision_gate import revision_literals
 
 
 def git(*args):
@@ -226,6 +227,7 @@ def check(args):
     bad.extend(bridge_size_debt(base, head))
     bad.extend(("test-written file committed", name, "") for name in git("diff", "--name-only", "--diff-filter=A", base, head).decode().splitlines() if name.startswith("extensions/claude-bridge/server/.claude/"))
     bad.extend(wire_debt(base, head, REPO))
+    bad.extend(revision_literals(head, REPO))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")
     for filename, other, count in dups[:60]:

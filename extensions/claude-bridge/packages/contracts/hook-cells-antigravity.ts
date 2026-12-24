@@ -36,9 +36,9 @@ export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
   UserPromptExpansion: bridge(
     "Bridge's own expansion of a typed user command",
     c.EXPANSION_FIELDS,
-    'no',
+    'blocks the expansion; additionalContext',
     c.UNIT_PENDING,
-    c.OBSERVED_EXPANSION,
+    c.EXPANSION_LIMIT,
   ),
   SessionStart: native('agy SessionStart', 'conversationId as session_id, cwd'),
   SessionEnd: bridge("Bridge's session teardown", 'reason', 'no', UNIT),
@@ -68,12 +68,12 @@ export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     c.PERMISSION_LIMIT,
   ),
   PermissionDenied: unavailable(c.NO_CLASSIFIER),
-  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'no', c.UNIT_PENDING, c.DISPLAY_LIMIT),
+  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'displayContent replaces live text', c.UNIT_PENDING, c.DISPLAY_LIMIT),
   Elicitation: bridge(
     c.CLIENT_ELICITATION_SOURCE,
     c.ELICITATION_FIELDS,
     c.ELICITATION_DECIDES,
-    c.UNIT_PENDING,
+    `${c.LIVE_1_0_182}: a form question accepted on the card; a command hook that answered alone ran once and opened no card; a link cut while the card waited gave one cancel`,
     AGY_ELICITATION_LIMIT,
   ),
   ElicitationResult: bridge(

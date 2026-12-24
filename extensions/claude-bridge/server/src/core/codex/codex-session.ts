@@ -1,6 +1,5 @@
 // A session owns one thread in the shared app-server. Resume resends its MCP endpoint.
 import type { CodexPrompt } from './prompt-input'
-
 import { randomUUID } from 'node:crypto'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import { codexWorkspacePermissions } from './workspace-permissions'
@@ -14,6 +13,7 @@ import type { CollaborationMode } from './collaboration-modes'
 import { CodexSubagents, spawnedThreads } from './codex-subagents'
 import { CodexElicitations } from './codex-elicitation'
 import { JsonRpcError } from './jsonrpc'
+import { noActiveTurn, SteerRefused } from './steer-refusal'
 import { CodexEventNormalizer } from './normalize'
 import { textInput } from './protocol'
 import type { RequestId, ThreadStartResponse, TurnStartResponse, TurnSteerResponse, UserInput } from './protocol'
@@ -22,8 +22,7 @@ import { registeredTimers } from '../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.codex.codex-session')
 /** Reasoning summary requested on every turn: what the chat shows as thinking. */
 export const CODEX_REASONING_SUMMARY = 'auto' as const
-/** Text a new turn carries in front of the user's message (Bridge session
- *  context the thread has not seen yet); `delivered` runs once codex took it. */
+/** Text a new turn carries before the user's message (unseen session context); `delivered`: codex took it. */
 export interface TurnContext {
   text: string
   delivered(): void
@@ -48,15 +47,12 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly events = agentEventStream(() => this.conversationId() ?? this.id)
   private readonly normalizer = new CodexEventNormalizer()
   private threadId: string | null = null
-  /** codex saves a thread with its first user message: before it, the thread
-   *  has no history to list and no rollout to copy. A resumed thread has one. */
+  /** codex saves a thread with its first user message (none before it to list or copy); a resumed one has. */
   private turnsStarted = false
   private historyMode: unknown
   private activeTurnId: string | null = null
-  /** The last turns that completed, so a late turn/start response, turn/started
-   *  or compaction receipt cannot revive one. A thread runs one turn at a time:
-   *  what still arrives late names one of the last few turns, never an old one,
-   *  so the record is a window (COMPLETED_TURNS_KEPT), not the thread's history. */
+  /** The last turns that completed, so a late turn/start response, turn/started or compaction receipt
+   *  cannot revive one. One turn runs at a time, so a window (COMPLETED_TURNS_KEPT) is enough. */
   private readonly completed = new Set<string>()
   private nextModel: string | undefined
   private currentModel: string | null = null
@@ -336,7 +332,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   }
 
   /** Run /compact as a separate turn after queued messages and the active turn. */
-  compact(): Promise<void> {
+  compact(onStart?: () => void): Promise<void> {
     const next = this.sending.then(async () => {
       await this.waitForIdle()
       const threadId = this.requireThread()
@@ -358,6 +354,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
       void receipt.catch(() => undefined)
       this.compaction = { recorded: false, finish }
       try {
+        onStart?.()
         await Promise.all([this.options.host.rpc.request('thread/compact/start', { threadId }), receipt])
       } finally {
         finish(new Error('codex compaction did not complete'))
@@ -387,10 +384,13 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       })
     } catch (error) {
-      // The turn ended between our check and codex's: the text starts a new one.
-      if (error instanceof JsonRpcError && this.activeTurnId !== turnId)
+      // The turn ended between our check and codex's (codex knows none): the text starts a new one.
+      if (error instanceof JsonRpcError && (this.activeTurnId !== turnId || noActiveTurn(error))) {
+        if (this.activeTurnId === turnId) this.activeTurnId = null
         return this.deliver(input, submissionId, context)
-      throw error
+      }
+      // Any other answer is codex's no (a review or compaction turn): not delivered.
+      throw error instanceof JsonRpcError ? new SteerRefused(error.message) : error
     }
   }
 
@@ -440,13 +440,13 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return next
   }
 
-  /** Stop: the running turn and every running subagent it started. */
-  async interrupt(): Promise<void> {
+  /** Stop: the running turn and every running subagent it started. A reason when no turn could be asked to end. */
+  async interrupt(): Promise<string | undefined> {
     const turnId = this.activeTurnId
-    if (this.stopped || !this.threadId || !this.options.host.alive) return
+    if (this.stopped || !this.threadId || !this.options.host.alive) return 'ChatGPT is not running'
     const children = this.subagents.interrupt()
     if (turnId) await this.options.host.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
-    await children
+    return children.then(() => (turnId ? undefined : 'ChatGPT has not started the turn yet'))
   }
 
   /** Best-effort native thread rename; older app-servers without thread/name/set ignore it. */

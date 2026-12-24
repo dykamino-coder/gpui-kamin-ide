@@ -11,6 +11,10 @@ describe('engine switch inside one chat', () => {
     await createChat(client, { engine: 'claude' })
     await say(client, '/fake-note 31', 'd1')
     await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: 31', 15_000)
+    // As the real client does. The server repeats an unacknowledged id every
+    // second, also between this switch's request and its start.
+    const { sessionId, conversationId, revision } = await client.next((f) => f.type === 'session:conversation-id')
+    client.send({ type: 'session:conversation-id-ack', sessionId, conversationId, revision })
     const from = client.frames.length
     client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })
     client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })
@@ -55,18 +59,21 @@ describe('engine switch inside one chat', () => {
     const { SESSIONS_BASE, sanitizeDirName } = await import('./session-settings')
     const { unifiedLogPath } = await import('../conversation/conversation')
     const dir = path.join(SESSIONS_BASE, 'tid-a-' + sanitizeDirName('/work/project'), id)
-    expect(fs.statSync(unifiedLogPath({ id, dir })).size).toBeGreaterThan(128 * 1024)
+    // The archive keeps exact CLI receipts; native continuation restores full uploads.
+    expect(fs.readFileSync(unifiedLogPath({ id, dir }), 'utf8')).toContain('bridge-message-file:')
 
     mark = client.frames.length
     await say(client, '/fake-recall OKAPI-3', 'b10')
     expect(text(await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))).toContain(
       'OKAPI-3',
     )
-    // The oldest bulk turn too, verbatim: no budget cut it.
-    mark = client.frames.length
-    await say(client, '/fake-recall BULKMARK-0', 'b11')
-    const oldest = text(await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))
-    expect(oldest).toContain('BULKMARK-0 ' + 'ж'.repeat(30_000))
+    // Verify every byte in the joining CLI's own transcript, without asking
+    // the fake streaming transport to echo another 60 KiB assistant turn.
+    const { loadManifest, activeSegment } = await import('../conversation/manifest')
+    const { nativeTranscriptPath } = await import('../conversation/native-paths')
+    const native = fs.readFileSync(nativeTranscriptPath(activeSegment(loadManifest(dir)!))!, 'utf8')
+    expect(Buffer.byteLength(native)).toBeGreaterThan(128 * 1024)
+    for (let i = 0; i < 3; i++) expect(native).toContain(`BULKMARK-${i} ${'ж'.repeat(30_000)}`)
     await client.end(client.frames.findLast((f) => f.type === 'session:restarted')!.sessionId)
     client.close()
   }, 90_000)
@@ -81,6 +88,7 @@ describe('engine switch inside one chat', () => {
     const id = (
       await client.next((f) => f.type === 'session:conversation-id' && f.conversationId !== first, 15_000, toGpt.from)
     ).conversationId
+    expect(toGpt.restarted).toMatchObject({ conversationId: id, revision: expect.any(Number), continues: first })
     let mark = client.frames.length
     await say(client, 'hello codex', 'l2') // takes the first-turn history
     await after(client, mark)((e) => text(e).startsWith('echo: hello codex'))

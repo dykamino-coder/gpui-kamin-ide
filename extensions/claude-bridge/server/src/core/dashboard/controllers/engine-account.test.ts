@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ADMIN_ENGINES, type EngineDescriptor } from '../../engine/engines'
-import { launchEngineCommand } from '../../engine/admin-commands'
+import { consoleShell, launchEngineCommand } from '../../engine/admin-commands'
 import { registerEngineAccountRoutes } from './engine-account'
 
 const codex = vi.hoisted(() =>
@@ -83,6 +83,16 @@ describe('registered engine administration drivers', () => {
     }
     expect(f.launch).not.toHaveBeenCalled()
     expect(codex).not.toHaveBeenCalled()
+  })
+
+  it('launches the console shell without an engine command; the console environment applies', async () => {
+    const f = fixture()
+    const shell = await launchEngineCommand('', 'shell', f.registry)
+    expect(shell).toEqual(consoleShell())
+    expect(shell.args.join(' ')).not.toMatch(/claude|codex|agy/)
+    // No launch env: the route starts it with terminalEnv() (proxy, CA, engine homes).
+    expect(shell.env).toBeUndefined()
+    expect(f.launch).not.toHaveBeenCalled()
   })
 
   it('refuses unknown engine/account command pairs and device login for a terminal-only engine', async () => {

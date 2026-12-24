@@ -39,7 +39,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
     owners: ['extension/src/session-record.ts', 'packages/host/main/ipc/sessions.ts'], hostsOnly: true },
   { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
-    owners: ['packages/contracts/workspace-draft.ts'] },
+    owners: ['packages/client/composer/draft.ts'] },
   // How a submission ends and how it meets its draft again is one rule for
   // the page and both hosts; so is the ledger that applies a return once.
   { what: 'a submission ending or a draft return beside the library one',
@@ -49,7 +49,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
     owners: ['packages/host/refusal-restores.ts', 'webview/src/lib/draft-owner.ts'] },
   // Both clients classify inline images through the same draft contract.
   { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
-    owners: ['packages/contracts/workspace-draft.ts'] },
+    owners: ['packages/client/composer/draft.ts'] },
   // A view that missed frames is caught up by one composer, whatever the host.
   { what: 'a catch-up composed beside the library one',
     pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,

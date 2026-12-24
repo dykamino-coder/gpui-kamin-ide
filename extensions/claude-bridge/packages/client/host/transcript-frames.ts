@@ -1,36 +1,7 @@
 // Transcript frames of a tab: entries, status, pages, agents, downloads and live streams.
 import { historyPage, historyStatus } from '../session/history.js'
-import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
-
-
-const JSONL_CACHE_MAX = 20_000
-/** Trim in blocks so the cost is amortised: once the cap is reached EVERY
- *  arriving batch would otherwise re-trim. */
-const JSONL_CACHE_SLACK = 1_000
-
-/** Drop the oldest entries BY FILE ORDER (`_ord`), not by arrival order.
- *
- *  This used to be `splice(0, over)` — drop from the front — which was correct
- *  only while arrival order matched file order. The replay now sends the CURRENT
- *  dialog first (newest turns first, so the chat paints where the user is
- *  looking), which puts the freshest entries at the FRONT: dropping from there
- *  would evict exactly the conversation in view, and the next renderer reload
- *  would replay old history with today's turns missing. */
-export function trimJsonlCache(cached: { _ord?: number; _pos?: number }[]): void {
-  const over = cached.length - JSONL_CACHE_MAX
-  if (over < JSONL_CACHE_SLACK) return
-  const order = cacheReorderIfNeeded(cached)
-  if (!order) {
-    cached.splice(0, over)
-    return
-  }
-  const drop = new Uint8Array(cached.length)
-  for (let i = 0; i < over; i++) drop[order[i]!] = 1
-  let kept = 0
-  for (let i = 0; i < cached.length; i++) if (!drop[i]) cached[kept++] = cached[i]!
-  cached.length = kept
-}
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 /** Handles a transcript or live-stream frame; false when the frame is not one. */
 export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
@@ -45,7 +16,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
         // pipe free (the cached stub still replays on activation).
         const muted = !!ctx.isRendererMuted?.()
         ctx.streams?.set(entry, muted)
-        if (!muted) ctx.window.webContents.send('streaming-entry', ctx.tabId, entry)
+        if (!muted) emitPageEvent(ctx.window.webContents, 'streaming-entry', ctx.tabId, entry)
       }
       break
     }
@@ -58,7 +29,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       const muted = !!ctx.isRendererMuted?.()
       ctx.streams?.append(d, muted)
       if (muted) break
-      ctx.window.webContents.send('streaming-delta', ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, 'streaming-delta', ctx.tabId, {
         msgId: d.msgId, blockIdx: d.blockIdx, appendText: d.appendText, kind: d.kind,
       })
       break
@@ -67,24 +38,26 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     case 'streaming:status': {
       // Rate-limit (429) / overload (5xx) from the MITM proxy — the CLI is
       // retrying under the hood; surface it so the chat isn't silently stalled.
-      ctx.window.webContents.send('streaming-status', ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, 'streaming-status', ctx.tabId, {
         code: (msg as any).code,
         retryAfterMs: (msg as any).retryAfterMs,
       })
       break
     }
 
+    case 'jsonl:display': {
+      // Screen only. Never append this to the journal, replay cache or the live model stream.
+      const { messageId, displayContent } = msg as { messageId?: unknown; displayContent?: unknown }
+      if (typeof messageId === 'string' && messageId && typeof displayContent === 'string' && !ctx.isRendererMuted?.())
+        emitPageEvent(ctx.window.webContents, 'jsonl-display', ctx.tabId, messageId, displayContent)
+      break
+    }
+
     case 'jsonl:entries': {
       const entries = (msg as any).entries as any[]
-      // Cache entries for replay after renderer reload. Capped — long
-      // sessions accumulate tens of thousands of records; without a ceiling
-      // the main process holds them all in RAM forever and each renderer
-      // reload replays the full backlog over IPC. 20000 covers the longest
-      // realistic single-session conversation while keeping the cache
-      // <50MB on assistant-heavy streams.
+      // Cached for a renderer reload, within the limits of chat-history-memory.ts.
       ctx.pushJsonlCache(entries, (msg as any).replay === true)
       ctx.streams?.reconcile(entries)
-      trimJsonlCache(ctx.getCachedJsonl())
       ctx.batcher.queueMain(entries)
       break
     }
@@ -99,7 +72,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
         filePath: (msg as any).filePath,
         error: (msg as any).error,
         compacted: (msg as any).compacted,
-        replayComplete,
+        ...(replayComplete === undefined ? {} : { replayComplete }),
         // Live byte-progress of the historical replay → the renderer's "loading
         // history … N%". Transient like `compacted`: NOT cached below, or a
         // renderer reload would replay a frozen bar at whatever % it last saw.
@@ -129,7 +102,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       const segmentIndex = history.segmentIndex
       if (segmentIndex) {
         ctx.setSegmentIndex(segmentIndex)
-        ctx.window.webContents.send('jsonl:boundaries-result', ctx.tabId, segmentIndex)
+        emitPageEvent(ctx.window.webContents, 'jsonl:boundaries-result', ctx.tabId, segmentIndex)
       }
       // Flush pending batched entries BEFORE forwarding a transition-
       // marking status — otherwise `replayComplete` arrives in the renderer
@@ -157,7 +130,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       if (statusData.status !== 'watching' || replayComplete !== undefined) {
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
-      ctx.window.webContents.send('jsonl-status', ctx.tabId, statusData)
+      emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, statusData)
       break
     }
 
@@ -167,8 +140,8 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       const answer = historyPage(msg as Parameters<typeof historyPage>[0])
       // A malformed page reaches no view; the view's request expires as a lost one does.
       if (answer.kind === 'invalid') console.warn(`[Bridge] ${answer.page.reason}`)
-      else if (answer.kind === 'older') ctx.window.webContents.send('jsonl:older-page', ctx.tabId, answer.page)
-      else ctx.window.webContents.send('jsonl:segment-page', ctx.tabId, answer.page)
+      else if (answer.kind === 'older') emitPageEvent(ctx.window.webContents, 'jsonl:older-page', ctx.tabId, answer.page)
+      else emitPageEvent(ctx.window.webContents, 'jsonl:segment-page', ctx.tabId, answer.page)
       break
     }
 

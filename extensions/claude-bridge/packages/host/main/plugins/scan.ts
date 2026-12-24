@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { findMarketplaceFile } from './manifest-file'
 
 type Entry = Record<string, any>
 
@@ -23,7 +24,7 @@ export class PluginScan {
     this.signal?.throwIfAborted()
     const entries = new Map<string, Entry>()
     if (typeof root !== 'string') return entries
-    const catalog = await read(path.join(root, '.claude-plugin', 'marketplace.json'))
+    const catalog = await read(findMarketplaceFile(root) ?? '')
     for (const entry of Array.isArray(catalog?.plugins) ? catalog.plugins : []) {
       if (typeof entry?.name === 'string' && !entries.has(entry.name)) entries.set(entry.name, entry)
     }

@@ -2,12 +2,14 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { ownConversationId } from '../conversation/native-paths'
 import { warnLog } from '../logging'
 import { runtimeCounter } from '../utils/runtime-counters'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
-const validId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 512
+const validId = (id: unknown): id is string =>
+  typeof id === 'string' && id.length > 0 && id.length <= 512 && ownConversationId(id) === id
 
 /** One server owns its compact map. IO is async; bursts keep one bounded snapshot. */
 export function createCompactLinkStore(file: string) {
@@ -17,6 +19,9 @@ export function createCompactLinkStore(file: string) {
   let writing: Promise<void> | undefined
   let dirty = false
   const insert = (oldId: string, newId: string) => {
+    // The newest record names the tip. A link leading back from it would make the
+    // answer depend on how many times the chain was followed.
+    if (follow(newId) === oldId) links.delete(newId)
     links.delete(oldId)
     links.set(oldId, newId)
     if (links.size > CAP) links.delete(links.keys().next().value!)
@@ -80,24 +85,26 @@ export function createCompactLinkStore(file: string) {
       })
     return writing
   }
+  function follow(from: string): string {
+    let id = ownConversationId(from)
+    const seen = new Set([id])
+    for (let hop = 0; hop < 10; hop++) {
+      const next = links.get(id)
+      if (!next || seen.has(next)) break
+      seen.add(next)
+      id = next
+    }
+    return id
+  }
   return {
     load,
     flush,
+    follow,
     record(oldId: string, newId: string): void {
       if (!validId(oldId) || !validId(newId)) return
       insert(oldId, newId)
       dirty = true
       void flush()
-    },
-    follow(id: string): string {
-      const seen = new Set([id])
-      for (let hop = 0; hop < 10; hop++) {
-        const next = links.get(id)
-        if (!next || seen.has(next)) break
-        seen.add(next)
-        id = next
-      }
-      return id
     },
     counts: () => ({ entries: links.size, readsPending: Number(!!loading), writesPending: Number(!!writing) }),
   }

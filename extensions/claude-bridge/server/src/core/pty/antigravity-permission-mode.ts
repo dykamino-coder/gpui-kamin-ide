@@ -11,7 +11,7 @@ const blankLine = (line: string) => !line.trim()
 function modelFooter(value: string): boolean {
   const plain = value
     .trim()
-    .replace(/^(?:\? for shortcuts|esc to cancel)\s+/, '')
+    .replace(/^(?:\? for shortcuts|esc to cancel)\s*/, '')
     .replace(/^(?:accept-edits|auto|plan)\s*·\s*/, '')
   return (lastAntigravityModels() ?? []).some((model) => {
     const variant = /^(.*)\s+\(([^()]*)\)$/.exec(model.name)
@@ -112,7 +112,7 @@ export const antigravityInputGrammar: TerminalInputGrammar = {
     const nonempty = lines.filter((line) => line.trim())
     if (antigravityPanel(lines)) return 'panel'
     if (nonempty.length !== 1) return undefined
-    if (/^\s*esc to cancel\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
+    if (/^\s*esc to cancel/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
     return modelFooter(nonempty[0]!) ? 'composer' : undefined
   },
   panel: (lines) => antigravityPanel(lines),

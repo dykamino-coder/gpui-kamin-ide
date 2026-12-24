@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { foldTurnSteps, isTurnSteps, type TurnStepsEntry } from './turn-steps'
 
 // Where a turn begins must not depend on which rows happen to be loaded: the
 // record chain says which prompt a step answers, and the server's segment index
-// says when a turn cut by a compaction began.
+// identifies a turn cut by a compaction. Worked time uses engine records only.
 
 const at = (s: number): string => new Date(Date.UTC(2026, 11, 10, 12, 0, s)).toISOString()
 
@@ -57,7 +57,7 @@ describe('turn boundary from the record chain', () => {
     const [fold, ...rest] = folds(foldTurnSteps(rows, { working: false, known }).rows)
     expect(rest).toHaveLength(0)
     expect(fold!._stepEntries.map((s) => s.uuid)).toEqual(['tool-group-a', 'tool-group-b'])
-    expect(fold!._turnSteps).toMatchObject({ turn: 'p', startMs: Date.parse(at(0)) })
+    expect(fold!._turnSteps).toMatchObject({ turn: 'p', startMs: Date.parse(at(1)) })
   })
 
   it('marks only the last turn as running when the newest steps lack their prompt', () => {
@@ -70,7 +70,7 @@ describe('turn boundary from the record chain', () => {
 })
 
 describe('turn cut by a compaction', () => {
-  it('is timed from its prompt in the earlier segment', () => {
+  it('uses recorded engine work after compaction, excluding the earlier prompt idle', () => {
     const boundary = { type: 'system', subtype: 'compact_boundary', uuid: 'cb', timestamp: at(100) } as JsonlEntryData
     const summary: JsonlEntryData = {
       type: 'user', uuid: 'sum', parentUuid: 'cb', isCompactSummary: true, timestamp: at(100), message: { role: 'user', content: 'summary' },
@@ -80,12 +80,9 @@ describe('turn cut by a compaction', () => {
       attachment: { type: 'edited_text_file', filename: 'example.ts' },
     }
     const rows = [boundary, summary, tools('a', 110, 'sum'), edit, tools('b', 120, 'edit'), say('x', 170, 'b-result', 'done')]
-    const turnStartAt = vi.fn((row: JsonlEntryData) => row.uuid === 'cb' ? Date.parse(at(0)) : undefined)
-    const split = folds(foldTurnSteps(rows, { working: false, turnStartAt }).rows)
-    expect(split).toHaveLength(2)
-    for (const fold of split) {
-      expect(fold._turnSteps).toMatchObject({ startMs: Date.parse(at(0)), endMs: Date.parse(at(170)) })
-    }
-    expect(turnStartAt).toHaveBeenCalledTimes(1)
+    const split = folds(foldTurnSteps(rows, { working: false }).rows)
+    expect(split).toHaveLength(1)
+    expect(split[0]!._turnSteps).toMatchObject({ startMs: Date.parse(at(110)), endMs: Date.parse(at(170)) })
+    expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['cb', 'sum', 'tool-group-a', 'edit', 'tool-group-b'])
   })
 })

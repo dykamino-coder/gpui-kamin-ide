@@ -1,6 +1,7 @@
 import type { TerminalCursor } from './terminal-frame'
 import { parseInputRegions, type TerminalInputGrammar } from './terminal-input-regions'
 import { registeredTimers } from '../utils/registered-timers'
+import { moveRowProof } from './terminal-row-move'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-surface-owner')
 
@@ -61,6 +62,31 @@ export class InputSurfaceOwner {
 
   protected frame() {
     return { lines: this.previous, cursor: this.cursorAt }
+  }
+
+  protected moveRows(start: number, end: number, delta: number): void {
+    for (const proof of [this.painted, this.erased]) moveRowProof(proof, start, end, delta)
+    const box = this.confirmed
+    if (!box || box.top > end || Math.max(box.bottom, ...box.footerRows) < start) return
+    const last = Math.max(box.bottom, ...box.footerRows)
+    if (
+      this.facts.complete &&
+      !this.synchronizing &&
+      (this.owner === 'composer' || this.owner === 'busy') &&
+      box.top >= start &&
+      last <= end &&
+      box.top + delta >= start &&
+      last + delta <= end
+    ) {
+      this.confirmed = {
+        top: box.top + delta,
+        bottom: box.bottom + delta,
+        footerRows: box.footerRows.map((row) => row + delta),
+      }
+    } else {
+      this.confirmed = undefined
+      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+    }
   }
 
   refresh(frame?: { lines: readonly string[]; cursor: TerminalCursor }): void {
@@ -125,10 +151,44 @@ export class InputSurfaceOwner {
       this.painted.clear()
       return
     }
-    const complete = Array.from(
-      { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
-      (_, i) => regions.top + i,
-    ).every((row) => this.painted.has(row))
+    // Native CLIs replace only the status below an unchanged editor when a
+    // turn starts. That proves a busy input target, never an idle return. An
+    // incomplete editor/panel invalidates this proof until a full frame.
+    const busyFooter =
+      confirmed &&
+      this.facts.complete === true &&
+      !this.synchronizing &&
+      (this.owner === 'composer' || this.owner === 'busy') &&
+      regions.kind === 'busy' &&
+      regions.top === confirmed.top &&
+      regions.bottom === confirmed.bottom &&
+      regions.footerRows.join() === confirmed.footerRows.join() &&
+      regions.footerRows.every((row) => this.painted.has(row)) &&
+      [...this.painted].every((row) => row < regions.top || row > regions.bottom)
+    // A row-diff renderer (agy) writes only rows whose text changes. When a
+    // tool row pushes its editor down by two rows, the old bottom rule is the
+    // new top rule: the paint passes over it with a bare line feed. A row of
+    // the frame still published as complete, untouched since and lying
+    // between rows this paint wrote, keeps its proof for the same owner. A
+    // row the paint has not reached yet (above or below all of them) does not.
+    const keptLast = confirmed && Math.max(confirmed.bottom, ...confirmed.footerRows)
+    const written = [...this.painted]
+    const kept = (row: number) =>
+      !!confirmed &&
+      this.facts.complete === true &&
+      !this.synchronizing &&
+      (this.owner === 'composer' || this.owner === 'busy') &&
+      regions.kind === this.owner &&
+      row >= confirmed.top &&
+      row <= keptLast! &&
+      written.some((other) => other < row) &&
+      written.some((other) => other > row)
+    const complete =
+      busyFooter ||
+      Array.from(
+        { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
+        (_, i) => regions.top + i,
+      ).every((row) => this.painted.has(row) || kept(row))
     if (!complete) {
       this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
       return

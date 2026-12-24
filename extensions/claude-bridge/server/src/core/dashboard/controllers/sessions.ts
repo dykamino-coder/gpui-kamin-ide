@@ -9,6 +9,7 @@ import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { persistedContextTokens, ptySessionCounters } from '../pty-session-counters'
 import { dashboardRevision } from '../../server/dashboard-feed'
 import { sessionConversationFields } from '../session-conversations'
+import { toolSchemaCounters } from '../../pty/tool-schema-counters'
 
 export function registerSessionRoutes(api: Hono): void {
   // GET /api/dashboard/sessions — list all active PTY sessions (admin: exposes
@@ -91,6 +92,7 @@ export function registerSessionRoutes(api: Hono): void {
       mcpInitialized: session.mcpInitialized,
       mcpLastError: session.mcpLastError,
       mcpCallCount: session.mcpCallCount,
+      toolSchemas: toolSchemaCounters(session),
       log: session.mcpLog,
     })
   })

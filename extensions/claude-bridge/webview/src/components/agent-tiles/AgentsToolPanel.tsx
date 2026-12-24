@@ -1,10 +1,10 @@
 import { useBridge } from '../../hooks/useBridge'
 import { DownloadJsonlButton } from '../chat-header/DownloadJsonlButton'
 import type { JSX } from 'preact'
-import { useState, useEffect, useMemo, useRef } from 'preact/hooks'
+import { useState, useEffect, useMemo } from 'preact/hooks'
+import { useAgentScroll } from './useAgentScroll'
 import { segmentIndexByTab } from '../../signals/all-segments'
-import { createAgentTree, parseAgentEntriesInto } from '../../hooks/useAgentTree'
-import { adoptChildIndex } from '../../hooks/child-agents'
+import { archivedAgents } from '../../hooks/child-agents'
 import { tabAgentTrees, tabAgentHistory, agentIdentity, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
 import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
@@ -35,14 +35,8 @@ export function AgentsToolPanel(): JSX.Element {
   const tree = tabId ? tabAgentTrees.value.get(tabId) : undefined
   const history = (tabId ? tabAgentHistory.value.get(tabId) : undefined) ?? []
   const { agentRows: rows, childAgents } = (tabId && segmentIndexByTab.value.get(tabId)) || {}
-  const archived = useMemo(() => {
-    if (!rows?.length) return []
-    const snapshot = createAgentTree()
-    parseAgentEntriesInto(snapshot, rows)
-    if (childAgents) adoptChildIndex(snapshot, childAgents) // finished children at any depth
-    // A receipt alone cannot prove the child is still running after a restart.
-    return [...snapshot.pendingAgentCalls.values()].filter(agent => agent.status !== 'running').reverse()
-  }, [rows, childAgents])
+  const archived = useMemo(() => archivedAgents(rows, childAgents), [rows, childAgents])
+
   const partition = partitionAgents(tree, archived.length ? [...history, ...archived] : history)
 
   const bridge = useBridge()
@@ -167,7 +161,7 @@ function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; 
       class={`${styles.row} ${depth ? styles.nested : ''}`}
       style={depth > 1 ? `margin-left:${12 * depth}px` : undefined}
       onClick={onClick}
-      title={`${agent.name}${agent.agentType ? ` · ${agent.agentType}` : ''}${agent.model ? ` · ${agent.model}` : ''} — ${STATUS_LABEL[agent.status]}`}
+      title={`${agent.name}${agent.agentType ? ` · ${agent.agentType}` : ''}${agent.model ? ` · ${agent.model}` : ''} — ${STATUS_LABEL[agent.status]}${agent.endReason ? `: ${agent.endReason}` : ''}`}
     >
       <span class={`${styles.dot} ${styles[agent.status]}`} aria-hidden="true" />
       <span class={styles.name}>{agent.name}</span>
@@ -207,17 +201,7 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
     return () => bridge.selectSubagent?.(tabId, null)
   }, [bridge, tabId, selection, attempt])
 
-  const bodyRef = useRef<HTMLDivElement | null>(null)
-  const prevLenRef = useRef(0)
-  useEffect(() => {
-    const el = bodyRef.current
-    if (!el) return
-    if (entries.length > prevLenRef.current) {
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-      if (atBottom) el.scrollTop = el.scrollHeight
-    }
-    prevLenRef.current = entries.length
-  }, [entries.length])
+  const { bodyRef, contentRef, following } = useAgentScroll(entries)
 
   return (
     <div class={styles.reader}>
@@ -231,17 +215,21 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
         {tabId && downloadId && <DownloadJsonlButton label="Download full agent transcript" onDownload={() => bridge.downloadJsonl(tabId, downloadId)} />}
         {info?.status && <span class={`${styles.status} ${styles[info.status]}`}>{STATUS_LABEL[info.status]}</span>}
       </div>
-      <div class={styles.readerBody} ref={bodyRef}>
-        {entries.length === 0
-          ? <div class={styles.empty}>
-              <span role="status" class={styles.emptyHint}>
-                {!waiting ? 'No messages from this agent yet.' : delayed ? 'No messages received yet.' : 'Loading agent history…'}
-              </span>
-              {waiting && delayed && <button type="button" class={styles.back} onClick={() => retry(n => n + 1)}>
-                <i class="fas fa-rotate-right" aria-hidden="true" /> Retry
-              </button>}
-            </div>
-          : entries.map((entry, i) => <JsonlEntry key={i} entry={entry} />)}
+      <div class={styles.readerBody} ref={bodyRef} onScroll={({ currentTarget: el }) => {
+        following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+      }}>
+        <div ref={contentRef}>
+          {entries.length === 0
+            ? <div class={styles.empty}>
+                <span role="status" class={styles.emptyHint}>
+                  {!waiting ? 'No messages from this agent yet.' : delayed ? 'No messages received yet.' : 'Loading agent history…'}
+                </span>
+                {waiting && delayed && <button type="button" class={styles.back} onClick={() => retry(n => n + 1)}>
+                  <i class="fas fa-rotate-right" aria-hidden="true" /> Retry
+                </button>}
+              </div>
+            : entries.map((entry, i) => <JsonlEntry key={i} entry={entry} transcriptScope="agent" />)}
+        </div>
       </div>
     </div>
   )

@@ -17,7 +17,7 @@ interface ConversationIdentity {
   retry?: ReturnType<typeof setTimeout>
 }
 
-const identities = new WeakMap<PtySession, ConversationIdentity>()
+const identities = new WeakMap<Pick<PtySession, 'id'>, ConversationIdentity>()
 /** The identity of the session an engine switch replaces, until its successor
  *  declares its own. */
 const predecessors = new WeakMap<PtySession, string>()
@@ -59,7 +59,7 @@ export function nativeConversationIdentity(session: PtySession): string | null {
   return submissionNativeId(session) ?? session.cliConversationId
 }
 
-export function conversationIdentityStamp(session: PtySession) {
+export function conversationIdentityStamp(session: Pick<PtySession, 'id'>) {
   const identity = identities.get(session)
   return identity ? { sessionId: session.id, conversationId: identity.conversationId, revision: identity.revision } : {}
 }
@@ -92,15 +92,38 @@ export function holdConversationIdentity(source: PtySession): { finish(target: P
   }
 }
 
+/** Only the public conversation id may leave the server, never a native journal id. */
+export function switchConversationIdentity(session: PtySession) {
+  const identity = identities.get(session)
+  if (identity) return identityFields(identity)
+  // The committed manifest may be ready before the watcher announces it.
+  // Its first announcement starts at revision 1. Do not mutate the driver's
+  // native journal id or consume its pending predecessor here.
+  const conversationId = session.conversation?.id
+  if (!conversationId) return {}
+  const previous = predecessors.get(session)
+  return {
+    conversationId,
+    revision: 1,
+    ...(previous && previous !== conversationId ? { continues: previous } : {}),
+  }
+}
+
+function identityFields(identity: ConversationIdentity) {
+  return {
+    conversationId: identity.conversationId,
+    revision: identity.revision,
+    ...(identity.continues ? { continues: identity.continues } : {}),
+  }
+}
+
 function announce(session: PtySession, identity: ConversationIdentity): void {
   if (identity.retry) clearTimeout(identity.retry)
   if (switchHeld(session)) return
   sendToClient(session.ws, {
     type: 'session:conversation-id',
     sessionId: session.id,
-    conversationId: identity.conversationId,
-    revision: identity.revision,
-    ...(identity.continues ? { continues: identity.continues } : {}),
+    ...identityFields(identity),
   })
   if (!identity.acknowledged && canAnnounce(session)) {
     identity.retry = setTimeout(() => {

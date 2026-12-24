@@ -45,15 +45,21 @@ const PUBLIC = [
   'SocketFactory',
   'SocketListener',
   'SubmissionUpdate',
+  'ToolCall',
   'ToolCallContext',
+  'SessionStartFields',
+  'StartFrameFields',
   'ToolCallHandler',
   'TranscriptRecord',
   'TurnChange',
   'UNREADABLE_REFUSAL',
   'Unsubscribe',
   'WaitOptions',
+  'WIRE',
   'WaitSignal',
   'WebSocketConstructor',
+  'WireChannel',
+  'WireRefusal',
   'WebSocketLike',
   'recordText',
   'webSocketFactory',
@@ -62,6 +68,7 @@ const PUBLIC = [
 
 /** The ./http entry: the server's HTTP API. */
 const HTTP = [
+  'bridgeHttpBase',
   'BridgeHttp',
   'BridgeHttpOptions',
   'BridgeToken',
@@ -74,9 +81,23 @@ const HTTP = [
   'HttpError',
   'HttpFailure',
   'HttpFetch',
+  'HttpForm',
+  'HttpInit',
+  'HttpMethod',
   'HttpRequest',
   'HttpResponse',
+  'HttpRoute',
+  'HttpRouteName',
+  'HTTP_ROUTES',
+  'HttpClient',
+  'WORKSPACE_ROUTES',
+  'RouteArgs',
+  'RouteCall',
+  'RouteParams',
+  'RouteQuery',
+  'routeTarget',
   'ServerVersion',
+  'TokenOwner',
   'Transcript',
   'TranscriptProgress',
   'TranscriptSink',
@@ -86,6 +107,86 @@ const HTTP = [
 
 /** The ./transcript entry: the transcript wire model (contracts re-export it). */
 const TRANSCRIPT = [
+  'FileReceiptIndex',
+  'replayKeys',
+  'rowKey',
+  'QUESTION_CHANNELS',
+  'QuestionLedger',
+  'uniqueQuestionOwner',
+  'QuestionFrame',
+  'MAX_CLAIM_ROWS',
+  'MAX_CLAIM_TABS',
+  'TranscriptClaims',
+  'boundClaims',
+  'activeBranchIds',
+  'BranchRow',
+  'TranscriptUserRow',
+  'ConversationRecord',
+  'ConversationRecordKind',
+  'ConversationMessageCounter',
+  'countConversationMessages',
+  'conversationContent',
+  'conversationRecordKind',
+  'conversationText',
+  'isAssistantNotice',
+  'isConversationMessage',
+  'isSubagentRecord',
+  'PEER_PREFIX',
+  'isPeerEnvelope',
+  'isPeerMessage',
+  'isServiceEnvelope',
+  'isMainChatUserEntry',
+  'userText',
+  'TASK_STATUSES',
+  'TASK_STATUS_WORD',
+  'isTaskStatus',
+  'isKnownTaskStatus',
+  'parseMcpTaskNotification',
+  'taskNotificationContent',
+  'KnownTaskStatus',
+  'TaskStatus',
+  'AGENT_RETENTION',
+  'AgentHistoryIndex',
+  'AgentLink',
+  'AssistantPart',
+  'CompactMetadata',
+  'EntryAttachment',
+  'NON_RENDERING_ENTRY_TYPES',
+  'PartBlocks',
+  'PendingHistory',
+  'RESUME_NOT_FOUND',
+  'RangeTransition',
+  'RangeTransitions',
+  'SYNTHETIC_USER_TEXTS',
+  'TranscriptDiagnostics',
+  'agentNotices',
+  'agentReceipt',
+  'agentReplayFloor',
+  'appendInOrder',
+  'bundledModelName',
+  'carryOrder',
+  'compareAgentRows',
+  'diagnosticPreview',
+  'diagnosticRow',
+  'entryOf',
+  'assistantBlocks',
+  'foldAssistantEntries',
+  'foldAssistantParts',
+  'historyModel',
+  'isAgentTerminal',
+  'isChatStoredEntry',
+  'MessageDisplay',
+  'stripMcpPrefix',
+  'lineEngine',
+  'mergeAssistantEntry',
+  'minimumOrdinal',
+  'orderEntries',
+  'prependInOrder',
+  'projectAgentReplayRow',
+  'projectForTools',
+  'recentToolUsage',
+  'recordTime',
+  'resumeNotFoundError',
   'AttachmentBlock',
   'ContentBlock',
   'ImageBlock',
@@ -100,10 +201,105 @@ const TRANSCRIPT = [
   'ToolResultBlock',
   'ToolUseBlock',
   'appendStreamingText',
+  'mergeSubmissionRows',
+  'pendingSubmissionRows',
+  'PendingSubmission',
+  'PendingSubmissionRow',
+]
+
+const PROTOCOL = [
+  'ReconnectSchedule',
+  'RECONNECT_BASE_MS',
+  'SOCKET_OPEN_TIMEOUT_MS',
+  'AGENT_ENGINES',
+  'AgentEngine',
+  'AgentEngineInfo',
+  'AgentSetDefaultEngineFrame',
+  'ChatPermissionPolicy',
+  'ClientMessage',
+  'ClientTiming',
+  'CodexModelsRequestFrame',
+  'CollaborationMode',
+  'CollaborationState',
+  'CommandClientMessage',
+  'CommandReport',
+  'CommandSnapshot',
+  'ConnectionConfig',
+  'DEFAULT_WORKSPACE_PERMISSION',
+  'DashboardEngineId',
+  'ENGINE_ICONS',
+  'ElicitationResponseFrame',
+  'EngineBrandIcon',
+  'EngineModelsRequestFrame',
+  'ExternalPromptDefinition',
+  'ExternalResourceDefinition',
+  'ExternalResourceTemplateDefinition',
+  'HistoryCursor',
+  'HistoryRange',
+  'HistoryRequest',
+  'HookResponseFrame',
+  'HostDeclarationFrame',
+  'JsonlDownloadRequestFrame',
+  'JsonlSegmentRequestFrame',
+  'JsonlSyncRequestFrame',
+  'KnownAgentEngine',
+  'McpDeniedFrame',
+  'McpResponseFrame',
+  'McpServerStart',
+  'PERMISSION_OPTIONS',
+  'PERMISSION_RESET_NOTICE',
+  'PermissionDecision',
+  'PermissionSelection',
+  'PermissionState',
+  'PostHookRun',
+  'RegisterExternalContentFrame',
+  'RegisterExternalToolsFrame',
+  'RunningCommand',
+  'SessionActivityFrame',
+  'SessionActivityUpdate',
+  'SessionChangeEffortFrame',
+  'SessionChangeModelFrame',
+  'SessionConfigReadyFrame',
+  'SessionConsoleRequestFrame',
+  'SessionCreateMessage',
+  'SessionDrawnFrame',
+  'SessionEndFrame',
+  'SessionInputFrame',
+  'SessionInterruptFrame',
+  'SessionResizeFrame',
+  'SessionResumeFrame',
+  'SessionSwitchEngineFrame',
+  'ShellSnapshot',
+  'ToolDefinition',
+  'TransferFrame',
+  'TransportFailure',
+  'WIRE',
+  'WIRE_HEADER',
+  'WIRE_OLDEST',
+  'WireAgreement',
+  'WireChannel',
+  'WireRefusal',
+  'agreeWire',
+  'canChooseCollaboration',
+  'effectivePermission',
+  'failureLabel',
+  'isAgentEngine',
+  'isCollaborationMode',
+  'isCollaborationState',
+  'knownFailure',
+  'matchesRange',
+  'nativePermission',
+  'peerWire',
+  'permissionSelection',
+  'readWireAnswer',
+  'readWireRefusal',
+  'shortFailureLabel',
+  'wireRefusalPrefix',
+  'workspacePermission',
 ]
 
 // One program for every check: building it takes seconds on a loaded machine.
-let built: { names: string[]; http: string[]; transcript: string[]; local: string[]; errors: string[]; views: Record<string, string[]> } | undefined
+let built: { names: string[]; http: string[]; transcript: string[]; protocol: string[]; composer: string[]; local: string[]; errors: string[]; views: Record<string, string[]> } | undefined
 function entry() {
   return (built ??= program())
 }
@@ -111,11 +307,12 @@ function entry() {
 function program() {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root)
-  const entries = ['index.ts', 'http.ts', 'transcript.ts'].map((file) => path.join(root, file))
-  const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts')], { ...options, noEmit: true })
+  const entries = ['index.ts', 'http.ts', 'transcript.ts', 'protocol.ts', 'composer.ts'].map((file) => path.join(root, file))
+  // The fixture is what a program writes against the typed options: it must compile.
+  const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts'), path.join(root, 'test/typed-options.fixture.ts')], { ...options, noEmit: true })
   const checker = program.getTypeChecker()
   const modules = entries.map((entry) => checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(entry)!)!))
-  const [names, http, transcript] = modules.map((symbols) => symbols.map((s) => s.name))
+  const [names, http, transcript, protocol, composer] = modules.map((symbols) => symbols.map((s) => s.name))
   // What a program reaches through the session's nested objects.
   const session = checker.getDeclaredTypeOfSymbol(modules[0]!.find((s) => s.name === 'BridgeSession')!)
   const members = (property: string) =>
@@ -125,22 +322,38 @@ function program() {
     .getSourceFiles()
     .map((f) => path.relative(root, f.fileName).replaceAll('\\', '/'))
     .filter((f) => !f.startsWith('..') && !f.includes('node_modules'))
-  return { names: names!, http: http!, transcript: transcript!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
+  return { names: names!, http: http!, transcript: transcript!, protocol: protocol!, composer: composer!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
 }
 
-it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => {
+it('exports exactly the public contract and its API version', { timeout: 60_000 }, () => {
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
-  expect(CLIENT_API_VERSION).toBe(8)
+  expect(CLIENT_API_VERSION).toBe(10)
 })
 
 it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {
   expect([...entry().http].sort()).toEqual([...HTTP].sort())
 })
 
+it('exports the portable composer contract from ./composer', () => {
+  expect([...entry().composer].sort()).toEqual([
+    'WorkspaceDraft', 'WorkspaceDraftState', 'WorkspaceDraftUpdate', 'WorkspaceDraftReply', 'WorkspaceDraftWireReply',
+    'WorkspaceDraftWireState', 'CheckedDraft', 'RefusalRestore', 'emptyDraft', 'draftOf', 'validAttachment',
+    'attachmentLabel', 'unrestoredNotice', 'sentAttachment', 'MAX_DRAFT_BYTES', 'utf8Bytes', 'formatBytes',
+    'messageTooLarge', 'hasImageDataPrefix', 'MAX_REOPEN_IMAGE_BYTES', 'imageExtensions', 'imageMime', 'imageFileName',
+    'clipboardImageName', 'isUploadPath', 'isFolderUploadPath', 'isUploadedImage', 'canRestorePreview', 'ShownMessage',
+    'wholeDraft', 'DraftStatus', 'WorkspaceDraftCalls', 'WorkspaceDraftClient', 'connectWorkspaceDrafts',
+    'DraftTransport', 'DraftEvents', 'WorkspaceDrafts',
+  ].sort())
+})
+
 it('exports exactly the transcript model from ./transcript', { timeout: 60_000 }, () => {
   expect([...entry().transcript].sort()).toEqual([...TRANSCRIPT].sort())
+})
+
+it('exports the wire contracts from ./protocol', { timeout: 60_000 }, () => {
+  expect([...entry().protocol].sort()).toEqual([...PROTOCOL].sort())
 })
 
 it('keeps host and Node modules out of the public import graphs', { timeout: 60_000 }, () => {

@@ -1,3 +1,4 @@
+import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import { port, createChat, say, rpcCalls, after } from './session-codex-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
 import { describe, expect, it, vi } from 'vitest'
@@ -44,6 +45,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
         const echoed = await client.entry((e) => text(e).startsWith('echo:') && text(e).includes('with hook context'))
         // The model got the hook's context with the prompt.
         expect(text(echoed)).toContain('HOOK-CTX-7')
+        // The fake app-server appends its model and effort after the actual input.
+        const input = text(echoed).slice('echo: '.length, text(echoed).lastIndexOf(' [model='))
+        expect(withoutBridgeContext(input)).toBe('with hook context')
         expect(calls[0]).toMatchObject({ hook_event_name: 'UserPromptSubmit', prompt: 'with hook context' })
 
         answers.UserPromptSubmit = { exitCode: 2, stderr: 'NO-SEND-3' }

@@ -20,6 +20,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
         flag,
         '--model',
         'fake-google-model',
+        '--no-server',
         '--log-file',
         path.join(cli.session.settingsDir, 'cli-debug.log'),
         '--add-dir',

@@ -5,7 +5,7 @@ import type { PtySession } from '../types/pty'
 
 const sent = vi.hoisted(() => [] as Record<string, unknown>[])
 const calls = vi.hoisted(() => new Map<string, { sessionId: string }>())
-vi.mock('./mcp-tasks', () => ({ drainMcpTasks: async () => {} }))
+vi.mock('./mcp-tasks', () => ({ drainMcpTasks: async () => {}, mcpTasks: { working: async () => [] } }))
 vi.mock('./session-cli-control', () => ({ sessionCliControl: () => undefined }))
 vi.mock('./submission-receipts', () => ({ replaySubmissionReceipts: () => {} }))
 vi.mock('./session-input-coordinator', () => ({ notifySessionAttachmentChanged: () => {} }))
@@ -29,6 +29,20 @@ it('re-offers open questions and then lists the questions and tool calls the ses
     pendingElicitations: new Map([['q1', { toolName: 't', message: 'm', requestedSchema: {} }]]),
   } as unknown as PtySession
   replayReattachedSession(session)
-  expect(sent.map((frame) => frame.type)).toEqual(['elicitation:request', 'session:open-requests'])
+  // A held call is asked about: a relaunched app reports none and names its process (mcp-call-report.ts).
+  expect(sent.map((frame) => frame.type)).toEqual(['elicitation:request', 'session:open-requests', 'commands:request'])
   expect(sent[1]).toEqual({ type: 'session:open-requests', elicitations: ['q1'], mcpCalls: ['mine'] })
+})
+
+it('asks nothing about commands when the session holds no tool call', async () => {
+  const { replayReattachedSession } = await import('./session-reattach-replay')
+  sent.length = 0
+  calls.clear()
+  replayReattachedSession({
+    id: 's1',
+    engine: 'claude',
+    ws: {},
+    pendingElicitations: new Map(),
+  } as unknown as PtySession)
+  expect(sent.map((frame) => frame.type)).toEqual(['session:open-requests'])
 })

@@ -12,7 +12,7 @@ import { SessionStats } from './SessionStats'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { setTabUsage, usageByTab } from '../../signals/session-usage'
-import { engineContextUsage } from '../../../../server/src/core/pty/session-statusline-snapshot'
+import { engineContextUsage } from '@kamin/bridge-contracts/session-usage'
 import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import type { SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -85,6 +85,15 @@ describe('context chip: one reading for every engine', () => {
     ])
     expect(chip().textContent).toBe('ctx5%21.5K')
     expect(chip().getAttribute('title')).toBe('Context: 21.5K / 475.0K')
+  })
+
+  // Owner plan task 5: missing statistics show as no data, not as zero cost.
+  it.each(['claude', 'codex', 'antigravity'] as const)('%s: a chat with no usage line shows no data, never $0.00', (engine) => {
+    show(engine, [], snapshot(engine, { tokens: 30681, window: 1048576 }))
+    const cost = chip().nextElementSibling as HTMLElement
+    expect(cost.textContent).toBe('no data')
+    expect(cost.querySelector('[data-cost-engine]')).toBeNull()
+    expect(cost.getAttribute('title')).toMatch(/No usage reported/)
   })
 
   it.each(['claude', 'codex', 'antigravity'] as const)('%s: a live count shows the same chip', (engine) => {

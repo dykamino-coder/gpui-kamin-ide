@@ -10,6 +10,7 @@
 //
 //   UserPromptSubmit → working (turn started)
 //   Stop             → idle + prompt-ready (turn ended; carries last message)
+//   StopFailure      → the same: a turn an API error ended (a usage limit) ended too
 //   SubagentStop     → a subagent finished (informational)
 //   SessionStart     → prompt-ready (CLI is now accepting input — kills the
 //                      cold-start "Enter into the void" window)
@@ -28,6 +29,7 @@ const PERMISSION_TIMEOUT_S = 24 * 60 * 60
 export const BRIDGE_STATUS_EVENTS = [
   'UserPromptSubmit',
   'Stop',
+  'StopFailure',
   'SubagentStop',
   'SessionStart',
   'Notification',
@@ -78,16 +80,17 @@ export function applyDeterministicStatus(session: PtySession, event: string, pay
   }
   if (sessionCliControl(session)?.authoritative()) return
   if (event === 'UserPromptSubmit' || event === 'SessionEnd') setSessionPromptReady(session, false)
-  else if (event === 'Stop' || event === 'SessionStart') setSessionPromptReady(session, true)
+  else if (event === 'Stop' || event === 'StopFailure' || event === 'SessionStart') setSessionPromptReady(session, true)
 
   const ws = session.ws
   if (!ws) return
-  const base = { type: 'session:activity', sessionId: session.id, hookDriven: true as const }
+  const base = { type: 'session:activity' as const, sessionId: session.id, hookDriven: true as const }
   switch (event) {
     case 'UserPromptSubmit':
       sendToClient(ws, { ...base, isWorking: true, promptReady: false, waiting: false })
       break
-    case 'Stop': {
+    case 'Stop':
+    case 'StopFailure': {
       const last = typeof payload.last_assistant_message === 'string' ? payload.last_assistant_message : undefined
       sendToClient(ws, {
         ...base,

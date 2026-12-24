@@ -20,7 +20,7 @@ import { dispatchHook } from './dispatcher'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
-import { isSessionTearingDown } from '../pty/session-core'
+import { getAllSessions, isSessionTearingDown } from '../pty/session-core'
 import { isProcessContinuityStop, nativeSessionEnd, observeSessionEndFired } from './session-end'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
@@ -33,9 +33,8 @@ import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-h
 import { runUserStatusLine, USER_STATUSLINE_EVENT } from '../pty/user-statusline'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { BRIDGE_HOOK_EVENTS, type BridgeHookEvent } from './types'
-import { resolveToken } from '../auth/tokens'
-import type { ResolvedToken } from '../auth/tokens'
-import { getAllSessions } from '../pty/session-core'
+import { resolveToken, type ResolvedToken } from '../auth/tokens'
+import { ranOnClient } from './client-post-hooks'
 import { BASH_HOME_HEADER } from './hook-environment'
 import { endNativePlanApproval } from '../pty/claude-plan-approval'
 import { answerNativePermission, endNativePermissions } from '../pty/claude-tool-permission'
@@ -239,7 +238,8 @@ export function createHooksRoutes(): Hono {
     // A running session passes a reader, so a hook that arrives while the
     // client reconnects waits for the new socket. A session that is shutting
     // down has no client to wait for.
-    const run = () =>
+    const run = async () =>
+      ranOnClient(sessionId, hookId, payload) ??
       dispatchHook(sessionId, hookId, payload, () => session.ws ?? null, session.tokenId, {
         // Relative file arguments execute in the client home when the tab has
         // no folder. The CLI's synthetic cwd is not their resolution root.

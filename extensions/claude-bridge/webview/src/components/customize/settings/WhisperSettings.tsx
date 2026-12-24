@@ -52,7 +52,6 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         bridge.whisperTranscribe(base64, mimeType).then((result: any) => {
           if (result.text) {
             setTranscription(result.text)
-            showToast({ type: 'success', title: 'Transcription', message: result.text.slice(0, 80) })
           } else {
             showToast({ type: 'error', title: 'Whisper', message: result.error || 'No text' })
           }
@@ -63,7 +62,6 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         })
       } else {
         setMicStatus('idle')
-        showToast({ type: 'success', title: 'Recording complete', message: `${Math.round(base64.length / 1024)}KB` })
       }
     }).catch(() => {
       setMicStatus('idle')
@@ -133,6 +131,7 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
       <div style="display:flex;gap:8px;margin-top:4px">
         <button class={styles.saveBtn} onClick={handleSave} disabled={saveLabel === 'Saving…'} style="flex:1">{saveLabel}</button>
         <button
+          disabled={micStatus === 'transcribing'}
           onClick={handleTestMic}
           style={`flex:1;padding:8px;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);border:none;color:var(--bg-primary);font-weight:500;background:${micStatus === 'waiting' ? 'var(--accent-red)' : 'var(--accent-purple)'}`}
         >
@@ -162,7 +161,7 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
           <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
           <audio controls src={audioDataUri} style="width:100%;height:32px" />
           {transcription && (
-            <div style="margin-top:6px;padding:6px 8px;background:var(--tint-green-soft);border-radius:var(--radius-xs);font-size:var(--fs-sm);color:var(--accent-green)">
+            <div role="status" style="overflow-wrap:anywhere;margin-top:6px;padding:6px 8px;background:var(--tint-green-soft);border-radius:var(--radius-xs);font-size:var(--fs-sm);color:var(--accent-green)">
               {transcription}
             </div>
           )}

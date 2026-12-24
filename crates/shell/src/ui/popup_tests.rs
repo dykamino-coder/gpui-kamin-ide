@@ -23,6 +23,7 @@ pub(crate) fn assert_bounds(
 
 #[gpui::test]
 fn every_menu_fits_short_and_narrow_windows(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     for kind in 0..14 {
         let (tx, _) = smol::channel::unbounded();
@@ -43,6 +44,7 @@ fn every_menu_fits_short_and_narrow_windows(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn constrained_popup_can_scroll_to_and_activate_the_last_item(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TouchPhase, point, px, size};
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();

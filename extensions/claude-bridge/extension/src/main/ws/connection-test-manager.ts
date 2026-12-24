@@ -2,7 +2,7 @@ import { afterEach, vi } from 'vitest'
 import { ConnectionManager } from '@kamin/bridge-host/main/ws/kaminide-tab'
 import type { ConnectionConfig } from '@kamin/bridge-host/shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
+import { TabHooks } from '@kamin/bridge-client/host'
 
 /** The hooks every tab of a test gets; a fresh object per test. */
 export let tabHooks = new TabHooks<ConnectionManager>()

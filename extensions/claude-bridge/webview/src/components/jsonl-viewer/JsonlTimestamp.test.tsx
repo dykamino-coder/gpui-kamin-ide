@@ -51,13 +51,13 @@ it('uses one timer for mounted labels and stops it after the last unmount', () =
   }
 })
 
-it('preserves local dates and tooltips across the one-week boundary', () => {
+it('preserves local dates and tooltips across the one-week boundary, in English', () => {
   const stamp = '2026-10-31T23:30:00Z'
   const d = new Date(stamp)
   const week = 7 * 86400_000
-  const full = d.toLocaleString([], { dateStyle: 'full', timeStyle: 'medium' })
+  const full = d.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'medium' })
   expect(formatRelativeStamp(stamp, +d + week - 1)).toEqual({ short: '6d ago', full })
   expect(formatRelativeStamp(stamp, +d + week)).toEqual({
-    short: d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }), full,
+    short: d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }), full,
   })
 })

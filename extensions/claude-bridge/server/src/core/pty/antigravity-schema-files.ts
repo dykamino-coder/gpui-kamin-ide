@@ -19,7 +19,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { mcpInstructions } from './mcp-instructions'
-import { sessionToolCatalog } from './mcp-session-catalog'
+import { sessionToolAccess, sessionToolCatalog } from './mcp-session-catalog'
 import { isGatewaySchemaRead } from './native-media-read'
 import type { PtySession } from '../types/pty'
 
@@ -27,23 +27,30 @@ const INSTRUCTIONS = 'instructions.md'
 
 type Reader = Pick<PtySession, 'registeredTools' | 'host' | 'engine' | 'gatewayInstructions'>
 
-/** What `file` in `schemaRoot` is for this chat: its own current schema or
- *  instructions, or undefined for any other file (another chat's tool too). */
-export function ownGatewaySchema(session: Reader, file: unknown, schemaRoot: string): string | undefined {
-  if (typeof file !== 'string' || !path.isAbsolute(file)) return undefined
-  if (path.resolve(path.dirname(file)) !== path.resolve(schemaRoot)) return undefined
+function gatewayFile(file: unknown, schemaRoot: string): string | undefined {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) return
+  if (path.resolve(path.dirname(file)) !== path.resolve(schemaRoot)) return
   const name = path.basename(file)
+  return name === INSTRUCTIONS || name.endsWith('.json') ? name : undefined
+}
+
+/** Never return the shared file contents. A registration may have changed
+ * between PreToolUse and PostToolUse, including removal of the tool. */
+export function ownGatewaySchema(session: Reader, file: unknown, schemaRoot: string): string | undefined {
+  const name = gatewayFile(file, schemaRoot)
+  if (!name) return
   if (name === INSTRUCTIONS) return session.gatewayInstructions ?? mcpInstructions(false, session.host)
-  if (!name.endsWith('.json')) return undefined
   const tool = sessionToolCatalog(session).tools.find((t) => `${t.name}.json` === name)
-  if (!tool) return undefined
+  if (!tool) return 'This tool is no longer available in this chat.'
   return JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.inputSchema })
 }
 
 /** Whether a chat may read `file`: a schema file agy wrote directly in
  *  `schemaRoot` (isGatewaySchemaRead) that is this chat's own. */
 export function ownGatewaySchemaRead(session: Reader, file: unknown, schemaRoot: string): boolean {
-  return isGatewaySchemaRead(file, schemaRoot) && ownGatewaySchema(session, file, schemaRoot) !== undefined
+  const name = gatewayFile(file, schemaRoot)
+  if (!name || !isGatewaySchemaRead(file, schemaRoot)) return false
+  return name === INSTRUCTIONS || sessionToolAccess(session, name.slice(0, -'.json'.length)) !== undefined
 }
 
 // The chats of this server running agy, per schema folder.

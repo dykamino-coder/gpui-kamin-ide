@@ -18,7 +18,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { resolveToken } from '../../auth/tokens'
-import { projectsDir } from '../../conversation/native-paths'
+import { projectsDir, transcriptIdOf } from '../../conversation/native-paths'
 
 const PROJECTS_DIR = projectsDir()
 /** Hard ceiling on a single range request, so a bad `len` can't ask the server
@@ -66,8 +66,8 @@ async function listTokenTranscripts(tokenId: string): Promise<Map<string, OwnedT
       continue
     }
     for (const f of files) {
-      if (!f.endsWith('.jsonl')) continue
-      const conversationId = f.slice(0, -'.jsonl'.length)
+      const conversationId = transcriptIdOf(f)
+      if (!conversationId) continue
       if (out.has(conversationId)) continue
       const filePath = path.join(slugDir, f)
       try {

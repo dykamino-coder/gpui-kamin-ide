@@ -316,6 +316,36 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
   },
 )
 
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'ends a %s engine whose running turn the switch stopped at once, not after the polite-exit wait',
+  async (from) => {
+    const to = from === 'claude' ? 'codex' : 'claude'
+    const { source } = await start(from, true)
+    const signals: Array<string | undefined> = []
+    const exitCb: Array<() => void> = []
+    const hard = process.platform === 'win32' ? undefined : 'SIGKILL'
+    // A CLI whose polite stop takes its exit work (hooks, flush): only the hard kill ends it now.
+    source.pty = {
+      pid: 0,
+      kill: (signal?: string) => {
+        signals.push(signal)
+        if (signal === hard) setTimeout(() => exitCb.forEach((cb) => cb()), 10)
+      },
+      onExit: (cb: () => void) => {
+        exitCb.push(cb)
+        return { dispose() {} }
+      },
+      write() {},
+      resize() {},
+    } as unknown as PtySession['pty']
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    expect(h.events).toContain('interrupt')
+    expect(signals).toEqual([hard])
+    expect(result.timings.retireMs).toBeLessThan(200)
+    core.destroySession(result.session.id)
+  },
+)
+
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {
     const { source } = await start(from, true)

@@ -82,7 +82,7 @@ beforeEach(() => {
   engineCatalogs.value = {}
   pickedEffortByTab.value = new Map()
   currentEffort.value = 'high'
-  currentModel.value = 'claude-opus-5-5'
+  currentModel.value = 'claude-opus-5-6'
   receiveEngineModels({ engine: 'codex', models: [codexAutoModel] })
   receiveEngineModels({ engine: 'antigravity', models: [agyModel] })
 })
@@ -94,9 +94,9 @@ afterEach(() => {
 
 describe('ModelDropdown unified effort level', () => {
   it('shows model + real effort on the trigger for Claude, ChatGPT (Auto/reported), and Antigravity (variant)', () => {
-    mount({ engine: 'claude', model: 'claude-opus-5-5' })
-    expect(root.querySelector('.perm-trigger > span')?.textContent).toBe('Opus 5.5')
-    expect(root.querySelector('.perm-trigger-secondary')?.textContent).toBe('High')
+    mount({ engine: 'claude', model: 'claude-opus-5-6' })
+    expect(root.querySelector('.perm-trigger > span')?.textContent).toBe('Opus 5.6')
+    expect(root.querySelector('.perm-trigger-secondary')?.textContent).toBe('Medium')
 
     mount({ engine: 'codex', model: 'gpt-5.5', effort: undefined })
     expect(root.querySelector('.perm-trigger > span')?.textContent).toBe('GPT-5.5')
@@ -111,12 +111,12 @@ describe('ModelDropdown unified effort level', () => {
   })
 
   it('selects effort via mouse in Claude (Recommended badge + Max limit note) and Antigravity variant', async () => {
-    mount({ engine: 'claude', model: 'claude-opus-5-5' })
+    mount({ engine: 'claude', model: 'claude-opus-5-6' })
     await openMenu()
 
     const row = root.querySelector<HTMLElement>('[data-menu-row="effort-level"]')!
     expect(row.textContent).toContain('Effort level')
-    expect(row.textContent).toContain('High')
+    expect(row.textContent).toContain('Medium')
     await act(() => row.click())
 
     expect(effortPanel().hidden).toBe(false)
@@ -125,20 +125,20 @@ describe('ModelDropdown unified effort level', () => {
     expect(effortItem('High')?.querySelector('.perm-option-badge')).toBeNull()
     expect(effortItem('Max')?.textContent).toContain('uses significantly more of your limit')
 
-    await act(() => effortItem('Medium')!.click())
-    expect(bridge.changeEffort).toHaveBeenCalledWith('t1', 'medium')
-    expect(pickedEffortByTab.value.get('t1')).toBe('medium')
+    await act(() => effortItem('High')!.click())
+    expect(bridge.changeEffort).toHaveBeenCalledWith('t1', 'high')
+    expect(pickedEffortByTab.value.get('t1')).toBe('high')
 
     // Antigravity: choosing High in an open chat delegates to bridge.changeEffort
     // (server switches the variant) without mutating the default new-chat currentModel.
-    currentModel.value = 'claude-opus-5-5'
+    currentModel.value = 'claude-opus-5-6'
     mount({ engine: 'antigravity', model: 'gemini-4-neon-low', effort: undefined })
     await openMenu()
     await act(() => root.querySelector<HTMLElement>('[data-menu-row="effort-level"]')!.click())
     expect(effortItem('Low')?.getAttribute('aria-checked')).toBe('true')
     await act(() => effortItem('High')!.click())
     expect(bridge.changeEffort).toHaveBeenLastCalledWith('t1', 'high')
-    expect(currentModel.value).toBe('claude-opus-5-5')
+    expect(currentModel.value).toBe('claude-opus-5-6')
   })
 
   it('shows Auto as a checked submenu option when the engine picks its own level', async () => {
@@ -159,7 +159,7 @@ describe('ModelDropdown unified effort level', () => {
       })
       await settle()
     }
-    mount({ engine: 'claude', model: 'claude-opus-5-5' })
+    mount({ engine: 'claude', model: 'claude-opus-5-6' })
     await openMenu()
 
     const effortRow = root.querySelector<HTMLElement>('[data-menu-row="effort-level"]')!

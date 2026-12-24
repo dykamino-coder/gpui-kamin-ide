@@ -16,8 +16,7 @@
 //
 // Lifecycle contract (see the INC-2026-0042 research boundary):
 // - at most ONE stream per MCP client of a session (mcp-tool-streams.ts);
-// - streams are keyed by the authenticated session id — no cross-session
-//   delivery;
+// - streams are keyed by the authenticated session id (no cross-session);
 // - the outgoing queue is bounded. `list_changed` carries no payload and the
 //   CLI always re-reads the CURRENT snapshot, so any number of changes that
 //   happen while the reader is behind collapse into one dirty flag, sent when
@@ -35,6 +34,7 @@
 import { debugLog, warnLog } from '../logging'
 import { periodic, type Periodic } from '../utils/periodic-timers'
 import type { ToolDefinition } from '../types/pty'
+import { countToolListChanged } from './tool-schema-counters'
 import {
   addStream,
   markPending,
@@ -319,6 +319,6 @@ export function replaceRegisteredTools(session: ToolCatalogHolder, tools: ToolDe
   session.registeredTools = tools
   if (!changed || !session.mcpInitialized) return changed
   const delivery = notifyToolListChanged(session.id)
-  debugLog('MCP tools/list_changed', { sessionId: session.id, reason, count: tools.length, delivery })
+  countToolListChanged(session, reason, tools.length, delivery)
   return changed
 }

@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { canResume, fingerprintTranscript, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
 import { getSession } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
@@ -15,7 +16,7 @@ export async function handleJsonlSyncRequest(
   // `streamFrom` is optional on the interface (older watcher shapes),
   // so a watcher without it can only serve a full replay.
   if (!watcher?.streamFrom || !syncPath) {
-    ctx.ws.send(JSON.stringify({ type: 'jsonl:sync-reset', reason: 'no-transcript' }))
+    sendFrameNow(ctx.ws, { type: 'jsonl:sync-reset', reason: 'no-transcript' })
     return
   }
   const fp = await fingerprintTranscript(syncPath)
@@ -33,14 +34,14 @@ export async function handleJsonlSyncRequest(
   if (!canResume(fp, sinceHead, sincePos) || !atBoundary || !sameRecord) {
     // Rewritten (compaction), truncated, or the client has nothing —
     // it must drop its mirror and take a full replay.
-    ctx.ws.send(JSON.stringify({ type: 'jsonl:sync-reset', head: fp?.head, size: fp?.size }))
+    sendFrameNow(ctx.ws, { type: 'jsonl:sync-reset', head: fp?.head, size: fp?.size })
     return
   }
   // Echo the offset we are resuming FROM: without it the client cannot
   // tell a topped-up stream from one that silently skipped a gap.
-  ctx.ws.send(JSON.stringify({ type: 'jsonl:sync-begin', from: sincePos, head: fp?.head, size: fp?.size }))
+  sendFrameNow(ctx.ws, { type: 'jsonl:sync-begin', from: sincePos, head: fp?.head, size: fp?.size })
   const endPos = await watcher.streamFrom(sincePos!, () => ctx.ws.readyState === ctx.ws.OPEN)
-  ctx.ws.send(JSON.stringify({ type: 'jsonl:sync-end', head: fp?.head, size: endPos }))
+  sendFrameNow(ctx.ws, { type: 'jsonl:sync-end', head: fp?.head, size: endPos })
   return
 }
 export async function handleJsonlSubagentSelect(

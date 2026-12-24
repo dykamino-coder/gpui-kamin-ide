@@ -1,6 +1,7 @@
 // Kamin bridge API over the shared host postMessage transport.
 import { inv, snd, sub } from './lib/bridge-transport.js'
-import { INVOKE, SEND, EVENT } from './lib/bridge-channels.js'
+import { INVOKE, SEND } from '@kamin/bridge-contracts/page-channels'
+import { EVENT } from '@kamin/bridge-contracts/page-events'
 import { reconnectNonce } from './signals/connection.js'
 import { createTabExplicit, resumeTabExplicit } from './lib/tab-create.js'
 import { onUndelivered } from './lib/undelivered.js'

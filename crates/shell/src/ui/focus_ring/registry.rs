@@ -43,6 +43,8 @@ fn pinned(id: &str) -> Option<FocusHandle> {
 
 /// Вызывается до layout; lease затем передаётся в element state GPUI.
 pub(super) fn own(id: &str, cx: &mut App) -> Arc<Lease> {
+    #[cfg(test)]
+    super::test_scope::assert_isolated();
     let existing = HANDLES
         .lock()
         .unwrap()

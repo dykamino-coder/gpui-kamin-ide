@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 import styles from './LogsPanel.module.css'
 
 import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
@@ -78,7 +78,7 @@ export function LogsPanel(): JSX.Element {
       const head = `[${fmtTime(e.ts)}] [${e.level.toUpperCase()}] [${e.source}] ${e.message}`
       return e.stack ? `${head}\n${e.stack}` : head
     }).join('\n')
-    await copyWithToast(text, 'Logs copied')
+    await copyWithFeedback(text, 'Logs copied')
   }
 
   const counts = useMemo(() => ({

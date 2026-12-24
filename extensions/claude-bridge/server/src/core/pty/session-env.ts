@@ -11,9 +11,9 @@ import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
 import { config, DEFAULT_SESSION_MODEL } from '../config'
 import type { SessionConfig } from '../types/pty'
-import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from './mcp-tools-defs'
+import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { buildSystemPrompt } from './system-prompt'
-import { claudeOutputGuidance } from './shell-contract'
+import { claudeOutputGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 
 export { buildSystemPrompt }
 
@@ -228,16 +228,13 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
   const args: string[] = [
     '--disallowedTools',
     getDisallowedBuiltinTools().join(','),
+    // A saved mode is the active one; --allow-dangerously-skip-permissions only
+    // puts Bypass in the CLI's cycle (Claude Code 2.1.336 --help: "as an option,
+    // without it being enabled by default"), so every mode, Bypass included,
+    // changes in place without a restart (claude-mode-switch.ts).
     ...(sessionConfig.claudePermissionMode
-      ? ['--permission-mode', sessionConfig.claudePermissionMode]
+      ? ['--permission-mode', sessionConfig.claudePermissionMode, '--allow-dangerously-skip-permissions']
       : ['--dangerously-skip-permissions']),
-    // An approved plan returns to the mode before Plan (plan-approval.ts). The
-    // CLI enters Bypass only when its launch allows it, and that flag also lets
-    // the person pick Bypass in the Console (its plan dialog, Shift+Tab): it is
-    // given only to a chat that already ran in Bypass before Plan.
-    ...(sessionConfig.claudePermissionMode === 'plan' && sessionConfig.claudeBypassBeforePlan
-      ? ['--allow-dangerously-skip-permissions']
-      : []),
     '--effort',
     sessionConfig.effort || 'high',
   ]

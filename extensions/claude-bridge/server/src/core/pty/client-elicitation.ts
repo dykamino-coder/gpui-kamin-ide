@@ -21,6 +21,7 @@ import {
   type ClientElicitationRequest,
 } from '@kamin/bridge-elicitation'
 import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
+import { WIRE } from '@kamin/bridge-contracts/wire-versions'
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
 import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
@@ -30,7 +31,11 @@ import { sendToClient } from './session-io'
 /** The session protocol fields every `session:created` and `session:started`
  *  carries, the submission format this server reads among them. */
 export const SESSION_PROTOCOLS = {
+  // The agreed session wire. This server reads only its newest, so a client it
+  // admits (session-wire-version.ts) agrees on exactly this number.
+  wire: WIRE.session,
   sessionEndProtocol: 1,
+  consoleReplay: 1,
   submissionWire: SUBMISSION_WIRE,
   [CLIENT_ELICITATION_FEATURE]: CLIENT_ELICITATION_VERSION,
   [CLIENT_ELICITATION_RECONNECT]: true,
@@ -39,11 +44,17 @@ export const SESSION_PROTOCOLS = {
 const CANCEL: McpElicitationAnswer = { action: 'cancel' }
 interface Held {
   controller: AbortController
+  releaseClose?: () => void
   /** Reached while no open socket could carry it: sent on the reattach. */
   answer?: McpElicitationAnswer
 }
 /** The questions each session has open, by the client's id. */
 const held = new Map<string, Map<string, Held>>()
+
+function releaseClose(question: Held): void {
+  question.releaseClose?.()
+  question.releaseClose = undefined
+}
 
 function deliver(session: PtySession, id: string, question: Held): void {
   if (!question.answer || session.ws?.readyState !== 1 /* OPEN */) return
@@ -62,7 +73,10 @@ export function resendClientElicitationAnswers(session: PtySession): void {
 export function dropClientElicitations(sessionId: string): void {
   const questions = held.get(sessionId)
   held.delete(sessionId)
-  for (const question of questions?.values() ?? []) question.controller.abort(new Error('the session ended'))
+  for (const question of questions?.values() ?? []) {
+    releaseClose(question)
+    question.controller.abort(new Error('the session ended'))
+  }
 }
 
 function toMcpElicitation(request: ClientElicitationRequest): McpElicitation {
@@ -114,10 +128,15 @@ export function handleClientWsMessage(
   if (questions.has(request.id)) return
   const question: Held = { controller: new AbortController() }
   questions.set(request.id, question)
-  if (!request.reconnect) ws.once('close', () => question.controller.abort(new Error('the client disconnected')))
+  if (!request.reconnect) {
+    const onClose = () => question.controller.abort(new Error('the client disconnected'))
+    ws.once('close', onClose)
+    question.releaseClose = () => ws.off('close', onClose)
+  }
   void ask(session, toMcpElicitation(request), question.controller.signal, 'client')
     .catch(() => CANCEL)
     .then((result) => {
+      releaseClose(question)
       if (held.get(session.id)?.get(request.id) !== question) return
       question.answer = question.controller.signal.aborted ? CANCEL : result
       deliver(session, request.id, question)

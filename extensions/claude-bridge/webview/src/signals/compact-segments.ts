@@ -3,10 +3,7 @@ import { activeTabId } from './tabs'
 import { jsonlEntriesByTab, getJsonlStructureVersion } from './jsonl'
 import { unchangedPrefix } from './jsonl-structure'
 import { segmentIndexByTab, activeSegmentTsByTab, segCache, type CompactSegment } from './all-segments'
-import { isToolResultEntry } from '../components/jsonl-viewer/utils'
-import {
-  entryIsVisible, groupChatSegment, isApiErrorEntry, isInterruptUserEntry, isSkippedUserEntry,
-} from '../components/jsonl-viewer/prepare-jsonl-entries'
+import { countConversationMessages } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntryData } from '../types/jsonl'
 
 export { activeSegmentTsByTab }
@@ -17,23 +14,9 @@ export { activeSegmentTsByTab }
 // segment indicator always visible without `position: sticky`
 // inside an overflow:auto container.
 
-// Tab counts omit retry rows and tool results, which belong to their calls.
-// Use the viewer's own grouping, notification and visibility rules.
-function countVisibleBubbles(slice: JsonlEntryData[]): number {
-  const ctx = { toolResults: undefined, isLatestSegment: false, chainUuids: null }
-  let count = 0
-  for (const e of groupChatSegment(slice)) {
-    if (isApiErrorEntry(e) || isInterruptUserEntry(e) || isSkippedUserEntry(e)) continue
-    if (e.type === 'user' && isToolResultEntry(e)) continue
-    if (entryIsVisible(e, ctx)) count++
-  }
-  return count
-}
-
 /** Empty until the first compact boundary. A late answer can change an old
  *  count without moving any boundary, so reuse only a proven store prefix. */
-export const compactSegments = computed<CompactSegment[]>(() => {
-  const id = activeTabId.value
+export function compactSegmentsFor(id: string | null): CompactSegment[] {
   if (!id) return []
   const entries = jsonlEntriesByTab.value.get(id)
   if (!entries?.length) return []
@@ -51,21 +34,21 @@ export const compactSegments = computed<CompactSegment[]>(() => {
   for (let i = start; i < entries.length; i++) {
     const e = entries[i]!
     if (e.type !== 'system' || e.subtype !== 'compact_boundary') continue
-    segs.push({ from, to: i, ts: e.timestamp, visibleCount: countVisibleBubbles(entries.slice(from, i)) })
+    segs.push({ from, to: i, ts: e.timestamp, visibleCount: countConversationMessages(entries.slice(from, i)) })
     from = i
   }
   if (segs.length) {
-    segs.push({ from, to: entries.length, visibleCount: countVisibleBubbles(entries.slice(from)) })
+    segs.push({ from, to: entries.length, visibleCount: countConversationMessages(entries.slice(from)) })
   }
   segCache.delete(id)
   segCache.set(id, { version, length: entries.length, segs })
   if (segCache.size > 8) segCache.delete(segCache.keys().next().value!)
   return segs
-})
+}
 
-export const activeSegmentIdx = computed<number>(() => {
-  const id = activeTabId.value
-  const segs = compactSegments.value
+export const compactSegments = computed(() => compactSegmentsFor(activeTabId.value))
+
+export function segmentIndexFor(id: string | null, segs: readonly CompactSegment[]): number {
   if (!id || segs.length === 0) return 0
   const ts = activeSegmentTsByTab.value.get(id)
   if (ts !== undefined) {
@@ -74,13 +57,15 @@ export const activeSegmentIdx = computed<number>(() => {
     // Its boundary is gone (compaction rewrote the file) — fall through to the
     // latest rather than showing an arbitrary neighbour.
   }
-  return segs.length - 1 // default: the newest conversation, always
-})
+  return segs.length - 1
+}
+
+export const activeSegmentIdx = computed(() => segmentIndexFor(activeTabId.value, compactSegments.value))
 
 // ── Full segment index (mirror index when loaded, else resident window) ─────
 // The strip renders THIS. `fromTs`/`toTs` are the TIMESTAMP range for loadSegment
 // (empty toTs = to the newest); `residentIdx` maps back into `compactSegments`
-// for the in-window pick path. `count` is the segment's record count.
+// for the in-window pick path. `count` is the segment's conversation-message count.
 export interface DisplaySegment {
   key: string
   ts?: string
@@ -97,9 +82,7 @@ export const displaySegments = computed<DisplaySegment[]>(() => {
   const resident = compactSegments.value
   const index = id ? segmentIndexByTab.value.get(id) : undefined
 
-  // No mirror index yet (first moment before it loads) → resident view. Its
-  // `visibleCount` is bubbles, not raw records, but it's all we have until the
-  // index lands, and it's correct for the live window.
+  // The resident window and the server index use the same message definition.
   if (!index || index.boundaries.length === 0) {
     return resident.map((s, i) => ({
       key: s.ts ?? `r${i}`, ts: s.ts, fromTs: '', toTs: '',
@@ -109,7 +92,7 @@ export const displaySegments = computed<DisplaySegment[]>(() => {
   }
 
   // The mirror index — CHRONOLOGICAL by timestamp (the only reliable axis; the
-  // mirror's byte offsets reset per file across resumes) with per-segment record
+  // mirror's byte offsets reset per file across resumes) with per-segment message
   // counts. counts[0] = the original pre-compaction conversation, counts[j] = the
   // segment starting at boundaries[j-1]. Each segment spans [its start ts, the
   // next boundary ts). Every non-latest segment loads from the mirror by ts (its

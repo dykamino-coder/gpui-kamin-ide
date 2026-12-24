@@ -1,11 +1,18 @@
 import { computed, signal } from '@preact/signals'
+import { clearStreamRetry } from './stream-retry'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
+
+export const QUESTION_KINDS: Record<string, WidgetType> = {
+  'permission-request': 'permission', 'elicitation-request': 'elicitation',
+  'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
+}
 
 export interface ActiveWidget {
   requestId: string
   /** Answered here and sent; the card stays until its recipient's receipt. */
   resolved: boolean
+  closed?: 'connection-lost'
   receiptDue?: number
   type: WidgetType
   data: any
@@ -18,7 +25,7 @@ export const activeWidgets = signal<ActiveWidget[]>([])
 // strong references and the next start supersedes it.
 let unseen: WeakSet<object> | undefined
 export function beginQuestionSnapshot(): void {
-  unseen = new WeakSet(activeWidgets.peek().map(widget => widget.data))
+  unseen = new WeakSet(activeWidgets.peek().filter(widget => !widget.closed).map(widget => widget.data))
 }
 
 export function endQuestionSnapshot(): void {
@@ -34,6 +41,10 @@ export function endQuestionSnapshot(): void {
 // request ids come from different sources (each server session, each tool) and
 // can repeat across tabs, so the id alone never names one card.
 const tabOf = (widget: ActiveWidget): string => widget.data?.tabId ?? ''
+export function hasPendingQuestion(tabId: string): boolean {
+  return activeWidgets.value.some(w => !w.resolved && !w.closed && (!tabOf(w) || tabOf(w) === tabId))
+}
+
 const same = (widget: ActiveWidget, tabId: string, type: WidgetType, requestId: string): boolean =>
   widget.requestId === requestId && widget.type === type && tabOf(widget) === tabId
 
@@ -46,6 +57,8 @@ export function showQuestion(tabId: string, type: WidgetType, requestId: string,
   // A replay on reconnect may resend the same question. Keep the local
   // draft only for identical input, never for a changed schema or prompt.
   const previous = list[at]
+  if (previous?.closed) return
+  clearStreamRetry(tabId)
   if (previous && JSON.stringify(previous.data) === JSON.stringify(data)) {
     unseen?.delete(previous.data)
     if (!previous.resolved) return
@@ -94,16 +107,21 @@ export function watchReceipts() {
 
 /** The answer did not reach the card's chat: the card can be answered again. */
 export function reopenQuestion(tabId: string, type: WidgetType, requestId: string): boolean {
-  if (!activeWidgets.value.some(widget => same(widget, tabId, type, requestId) && widget.resolved)) return false
+  if (!activeWidgets.value.some(widget => same(widget, tabId, type, requestId) && widget.resolved && !widget.closed)) return false
   activeWidgets.value = activeWidgets.value.map(widget =>
-    same(widget, tabId, type, requestId) ? { ...widget, resolved: false, receiptDue: undefined } : widget)
+    same(widget, tabId, type, requestId) && !widget.closed ? { ...widget, resolved: false, receiptDue: undefined } : widget)
   return true
 }
 
-/** The recipient's receipt: the question is settled (answered, cancelled or
- *  no longer known) and its card goes. Without a type, any card of that tab
- *  and id goes (a host that resolves questions of every kind). */
-export function settleQuestion(tabId: string | undefined, requestId: string, type?: WidgetType): void {
+/** Answered questions go; connection-closed questions stay as terminal cards.
+ *  Without a type, settle any card of that tab and id. */
+export function settleQuestion(tabId: string | undefined, requestId: string, type?: WidgetType, resolution?: { requestId: string; closed?: string }): void {
+  if (resolution?.closed === 'connection-lost') {
+    activeWidgets.value = activeWidgets.value.map(widget => widget.requestId === requestId &&
+      (type === undefined || widget.type === type) && (tabId === undefined || tabOf(widget) === tabId)
+      ? { ...widget, resolved: true, closed: 'connection-lost', receiptDue: undefined } : widget)
+    return
+  }
   const next = activeWidgets.value.filter(widget => !(widget.requestId === requestId &&
     (type === undefined || widget.type === type) && (tabId === undefined || tabOf(widget) === tabId)))
   if (next.length !== activeWidgets.value.length) activeWidgets.value = next

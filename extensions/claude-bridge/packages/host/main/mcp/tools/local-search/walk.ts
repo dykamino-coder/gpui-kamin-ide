@@ -1,6 +1,5 @@
 // Bounded in-process directory walk: depth first, pre-order, entries in the
-// operating system's directory order (ripgrep does not sort without `--sort`;
-// its parallel walk prints files in an order of its own). For small trees only:
+// path order for paginated text, native order for other scans. For small trees only:
 // it gives up (returns null) past an entry, byte or time budget, or on an
 // entry whose handling it does not replicate (a symbolic link, an unreadable
 // directory), and the caller then runs ripgrep. Synchronous I/O: within the
@@ -82,6 +81,7 @@ export function resetWalkRoutingForTests(): void {
 export interface WalkVisitor {
   /** Searches with different exclusions or file I/O costs need independent hints. */
   route?: string
+  sortByPath?: boolean
   /** Allow early probes when the alternative is launching ripgrep. */
   retryBeforeSpawn?: boolean
   /** Whether to descend into `abs` (rel: `/`-separated, relative to the root). */
@@ -119,7 +119,7 @@ function sortNames(list: fs.Dirent[]): void {
 
 // readdirSync materializes an unbounded list even when only one entry
 // remains in the budget. Close the handle before descending into children.
-function boundedDirectory(dir: string, remaining: number, deadline: number): fs.Dirent[] {
+function boundedDirectory(dir: string, remaining: number, deadline: number, sortByPath?: boolean): fs.Dirent[] {
   checkTime(deadline)
   const list: fs.Dirent[] = []
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1)
@@ -139,7 +139,7 @@ function boundedDirectory(dir: string, remaining: number, deadline: number): fs.
     throw new WalkAbort()
   }
   checkTime(deadline)
-  if (process.platform !== 'win32') sortNames(list)
+  if (sortByPath || process.platform !== 'win32') sortNames(list)
   return list
 }
 
@@ -149,7 +149,7 @@ export function walk(root: string, budget: WalkBudget, visitor: WalkVisitor): bo
   let entries = 0
   let stopped = false
   const visit = (dir: string, relDir: string): void => {
-    const list = boundedDirectory(dir, budget.entries - entries, budget.deadline)
+    const list = boundedDirectory(dir, budget.entries - entries, budget.deadline, visitor.sortByPath)
     entries += list.length
     visitor.enter?.(dir, relDir, list.map((d) => d.name))
     for (let i = 0; i < list.length; i++) {

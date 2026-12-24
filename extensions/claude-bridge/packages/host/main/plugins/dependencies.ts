@@ -1,10 +1,9 @@
-import { readJsonObject } from '../json-settings'
 import fs from 'fs'
-import path from 'path'
 import semver from 'semver'
 import { assertUniqueEnabledPluginNames, listEnabledInstalledPlugins, readPluginManifest } from '../plugin-helpers'
 import { resolvePluginSource } from './source'
 import type { PluginRegistry } from './registry'
+import { pluginManifestObject } from './manifest-file'
 
 interface PluginDependency { id: string; version?: string }
 
@@ -50,7 +49,7 @@ export function pluginDefaultEnabled(data: PluginRegistry, pluginName: string, m
 function installedManifest(data: PluginRegistry, pluginId: string): any {
   const root = data?.plugins?.[pluginId]?.[0]?.installPath
   if (typeof root !== 'string') return null
-  try { return readJsonObject(path.join(root, '.claude-plugin', 'plugin.json')) } catch { return {} }
+  try { return pluginManifestObject(root) ?? {} } catch { return {} }
 }
 
 export function resolveDependencyClosure(data: PluginRegistry, pluginId: string, manifestOverride?: any): string[] {

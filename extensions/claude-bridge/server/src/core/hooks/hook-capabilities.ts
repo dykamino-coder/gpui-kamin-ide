@@ -38,7 +38,7 @@ const profiles = {
     relay: true,
     nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
-    output: 'allow/block/error; unsupported transformations reported as tool error',
+    output: 'allow/block/error; updatedInput, output replacement and context applied; ask shown on the chat card',
   },
   antigravity: {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { inventoryReader } from './capability-sources.js'
 import { capabilityInventory } from './capability-inventory.js'
 import { assertBrowserHostReady, assertCapabilityMatrix, bridgeRoot, readMatrix } from './capability-matrix.js'
-import { MCP_TOOL_NAMES } from '../../server/src/core/pty/mcp-tools-defs.js'
+import { MCP_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 
 const inventory = capabilityInventory()
 const matrix = readMatrix()
@@ -28,6 +28,19 @@ test('every API member, channel, forwarding site and client tool handler has an 
   for (const id of ['send:workspace:terminal-sync', 'event:workspace:terminal-state', 'event:workspace:terminal-removed']) {
     assert.equal(rows.get(id)?.provider, 'terminal', id)
   }
+})
+
+test('every channel the KaminIDE host registers is one the page declares', () => {
+  // The page reaches the host only by the maps of contracts/page-channels.ts
+  // and bridge-shim's own calls; a handler no page declares is unreachable or
+  // reached by name around them. The session menu has its own contract.
+  const pageSide = new Set(['packages/contracts/page-channels.ts', 'webview/src/bridge-shim.ts'])
+  const undeclared = inventory
+    .filter(item => (item.kind === 'invoke' || item.kind === 'send') &&
+      item.sources.some(source => /^(?:packages\/host|extension\/src)\//.test(source.file)) &&
+      !item.sources.some(source => pageSide.has(source.file)))
+    .map(item => item.id)
+  assert.deepEqual(undeclared, ['invoke:session:menu'])
 })
 
 test('mapping validation rejects stale rows, missing reasons, changed handlers and API route drift', () => {

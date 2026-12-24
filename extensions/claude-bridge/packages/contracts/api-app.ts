@@ -1,5 +1,7 @@
 import type { ConnectionConfig } from './connection-types.js'
 import type { LayoutState } from './tab-types.js'
+import type { BridgeToken, HttpAnswer, HttpRequest, ServerVersion } from '@kamin/bridge-client/http'
+import type { RendererIncidentSample } from './renderer-sample.js'
 
 /** The host application: settings, preferences, working folder, files and clipboard, logs, voice input, version and links out. */
 export interface AppApi {
@@ -79,11 +81,37 @@ export interface AppApi {
   getVersion(): string
   /** The open folder changed while this page was kept: re-read what came from it. */
   onWorkspaceFolderChanged?(callback: (epoch: number) => void): () => void
+  // ─── The Bridge server over the host (the page's CSP blocks direct HTTP) ───
+  createToken(httpBase: string, name: string): Promise<BridgeToken>
+  serverVersion(httpBase: string): Promise<ServerVersion | null>
+  serverFetch(httpBase: string, path: string, init?: Pick<HttpRequest, 'method' | 'headers' | 'body'>): Promise<HttpAnswer>
+  /** A message in the host's shared notification UI; 0 keeps it until dismissed. */
+  showNotification(severity: 'info' | 'warning' | 'error', message: string, durationMs?: number): void
+  /** Customize → Synced data: what this client uploads of ~/.claude and each project's .claude. */
+  getHomeSync(): Promise<HomeSyncView>
+  setHomeSync(patch: { enabled?: boolean; off?: string[] }): Promise<HomeSyncView>
+  /** Open a location in the active tab's project in the host editor; false when it could not. */
+  openWorkspaceLocation(tabId: string, destination: string): Promise<boolean>
+  /** This page's retained transcript counts, for the incident log. */
+  reportRendererSample(sample: RendererIncidentSample): void
   // ─── VS Code integration ──────────────────────────────────
+  /** Open the Bridge chat view. */
+  openChat(): void
   isVscodeAvailable(): Promise<boolean>
   openInVscode(cwd: string): void
   /** Generic IPC pass-through used by a few panels that talk to dynamic
    *  channels (whisper, plugin auth modals). New code should add a typed
    *  method instead — this exists for parity with preload's open invoke. */
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
+}
+
+/** What this client uploads of ~/.claude: the whole upload and each category. */
+export interface HomeSyncView {
+  enabled: boolean
+  off: string[]
+  categories: ReadonlyArray<{ id: string; label: string }>
+  /** The server the files go to. */
+  server: string
+  /** Why the last change was not completed. */
+  error?: string
 }

@@ -23,7 +23,7 @@ export interface CoreCtx {
 
 /** Host callbacks that remain in CM: renderer state, statics, MCP and elicitation bookkeeping. */
 export type HandlerEvents = Pick<HandlerCtx,
-  | 'activity' | 'markConsoleFrame' | 'setSettingsDir' | 'isRendererMuted'
+  | 'activity' | 'consoleOutput' | 'setSettingsDir' | 'isRendererMuted'
   | 'notifyElicitationRequest' | 'settleElicitation' | 'reconcileOpenRequests' | 'notifySessionTitle'
   | 'notifyConversationId' | 'settleDeletion' | 'notifyAgentPreferences'
   | 'noteEngines' | 'notifyTreeUpdate' | 'trackActivityForIdle'
@@ -69,12 +69,11 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     appendDownloadChunk: (value) => history.download.chunk(value),
     endDownload: (value) => history.download.end(value),
     pushJsonlCache: (entries, replay) => history.pushJsonlCache(entries, replay),
-    getCachedJsonl: () => history.cachedJsonlEntries,
     streams: history.streams,
     pushSubagentCache: (key, agentName, agentId, entries) => {
       history.cachedSubagentEntries.push(key, agentName, agentId, entries)
     },
-    setCachedJsonlStatus: (status) => { history.cachedJsonlStatus = status },
+    setCachedJsonlStatus: (status) => history.setStatus(status),
     setSegmentIndex: (index) => history.setSegmentIndex(index),
     isIntentionallyDisconnected: () => core.isIntentionallyDisconnected(),
     notifyAuthenticated: () => {
@@ -82,6 +81,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
       core.notifyAuthenticated(() => history.onSessionStarted(frame))
     },
     noteUsage: (usage) => { history.lastUsage = usage },
+    noteCost: (cost) => { history.lastCost = cost },
     noteClaudePermissions: (value, id) => permissions.noteClaudePermissions(value, id),
     noteCollaboration: (value) => permissions.noteCollaboration(value),
     noteSessionEngine: (value, model) => {

@@ -175,7 +175,7 @@ describe('agent engine on the client connection', () => {
     m.changeModel('claude-sonnet-5-5') // still Claude until the server says otherwise
     expect(frames.filter((f) => f.type !== 'session:resume')).toEqual([
       { type: 'session:workspace-permission', sessionId: 's1', mode: 'bypassPermissions' },
-      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol' },
+      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol', keepHistory: true },
       { type: 'session:change-model', model: 'claude-sonnet-5-5' },
     ])
 
@@ -190,9 +190,25 @@ describe('agent engine on the client connection', () => {
     })
     // Back to Claude is the same route; a reconnect keeps the conversation.
     m.changeModel('claude-opus-5-5', 'claude')
-    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-opus-5-5' })
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-opus-5-5', keepHistory: true })
     await internal.startSession(socket)
     expect(frames.at(-1)).toMatchObject({ type: 'session:resume', conversationId: '00000000-0000-4000-8000-000000000001' })
+  })
+
+  it('sends one switch for a pick made twice, relays its steps, and takes a pick again once it ends', () => {
+    const { m, internal, frames, sent } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    const switches = () => frames.filter((f) => f.type === 'session:switch-engine' || f.type === 'session:change-model')
+    m.changeModel('gpt-6.1-sol', 'codex')
+    m.changeModel('gpt-6.1-sol', 'codex') // a second click while it runs
+    m.changeModel('claude-opus-5-5', 'antigravity') // or a switch elsewhere: the running one decides first
+    expect(switches()).toHaveLength(1)
+    internal.dispatchMessage({ type: 'session:engine-switch-progress', step: 'stopping' })
+    internal.dispatchMessage({ type: 'session:engine-switch-progress', step: 'unknown-step' })
+    expect(sent.filter((e) => e.channel === 'engine-switch-progress').map((e) => e.args)).toEqual([['tab', { step: 'stopping' }]])
+    internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'The chat has no running session on the server' })
+    m.changeModel('gpt-6.1-sol', 'codex')
+    expect(switches()).toHaveLength(2)
   })
 
   it('undoes the tab request when the server refuses the switch', async () => {
@@ -209,8 +225,26 @@ describe('agent engine on the client connection', () => {
     expect(frames.some((f) => f.type === 'session:change-model' && f.model === 'gpt-6.1-sol')).toBe(false)
   })
 
+  it('ignores a restart before the socket has authenticated a session', () => {
+    const { internal, sent } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:restarted', sessionId: 'early', engine: 'codex' })
+    expect(sent.some((e) => e.channel === 'session-restarted')).toBe(false)
+    expect(internal.getEngine()).toBe('claude')
+  })
+
+  it('keeps the shown chat when the joining engine goes on from it, and reloads it otherwise', () => {
+    const { internal } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
+    const clear = vi.spyOn(internal.history, 'clearJsonlCache')
+    internal.dispatchMessage({ type: 'session:restarted', sessionId: 's2', engine: 'codex', historyKept: true })
+    expect(clear).not.toHaveBeenCalled()
+    internal.dispatchMessage({ type: 'session:restarted', sessionId: 's3', engine: 'claude' })
+    expect(clear).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the native history fallback notice after a successful switch', () => {
     const { internal, sent } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
     const engineNotice = 'The history is included with your next message.'
     internal.dispatchMessage({
       type: 'session:restarted', sessionId: 's2', engine: 'codex', engineNotice,
@@ -260,13 +294,13 @@ describe('agent engine on the client connection', () => {
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
     // Antigravity also lists Claude model ids.
     m.changeModel('claude-opus-5-5-high', 'antigravity')
-    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'antigravity', model: 'claude-opus-5-5-high' })
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'antigravity', model: 'claude-opus-5-5-high', keepHistory: true })
     internal.dispatchMessage({ type: 'session:restarted', sessionId: 's2', model: 'claude-opus-5-5-high', engine: 'antigravity' })
     // In an Antigravity chat an unqualified id stays on Antigravity.
     m.changeModel('gemini-4-neon-high')
     expect(frames.at(-1)).toEqual({ type: 'session:change-model', model: 'gemini-4-neon-high' })
     m.changeModel('claude-sonnet-5-5', 'claude')
-    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-sonnet-5-5' })
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-sonnet-5-5', keepHistory: true })
   })
 
   it('reports the main agent to the host callback', () => {

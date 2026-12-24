@@ -63,6 +63,7 @@ function prompt(content: unknown, uuid: string, extra: object = {}) {
   } as any
 }
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.clearAllTimers()
   vi.useRealTimers()
 })
@@ -380,6 +381,7 @@ describe('hybrid message receipts', () => {
   )
 
   it('prioritizes an immediate clarification while preserving the ordinary next turn', () => {
+    vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1') // Send now on request
     const f = fixture()
     const steer = vi.fn((_text, accepted) => {
       accepted()

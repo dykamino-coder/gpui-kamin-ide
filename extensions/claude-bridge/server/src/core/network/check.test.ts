@@ -5,6 +5,7 @@ import { NetworkCheck, networkInventory, type NetworkInventory } from './check'
 import { networkProxyLabel, type NetworkEndpoint, type NetworkResult } from '../../shared/network-check'
 import type { NetworkTransport } from './transport'
 import { registerNetworkCheckRoutes } from '../dashboard/controllers/network-check'
+import { contractMiddleware } from '../api/registry'
 
 vi.mock('../config/settings', () => ({
   getSetting: () => null,
@@ -283,4 +284,98 @@ it('summarizes configured proxy plus NO_PROXY=* as a direct connection', async (
   await vi.waitFor(() => expect(snapshot.running).toBe(false))
   expect(snapshot.groups.every((group) => !group.rows[0]?.route.applies)).toBe(true)
   expect(snapshot.currentProxy).toMatchObject({ enabled: false, applies: false, address: null, mixed: false })
+})
+
+it('checks a typed address once per engine route and the server route, without replacing the full check', async () => {
+  const seen: { url: string; proxy?: string; anyResponse?: boolean; expected: readonly number[] }[] = []
+  const proxied = { ...transport, proxy: 'http://proxy.corp:3128', noProxy: '.internal.test' }
+  const service = new NetworkCheck(
+    async () => (await inventory()).map((group) => ({ ...group, transport: proxied })),
+    async (endpoint, used) => {
+      seen.push({
+        url: endpoint.url,
+        proxy: used.proxy,
+        anyResponse: endpoint.anyResponse,
+        expected: endpoint.expectedStatuses,
+      })
+      return { ...result, status: 503 }
+    },
+    6,
+    1000,
+    () => ({ ...transport, proxy: undefined }),
+  )
+  await service.start()
+  await vi.waitFor(async () => expect((await service.get()).running).toBe(false))
+  const full = await service.get()
+  expect(await service.startCustom('ftp://example.com')).toEqual({
+    error: 'Only http and https addresses can be checked.',
+  })
+  const started = await service.startCustom('api.internal.test:8443')
+  expect('error' in started).toBe(false)
+  await vi.waitFor(() => expect(service.getCustom().running).toBe(false))
+  const custom = service.getCustom()
+  expect(custom.address).toBe('https://api.internal.test:8443/')
+  expect(custom.groups.map((group) => group.name)).toEqual(['Custom address'])
+  const rows = custom.groups[0]!.rows
+  expect(rows.map((row) => row.id)).toEqual([...ADMIN_ENGINES.map((engine) => `custom-${engine.id}`), 'custom-bridge'])
+  expect(rows.every((row) => row.method === 'GET' && !row.body && !row.headers && row.anyResponse)).toBe(true)
+  // Any HTTP status is a reachable answer for a typed address.
+  expect(rows.every((row) => row.state === 'done' && row.result?.status === 503)).toBe(true)
+  // The engine routes have a proxy that NO_PROXY bypasses for this host; the route says so.
+  expect(rows[0]!.route).toMatchObject({ enabled: true, applies: false, chain: 'CLI → direct (NO_PROXY bypass)' })
+  expect(rows.at(-1)!.route).toMatchObject({ enabled: false, applies: false })
+  expect(seen.filter((call) => call.url === 'https://api.internal.test:8443/')).toHaveLength(ADMIN_ENGINES.length + 1)
+  expect(await service.get()).toBe(full)
+})
+
+it('ends a typed-address run at the run deadline and keeps one custom run at a time', async () => {
+  const service = new NetworkCheck(
+    inventory,
+    (_endpoint, _transport, signal) =>
+      new Promise((_resolve, reject) =>
+        signal!.addEventListener('abort', () => reject(signal!.reason), { once: true }),
+      ),
+    6,
+    20,
+  )
+  const first = await service.startCustom('slow.example')
+  const second = await service.startCustom('other.example')
+  expect('error' in second ? null : second.id).toBe('error' in first ? 'x' : first.id)
+  await vi.waitFor(() => expect(service.getCustom().running).toBe(false))
+  expect(
+    service
+      .getCustom()
+      .groups[0]!.rows.every((row) => row.result?.code === 'ETIMEDOUT' && row.result.reachable === false),
+  ).toBe(true)
+})
+
+it('serves the typed-address check to admins only and refuses an invalid address with 400', async () => {
+  const service = new NetworkCheck(inventory, async () => result, 6, 1000)
+  const app = new Hono()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-api')) c.set('authKind' as never, 'api' as never)
+    await next()
+  })
+  // The real contract layer validates every answer, the 400 refusal included.
+  app.use('*', contractMiddleware)
+  registerNetworkCheckRoutes(app, service)
+  const url = '/api/dashboard/network-check/custom'
+  const json = (address: unknown) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ address }),
+  })
+  expect((await app.request(url, { headers: { 'x-test-api': '1' } })).status).toBe(403)
+  expect(
+    (await app.request(url, { ...json('example.com'), headers: { ...json('').headers, 'x-test-api': '1' } })).status,
+  ).toBe(403)
+  expect((await (await app.request(url)).json()).id).toBeNull()
+  const refused = await app.request(url, json('gopher://example.com'))
+  expect(refused.status).toBe(400)
+  expect((await refused.json()).error).toMatch(/http and https/)
+  expect((await app.request(url, json(42))).status).toBe(400)
+  const accepted = await app.request(url, json('example.com'))
+  expect(accepted.status).toBe(202)
+  expect((await accepted.json()).address).toBe('https://example.com/')
+  await vi.waitFor(() => expect(service.getCustom().running).toBe(false))
 })

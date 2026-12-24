@@ -15,6 +15,7 @@ import type {
   McpPromptInfo,
 } from '../../../shared/types'
 import type { McpTestLogEntry } from '../test-log'
+import type { McpRevision, McpRevisionRefusal } from '@kamin/bridge-contracts/mcp-revisions'
 
 /** One of our JSON-RPC requests awaiting the server's reply. */
 export interface McpPendingRequest {
@@ -35,13 +36,27 @@ export interface McpServerState {
   config: ExternalMcpServerConfig
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
-  toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown> }>
+  toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: unknown; annotations?: unknown }>
   resources: McpResourceInfo[]
   resourceTemplates: McpResourceTemplateInfo[]
   prompts: McpPromptInfo[]
   /** Server-declared capabilities, as returned by `initialize`. */
   capabilities: Record<string, unknown>
+  /** The agreed revision: answered in `initialize` (handshake.ts) or picked
+   *  from `server/discover` (stateless.ts); a stateless one names every request. */
+  protocolVersion?: McpRevision
+  /** The connection (url or command line) whose `server/discover` probe showed a
+   *  handshake-only server: later connects go straight to `initialize`. */
+  mcpHandshakeOnly?: string
+  /** The server answered a revision this client does not speak. */
+  revisionRefusal?: McpRevisionRefusal
+  /** Streamable HTTP: the session the server assigned at initialize, and the
+   *  headers (auth included) that end it with DELETE on disconnect. */
+  httpSessionId?: string
+  httpSessionHeaders?: Record<string, string>
   error?: string
+  /** How far the current start got (start-report.ts); `lastStderr` is a process's last stderr line. */
+  start?: { stage: 'spawn' | 'initialize' | 'tools' | 'ready'; failed?: string; lastStderr?: string }
   // stdio
   process?: ChildProcess
   // websocket
@@ -103,7 +118,7 @@ export interface TransportContext {
   /** Attempt a refresh token grant. Returns true if new tokens were saved. */
   tryRefreshTokens(id: string): Promise<boolean>
   /** Persist discovered OAuth metadata back into the config (on 401 challenge). */
-  saveConfigs(): void
+  saveConfig(id: string): void
   /** Only used by HTTP 401 auto-discovery flow. */
   setDiscoveredOAuthMetadata(id: string, asUrl: string, scopes?: string[]): void
   /** Called by transports when the connection drops without us asking

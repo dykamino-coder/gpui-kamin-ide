@@ -7,7 +7,7 @@ import type { Hono } from 'hono'
 import { eventBus } from '../../events/bus'
 import { getAllSessions } from '../../pty/session-manager'
 import { TtlCache } from '../../utils/ttl-cache'
-import { injectProxyEnv } from '../../config/settings'
+import { engineProcessEnv } from '../../network/process-env'
 import { engineCliStatus } from '../../engine/cli-status'
 
 const healthCache = new TtlCache<Record<string, unknown>>(15 * 60 * 1000)
@@ -26,8 +26,7 @@ export function registerHealthCheckRoutes(api: Hono): void {
       const execFileAsync = promisify(execFile)
       const authCli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'])
 
-      const env = { ...process.env, HOME: process.env.HOME || '/home/bridge' } as Record<string, string>
-      injectProxyEnv(env)
+      const env = engineProcessEnv('claude', process.env, { HOME: process.env.HOME || '/home/bridge' })
 
       const [authResult, versionResult] = await Promise.allSettled([
         execFileAsync(authCli.command, authCli.args, {

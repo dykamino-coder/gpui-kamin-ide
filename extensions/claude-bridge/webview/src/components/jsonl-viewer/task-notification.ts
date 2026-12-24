@@ -1,8 +1,10 @@
 import type { JsonlEntryData } from '../../types/jsonl'
+import { isTaskStatus, parseMcpTaskNotification, taskNotificationContent, type TaskStatus } from '@kamin/bridge-contracts/task-notification'
 
 export interface TaskNotification {
   summary: string
-  status: 'completed' | 'failed' | 'running'
+  status: TaskStatus
+  tool?: string
   taskId: string
   result?: string
   fields: Array<[string, string]>
@@ -22,6 +24,8 @@ function decode(text: string): string {
 /** CLI использует XML-обёртку, но result содержит буквальный код с < и >.
  *  Разбираем только поля верхнего уровня, никогда не интерпретируем вывод как HTML. */
 export function parseTaskNotification(text: string): TaskNotification | null {
+  const plain = parseMcpTaskNotification(text)
+  if (plain) return { ...plain, summary: text, fields: [] }
   const root = /^\s*<task-notification>([\s\S]*)<\/task-notification>\s*$/.exec(text)
   if (!root) return null
   const values = new Map<string, string>()
@@ -35,12 +39,15 @@ export function parseTaskNotification(text: string): TaskNotification | null {
     rest = rest.slice(field[0].length).trim()
   }
   const status = values.get('status')?.trim()
-  if (status !== 'completed' && status !== 'failed' && status !== 'running') return null
+  if (!isTaskStatus(status)) return null
   const taskId = values.get('task-id')?.trim()
   if (!taskId) return null
+  // The runtime's summary names the tool ("MCP task <id> (user-tools/PowerShell) cancelled.").
+  const tool = parseMcpTaskNotification(values.get('summary') ?? '')?.tool
   return {
     summary: values.get('summary')?.trim() || `Task ${status}`,
     status, taskId, result: values.get('result'),
+    ...(tool ? { tool } : {}),
     fields: [...values].filter(([key]) => !['summary', 'status', 'task-id', 'result'].includes(key)),
   }
 }
@@ -48,12 +55,8 @@ export function parseTaskNotification(text: string): TaskNotification | null {
 /** Отдельная служебная запись, включая неизвестный/повреждённый payload.
  *  Смешанный текст пользователя сохраняет обычную карточку и границу хода. */
 export function taskNotificationText(entry: JsonlEntryData): string | null {
-  if (entry.type !== 'user' && entry.type !== 'system') return null
-  const content = entry.type === 'system' ? entry.content : entry.message?.content
-  if (Array.isArray(content) && content.some(b => b.type !== 'text')) return null
-  const text = typeof content === 'string' ? content
-    : Array.isArray(content) ? content.map(b => b.text || '').join('\n') : ''
-  const clean = text.replace(/\x1b\[[0-9;]*m/g, '').trim()
-  return /^<task-notification>/.test(clean)
-    && (!clean.includes('</task-notification>') || clean.endsWith('</task-notification>')) ? clean : null
+  const content = entry.type === 'attachment' && entry.attachment?.type === 'queued_command'
+    ? entry.attachment.prompt : entry.type === 'system' ? entry.content
+      : entry.type === 'user' ? entry.message?.content : undefined
+  return taskNotificationContent(content)
 }

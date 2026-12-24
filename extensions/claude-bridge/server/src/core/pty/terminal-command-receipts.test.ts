@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { engineDrivers } from './engine-drivers'
+import { resendCompaction } from './compaction-progress'
 import { attachClaudeCommandReceipts } from './claude-launch'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
@@ -8,8 +9,13 @@ import { ANTIGRAVITY_COMMAND_OPERATIONS } from '@kamin/bridge-contracts/antigrav
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 const delivery = vi.hoisted(() => ({ fail: false }))
+const markers = vi.hoisted(() => [] as unknown[])
 vi.mock('./session-io', () => ({
   sendToClient: (_ws: unknown, msg: Record<string, unknown>) => {
+    if (msg.type === 'streaming:entry') {
+      markers.push(msg.entry)
+      return true
+    }
     if (delivery.fail) {
       delivery.fail = false
       throw new Error('delivery interrupted')
@@ -90,6 +96,47 @@ describe('terminal command receipts', () => {
   beforeEach(() => {
     sent.length = 0
     delivery.fail = false
+    markers.length = 0
+  })
+
+  it.each(['claude', 'antigravity'] as const)(
+    '%s brackets only the delivered compact and replays it while active',
+    (engine) => {
+      const s = session()
+      s.engine = engine
+      driverSettles(s)
+      trackTerminalCommand(s, 'compact', '/compact', 1)
+      resendCompaction(s)
+      expect(markers).toEqual([
+        expect.objectContaining({ __compaction: true, __streaming: true }),
+        expect.objectContaining({ __compaction: true, __streaming: true }),
+      ])
+      refuseTerminalCommand(s, 'compact', 'Nothing to compact yet')
+      resendCompaction(s)
+      expect(markers).toHaveLength(3)
+      expect(markers[2]).toMatchObject({ __compaction: true, __streaming: false, message: { content: [] } })
+      trackTerminalCommand(s, 'second', '/compact', 2)
+      closeTerminalCommands(s)
+      expect(markers).toHaveLength(5)
+      expect(markers[4]).toMatchObject({ __streaming: false })
+    },
+  )
+
+  it('stops displaying progress after a lost completion without inventing a receipt', () => {
+    vi.useFakeTimers()
+    try {
+      const s = session()
+      driverSettles(s)
+      trackTerminalCommand(s, 'manual', '/compact', 1)
+      vi.advanceTimersByTime(120_000)
+      resendCompaction(s)
+      expect(markers).toMatchObject([{ __streaming: true }, { __streaming: false }])
+      expect(sent).toEqual([])
+      expect(settleTerminalCommand(s, 'compact', A)).toBe(true)
+      expect(markers).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each(['commit', 'refusal', 'cancel'] as const)(

@@ -1,26 +1,59 @@
 import type { JSX } from 'preact'
+import { turnEndNotice, type TurnEndAction } from '@kamin/bridge-contracts/turn-end-notice'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { useBridge } from '../../hooks/useBridge'
+import { chatMovedOn, offeredRetry, retryTurn } from '../../lib/turn-retry'
+import { dashboardUrl } from '../../signals/agent'
+import { activeTabId } from '../../signals/tabs'
+import { modelMenuRequest } from '../../signals/ui'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import './turn-error.css'
 
-/** The error kind of a row, in Claude's vocabulary (`rate_limit`, …): Claude
- *  writes it on its API-error message, Bridge on every engine's error row. */
-function errorKind(entry: JsonlEntryData): string | undefined {
-  return typeof entry.error === 'string' ? entry.error : undefined
+const ACTION_LABEL: Record<TurnEndAction, string> = {
+  'switch-model': 'Switch model',
+  'sign-in': 'Sign in',
+  retry: 'Send a message to try again.',
 }
 
-/** A turn the engine ended on an error, as one notice: the engine's own words,
- *  and "Usage limit" in front when the account's quota is spent. The same for
- *  every engine; the chat around it stays readable. */
+/** "resets 3:04 PM" from the engine's own words; an instant from an older
+ *  Claude message is shown in the person's local time. */
+function resetText(resets: string): string {
+  const at = /^\d{4}-\d\d-\d\dT/.test(resets) ? new Date(resets) : null
+  return `Resets ${at ? at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : resets}`
+}
+
+/** A turn the engine ended on an error, as one notice at the end of the turn,
+ *  the same for every engine (contracts turn-end-notice.ts): the engine's own
+ *  words, "Usage limit" in front when the quota is spent, when it resets if
+ *  the engine says so, and what the app offers next. */
 export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: string }): JSX.Element {
-  const kind = errorKind(entry)
+  const bridge = useBridge()
+  const notice = turnEndNotice(entry)
+  const kind = notice?.kind
   const limit = kind === 'rate_limit'
+  const action = notice?.action ?? 'retry'
+  const tabId = activeTabId.value
+  const retry = action === 'retry' ? offeredRetry(tabId, entry) : null
+  function act(): void {
+    if (action === 'switch-model') modelMenuRequest.value = { at: Date.now() }
+    else if (action === 'sign-in')
+      void bridge.getConfig()
+        .then(cfg => { if (cfg?.serverUrl) return bridge.openExternal(dashboardUrl(cfg.serverUrl)) })
+        .catch(() => { /* no server configured: nothing to open */ })
+  }
   return (
-    <div class={`jsonl-entry turn-error${limit ? ' turn-error-limit' : ''}`} data-error-kind={kind} role="status">
+    <div class={`jsonl-entry turn-error${limit ? ' turn-error-limit' : ''}`} data-error-kind={kind} data-action={action} role="status">
       <i class={`fas ${limit ? 'fa-clock' : 'fa-triangle-exclamation'} turn-error-mark`} aria-hidden="true" />
       <span class="turn-error-body">
         {limit && <span class="turn-error-title">Usage limit</span>}
-        <span class="turn-error-text">{text}</span>
+        <span class="turn-error-text">{notice?.text || text}</span>
+        {notice?.resets && <span class="turn-error-reset">{resetText(notice.resets)}</span>}
+        {tabId && retry
+          ? <button type="button" class="turn-error-action" onClick={() => retryTurn(bridge, tabId, entry)}
+              title="Send the message again. Commands this turn already ran may run a second time.">Retry</button>
+          : action === 'retry'
+          ? !chatMovedOn(tabId, entry) && <span class="turn-error-next">{ACTION_LABEL.retry}</span>
+          : <button type="button" class="turn-error-action" onClick={act}>{ACTION_LABEL[action]}</button>}
       </span>
       {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
     </div>

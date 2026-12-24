@@ -1,4 +1,4 @@
-import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../shared/engine-account'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 import type { DashboardEngine, EngineCardDetails } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
@@ -19,6 +19,7 @@ export interface EngineTerminalLaunch {
   args: string[]
   env?: Record<string, string>
   release?: () => Promise<void>
+  observe?: { output(data: string): void; exit(code: number): void }
   /** Typed into the CLI once its output shows `ready` (its input prompt): a slash command of the TUI.
    *  After `timeoutMs` without the prompt the console asks the user to type it. */
   typeWhenReady?: { ready: string; text: string; timeoutMs: number }

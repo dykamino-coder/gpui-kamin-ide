@@ -16,6 +16,7 @@ import { startConsoleShrinkSweep, stopConsoleShrinkSweep } from './console-shrin
 import { registerHibernationHandle } from './session-hibernation'
 import { CommandFeed } from '../server/dashboard-feed'
 import { boundSessionDeadline, sessionDeadline, sessionPolicyChanged } from './session-policy'
+import { runtimeCounterValues } from '../utils/runtime-counters'
 
 describe('idle policy operation budget', () => {
   const cleanup: (() => void)[] = []
@@ -95,6 +96,45 @@ describe('idle policy operation budget', () => {
     expect(check).not.toHaveBeenCalled()
     close()
     sessionPolicyChanged(second!.id)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each(['claude', 'codex', 'agy'])('releases %s sleep observers across 20 wake cycles', (engine) => {
+    const [session] = sessions(1)
+    session!.engine = engine as PtySession['engine']
+    let id: string | null = session!.id
+    const close = registerHibernationHandle({ awakeSessionId: () => id, hibernate: () => false })
+    cleanup.push(close)
+    const counters = () => {
+      const values = runtimeCounterValues()
+      return {
+        handles: values.hibernationHandles,
+        pressure: values.hibernationPressureListeners,
+        sessions: values.sessionPolicySessions,
+        observers: values.sessionPolicyObservers,
+        shared: values.sessionPolicySharedListeners,
+      }
+    }
+    const awake = { handles: 1, pressure: 1, sessions: 1, observers: 1, shared: 5 }
+    const asleep = { handles: 1, pressure: 1, sessions: 0, observers: 0, shared: 0 }
+    for (let cycle = 0; cycle < 20; cycle++) {
+      vi.advanceTimersByTime(1)
+      expect(counters()).toEqual(awake)
+      id = null
+      close.refresh()
+      state.sessions.delete(session!.id)
+      expect(counters()).toEqual(asleep)
+      expect(vi.getTimerCount()).toBe(0)
+      // Old session activity must neither reattach the policy nor arm a timer.
+      sessionPolicyChanged(session!.id)
+      eventBus.emit('session:updated', { sessionId: session!.id })
+      expect(vi.getTimerCount()).toBe(0)
+      state.sessions.set(session!.id, session!)
+      id = session!.id
+      close.refresh()
+    }
+    close()
+    expect(counters()).toEqual({ handles: 0, pressure: 0, sessions: 0, observers: 0, shared: 0 })
     expect(vi.getTimerCount()).toBe(0)
   })
 

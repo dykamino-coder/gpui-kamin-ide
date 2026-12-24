@@ -13,14 +13,15 @@ import { act } from 'preact/test-utils'
 const bridge = vi.hoisted(() => ({ onTabClosed: vi.fn(), selectSubagent: vi.fn(), warmSession: vi.fn(), downloadJsonl: vi.fn(), onJsonlDownloadProgress: () => () => {} }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
-import { SegmentIndexBuilder } from '../../../../server/src/core/pty/segment-index'
+import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { setSegmentIndex, dropSegmentIndex } from '../../signals/all-segments'
 import { AgentsToolPanel } from './AgentsToolPanel'
 import { parseAgentEntries } from '../../hooks/useAgentTree'
 import { childEntriesArrived } from '../../hooks/child-agents'
 import { ingestAgentEntries, subagentTileState, tabAgentHistory, tabAgentTrees } from '../../signals/agents'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { projectForTools } from '@kamin/bridge-client/session/tools-projection'
+import { projectForTools } from '@kamin/bridge-client/transcript'
 import { ALPHA, BETA, result, spawn, transcript } from './agents-panel-fixture'
 
 const TAB = 'tab-agents'
@@ -41,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root))
   root.remove()
+  vi.unstubAllGlobals()
 })
 
 /** The main transcript as a tools panel gets it. */
@@ -102,11 +104,13 @@ it('distinguishes loading a finished child from empty history and allows retry',
 })
 
 it('opens a child outside the latest page without duplicating overlapping live entries', () => {
-  const index = new SegmentIndexBuilder()
-  const rows = [spawn, result(ALPHA), result(BETA), ...Array(300).fill({ type: 'user', message: { content: 'later' } })]
-  rows.forEach((row, pos) => index.add(row, pos))
-  setSegmentIndex(TAB, index.build())
-  setSegmentIndex(TAB, index.build())
+  // The index the server sends for these rows: 300 later messages in one
+  // segment, and the agent rows of the shared lifecycle projection.
+  const agents = new AgentHistoryIndex()
+  for (const row of [spawn, result(ALPHA), result(BETA)]) agents.add(row as JsonlEntry)
+  const index = () => ({ boundaries: [], counts: [300], agentRows: agents.snapshot() })
+  setSegmentIndex(TAB, index())
+  setSegmentIndex(TAB, index())
   draw()
   click('Completed')
   click('Sleep then reply BETA')
@@ -131,6 +135,20 @@ it('keeps a confirmed cancellation separate from an error or a successful comple
   expect(root.textContent).not.toContain('error')
 })
 
+// Owner plan task 5: a child whose engine gave no statistics (still running,
+// or an engine without them) has no figures, never zero tokens or cost.
+it('a child row without statistics shows no zero tokens or cost', () => {
+  main(spawn, result(ALPHA))
+  draw()
+  const tree = tabAgentTrees.value.get(TAB)!
+  const agents = [...tree.standaloneAgents.values()]
+  expect(agents.length).toBe(2)
+  expect(agents.filter((agent) => agent.totalTokens === undefined)).toHaveLength(1)
+  const text = root.textContent ?? ''
+  expect(text).not.toMatch(/\$\s?0(\.0+)?\b/)
+  expect(text).not.toMatch(/\b0\s?(tok|tokens)\b/i)
+})
+
 it('two finished parallel subagents: each opens its own transcript', () => {
   main(spawn, result(ALPHA), result(BETA))
   draw()
@@ -146,6 +164,71 @@ it('two finished parallel subagents: each opens its own transcript', () => {
   click('Sleep then reply BETA')
   expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, BETA.id)
   expect(root.textContent).toContain(BETA.word)
+})
+
+it('follows a tall batch, respects reading above it and follows again at the end', () => {
+  main(spawn)
+  draw()
+  click('Sleep then reply ALPHA')
+  const reader = root.querySelector<HTMLElement>('[class*="readerBody"]')!
+  let height = 108
+  let top = 0
+  Object.defineProperties(reader, {
+    scrollHeight: { get: () => height },
+    clientHeight: { value: 108 },
+    scrollTop: { get: () => top, set: (y: number) => { top = Math.min(height - 108, y) } },
+  })
+  const append = (id: string) => act(() => {
+    const row = { ...transcript(ALPHA)[1], uuid: id, message: { role: 'assistant', id, content: id } }
+    ingestAgentEntries(TAB, 'general-purpose', [row], 'agent-' + ALPHA.id)
+  })
+  height = 346
+  sub(ALPHA)
+  expect(top).toBe(238)
+  reader.scrollTop -= 24
+  reader.dispatchEvent(new Event('scroll'))
+  height += 16
+  append('reading')
+  expect(top).toBe(214)
+  reader.scrollTop = height
+  reader.dispatchEvent(new Event('scroll'))
+  height += 252
+  append('back-at-end')
+  expect(top).toBe(height - 108)
+})
+
+it('tracks a resized agent transcript with the same rows and stops observing on exit', () => {
+  const callbacks = new Map<Element, () => void>()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private changed: () => void) {}
+    observe(el: Element) { callbacks.set(el, this.changed) }
+    disconnect() { callbacks.clear() }
+  })
+  main(spawn)
+  draw()
+  click('Sleep then reply ALPHA')
+  sub(ALPHA)
+  const reader = root.querySelector<HTMLElement>('[class*="readerBody"]')!
+  let height = 346
+  Object.defineProperties(reader, {
+    scrollHeight: { get: () => height },
+    clientHeight: { value: 108 },
+  })
+  const resize = callbacks.get(reader.firstElementChild!)!
+  resize()
+  expect(reader.scrollTop).toBeGreaterThanOrEqual(238)
+  reader.scrollTop = 100
+  reader.dispatchEvent(new Event('scroll'))
+  height = 514
+  resize()
+  expect(reader.scrollTop).toBe(100)
+  reader.scrollTop = height - 108
+  reader.dispatchEvent(new Event('scroll'))
+  height = 820
+  callbacks.get(reader)!()
+  expect(reader.scrollTop).toBeGreaterThanOrEqual(712)
+  click('Agents')
+  expect(callbacks.size).toBe(0)
 })
 
 it('a running subagent is opened by its Agent call and shows what it wrote so far', () => {

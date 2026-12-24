@@ -1,3 +1,6 @@
+import type { Tagged } from './jsonl-replay'
+import { restoreMessageFileEntry } from './message-file'
+import { sendFrameNow } from './session-wire'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readJsonlLines } from './jsonl-lines'
@@ -13,6 +16,10 @@ export async function handleJsonlSegmentRequest(
     ctx.sendError(ctx.ws, 'Not authenticated')
     return
   }
+  const shown = ctx.sleepingTranscript
+  const session = getSession(ctx.authenticatedSessionId)
+  const root = shown ? shown.root : (session?.conversation?.dir ?? session?.settingsDir)
+  const watcherOf = (id: string) => (shown ? shown.reader() : getSession(id)?.jsonlWatcher)
   const { fromTs, toTs } = msg // WsMsgJsonlSegmentRequest — already narrowed
   if (msg.paged) {
     if (msg.beforePos !== undefined && (!Number.isSafeInteger(msg.beforePos) || msg.beforePos < 0)) {
@@ -20,37 +27,50 @@ export async function handleJsonlSegmentRequest(
       return
     }
     const sessionId = ctx.authenticatedSessionId
-    const watcher = getSession(sessionId)?.jsonlWatcher
+    const watcher = watcherOf(sessionId)
     const file = watcher?.getFilePath()
     try {
       const range = fromTs || toTs ? await watcher?.segmentRange?.(fromTs, toTs) : { lower: 0, upper: Infinity }
       const page =
         file && range
           ? await readHistoryPage(file, Math.min(msg.beforePos ?? Infinity, range.upper), range.lower)
-          : { records: [], nextPos: 0, bytesRead: 0 }
+          : { records: [], nextPos: 0, bytesRead: 0, ...(!file && msg.beforePos ? { unavailable: true } : {}) }
       // A switch or rewrite invalidates the positions captured above.
       if (
         ctx.authenticatedSessionId !== sessionId ||
-        getSession(sessionId)?.jsonlWatcher !== watcher ||
+        watcherOf(sessionId) !== watcher ||
         watcher?.getFilePath() !== file
       )
         return
+      // The file cursor stays in raw log bytes. Restored messages can be much
+      // larger than their receipts, so return the newest suffix that fits.
+      let bytes = 0
+      for (let i = page.records.length - 1; i >= 0; i--) {
+        const row = page.records[i]! as Tagged
+        const restored = restoreMessageFileEntry(row, root)
+        const size = restored === row ? row._posEnd! - row._pos! : Buffer.byteLength(JSON.stringify(restored))
+        if (bytes + size > ctx.SEGMENT_RESPONSE_MAX_BYTES && i < page.records.length - 1) {
+          page.records = page.records.slice(i + 1)
+          page.nextPos = (page.records[0] as Tagged)._pos!
+          break
+        }
+        page.records[i] = restored
+        bytes += size
+      }
       if (ctx.ws.readyState === ctx.ws.OPEN)
-        ctx.ws.send(
-          JSON.stringify({
-            type: 'jsonl:segment-response',
-            fromTs,
-            toTs,
-            ...page,
-            ...(msg.beforePos === undefined ? {} : { beforePos: msg.beforePos }),
-          }),
-        )
+        sendFrameNow(ctx.ws, {
+          type: 'jsonl:segment-response',
+          fromTs,
+          toTs,
+          ...page,
+          ...(msg.beforePos === undefined ? {} : { beforePos: msg.beforePos }),
+        })
     } catch {
       if (ctx.ws.readyState === ctx.ws.OPEN) sendActionError(ctx.ws, 'History page unavailable')
     }
     return
   }
-  const segPath = getSession(ctx.authenticatedSessionId)?.jsonlWatcher?.getFilePath()
+  const segPath = watcherOf(ctx.authenticatedSessionId)?.getFilePath()
   const records: JsonlEntry[] = []
   let truncated = false
   if (segPath) {
@@ -79,26 +99,25 @@ export async function handleJsonlSegmentRequest(
         if ((r as { subtype?: string }).subtype === 'compact_boundary') continue
         if (fromTs && ts < fromTs) continue
         if (toTs && ts >= toTs) continue
-        bytes += line.end - line.start
+        const restored = restoreMessageFileEntry(r, root)
+        bytes += restored === r ? line.end - line.start : Buffer.byteLength(JSON.stringify(restored))
         if (bytes > ctx.SEGMENT_RESPONSE_MAX_BYTES) {
           truncated = true
           break
         }
-        records.push(r)
+        records.push(restored)
       }
     } catch {
       /* fall through — empty result tells the client to reset the view */
     }
   }
   if (ctx.ws.readyState !== ctx.ws.OPEN) return
-  ctx.ws.send(
-    JSON.stringify({
-      type: 'jsonl:segment-response',
-      fromTs,
-      toTs,
-      records,
-      ...(truncated ? { truncated } : {}),
-    }),
-  )
+  sendFrameNow(ctx.ws, {
+    type: 'jsonl:segment-response',
+    fromTs,
+    toTs,
+    records,
+    ...(truncated ? { truncated } : {}),
+  })
   return
 }

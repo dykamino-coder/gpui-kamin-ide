@@ -12,7 +12,7 @@ import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '@kamin/bridge-contr
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import { AntigravityStepStream } from './antigravity-step-stream'
 import { StepLedger, stepRecordLine } from './antigravity-step-ledger'
-import { projectStep, type AntigravityEntry, type NoteLevel as Level } from './antigravity-step-entries'
+import { projectStep, type AntigravityEntry, type NoteLevel as Level, type StepRow } from './antigravity-step-entries'
 import { noteRowFields } from '../hooks/turn-end'
 import type { Cursor } from './antigravity-cursor'
 import { checkedCursor, object } from './antigravity-cursor-validation'
@@ -477,14 +477,15 @@ export class AntigravityTranscript {
     return true
   }
 
-  private noteEntry(uuid: string, text: string, level: Level, interruptedByUser: boolean, timestamp?: string) {
+  private noteEntry(uuid: string, text: string, level: Level, interruptedByUser: boolean, step?: StepRow) {
     return {
       type: 'system',
       uuid,
       parentUuid: this.cursor.parent,
       sessionId: this.nativeId,
       engine: 'antigravity',
-      timestamp: timestamp ?? new Date().toISOString(),
+      timestamp: typeof step?.created_at === 'string' ? step.created_at : new Date().toISOString(),
+      ...(typeof step?.model === 'string' && step.model ? { model: step.model } : {}),
       ...noteRowFields(level, text),
       ...(interruptedByUser ? { interruptedByUser } : {}),
     } satisfies AntigravityEntry
@@ -614,7 +615,6 @@ export class AntigravityTranscript {
     const logicalKey = index !== null ? `step:${index}${branch}` : `record:${ordinal}${branch}`
     const key = index === null && this.replay?.legacyOffsets ? `offset:${offset}` : logicalKey
     let entryOrdinal = 0
-    const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
     const write = (entry: AntigravityEntry, chain = true) => {
       this.replay?.origins.set(entry.uuid, `${logicalKey}:${entryOrdinal++}`)
       const encoded = `${JSON.stringify(entry)}\n`
@@ -637,7 +637,7 @@ export class AntigravityTranscript {
       parent: () => this.cursor.parent,
       write,
       turnNote: (uuid, text, level, interrupted = false) => {
-        if (this.claimTurnNote(level, interrupted)) write(this.noteEntry(uuid, text, level, interrupted, timestamp))
+        if (this.claimTurnNote(level, interrupted)) write(this.noteEntry(uuid, text, level, interrupted, row))
       },
       turnStarted: () => {
         this.cursor.turnError = false

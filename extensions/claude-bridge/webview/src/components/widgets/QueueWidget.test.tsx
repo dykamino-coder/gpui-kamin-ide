@@ -12,7 +12,7 @@ import { QueueWidget } from './QueueWidget'
 // for two minutes; the host's words and the way to the picker never showed.
 
 let root: HTMLDivElement
-const bridge = { openPermissionConsole: vi.fn(), submissionAction: vi.fn(), interruptSession: vi.fn(), invoke: vi.fn() }
+const bridge = { openPermissionConsole: vi.fn(), submissionAction: vi.fn(), interruptSession: vi.fn(), dismissQueued: vi.fn(async () => {}) }
 beforeEach(() => {
   root = document.createElement('div')
   document.body.append(root)
@@ -47,4 +47,31 @@ it('without a panel the held command shows its words and no terminal actions', (
   act(() => render(<QueueWidget />, root))
   expect(root.textContent).toContain('Waiting for the CLI')
   expect(root.textContent).not.toContain('Open terminal')
+})
+
+// Live 20.12 (1.0.188 round): an image sent with no text while a turn ran
+// showed its local upload path in the queue row. The row reads like the title
+// and the notification do: an attachment by its name, never by its path.
+it('a queued attachment shows its name and never its path', () => {
+  const upload = 'C:\\Users\\someone\\AppData\\Local\\Temp\\bridge-upload-ab12cd\\payload\\'
+  const folder = '/tmp/chat-folders/0f8fad5b-d9cb-469f-a165-70867728950e/Отчёты за год/'
+  const queue = (content: string) => {
+    localQueue.value = new Map([['tab', [{ id: 'q', content, enqueuedAt: 0, afterOrd: 0 }]]])
+    act(() => render(<QueueWidget />, root))
+  }
+  queue(`${upload}снимок экрана.png`)
+  expect(root.textContent).toContain('снимок экрана.png')
+  expect(root.textContent).not.toContain('bridge-upload')
+  expect(root.querySelector('.fa-paperclip')).not.toBeNull()
+
+  queue(`look at these\n${upload}report.docx\n${folder}`)
+  expect(root.textContent).toContain('look at these')
+  expect(root.textContent).toContain('report.docx')
+  expect(root.textContent).toContain('Отчёты за год')
+  expect(root.textContent).not.toContain('chat-folders')
+  expect(root.textContent).not.toContain('payload')
+
+  queue('a note that mentions C:\\work\\notes.png in words')
+  expect(root.textContent).toContain('C:\\work\\notes.png')
+  expect(root.querySelector('.fa-paperclip')).toBeNull()
 })

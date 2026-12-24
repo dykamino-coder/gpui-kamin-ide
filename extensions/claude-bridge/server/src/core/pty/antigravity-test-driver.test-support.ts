@@ -16,6 +16,7 @@ import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
 
 interface StartOptions {
+  signal?: AbortSignal
   resume?: PtySession
   deferred?: boolean
   dir?: string
@@ -77,6 +78,7 @@ async function start(options: StartOptions = {}) {
   }
   let output = ''
   const launch: EngineLaunch = {
+    signal: options.signal,
     ws: ws as never,
     userName: 'fixture',
     tokenId: 'fixture',

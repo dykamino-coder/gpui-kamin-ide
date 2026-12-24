@@ -13,6 +13,8 @@ import type { HookHandler, HookMatcher, HookSettings, HookSource } from './types
 import { registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices } from './hook-notices'
+import { withClientGaps } from './client-post-hooks'
+import type { PtySession } from '../types/pty'
 import { matcherForCli } from './tool-names'
 import { conditionForCli } from './hook-condition'
 import { HTTP_HOOK_EVENTS, HTTP_HOOK_RELAY } from './http-hook-answer'
@@ -38,9 +40,15 @@ export function rewriteHooksForCli(
   sessionId: string,
   hooks: HookSettings,
   sourceFn: HookSource | ((m: HookMatcher) => HookSource),
+  client?: Pick<PtySession, 'host' | 'launchConfig'>,
 ): HookSettings {
   const selected = selectEngineHooks('claude', hooks, sourceFn)
-  queueHookNotices(sessionId, 'claude', selected.notices)
+  // With the client known, a hook it cannot run as needed gets its notice too (PP-4).
+  queueHookNotices(
+    sessionId,
+    'claude',
+    client ? withClientGaps('claude', selected, client, sessionId) : selected.notices,
+  )
   const annotated = registerSessionHooks(sessionId, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
   for (const hook of annotated.values()) {
     if (hookCapability('claude', hook.event).mode === 'bridge') hook.bridgeHook = true

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "engine": "claude",
-  "clientVersion": "2.1.336",
+  "clientVersion": "2.1.354",
   "definitions": {
     "reader-paths::cBe": {
       "action": "skip",
@@ -129,7 +129,7 @@
     "reader::agent-name": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::agent-setting": {
@@ -140,7 +140,7 @@
     "reader::ai-title": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::api-request": {
@@ -220,7 +220,7 @@
     "reader::custom-title": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::data-flow-incomplete": {
@@ -296,7 +296,7 @@
     "reader::mode": {
       "action": "process",
       "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::observer-ref": {
@@ -307,7 +307,7 @@
     "reader::permission-mode": {
       "action": "process",
       "reason": "Feeds permissions dropdown sync without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::pr-link": {
@@ -323,7 +323,7 @@
     "reader::queue-operation": {
       "action": "process",
       "reason": "Internal CLI queue bookkeeping tracked by segment-index NON_RENDERING",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::relocated": {
@@ -344,7 +344,7 @@
     "reader::summary": {
       "action": "process",
       "reason": "Session summary metadata indexed server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::system": {
@@ -406,6 +406,18 @@
       "fields": {
         "hash": null,
         "message": null,
+        "message.content": null,
+        "message.content[].type": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "sample::native-history::api-request-route": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "credential": null,
+        "provider": null,
         "sessionId": null,
         "type": null
       }
@@ -481,6 +493,18 @@
           "reason": "Assistant content blocks (text, thinking, tool_use, image), model, stop_reason and usage rendered in chat",
           "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
           "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+        },
+        "message.content": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "message.content[].type": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "message.id": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
         },
         "message.type": {
           "action": "process",
@@ -586,6 +610,10 @@
           "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
         },
+        "attachment.echoWireToolInputs": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
         "attachment.entries": {
           "action": "skip",
           "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
@@ -635,6 +663,10 @@
           "codeRef": "packages/client/session/transcript-model.ts:JsonlEntry"
         },
         "rendered": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "rendered[].content": {
           "action": "skip",
           "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
         },
@@ -710,7 +742,7 @@
     "sample::native-history::mode": {
       "action": "process",
       "reason": "Observed mode record synced to chat store without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "mode": null,
         "sessionId": null,
@@ -720,7 +752,7 @@
     "sample::native-history::permission-mode": {
       "action": "process",
       "reason": "Observed permission-mode record synced to permissions dropdown",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "permissionMode": null,
         "sessionId": null,
@@ -730,7 +762,7 @@
     "sample::native-history::queue-operation": {
       "action": "process",
       "reason": "Observed queue-operation record classified as non-rendering bookkeeping",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "content": null,
         "operation": null,
@@ -935,6 +967,10 @@
           "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
         },
+        "message.content": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
         "origin": {
           "action": "skip",
           "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
@@ -962,6 +998,10 @@
           "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
         },
         "queuePriority": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "rowSource": {
           "action": "skip",
           "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
         },
@@ -1047,7 +1087,7 @@
     "writer::agent-name::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "agentName": null,
         "sessionId": null,
@@ -1066,7 +1106,7 @@
     "writer::ai-title::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "aiTitle": null,
         "sessionId": null,
@@ -1100,7 +1140,7 @@
     "writer::custom-title::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "customTitle": null,
         "sessionId": null,
@@ -1214,7 +1254,7 @@
     "writer::mode::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "mode": null,
         "sessionId": null,
@@ -1361,7 +1401,7 @@
     "writer::permission-mode::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Feeds permissions dropdown sync without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "permissionMode": null,
         "sessionId": null,

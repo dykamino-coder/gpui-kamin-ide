@@ -40,7 +40,7 @@ function geminiLabel(model: string): string | undefined {
 
 type ModelLabel = (model: string) => string | undefined
 const labels: Record<DashboardEngineId, ModelLabel | undefined> = {
-  claude: undefined,
+  claude: (model) => model === 'claude-opus-5-5' ? 'Opus 5.5' : model === 'claude-sonnet-5-5' ? 'Sonnet 5.5' : undefined,
   codex: (model) => codex.get(model),
   antigravity: geminiLabel,
 }

@@ -20,17 +20,18 @@ it('checks only on input activity and removes the deadline and listeners on succ
   const session = { state: 'running', pty: { onExit: vi.fn(() => ({ dispose })) } } as unknown as PtySession
   const ready = vi.fn(() => false)
   const waiting = untilInputReady(session, 30_000, ready)
+  expect(ready).toHaveBeenCalledTimes(2) // Initial read, then close the subscription race.
   await vi.advanceTimersByTimeAsync(29_999)
-  expect(ready).toHaveBeenCalledTimes(1)
+  expect(ready).toHaveBeenCalledTimes(2)
   expect(vi.getTimerCount()).toBe(1)
   ready.mockReturnValue(true)
   inputActivity(session)
   await waiting
-  expect(ready).toHaveBeenCalledTimes(2)
+  expect(ready).toHaveBeenCalledTimes(3)
   expect(vi.getTimerCount()).toBe(0)
   expect(dispose).toHaveBeenCalledOnce()
   inputActivity(session)
-  expect(ready).toHaveBeenCalledTimes(2)
+  expect(ready).toHaveBeenCalledTimes(3)
 })
 
 it.each(['exit', 'deadline'] as const)('cleans up after %s without more readiness reads', async (reason) => {
@@ -52,7 +53,25 @@ it.each(['exit', 'deadline'] as const)('cleans up after %s without more readines
   else await vi.advanceTimersByTimeAsync(1000)
   await waiting
   inputActivity(session)
-  expect(ready).toHaveBeenCalledOnce()
+  expect(ready).toHaveBeenCalledTimes(2)
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('observes readiness reached while installing listeners without waiting for another event', async () => {
+  vi.useFakeTimers()
+  let ready = false
+  const dispose = vi.fn()
+  const session = {
+    state: 'running',
+    pty: {
+      onExit: () => {
+        ready = true
+        return { dispose }
+      },
+    },
+  } as unknown as PtySession
+  await untilInputReady(session, 1000, () => ready, { requireReady: true })
   expect(dispose).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
 })

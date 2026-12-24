@@ -8,7 +8,7 @@ import { ConnectButton } from './ConnectButton'
 import { ExportTranscriptsButton } from './ExportTranscriptsButton'
 import { WhisperSettings } from './WhisperSettings'
 import { Switch } from '../../ui/Switch'
-import { Button } from '../../ui/Button'
+import { BasePromptEditor } from './BasePromptEditor'
 import { hasToken } from '../../../signals/ui'
 import { setConfigAndHandleTokenChange } from '../../../lib/tabs-persist'
 import { serverFetch } from '../../../lib/server-fetch'
@@ -30,25 +30,28 @@ export function SettingsPanel(): JSX.Element {
   const [streamingShowThinking, setStreamingShowThinking] = useState(true)
   const [streamingLoading, setStreamingLoading] = useState(false)
   const [streamingSaveBusy, setStreamingSaveBusy] = useState(false)
-  const [basePrompt, setBasePrompt] = useState('')
-  const [basePromptSaved, setBasePromptSaved] = useState(false)
-
+  const [configuredToken, setConfiguredToken] = useState<string | null>(null)
   // Don't auto-save while the initial getConfig is still populating the form.
   const hydrated = useRef(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
+    let active = true
+    hydrated.current = false
+    setLoadFailed(false)
     bridge.getConfig().then((config) => {
+      if (!active) return
       setServerUrl(config.serverUrl || 'ws://localhost:3456')
       setToken(config.token || '')
+      setConfiguredToken(config.token || '')
       setWhisperUrl(config.whisperUrl || '')
       setWhisperModel(config.whisperModel || '')
       setWhisperToken(config.whisperToken || '')
       hydrated.current = true
-    }).catch(() => { hydrated.current = true })
-    // Standing instructions live outside `config` (keyed by token, so a token
-    // switch can't carry one workspace's prompt into another).
-    bridge.getBasePrompt().then(setBasePrompt).catch(() => { /* none yet */ })
-  }, [bridge])
+    }).catch(() => { if (active) setLoadFailed(true) })
+    return () => { active = false }
+  }, [bridge, retry])
 
   // Persist field edits as they happen (debounced). The panel has no Save
   // button, and the old unmount-only cleanup NEVER ran here: each customize
@@ -65,7 +68,7 @@ export function SettingsPanel(): JSX.Element {
         whisperUrl: whisperUrl || undefined,
         whisperModel: whisperModel || undefined,
         whisperToken: whisperToken || undefined,
-      }).catch(() => {
+      }).then(() => setConfiguredToken(tok)).catch(() => {
         // A delayed save can finish its config read after browser disconnect.
         // Do not replay the mutation; make its unconfirmed outcome visible.
         showToast({ type: 'error', title: 'Settings', message: 'Settings could not be confirmed. Check the connection and try again.' })
@@ -162,6 +165,13 @@ export function SettingsPanel(): JSX.Element {
     } finally { setStreamingSaveBusy(false) }
   }
 
+  if (loadFailed) return (
+    <div class={styles.panel} role="alert">
+      Could not load connection settings.
+      <button onClick={() => setRetry(n => n + 1)}>Retry</button>
+    </div>
+  )
+  if (configuredToken === null) return <div class={styles.panel} role="status">Loading settings…</div>
   return (
     <div class={styles.panel}>
       <SettingsSection title="Connection">
@@ -213,26 +223,7 @@ export function SettingsPanel(): JSX.Element {
             ? "Standing instructions for new sessions in this workspace container. They are added to Bridge's prompt; your project's CLAUDE.md still applies. Takes effect on the next session."
             : "Standing instructions sent with every session on this token. They are added to Bridge's own prompt about files on your machine; your project's CLAUDE.md still applies. Takes effect on the next session."}
         </div>
-        <textarea
-          value={basePrompt}
-          placeholder="e.g. Always answer in Russian. Prefer podman over docker."
-          rows={6}
-          onInput={(e) => { setBasePrompt((e.target as HTMLTextAreaElement).value); setBasePromptSaved(false) }}
-          style="width:100%;box-sizing:border-box;background:var(--bg-mantle);color:var(--text-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:8px 10px;font-family:var(--font-mono);font-size:var(--fs-code);resize:vertical"
-        />
-        <div style="display:flex;align-items:center;gap:10px;padding-top:8px">
-          <Button
-            onClick={() => {
-              void bridge.setBasePrompt(basePrompt).then(() => {
-                setBasePromptSaved(true)
-                showToast({ type: 'success', title: 'Base prompt saved', message: 'Applies to the next session.' })
-              }).catch(() => showToast({ type: 'error', title: 'Base prompt not saved', message: 'Check the connection and try again.' }))
-            }}
-          >
-            Save
-          </Button>
-          {basePromptSaved && <span style="font-size:var(--fs-sm);color:var(--accent-green)">Saved</span>}
-        </div>
+        {configuredToken === token.trim() ? <BasePromptEditor /> : <span role="status">Waiting for connection settings…</span>}
       </SettingsSection>
 
       <SettingsSection title="Session Logs">

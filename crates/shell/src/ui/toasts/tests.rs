@@ -83,6 +83,7 @@ fn ru(n: usize) -> String {
 
 #[gpui::test]
 fn a_long_message_wraps_inside_the_stack_width(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (cards, slot) = layout(
         cx,
         vec![toast("short", "Saved", &[]), toast("long", &ru(200), &[])],
@@ -107,6 +108,7 @@ fn a_long_message_wraps_inside_the_stack_width(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_message_without_spaces_breaks_inside_the_stack_width(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let token = "x".repeat(400);
     let (cards, _) = layout(cx, vec![toast("token", &token, &["Retry", "Copy"])]);
     assert!(
@@ -118,6 +120,7 @@ fn a_message_without_spaces_breaks_inside_the_stack_width(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_very_long_message_stops_growing_at_its_line_limit(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (cards, _) = layout(
         cx,
         vec![toast("four", &ru(1000), &[]), toast("many", &ru(4000), &[])],
@@ -130,6 +133,7 @@ fn a_very_long_message_stops_growing_at_its_line_limit(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_stack_of_eight_keeps_every_card_in_the_slot(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let items = (0..8)
         .map(|i| {
             toast(

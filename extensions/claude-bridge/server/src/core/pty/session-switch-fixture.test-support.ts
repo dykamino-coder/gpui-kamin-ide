@@ -15,10 +15,10 @@ afterEach(() => {
   claudeMonitor.record({ loggedIn: false })
 })
 
-async function switchTo(client: Client, engine: string, model: string) {
+async function switchTo(client: Client, engine: string, model: string, extra: Record<string, unknown> = {}) {
   const from = client.frames.length
   const t0 = performance.now()
-  client.send({ type: 'session:switch-engine', engine, model })
+  client.send({ type: 'session:switch-engine', engine, model, ...extra })
   const restarted = await client.next(
     (f) => f.type === 'session:restarted' || f.type === 'session:engine-switch-failed',
     15_000,

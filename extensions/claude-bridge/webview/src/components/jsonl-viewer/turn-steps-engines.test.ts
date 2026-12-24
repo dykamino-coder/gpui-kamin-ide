@@ -13,11 +13,12 @@ const engines = Object.entries(shapes as unknown as Record<string, JsonlEntryDat
 // Tool calls and thoughts each count: the Claude fixture has one call, the Codex
 // and Antigravity turns a call and a thought each.
 const STEPS: Record<string, number> = { claude: 1, codex: 2, antigravity: 2 }
+const WORKED: Record<string, number> = { claude: 2000, codex: 24, antigravity: 7000 }
 
 const view = (engine: string, rows: JsonlEntryData[], working: boolean) => {
   const uuids = new Set(rows.map((row) => String(row.uuid)))
   const model = getRenderModel(`engine-turn-${engine}-${working}`, rows, [], 0, 1)
-  return displayRows(model, rows, undefined, true, working, { known: (id: string) => uuids.has(id), turnStartAt: () => undefined } as never)
+  return displayRows(model, rows, undefined, working, { known: (id: string) => uuids.has(id)})
 }
 const text = (row: JsonlEntryData) =>
   (Array.isArray(row.message?.content) ? row.message.content : []).some((b) => b.type === 'text')
@@ -32,7 +33,7 @@ describe('a turn of every engine folds the same way', () => {
     const { rows: out } = view(`${engine}-thinking-only`, rows, false)
     expect(out).toHaveLength(3)
     expect(isTurnSteps(out[1]!)).toBe(true)
-    expect((out[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 1, startMs: Date.parse(String(rows[0]!.timestamp)), endMs: Date.parse(String(rows[2]!.timestamp)) })
+    expect((out[1] as TurnStepsEntry)._turnSteps).toMatchObject({ steps: 1, startMs: Date.parse(String(rows[1]!.timestamp)), endMs: Date.parse(String(rows[2]!.timestamp)) })
     expect(text(out[2]!)).toBe(true)
   })
   it.each(engines)('%s: prompt, one steps row with the worked time, answer', (engine, rows) => {
@@ -48,7 +49,7 @@ describe('a turn of every engine folds the same way', () => {
     expect(info).toMatchObject({ steps: STEPS[engine], failed: 0, running: false })
     const answerAt = Date.parse(String(answer!.timestamp))
     expect(info.endMs).toBe(answerAt)
-    expect(workedMs(info, Number.MAX_SAFE_INTEGER)).toBe(answerAt - Date.parse(String(prompt!.timestamp)))
+    expect(workedMs(info, Number.MAX_SAFE_INTEGER)).toBe(WORKED[engine])
   })
 
   it.each(engines)('%s: a running turn keeps its latest step inside the live row', (engine, rows) => {

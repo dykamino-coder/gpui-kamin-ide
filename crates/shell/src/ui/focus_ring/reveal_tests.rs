@@ -117,8 +117,7 @@ fn ring_visible(scroll: &ScrollHandle, cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn keyboard_focus_scrolls_the_session_list_to_the_row(cx: &mut TestAppContext) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
-    reset_for_tests();
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
     let scroll = ScrollHandle::new();

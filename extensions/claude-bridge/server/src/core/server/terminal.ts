@@ -13,6 +13,9 @@ import { terminalStop } from './terminal-stop'
 import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
 import { registeredTimers } from '../utils/registered-timers'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
+import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { consoleWire } from './terminal-wire'
+import { terminalTrustNotice } from './terminal-trust-notice'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
@@ -30,9 +33,9 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
   wss.on('connection', async (ws: WS, request) => {
     if (generation !== sessions.generation) return ws.close()
     let pty: ReturnType<typeof import('node-pty').spawn>
-    let pendingType: EngineTerminalLaunch['typeWhenReady']
-    let release: (() => Promise<void>) | undefined
+    let launch: EngineTerminalLaunch
     let disconnected = false
+    const wireServed = consoleWire(ws)
     const cancelled = () => disconnected || generation !== sessions.generation
     let onDisconnect: (() => void) | undefined
     function disconnectedOnce() {
@@ -43,7 +46,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     ws.once('close', disconnectedOnce)
     ws.on('error', disconnectedOnce)
     function releaseAccount() {
-      return release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
+      return launch?.release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
     }
     function abandonLaunch() {
       const released = releaseAccount()
@@ -51,12 +54,10 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       return released
     }
     try {
-      // Every terminal is a registered engine's declared command: a connection
-      // without one is refused like an unknown pair, never a bare server shell.
+      // Every terminal is a registered engine's declared command, or the
+      // console's declared shell (CONSOLE_SHELL); anything else is refused.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
-      const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
-      release = launch.release
-      pendingType = launch.typeWhenReady
+      launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       if (cancelled()) return abandonLaunch()
       // Resolve the registry pair before loading the native PTY module.
       const nodePty = await loadNodePty()
@@ -69,16 +70,14 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       await releaseAccount()
       if (cancelled()) return
       const msg = err instanceof Error ? err.message : String(err)
-      ws.send(JSON.stringify({ type: 'error', data: `Failed to spawn PTY: ${msg}` }))
+      sendTerminalFrame(ws, { type: 'error', data: `Failed to spawn PTY: ${msg}` })
       ws.close()
       return
     }
 
     const stop = terminalStop(pty)
 
-    // PTY → Browser (trailing-edge debounce + max wait)
-    // Waits for a gap in output before sending, so full TUI redraws arrive as one chunk.
-    // Max wait prevents starvation on continuous output.
+    // PTY → Browser: trailing-edge debounce (a TUI redraw arrives as one chunk) with a max wait.
     let outputBuffer = ''
     let trailTimer: ReturnType<typeof setTimeout> | null = null
     let maxTimer: ReturnType<typeof setTimeout> | null = null
@@ -102,15 +101,15 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       const data = outputBuffer
       outputBuffer = ''
       if (data && !disconnected && ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'output', data }), socketWriteCompleted(ws))
+        sendTerminalFrame(ws, { type: 'output', data }, socketWriteCompleted(ws))
         flow.noteSent(data.length)
       }
     }
     // A launch may name a TUI command to type once the CLI shows its input prompt.
     const autoType =
-      pendingType &&
+      launch.typeWhenReady &&
       typeWhenReady({
-        ...pendingType,
+        ...launch.typeWhenReady,
         write: (data) => {
           if (exited || disconnected) throw new Error('Console closed')
           pty.write(data)
@@ -118,12 +117,15 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
         // Outside the TUI's screen: its next redraw would overwrite text in the stream.
         hint: (message) => {
           if (!exited && !disconnected && ws.readyState === WS.OPEN)
-            ws.send(JSON.stringify({ type: 'notice', data: message }))
+            sendTerminalFrame(ws, { type: 'notice', data: message })
         },
       })
+    const trustNotice = terminalTrustNotice(request.url, ws)
     pty.onData((data: string) => {
       if (exited || disconnected) return
+      launch.observe?.output(data)
       autoType?.output(data)
+      trustNotice(data)
       outputBuffer += data
       // Reuse both handles throughout a burst, keeping the 32 ms cap fixed.
       if (trailTimer) trailTimer.refresh()
@@ -131,9 +133,10 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       maxTimer ??= setTimeout(flushOutput, 32)
     })
 
-    pty.onExit(({ exitCode }: { exitCode: number }) => {
+    pty.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
       if (exited) return
       exited = true
+      if (!signal && !cancelled()) launch.observe?.exit(exitCode)
       flow.dispose()
       stop.finish()
       cancelRedraw()
@@ -144,7 +147,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       // Flush the pending tail before the final exit frame.
       flushOutput()
       if (!disconnected && ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'exit', code: exitCode }))
+        sendTerminalFrame(ws, { type: 'exit', code: exitCode })
         ws.close()
       }
     })
@@ -173,20 +176,21 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     ws.on('message', (raw: Buffer | string) => {
       if (disconnected || exited) return
       try {
-        const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
-        if (msg.type === 'input' && typeof msg.data === 'string') {
+        const msg = readTerminalClientFrame(typeof raw === 'string' ? raw : raw.toString())
+        if (msg && !wireServed(msg)) return
+        if (msg?.type === 'input') {
           // The client marks keyboard and paste input; xterm's automatic replies
           // to the CLI's queries (device attributes, colours, focus, mouse) are not.
           if (msg.user === true) autoType?.userInput()
           pty.write(msg.data)
-        } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
+        } else if (msg?.type === 'resize') {
           // The browser's size is the size: a redraw in flight must not put the old one back.
           cancelRedraw()
           size = { cols: Math.max(1, msg.cols), rows: Math.max(1, msg.rows) }
           pty.resize(size.cols, size.rows)
-        } else if (msg.type === 'refresh') {
+        } else if (msg?.type === 'refresh') {
           redraw()
-        } else if (msg.type === 'drawn') {
+        } else if (msg?.type === 'drawn') {
           flow.noteTaken(msg.total)
         }
       } catch {

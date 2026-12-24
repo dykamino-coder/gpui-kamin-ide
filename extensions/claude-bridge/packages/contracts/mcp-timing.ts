@@ -1,9 +1,2 @@
-/** Client-side durations in ms. The two optional waits are included in their
- * parent phases so an older server can still account for the entire call. */
-export interface ClientTiming {
-  queuedMs: number
-  permissionWaitMs?: number
-  toolMs: number
-  taskHookMs?: number
-  totalMs: number
-}
+// Client-side MCP call durations, declared with the SDK that measures them.
+export type { ClientTiming } from '@kamin/bridge-client/protocol'

@@ -23,7 +23,7 @@ export class PromptFooter {
   private lastOutputAt = 0
   private redrawnAt = 0
   private redraws = 0
-  private revision = -1
+  private observation = ''
   private unsubscribe: () => void
   private settled?: ReturnType<typeof setTimeout>
   private repaint?: ReturnType<typeof setTimeout>
@@ -31,8 +31,9 @@ export class PromptFooter {
   constructor(private readonly options: PromptFooterOptions) {
     this.screen = options.screen ?? new TerminalInputScreen(options.grammar)
     this.unsubscribe = this.screen.subscribe((facts) => {
-      if (facts.revision === this.revision) return
-      this.revision = facts.revision
+      const observation = `${facts.revision}:${facts.kind}:${facts.complete}`
+      if (observation === this.observation) return
+      this.observation = observation
       timers.clearTimeout(this.settled)
       timers.clearTimeout(this.repaint)
       this.repaint = undefined
@@ -42,6 +43,10 @@ export class PromptFooter {
         this.redraws = 0
         if (!this.options.changed) return
         this.settled = timers.setTimeout(() => this.settlePrompt(), SETTLE_MS).unref()
+      } else {
+        // Busy readiness and loss of input ownership change queue actions
+        // immediately, including partial frames with an unchanged revision.
+        this.options.changed?.()
       }
     })
   }

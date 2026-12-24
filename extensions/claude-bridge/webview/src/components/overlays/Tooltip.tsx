@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useEffect } from 'preact/hooks'
+import { postToFrameHost } from '../../lib/webview-api'
 
 // Embedded views delegate to their parent so hints can cross iframe edges.
 // In native CEF and standalone workspace windows parent === self.
@@ -13,12 +14,7 @@ export function timedTooltip(read: () => { text: string; nextMs: number }) {
 }
 
 function postTooltip(text: string, rect?: DOMRect): void {
-  try {
-    parent.postMessage(
-      { __kaminTooltip: true, text, rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } : undefined },
-      '*',
-    )
-  } catch { /* not embedded in a host that handles it — no tooltip */ }
+  postToFrameHost({ __kaminTooltip: true, text, rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } : undefined })
 }
 
 function place(box: HTMLElement, rect: DOMRect): void {

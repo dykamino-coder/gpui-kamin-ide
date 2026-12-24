@@ -26,12 +26,13 @@ it('persists a confirmed sign-out after a previous successful turn across ordina
   expect(antigravityAccount().loggedIn).toBe(false)
 })
 it('uses only file metadata and exposes a safe reason when the check fails', () => {
-  vi.spyOn(fs, 'readdirSync').mockReturnValue(['antigravity-oauth-token'] as never)
-  vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true, size: 10 } as never)
+  const list = vi.spyOn(fs, 'readdirSync')
+  vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true, size: 10, mtimeMs: 1 } as never)
   const read = vi.spyOn(fs, 'readFileSync')
   expect(antigravityAccount(true)).toEqual({ loggedIn: true, error: null })
   expect(read).not.toHaveBeenCalled()
-  vi.mocked(fs.readdirSync).mockImplementation(() => {
+  expect(list).not.toHaveBeenCalled()
+  vi.mocked(fs.statSync).mockImplementation(() => {
     throw Object.assign(new Error('private path'), { code: 'EACCES' })
   })
   expect(antigravityAccount(true)).toEqual({
@@ -78,17 +79,58 @@ it('shows no TLS setting for engines whose connections the Bridge does not make'
   expect((await claudeCardDriver.details(false)).network).toHaveProperty('tlsVerify')
   expect(codexCardDriver.details).toBeTypeOf('function')
 })
-it('lets chats back in once a token is written after the CLI asked for a sign-in', () => {
+it.each(['.', '.gemini/antigravity-cli'])('reconciles a new credential in %s after a refusal', (storage) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-token-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
-  observeAntigravitySignIn(false)
-  expect(antigravityObservedSignIn()).toBe(false)
-  const dir = path.join(home, '.gemini/antigravity-cli')
-  fs.mkdirSync(dir, { recursive: true })
-  const token = path.join(dir, 'antigravity-oauth-token')
-  fs.writeFileSync(token, 'x')
-  fs.utimesSync(token, new Date(Date.now() + 5000), new Date(Date.now() + 5000))
-  expect(antigravityObservedSignIn()).toBeNull()
-  expect(antigravityAccount()).toEqual({ loggedIn: true, error: null })
-  fs.rmSync(home, { recursive: true, force: true })
+  try {
+    observeAntigravitySignIn(false)
+    expect(antigravityObservedSignIn()).toBe(false)
+    const dir = path.join(home, storage)
+    fs.mkdirSync(dir, { recursive: true })
+    const token = path.join(dir, 'antigravity-oauth-token')
+    fs.writeFileSync(token, 'x')
+    fs.utimesSync(token, new Date(Date.now() + 5000), new Date(Date.now() + 5000))
+    expect(antigravityObservedSignIn()).toBeNull()
+    expect(antigravityAccount()).toEqual({ loggedIn: true, error: null })
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+it('ignores empty files and does not let stale metadata undo an explicit sign-out', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-account-'))
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
+  try {
+    const file = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, '')
+    observeAntigravitySignIn(false)
+    const later = new Date(Date.now() + 5000)
+    fs.utimesSync(file, later, later)
+    expect(antigravityObservedSignIn()).toBe(false)
+    fs.writeFileSync(file, 'fixture')
+    fs.utimesSync(file, new Date(1000), new Date(1000))
+    expect(antigravityAccount(true).loggedIn).toBe(false)
+    expect(antigravityObservedSignIn()).toBe(false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+it('remembers removal of a recognized store even after a positive admin status', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-logout-'))
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
+  const file = path.join(home, 'antigravity-oauth-token')
+  try {
+    observeAntigravitySignIn(true, 'admin')
+    expect(antigravityAccount(true).loggedIn).toBe(true)
+    fs.writeFileSync(file, 'fixture')
+    expect(antigravityAccount(true).loggedIn).toBe(true)
+    observeAntigravitySignIn(true, 'admin')
+    fs.unlinkSync(file)
+    expect(antigravityAccount(true).loggedIn).toBe(false)
+    expect(antigravityObservedSignIn()).toBe(false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })

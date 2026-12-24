@@ -22,6 +22,17 @@
     }
   },
   {
+    "id": "api:attachConsole",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:pty-attach"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:browseMarketplace",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -206,7 +217,7 @@
       "invoke:bridge:create-token"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -232,6 +243,17 @@
     }
   },
   {
+    "id": "api:denyMcp",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:mcp-deny"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
     "id": "api:disconnect",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -251,6 +273,17 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
+    }
+  },
+  {
+    "id": "api:dismissQueued",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:queue-dismiss"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -394,6 +427,17 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
+    }
+  },
+  {
+    "id": "api:getHomeSync",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:home-sync:get"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -574,6 +618,17 @@
     }
   },
   {
+    "id": "api:pluginCompatibility",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:plugins:compatibility"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
     "id": "api:getPluginContents",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -660,6 +715,17 @@
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:getWorkspaceDraft",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:draft:get"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -850,6 +916,29 @@
     }
   },
   {
+    "id": "api:openWorkspaceLocation",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "Only a desktop chat can open a file in the native project editor.",
+    "evidence": "packages/host/workspace-location.ts",
+    "routes": [
+      "invoke:open-workspace-location"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:reportRendererSample",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:diag:renderer-sample"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
     "id": "api:resolveKeptRefusal",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -858,6 +947,28 @@
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
+    "id": "api:respondMcp",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:mcp-respond"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
+    "id": "api:setHomeSync",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:home-sync:set"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -891,6 +1002,17 @@
     ],
     "sources": {
       "packages/contracts/api-session.ts": 1
+    }
+  },
+  {
+    "id": "api:updateWorkspaceDraft",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:draft:update"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1173,8 +1295,9 @@
   },
   {
     "id": "api:onQuestionUndelivered",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "Legacy answer-drop subscription has no producer: the shared question outbox retains and retries answers after reconnect.",
+    "evidence": "packages/client/host/elicitations.ts",
     "routes": [
       "event:question-undelivered"
     ],
@@ -1252,7 +1375,7 @@
     "id": "api:onConfigReady",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:config-ready"
     ],
@@ -1286,7 +1409,7 @@
     "id": "api:onCwdChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:cwd-changed"
     ],
@@ -1509,7 +1632,7 @@
     "id": "api:onMcpLoading",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:mcp:loading"
     ],
@@ -1532,7 +1655,7 @@
     "id": "api:onMcpReady",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:mcp:ready"
     ],
@@ -1571,6 +1694,17 @@
     ],
     "sources": {
       "packages/contracts/api-mcp-servers.ts": 1
+    }
+  },
+  {
+    "id": "api:onMessageDisplay",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:jsonl-display"
+    ],
+    "sources": {
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1651,6 +1785,17 @@
     }
   },
   {
+    "id": "api:onOutputMissed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:pty-missed"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:onPermissionRequest",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1678,6 +1823,28 @@
     "provider": "routes",
     "routes": [
       "event:plugin-hooks:awaiting-approval"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:onPluginCompatibilityChanged",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:plugins:compatibility-changed"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
+    "id": "api:onPluginHooksReviewed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:plugin-hooks:reviewed"
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1
@@ -1726,12 +1893,12 @@
     "id": "api:onSavedSessionsChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:saved-sessions:changed"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1768,11 +1935,33 @@
     }
   },
   {
+    "id": "api:onEngineSwitchProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:engine-switch-progress"
+    ],
+    "sources": {
+      "packages/contracts/api-session.ts": 1
+    }
+  },
+  {
     "id": "api:onSessionTitle",
     "status": "supported-in-browser-host",
     "provider": "routes",
     "routes": [
       "event:session:title"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
+    "id": "api:onSessionCost",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:session:cost"
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1
@@ -1919,7 +2108,7 @@
       "send:bridge:open-chat"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1972,7 +2161,9 @@
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
     "evidence": "packages/host/core-ipc.ts",
-    "routes": [],
+    "routes": [
+      "send:vscode:open"
+    ],
     "sources": {
       "packages/contracts/api-app.ts": 1
     }
@@ -2531,7 +2722,7 @@
       "invoke:bridge:server-fetch"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2542,7 +2733,7 @@
       "invoke:bridge:server-version"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2678,7 +2869,7 @@
       "send:show-notification"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {

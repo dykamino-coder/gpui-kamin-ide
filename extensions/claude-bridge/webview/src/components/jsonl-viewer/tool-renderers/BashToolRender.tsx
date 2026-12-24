@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { activeTabId } from '../../../signals/tabs'
 import { showToast } from '../../../signals/toasts'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 
 interface BashInput {
   command?: string
@@ -25,12 +25,11 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
     const tabId = activeTabId.value
     if (!tabId || !command) return
     bridge.submitText(tabId, command)
-    showToast({ type: 'info', title: 'Re-running', message: command.slice(0, 80), duration: 2500 })
   }
 
   function copyCommand(): void {
     if (!command) return
-    void copyWithToast(command, 'Copied command')
+    void copyWithFeedback(command, 'Copied command')
   }
 
   function useAsInput(): void {
@@ -95,14 +94,14 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
 
   function copyOutput(): void {
     if (!text) return
-    void copyWithToast(text, 'Copied output')
+    void copyWithFeedback(text, 'Copied output')
   }
 
   function shareAsMarkdown(): void {
     // Reconstruct command + output as a self-contained markdown block —
     // useful for pasting into a bug report, slack, or doc.
     const md = '```\n' + text + '\n```'
-    void copyWithToast(md, 'Copied as markdown')
+    void copyWithFeedback(md, 'Copied as markdown')
   }
 
   function useOutputAsInput(): void {

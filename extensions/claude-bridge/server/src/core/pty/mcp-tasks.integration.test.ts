@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
-import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
+import { McpTaskStore, TASK_LIMITS, taskView, type TaskRecord } from './mcp-task-store'
 import { mcpInstructions } from './mcp-instructions'
 import * as toolHooks from '../hooks/codex-tool-hooks'
 
@@ -216,6 +216,71 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       }
     },
   )
+
+  it('ends the calls of a client that never comes back within the detach window, with the reason and no re-run', async () => {
+    const owner = session.mcpEndpoint!.id
+    // The app was killed and never relaunched: one call it accepted, one it never received.
+    const delivered = await create('sleep 150')
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === delivered)).toBe(
+        true,
+      ),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: delivered, taskOwner: owner, executorId, state: 'running' })
+    Object.assign(session.ws, { readyState: 0 })
+    const undelivered = (await tasks.mcpTasks.create(owner, 'Bash', { command: 'never offered' })).taskId
+    mock.send.mockClear()
+    await tasks.settleAbandonedTasks(session, 10 * 60 * 1000)
+    const ended = (await tasks.mcpTasks.get(owner, delivered))!
+    expect(ended.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('did not come back within 10 minutes') }],
+    })
+    expect(taskView(ended).status).not.toBe('working')
+    expect(taskView((await tasks.mcpTasks.get(owner, undelivered))!).status).toBe('cancelled')
+    // Nobody is there to run it again: nothing is offered.
+    expect(mock.send.mock.calls.filter(([, frame]) => frame.type === 'mcp:call')).toEqual([])
+  })
+
+  it('fails a command whose app was killed mid-run with the reason, and runs a read again (INC-2026-0186)', async () => {
+    const { settleLostTask, LOST_RUN_REASON } = await import('./mcp-task-lost')
+    const owner = session.mcpEndpoint!.id
+    // The killed app had accepted a Bash command; the relaunched app's journal reports it lost.
+    const id = await create('sleep 150')
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id)).toBe(true),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: owner, executorId, state: 'running' })
+    await settleLostTask(session, { requestId: id, taskOwner: owner, executorId })
+    const failed = await tasks.mcpTasks.get(owner, id)
+    expect(JSON.stringify(failed?.result)).toContain('closed or restarted before the call finished')
+    expect(failed?.result).toMatchObject({ isError: true, content: [{ text: LOST_RUN_REASON }] })
+    // Not pending any more: the agent waiting on it gets an answer.
+    expect(failed && taskView(failed).status).not.toBe('working')
+    // A lost receipt from another executor, or for a settled task, changes nothing.
+    await settleLostTask(session, {
+      requestId: id,
+      taskOwner: owner,
+      executorId: '22222222-2222-4222-8222-222222222222',
+    })
+    expect((await tasks.mcpTasks.get(owner, id))?.result).toEqual(failed?.result)
+
+    // A call that only reads is offered again to the new instance, marked as a re-run.
+    const readId = (await tasks.mcpTasks.create(owner, 'Read', { file_path: '/synthetic' })).taskId
+    deliveryTick()
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === readId)).toBe(
+        true,
+      ),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: readId, taskOwner: owner, executorId, state: 'running' })
+    mock.send.mockClear()
+    await settleLostTask(session, { requestId: readId, taskOwner: owner, executorId })
+    expect(mock.send.mock.calls.map(([, frame]) => frame)).toEqual([
+      expect.objectContaining({ type: 'mcp:call', requestId: readId, toolName: 'Read', rerunLost: true, executorId }),
+    ])
+    expect(taskView((await tasks.mcpTasks.get(owner, readId))!).status).toBe('working')
+  })
 
   it.each(['running', 'indeterminate'] as const)(
     'reconciles accepted %s commands with bounded identifier-only traffic',
@@ -698,6 +763,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       expect(mock.send).toHaveBeenCalledWith(session.ws, expect.objectContaining({ type: 'mcp:call', requestId: id })),
     )
     expect((await (await request('tasks/cancel', { taskId: id })).json()).result.resultType).toBe('complete')
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.cancelReason).toBe('cli')
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(session.ws, {
         type: 'mcp:cancel',
@@ -734,6 +800,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)).toMatchObject({
       status: 'working',
       cancelRequested: true,
+      cancelReason: 'agent',
     })
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(session.ws, {
@@ -771,7 +838,12 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, undelivered)).toMatchObject({
       status: 'cancelled',
       input: {},
+      cancelReason: 'session-ended',
     })
+    // The CLI shows this instead of its default "Task was cancelled by the server" (owner report, 1.0.182).
+    expect(taskView((await tasks.mcpTasks.get(session.mcpEndpoint!.id, undelivered))!).statusMessage).toMatch(
+      /chat session ended/,
+    )
     expect((await tasks.mcpTasks.get(other.id, foreign.taskId))?.status).toBe('working')
     ready()
     await settle({
@@ -831,7 +903,8 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
   })
   it('acknowledges a subscription and sends the complete terminal result', async () => {
     const id = await create()
-    const response = await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+    // Repeated ids refer to the same task, not multiple initial events.
+    const response = await request('subscriptions/listen', { notifications: { taskIds: [id, id] } })
     const reader = response.body!.getReader()
     const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes)
     expect(decode((await reader.read()).value)).toContain('notifications/subscriptions/acknowledged')
@@ -850,6 +923,63 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     closeToolNotificationStream(session.id)
     expect(decode((await reader.read()).value)).toContain('"result":{"resultType":"complete"}')
     expect((await reader.read()).done).toBe(true)
+  })
+  it('keeps a completion queued between the first read and opening the subscription', async () => {
+    const id = await create()
+    const store = tasks.mcpTasks as unknown as { read(task: TaskRecord): Promise<TaskRecord> }
+    const read = store.read.bind(store)
+    let finished: Promise<boolean> | undefined
+    const hook = vi.spyOn(store, 'read').mockImplementation(async (task) => {
+      const snapshot = await read(task)
+      if (task.taskId === id && !finished)
+        finished = settle({
+          type: 'mcp:response',
+          requestId: id,
+          taskOwner: session.mcpEndpoint!.id,
+          result: 'queued-result',
+        })
+      return snapshot
+    })
+    const { closeToolNotificationStream } = await import('./mcp-tool-notify')
+    try {
+      const response = await request('subscriptions/listen', { notifications: { taskIds: [id, 'unknown'] } })
+      expect(await finished).toBe(true)
+      closeToolNotificationStream(session.id)
+      const events = await response.text()
+      expect(events).toContain('working')
+      expect(events).toContain('queued-result')
+    } finally {
+      hook.mockRestore()
+      closeToolNotificationStream(session.id)
+    }
+  })
+  it('replays a large completed task once without signalling a command change', async () => {
+    const id = await create()
+    const result = 'x'.repeat(128 * 1024) + 'end-of-result'
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result })
+    const { onCommandsChanged } = await import('./commands-change')
+    const changed = vi.fn()
+    const off = onCommandsChanged(changed)
+    const store = tasks.mcpTasks as unknown as { read(task: TaskRecord): Promise<TaskRecord> }
+    const get = vi.spyOn(store, 'read')
+    try {
+      const listen = (count: number) =>
+        request('subscriptions/listen', { notifications: { taskIds: Array(count).fill(id) } })
+      expect((await listen(65)).status).toBe(400)
+      const response = await listen(64)
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(changed).not.toHaveBeenCalled()
+      const reader = response.body!.getReader()
+      try {
+        await reader.read() // subscription acknowledgement
+        expect(new TextDecoder().decode((await reader.read()).value)).toContain('end-of-result')
+      } finally {
+        await reader.cancel()
+      }
+    } finally {
+      off()
+      get.mockRestore()
+    }
   })
   it('does not swallow request id zero as an unknown notification', async () => {
     expect((await request('unknown/method', {}, true, 0)).status).toBe(404)

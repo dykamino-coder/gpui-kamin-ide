@@ -5,7 +5,7 @@
 
 export type ServerType = 'stdio' | 'http' | 'sse' | 'ws'
 
-export type PresetKey = 'figma' | 'context7' | 'playwright' | 'pencil' | 'chrome-devtools'
+export type PresetKey = 'github' | 'figma' | 'context7' | 'playwright' | 'pencil' | 'chrome-devtools'
 
 export interface PresetContext {
   setName: (v: string) => void
@@ -29,6 +29,8 @@ export interface PresetDefinition {
   accent: string
   apply: (ctx: PresetContext) => void
 }
+
+export const GITHUB_INSTALL = 'kamin:github-mcp-server'
 
 export const PRESETS: PresetDefinition[] = [
   {
@@ -88,6 +90,23 @@ export const PRESETS: PresetDefinition[] = [
       ctx.setType('http')
       ctx.setUrl('http://localhost:3100/mcp')
       ctx.setHeaders('')
+      ctx.setUseOAuth(false)
+    },
+  },
+  {
+    key: 'github',
+    label: 'GitHub',
+    icon: 'fab fa-github',
+    accent: 'var(--text-primary)',
+    apply: (ctx) => {
+      ctx.setName('github')
+      ctx.setType('stdio')
+      ctx.setCommand(GITHUB_INSTALL)
+      ctx.setArgs('stdio,--read-only')
+      ctx.setEnv(JSON.stringify({
+        GITHUB_OAUTH_SCOPES: 'repo,read:user',
+        GITHUB_TOOLSETS: 'context,repos,pull_requests,issues,actions',
+      }))
       ctx.setUseOAuth(false)
     },
   },

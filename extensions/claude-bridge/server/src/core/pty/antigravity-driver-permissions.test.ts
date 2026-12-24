@@ -73,6 +73,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     expect(argv).toEqual([
       '--model',
       'fake-google-model',
+      '--no-server',
       '--log-file',
       path.join(plain.session.settingsDir, 'cli-debug.log'),
     ])
@@ -85,6 +86,11 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     await expect(
       start({ dir: path.join(root, 'foreign-log'), config: { extraArgs: ['--log-file=/tmp/foreign.log'] } }),
     ).rejects.toThrow('The session owns its Antigravity log file.')
+    for (const flag of ['--server', '--no-server=false', '--hub', '--hub-port=4400']) {
+      await expect(start({ dir: path.join(root, flag), config: { extraArgs: [flag] } })).rejects.toThrow(
+        'owns its Antigravity server mode',
+      )
+    }
     for (const extraArgs of [['--input-format', 'stream-json'], ['--output-format=stream-json'], ['-p=hello']]) {
       await expect(start({ dir: path.join(root, extraArgs[0]!), config: { extraArgs } })).rejects.toThrow(
         'requires interactive terminal',

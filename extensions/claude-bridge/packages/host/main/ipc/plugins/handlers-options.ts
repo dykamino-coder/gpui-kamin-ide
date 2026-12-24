@@ -4,7 +4,8 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '../../json-settings'
-import fs from 'fs'
+import { installedPluginDir } from '../../plugins/installed'
+import { readPluginJson } from '../../plugins/json-file'
 import os from 'os'
 import { readEffectivePluginManifest } from '../../plugin-helpers'
 
@@ -37,23 +38,15 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     if (typeof pluginId !== 'string' || !pluginId.includes('@')) {
       return { schema: {}, values: {}, sensitiveKeys: [] }
     }
-    const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    let installPath = ''
-    try {
-      const data = JSON.parse(fs.readFileSync(pluginsFile, 'utf-8'))
-      installPath = data?.plugins?.[pluginId]?.[0]?.installPath || ''
-    } catch {}
+    const installPath = installedPluginDir(pluginId)
     if (!installPath) return { schema: {}, values: {}, sensitiveKeys: [] }
     const at = pluginId.lastIndexOf('@')
     const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1))
     const schema = (manifest?.userConfig && typeof manifest.userConfig === 'object') ? manifest.userConfig : {}
 
     const nonSensitive: Record<string, unknown> = {}
-    try {
-      const settings = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf-8'))
-      const opts = settings?.pluginConfigs?.[pluginId]?.options
-      if (opts && typeof opts === 'object') Object.assign(nonSensitive, opts)
-    } catch {}
+    const opts = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.pluginConfigs?.[pluginId]?.options
+    if (opts && typeof opts === 'object') Object.assign(nonSensitive, opts)
     const sensitiveKeys: string[] = []
     for (const [k, s] of Object.entries(schema)) {
       if (s && typeof s === 'object' && (s as any).sensitive === true && !sensitiveKeys.includes(k)) {
@@ -74,12 +67,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     }
     if (!values || typeof values !== 'object') throw new Error('Invalid values')
 
-    const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    let installPath = ''
-    try {
-      const data = JSON.parse(fs.readFileSync(pluginsFile, 'utf-8'))
-      installPath = data?.plugins?.[pluginId]?.[0]?.installPath || ''
-    } catch {}
+    const installPath = installedPluginDir(pluginId)
     let schema: Record<string, any> = {}
     if (installPath) {
       const at = pluginId.lastIndexOf('@')

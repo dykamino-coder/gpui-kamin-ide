@@ -29,15 +29,15 @@ BROWSER_CLIENT = r"(?:packages/)?browser-client/src/"
 CLIENT_SIDE = rf"^(?:packages/(?:client|host)/|extension/src/|webview/src/|{BROWSER_CLIENT}|workspace/src/|server/src/ui/)"
 MESSAGE_LISTENER = re.compile(r"""\.on\(\s*['"]message['"]|\.onmessage\s*=|addEventListener\(\s*['"]message['"]""")
 FRAME_FILES = re.compile(
-    r"^(?:server/src/core/pty/session-ws[^/]*\.ts|server/src/core/server/(?:ws|terminal)\.ts"
-    r"|packages/client/host/(?:elicitation-relay|session-close)\.ts|packages/client/node/[^/]+\.ts)$")
+    r"^(?:server/src/core/server/(?:ws|terminal)\.ts"
+    r"|packages/client/node/[^/]+\.ts)$")
 
 # kind -> (pattern, files in scope, channel modules that own the raw call)
 KINDS = {
     "socket-send": (
         re.compile(r"(?:\b(?:ws|socket|sock)\??|\blink\.socket)\.send\("),
         re.compile(rf"^(?:server/src/|packages/(?:client|host)/|workspace/src/|{BROWSER_CLIENT})"),
-        re.compile(rf"^(?:server/src/core/pty/session-io\.ts|packages/client/transport/|workspace/src/socket-frames\.ts"
+        re.compile(rf"^(?:server/src/core/pty/session-(?:io|wire)\.ts|packages/client/(?:transport|node)/|workspace/src/socket-frames\.ts"
                    rf"|{BROWSER_CLIENT}socket\.ts|packages/host/main/mcp/transports/)"),
     ),
     "webcontents-send": (
@@ -53,15 +53,19 @@ KINDS = {
     "fetch": (
         re.compile(r"\bfetch\("),
         re.compile(CLIENT_SIDE),
-        # Third-party HTTP, not a Bridge route: MCP servers, the web tool, transcription.
-        re.compile(r"^packages/host/(?:main/mcp/transports/|main/mcp/tools/web\.ts$|transcription\.ts$)"),
+        # The one Bridge HTTP client (http.ts, the route-free http-client.ts and its
+        # runtime fetch in http-wire.ts; routes: http-routes.ts), and third-party HTTP, not a
+        # Bridge route: MCP servers, the web tool, transcription, the preview dev server.
+        re.compile(rf"^(?:packages/client/transport/http(?:-client|-wire)?\.ts$"
+                   rf"|packages/host/(?:main/mcp/transports/|main/mcp/tools/web\.ts$|transcription\.ts$)"
+                   rf"|{BROWSER_CLIENT}preview/dev-server\.ts$)"),
     ),
     "frame-parse": (
         re.compile(r"JSON\.parse\("),
         re.compile(r"^(?:server/src/|packages/|extension/src/|webview/src/|browser-client/src/|workspace/src/)"),
         re.compile(rf"^(?:packages/client/transport/|server/src/core/pty/session-wire\.ts|workspace/src/socket-frames\.ts"
                    rf"|packages/contracts/|{BROWSER_CLIENT}socket\.ts|server/src/core/pty/cli-mod-transport\.ts"
-                   rf"|packages/host/main/mcp/transports/)"),
+                   rf"|packages/host/main/mcp/transports/|{BROWSER_CLIENT}preview/dev-server\.ts$)"),
     ),
 }
 COMMENT = re.compile(r"^\s*(?://|\*|/\*)")

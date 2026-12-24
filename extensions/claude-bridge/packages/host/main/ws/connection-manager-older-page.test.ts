@@ -15,7 +15,7 @@ function offline(readRange: (beforePos: number, count: number) => Promise<unknow
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
     { webContents: { send: publish } } as any, 'tab')
   managers.push(manager)
-  ;(manager as any).mirror = { readRange, close: async () => {} }
+  ;(manager as any).history.mirror = { readRange, close: async () => {} }
   const pages = () => publish.mock.calls.filter(([channel]) => channel === 'jsonl:older-page').map(call => call[2])
   return { manager, pages }
 }

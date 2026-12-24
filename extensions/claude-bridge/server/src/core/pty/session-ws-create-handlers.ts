@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
@@ -19,6 +20,7 @@ import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { attachLiveSession, claimPreviousSession } from './session-ws-live'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
+import { startupStep } from './session-startup'
 export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage<'session:create'>): Promise<void> {
   // INC-2026-0070: a create carries no conversation id by definition —
   // the journal shows whether a tab asked for a fresh session.
@@ -26,7 +28,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
   const operation = ctx.beginStartup('replace_start')
   try {
     // Authenticate token
-    const resolved = await resolveToken(msg.token)
+    const resolved = await startupStep(operation.signal, 'Authenticating session', () => resolveToken(msg.token))
     if (!ctx.ownsStartup(operation)) return
     if (!resolved) {
       ctx.sendError(ctx.ws, 'Invalid token', 4001, 'Invalid token')
@@ -41,7 +43,11 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
       // with a notice. Older clients send no engine and keep Claude;
       // an engine this server does not run is refused.
       const requested = requestedEngine(msg.engine)
-      const engineChoice = requested ? await chooseEngineForNewChat(requested, { runtime: codexRuntime() }) : null
+      const engineChoice = requested
+        ? await startupStep(operation.signal, 'Selecting engine', () =>
+            chooseEngineForNewChat(requested, { runtime: codexRuntime() }),
+          )
+        : null
       if (!ctx.ownsStartup(operation)) return
       const sameEngine = !requested || engineChoice?.engine === requested
       const model = sameEngine && isSafeModelId(msg.model) ? msg.model : undefined
@@ -61,27 +67,39 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
         return
       }
       const bearerHash = tokenHash(msg.token)
-      const session = await createSession(ctx.ws, resolved.userName, resolved.tokenId, {
-        // Explicit per chat: clients send the user's main agent (agent:preferences).
-        ...(engineChoice ? { engine: engineChoice.engine } : {}),
-        cwd: msg.cwd,
-        workspacePermission: workspacePermission(msg.workspacePermission),
-        cols: msg.cols,
-        rows: msg.rows,
-        // Model and effort belong to the requested engine, even when both support the same level.
-        effort: sameEngine && typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
-        ...(model ? { model } : {}),
-        basePrompt: msg.basePrompt,
-        ...ctx.thinkingDisplayChoice(msg.thinkingDisplay),
-        transcriptMirrorDir: msg.transcriptMirrorDir,
-        host: normalizeHostDeclaration(msg.host),
-        bearerHash,
-        hookSyncFailed: msg.hookSyncFailed === true,
-        codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
-        protocolVersion: msg.protocolVersion ?? 0,
-        history: msg.history,
-        carryRegistrations: Array.isArray(msg.externalTools) ? { registeredTools: msg.externalTools } : undefined,
-      })
+      const session = await startupStep(
+        operation.signal,
+        'Starting session',
+        () =>
+          createSession(
+            ctx.ws,
+            resolved.userName,
+            resolved.tokenId,
+            {
+              // Explicit per chat: clients send the user's main agent (agent:preferences).
+              ...(engineChoice ? { engine: engineChoice.engine } : {}),
+              cwd: msg.cwd,
+              workspacePermission: workspacePermission(msg.workspacePermission),
+              cols: msg.cols,
+              rows: msg.rows,
+              // Model and effort belong to the requested engine, even when both support the same level.
+              effort: sameEngine && typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
+              ...(model ? { model } : {}),
+              basePrompt: msg.basePrompt,
+              ...ctx.thinkingDisplayChoice(msg.thinkingDisplay),
+              transcriptMirrorDir: msg.transcriptMirrorDir,
+              host: normalizeHostDeclaration(msg.host),
+              bearerHash,
+              hookSyncFailed: msg.hookSyncFailed === true,
+              codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+              protocolVersion: msg.protocolVersion ?? 0,
+              history: msg.history,
+              carryRegistrations: Array.isArray(msg.externalTools) ? { registeredTools: msg.externalTools } : undefined,
+            },
+            operation.signal,
+          ),
+        (late) => ctx.releaseLateSession(late, operation),
+      )
 
       if (!ctx.ownsStartup(operation)) {
         ctx.releaseLateSession(session, operation)
@@ -97,21 +115,19 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
       if (!ctx.tokenWsMap.has(resolved.tokenId)) ctx.tokenWsMap.set(resolved.tokenId, new Set())
       ctx.tokenWsMap.get(resolved.tokenId)!.add(ctx.ws)
 
-      ctx.ws.send(
-        JSON.stringify({
-          type: 'session:created',
-          ...SESSION_PROTOCOLS,
-          inputBytes: INPUT_BUDGET.bytes,
-          sessionId: session.id,
-          mcpTaskOwner: session.mcpEndpoint?.id,
-          codexCollaboration: codexBinding(session)?.agent.collaboration,
-          effort: session.effort,
-          model: session.model,
-          settingsDir: session.settingsDir,
-          engine: session.engine ?? 'claude',
-          ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
-        }),
-      )
+      sendFrameNow(ctx.ws, {
+        type: 'session:created',
+        ...SESSION_PROTOCOLS,
+        inputBytes: INPUT_BUDGET.bytes,
+        sessionId: session.id,
+        mcpTaskOwner: session.mcpEndpoint?.id,
+        codexCollaboration: codexBinding(session)?.agent.collaboration,
+        effort: session.effort,
+        model: session.model,
+        settingsDir: session.settingsDir,
+        engine: session.engine ?? 'claude',
+        ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
+      })
       ctx.publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)
       // Send initial tree to this client
@@ -143,8 +159,13 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
     }
     return
   } catch (error) {
-    if (ctx.ownsStartup(operation)) ctx.sendError(ctx.ws, 'Session authentication failed')
+    if (ctx.ownsStartup(operation))
+      ctx.sendError(
+        ctx.ws,
+        `Session authentication failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
+      )
   } finally {
+    operation.dispose()
     if (ctx.startup === operation) ctx.startup = undefined
   }
   return

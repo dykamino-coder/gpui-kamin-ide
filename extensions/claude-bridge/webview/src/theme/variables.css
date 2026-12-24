@@ -202,6 +202,8 @@
   --chat-max-width: 800px;
   --chat-msg-gap: var(--space-3);
   --chat-pad-x: var(--space-4);
+  /* Left of the feed's text column: the author icon of every assistant message. */
+  --chat-gutter: 24px;
   --chat-pad-y: var(--space-3);
   --composer-radius: var(--radius-lg);
   --composer-min-h: 44px;

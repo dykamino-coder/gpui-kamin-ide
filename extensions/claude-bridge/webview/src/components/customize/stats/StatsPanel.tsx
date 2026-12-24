@@ -5,7 +5,7 @@
 
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { CardTabBar } from '../../right-panel/CardTabBar'
+import { SectionTabs } from '../shared/SectionTabs'
 import { useBridge } from '../../../hooks/useBridge'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { serverFetch } from '../../../lib/server-fetch'
@@ -54,7 +54,7 @@ function pickComparison(): { name: string; tokens: number } {
 function formatNum(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M'
   if (n >= 1_000) return (n / 1_000).toFixed(1).replace(/\.0$/, '') + 'K'
-  return n.toLocaleString()
+  return n.toLocaleString('en-US')
 }
 
 function formatHour(h: number | null): string {
@@ -170,9 +170,8 @@ export function StatsPanel(): JSX.Element {
         border-radius:var(--radius-lg);padding:18px;box-shadow:var(--shadow-card);
         font-variant-numeric:tabular-nums;position:relative
       ">
-        {/* Header */}
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px">
-          <CardTabBar
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px;flex-wrap:wrap">
+          <SectionTabs label="Statistics views"
             tabs={[
               { id: 'overview', label: 'Overview', icon: 'fa-calendar' },
               { id: 'models', label: 'Models', icon: 'fa-robot' },
@@ -291,6 +290,7 @@ function RangeBtn({ active, onClick, children }: { active: boolean; onClick: () 
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       style={`
         padding:5px 12px;border-radius:var(--radius-xs);border:none;cursor:pointer;font-size:var(--fs-sm);font-weight:600;

@@ -83,6 +83,11 @@ export function nodeJournalStore(directory: string): JournalStore {
     hash: (text) => createHash('sha256').update(text).digest('hex'),
     uuid: () => randomUUID(),
     byteLength: (text) => Buffer.byteLength(text),
+    runner: () => process.pid,
+    // Only a process known to be absent is gone; a denial (EPERM) or anything unclear counts as alive.
+    runnerGone: (runner) => {
+      try { process.kill(runner, 0); return false } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' }
+    },
   }
 }
 

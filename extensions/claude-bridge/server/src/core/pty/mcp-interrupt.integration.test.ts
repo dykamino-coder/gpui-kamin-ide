@@ -24,6 +24,14 @@ vi.mock('./session-manager', () => ({
   getSession: (id: string) => mock.sessions.find((s) => s.id === id),
   sendMcpCall: mock.call,
 }))
+// This fixture owns synthetic sessions without a CLI. Keep the real MCP HTTP
+// handler, delivery and cancellation, but don't start the three engine runtimes.
+vi.mock('./session-core', () => ({
+  get sessions() {
+    return new Map(mock.sessions.map((s) => [s.id, s]))
+  },
+}))
+vi.mock('./engine-drivers', () => ({ engineDriver: () => ({ id: 'claude' }) }))
 vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: mock.send, WS_SEND_MAX_BUFFER: 16 * 1024 * 1024 }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
@@ -173,10 +181,10 @@ afterEach(async ({ task }) => {
   host.acks.length = 0
 })
 afterAll(async () => {
-  for (const controller of host.running.values()) controller.abort()
+  for (const controller of host?.running.values() ?? []) controller.abort()
   mock.sessions = []
-  calls.rejectAllPending('test cleanup')
-  for (const task of await tasks.mcpTasks.working())
+  calls?.rejectAllPending('test cleanup')
+  for (const task of tasks ? await tasks.mcpTasks.working() : [])
     await tasks.mcpTasks.update(task.owner, task.taskId, (t) => {
       t.status = 'cancelled'
     })
@@ -294,6 +302,8 @@ it('returns the confirmed cancellation if the executor settles before the final 
     const result = rpcResult(await run.pending)
     expect(result).toMatchObject({ resultType: 'complete', cancelled: true, isError: true })
     expect(result.content[0].text).toContain('[Command cancelled; termination requested]')
+    expect((await read(session.mcpEndpoint!.id, run.requestId))?.cancelReason).toBe('interrupt')
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId))?.cancelReason).toBe('interrupt')
     expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
   } finally {
     get.mockRestore()
@@ -313,7 +323,7 @@ it('answers a Stop with the cancellation outcome when the task store refuses eve
   } finally {
     update.mockRestore()
     get.mockRestore()
-    await tasks.cancelMcpTask(session, run.requestId)
+    await tasks.cancelMcpTask(session, run.requestId, 'interrupt')
     await deadWithin(run.pids, KILL_LIMIT_MS)
   }
 }, 30_000)
@@ -333,7 +343,7 @@ it('reports a rejected durable cancellation without claiming the task stopped', 
     expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId))?.cancelRequested).toBeFalsy()
   } finally {
     update.mockRestore()
-    await tasks.cancelMcpTask(session, run.requestId)
+    await tasks.cancelMcpTask(session, run.requestId, 'interrupt')
     await deadWithin(run.pids, KILL_LIMIT_MS)
   }
 }, 30_000)

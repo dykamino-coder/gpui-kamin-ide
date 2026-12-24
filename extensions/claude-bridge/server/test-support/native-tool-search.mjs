@@ -3,11 +3,13 @@
 // local Messages stream and the MCP catalog from the checkout under test.
 import { networkInterfaces } from 'node:os'
 import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { imageHistory, pixels } from './image-history.ts'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '../src/core/pty/mcp-tools-defs.ts'
+import { MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '../../packages/contracts/mcp-tools.ts'
 import assert from 'node:assert/strict'
 
 assert.equal(process.cwd(), '/tmp')
@@ -22,6 +24,19 @@ let seen = false,
   done = false,
   lists = 0
 const tool = 'mcp__bridge__Grep'
+const model = process.argv[2] ?? 'claude-opus-5-6'
+const sessionId = randomUUID()
+const project = home + '/.claude/projects/' + home.replace(/[^a-zA-Z0-9]/g, '-')
+mkdirSync(project, { recursive: true })
+const { claudeRecords } = await import('../src/core/pty/claude-journal.ts')
+const { nativeMedia } = await import('../src/core/conversation/media.ts')
+const history = await nativeMedia(imageHistory('codex', model.includes('sonnet') ? 'codex' : 'antigravity'), {
+  conversationId: sessionId,
+  log: '',
+})
+const records = claudeRecords(history, { sessionId, cwd: home, model, parent: null })
+writeFileSync(project + '/' + sessionId + '.jsonl', records.map((record) => JSON.stringify(record)).join('\n') + '\n')
+const requests = []
 const server = createServer(async (req, res) => {
   if (req.method !== 'POST') return res.writeHead(405).end()
   let body = ''
@@ -56,6 +71,18 @@ const server = createServer(async (req, res) => {
   }
   const probe = !follow && names.includes('ToolSearch') && !names.includes(tool) && lists > 0
   seen ||= probe
+  if (probe || follow) {
+    const images = []
+    function inspect(role, parts) {
+      if (!Array.isArray(parts)) return
+      for (const part of parts) {
+        if (part.type === 'tool_result') inspect(role + ':result', part.content)
+        if (part.type === 'image') images.push([role, 'data:' + part.source.media_type + ';base64,' + part.source.data])
+      }
+    }
+    for (const msg of q.messages) inspect(msg.role, msg.content)
+    requests.push(images)
+  }
   res.writeHead(200, { 'content-type': 'text/event-stream' })
   function send(type, data) {
     res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...data }) + '\n\n')
@@ -101,7 +128,9 @@ const child = spawn(
     '-p',
     'probe',
     '--model',
-    'claude-opus-5-5',
+    model,
+    '--resume',
+    sessionId,
     '--strict-mcp-config',
     '--mcp-config',
     JSON.stringify({ mcpServers: { bridge: { type: 'http', url: origin + '/mcp' } } }),
@@ -126,6 +155,13 @@ const child = spawn(
   },
 )
 const [code] = await once(child, 'exit').finally(() => server.close())
-console.log({ code, seen, done, lists })
+console.log({ model, code, seen, done, lists, imageCounts: requests.map((items) => items.length) })
 assert.equal(code, 0)
 assert.ok(seen && done)
+assert.ok(requests.length >= 2)
+for (const images of requests)
+  assert.deepEqual(images, [
+    ['user', pixels[0]],
+    ['user:result', pixels[1]],
+    ['user', pixels[2]],
+  ])

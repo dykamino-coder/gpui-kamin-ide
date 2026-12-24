@@ -1,3 +1,4 @@
+import { matchDescription } from './hook-display'
 // Library tab + Log tab + LogRow row component — extracted from
 // `HooksPanel.tsx` (Sprint 2 / Stage C, C10 second pass). Both tabs are
 // self-contained: each has its own state, fetches its own data via the
@@ -28,32 +29,8 @@ interface HookMatcher {
 }
 type HooksByEvent = Record<string, HookMatcher[]>
 
-interface LibraryTemplate {
-  id: string
-  title: string
-  description: string
-  event: string
-  matcher?: string
-  handler: HookHandler
-  rationale: string
-  category: string
-  recommendedHost?: string
-}
-
-interface LogEntry {
-  ts: number
-  sessionId: string
-  hookId: string
-  event: string
-  matcher?: string
-  source: { kind: string; pluginId?: string; projectPath?: string }
-  effectiveHost: string
-  outcome: string
-  exitCode: number
-  durationMs: number
-  stdoutPreview?: string
-  stderrPreview?: string
-}
+type LibraryTemplate = import('@kamin/bridge-contracts/api-hooks').HookTemplate<HookHandler>
+type LogEntry = import('@kamin/bridge-contracts/api-hooks').HookLogEntry
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -101,7 +78,8 @@ export function LibraryHooks(): JSX.Element {
         bridge.hooksGetLibrary(),
         bridge.hooksList(),
       ])
-      const tmpls = (libRes?.templates ?? []) as unknown as LibraryTemplate[]
+      if (!Array.isArray(libRes?.templates)) throw new Error("Missing templates")
+      const tmpls = libRes.templates as unknown as LibraryTemplate[]
       const hooks = (listRes?.hooks ?? {}) as unknown as HooksByEvent
       setTemplates(tmpls)
       // Pre-populate `installed` set from existing user-settings so the button
@@ -132,10 +110,11 @@ export function LibraryHooks(): JSX.Element {
       const r = await bridge.hooksInstallTemplate(id)
       if (r?.ok) {
         setInstalled(prev => new Set(prev).add(id))
-        showToast({ type: 'success', title: 'Hook installed', message: 'Visit the Active tab to verify.', duration: 4000 })
       } else {
         showToast({ type: 'error', title: 'Install failed', message: r?.error ?? 'unknown error', duration: 5000 })
       }
+    } catch (error) {
+      showToast({ type: 'error', title: 'Install failed', message: String(error) })
     } finally {
       setInstalling(null)
     }
@@ -159,14 +138,14 @@ export function LibraryHooks(): JSX.Element {
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <EventChip event={t.event} />
-              {t.matcher && <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-yellow-medium);color:var(--accent-yellow);font-family:var(--font-mono)">{t.matcher}</span>}
+              {t.matcher && <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-yellow-medium);color:var(--accent-yellow);font-family:var(--font-mono)">{matchDescription(t.event, t.matcher)}</span>}
               <HostChip host={(t.recommendedHost ?? 'local') as any} />
             </div>
             {t.rationale && <div style="font-size:var(--fs-xs);color:var(--text-muted);font-style:italic">— {t.rationale}</div>}
             <button
               type="button"
               onClick={() => install(t.id)}
-              disabled={installed.has(t.id) || installing === t.id}
+              disabled={installed.has(t.id) || installing !== null} title={installed.has(t.id) ? "Review in the Active tab" : undefined}
               style={`padding:6px 14px;align-self:flex-start;background:${installed.has(t.id) ? 'var(--bg-surface)' : 'var(--accent-primary)'};color:${installed.has(t.id) ? 'var(--text-secondary)' : 'var(--bg-mantle)'};border:none;border-radius:var(--radius-sm);cursor:${installed.has(t.id) ? 'default' : 'pointer'};font-size:var(--fs-sm);font-weight:600`}
             >
               {installed.has(t.id) ? '✓ Installed' : installing === t.id ? 'Installing…' : 'Install'}
@@ -191,7 +170,8 @@ export function LogPane(): JSX.Element {
     setLoadError(false)
     try {
       const r = await bridge.hooksGetLog(200)
-      setEntries(r?.entries ?? [])
+      if (!Array.isArray(r?.entries)) throw new Error('Missing log')
+      setEntries(r.entries)
     } catch {
       setLoadError(true)
     } finally {
@@ -203,7 +183,7 @@ export function LogPane(): JSX.Element {
   if (loading && entries.length === 0) {
     return <ListSkeleton rows={6} />
   }
-  if (loadError && entries.length === 0) {
+  if (loadError) {
     return <PanelError message="Could not load the hook log." onRetry={() => { void refresh() }} />
   }
   if (!loading && entries.length === 0) {
@@ -249,7 +229,7 @@ function LogRow({ entry }: { entry: LogEntry }): JSX.Element {
   }
   const c = outcomeColor[entry.outcome] ?? 'var(--text-muted)'
   return (
-    <div style="display:grid;grid-template-columns:140px 110px 110px 70px 60px 1fr;gap:var(--space-2);padding:var(--space-2) var(--space-3);
+    <div style="display:grid;grid-template-columns:max-content max-content max-content auto auto minmax(140px,1fr);gap:var(--space-2);padding:var(--space-2) var(--space-3);
       border-bottom:1px solid var(--tint-surface-soft);align-items:center;
       font-size:var(--fs-sm);font-family:var(--font-mono)">
       <span style="color:var(--text-muted)">{new Date(entry.ts).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
@@ -257,8 +237,8 @@ function LogRow({ entry }: { entry: LogEntry }): JSX.Element {
       <SourceChip source={entry.source} />
       <span style={`color:${c};font-weight:700`}>{entry.outcome}</span>
       <span style={`color:${c}`}>exit {entry.exitCode}</span>
-      <span style="color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-        {entry.matcher || '-'} · {entry.durationMs}ms
+      <span style="color:var(--text-secondary);overflow-wrap:anywhere">
+        {matchDescription(entry.event, entry.matcher)} · {entry.durationMs}ms
         {entry.stderrPreview && <span style="color:var(--accent-red);margin-left:8px" title={entry.stderrPreview}>{entry.stderrPreview.slice(0, 60)}</span>}
       </span>
     </div>

@@ -3,9 +3,10 @@
 // host platform and the name of the place where they run come from the host.
 // A session without a declaration (older clients) keeps the full list and the
 // legacy texts.
+import { readHookOperations } from '@kamin/bridge-contracts/hook-operations'
 import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import type { HostDeclaration } from '../types/pty'
-import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY } from './mcp-tools-defs'
+import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY, readToolDescription } from '@kamin/bridge-contracts/mcp-tools'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 
 export type { HostDeclaration }
@@ -54,6 +55,7 @@ export function normalizeHostDeclaration(raw: unknown): HostDeclaration | undefi
     place: phrase(input.place, 80) || DEFAULT_PLACE,
     ...(input.taskCreationProtocol === 1 ? { taskCreationProtocol: 1 } : {}),
     ...(input.taskCompletionProtocol === 1 ? { taskCompletionProtocol: 1 } : {}),
+    ...(Array.isArray(input.hookOperations) ? { hookOperations: readHookOperations(input.hookOperations) } : {}),
     ...(typeof input.home === 'string' && input.home ? { home: input.home } : {}),
   }
 }
@@ -63,6 +65,7 @@ export function sameHostDeclaration(a?: HostDeclaration, b?: HostDeclaration): b
   return (
     a.taskCreationProtocol === b.taskCreationProtocol &&
     a.taskCompletionProtocol === b.taskCompletionProtocol &&
+    a.hookOperations?.join('\n') === b.hookOperations?.join('\n') &&
     a.platform === b.platform &&
     a.place === b.place &&
     a.tools.join('\n') === b.tools.join('\n')
@@ -102,7 +105,7 @@ function describe(tool: McpTool, host: HostDeclaration, shells: string[]): strin
   const text = tool.description
   switch (tool.name) {
     case 'Read':
-      return text.replace("from the user's filesystem", () => `from the filesystem of ${host.place}`)
+      return readToolDescription(host.place)
     case 'WebFetch':
       return text.replace("on the user's machine", () => `on ${host.place}`)
     case 'PowerShell':

@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -220,7 +221,7 @@ describe('switching an active turn', () => {
       blockIdx: 0,
       kind: 'text',
       appendText: ' suffix',
-    }
+    } satisfies ServerMessage
     observeSwitchTurn(delta)
     observeSwitchTurn(delta)
     expect((await settleSwitchTurn(session, driver, file)).entries[0]?.message?.content).toEqual([

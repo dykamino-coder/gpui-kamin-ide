@@ -57,6 +57,13 @@ const rows: Record<CliHookEvent, readonly [string, string, string?]> = {
   WorktreeRemove: ['worktree_path', 'a failing hook keeps the worktree while its directory exists'],
 }
 
+// Events Bridge itself ran for Claude in a live pass: the questions of an MCP
+// server the Bridge client runs (CLIENT_MCP), which never reach the CLI.
+const LIVE: Partial<Record<CliHookEvent, string>> = {
+  Elicitation:
+    'unit, a real MCP server process and live on the stand (1.0.182 candidate), for a server the Bridge client runs: a form question accepted, one declined, a URL question answered; a command hook that answered alone ran once and opened no card',
+}
+
 export const CLAUDE_CLI_CELLS = Object.fromEntries(
   Object.entries(rows).map(([event, [fields, decides, limit]]) => [
     event,
@@ -65,7 +72,7 @@ export const CLAUDE_CLI_CELLS = Object.fromEntries(
       source: 'Claude Code CLI',
       fields,
       decides,
-      verified: 'run by the CLI; Bridge only relays the declaration',
+      verified: LIVE[event as CliHookEvent] ?? 'run by the CLI; Bridge only relays the declaration',
       ...(limit ? { limit } : {}),
     } satisfies HookCell,
   ]),

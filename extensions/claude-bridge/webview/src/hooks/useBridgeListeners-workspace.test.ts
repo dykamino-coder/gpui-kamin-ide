@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
-import { EVENT } from '../lib/bridge-channels'
+import { EVENT } from '@kamin/bridge-contracts/page-events'
 
 const state = vi.hoisted(() => ({
   effects: [] as Array<() => void>,
@@ -12,7 +12,9 @@ const state = vi.hoisted(() => ({
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => state.effects.push(fn()) }))
 vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
-vi.mock('../lib/webview-api', () => ({ vscodeApi: {
+vi.mock('../lib/webview-api', () => ({
+  sendToWorkspaceHost: (api: { postMessage(message: unknown): void }, channel: string, ...args: unknown[]) => api.postMessage({ kind: 'send', channel, args }),
+  vscodeApi: {
   postMessage: state.postMessage,
   get onHostMessage() {
     return state.privatePort ? (receiver: (frame: unknown) => void) => {
@@ -38,39 +40,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('shows the employee the failed tool and its actual reason', () => {
-  let activity!: (tab: string, call: any) => void
+// contracts attention.ts: a failed or denied tool call is a step of its turn,
+// shown in the turn's fold; it notifies no one, on any engine.
+it.each(['claude', 'codex', 'antigravity'])('%s: a failed or denied tool call raises no toast', engine => {
+  let activity: ((tab: string, call: any) => void) | undefined
   const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
+    if (name === 'onMcpActivity') return (callback: NonNullable<typeof activity>) => { activity = callback; return () => {} }
     if (name.startsWith('on')) return () => () => {}
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
-  activity('tab', { status: 'started', toolName: 'Write' })
-  activity('tab', { status: 'completed', toolName: 'Write', result: { content: [] } })
+  tabs.value = [{ id: 'tab', label: '#1', engine }] as any
+  activeTabId.value = 'tab'
+  activity?.('tab', { status: 'failed', toolName: 'PowerShell', input: { command: 'Get-Item x' }, result: { isError: true, content: [{ type: 'text', text: 'Exit code 1' }] } })
+  activity?.('tab', { status: 'denied', toolName: 'Write', result: 'Not approved' })
   expect(showToast).not.toHaveBeenCalled()
-  activity('tab', { status: 'failed', toolName: 'Write', result: { isError: true, content: [{ type: 'text', text: 'Disk is read-only' }] } })
-  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', title: expect.stringContaining('Write'), message: 'Disk is read-only' }))
-})
-
-it('shows readable tool commands for foreground, background and closed-tab failures', () => {
-  let activity!: (tab: string, call: any) => void
-  const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
-    if (name.startsWith('on')) return () => () => {}
-    return () => Promise.resolve(name === 'listTabs' ? [] : null)
-  } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false })
-  tabs.value = [{ id: 'source', label: '#4', sessionTitle: 'Review source' }, { id: 'other', label: '#5' }] as any
-  for (const active of ['source', 'other']) {
-    activeTabId.value = active
-    activity('source', { status: 'failed', toolName: 'Read', input: { file_path: 'README.md' }, result: 'Permission denied' })
-    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Read — README.md', message: expect.stringContaining('Permission denied') }))
-    expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].title).not.toContain('source')
-  }
-  tabs.value = []
-  activity('source', { status: 'denied', toolName: 'Write', result: 'Not approved' })
-  expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Write', message: 'Not approved' }))
 })
 
 it('shows the employee the skipped-tab count and reasons from every recovery stage', () => {
@@ -103,7 +87,7 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   }
   const transport = createBridgeTransport(port, hostWindow as unknown as Window)
   const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name], callback)
+    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name as keyof typeof EVENT], callback)
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
@@ -127,6 +111,24 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   activeWidgets.value = [{ requestId: 'pending', resolved: false, type: 'permission', data: { tabId: 'a' } }]
   receive()
   expect(activeWidgets.value).toHaveLength(1)
+})
+
+it('a snapshot after a lost socket asks again for the consoles the page draws', async () => {
+  const { terminalRegistry } = await import('../signals/terminal-registry')
+  const { noteConsoleWhole } = await import('../signals/terminal-cold')
+  const attachConsole = vi.fn()
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name === 'attachConsole') return attachConsole
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  terminalRegistry.set('drawn', {} as never)
+  noteConsoleWhole('drawn')
+  try {
+    for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'drawn'] })
+    expect(attachConsole.mock.calls).toEqual([['drawn']])
+  } finally { terminalRegistry.delete('drawn') }
 })
 
 it('installs the host snapshot receiver before sync, replaces stale projection and detaches subscriptions', () => {

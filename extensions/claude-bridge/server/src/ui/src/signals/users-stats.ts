@@ -8,6 +8,7 @@
 
 import { effect, signal } from '@preact/signals'
 import { api } from '../services/api-client'
+import { callJson } from '../services/http'
 import type { UserSummary } from '../services/api-client'
 import { engineFilter, engineParam } from './engine'
 
@@ -108,31 +109,16 @@ function zoneParams(): string {
   return `tz=${encodeURIComponent(tz)}&tzOffset=${new Date().getTimezoneOffset()}`
 }
 
-function authHeaders(): Record<string, string> {
-  let tok: string | null = null
-  try {
-    tok = localStorage.getItem('dashboard_session_token')
-  } catch {
-    /* storage blocked */
-  }
-  return tok ? { Authorization: `Bearer ${tok}` } : {}
-}
-
 async function getCards(query: string): Promise<{
   unchanged?: boolean
   revision: string
   cards?: Record<string, CardData>
   building?: { pct: number }
 }> {
-  const res = await fetch(
-    `/api/dashboard/stats/users-overview?${query}&${zoneParams()}${engineParam(engineFilter.peek())}`,
-    {
-      headers: authHeaders(),
-      signal: AbortSignal.timeout(30_000),
-    },
-  )
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
+  const params = new URLSearchParams(`${query}&${zoneParams()}${engineParam(engineFilter.peek())}`)
+  return (await callJson('dashboard.stats.users', { query: Object.fromEntries(params), timeoutMs: 30_000 })) as Awaited<
+    ReturnType<typeof getCards>
+  >
 }
 
 let revision = ''

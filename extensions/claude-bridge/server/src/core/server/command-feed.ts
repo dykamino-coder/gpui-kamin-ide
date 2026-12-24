@@ -5,6 +5,7 @@ import { eventBus } from '../events/bus'
 import { onCommandsChanged } from '../pty/commands-change'
 import { registeredTimers } from '../utils/registered-timers'
 import { sendFeed, watchFeedWritable } from './feed-writes'
+import { encodeDashboardFrame } from '@kamin/bridge-contracts/dashboard-wire'
 
 const { setTimeout, clearTimeout } = registeredTimers('core.server.command-feed')
 export interface CommandFeedDeps {
@@ -113,7 +114,7 @@ export class CommandFeed {
         })),
       ),
     )
-    const json = JSON.stringify({ type: 'commands:snapshots', data: snapshots, timestamp: Date.now() })
+    const json = encodeDashboardFrame({ type: 'commands:snapshots', data: snapshots, timestamp: Date.now() })
     for (const ws of targets)
       if (ws.readyState === 1 && this.subscribers.has(ws)) {
         try {

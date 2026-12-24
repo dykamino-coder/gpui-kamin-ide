@@ -19,6 +19,9 @@
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { MCP_TOOL_TIMEOUT_MS } from '../pty/mcp-call-timeout'
+import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
+import { codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -61,10 +64,11 @@ export const BRIDGE_INTERACTIVE_MCP_SERVER = 'bridge_interactive'
 /**
  * Codex's MCP deadline (default 300 s) is per server, not per tool. Bridge
  * enforces its own per-tool deadlines (2 min, heavy tools 30 min, the user's
- * MCP server tools 31 min — see `mcpCallTimeoutMs`), so the
- * codex one is only a backstop: one hour for ordinary tools.
+ * MCP server tools 31 min — see `mcpCallTimeoutMs`) and stops them while a
+ * permission card waits for the person, which codex cannot see. So the codex one
+ * is only a backstop, the same as for the other engines.
  */
-export const BRIDGE_MCP_TOOL_TIMEOUT_SEC = 3_600
+export const BRIDGE_MCP_TOOL_TIMEOUT_SEC = MCP_TOOL_TIMEOUT_MS / 1000
 /**
  * Tools that wait for the user have no Bridge deadline. Codex has no
  * "unbounded", so they live on a second server pointed at the same endpoint
@@ -86,6 +90,10 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
   return {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
+    // Bridge's compaction policy (auto-compact.ts); codex caps it at 90 % of a smaller window.
+    model_auto_compact_token_limit: AUTO_COMPACT_TARGET_TOKENS,
+    // The under-development features below are Bridge's choice: Codex's warning about them is not the person's.
+    suppress_unstable_features_warning: true,
     features: {
       ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
       ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),
@@ -106,6 +114,8 @@ export interface BridgeMcpOptions {
   token: string
   toolTimeoutSec?: number
   interactiveTools?: Iterable<string>
+  /** Whether the `bridge` server's tools may be deferred (config/tool-schemas.ts). */
+  schemas?: ToolSchemaMode
 }
 
 /** `config` for thread/start|resume: the session's Bridge MCP endpoint. */
@@ -128,6 +138,7 @@ export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
       [BRIDGE_MCP_SERVER]: {
         ...server(options.toolTimeoutSec ?? BRIDGE_MCP_TOOL_TIMEOUT_SEC),
         disabled_tools: interactive,
+        ...codexBridgeDeferral(options.schemas),
       },
       [BRIDGE_INTERACTIVE_MCP_SERVER]: {
         ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, interactiveUrl),

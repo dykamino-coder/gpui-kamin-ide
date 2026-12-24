@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { bridgeToolGate } from './antigravity-tool-gate'
 import { sessionToolCatalog } from './mcp-session-catalog'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 
 const names = MCP_TOOLS.map((tool) => tool.name)
 

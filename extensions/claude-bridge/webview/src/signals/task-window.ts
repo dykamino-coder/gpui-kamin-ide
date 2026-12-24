@@ -1,13 +1,16 @@
 import { computed } from '@preact/signals'
 import { stripMcpPrefix } from '../lib/mcp-tool-name'
-import type { ContentBlock } from '../types/jsonl'
+import type { ContentBlock, JsonlEntryData } from '../types/jsonl'
 import { jsonlEntriesByTab } from './jsonl-store'
 import { getJsonlStructureVersion, unchangedPrefix } from './jsonl-structure'
 import { activeTabId } from './tabs'
+import { segmentIndexByTab } from './all-segments'
+import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 
 type Call = { block: ContentBlock; timestamp?: string }
 type WindowState = {
   tab: string
+  past: TaskHistory | undefined
   version: number
   length: number
   calls: Call[]
@@ -15,7 +18,11 @@ type WindowState = {
   results: Map<string, number>
 }
 
-/** Keep only task calls and result positions for the active tab. File reads
+const NONE: readonly JsonlEntryData[] = []
+
+/** The lists of the whole transcript as the server's index gives them, then the
+ * rows this page holds from where the index ends.
+ * Keep only task calls and result positions for the active tab. File reads
  * and images must neither evict task confirmations nor stay alive here.
  * A result can arrive before its call during replay. */
 export function taskWindow<T>(kind: 'plan' | 'todos', build: (source: {
@@ -28,25 +35,30 @@ export function taskWindow<T>(kind: 'plan' | 'todos', build: (source: {
   let value: T | null = null
   return computed(() => {
     const tab = activeTabId.value
-    const entries = tab ? jsonlEntriesByTab.value.get(tab) : undefined
-    if (!tab || !entries?.length) {
+    const entries = (tab ? jsonlEntriesByTab.value.get(tab) : undefined) ?? NONE
+    const past = tab ? segmentIndexByTab.value.get(tab)?.lists : undefined
+    const older = (past?.rows ?? NONE) as readonly JsonlEntryData[]
+    const length = older.length + entries.length
+    const rowAt = (i: number) => (i < older.length ? older[i] : entries[i - older.length])
+    if (!tab || !length) {
       state = undefined
       value = null
       return null
     }
     const version = getJsonlStructureVersion(tab)
     // A streaming text frame and activity on other tabs leave the version alone.
-    if (version && state?.tab === tab && state.version === version) return value
-    const reset = !version || state?.tab !== tab || entries.length < state.length ||
-      unchangedPrefix(tab, state.version) < state.length
-    if (!state || reset) state = { tab, version, length: 0, calls: [], ids: new Map(), results: new Map() }
+    if (version && state?.tab === tab && state.past === past && state.version === version) return value
+    const reset = !version || state?.tab !== tab || state.past !== past || length < state.length ||
+      unchangedPrefix(tab, state.version) < state.length - older.length
+    if (!state || reset) state = { tab, past, version, length: 0, calls: [], ids: new Map(), results: new Map() }
     const { calls, ids, results } = state
     let changed = reset
     // Only appended edits can start from the prior plan. Confirmations,
     // refusals and new creations can change ids or undo earlier calls.
     let from = calls.length
-    for (let i = state.length; i < entries.length; i++) {
-      const row = entries[i]!
+    for (let i = state.length; i < length; i++) {
+      const row = rowAt(i)!
+      if (past && i >= older.length && (row as { _pos?: number })._pos! < past.end) continue
       const blocks = row.message?.content
       if (!Array.isArray(blocks)) continue
       for (const block of blocks) {
@@ -79,12 +91,12 @@ export function taskWindow<T>(kind: 'plan' | 'todos', build: (source: {
       }
     }
     state.version = version
-    state.length = entries.length
+    state.length = length
     if (!changed) return value
     const result = (id?: string) => {
       const index = id ? results.get(id) : undefined
       if (index === undefined) return
-      const blocks = entries[index]?.message?.content
+      const blocks = rowAt(index)?.message?.content
       if (!Array.isArray(blocks)) return
       for (let i = blocks.length - 1; i >= 0; i--) {
         const b = blocks[i]

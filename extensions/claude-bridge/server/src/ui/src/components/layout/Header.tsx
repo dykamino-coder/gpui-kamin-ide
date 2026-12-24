@@ -4,16 +4,16 @@ import { NetworkCheckModal } from '../dashboard/NetworkCheckModal'
 import { theme, toggleTheme } from '../../signals/ui'
 import { api } from '../../services/api-client'
 import styles from './Header.module.css'
+import { callJson } from '../../services/http'
 
 const installerAvailable = signal(false)
 
 // Check whether the KaminIDE installer is present on the server (findInstaller
 // prefers the KaminIDE setup.exe) so we only show the download button when it
 // can actually be fetched.
-fetch('/api/download/check')
-  .then((r) => r.json())
+callJson('download.check')
   .then((d) => {
-    installerAvailable.value = d.available
+    installerAvailable.value = (d as { available?: boolean }).available === true
   })
   .catch(() => {})
 

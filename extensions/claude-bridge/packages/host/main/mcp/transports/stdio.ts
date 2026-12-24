@@ -1,23 +1,27 @@
-// stdio transport for MCP servers.
-//
-// Spawns the configured executable directly, or a resolved Windows batch
-// launcher through cmd.exe with its arguments escaped. JSON-RPC frames
-// are newline-delimited on stdout. stderr is mirrored to console AND split
-// per-line into the UI log pane so non-devs can diagnose boot failures.
+// Spawn the MCP executable or escaped Windows batch launcher. Read newline-delimited
+// JSON-RPC from stdout and mirror each stderr line to the console and connector log.
 
 import { spawn } from 'child_process'
+import { reachStage } from '../start-report'
 import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
+import { stopPeer } from '../../lib/stop-peer'
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
+import { openStdio, statelessBody, statelessRounds } from './stateless'
 export { stdioWorkingDirectory } from './stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
 function stderrFailure(line: string): boolean {
   if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line)
+}
+
+function missingProfile(line: string): boolean {
+  return /конфигурация не найдена|configuration (?:file )?not found/i.test(line)
+    || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line)
 }
 
 export async function connectStdio(ctx: TransportContext, id: string): Promise<void> {
@@ -54,13 +58,12 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       cwd,
     })
 
-
     let settled = false
     const timeout = setTimeout(() => {
       if (settled) return
       settled = true
       ctx.appendLog(id, 'error', `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1000}s — no initialize response; killing child`)
-      try { proc.kill() } catch { /* already dead */ }
+      stopPeer(proc)
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1000}s)`))
     }, CONNECT_TIMEOUT_MS)
     const finish = (ok: boolean, err?: Error) => {
@@ -81,16 +84,15 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       ctx.appendLog(id, 'error', failure.message)
       rejectPendingMcpRequests(state, failure)
       finish(false, failure)
-      proc.kill()
+      stopPeer(proc)
     })
-    // Decode across chunk boundaries: a multi-byte UTF-8 character split
-    // between two reads would otherwise turn into two U+FFFD in the JSON-RPC
-    // frame (Cyrillic tool results arrived corrupted).
+    // Keep split UTF-8 characters intact across reads of JSON-RPC frames.
     proc.stdout?.setEncoding('utf8')
     proc.stderr?.setEncoding('utf8')
-    ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`)
+    ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`); if (proc.pid !== undefined) reachStage(state, 'initialize')
 
     let stderrBuf = ''
+    let missingConfig = false
     // Circuit breaker: some MCP servers (e.g. unity-mcp) hammer their own
     // internal reconnect loop and dump identical errors several times per
     // second when the upstream (named pipe / socket / external app) is
@@ -115,7 +117,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       ctx.appendLog(id, 'error', msg)
       state.status = 'error'
       state.error = 'Circuit breaker: too many stderr errors'
-      try { proc.kill() } catch { /* already dead */ }
+      stopPeer(proc)
       ctx.notifyChanged()
       // Settle a pending connect Promise so the manager doesn't sit on the
       // connection timeout — reject immediately as a connect failure.
@@ -165,6 +167,12 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
           console.info(`[MCP ${state.config.name}] stderr: …дальше только в панель логов`)
         }
         ctx.appendLog(id, 'stderr', line)
+        // A launcher can print instructions after its actual error. Keep the
+        // diagnosis without forwarding local paths or token setup links.
+        if (missingProfile(line)) missingConfig = true
+        if (state.start) state.start.lastStderr = missingConfig
+          ? 'Missing configuration. Set up this connector profile before retrying.'
+          : line.trim()
       }
     })
 
@@ -226,43 +234,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         circuitTripped ? 'stderr-flood' : undefined)
     })
 
-    // Send initialize
-    const initId = state.nextRequestId++
-    const initPromise = new Promise<any>((res, rej) => {
-      state.pendingRequests.set(initId, { resolve: res, reject: rej })
-    })
-
-    ctx.appendLog(id, 'info', '[stdio] → initialize')
-    stdioSend(state, {
-      jsonrpc: '2.0',
-      id: initId,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'open-claude-bridge', version: '4.0.0' },
-      },
-    })
-
-    initPromise.then(async (initResult) => {
-      if (initResult.error) {
-        ctx.appendLog(id, 'error', `[stdio] initialize error: ${initResult.error.message}`)
-        finish(false, new Error(initResult.error.message))
-        return
-      }
-
-      // Store server-declared capabilities for later capability-gated calls.
-      state.capabilities = initResult.result?.capabilities ?? {}
-      const serverInfo = initResult.result?.serverInfo
-      if (serverInfo?.name) {
-        ctx.appendLog(id, 'info', `[stdio] ← initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? '?'}`)
-      } else {
-        ctx.appendLog(id, 'info', '[stdio] ← initialize ok')
-      }
-
-      // Send initialized notification
-      stdioSend(state, { jsonrpc: '2.0', method: 'notifications/initialized' })
-
+    // server/discover first, else the initialize handshake (stateless.ts).
+    openStdio(ctx, id, message => stdioSend(state, message)).then(async () => {
       // Get tools
       ctx.appendLog(id, 'info', '[stdio] → tools/list')
       const tools = await collectMcpList<any>(
@@ -299,7 +272,7 @@ export async function callStdioTool(
 
   const result = await stdioRequest(ctx, state, 'tools/call', { name: toolName, arguments: input })
 
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result)
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName))
 }
 
 export function stdioSend(state: McpServerState, msg: Record<string, unknown>): void {
@@ -322,9 +295,14 @@ export async function stdioJsonRpc(
   return msg.result
 }
 
+/** One request to its final reply frame (stateless input rounds: stateless.ts). */
+function stdioRequest(ctx: TransportContext, state: McpServerState, method: string, params: Record<string, unknown>): Promise<any> {
+  return statelessRounds(ctx, state, { id: 0, method, params }, body => stdioRequestOnce(ctx, state, method, body.params as Record<string, unknown>))
+}
+
 /** Sends one request and resolves with the raw reply frame. Interrupt or
  *  deadline settles it at once and tells the server via `notifications/cancelled`. */
-function stdioRequest(
+function stdioRequestOnce(
   ctx: TransportContext,
   state: McpServerState,
   method: string,
@@ -337,14 +315,14 @@ function stdioRequest(
     method,
     signal: ctx.shutdownSignal,
     onProgress: ctx.onProgress,
-    cancel: (requestId, reason) => stdioSend(state, {
+    cancel: (requestId, reason) => stdioSend(state, statelessBody(state, {
       jsonrpc: '2.0',
       method: 'notifications/cancelled',
       params: { requestId, reason },
-    }),
+    })),
   })
   try {
-    stdioSend(state, { jsonrpc: '2.0', id: reqId, method, params: withProgressToken(method, reqId, params) })
+    stdioSend(state, statelessBody(state, { jsonrpc: '2.0', id: reqId, method, params: withProgressToken(method, reqId, params) }))
   } catch (error) {
     state.pendingRequests.get(reqId)?.reject(error instanceof Error ? error : new Error(String(error)))
   }

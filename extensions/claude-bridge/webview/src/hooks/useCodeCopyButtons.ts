@@ -25,14 +25,6 @@ export function useCodeCopyButtons(): void {
         const original = icon?.className ?? ''
         if (icon) icon.className = 'fas fa-check'
         btn.classList.add('copied')
-        const charCount = text.length
-        const lineCount = text.split('\n').length
-        showToast({
-          type: 'success',
-          title: 'Copied to clipboard',
-          message: `${lineCount} line${lineCount === 1 ? '' : 's'}, ${charCount} char${charCount === 1 ? '' : 's'}`,
-          duration: 2000,
-        })
         setTimeout(() => {
           if (icon) icon.className = original || 'fas fa-copy'
           btn.classList.remove('copied')

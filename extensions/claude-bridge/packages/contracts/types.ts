@@ -3,6 +3,7 @@
 // name is listed here so the entry exports exactly what it names.
 import type { AppApi } from './api-app.js'
 import type { ChatApi } from './api-chat.js'
+export type { SubmissionApi } from './api-chat.js'
 import type { FilePanelApi } from './api-file-panel.js'
 import type { HistoryApi } from './api-history.js'
 import type { HooksApi } from './api-hooks.js'
@@ -10,6 +11,7 @@ import type { McpServersApi } from './api-mcp-servers.js'
 import type { PluginsApi } from './api-plugins.js'
 import type { PromptsApi } from './api-prompts.js'
 import type { SessionApi } from './api-session.js'
+export type { EngineSwitchProgress, SessionRestarted } from './api-session.js'
 import type { TabsApi } from './api-tabs.js'
 
 export type { AppApi, ChatApi, FilePanelApi, HistoryApi, HooksApi, McpServersApi, PluginsApi, PromptsApi, SessionApi, TabsApi }
@@ -40,6 +42,7 @@ export type {
   ElicitationResponse,
   ExternalMcpServerConfig,
   ExternalMcpServerInfo,
+  McpServerStart,
   MarketplaceInfo,
   MarketplacePlugin,
   McpActivity,

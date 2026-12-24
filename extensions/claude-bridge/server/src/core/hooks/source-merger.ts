@@ -1,10 +1,4 @@
-// Merge hooks from all 3 layers (per-CLI conventions):
-//   1. user-global   — ~/.claude/settings.json:hooks
-//   2. project       — <userCwd>/.claude/settings.json:hooks
-//   3. plugins       — ~/.claude/plugins/installed_plugins.json → walk each
-//                      enabled plugin's .claude-plugin/plugin.json:hooks +
-//                      <plugin>/hooks.json
-//
+// Merge settings and plugin hooks from the server and the authenticated client.
 // Bridge-side merge order matches CLI's: user → project → plugins. Later
 // matchers append after earlier ones (same as CLI). Result is a combined
 // HookSettings ready to pass through proxy-rewriter.
@@ -148,15 +142,17 @@ function loadSyncedPluginHooks(filePath: string | undefined, _strict = false): S
   }
 }
 
-/** Collect hooks from all 3 layers + return source-map so registry can
- *  label each matcher with its origin (user / project / plugin).
- *
- *  `syncedSettingsFiles` — absolute paths to per-token SYNCED settings.json
- *  copies (user + project, uploaded by the client's sync). The server runs in
- *  a container: `os.homedir()` here is the container home and `userCwd` is a
- *  path on the USER'S machine that doesn't exist on this filesystem, so
- *  without these the merge input was always empty and the generated
- *  session settings never contained a `hooks` key at all. */
+function claudeHooksDisabled(settings: string[]) {
+  return [path.join(os.homedir(), '.claude', 'settings.json'), ...settings].some(hooksDisabled)
+}
+
+export function syncedClaudePlugins(settings: string[], file: string): MergedHooks {
+  const hooks: HookSettings = {}
+  const sourceByMatcher = new Map<HookMatcher, HookSource>()
+  if (!claudeHooksDisabled(settings)) appendClientPlugins(hooks, sourceByMatcher, file)
+  return { hooks, sourceByMatcher }
+}
+
 export function mergeAllHooks(
   userCwd?: string,
   syncedSettingsFiles?: string[],
@@ -165,8 +161,7 @@ export function mergeAllHooks(
   const merged: HookSettings = {}
   const sourceByMatcher = new Map<HookMatcher, HookSource>()
 
-  const effectiveSettingsFiles = [path.join(os.homedir(), '.claude', 'settings.json'), ...(syncedSettingsFiles ?? [])]
-  if (effectiveSettingsFiles.some(hooksDisabled)) return { hooks: merged, sourceByMatcher }
+  if (claudeHooksDisabled(syncedSettingsFiles ?? [])) return { hooks: merged, sourceByMatcher }
 
   // ── 1. user-global ─────────────────────────────────────────
   const userHooks = readJsonHooks(path.join(os.homedir(), '.claude', 'settings.json'))
@@ -251,6 +246,7 @@ function appendClientPlugins(
           sourceByMatcher.set(m, {
             kind: 'plugin',
             pluginId: plugin.id,
+            client: true,
             manifestPath: path.join(plugin.sourceRoot, '.claude-plugin', 'plugin.json'),
           })
         }

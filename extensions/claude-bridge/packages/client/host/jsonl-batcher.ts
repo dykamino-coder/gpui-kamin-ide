@@ -11,6 +11,7 @@ import type { WindowPort } from '../session/tab-ports.js'
 const BATCH_MS = 50
 
 import { EntryQueue } from './jsonl-entry-queue.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 export { MAX_ENTRIES_PER_IPC } from './jsonl-entry-queue.js'
 
 interface SubagentSlot {
@@ -70,7 +71,7 @@ export class JsonlBatcher {
   private sendChunk(): boolean {
     if (this.window.isDestroyed()) { this.mainBatch = new EntryQueue(); return false }
     const chunk = this.mainBatch.take()
-    if (chunk.length > 0) this.window.webContents.send('jsonl-entries', this.tabId, chunk)
+    if (chunk.length > 0) emitPageEvent(this.window.webContents, 'jsonl-entries', this.tabId, chunk)
     return true
   }
 
@@ -156,7 +157,7 @@ export class JsonlBatcher {
     this.subagentBatch.delete(key)
     // Rotate a busy agent behind the others to avoid starving shorter replies.
     if (slot.entries.length) this.subagentBatch.set(key, slot)
-    this.window.webContents.send('jsonl-subagent-entries', this.tabId, slot.agentName, chunk, slot.agentId)
+    emitPageEvent(this.window.webContents, 'jsonl-subagent-entries', this.tabId, slot.agentName, chunk, slot.agentId)
   }
 
   private drainSubagent(): void {

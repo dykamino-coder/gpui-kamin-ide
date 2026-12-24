@@ -149,16 +149,20 @@ it('after a reattach closes only the approvals the server no longer holds', () =
   expect(task).not.toHaveBeenCalled()
 })
 
-it('answers only the questions this session asked and offers an undelivered answer again', () => {
-  const port = { send: vi.fn(() => false), asked: vi.fn(), resolved: vi.fn(), undelivered: vi.fn() }
+it('retains an offline answer until the same session asks for it again', () => {
+  const port = { send: vi.fn(() => false), asked: vi.fn(), resolved: vi.fn() }
   const questions = new TabElicitations(port)
   expect(questions.respond('q1', 'accept')).toBe('unknown')
   questions.asked({ requestId: 'q1', toolName: 't', message: 'm' })
-  expect(questions.respond('q1', 'accept')).toBe('undelivered')
-  expect(port.undelivered).toHaveBeenCalledWith('q1')
+  expect(questions.respond('q1', 'accept')).toBe('answered')
+  expect(port.resolved).not.toHaveBeenCalled()
+  expect(questions.asked({ requestId: 'q1', toolName: 't', message: 'm' })).toBe(false)
   port.send.mockReturnValue(true)
-  expect(questions.respond('q1', 'deny')).toBe('answered')
-  expect(port.resolved).toHaveBeenCalledWith('q1')
+  expect(questions.respond('q1', 'deny')).toBe('unknown')
+  questions.reconcile(['q1'])
+  expect(port.send).toHaveBeenLastCalledWith({ type: 'elicitation:response', requestId: 'q1', action: 'accept' })
+  expect(port.resolved).toHaveBeenCalledExactlyOnceWith('q1')
+  questions.settle('q1')
   questions.asked({ requestId: 'q2', toolName: 't', message: 'm' })
   questions.withdrawAll()
   expect(questions.has('q2')).toBe(false)
@@ -166,7 +170,7 @@ it('answers only the questions this session asked and offers an undelivered answ
 })
 
 it('after a reattach closes the questions the server no longer asks, as lost with the connection', () => {
-  const port = { send: vi.fn(() => true), asked: vi.fn(), resolved: vi.fn(), undelivered: vi.fn() }
+  const port = { send: vi.fn(() => true), asked: vi.fn(), resolved: vi.fn() }
   const questions = new TabElicitations(port)
   questions.asked({ requestId: 'kept', toolName: 't', message: 'm' })
   questions.asked({ requestId: 'gone', toolName: 't', message: 'm' })

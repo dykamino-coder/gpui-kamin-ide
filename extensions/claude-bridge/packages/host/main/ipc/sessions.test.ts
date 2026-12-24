@@ -196,7 +196,7 @@ describe('session:resume and the legacy connect', () => {
   it('resume with a complete config opens the conversation and keeps the saved one', async () => {
     const { call, tabs, stored } = setup()
     await expect(call('session:resume', { serverUrl: 'ws://bridge:3456', token: 'new-token', conversationId: 'c1' })).resolves.toBe('tab-2')
-    expect(tabs.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', token: 'new-token' }), {})
+    expect(tabs.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', token: 'new-token' }), { toRead: true })
     expect(stored()).toEqual({ serverUrl: 'ws://127.0.0.1:3462', token: 'stored-token' })
   })
 

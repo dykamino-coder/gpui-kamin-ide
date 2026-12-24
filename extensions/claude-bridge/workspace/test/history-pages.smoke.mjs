@@ -6,6 +6,41 @@ import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 import { fixtureEvidence, writeFixture } from '../acceptance/fixture-evidence.mjs'
 
+test('a short replay retries the same page when the server has not opened its history file', { timeout: 20000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  await fixture.openPage(page)
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  await firstConversation(page, 5000)
+  const tab = await page.evaluate(async () => (await window.kaminBridge.listTabs())[0])
+  await fixture.waitForPeer(tab.conversationId)
+  const send = frame => fixture.send(tab.conversationId, frame)
+  const row = (uuid, pos) => ({
+    type: 'user', uuid, parentUuid: pos ? 'picture' : null, _pos: pos, timestamp: new Date(1700000000000 + pos).toISOString(),
+    message: { role: 'user', content: uuid },
+  })
+  const beforePos = 3024871
+  const request = f => f.type === 'jsonl:segment-request' && f.beforePos === beforePos
+  send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  send({ type: 'jsonl:entries', entries: [row('tail-after-image', beforePos)] })
+  await fixture.wait(request)
+  const frame = { type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos, nextPos: 0 }
+  send({ ...frame, records: [], bytesRead: 0 })
+  const deadline = Date.now() + 5000
+  while (fixture.receivedFrames().filter(request).length < 2 && Date.now() < deadline) await page.waitForTimeout(50)
+  assert.equal(fixture.receivedFrames().filter(request).length, 2)
+  send({ ...frame, records: [
+    row('recovered-before-image', 0),
+    { type: 'assistant', uuid: 'picture', parentUuid: 'recovered-before-image', _pos: 200, timestamp: new Date(1700000000200).toISOString(),
+      message: { role: 'assistant', content: [{ type: 'text', text: 'image caption' }] } },
+  ], bytesRead: beforePos, endPos: beforePos })
+  await page.locator('.chat-panel [data-row-key="recovered-before-image"]').waitFor()
+  assert.equal(await page.locator('.chat-panel [data-row-key="tail-after-image"]').count(), 1)
+})
+
 test('compact history isolates the first archive from live pages sharing the same cursor', { timeout: 30000 }, async t => {
   const fixture = await previewFixture(t, { conversations: true })
   const browser = await chromium.launch({ headless: true })
@@ -116,7 +151,7 @@ test('compact history isolates the first archive from live pages sharing the sam
   })
   await evidence.prove('replay', async () => {
     await page.evaluate(() => { window.historyEvents.live = [] })
-    await page.locator('.conv-seg-strip [data-seg-key]').first().click()
+    await page.locator('.conv-seg-strip [data-seg-key]').last().click()
     await page.waitForFunction(() => window.historyEvents.live.length > 0)
     assert.equal(await page.evaluate(() => window.historyEvents.live[0]), tab.id)
     await text('live').waitFor()
@@ -162,26 +197,18 @@ test('five compactions remain navigable after resize and reconnect', { timeout: 
   }
   send({ type: 'jsonl:entries', entries: [row(5)] })
   await text(5).waitFor()
-  const all = page.getByRole('button', { name: 'All conversations' })
-  const resize = width => strip.evaluate((el, width) => { el.parentElement.style.width = width }, width)
-  await resize('300px')
-  await all.click()
-  assert.equal(await page.getByRole('menuitem').count(), 6)
-  // Restore just enough width for all six pills, excluding the menu button.
-  const fit = await strip.evaluate(el => {
-    const style = getComputedStyle(el.parentElement)
-    return el.scrollWidth + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2
-  })
-  await resize(fit + 'px')
-  await all.waitFor({ state: 'hidden' })
-  await resize('300px')
-  await all.waitFor()
-  assert.equal(await all.getAttribute('aria-expanded'), 'false')
+  await page.setViewportSize({ width: 430, height: 650 })
+  await pills.last().hover()
+  assert.match(await pills.last().getAttribute('data-tooltip'), /Current.*from/)
+  const box = await strip.boundingBox()
+  assert.ok(box.width < 35 && box.height > box.width)
+  assert.equal(await pills.count(), 6)
+  await page.setViewportSize({ width: 1280, height: 720 })
   await page.reload()
   await text(5).waitFor()
   await pills.nth(5).waitFor()
   for (const n of [0, 4, 1, 3, 2]) {
-    await pills.nth(5 - n).click()
+    await pills.nth(n).click()
     const toTs = stamp(2 * n + 2)
     const req = await fixture.wait(f => f.type === 'jsonl:segment-request' && f.toTs === toTs && f.beforePos === undefined)
     const fromTs = n === 0 ? '' : stamp(2 * n)
@@ -190,7 +217,127 @@ test('five compactions remain navigable after resize and reconnect', { timeout: 
     await text(n).waitFor()
     assert.equal(await page.getByText(/^conversation-\d$/).count(), 1)
   }
-  await pills.first().click()
+  await pills.last().click()
   await text(5).waitFor()
   assert.equal(await page.getByText(/^conversation-\d$/).count(), 1)
+})
+
+test('virtual scroll crosses compact boundaries, keeps its anchor and returns to live', { timeout: 30000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1100, height: 720 } })
+  page.setDefaultTimeout(5000)
+  await fixture.openPage(page)
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  await firstConversation(page, 5000)
+  const tab = await page.evaluate(async () => (await window.kaminBridge.listTabs())[0])
+  await fixture.waitForPeer(tab.conversationId)
+  const send = frame => fixture.send(tab.conversationId, frame)
+  const stamp = n => new Date(Date.UTC(2026, 10, 1, 0, n)).toISOString()
+  const row = n => ({ type: 'user', parentUuid: n===281 || n===161 ? 'compact-'+(n-1) : 'row-'+(n-1), uuid: 'row-' + n, _pos: n * 100, timestamp: stamp(n),
+    message: { role: 'user', content: 'message-' + n + ' ' + 'variable length '.repeat(n % 7) } })
+  const group = (start, n) => Array.from({ length: n }, (_, i) => row(start + i))
+  const boundary = n => ({ type: 'system', subtype: 'compact_boundary', uuid: 'compact-' + n, _pos: n * 100, timestamp: stamp(n) })
+  send({ type: 'jsonl:status', status: 'watching', replayComplete: true,
+    segmentIndex: { boundaries: [{ ts: stamp(160) }, { ts: stamp(280) }], counts: [160,119,39] } })
+  send({ type: 'jsonl:entries', entries: [boundary(280), ...group(281,39)] })
+  const host = page.locator('.chat-panel').first()
+  const rows = host.locator('[data-row-key]')
+  const key = n => host.locator('[data-row-key="row-' + n + '"]')
+  await key(319).waitFor()
+  const rail = page.getByRole('navigation', { name: 'Conversation history' })
+  const marker = rail.locator('button').first()
+  await marker.hover()
+  assert.match(await marker.getAttribute('data-tooltip'), /2026/)
+  // Hovering a different date must not obscure the actual reading position.
+  const bars = await rail.locator('button span').evaluateAll(elements => elements.map(el => ({
+    y: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, color: getComputedStyle(el).color,
+  })))
+  assert.equal(bars[1].y - bars[0].y, 8)
+  assert.deepEqual(bars.map(bar => bar.width), [10, 10, 20])
+  if (await page.evaluate(() => document.documentElement.dataset.theme === 'dark'))
+    assert.equal(bars[2].color, 'rgb(255, 255, 255)')
+  assert.equal(await rail.locator('button').last().getAttribute('aria-current'), 'true')
+  const top = async () => {
+    await host.hover()
+    await page.mouse.wheel(0, -100000)
+    await page.waitForTimeout(180)
+    assert.ok(await rows.count() <= 112)
+  }
+  for (let i=0; i<4 && !await key(281).count(); i++) await top()
+  await top()
+  const req = await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 28000)
+  const before = (await key(281).boundingBox()).y
+  send({ type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos: req.beforePos,
+    records: [boundary(160), ...group(161,119)], nextPos: 16000 })
+  await key(279).waitFor()
+  await page.waitForTimeout(180)
+  const after = (await key(281).boundingBox()).y
+  assert.ok(Math.abs(after - before) < 5, 'prepend moved the reader from ' + before + ' to ' + after)
+  for (let i=0; i<6 && !await key(161).count(); i++) await top()
+  await top()
+  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 16000)
+  send({ type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos: 16000, records: group(0,160), nextPos: 0 })
+  for (let i=0; i<10 && !await key(0).count(); i++) await top()
+  await key(0).waitFor()
+  assert.equal(await key(319).count(), 0)
+  await rail.locator('button[aria-current=true][data-seg-key=seg0]').waitFor()
+  await page.locator('.conv-seg-strip button').last().click()
+  await key(319).waitFor()
+  assert.ok(await rows.count() <= 112)
+})
+
+test('virtual scroll beyond the live store releases and reloads cold pages', { timeout: 30000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1100, height: 720 } })
+  page.setDefaultTimeout(5000)
+  await fixture.openPage(page)
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  await firstConversation(page, 5000)
+  const tab = await page.evaluate(async () => (await window.kaminBridge.listTabs())[0])
+  await fixture.waitForPeer(tab.conversationId)
+  const send = f => fixture.send(tab.conversationId, f)
+  const row = n => ({ type: 'user', uuid: 'm-' + n, parentUuid: 'm-' + (n-1), _pos: n*100,
+    timestamp: new Date(1700000000000 + n*1000).toISOString(), message: {role:'user',content:'cold page ' + n} })
+  const rows = (start, count) => Array.from({length:count}, (_,i) => row(start+i))
+  send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  send({ type: 'jsonl:entries', entries: [
+    ...Array.from({length:3960}, (_,i) => ({ type:'mode', uuid:'mode'+i, _pos:8000+i, timestamp:new Date(1700000080000+i).toISOString() })),
+    ...rows(120,40),
+  ] })
+  const host = page.locator('.chat-panel').first()
+  const key = n => host.locator('[data-row-key="m-' + n + '"]')
+  await key(159).waitFor()
+  const up = async () => {
+    await host.hover()
+    await page.mouse.wheel(0, -100000)
+    await page.waitForTimeout(200)
+  }
+  const reply = (beforePos, n) => send({type:'jsonl:segment-response',beforePos,fromTs:'',toTs:'',records:rows(n,40),nextPos:n*100})
+  await up()
+  await up()
+  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 8000)
+  reply(8000,40)
+  await key(79).waitFor()
+  await up()
+  await up()
+  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000)
+  reply(4000,0)
+  await key(39).waitFor()
+  await page.waitForTimeout(250)
+  await up()
+  await key(0).waitFor()
+  await page.evaluate(()=>window.__scrollChatToBottom())
+  await key(0).waitFor({state:'detached'})
+  await up()
+  await up()
+  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000 &&
+    fixture.receivedFrames().filter(frame => frame.type === f.type && frame.beforePos === f.beforePos).length >= 2)
+  reply(4000,0)
+  await key(0).waitFor()
+  await page.evaluate(()=>window.__scrollChatToBottom())
+  await key(159).waitFor()
 })

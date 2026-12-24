@@ -38,6 +38,8 @@ export interface SubmissionReceiptFields {
   retryable?: boolean
   warning?: string | undefined
   notice?: string
+  /** The complete original is stored as a session text attachment. */
+  sentAsFile?: boolean
   capable?: boolean
   createdAt?: number
   known?: string[]
@@ -53,6 +55,8 @@ export interface SubmissionReceiptFields {
   restore?: SubmissionDraft
   snapshot?: boolean
   committed?: boolean
+  /** The server delivered it into the running turn without a click (Send now by default). */
+  cutIn?: boolean
 }
 
 export type PublishedSubmissionReceipt = SubmissionReceiptFields &

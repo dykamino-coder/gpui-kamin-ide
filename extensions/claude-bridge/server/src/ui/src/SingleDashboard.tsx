@@ -6,8 +6,8 @@ import { ErrorLog } from './components/errors/ErrorLog'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import { serverHealth, serverStats, serverStatus, isConnected, ptySessions } from './signals/server'
-import { errorLog, clearErrors, capturedLog } from './signals/requests'
+import { serverHealth, serverStats, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
+import { errorLog, clearErrors } from './signals/requests'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
@@ -112,12 +112,6 @@ export function SingleDashboard() {
       (data) => wsClient.reconcileSessions(data.sessions, data.revision),
       sessionsPoll,
     )
-    api
-      .getRequests(100)
-      .then((entries) => {
-        capturedLog.value = entries
-      })
-      .catch(() => {})
     fetchStatus()
     refreshSessionStats()
     wsClient.onReconnect = () => {
@@ -225,7 +219,7 @@ export function SingleDashboard() {
               { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
               {
                 label: 'WebSocket',
-                value: connected ? 'Connected' : 'Disconnected',
+                value: feedWireRefusal.value?.message ?? (connected ? 'Connected' : 'Disconnected'),
                 color: connected ? 'var(--accent-green)' : 'var(--accent-red)',
               },
               { label: 'Started / Uptime', value: `${startedStr} / ${liveUptime}` },

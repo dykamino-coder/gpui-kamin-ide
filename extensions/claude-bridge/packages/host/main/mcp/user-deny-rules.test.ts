@@ -38,6 +38,14 @@ afterEach(() => {
   }
 })
 
+it('checks the original and the published tool name when connector names collide', () => {
+  const name = 'connector_git_123456789a__create_branch'
+  const { check } = project(['create_branch(repo:private)', name + '(repo:second)'])
+  expect(check(name, { repo: 'private' })).toBe('create_branch(repo:private)')
+  expect(check(name, { repo: 'second' })).toBe(name + '(repo:second)')
+  expect(check(name, { repo: 'public' })).toBeNull()
+})
+
 describe('user-deny-rules: settings sources and path forms', () => {
   it('matches relative, nested, home, and absolute Read/Edit deny rules', () => {
     const home = makeTempDir()
