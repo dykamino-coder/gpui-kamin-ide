@@ -11,14 +11,14 @@ let lc: typeof import('../../stats/database/lifecycle')
 let crud: typeof import('../../stats/database/crud')
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-user-chat-'))
+  dir = mkdtempSync(join(tmpdir(), 'bridge-user-requests-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('../../stats/database/lifecycle')
   crud = await import('../../stats/database/crud')
   await lc.initStatsDb()
   app = new Hono()
-  ;(await import('./user-chat')).registerUserChatRoutes(app)
+  ;(await import('./users')).registerUserRoutes(app)
   await sent('alice', 1, 'first')
   await sent('alice', 2, 'second')
   await sent('alice', 3, 'a follow-up of the agent', false)
@@ -53,15 +53,12 @@ const sent = (userName: string, minute: number, userMessage: string, isUserReque
 const messages = async (url: string) =>
   ((await (await app.request(url)).json()) as Array<{ userMessage: string }>).map((row) => row.userMessage)
 
-it("exports what a user typed, newest first, and nobody else's", async () => {
-  expect(await messages('/api/dashboard/user-chat/alice')).toEqual(['second', 'first'])
-  expect(await messages('/api/dashboard/user-chat/alice?limit=1')).toEqual(['second'])
-  expect(await messages('/api/dashboard/user-chat/carol')).toEqual([])
-})
-
-it('lists every request of a user and deletes only theirs', async () => {
-  expect(await messages('/api/dashboard/users/alice/requests')).toHaveLength(3)
+it('lists the requests of one user, newest first, and deletes only theirs', async () => {
+  const alice = '/api/dashboard/users/alice/requests'
+  expect(await messages(alice)).toEqual(['a follow-up of the agent', 'second', 'first'])
+  expect(await messages(`${alice}?limit=1`)).toEqual(['a follow-up of the agent'])
   expect(await crud.deleteUserRequests('alice')).toBe(3)
   expect(await crud.deleteUserRequests('alice')).toBe(0)
+  expect(await messages(alice)).toEqual([])
   expect(await messages('/api/dashboard/users/bob/requests')).toEqual(['not hers'])
 })

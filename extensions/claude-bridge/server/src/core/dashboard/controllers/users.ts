@@ -14,8 +14,9 @@ import {
 import { ADMIN_ENGINES } from '../../engine/engines'
 import { createRevisionCache } from '../../stats/database/revision-cache'
 import { getAllSessions } from '../../pty/session-manager'
-import { denyApiToken } from '../authz'
+import { denyApiToken, denyForeignUser } from '../authz'
 import { parseEngineFilter, type EngineFilter } from '../../stats/engine-filter'
+import { warnLog } from '../../logging'
 import { readSessionOwners } from '../../stats/database/session-owners'
 import { reportedCosts, reportedSessionRows } from '../../stats/database/engine-costs'
 import { addReported, addTableRow, SpendBook, type EngineSpend } from './engine-spend'
@@ -173,4 +174,58 @@ export function registerUserRoutes(api: Hono): void {
 
     return c.json(users)
   })
+
+  // GET /api/dashboard/users/:userName/requests — recent requests for a user
+  api.get('/api/dashboard/users/:userName/requests', async (c) => {
+    const userName = c.req.param('userName')
+    const denied = denyForeignUser(c, userName)
+    if (denied) return denied
+    const limit = parseInt(c.req.query('limit') || '50', 10)
+    const db = await getDb()
+
+    const rows = (
+      await db.runAndReadAll(
+        `
+      SELECT * FROM requests
+      WHERE user_name = ?
+      ORDER BY timestamp DESC
+      LIMIT ?
+    `,
+        [userName, limit],
+      )
+    ).getRowObjects() as Array<Record<string, unknown>>
+
+    const entries = rows.map((row) => ({
+      id: row.id,
+      timestamp: row.timestamp,
+      endpoint: row.endpoint,
+      method: row.method || 'POST',
+      model: row.model || '',
+      userName: row.user_name,
+      durationMs: Number(row.duration_ms ?? 0),
+      inputTokens: Number(row.input_tokens ?? 0),
+      outputTokens: Number(row.output_tokens ?? 0),
+      cacheReadTokens: Number(row.cache_read_tokens ?? 0),
+      cacheWriteTokens: Number(row.cache_write_tokens ?? 0),
+      toolsUsed: safeParseArray(row.tools_used as string),
+      status: row.status || 'success',
+      statusCode: Number(row.status_code ?? 200),
+      error: row.error || undefined,
+      isUserRequest: row.is_user_request === 1 || row.is_user_request === 1n,
+      userMessage: row.user_message || undefined,
+      sessionKey: row.session_key || undefined,
+    }))
+
+    return c.json(entries)
+  })
+}
+
+function safeParseArray(str: string | null | undefined): string[] {
+  if (!str) return []
+  try {
+    return JSON.parse(str)
+  } catch (error) {
+    warnLog('stats user metadata JSON invalid', { error: error instanceof Error ? error.name : 'parse failed' })
+    return []
+  }
 }
