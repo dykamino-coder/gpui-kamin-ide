@@ -74,7 +74,7 @@ describe('index of a unified log', () => {
     fs.mkdirSync(path.dirname(native))
     fs.writeFileSync(native, lines([row('r1'), row('a', ''), row('b', '')]))
     // Every look at the clock finds the turn used up, on a machine of any speed.
-    let clock = 0
+    let clock = performance.now()
     const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 100))
     const log = UnifiedLog.of(file)
     const pump = new SegmentPump({ dir: path.dirname(native), log, from: { file: native, pos: 0 }, since: 0 })
