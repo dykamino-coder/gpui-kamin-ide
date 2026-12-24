@@ -99,12 +99,13 @@ it.each([
     const config = { serverUrl: `http://127.0.0.1:${port}`, token: 'tok-a', cwd: '/work/project', engine }
     const view = { isDestroyed: () => false, webContents: { send: () => {} } }
     tab = new SessionTab<never>(config as never, view as never, 'tab', ports, conversationId)
-    const sent = vi.spyOn(tab, 'sendRaw')
+    const sent = vi.spyOn(WebSocket.prototype, 'send')
     tab.openToRead = true
     tab.connect()
     await vi.waitFor(() => expect(tab!.getExtendedState().status).toBe('authenticated'), 20_000)
     await new Promise((resolve) => setTimeout(resolve, 1500))
-    expect(sent.mock.calls.map(([frame]) => frame.type)).toContain('session:workspace-permission')
+    expect(sent.mock.calls.join()).toContain('session:workspace-permission')
+    sent.mockRestore()
     expect(await sessions()).toHaveLength(0)
 
     if (act === 'permission change') tab.setPermissionMode('readOnly')
