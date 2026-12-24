@@ -125,6 +125,8 @@ export const INVOKE = {
   // Clipboard via host (sandboxed webview can't use navigator.clipboard).
   writeClipboard: 'write-clipboard',
   readClipboard: 'read-clipboard',
+  // The paths of copied files. KaminIDE only: a browser has no such paths.
+  readClipboardFiles: 'read-clipboard-files',
   // The host editor's file+selection on mount; `editor-selection` events follow.
   getEditorSelection: 'get-editor-selection',
   getHomeSync: 'home-sync:get',

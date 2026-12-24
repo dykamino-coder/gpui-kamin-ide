@@ -100,3 +100,61 @@ it.each(['list', 'entry'])('saves a drop from the %s to its original draft acros
     resetOwnedDraft(second)
   }
 })
+
+function drop(names: Array<{ name: string; folder?: boolean }>, text: string) {
+  const files = names.map(({ name }) => {
+    const file = new File(['abc'], name)
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([97, 98, 99]).buffer })
+    return file
+  })
+  const items = names.map(({ name, folder }, i) => ({ kind: 'file', getAsFile: () => files[i],
+    webkitGetAsEntry: () => ({ name, isFile: !folder, isDirectory: !!folder,
+      createReader: () => ({ readEntries: (ok: (page: []) => void) => ok([]) }) }) }))
+  const event = new Event('drop', { cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files', 'text/plain'], files,
+    items: [{ kind: 'string' }, ...items], getData: () => text } })
+  act(() => { document.dispatchEvent(event) })
+}
+
+it('attaches a drop that names its paths by link, and copies only the image', async () => {
+  saveDroppedFile.mockReset().mockResolvedValue('/uploads/shot.png')
+  const root = document.createElement('div')
+  const tab = 'drop-links'
+  try {
+    activeTabId.value = tab
+    act(() => render(<DropTarget />, root))
+    drop([{ name: 'big disk.vhdx' }, { name: 'Проект', folder: true }, { name: 'shot.png' }],
+      'D:\\VM\\big disk.vhdx\nC:\\Работа\\Проект\n\\\\server\\share\\shot.png')
+    await vi.waitFor(() => expect(draftValue(draftOwner(tab)).attachments).toHaveLength(3))
+    expect(draftValue(draftOwner(tab)).attachments).toMatchObject([
+      { path: 'D:\\VM\\big disk.vhdx', name: 'big disk.vhdx', ext: 'vhdx' },
+      { path: 'C:\\Работа\\Проект', name: 'Проект', ext: '/' },
+      { path: '/uploads/shot.png', name: 'shot.png' },
+    ])
+    expect(saveDroppedFile).toHaveBeenCalledTimes(1)
+  } finally {
+    act(() => render(null, root))
+    activeTabId.value = null
+    resetOwnedDraft(tab)
+  }
+})
+
+it.each([
+  ['text of another program', 'some words'],
+  ['the path of another file', 'C:\\Users\\other.txt'],
+  ['a name without a folder', 'note.txt'],
+])('copies a dropped file when the drop carries %s', async (_what, text) => {
+  saveDroppedFile.mockReset().mockResolvedValue('/uploads/note.txt')
+  const root = document.createElement('div')
+  const tab = 'drop-foreign'
+  try {
+    activeTabId.value = tab
+    act(() => render(<DropTarget />, root))
+    drop([{ name: 'note.txt' }], text)
+    await vi.waitFor(() => expect(draftValue(draftOwner(tab)).attachments).toMatchObject([{ path: '/uploads/note.txt' }]))
+  } finally {
+    act(() => render(null, root))
+    activeTabId.value = null
+    resetOwnedDraft(tab)
+  }
+})

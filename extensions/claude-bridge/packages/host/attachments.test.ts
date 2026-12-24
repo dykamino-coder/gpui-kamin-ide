@@ -3,8 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { isBase64 } from './base64'
-import { createHash, randomBytes } from 'node:crypto'
-import { saveAttachment, saveAttachmentBytes, savePickedFile } from './attachments'
+import { saveAttachment, saveAttachmentBytes } from './attachments'
 
 describe('attachment operation identity', () => {
   it('returns the committed file after a lost reply, including concurrent retries', async () => {
@@ -21,26 +20,6 @@ describe('attachment operation identity', () => {
       await fs.rm(root, { recursive: true, force: true })
     }
   })
-})
-
-it('snapshots multi-chunk and empty picks and discards failed uploads', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bridge-pick-'))
-  try {
-    const uploads = path.join(root, 'uploads')
-    const source = path.join(root, 'данные.zip')
-    for (const data of [randomBytes(1024 * 1024 + 137), Buffer.alloc(0)]) {
-      await fs.writeFile(source, data)
-      const saved = await savePickedFile(source, uploads)
-      await fs.writeFile(source, 'changed')
-      expect((await fs.readFile(saved)).equals(data)).toBe(true)
-      const manifest = path.resolve(saved, '../../result.json')
-      expect(JSON.parse(await fs.readFile(manifest, 'utf8'))).toEqual({
-        name: path.basename(source), digest: createHash('sha256').update(data).digest('hex'),
-      })
-    }
-    await expect(savePickedFile(root, uploads)).rejects.toThrow()
-    expect(await fs.readdir(uploads)).toHaveLength(2)
-  } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
 describe('shared upload encoding', () => {

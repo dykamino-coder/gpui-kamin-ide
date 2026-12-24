@@ -1,4 +1,38 @@
+import type { LinkedItem } from './attach-links'
+
 export type TransferFile = File | FileSystemFileEntry
+
+/** The dropped files and folders by their own paths, or nothing when the drop
+ *  does not name them. A page's File has no path, so KaminIDE's shell adds the
+ *  paths as text: one line for each item, in the same order. A drop from
+ *  elsewhere can carry any text, so every line must name its item. */
+export function droppedPaths(dt: DataTransfer): LinkedItem[] | undefined {
+  const items = Array.from(dt.items ?? []).filter(item => item.kind === 'file')
+  const lines = dt.getData?.('text/plain').split(/\r?\n/) ?? []
+  if (!items.length || lines.length !== items.length) return
+  const dropped: LinkedItem[] = []
+  for (const [index, item] of items.entries()) {
+    const entry = item.webkitGetAsEntry?.()
+    const path = lines[index]!
+    const name = path.split(/[\\/]/).filter(Boolean).pop()
+    // A whole drive has no name of its own.
+    if (!entry || !name || !/^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path) || (entry.name && entry.name !== name)) return
+    dropped.push({ path, name, folder: entry.isDirectory })
+  }
+  return dropped
+}
+
+/** The pasted files and folders by the paths on the clipboard, or nothing when
+ *  these are not the same items: the clipboard may have changed meanwhile. */
+export function copiedPaths(paths: readonly string[], files: readonly TransferFile[], folders: readonly string[]): LinkedItem[] | undefined {
+  const linked = paths.map(path => {
+    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path
+    return { path, name, folder: folders.includes(name) }
+  })
+  const pasted = [...files.map(file => file.name), ...folders].sort()
+  const named = linked.map(item => item.name).sort()
+  return pasted.length === named.length && pasted.every((name, i) => name === named[i]) ? linked : undefined
+}
 
 /** Splits a drop into files and folders. A dropped folder arrives as a File
  *  with no bytes to read. Capture its entry before the drop event ends. */

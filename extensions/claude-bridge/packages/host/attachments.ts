@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import type { FileHandle } from 'node:fs/promises'
 
 // Retain the extension without splitting a surrogate pair or exceeding a
@@ -22,32 +22,6 @@ export async function saveAttachment(base64: string, name: string, root = os.tmp
     throw new Error('Invalid attachment encoding')
   }
   return saveAttachmentBytes(Buffer.from(base64, 'base64'), name, root, operationId)
-}
-
-// Only called for paths returned by the native picker. Keep one bounded
-// buffer even for archives much larger than the extension host's heap.
-export function savePickedFile(source: string, root = os.tmpdir()): Promise<string> {
-  return publish(root, attachmentName(path.basename(source)), randomUUID(), async output => {
-    const input = await fs.open(source, 'r')
-    try {
-      const before = await input.stat()
-      if (!before.isFile()) throw new Error('Expected a regular file')
-      const buffer = Buffer.allocUnsafe(Math.min(before.size, 512 * 1024))
-      const hash = createHash('sha256')
-      let remaining = before.size
-      while (remaining > 0) {
-        const { bytesRead } = await input.read(buffer, 0, Math.min(remaining, buffer.length), null)
-        if (!bytesRead) throw new Error('Attachment changed during copy')
-        const chunk = buffer.subarray(0, bytesRead)
-        hash.update(chunk)
-        await output.writeFile(chunk)
-        remaining -= bytesRead
-      }
-      const after = await input.stat()
-      if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('Attachment changed during copy')
-      return hash.digest('hex')
-    } finally { await input.close() }
-  })
 }
 
 export async function saveAttachmentBytes(bytes: Buffer, name: string, root = os.tmpdir(), operationId?: string): Promise<string> {
