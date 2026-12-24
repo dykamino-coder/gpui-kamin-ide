@@ -13,6 +13,7 @@ import { removeSessionHooks, registerSessionHooks, listSession, registeredBy } f
 import { dispatchHook } from './dispatcher'
 import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
+import { noticeStoppedCall } from './stopped-call-notice'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 import { relayCondition } from './hook-condition'
 import type { HookInputPayload, RegisteredHook } from './types'
@@ -167,8 +168,10 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
           const decision = parseHookDecision(event, result)
           if (snapshots.get(session) !== signature)
             reason = 'hook configuration changed during execution; retry the call'
-          else if (decision.failed) reason = decision.failed
-          else if (decision.verdict === 'deny')
+          else if (decision.failed) {
+            reason = decision.failed
+            noticeStoppedCall(session, h, result)
+          } else if (decision.verdict === 'deny')
             reason = decision.reason ? `blocked by the hook: ${decision.reason}` : 'blocked by the hook'
           else {
             if (event === 'PreToolUse' && decision.updatedInput) current = decision.updatedInput

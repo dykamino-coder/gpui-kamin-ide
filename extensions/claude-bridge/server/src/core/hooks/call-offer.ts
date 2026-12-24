@@ -3,12 +3,12 @@
 // Kept apart from the skip side, which every engine relay imports: building an
 // offer reaches the session core (hook payloads, permissions).
 import type { PostHookCall } from '@kamin/bridge-contracts/hook-decision'
-import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, registeredBy } from './registry'
+import { resultNeedsHook } from './stopped-call-notice'
 import { claimOnce, clientHookOperations } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
@@ -44,9 +44,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
         ? { codexToolHook: { source: hook.source.kind, matcher: hook.matcher, handler: hook.handler } }
         : {}),
       timeoutMs: (handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000,
-      // Each engine's own contract: the Codex and Antigravity relays and plugin
-      // hooks withhold a result their hook could not check; Claude's CLI does not.
-      required: !!capabilitiesOf(session.engine)?.hookMark || hook.source.kind === 'plugin',
+      required: resultNeedsHook(session, hook),
       payload: { ...basePayload(session, hook.event), tool_name: cliName },
     })
   }

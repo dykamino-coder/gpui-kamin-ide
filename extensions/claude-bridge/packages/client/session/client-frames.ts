@@ -23,6 +23,8 @@ export interface PostHookRun {
   outcome: 'success' | 'error' | 'timeout' | 'cancelled'
   exitCode: number
   durationMs: number
+  /** The hook ended normally, but its answer could not be read. */
+  invalid?: true
 }
 
 export interface SessionInputFrame {
