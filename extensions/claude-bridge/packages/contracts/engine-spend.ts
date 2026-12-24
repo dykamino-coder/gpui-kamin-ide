@@ -12,6 +12,9 @@ export interface EngineSpend {
   /** Tokens of models without a published price, and those models. */
   unpricedTokens: number
   unpricedModels: string[]
+  /** Tokens whose response named no model, priced as the nearest response's:
+   *  an estimate. Absent when there are none and on older servers. */
+  estimatedModelTokens?: number
   /** Date of the table's list prices; null for a table without one. */
   pricesAsOf: string | null
   /** What a table amount means (shared/engine-pricing.ts pricingNote). */
