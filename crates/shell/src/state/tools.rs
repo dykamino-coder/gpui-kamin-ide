@@ -45,6 +45,7 @@ impl RootView {
         &mut self,
         slot: crate::activity::PanelSlot,
         p: &'static Palette,
+        window: &gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let active = self.activity.state(slot).active.clone()?;
@@ -87,7 +88,10 @@ impl RootView {
                     .as_deref()
                     .zip(self.rename_input.as_ref()),
                 self.hover_pill.as_deref(),
-                &self.sessions_scroll,
+                crate::ui::sessions_list::ListView {
+                    scroll: &self.sessions_scroll,
+                    height: window.viewport_size().height.into(),
+                },
                 &self.tx,
                 p,
             ),
