@@ -4,7 +4,7 @@ import { sendFrameNow } from './session-wire'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readJsonlLines } from './jsonl-lines'
-import { readHistoryPage } from './jsonl-page'
+import { readChatPage } from './jsonl-page'
 import { sendActionError } from './session-error'
 import { getSession } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
@@ -33,7 +33,12 @@ export async function handleJsonlSegmentRequest(
       const range = fromTs || toTs ? await watcher?.segmentRange?.(fromTs, toTs) : { lower: 0, upper: Infinity }
       const page =
         file && range
-          ? await readHistoryPage(file, Math.min(msg.beforePos ?? Infinity, range.upper), range.lower)
+          ? await readChatPage(
+              file,
+              Math.min(msg.beforePos ?? Infinity, range.upper),
+              range.lower,
+              () => ctx.ws.readyState === ctx.ws.OPEN,
+            )
           : { records: [], nextPos: 0, bytesRead: 0, ...(!file && msg.beforePos ? { unavailable: true } : {}) }
       // A switch or rewrite invalidates the positions captured above.
       if (
