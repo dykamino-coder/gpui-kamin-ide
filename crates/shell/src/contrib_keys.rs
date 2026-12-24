@@ -8,6 +8,11 @@ use std::collections::HashMap;
 
 /// Нормализованный вид: "alt+ctrl+shift+win+key" (модификаторы по алфавиту).
 pub fn normalize_vscode(key: &str) -> Option<String> {
+    // Аккорд («ctrl+k ctrl+c») не поддержан: разобранный как одно нажатие, он
+    // отбирал у окна своё последнее — обычное копирование.
+    if key.trim().contains(char::is_whitespace) {
+        return None;
+    }
     let mut mods: Vec<&str> = Vec::new();
     let mut main: Option<String> = None;
     for part in key.split('+') {
@@ -85,6 +90,7 @@ mod tests {
         );
         assert_eq!(normalize_vscode("f5").as_deref(), Some("f5"));
         assert_eq!(normalize_vscode("cmd+k").as_deref(), Some("ctrl+k"));
+        assert_eq!(normalize_vscode("ctrl+k ctrl+c"), None);
     }
 
     #[test]

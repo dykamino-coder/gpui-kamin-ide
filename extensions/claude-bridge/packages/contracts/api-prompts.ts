@@ -43,4 +43,6 @@ export interface AskUserQuestionCard {
   questions?: AskUserQuestionItem[]
   plan?: string
   isPlanApproval?: boolean
+  /** When the card was shown (ms). */
+  askedAt?: number
 }

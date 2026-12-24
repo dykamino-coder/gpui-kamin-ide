@@ -6,7 +6,7 @@ import type { SwitchMarkerEntry } from '../conversation/switch-record'
 import { lastUuidIn } from '../conversation/unified-log'
 import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { JournalFile, type JournalWatch } from '../codex/journal-file'
-import { CodexTranscriptProjector } from '../codex/transcript'
+import { CodexTranscriptProjector, type CodexTranscriptEntry } from '../codex/transcript'
 import { noteAppended } from '../engine/transcript-digest'
 import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
@@ -18,6 +18,12 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.codex-journal')
 export function describeUnsaved(error: unknown): string {
   const reason = error instanceof Error ? error.message : String(error)
   return `The server cannot save this chat now, so new messages do not appear. They will as soon as it can. ${reason}`
+}
+
+export interface JournalHooks extends JournalWatch {
+  /** What the chat knows and codex's event does not is added to its rows. */
+  complete(entries: CodexTranscriptEntry[]): CodexTranscriptEntry[]
+  observe(event: AgentEvent, written: boolean): void
 }
 
 export class CodexJournal {
@@ -33,8 +39,7 @@ export class CodexJournal {
   constructor(
     readonly file: string,
     cwd: string | undefined,
-    watch: JournalWatch,
-    private readonly observe: (event: AgentEvent, written: boolean) => void,
+    private readonly hooks: JournalHooks,
     model?: string | null,
   ) {
     const { parent, usage } = transcriptTail(file)
@@ -42,7 +47,7 @@ export class CodexJournal {
     this.lastUsage = usage
     this.projector = new CodexTranscriptProjector(cwd, parent)
     if (model) this.projector.setModel(model)
-    this.rows = new JournalFile(file, watch)
+    this.rows = new JournalFile(file, hooks)
   }
 
   /** Rows are waiting for the disk. */
@@ -94,7 +99,7 @@ export class CodexJournal {
   }
 
   private write(event: AgentEvent): void | Promise<void> {
-    const entries = this.projector.project(event)
+    const entries = this.hooks.complete(this.projector.project(event))
     const usage = event.kind === 'usage' ? entries[0]?.uuid : undefined
     if (usage && usage === this.lastUsage) return
     const written = entries.length > 0 && this.rows.append(entries)
@@ -107,6 +112,6 @@ export class CodexJournal {
       noteAppended(this.file)
       if (usage) this.lastUsage = usage
     }
-    this.observe(event, written)
+    this.hooks.observe(event, written)
   }
 }

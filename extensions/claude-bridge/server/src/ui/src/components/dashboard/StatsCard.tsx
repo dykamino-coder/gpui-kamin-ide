@@ -586,7 +586,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
 
   async function softDelete(sessionId: string) {
     const question =
-      'Delete this chat from the server with all its files, for every engine it used? This cannot be undone. Usage history stays in the database.'
+      'Delete this chat from the server with all its files, for every engine it used? This cannot be undone. What it cost stays in the statistics.'
     if (!confirm(question)) return
     try {
       const answer = await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
@@ -801,7 +801,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
                     </button>
                     <button
                       onClick={() => softDelete(s.sessionId)}
-                      title="Soft-delete"
+                      title="Delete chat"
                       style={{
                         background: 'transparent',
                         border: '1px solid var(--border-secondary)',

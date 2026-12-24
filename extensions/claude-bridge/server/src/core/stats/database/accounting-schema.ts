@@ -50,24 +50,27 @@ export function accountingEventsSelect(filter = 'TRUE', indexed?: IndexedFilter)
     )
     SELECT uuid, session_id, timestamp, type, model, input_tokens, output_tokens,
       cache_read_tokens, cache_write_tokens, tool_name, message_id, token_id,
-      is_subagent, parent_session_id, user_name, cache_write_1h_tokens, COALESCE(engine, 'claude') AS engine
+      is_subagent, parent_session_id, user_name, cache_write_1h_tokens, COALESCE(engine, 'claude') AS engine,
+      COALESCE(model_estimated, FALSE) AS model_estimated
     FROM ${ev} WHERE type != 'assistant' AND ${f}
     UNION ALL
-    SELECT c.uuid, c.session_id, c.timestamp, c.type, c.model,
+    SELECT c.uuid, c.session_id, c.timestamp, c.type,
+      -- The proxy saw the model the transcript line left out: no estimate needed.
+      CASE WHEN c.model_estimated THEN COALESCE(p.model, c.model) ELSE c.model END,
       GREATEST(u.input_tokens, COALESCE(p.input_tokens, 0)),
       GREATEST(u.output_tokens, COALESCE(p.output_tokens, 0)),
       GREATEST(u.cache_read_tokens, COALESCE(p.cache_read_tokens, 0)),
       GREATEST(u.cache_write_tokens, COALESCE(p.cache_write_tokens, 0)), c.tool_name, c.message_id, c.token_id,
       c.is_subagent, c.parent_session_id, c.user_name,
       GREATEST(u.cache_write_1h_tokens, COALESCE(p.cache_write_1h_tokens, 0)),
-      COALESCE(c.engine, 'claude')
+      COALESCE(c.engine, 'claude'), COALESCE(c.model_estimated, FALSE) AND p.model IS NULL
     FROM canonical c JOIN assistant_usage u ON u.session_id = c.session_id
       AND u.usage_id = COALESCE(NULLIF(c.message_id, ''), c.uuid)
     LEFT JOIN proxy_usage p ON p.message_id = c.message_id AND p.token_id = c.token_id
     UNION ALL
     SELECT 'proxy:' || p.message_id, p.session_id, p.timestamp, 'assistant', p.model,
       p.input_tokens, p.output_tokens, p.cache_read_tokens, p.cache_write_tokens,
-      NULL, p.message_id, p.token_id, p.is_subagent, NULL, p.user_name, p.cache_write_1h_tokens, 'claude'
+      NULL, p.message_id, p.token_id, p.is_subagent, NULL, p.user_name, p.cache_write_1h_tokens, 'claude', FALSE
     FROM proxy_usage p WHERE (${filter.replace(/\bsession_id\b/g, 'p.session_id')}) AND NOT EXISTS (
       SELECT 1 FROM ${twins} e WHERE e.type = 'assistant'
         AND e.message_id = p.message_id AND e.token_id = p.token_id
@@ -83,5 +86,7 @@ export async function initAccountingSchema(db: DuckDBConnection): Promise<void> 
     is_subagent INTEGER DEFAULT 0
   )`)
   await db.run(`CREATE INDEX IF NOT EXISTS idx_proxy_usage_session ON proxy_usage(session_id)`)
+  // The row named no model: `model` is the nearest answer's (model-estimates.ts).
+  await db.run('ALTER TABLE jsonl_events ADD COLUMN IF NOT EXISTS model_estimated BOOLEAN')
   await db.run(`CREATE OR REPLACE VIEW jsonl_accounting_events AS ${accountingEventsSelect()}`)
 }

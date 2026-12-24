@@ -32,10 +32,10 @@ import { registeredTimers } from '../../utils/registered-timers'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
 // Retention windows. Only tables whose old rows are provably never re-read are
-// aged out (see the DB audit): otel_events (dashboard reads only the most
-// recent ~50 + by-id) and api_errors (timeseries capped at 30d, recent capped
-// at 500). otel_metrics powers full-history cost/token summaries, so it is NOT
-// aged out here — that would silently change historical totals.
+// aged out (see the DB audit): api_errors (timeseries capped at 30d, recent capped
+// at 500) and otel_events, which older versions stored and nothing reads now.
+// otel_metrics has no reader either, but was kept in full: it goes only with
+// the history its owner deletes.
 const OTEL_EVENTS_RETENTION_DAYS = Number(process.env.OCB_OTEL_EVENTS_DAYS || 30)
 const API_ERRORS_RETENTION_DAYS = Number(process.env.OCB_API_ERRORS_DAYS || 90)
 /** Nightly retention: delete provably-unread old rows, then CHECKPOINT to

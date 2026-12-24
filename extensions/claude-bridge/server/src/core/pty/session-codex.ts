@@ -1,4 +1,5 @@
 import { firstPrompt } from './codex-resume-first-prompt'
+import { PersonWaits } from './person-waits'
 import { startupStep } from './session-startup'
 import { interruptCodexInput, showCodexStatus, interruptOrLog } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
@@ -43,13 +44,12 @@ import { unifiedLogPath } from '../conversation/conversation'
 import { codexContextFact } from '../codex/transcript'
 import { followActivity } from '../codex/follow-activity'
 import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
-import type { JournalWatch } from '../codex/journal-file'
 import { restoreSubagentHistory } from '../codex/subagent-history'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { transcriptHasTurns } from './codex-transcript-state'
-import { CodexJournal, describeUnsaved } from './codex-journal'
+import { CodexJournal, describeUnsaved, type JournalHooks } from './codex-journal'
 import { sendActionError } from './session-error'
 import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { debugLog, warnLog } from '../logging'
@@ -91,8 +91,7 @@ export interface CodexSessionDeps {
   recordCompactLink(oldId: string, newId: string): void
   /** Where Claude-compatible transcripts live (tests point it at a temp dir). */
   projectsDir?: string
-  /** A running turn with no codex event (and no tool running) for this long is
-   *  reported as stalled. Default BRIDGE_CODEX_STALL_MS or 5 min. */
+  /** Silence of a running turn (no event, no tool) that is a stall. Default BRIDGE_CODEX_STALL_MS or 5 min. */
   stallMs?: number
 }
 const DEFAULT_STALL_MS = 5 * 60_000
@@ -199,11 +198,10 @@ const contextHash = (text: string): string => createHash('sha256').update(text).
  *  their family, not the identifier the chat runs ("Codex based on GPT-6"). */
 export function modelLine(model: string | null | undefined, effort: string | null | undefined): string {
   if (!model) return ''
-  const level = effort
   return [
     '## Model',
-    `This chat runs on the model \`${model}\`${level ? ` with reasoning effort \`${level}\`` : ''}.`,
-    level
+    `This chat runs on the model \`${model}\`${effort ? ` with reasoning effort \`${effort}\`` : ''}.`,
+    effort
       ? 'These are the settings Bridge requested at this point in the conversation. A later Bridge model line updates them for subsequent turns.'
       : 'When asked which model you are, answer with this exact identifier.',
   ].join('\n')
@@ -280,8 +278,7 @@ type CodexCommandRun = (
   submissionId: string | undefined,
 ) => Promise<string | void>
 
-/** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
- *  them; a returned text is the command's answer in the chat). */
+/** What each command of CODEX_CHAT_COMMANDS does; a returned text is its answer in the chat. */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   model: (binding, args) => binding.modelCommand(args),
   compact: (binding) => binding.compactCommand(),
@@ -726,6 +723,7 @@ export class CodexSessionBinding {
   private nav!: CodexNavigation
   /** The current thread's transcript (another one after /clear or /resume). */
   private journal: CodexJournal
+  private readonly waits: PersonWaits
   /** Aborted at the end of the chat: refused rows are not retried after it. */
   private readonly over = new AbortController()
   private closing: Promise<void> | undefined
@@ -734,8 +732,7 @@ export class CodexSessionBinding {
   private stream: { id: string; text: string; sentAt: number; timer?: NodeJS.Timeout } | undefined
   private disposed = false
   private stopping = false
-  /** Set while the thread is being resumed on a restarted app-server;
-   *  submissions wait for it instead of failing. */
+  /** Set while the thread resumes on a restarted app-server: submissions wait for it instead of failing. */
   private recovering: Promise<void> | undefined
   // Stall detector: a running turn that emits nothing while no tool runs.
   private turnOpen = false
@@ -758,6 +755,7 @@ export class CodexSessionBinding {
     this.current = agent
     this.stallMs = hooks?.stallMs ?? (Number(process.env.BRIDGE_CODEX_STALL_MS) || DEFAULT_STALL_MS)
     this.subagentCwd = cwd || undefined
+    this.waits = new PersonWaits(session)
     this.journal = this.openJournal(transcriptPath)
     this.bindNavigation()
     this.subagentTranscripts = new CodexSubagentTranscripts(
@@ -774,19 +772,20 @@ export class CodexSessionBinding {
 
   private openJournal(file: string, model?: string | null): CodexJournal {
     const about = { sessionId: this.session.id, file: path.basename(file) }
-    const watch: JournalWatch = {
+    const hooks: JournalHooks = {
       over: this.over.signal,
       refused: (error) => {
         warnLog('codex transcript append failed', { ...about, error: String(error) })
         sendActionError(this.session.ws, describeUnsaved(error))
       },
       lost: (rows) => warnLog('codex transcript rows lost', { ...about, rows }),
+      complete: (entries) => this.waits.onto(entries),
+      observe: (event, written) => {
+        this.held.steers.observe(event, written)
+        if (event.kind === 'turn.completed') this.held.steers.ended()
+      },
     }
-    const observe = (event: AgentEvent, written: boolean) => {
-      this.held.steers.observe(event, written)
-      if (event.kind === 'turn.completed') this.held.steers.ended()
-    }
-    return new CodexJournal(file, this.subagentCwd, watch, observe, model)
+    return new CodexJournal(file, this.subagentCwd, hooks, model)
   }
 
   /** The subagents the thread spawned in earlier runs show as finished agents,
@@ -864,6 +863,7 @@ export class CodexSessionBinding {
     this.disposed = true
     endCompaction(this.session)
     this.heldSubmissions?.close()
+    this.waits.dispose()
     this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
