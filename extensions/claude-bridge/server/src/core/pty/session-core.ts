@@ -69,8 +69,7 @@ import {
   clearInputThrottle,
   closeTerminalQueue,
 } from './session-io'
-import { closeTerminalCommands } from './terminal-command-receipts'
-import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
+import { notifySessionAttachmentChanged } from './session-input-coordinator'
 import { holdForPerson } from './mcp-call-report'
 import { carrySessionTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
@@ -93,7 +92,7 @@ import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import { interruptedTurn } from './restart-notice'
-import type { CarriedSubmission } from './cli-submissions'
+import { closeSessionQueues, retireSessionQueues, type RetiredSubmissions } from './session-exit-queue'
 import {
   closeConversationIdentity,
   conversationIdentityStamp,
@@ -588,6 +587,7 @@ function finalizeTeardownFor(
     } catch (error) {
       console.warn('Could not record the SessionEnd outcome', sessionId, error)
     }
+    closeSessionQueues(session)
     if (!isProcessContinuityStop(session) && !session.isRestarting) {
       sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
       sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
@@ -619,13 +619,10 @@ export interface RestartSettings {
   reason?: 'model' | 'effort'
 }
 
-const retiredSubmissions = new WeakMap<PtySession, { moved: CarriedSubmission[]; returned: CarriedSubmission[] }>()
+const retiredSubmissions = new WeakMap<PtySession, RetiredSubmissions>()
 
 /** Submissions retired from a session right before settings-restart teardown. */
-export function takeRetiredSubmissions(session: PtySession): {
-  moved: CarriedSubmission[]
-  returned: CarriedSubmission[]
-} {
+export function takeRetiredSubmissions(session: PtySession): RetiredSubmissions {
   const carried = retiredSubmissions.get(session)
   retiredSubmissions.delete(session)
   return carried ?? { moved: [], returned: [] }
@@ -658,7 +655,7 @@ export async function restartWithSettings(
     registeredResourceTemplates: [...session.registeredResourceTemplates],
     registeredPrompts: [...session.registeredPrompts],
   }
-  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
+  retiredSubmissions.set(session, retireSessionQueues(session))
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
   await sessionClosing(session).done
@@ -769,7 +766,7 @@ async function restartResumed(
   if (modelChanged && model) rememberModelSelection(conversationId, model)
 
   // Mark as restarting so onExit handler doesn't send session:exit
-  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
+  retiredSubmissions.set(session, retireSessionQueues(session))
   session.isRestarting = true
   // The respawned CLI's system prompt names the current effort and instructions.
   forgetEffortChange(session)
@@ -885,7 +882,7 @@ export interface EngineSwitchResult {
   engineNotice?: string
   /** The leaving CLI's queue: `moved` goes to the joining engine, `returned`
    *  back to the user (CliSubmissions.retire). */
-  carried: { moved: CarriedSubmission[]; returned: CarriedSubmission[] }
+  carried: RetiredSubmissions
 }
 
 /** Stop a session the engine switch replaced. Its transcript is copied up to
@@ -1002,7 +999,7 @@ export async function switchSessionEngine(
       old.segmentPump?.flush()
       let transcript: { file: string; nativeEnd: number } | undefined
       if (!interrupt && stopped.entries.length && known) {
-        UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
+        ;(await UnifiedLog.ready(unifiedLogPath(known))).append(stopped.entries)
       } else if (!interrupt && stopped.entries.length && native) {
         // The leaving CLI still writes its native file: stage missing text until the switch commits.
         stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
@@ -1010,7 +1007,7 @@ export async function switchSessionEngine(
         if (fs.existsSync(native)) fs.copyFileSync(native, file)
         else fs.writeFileSync(file, '')
         const nativeEnd = fs.statSync(file).size
-        new UnifiedLog(file).append(stopped.entries)
+        ;(await UnifiedLog.ready(file)).append(stopped.entries)
         transcript = { file, nativeEnd }
       }
       return transcript
@@ -1032,7 +1029,7 @@ export async function switchSessionEngine(
     })
   } finally {
     identity.finish(null)
-    if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
+    if (stagedDir) UnifiedLog.removeDirectory(stagedDir)
     releaseSync()
     if (!retiring.has(old)) {
       // Abandoned before the leaving engine stopped: it keeps the chat and its declarations.
@@ -1318,7 +1315,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   }
   // The leaving engine stops talking to the client. Its queue goes with it: what it never got moves on,
   // what it got unconfirmed goes back to the user (session-ws reports both).
-  const carried = sessionCliControl(old)?.retire() ?? { moved: [], returned: [] }
+  const carried = retireSessionQueues(old)
   old.isRestarting = true
   old.outputDebounce?.dispose()
   // A client that keeps its chat gets the joining watcher where the leaving one stopped in the same
@@ -1435,10 +1432,7 @@ export async function shutdownAll(): Promise<void> {
       lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
       const interrupted = interruptedTurn(session)
       session.outputDebounce?.dispose()
-      closeTerminalQueue(session)
-      sessionCliControl(session)?.close()
-      clearSessionInputState(session)
-      closeTerminalCommands(session)
+      closeSessionQueues(session)
       await killPtyAndWait(session)
       try {
         session.jsonlWatcher?.stop()
@@ -1548,10 +1542,7 @@ function cleanupSession(sessionId: string): void {
   sessions.delete(sessionId)
   clearInputThrottle(sessionId)
   forgetSwitchTurn(sessionId)
-  closeTerminalQueue(session)
-  sessionCliControl(session)?.close()
-  clearSessionInputState(session)
-  closeTerminalCommands(session)
+  closeSessionQueues(session)
   // Don't delete settingsDir — keep it so --continue can find conversation history.
   // The dir is in /tmp and gets cleaned on reboot anyway.
   broadcastSessionCount()

@@ -85,7 +85,7 @@ export class TabManager {
     return label
   }
 
-  /** Invoked when a tab's cwd becomes active (tab created with cwd). */
+  /** Invoked for every tab created with a cwd. */
   onProjectOpened: ((cwd: string) => void) | null = null
   /** Invoked when a tab with a cwd is closed and no other tab references that cwd. */
   onProjectClosed: ((cwd: string) => void) | null = null
@@ -189,11 +189,7 @@ export class TabManager {
     }
     const tab = this.openTab(config, opts, tabId)
 
-    // Emit project-opened only when this cwd becomes newly referenced.
-    if (config.cwd) {
-      const otherRefs = [...this.tabs.values()].filter((t) => t.id !== tabId && t.config.cwd === config.cwd).length
-      if (otherRefs === 0) this.onProjectOpened?.(config.cwd)
-    }
+    if (config.cwd) this.onProjectOpened?.(config.cwd)
 
     // Sync user & project data to bridge before connecting (fire-and-forget).
     // Guard: the sync takes seconds — if the tab was closed meanwhile (user

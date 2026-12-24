@@ -29,22 +29,21 @@ import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
 import { logSubmissionHold } from './submission-hold-log'
+import { storedRowsSince } from './stored-rows'
 import { INTERRUPTED, INTERRUPTING, actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
 const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 export type { SubmissionTransport } from './submission-transport'
 import {
   final,
   releasePrepared,
+  SESSION_ENDED,
   type Submission,
   type Awaiting,
   type PrepareSubmission,
   type CarriedSubmission,
 } from './cli-submission-state'
 export type { PrepareSubmission, CarriedSubmission } from './cli-submission-state'
-
 import { submissionDeadline, UNMATCHED_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
-/** A slash command, not a path line such as `/home/me/shot.png`. */
-const SLASH_COMMAND = TERMINAL_COMMAND
 export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
@@ -121,8 +120,7 @@ export class CliSubmissions {
     publishQueueSubmission(this.session, item, snapshot, actions)
   }
 
-  /** The transport dropped the text before it reached the CLI (a Ctrl+C while
-   *  it waited for the prompt): it was not sent, so it goes back to the user. */
+  /** The transport dropped the text before the CLI got it (a Ctrl+C at the prompt): it goes back to the user. */
   private dropped(
     item: Submission,
     reason = 'Not sent: the turn was stopped before this message reached the CLI.',
@@ -191,18 +189,21 @@ export class CliSubmissions {
   close(): void {
     this.disarm()
     this.offActivity?.()
-    this.capable = false
     if (this.retired) return
+    // The rows the CLI stored decide about what it was handed: a message without one never joined the chat.
+    this.draining = true
+    const stored = this.mod.storesPrompts && storedRowsSince(this.session, this.awaiting[0]?.since)
+    if (stored) this.transcript(stored)
+    const untaken = new Set(stored ? this.awaiting.map((wait) => wait.item) : [])
+    this.capable = false
     closeTerminalCommands(this.session)
     for (const item of this.items.values()) {
       if (final(item)) continue
       untrackTerminalCommand(this.session, item.id)
-      const notSent = item.state === 'queued' || (item.state === 'sending' && this.mod.withdrawSubmission(item.id))
       releasePrepared(item)
-      item.state = notSent ? 'cancelled' : 'uncertain'
-      item.rejected = notSent || undefined
-      item.warning = 'Session ended before delivery was confirmed.'
-      this.emit(item)
+      const withdrawn = item.state === 'sending' && this.mod.withdrawSubmission(item.id)
+      if (item.state === 'queued' || withdrawn || untaken.has(item)) this.refuse(item, SESSION_ENDED)
+      else this.unconfirm(item, 'Session ended before delivery was confirmed.')
     }
     this.retired = true
     this.dispatching = undefined
@@ -421,8 +422,7 @@ export class CliSubmissions {
     this.emit(item)
   }
 
-  /** The CLI may or may not have it: never sent again by itself, the
-   *  transcript settles it or the user retries or dismisses it. */
+  /** The CLI may have it: never sent again by itself; the transcript settles it, or the user retries or dismisses. */
   private unconfirm(item: Submission, warning: string): void {
     item.state = 'uncertain'
     item.warning = warning
@@ -499,7 +499,7 @@ export class CliSubmissions {
   private acceptOnce(item: Submission, terminal = false, boundary?: InputSurface): void {
     if (final(item) || item.acceptedAt !== undefined || this.retired) return
     item.acceptedAt = Date.now()
-    const command = SLASH_COMMAND.test(item.userText)
+    const command = TERMINAL_COMMAND.test(item.userText)
     // Prompt-tracked deliveries keep turn context until the transcript confirms receipt, so a retry
     // resends the same package. Terminal fallback and slash commands have no read receipt: consumed now.
     if (terminal || command) this.consumeAccepted(item)
@@ -558,17 +558,17 @@ export class CliSubmissions {
 
   private drain(): void {
     if (this.retired || !this.capable) return
-    if (this.session.state !== 'running') return this.close()
     if (this.draining) {
       this.owed = true
       return
     }
+    if (this.session.state !== 'running') return this.close()
     this.draining = true
     try {
       do {
         this.owed = false
         this.drainOnce()
-      } while (this.owed && !this.retired)
+      } while (this.owed && !this.retired && this.session.state === 'running')
     } finally {
       this.draining = false
       this.arm()
@@ -704,7 +704,7 @@ export class CliSubmissions {
     }
     // A slash command stores no prompt row to match: it stays 'sending' until the terminal accepts it
     // (accepted() moves it to 'fallback' and commits a non-tracked command at once).
-    const command = SLASH_COMMAND.test(item.userText)
+    const command = TERMINAL_COMMAND.test(item.userText)
     this.dispatching = item.id
     item.state = 'sending'
     item.cutIn = steering || undefined

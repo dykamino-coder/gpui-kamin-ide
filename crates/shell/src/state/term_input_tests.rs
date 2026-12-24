@@ -26,6 +26,12 @@ fn every_paste_key_pastes() {
 }
 
 #[test]
+fn ctrl_f_opens_the_search() {
+    assert_eq!(of("ctrl-f", false, TermMode::NONE), Some(Shortcut::Find));
+    assert_eq!(of("ctrl-shift-f", false, TermMode::NONE), None);
+}
+
+#[test]
 fn a_full_screen_program_keeps_the_scroll_keys() {
     let up = Some(Shortcut::Scroll(ScrollBy::PageUp));
     assert_eq!(of("shift-pageup", false, TermMode::NONE), up);

@@ -479,7 +479,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (this.ws !== sock || sock.readyState !== OPEN) return
     this.sessionHost = host
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? ''
-    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host)
+    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.(this.config.cwd) ?? [], host)
     this.identity.starting()
     const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() }
     const { token, cwd } = this.config

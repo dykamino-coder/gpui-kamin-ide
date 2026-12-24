@@ -63,6 +63,25 @@ cef::wrap_display_handler! {
         incarnation: u64,
     }
     impl DisplayHandler {
+        /// Строка адреса веб-панели: ссылки, перенаправления, «назад», pushState.
+        fn on_address_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            url: Option<&CefString>,
+        ) {
+            let Some(url) = url.map(|url| url.to_string()) else { return };
+            if self.id != "browser" || url.is_empty() || !frame.is_some_and(|f| f.is_main() != 0) {
+                return;
+            }
+            super::browsers::publish(&self.id, self.incarnation, || {
+                if let Some(tx) = crate::host_link::event_tx() {
+                    let event = crate::events::EdEvent::PageAddress(url);
+                    let _ = tx.try_send(crate::host_link::ShellEvent::Ed(event));
+                }
+            });
+        }
+
         /// Форма курсора: в offscreen-режиме окном управляем мы, CEF лишь
         /// сообщает желаемую форму (рука над ссылкой, каретка над текстом).
         fn on_cursor_change(

@@ -80,6 +80,10 @@ export interface ExternalMcpServerConfig {
   sourcePath?: string
   /** Where this server config came from */
   sourceType?: 'plugin' | 'claude-config' | 'project'
+  /** Folder of the project the server belongs to: only the chats inside it see the server. */
+  projectRoot?: string
+  /** A server that came with the project's files: it starts only once the person agreed. */
+  consent?: { key: string; given: boolean }
   /** Plugin name (for plugin-sourced servers) */
   pluginName?: string
   /** Original server key inside the plugin before bridge-internal scoping. */

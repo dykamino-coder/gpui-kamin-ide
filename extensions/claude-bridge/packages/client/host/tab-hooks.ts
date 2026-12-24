@@ -36,9 +36,9 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // Declared method-style: the tab passes itself, so a host's hooks typed for its
   // own tab subclass stay assignable where the library holds them as the base tab.
   onAuthenticated: { hook(connection: Tab): void }['hook'] | null = null
-  // Optional callback to get external MCP tool schemas for session:create
+  // Optional callback to get external MCP tool schemas for session:create, for a chat with this folder
   getExternalToolSchemas:
-    | (() => Array<{
+    | ((cwd?: string) => Array<{
         name: string
         description: string
         inputSchema: Record<string, unknown>

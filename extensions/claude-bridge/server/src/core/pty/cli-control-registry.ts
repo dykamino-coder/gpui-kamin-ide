@@ -12,5 +12,5 @@ export function sessionCliControl(session: PtySession): SessionCliControl | unde
 export function returnSessionQueue(session: PtySession | undefined, fromConsole: boolean): string[] {
   if (!session) return []
   const control = sessionCliControl(session)
-  return (control ? control.returnQueue(fromConsole) : session.agentInput?.returnQueue?.()) ?? []
+  return (control ? control.returnQueue(fromConsole) : session.agentInput?.queue?.returnAll()) ?? []
 }
