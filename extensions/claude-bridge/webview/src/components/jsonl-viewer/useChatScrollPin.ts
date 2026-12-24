@@ -125,6 +125,9 @@ export function useChatScrollPin(
     // archive must not unpin the next page when its layout shrinks.
     let upIntentAt = -Infinity
     let dragging = false
+    // How far the end was at the last look. An older page raises scrollTop and
+    // leaves this alone: only the reader's own way down brings the end closer.
+    let lastGap = 0
     const intendsUp = (): boolean => dragging || performance.now() - upIntentAt < USER_INTENT_MS
     const markUp = (): void => {
       upIntentAt = performance.now()
@@ -137,6 +140,7 @@ export function useChatScrollPin(
     }
     const recordPosition = (top: number) => {
       const id = tabRef.current
+      lastGap = distFromBottom(h)
       if (id) {
         const rows = containerRef.current
         const sample = !stickRef.current && rows ? captureAnchor(h, rows) : null
@@ -160,8 +164,8 @@ export function useChatScrollPin(
       if (!h) return
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
-      const movedDown = top > prevTopRef.current + 1
       const gap = distFromBottom(h)
+      const movedDown = top > prevTopRef.current + 1 && gap < lastGap - 1
       const atBottom = gap < AT_BOTTOM_PX
       // Chromium can shift the anchor by a whole row when a streaming turn
       // replaces an offscreen row. Let the pending snap settle that layout.
@@ -178,6 +182,7 @@ export function useChatScrollPin(
       pin(stickRef.current, h)
       if (movedUp && stickRef.current && !restoringRef.current) scrollCounters.upJumps++
       prevTopRef.current = top
+      lastGap = gap
       if (restoringRef.current) return
       // Scrolled near the top → auto-load the next chunk of older messages
       // (replaces the "show earlier" button — plain scrolling is enough).

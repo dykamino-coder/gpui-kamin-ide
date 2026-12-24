@@ -13,8 +13,9 @@ vi.mock('../../signals/scroll-memory', () => {
 })
 import { useChatScrollPin } from './useChatScrollPin'
 import { chatAtBottom } from '../../signals/ui'
+import { tabScrollMemory } from '../../signals/scroll-memory'
 
-afterEach(() => { harness.effects = []; harness.on = {}; vi.unstubAllGlobals() })
+afterEach(() => { harness.effects = []; harness.on = {}; tabScrollMemory.clear(); vi.unstubAllGlobals() })
 const WINDOW = { addEventListener() {}, removeEventListener() {} }
 function listen(name: string, callback: (e?: any) => void): void {
   harness.on[name] = callback
