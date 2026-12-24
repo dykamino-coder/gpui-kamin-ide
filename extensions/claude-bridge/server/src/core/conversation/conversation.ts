@@ -54,15 +54,9 @@ import {
 } from './manifest'
 import { SegmentPump } from './segment-pump'
 import { legacyContextReceipts } from './legacy-context'
-import {
-  UnifiedLog,
-  lineCountBefore,
-  readLogEntries,
-  readLogEntriesWithSwitches,
-  seedUnifiedLog,
-  wholeLinesEnd,
-  type LogItem,
-} from './unified-log'
+import { UnifiedLog, lineCountBefore, readLogEntries, wholeLinesEnd, type LogItem } from './unified-log'
+import { settlePositions } from './moved-positions'
+import { positionInLog, readLogEntriesWithSwitches, seedUnifiedLog } from './switched-log'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.conversation.conversation')
@@ -216,6 +210,7 @@ export async function planSwitch(opts: {
 }): Promise<SwitchPlan | null> {
   const { manifest, from, target } = opts
   if (!manifest && !from.nativeId) return null
+  if (manifest) settlePositions(manifest, unifiedLogPath(manifest))
   const id = manifest?.id ?? randomUUID()
   const dir = manifest?.dir ?? path.join(opts.sessionsDir, id)
   const base = { ref: { id, dir }, existing: Boolean(manifest), from, sessionsDir: opts.sessionsDir }
@@ -643,10 +638,12 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
     fs.mkdirSync(plan.ref.dir, { recursive: true })
     const source = path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
     const log = unifiedLogPath(plan.ref)
-    const extraBytes = seedUnifiedLog(log, plan.from.transcript?.file ?? source, source)
-    if (extraBytes === 0) copyDigest(source, log)
+    const inserted = seedUnifiedLog(log, plan.from.transcript?.file ?? source, source)
+    if (inserted.length === 0) copyDigest(source, log)
     const nativeEnd = plan.from.transcript?.nativeEnd ?? wholeLinesEnd(source)
-    if (extraBytes > 0 && plan.segment.syncedTo !== undefined) plan.segment.syncedTo += extraBytes
+    const ownEnd = positionInLog(inserted, nativeEnd)
+    for (const key of ['syncedTo', 'contextFrom'] as const)
+      if (plan.segment[key]) plan.segment[key] = positionInLog(inserted, plan.segment[key])
     manifest = {
       version: 1,
       id: plan.ref.id,
@@ -662,9 +659,9 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
           startedAt: new Date().toISOString(),
           pump: { file: source, pos: nativeEnd },
           logStart: 0,
-          ownRanges: [{ from: 0, to: nativeEnd + extraBytes }],
+          ownRanges: [{ from: 0, to: ownEnd }],
           // Bridge's staged interrupted text is not in this native session yet.
-          ...(plan.from.transcript ? { syncedTo: nativeEnd + extraBytes } : {}),
+          ...(plan.from.transcript ? { syncedTo: ownEnd } : {}),
         },
       ],
       active: 0,
@@ -1017,6 +1014,7 @@ export async function retryNativeDelivery(
 ): Promise<void> {
   const segment = activeSegment(manifest)
   if (!segment.nativeDelivery || !segment.nativeId) return
+  settlePositions(manifest, unifiedLogPath(manifest))
   const plan: SwitchPlan = {
     ref: { id: manifest.id, dir: manifest.dir },
     existing: true,
