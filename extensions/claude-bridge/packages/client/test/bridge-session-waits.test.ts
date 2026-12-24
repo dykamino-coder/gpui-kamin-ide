@@ -4,6 +4,7 @@
 // history page comes back as the answer to its own request.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { BridgeSession, HISTORY_REQUEST_MS, INVALID_TOKEN_NOTICE, SessionError, type SessionErrorCode } from '../index.js'
+import { RECONNECT_FIRST_MS } from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
@@ -81,7 +82,8 @@ it('ready() fails with `refused`/`configuration` when the server rejects the con
   await vi.advanceTimersByTimeAsync(120_000)
   expect(net.sockets).toHaveLength(1)
   chat.conversation.retry()
-  await vi.advanceTimersByTimeAsync(0)
+  await vi.advanceTimersByTimeAsync(RECONNECT_FIRST_MS * 2)
+  expect(net.sockets).toHaveLength(2)
   net.latest().open()
   net.latest().frame({ type: 'session:created', sessionId: 's2' })
   expect(await chat.ready()).toEqual({ sessionId: 's2' })

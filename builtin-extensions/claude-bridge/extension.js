@@ -51860,9 +51860,11 @@ var SessionLink = class {
     this.route = null;
     this.socket = socket;
   }
-  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
+  /** Stop hearing and watching the owned socket; the caller gets it, still open. */
   release() {
     const socket = this.socket;
+    this.liveness.stop();
+    this.clearEstablish();
     this.adopt(null);
     return socket;
   }
@@ -51965,11 +51967,8 @@ var SessionLink = class {
     this.retry.cancel();
   }
   closed(code, reason) {
-    this.liveness.stop();
-    this.clearEstablish();
+    this.release();
     this.retry.clearStability();
-    this.socket = null;
-    this.route = null;
     this.host.closed(code, reason, this.intentional);
   }
 };
