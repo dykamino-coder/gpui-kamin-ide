@@ -50,8 +50,8 @@ it('answers a page with the version and the saved settings', async () => {
   const host = startHost(home.dir, '1.2.3', frame => { frames.push(frame) })
   try {
     host.config.set({ ...host.config.get(), serverUrl: 'ws://127.0.0.1:1' })
-    host.send({ kind: 'invoke', id: 1, channel: 'get-version', args: [] })
-    host.send({ kind: 'invoke', id: 2, channel: 'get-config', args: [] })
+    host.send({ kind: 'invoke', generation: 'load-1', id: 1, channel: 'get-version', args: [] })
+    host.send({ kind: 'invoke', generation: 'load-1', id: 2, channel: 'get-config', args: [] })
     const reply = (id: number) => frames.find(frame => frame.kind !== 'event' && frame.id === id)
     await vi.waitFor(() => { expect(reply(2)).toBeDefined() })
     expect(reply(1)).toMatchObject({ result: '1.2.3' })

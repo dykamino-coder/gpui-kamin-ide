@@ -45,8 +45,11 @@ export function startHost(storage: string, version: string, show: (frame: Frame)
 }
 ```
 
-`send({ kind: 'invoke', id: 1, channel: 'get-version', args: [] })` brings a reply
-with the same `id` to `show`. `readme-example.test.ts` runs exactly this code in CI.
+`send({ kind: 'invoke', generation: 'load-1', id: 1, channel: 'get-version', args: [] })`
+brings a reply with the same `id` to `show`. `generation` is any text that differs
+for every load of the page, and `id` grows from 1 within it. A page built for a
+browser gets both from `packages/browser-client`. `readme-example.test.ts` runs
+exactly this code in CI.
 
 Handlers and registries are process-wide: create one `BridgeHost` per process.
 Full embedders to read: `extension/src/index.ts` (KaminIDE) and
