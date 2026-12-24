@@ -18,7 +18,7 @@ let dir: string
 let own: PtySession
 let plugins: string
 const refresh = () => claudeDriver.userConfiguration!.refresh(own)
-const offer = () => hookOffer(own, 'Bash', {}).postHooks ?? []
+const offer = () => hookOffer(own, 'call', 'Bash', {}).postHooks ?? []
 function publish(commands: string[]) {
   const hooks = commands.map((command) => ({ type: 'command', command }))
   fs.writeFileSync(

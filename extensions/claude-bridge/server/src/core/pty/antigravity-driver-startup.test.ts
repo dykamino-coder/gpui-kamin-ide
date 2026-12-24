@@ -6,6 +6,7 @@ import {
 import { failMcpPanel } from './antigravity-test-panel.test-support'
 import { rows, chat } from './antigravity-test-env.test-support'
 import { start, exited, signIn } from './antigravity-test-driver.test-support'
+import { ANTIGRAVITY_PANEL_STUCK } from './antigravity-preparation-errors'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -116,7 +117,6 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       vi.stubEnv('FAKE_AGY_MCP_PANEL', 'stuck')
       await withLimit(600, async () => {
         const { submitTextToSession } = await import('./session-io')
-        const launch = await import('./antigravity-launch')
         const cli = await start({ prompt: false })
         const seen = writes(cli.session)
         const exit = exited(cli.session)
@@ -124,7 +124,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         await failMcpPanel(cli, 'stuck')
         await exit
         expect(cli.messages).toContainEqual(
-          expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_PANEL_STUCK }),
+          expect.objectContaining({ type: 'session:error', error: ANTIGRAVITY_PANEL_STUCK }),
         )
         // Three Esc, then nothing: the message never reached the panel.
         expect(seen.filter((data) => data === '\x1b')).toHaveLength(3)

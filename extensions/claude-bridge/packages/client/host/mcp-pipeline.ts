@@ -58,6 +58,8 @@ export interface McpCallOffer {
   preparation?: boolean
   cancelRequested?: boolean
   permissionHook?: boolean
+  /** The person already allowed this call on the card of the hook that asked. */
+  confirmed?: boolean
   taskCompletionHook?: boolean
   taskCreationHook?: boolean
   taskDeadlineMs?: number
@@ -110,7 +112,7 @@ export async function handleMcpCall<D extends string>(
   let waitedMs = 0
   try {
     checkedMode = ctx.permissionMode()
-    const check = controller.signal.aborted ? { allowed: false as const, reason: 'Execution cancelled before start' } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook)
+    const check = controller.signal.aborted ? { allowed: false as const, reason: 'Execution cancelled before start' } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook, msg.confirmed === true)
     permission = await check
     if (call.askedAt !== undefined) waitedMs = performance.now() - call.askedAt
   }

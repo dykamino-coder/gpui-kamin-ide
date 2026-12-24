@@ -4,7 +4,6 @@ import {
   ANTIGRAVITY_TOOLS_UNAVAILABLE,
   abortedAs,
 } from './antigravity-preparation-errors'
-export { ANTIGRAVITY_PANEL_STUCK, ANTIGRAVITY_TOOLS_UNAVAILABLE } from './antigravity-preparation-errors'
 import { startupStep } from './session-startup'
 import { sessionUsagePublisher } from './usage-publisher'
 import { antigravityReattached } from './engine-reattached'
@@ -27,6 +26,7 @@ import { mcpToolsFor } from './host-declaration'
 import { restoredEngineMode, retainModeSelection } from './permission-selections'
 import { observeEngineMode } from './permission-modes'
 import { antigravityModeFrame, antigravityPermissionMode } from './antigravity-permission-mode'
+import { antigravityInputGrammar, antigravitySurveyDismissKey } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
 import { appendAntigravityDiagnostic } from './antigravity-diagnostic'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
@@ -81,7 +81,6 @@ import { observeFrames } from './terminal-paint'
 import { trackChunkStats } from './chunk-stats'
 import { JournalActivity } from './journal-activity'
 import { TerminalInputScreen } from './terminal-input-screen'
-import { antigravityInputGrammar, antigravitySurveyDismissKey } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { toolArgs } from './antigravity-steps'
@@ -118,7 +117,8 @@ import {
   writeLaunchInstructions,
 } from './antigravity-user-config'
 import { recordInitialSyncedInstructions, syncedInstructionsBaseline } from './instruction-note'
-import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
+import { invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
+import { withAntigravityUserHooks } from '../hooks/antigravity-hook-gate'
 import { childToolDecision, interruptChildren, observeAntigravityChild } from '../hooks/antigravity-subagent-hooks'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { withSyncSnapshotLock } from '../sync/lock'
@@ -1337,8 +1337,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pty.onExit(stop)
     session = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
-      nativeHooks: (event, payload) =>
-        withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
+      nativeHooks: (event, payload, signal) =>
+        withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective), signal),
       permissionModes: AGY_PERMISSION_MODES,
     }
     recordInitialSyncedInstructions(session, syncedBaseline)
