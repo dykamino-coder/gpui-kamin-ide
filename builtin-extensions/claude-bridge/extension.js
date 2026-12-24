@@ -59579,6 +59579,24 @@ function sessionHelpCard(info, skills) {
   return sessionHelp(chatCommands(info, skillCommands(skills)));
 }
 
+// ../packages/host/incident-counters.ts
+var MAX_COUNTER = 1e9;
+function boundedCount(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
+  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
+}
+function safeScroll(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw;
+  return { scroll: {
+    steps: boundedCount(r.steps),
+    easedSteps: boundedCount(r.easedSteps),
+    writes: boundedCount(r.writes),
+    upJumps: boundedCount(r.upJumps),
+    maxLagMs: boundedCount(r.maxLagMs)
+  } };
+}
+
 // ../packages/host/incident-diagnostics.ts
 var import_node_crypto6 = require("node:crypto");
 var import_node_fs15 = require("node:fs");
@@ -59744,7 +59762,6 @@ var RollingLogWriter = class {
 // ../packages/host/incident-diagnostics.ts
 var MAX_TRACKED_TABS = 256;
 var MAX_TRACKED_RENDERERS = 16;
-var MAX_COUNTER = 1e9;
 var MIN_SAMPLE_INTERVAL_MS = 1e4;
 var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
 var INCIDENT_LOG_BACKUPS = 3;
@@ -59766,10 +59783,6 @@ var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
 var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
 function convRef(value2) {
   return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
-}
-function boundedCount(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
-  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
 }
 function boundedHeap(value2) {
   if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
@@ -59826,6 +59839,7 @@ function normalizeRendererSample(raw) {
     storeWindow: boundedCount(sample.storeWindow),
     scrollUpMax: boundedCount(sample.scrollUpMax),
     windowState,
+    ...safeScroll(sample.scroll),
     ...debugAgentRetention(sample.agentRetention)
   };
 }
