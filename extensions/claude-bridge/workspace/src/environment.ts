@@ -91,6 +91,8 @@ export const window = {
 
 export const commands = {
   async executeCommand(command: string, input: unknown, ..._args: unknown[]) {
+    // No extensions here, so no native language providers: only plugin servers.
+    if (command === '_kaminide.hasLanguageProvider') return false
     if (command === 'revealFileInOS') return services().reveal((input as { fsPath: string }).fsPath)
     if (command.startsWith('kaminBridge.preview.')) {
       const preview = services().preview
