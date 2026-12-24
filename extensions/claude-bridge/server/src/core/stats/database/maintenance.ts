@@ -27,6 +27,7 @@ import {
 import { infoLog, warnLog, errorLog } from '../../logging'
 import { pruneRequestsDedupeBackup } from './requests-dedupe'
 import { dbSize, num } from './size'
+import { startStatsFlush } from './flush'
 import { registeredTimers } from '../../utils/registered-timers'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
@@ -220,21 +221,6 @@ export async function maintenanceTick(): Promise<void> {
       await runRetention()
     }
 
-    // Hourly CHECKPOINT regardless of deletions. DuckDB only reclaims dead row
-    // versions (from request-log churn) into REUSABLE free blocks on CHECKPOINT;
-    // without a periodic one the previous logic checkpointed only when the daily
-    // retention pass deleted rows, so during a full day of active use the file's
-    // high-water mark climbed unbounded (observed: 8.3 GB before an overnight
-    // idle compaction reclaimed it to ~67 MB). A plain CHECKPOINT is cheap and
-    // caps that growth by letting new versions reuse freed space in-file.
-    try {
-      // Only inside the exclusive window: "Cannot CHECKPOINT: there are other
-      // write transactions active" was this call racing live writers.
-      await withExclusiveDb((db) => db.run(`CHECKPOINT`))
-    } catch (err) {
-      warnLog('[db-maint] periodic checkpoint failed', { error: String(err) })
-    }
-
     // Compaction (shrinks the file below its high-water mark) only when no
     // session is running: it holds the exclusive window for the whole COPY.
     const diag = await dbSize()
@@ -260,6 +246,7 @@ export async function maintenanceTick(): Promise<void> {
 }
 
 export function startDbMaintenance(): void {
+  startStatsFlush()
   if (maintTimer) clearInterval(maintTimer)
   // First tick after a short delay so it doesn't pile onto boot.
   setTimeout(() => {
