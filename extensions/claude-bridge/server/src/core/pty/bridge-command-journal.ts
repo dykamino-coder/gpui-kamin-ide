@@ -6,13 +6,13 @@ import { lifecycleLog } from '../logging/lifecycle'
 export type BridgeCommandCause =
   'session:change-model' | 'session:change-effort' | 'agent-switch-model' | 'pending-effort' | 'mcp-check'
 
-const KNOWN = new Set(['model', 'effort', 'mcp'])
+const KNOWN = ['model', 'effort', 'mcp'] as const
 
 /** The slash command a PTY write starts with (after Ctrl+U), else null. */
-export function slashCommandOf(text: string): string | null {
+export function slashCommandOf(text: string) {
   const name = /^\x15?\/([A-Za-z-]+)/.exec(text)?.[1]?.toLowerCase()
   if (!name) return null
-  return KNOWN.has(name) ? name : 'other'
+  return KNOWN.find((known) => known === name) ?? 'other'
 }
 
 /** Writes `text` through `write` and journals it when it is a slash command. */
