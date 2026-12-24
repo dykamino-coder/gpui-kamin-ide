@@ -33,10 +33,11 @@ const RESPAWN_GIVE_UP = 6
  *  fork — gopls, rust-analyzer, volar…). Without this, a crash-respawn stacks a
  *  fresh generation of LS processes on top of the orphaned old ones (up to
  *  RESPAWN_GIVE_UP generations, each hundreds of MB); the app-level Job Object
- *  only reaps them on full exit. Fire-and-forget through the shared tree end,
- *  bounded even when the host's WMI does not answer. */
-function killProcessTree(pid: number | undefined): void {
-  void endProcessTree({ pid })
+ *  only reaps them on full exit. Fire-and-forget through the shared tree end.
+ *  It takes the child, not its pid: the pid of an exited child may already
+ *  belong to another program, and only the child tells that it has exited. */
+function killProcessTree(root: ChildProcess | null): void {
+  if (root) void endProcessTree(root)
 }
 
 export interface ParentDeps {
@@ -277,7 +278,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       ready = false // next generation must re-signal CHILD_READY before invokes fire
       // Reap any language servers this generation forked before respawning, so
       // crash-loops don't stack generations of gopls/rust-analyzer.
-      killProcessTree(proc.pid)
+      killProcessTree(proc)
       if (disposed) return
       respawnAttempts += 1
       if (respawnAttempts > RESPAWN_GIVE_UP) {
@@ -316,7 +317,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     dispose: () => {
       disposed = true
       failReadyWaiters("exthost disposed")
-      killProcessTree(child?.pid)
+      killProcessTree(child)
       child?.kill()
       logs.close()
     },
