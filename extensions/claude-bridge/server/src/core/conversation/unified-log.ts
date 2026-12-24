@@ -433,29 +433,6 @@ export interface LogItem {
   end: number
 }
 
-/** Skip exact native ranges before doing any I/O. Callers use complete-line
- *  bounds and still apply whole-turn and native-identity filtering. */
-export function readLogOutside(
-  file: string,
-  from: number,
-  to: number,
-  ranges: readonly { from: number; to: number }[],
-): LogItem[] {
-  validateRange(from, to)
-  for (const range of ranges) validateRange(range.from, range.to)
-  const size = fs.statSync(file).size
-  if (from > size || to > size) throw new Error('Conversation journal no longer contains the requested range')
-  const out: LogItem[] = []
-  let at = from
-  for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
-    if (range.to <= at || range.from >= to) continue
-    if (range.from > at) for (const item of readLogEntries(file, at, Math.min(range.from, to))) out.push(item)
-    at = Math.max(at, range.to)
-  }
-  if (at < to) for (const item of readLogEntries(file, at, to)) out.push(item)
-  return out
-}
-
 /** Entries of a log from byte `from` on, each with its own byte range. Only
  *  that part of the file is read. */
 export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[] {
@@ -493,7 +470,7 @@ export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[]
   return out
 }
 
-function validateRange(from: number, to: number, openEnd = false): void {
+export function validateRange(from: number, to: number, openEnd = false): void {
   if (
     !Number.isSafeInteger(from) ||
     from < 0 ||

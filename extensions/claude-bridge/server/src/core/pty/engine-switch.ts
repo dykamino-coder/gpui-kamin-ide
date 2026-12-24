@@ -3,6 +3,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { copyBounded } from '../utils/bounded-copy'
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
@@ -72,9 +73,8 @@ export async function switchSessionEngine(
         // The leaving CLI still writes its native file: stage missing text until the switch commits.
         stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
         const file = path.join(stagedDir, 'interrupted.jsonl')
-        if (fs.existsSync(native)) fs.copyFileSync(native, file)
-        else fs.writeFileSync(file, '')
-        const nativeEnd = fs.statSync(file).size
+        const nativeEnd = fs.existsSync(native) ? await copyBounded(native, file) : 0
+        if (!nativeEnd) fs.writeFileSync(file, '')
         ;(await UnifiedLog.ready(file)).append(stopped.entries)
         transcript = { file, nativeEnd }
       }

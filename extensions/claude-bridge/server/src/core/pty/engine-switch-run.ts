@@ -16,6 +16,7 @@ import {
   planSwitch,
   resumeLostInPlan,
   startSegmentPump,
+  stageSwitchLog,
   switchTailHasTurns,
 } from '../conversation/conversation'
 import { activeSegment, type ConversationManifest } from '../conversation/manifest'
@@ -137,7 +138,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
     // One writer per journal: close the prepared target to append, reopen it after both deliveries.
     const transcript = await step.settle(false)
     if (plan && transcript) plan.from.transcript = transcript
-    const restartTarget = !!plan && continuation?.openWrite === 'restart' && switchTailHasTurns(plan)
+    const restartTarget = !!plan && continuation?.openWrite === 'restart' && (await switchTailHasTurns(plan))
     if (restartTarget) await target.close()
     if (plan) await deliverOpened(plan, continuation, target.nativeId)
     target.requireDelivery()
@@ -145,6 +146,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
     // Freeze publication, not generation: a failed late delivery leaves the source's turn intact.
     if (plan) {
       await target.refresh()
+      await stageSwitchLog(plan)
       await deliverSwitchTail(plan, continuation, target.nativeId)
     }
     target.requireDelivery()
@@ -180,7 +182,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
     progress('finishing')
     if (plan) {
       await target.refresh()
-      if (continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true) && !target.closed)
+      if (continuation?.openWrite === 'restart' && (await switchTailHasTurns(plan, true)) && !target.closed)
         await target.close()
       await deliverSwitchTail(plan, continuation, target.nativeId, true, true)
       if (target.closed) await target.reopen()

@@ -18,7 +18,7 @@ import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
-import { boundedHistory, prepareDelivery } from './continuation'
+import { prepareDelivery } from './continuation'
 import { commitSwitch, deliverSwitchTail, planSwitch, unifiedLogPath, type SwitchDriver } from './conversation'
 import { resetManifestCacheForTests } from './manifest'
 import { buildSwitchEntry } from './switch-record'
@@ -218,7 +218,7 @@ describe('consecutive switches and compaction preservation', () => {
     const nativeDelivery = prepareDelivery(null, items, src, undefined)
     expect(nativeDelivery.items.map((i) => i.entry.uuid)).toEqual(expect.arrayContaining([sw1.uuid, sw2.uuid]))
 
-    const bounded = boundedHistory(nativeDelivery.items, src, {
+    const bounded = prepareDelivery(null, nativeDelivery.items, src, {
       tokens: 200,
       capacity: 200,
       estimate: (c) => Math.ceil(JSON.stringify(c ?? '').length / 4),
