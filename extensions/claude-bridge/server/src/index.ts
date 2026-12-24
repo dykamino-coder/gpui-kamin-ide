@@ -110,8 +110,7 @@ async function startup(): Promise<void> {
   installUpgradeHandler(nodeServer)
   ready(app.fetch)
 
-  // Start the JSONL → DuckDB sweeper. Catches up missed entries from
-  // ~/.claude/projects/ on boot and runs every 5 min thereafter.
+  // The JSONL → DuckDB sweeper: catches up with ~/.claude/projects/ now, then every 5 min.
   try {
     const { startJsonlSweeper } = await import('./core/stats/jsonl-sweeper')
     startJsonlSweeper()
@@ -125,9 +124,8 @@ async function startup(): Promise<void> {
     .then(({ startRollupBuild }) => startRollupBuild())
     .catch((e) => console.warn(`[bridge] stats rollup build failed: ${e instanceof Error ? e.message : e}`))
 
-  // Start automated DB maintenance: daily retention (age out unread otel/error
-  // rows + CHECKPOINT) and threshold-triggered compaction (reclaims the file's
-  // high-water mark that historic churn left behind).
+  // DB maintenance: daily retention (old unread otel/error rows, then CHECKPOINT) and
+  // compaction past a threshold (reclaims the high-water mark historic churn left).
   try {
     const { startDbMaintenance } = await import('./core/stats/database/maintenance')
     startDbMaintenance()
@@ -142,6 +140,8 @@ async function startup(): Promise<void> {
   // The user's own ~/.claude/CLAUDE.md stays as it is; only text an older Bridge wrote there goes.
   const { removeBridgeGlobalClaudeMd } = await import('./core/pty/global-claude-md')
   removeBridgeGlobalClaudeMd()
+  const { startCredentialCleanup } = await import('./core/pty/credential-leftovers')
+  startCredentialCleanup()
 
   const base = `http://${config.host}:${config.port}`
   console.log(`[bridge] Server running at ${base}`)
