@@ -5,6 +5,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
 import { tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
+import { noteCliLink } from '../../signals/cli-link'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import type { ListenerPage } from './page'
 
@@ -38,15 +39,11 @@ export function createActivity({ promptDebounceTimers }: ListenerPage) {
 export type Activity = ReturnType<typeof createActivity>
 
 export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage, { cancelPrompt }: Activity, hasTabSnapshot: () => boolean): () => void {
-  const unsubSessionActivity = bridge.onSessionActivity((tabId: string, data) => {
+  const unsubSessionActivity = bridge.onSessionActivity((tabId: string, d) => {
     if (isClosedTab(tabId)) return
-    const d = data as {
-      rawTitle?: string; isWorking?: boolean
-      hookDriven?: boolean; promptReady?: boolean; waiting?: boolean
-      hibernation?: 'asleep' | 'waking' | 'awake'
-    }
     if (hasTabSnapshot() && !tabs.peek().some(tab => tab.id === tabId) && activeTabId.peek() !== tabId) return
     setTabHibernation(tabId, d.hibernation === 'asleep' || d.hibernation === 'waking' ? d.hibernation : null)
+    noteCliLink(tabId, d.cliLink)
 
     // Deterministic path — the CLI's own lifecycle hooks (UserPromptSubmit /
     // Stop / SessionStart / Notification). These beat the OSC-spinner + prompt-

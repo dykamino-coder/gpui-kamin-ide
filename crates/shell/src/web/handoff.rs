@@ -30,6 +30,15 @@ pub(super) fn before(id: &str, done: impl FnOnce() + Send + 'static) {
     });
 }
 
+/// Keep owner data available until the renderer's final snapshot is accepted.
+pub(crate) fn dispose_then(id: &str, done: impl FnOnce() + Send + 'static) {
+    let id = id.to_string();
+    before(&id.clone(), move || {
+        super::browsers::dispose_now(&id);
+        done();
+    });
+}
+
 // A delayed destructive action revalidates its reason on the renderer thread.
 pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'static) {
     let Some((owner, incarnation, document)) = super::browsers::snapshot_address(id) else {
@@ -129,3 +138,7 @@ pub(super) fn watchdog() {
 #[cfg(test)]
 #[path = "handoff_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "handoff_close_tests.rs"]
+mod close_tests;

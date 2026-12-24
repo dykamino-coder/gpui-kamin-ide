@@ -30,17 +30,15 @@ pub(super) fn tool_tab_menu(
     // (35.2 было взято из несуществующего здесь lh 1.6);
     // контейнер — p 4×2 + рамка 1×2 + gap 1 между пунктами → меню 75.
     const ROW_H: f32 = 32.0;
-    let menu_h = |rows: usize| {
-        ROW_H * rows as f32 + (rows.saturating_sub(1)) as f32 + m::SPACE_1 * 2.0 + 2.0
+    let menu_h = |rows: usize, row_h: f32| {
+        row_h * rows as f32 + (rows.saturating_sub(1)) as f32 + m::SPACE_1 * 2.0 + 2.0
     };
     // Строка САБМЕНЮ ниже на 2: её иконка — `PanelIcon` 14×12, а не codicon
     // 16, поэтому высота = py 8×2 + текст 14.03 ≈ 30 (центровка
     // промахивалась на 4.8 px из-за общей ROW_H)
     const SUB_ROW_H: f32 = 30.0;
-    let sub_menu_h = |rows: usize| {
-        SUB_ROW_H * rows as f32 + (rows.saturating_sub(1)) as f32 + m::SPACE_1 * 2.0 + 2.0
-    };
-    let est_h = menu_h(2);
+    let sub_menu_h = |rows| menu_h(rows, SUB_ROW_H);
+    let est_h = menu_h(2, ROW_H);
     // Оригинал даёт `clampToViewport` НУЛЕВОЙ якорь в курсоре при
     // `side: "bottom"` → меню центрируется по курсору `left = x − w/2`
     // (`ActivityContextMenu.tsx:100-105` + `clamp-popup.ts:100`);

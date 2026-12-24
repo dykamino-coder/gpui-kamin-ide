@@ -89,7 +89,6 @@
     "./main/ws/kaminide-tab": "./main/ws/kaminide-tab.ts",
     "./process-tree": "./process-tree.ts",
     "./pty-sessions": "./pty-sessions.ts",
-    "./resync-tracker": "./resync-tracker.ts",
     "./session-activation": "./session-activation.ts",
     "./shared/session-todos": "./shared/session-todos.ts",
     "./shared/types": "./shared/types.ts",
@@ -98,7 +97,6 @@
     "./submission-state": "./submission-state.ts",
     "./sync-namespace": "./sync-namespace.ts",
     "./view-outbox": "./view-outbox.ts",
-    "./view-resyncs": "./view-resyncs.ts",
     "./workspace-credentials": "./workspace-credentials.ts"
   }
 }

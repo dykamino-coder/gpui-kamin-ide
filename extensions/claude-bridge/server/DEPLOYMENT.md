@@ -386,6 +386,13 @@ CLI готов принять ввод; клиент показывает ста
 из 20 одновременных пробуждений на 10 CPU занимает около 8 секунд. В lifecycle
 journal пишутся события `session_hibernate` и `session_wake`.
 
+Туда же пишется связь Bridge с модом Claude CLI: `cli_mod_lost` (CLI молчит
+дольше 3 с; `cliState` — состояние процесса в Linux, например `T` для
+остановленного), `cli_mod_back` с длительностью `silentMs`,
+`cli_mod_not_connected` (мод не подключился за 15 с после запуска),
+`cli_mod_not_loaded` (мод не загружен: `modSkip` и версии) и
+`cli_mod_unconfirmed` (CLI не подтвердил доставку сообщения).
+
 ### Схемы инструментов
 
 `BRIDGE_TOOL_SCHEMAS` задаёт, когда движок видит схемы инструментов Bridge

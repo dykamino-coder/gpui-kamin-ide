@@ -5,6 +5,7 @@
     "bench/**/*.ts",
     "test-support/**/*.{mjs,mts}",
     "test-support/native-format-map/{main,*.test,*.test-support}.ts",
+    "src/core/project-sessions/regex-worker.ts",
     "src/cli-mod/hooks/*.js",
     "src/**/*.test.ts",
     "src/**/*.test-support.ts"

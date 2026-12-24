@@ -1,13 +1,13 @@
 # =============================================================================
 # Open Claude Bridge — Docker/Podman container (multi-stage)
 # =============================================================================
-# Stage 1 (builder): apt build tools + dev deps + Vite dashboard build.
+# Stage 1 (builder): apt build tools + dev deps + dashboard and server builds.
 # Stage 2 (runtime): slim Node + Claude CLI + only prod node_modules + dist.
 #
 # Build context: this directory, plus the named context `bridge-packages` =
 # extensions/claude-bridge/packages (the shared Bridge packages the server
-# imports by name through tsconfig.json paths ../packages/<name>, so they sit
-# at /packages beside /app). Every build passes it, e.g.
+# imports by name through tsconfig.json paths ../packages/<name>, so the
+# builder has them at /packages beside /app). Every build passes it, e.g.
 #   podman build --build-context bridge-packages=../packages -f Dockerfile .
 # Without it the build stops at the first COPY --from=bridge-packages.
 # =============================================================================
@@ -32,6 +32,8 @@ COPY . .
 COPY --from=bridge-packages . /packages/
 
 RUN npm --prefix src/ui run build
+# The server as one JavaScript file, dist/server/claude-bridge.mjs.
+RUN node build.mjs
 
 # Drop dashboard node_modules — only the built dist/dashboard ships.
 RUN rm -rf src/ui/node_modules
@@ -53,8 +55,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # immediately (a MITM CA misconfig is now instantly fatal instead of retried).
 # Bump this deliberately + re-run the live smoke (spawn → JSONL slug → MITM
 # handshake → hook round-trip) before shipping a new pin.
-# Install tsx globally for the runtime CMD. Calling it directly forwards
-# SIGTERM to Bridge so its shutdown handler can finish before exit.
 # The native module and server gate import this same pin; never duplicate it here.
 COPY src/cli-mod/hooks/version.js /tmp/bridge-cli-version.mjs
 ARG CLAUDE_CODE_CACHE_BUST=1
@@ -66,7 +66,7 @@ ARG CLAUDE_CODE_CACHE_BUST=1
 # dependency — no install script, no download from OpenAI at build time.
 ARG CODEX_VERSION=0.179.0
 RUN CLAUDE_CODE_VERSION=$(node --input-type=module -e 'import { CLI_MOD_VERSION } from "file:///tmp/bridge-cli-version.mjs"; process.stdout.write(CLI_MOD_VERSION)') \
-    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" tsx@4 \
+    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
     && npm cache clean --force \
     && rm -rf /tmp/* /root/.npm
 # Fail the image build, not the first chat: the pinned binary must run here and
@@ -95,7 +95,7 @@ ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.
 ARG AGY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
 RUN test "$(dpkg --print-architecture)" = amd64 \
     && mkdir -p /tmp/agy \
-    && node -e 'const [url, file] = process.argv.slice(1); fetch(url).then(async (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) }).catch((e) => { console.error(e); process.exit(1) })' "${AGY_URL}" /tmp/agy/agy.tar.gz \
+    && node -e 'const [url, file] = process.argv.slice(1); const get = async (waits) => { try { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) } catch (e) { console.error(e); if (!waits.length) process.exit(1); await new Promise((next) => setTimeout(next, waits[0] * 1000)); await get(waits.slice(1)) } }; void get([10, 30, 60, 120])' "${AGY_URL}" /tmp/agy/agy.tar.gz \
     && echo "${AGY_SHA512}  /tmp/agy/agy.tar.gz" | sha512sum -c - \
     && tar -xzf /tmp/agy/agy.tar.gz -C /tmp/agy antigravity \
     && install -m 0755 /tmp/agy/antigravity /usr/local/bin/agy \
@@ -118,11 +118,9 @@ WORKDIR /app
 # Copy artifacts from builder with --chown (one layer, no extra recursive chown).
 COPY --from=builder --chown=bridge:bridge /app/node_modules ./node_modules
 COPY --from=builder --chown=bridge:bridge /app/dist ./dist
-COPY --from=builder --chown=bridge:bridge /app/src ./src
-COPY --from=builder --chown=bridge:bridge /app/bin ./bin
-COPY --from=builder --chown=bridge:bridge /app/package.json /app/package-lock.json /app/tsconfig.json ./
-# The shared packages, at ../packages from /app as tsconfig.json paths name them.
-COPY --from=bridge-packages --chown=bridge:bridge . /packages/
+# The plugin the Claude CLI loads from its own files; the rest of src is built into dist/server.
+COPY --from=builder --chown=bridge:bridge /app/src/cli-mod ./src/cli-mod
+COPY --from=builder --chown=bridge:bridge /app/package.json ./
 COPY --chown=bridge:bridge --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # KaminIDE installer (the GPUI desktop client) — the
@@ -163,4 +161,5 @@ VOLUME ["/app/data", "/home/bridge/.claude", "/home/bridge/.codex", "/home/bridg
 
 # Reap orphaned CLI helpers even when the host omits --init.
 ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/app/docker-entrypoint.sh"]
-CMD ["tsx", "bin/claude-bridge.ts"]
+# One process: tini forwards SIGTERM to Bridge itself, so its shutdown handler can finish.
+CMD ["node", "--enable-source-maps", "dist/server/claude-bridge.mjs"]

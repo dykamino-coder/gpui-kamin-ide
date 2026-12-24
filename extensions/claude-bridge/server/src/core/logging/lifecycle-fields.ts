@@ -1,54 +1,13 @@
-// What the lifecycle journal may hold. Every event, field and word is listed
-// here: the types refuse another one where it is written, and lifecycleRecord
-// checks the values again at run time, so no arbitrary text reaches the file.
+// What a line of the lifecycle journal may hold. Every field and word is listed
+// here, every event in lifecycle-events.ts: the types refuse another one where
+// it is written, and lifecycleRecord checks the values again at run time, so no
+// arbitrary text reaches the file.
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import os from 'node:os'
 import { CONTINUATION_FALLBACKS } from '../conversation/continuation'
+import { EVENTS, type LifecycleEvent } from './lifecycle-events'
 
 const secret = randomBytes(32)
-
-const EVENTS = [
-  'server_start',
-  'server_shutdown',
-  'db_requests_dedupe',
-  'session_create',
-  'session_detach',
-  'session_reattach',
-  'session_destroy',
-  'session_finalize',
-  'pty_exit',
-  'resume_reuse',
-  'resume_wait',
-  // INC-2026-0070: what the client asked for and which identity it received.
-  'session_request',
-  // How a request ended when it did not start or reuse a session (or did).
-  'session_request_end',
-  'conversation_id',
-  // INC-2026-0072: a session read another conversation of its project.
-  'project_session_access',
-  // Idle hibernation: the CLI process stops, the chat stays; a message wakes it.
-  'session_hibernate',
-  'session_wake',
-  // An engine switch: how the joining engine got the conversation; and the
-  // background sync of the conversation's other engines (continuation.ts).
-  'engine_continue',
-  'native_sync',
-  // A CLI slash command Bridge typed on its own, with its cause (no argument).
-  'bridge_command',
-  // The ChatGPT app-server stopped and the thread was resumed on a new one.
-  'codex_recover_start',
-  'codex_recover_done',
-  'codex_recover_failed',
-  // The app-server was replaced and the thread moved; deferred = it stayed.
-  'codex_move_start',
-  'codex_move_done',
-  'codex_move_deferred',
-  'codex_move_failed',
-  // /clear or /resume: the chat continues on another thread.
-  'codex_thread_replaced',
-  'codex_turn_stalled',
-] as const
-export type LifecycleEvent = (typeof EVENTS)[number]
 
 const DESTROY_REASONS = [
   'unspecified',
@@ -135,6 +94,7 @@ const WORDS = {
   ],
   continuation: ['resume', 'fresh'],
   delivery: ['native', 'block', 'none'],
+  modSkip: ['version', 'probe', 'transport'],
   command: ['model', 'effort', 'mcp', 'other'],
   cause: ['session:change-model', 'session:change-effort', 'agent-switch-model', 'pending-effort', 'mcp-check'],
 } as const
@@ -147,6 +107,7 @@ const NUMBERS = [
   'startMs',
   'bootMs',
   'stallMs',
+  'silentMs',
   'exitCode',
   'bytes',
   'entries',
@@ -169,17 +130,28 @@ const CONVERSATIONS = {
   previousConversationId: 'previousRef',
 } as const
 
+const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/
+/** Fields of a fixed form. */
+const FORMS = {
+  // An engine registry id (engine/engines.ts): a short lowercase name.
+  engine: /^[a-z][a-z0-9-]{0,31}$/,
+  // The scheduler state of the CLI's process.
+  cliState: /^[A-Za-z]$/,
+  cliVersion: VERSION,
+  requiredVersion: VERSION,
+} as const
+
 export type LifecycleFields = {
   [K in keyof typeof WORDS]?: (typeof WORDS)[K][number] | undefined
 } & { [K in (typeof NUMBERS)[number]]?: number | null | undefined } & {
   [K in (typeof FLAGS)[number]]?: boolean | undefined
-} & { [K in keyof typeof CONVERSATIONS | 'sessionId' | 'tokenId' | 'engine' | 'fallback']?: string | undefined } & {
+} & {
+  [K in keyof typeof CONVERSATIONS | keyof typeof FORMS | 'sessionId' | 'tokenId' | 'fallback']?: string | undefined
+} & {
   /** What failed. Only its class is written, never its text. */
   error?: unknown
 }
 
-/** An engine registry id (engine/engines.ts): a short lowercase name. */
-const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
 const FAILURES = new Set([
   'JsonRpcError',
   'JsonRpcClosedError',
@@ -231,7 +203,10 @@ export function lifecycleRecord(event: LifecycleEvent, fields: LifecycleFields):
     const value = fields[name as keyof typeof CONVERSATIONS]
     if (typeof value === 'string' && value.length > 0) record[ref] = conversationRef(value)
   }
-  if (typeof fields.engine === 'string' && ENGINE_ID.test(fields.engine)) record.engine = fields.engine
+  for (const [name, form] of Object.entries(FORMS)) {
+    const value = fields[name as keyof typeof FORMS]
+    if (typeof value === 'string' && form.test(value)) record[name] = value
+  }
   if (typeof fields.fallback === 'string' && CONTINUATION_FALLBACKS.has(fields.fallback))
     record.fallback = fields.fallback
   if (fields.error !== undefined) record.failure = failureOf(fields.error)

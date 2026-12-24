@@ -56,8 +56,6 @@ export function handleJsonlUserEntry(session: PtySession, entry: JsonlEntry): vo
   try {
     // Not awaited (the chat never waits for statistics), but never unhandled.
     insertRequest(logEntry).catch((err: unknown) => noteDroppedStatsWrite(err, 'requests'))
-    eventBus.emit('request:start', logEntry)
-    eventBus.emit('request:complete', logEntry)
   } catch (err) {
     warnLog('Failed to record JSONL user entry', { sessionId: session.id, error: String(err) })
   }

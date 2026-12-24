@@ -111,8 +111,6 @@ export function stopAcceptingClients(): void {
  * Path: /ws/dashboard
  *
  * Events are forwarded via eventBus.setBroadcast (single JSON.stringify per event).
- * `stats:updated` is throttled to max 2 sends/sec to avoid flooding WS with
- * 50-100KB payloads on every recordX call.
  */
 export function attachWebSocket(_server: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true })

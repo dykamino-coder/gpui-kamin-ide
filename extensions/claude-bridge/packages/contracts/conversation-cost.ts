@@ -53,6 +53,8 @@ export interface ConversationCostTotals {
   engineCosts: EngineCost[]
   /** `modelEstimated` of Claude's share. */
   modelEstimated?: boolean
+  /** The part of these totals the chat's agents spent, per engine. */
+  agents?: EngineCost[]
   statistics?: ConversationStatistics
 }
 

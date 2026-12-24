@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { APP_ROOT } from '../utils/app-root'
 
-export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
+export const CLI_MOD_PLUGIN = path.join(APP_ROOT, 'src/cli-mod')
 const CONDITION_MODULES = [
   'bridge-conditions.js',
   'conditions.js',

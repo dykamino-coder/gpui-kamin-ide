@@ -22,7 +22,8 @@ function processes() {
   for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
     const cmd = read(`/proc/${pid}/cmdline`).split('\0').join(' ')
     if (cmd.includes('fake-claude.mjs')) out.fakes.push(pid)
-    else if (cmd.includes('claude-bridge.ts') && !cmd.includes('npx') && !cmd.includes('tsx/dist/cli')) out.server = pid
+    else if (/claude-bridge\.(mjs|ts)/.test(cmd) && !cmd.includes('npx') && !cmd.includes('tsx/dist/cli'))
+      out.server = pid
   }
   return out
 }

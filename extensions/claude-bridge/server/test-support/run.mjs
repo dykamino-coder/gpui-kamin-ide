@@ -1,4 +1,5 @@
-// Launch from a checkout, with all runtime state/logs under an explicit external root.
+// Launch from a checkout, with all runtime state/logs under an explicit external root:
+// node run.mjs <root> [--built], the sources or the file the image runs (build.mjs).
 import fs from 'node:fs'
 import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
 import path from 'node:path'
@@ -38,7 +39,15 @@ if (fs.existsSync(dashboard)) fs.cpSync(dashboard, path.join(root, 'dist/dashboa
 const out = fs.openSync(path.join(root, 'server-output.log'), 'a')
 const child = spawn(
   process.execPath,
-  [path.join(server, 'node_modules/tsx/dist/cli.mjs'), path.join(server, 'bin/claude-bridge.ts')],
+  process.argv[3] === '--built'
+    ? ['--enable-source-maps', path.join(server, 'dist/server/claude-bridge.mjs')]
+    : [
+        path.join(server, 'node_modules/tsx/dist/cli.mjs'),
+        // tsx looks for it (the @kamin/* paths) in the working directory, which is the capture.
+        '--tsconfig',
+        path.join(server, 'tsconfig.json'),
+        path.join(server, 'bin/claude-bridge.ts'),
+      ],
   { cwd: root, env, stdio: ['inherit', out, out], windowsHide: true },
 )
 console.log(`Fake Bridge pid=${child.pid}; loopback port=${env.CLAUDE_PROXY_PORT}; state/logs=${root}`)

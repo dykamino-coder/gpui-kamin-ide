@@ -3,7 +3,7 @@
 import type { ExtendedConnectionState } from './connection-state.js'
 import type { JsonlBatcher } from './jsonl-batcher.js'
 import type { LiveStreamCache } from './live-stream-cache.js'
-import type { SessionActivity } from '../session/session-activity.js'
+import type { TabActivity } from './tab-activity.js'
 import type { SessionUsage } from '@kamin/bridge-contracts/types'
 import type { ConsoleScreen } from './tab-console.js'
 import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
@@ -24,7 +24,7 @@ export interface HandlerCtx {
   window: { webContents: { send(channel: string, ...args: any[]): void } }
   tabId: string
   batcher: JsonlBatcher
-  activity?: SessionActivity
+  activity?: TabActivity
   /** The host's protocol checks (the host's adapter supplies them). */
   rules?: FrameRules
 

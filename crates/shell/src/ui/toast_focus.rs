@@ -71,10 +71,13 @@ impl Element for ToastFocus {
                         FocusWatch {
                             timer: self.timer.clone(),
                             _subscriptions: [
-                                window
-                                    .on_focus_in(&handle, cx, move |_, _| enter.set_focused(true)),
-                                window.on_focus_out(&handle, cx, move |_, _, _| {
-                                    leave.set_focused(false)
+                                window.on_focus_in(&handle, cx, move |window, _| {
+                                    enter.set_focused(true);
+                                    window.refresh();
+                                }),
+                                window.on_focus_out(&handle, cx, move |_, window, _| {
+                                    leave.set_focused(false);
+                                    window.refresh();
                                 }),
                             ],
                         }
