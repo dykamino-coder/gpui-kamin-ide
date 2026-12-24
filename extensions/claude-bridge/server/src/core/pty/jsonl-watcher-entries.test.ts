@@ -47,3 +47,49 @@ it('offers the first read of a file and later appends to onEntries, even with no
   for (let i = 0; i < 40 && !seen.includes('second-prompt'); i++) await new Promise((r) => setTimeout(r, 100))
   expect(seen).toContain('second-prompt')
 })
+
+// INC-2026-0043: with no client the first batch waits for one, and the queue
+// needs the row of each message to send the next.
+it('reads on for a waiting queue while no client takes the first batch', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jsonl-ahead-'))
+  dirs.push(dir)
+  const file = join(dir, 'chat.jsonl')
+  writeFileSync(file, row('first'))
+  let writable = false
+  let wanted = true
+  const sent: string[] = []
+  const ids = (entries: readonly unknown[]) => entries.map((e) => (e as { uuid?: string }).uuid ?? '')
+  const w = new JsonlWatcher(
+    0,
+    (entries: readonly unknown[]) => (writable ? (sent.push(...ids(entries)), true) : false),
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => writable,
+  )
+  watchers.push(w)
+  const seen: string[] = []
+  w.onEntries = (entries) => seen.push(...ids(entries))
+  w.rowsWanted = () => wanted
+  Object.assign(w as unknown as Record<string, unknown>, { filePath: file, history: { mode: 'paged' } })
+  w.replayAll()
+  await expect.poll(() => seen).toContain('first')
+  for (const uuid of ['second', 'third']) {
+    appendFileSync(file, row(uuid))
+    await expect.poll(() => seen, { timeout: 4000 }).toContain(uuid)
+  }
+  expect(sent).toEqual([])
+  // Nobody waits for rows: the file is left alone until a client comes.
+  wanted = false
+  await new Promise((r) => setTimeout(r, 400))
+  appendFileSync(file, row('fourth'))
+  await new Promise((r) => setTimeout(r, 600))
+  expect(seen).not.toContain('fourth')
+  // The client gets every row once, in order.
+  writable = true
+  await expect.poll(() => sent, { timeout: 6000 }).toEqual(['first', 'second', 'third', 'fourth'])
+})

@@ -65,6 +65,10 @@ it('presses nothing after a steer the turn took, whose composer empties late', (
 it.each([
   ['the turn still runs', () => {}],
   ['the person typed since', (f: ReturnType<typeof fixture>) => (f.steer.input('x'), f.steer.turn(false))],
+  [
+    'the composer shows another text',
+    (f: ReturnType<typeof fixture>) => (f.show('also check the tests now'), f.steer.turn(false)),
+  ],
   ['a panel took the keys', (f: ReturnType<typeof fixture>) => (f.steer.turn(false), f.show('', 'panel'))],
   ['another turn started', (f: ReturnType<typeof fixture>) => (f.steer.turn(true), f.steer.turn(false))],
 ])('presses nothing when %s', (_, change) => {
@@ -90,6 +94,6 @@ it('takes back a text left by a turn the person stopped, and nothing else', () =
   vi.advanceTimersByTime(1000)
   expect(f.steer.takeBack()).toBe(true)
   expect(f.write.mock.calls).toEqual([['\x15']])
-  f.show('')
+  f.show('another text')
   expect(f.steer.takeBack()).toBe(false)
 })
