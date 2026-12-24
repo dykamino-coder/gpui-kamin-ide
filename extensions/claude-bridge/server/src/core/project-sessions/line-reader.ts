@@ -9,10 +9,10 @@
 
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import { setImmediate } from 'node:timers/promises'
+import { LongWork } from '../utils/long-work'
 
 export const CHUNK_BYTES = 64 * 1024
-const ROWS_PER_TICK = 4096
+const DENSE_ROWS = 4096
 const SEQUENTIAL_BYTES = 1024 * 1024
 export const MAX_LINE_BYTES = 16 * 1024 * 1024
 
@@ -63,13 +63,14 @@ export async function* readLines(
   // pool to large fragments so short lines don't retain a full read window.
   const windows: Buffer[] = []
   let used = 0
+  const work = new LongWork()
   const decodeParts = (length: number) =>
     possible && !parts.some((part) => possible(part, true)) ? '' : Buffer.concat(parts, length).toString('utf8')
   for (;;) {
     signal?.throwIfAborted()
     // Amortize file I/O on long scans. Keep short reads and dense streams of
-    // tiny rows on small windows so they yield to the event loop frequently.
-    if (buf.length === CHUNK_BYTES && pos - start >= SEQUENTIAL_BYTES && index - startIndex < ROWS_PER_TICK) {
+    // tiny rows on small windows.
+    if (buf.length === CHUNK_BYTES && pos - start >= SEQUENTIAL_BYTES && index - startIndex < DENSE_ROWS) {
       buf = Buffer.allocUnsafe(SEQUENTIAL_BYTES)
     }
     const { bytesRead } = await fh.read(buf, 0, buf.length, pos)
@@ -80,7 +81,6 @@ export async function* readLines(
     // need the other fragments, including an escape at the previous boundary.
     let skipWindow: boolean | undefined
     let from = 0
-    let rows = 0
     while (from < bytesRead) {
       const nl = chunk.indexOf(10, from)
       const stop = nl < 0 ? bytesRead : nl
@@ -120,10 +120,9 @@ export async function* readLines(
       index++
       lineStart = end + 1
       from = nl + 1
-      if (++rows === ROWS_PER_TICK) {
-        await setImmediate()
+      if (work.over()) {
+        await work.pause()
         signal?.throwIfAborted()
-        rows = 0
       }
     }
     pos += bytesRead

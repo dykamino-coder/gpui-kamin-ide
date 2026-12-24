@@ -4,7 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { SegmentPump } from './segment-pump'
-import { UnifiedLog, seedUnifiedLog } from './unified-log'
+import { seedUnifiedLog } from './switched-log'
+import { UnifiedLog } from './unified-log'
 
 vi.mock('../logging', () => ({
   warnLog: vi.fn(),
@@ -226,7 +227,7 @@ describe('first switch seed (audit A3)', () => {
   it('still starts an empty log for a chat with no transcript yet', () => {
     const root = tmp()
     const file = path.join(root, 'out', 'L.jsonl')
-    expect(seedUnifiedLog(file, path.join(root, 'missing.jsonl'))).toBe(0)
+    expect(seedUnifiedLog(file, path.join(root, 'missing.jsonl'))).toEqual([])
     expect(fs.readFileSync(file, 'utf8')).toBe('')
   })
 })
