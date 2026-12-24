@@ -6,6 +6,7 @@
 
 import type { DuckDBConnection, DuckDBValue } from '@duckdb/node-api'
 import { infoLog } from '../logging'
+import { writeTransaction } from './database/transaction'
 import { withStatsWrite } from './database/write-lock'
 
 export const PAST_MODELS_FLAG = 'model_estimates_v1_filled'
@@ -80,19 +81,12 @@ export async function fillPastModelsOnce(db: DuckDBConnection): Promise<number> 
       .slice(i, i + FILL_BATCH)
       .map((id) => `'${id.replace(/'/g, "''")}'`)
       .join(', ')})`
-    await withStatsWrite(async () => {
-      await db.run('BEGIN')
-      try {
-        await db.run(
-          `INSERT INTO stats_rollup_dirty SELECT DISTINCT session_id FROM jsonl_events WHERE ${batch} ON CONFLICT DO NOTHING`,
-        )
-        await db.run(fillModelsSql(batch, 'session_id'))
-        await db.run(fillModelsSql(batch, 'parent_session_id'))
-        await db.run('COMMIT')
-      } catch (error) {
-        await db.run('ROLLBACK')
-        throw error
-      }
+    await writeTransaction(db, 'past model estimates', async () => {
+      await db.run(
+        `INSERT INTO stats_rollup_dirty SELECT DISTINCT session_id FROM jsonl_events WHERE ${batch} ON CONFLICT DO NOTHING`,
+      )
+      await db.run(fillModelsSql(batch, 'session_id'))
+      await db.run(fillModelsSql(batch, 'parent_session_id'))
     })
   }
   await withStatsWrite(() =>
