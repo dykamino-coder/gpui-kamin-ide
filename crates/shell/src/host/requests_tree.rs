@@ -55,7 +55,7 @@ pub fn request_decorations(tx: Sender<ShellEvent>, paths: Vec<String>) {
 }
 
 /// Фоновый нечёткий поиск файла (kamin:index:findFile) → QuickOpenResults.
-pub fn request_find_file(tx: Sender<ShellEvent>, query: String) {
+pub fn request_find_file(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
         let Some(client) = client() else { return };
         let Ok(v) = client.request("kamin:index:findFile", vec![serde_json::json!(query)]) else {
@@ -74,7 +74,7 @@ pub fn request_find_file(tx: Sender<ShellEvent>, query: String) {
                     .collect()
             })
             .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::QuickOpenResults(hits));
+        let _ = tx.try_send(ShellEvent::QuickOpenResults(generation, hits));
     });
 }
 

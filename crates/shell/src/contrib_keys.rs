@@ -1,10 +1,8 @@
 //! Contributed keybindings (registry.keybindings): движок сопоставления —
 //! VS Code «key» (Windows-поле, "ctrl+shift+p") нормализуется и матчится
 //! с gpui Keystroke на root on_key_down; совпадение → kamin:command:execute.
-//! when-клаузы: выполняем только пустые (движка when нет; недо-срабатывание
-//! безопаснее лже-срабатывания в чужом контексте).
-
-use std::collections::HashMap;
+//! A binding with a `when` clause runs only while the clause is true
+//! (`RootView::key_context`); an unknown key of a clause counts as false.
 
 /// Нормализованный вид: "alt+ctrl+shift+win+key" (модификаторы по алфавиту).
 pub fn normalize_vscode(key: &str) -> Option<String> {
@@ -59,24 +57,47 @@ pub fn normalize_keystroke(ks: &gpui::Keystroke) -> String {
     }
 }
 
-/// Снапшот registry.keybindings → map нормализованный-key → command.
-/// Только записи без when (см. модуль-док).
-pub fn build_map(items: &[(String, String, String)]) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    for (key, command, when) in items {
-        if !when.trim().is_empty() {
-            continue;
-        }
-        if let Some(norm) = normalize_vscode(key) {
-            map.insert(norm, command.clone());
-        }
+struct Binding {
+    key: String,
+    command: String,
+    when: String,
+}
+
+/// Bindings of the extensions, in the order the registry lists them.
+#[derive(Default)]
+pub struct Bindings(Vec<Binding>);
+
+impl Bindings {
+    /// From (key, command, when) of the registry.
+    pub fn new(items: &[(String, String, String)]) -> Self {
+        let binding = |(key, command, when): &(String, String, String)| {
+            Some(Binding {
+                key: normalize_vscode(key)?,
+                command: command.clone(),
+                when: when.clone(),
+            })
+        };
+        Self(items.iter().filter_map(binding).collect())
     }
-    map
+
+    /// The command of a pressed key; of several that apply, the last one, as in
+    /// VS Code. `context` is asked for only when the key is somebody's.
+    pub fn command(
+        &self,
+        key: &str,
+        context: impl FnOnce() -> crate::when::ContextValues,
+    ) -> Option<&str> {
+        let mut own = self.0.iter().rev().filter(|b| b.key == key).peekable();
+        own.peek()?;
+        let context = context();
+        own.find(|b| crate::when::evaluate_when(&b.when, &context))
+            .map(|b| b.command.as_str())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_map, normalize_vscode};
+    use super::{Bindings, normalize_vscode};
 
     #[test]
     fn normalize_orders_modifiers() {
@@ -94,13 +115,25 @@ mod tests {
     }
 
     #[test]
-    fn map_skips_when_clauses() {
-        let items = vec![
-            ("ctrl+1".into(), "a.cmd".into(), String::new()),
-            ("ctrl+2".into(), "b.cmd".into(), "editorFocus".into()),
-        ];
-        let m = build_map(&items);
-        assert_eq!(m.get("ctrl+1").map(String::as_str), Some("a.cmd"));
-        assert!(!m.contains_key("ctrl+2"));
+    fn a_clause_decides_and_the_last_applicable_binding_wins() {
+        let item = |key: &str, command: &str, when: &str| (key.into(), command.into(), when.into());
+        let keys = Bindings::new(&[
+            item("ctrl+1", "always", ""),
+            item("ctrl+1", "in.editor", "editorFocus"),
+            item("ctrl+2", "outside", "!terminalFocus"),
+        ]);
+        let context = |key: &str| {
+            [(key.to_string(), serde_json::json!(true))]
+                .into_iter()
+                .collect()
+        };
+        assert_eq!(
+            keys.command("ctrl+1", || context("editorFocus")),
+            Some("in.editor")
+        );
+        assert_eq!(keys.command("ctrl+1", || context("other")), Some("always"));
+        assert_eq!(keys.command("ctrl+2", || context("terminalFocus")), None);
+        assert_eq!(keys.command("ctrl+2", || context("other")), Some("outside"));
+        assert_eq!(keys.command("ctrl+3", || unreachable!()), None);
     }
 }
