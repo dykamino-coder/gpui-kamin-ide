@@ -11,7 +11,6 @@ import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.js'
 import { registeredTimers } from '../utils/registered-timers'
-
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
 import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod-command'
 import { cliModNotLoaded } from './cli-mod-link'
