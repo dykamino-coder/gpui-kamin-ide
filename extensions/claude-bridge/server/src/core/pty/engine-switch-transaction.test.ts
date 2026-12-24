@@ -164,12 +164,9 @@ vi.mock('./engine-drivers', () => {
   }
 })
 import * as core from './session-core'
-import {
-  nativeTranscriptPath,
-  unifiedLogPath,
-  pendingNativeDelivery,
-  peekTurnContext,
-} from '../conversation/conversation'
+import { nativeTranscriptPath } from '../conversation/native-paths'
+import { unifiedLogPath } from '../conversation/conversation-ref'
+import { pendingNativeDelivery, peekTurnContext } from '../conversation/turn-context'
 import { readLogEntries } from '../conversation/unified-log'
 import { isTurnEntry } from '../conversation/continuation'
 import { observeSwitchTurn } from './switch-turn'

@@ -313,7 +313,9 @@ describe('project session tools over MCP', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s reads omitted early text and tool results through the actual MCP route without a source turn',
     async (engine) => {
-      const { planSwitch, commitSwitch, nativeTranscriptPath } = await import('../conversation/conversation')
+      const { planSwitch } = await import('../conversation/switch-plan')
+      const { commitSwitch } = await import('../conversation/switch-commit')
+      const { nativeTranscriptPath } = await import('../conversation/native-paths')
       const nativeId = `11111111-2222-4333-8444-${String(['claude', 'codex', 'antigravity'].indexOf(engine)).padStart(12, '0')}`
       const settingsDir = seed(TOKEN, `bounded-source-${engine}`, nativeId, '')
       const early = `EARLY-SECRET-${engine}`

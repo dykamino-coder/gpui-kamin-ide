@@ -6,7 +6,7 @@ import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pending = vi.hoisted(() => ({ context: null as string | null, native: false }))
-vi.mock('../conversation/conversation', async (actual) => ({
+vi.mock('../conversation/turn-context', async (actual) => ({
   ...(await actual<object>()),
   takeTurnContext: () => {
     const text = pending.context

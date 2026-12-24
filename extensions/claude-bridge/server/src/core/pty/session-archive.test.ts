@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const calls = vi.hoisted(() => ({ conversation: vi.fn(), transcript: vi.fn(), warnLog: vi.fn() }))
 vi.mock('../logging', () => ({ warnLog: calls.warnLog }))
-vi.mock('../conversation/conversation', () => ({ archiveConversation: calls.conversation }))
+vi.mock('../conversation/segment-restore', () => ({ archiveConversation: calls.conversation }))
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: calls.transcript }))
 import { archiveSession } from './session-archive'
 import type { PtySession } from '../types/pty'

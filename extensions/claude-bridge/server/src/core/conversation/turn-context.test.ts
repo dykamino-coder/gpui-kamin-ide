@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from './conversation'
+import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from './turn-context'
 import { resetManifestCacheForTests, saveManifest, type ConversationManifest } from './manifest'
 
 const dirs: string[] = []

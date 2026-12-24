@@ -13,7 +13,7 @@
 
 import { settlePositions } from '../conversation/moved-positions'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
-import { unifiedLogPath, type ConversationRef } from '../conversation/conversation'
+import { unifiedLogPath, type ConversationRef } from '../conversation/conversation-ref'
 import {
   hasTurns,
   isTurnEntry,

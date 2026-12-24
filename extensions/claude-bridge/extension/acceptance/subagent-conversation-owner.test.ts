@@ -21,7 +21,7 @@ vi.mock('../../server/src/core/pty/scheduled-wakeup', () => ({ noteScheduledWake
 vi.mock('../../server/src/core/pty/session-cli-control', () => ({ sessionCliControl: () => undefined }))
 vi.mock('../../server/src/core/pty/session-stats-recorder', () => ({ handleJsonlUserEntry: vi.fn() }))
 vi.mock('../../server/src/core/pty/session-jsonl-stats', () => ({ accumulateJsonlStats: vi.fn(), resetJsonlStats: vi.fn() }))
-vi.mock('../../server/src/core/conversation/conversation', () => ({ segmentSubagentsDir: vi.fn(), startSegmentPump: vi.fn() }))
+vi.mock('../../server/src/core/conversation/running-segment', () => ({ startSegmentPump: vi.fn() }))
 vi.mock('../../server/src/core/pty/conversation-sync', () => ({ scheduleConversationSync: vi.fn() }))
 vi.mock('../../server/src/core/stats/database/lifecycle', () => ({ getDb: async () => { throw new Error('No stats database in this test') } }))
 vi.mock('../../server/src/core/stats/database/session-owners', () => ({ writeSessionToken: vi.fn() }))

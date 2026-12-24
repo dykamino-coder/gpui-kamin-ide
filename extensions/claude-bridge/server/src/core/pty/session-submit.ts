@@ -16,7 +16,7 @@ import {
   peekTurnContext,
   pendingNativeDelivery,
   releaseTurnContext,
-} from '../conversation/conversation'
+} from '../conversation/turn-context'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'

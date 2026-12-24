@@ -14,7 +14,7 @@ vi.mock('./native-paths', async (original) => {
 })
 const { recoverManifest } = await import('./manifest-recovery')
 const { readManifest, resetManifestCacheForTests } = await import('./manifest')
-const { unifiedLogPath } = await import('./conversation')
+const { unifiedLogPath } = await import('./conversation-ref')
 const { UnknownEngineError } = await import('../engine/engines')
 
 const ID = '11111111-2222-4333-8444-555555555555'

@@ -3,7 +3,7 @@
   "[\"src/core/codex/fixtures/fake-process.ts\",\"files\"]",
   "[\"src/core/codex/fixtures/load.ts\",\"files\"]",
   "[\"src/core/codex/model-catalog.ts\",\"exports\",\"isCatalogLockedDown\"]",
-  "[\"src/core/conversation/conversation.ts\",\"exports\",\"takeTurnContext\"]",
+  "[\"src/core/conversation/turn-context.ts\",\"exports\",\"takeTurnContext\"]",
   "[\"src/core/conversation/manifest.ts\",\"exports\",\"liveManifests\"]",
   "[\"src/core/conversation/manifest.ts\",\"exports\",\"resetManifestCacheForTests\"]",
   "[\"src/core/conversation/submission-attachments.ts\",\"exports\",\"submittedAttachments\"]",

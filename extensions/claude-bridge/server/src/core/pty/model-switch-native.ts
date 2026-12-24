@@ -4,7 +4,7 @@
 
 import fs from 'node:fs'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import { engineLabel } from '../conversation/conversation'
+import { engineLabel } from '../conversation/engine-label'
 import {
   nativeSerialized,
   syncNative,

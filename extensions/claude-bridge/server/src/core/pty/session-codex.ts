@@ -40,7 +40,7 @@ import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-not
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
-import { unifiedLogPath } from '../conversation/conversation'
+import { unifiedLogPath } from '../conversation/conversation-ref'
 import { codexContextFact } from '../codex/transcript'
 import { followActivity } from '../codex/follow-activity'
 import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'

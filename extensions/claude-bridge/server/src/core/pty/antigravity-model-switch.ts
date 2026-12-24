@@ -2,7 +2,7 @@
 // restarting with `--model`, the marker goes into Bridge's projection of its
 // transcript and is imported into agy's own store, whose rollback undoes it.
 
-import { nativeTranscriptPath } from '../conversation/conversation'
+import { nativeTranscriptPath } from '../conversation/native-paths'
 import { appendAntigravityTranscriptMarker } from './antigravity-transcript'
 import { rollbackAntigravityImport } from './antigravity-journal'
 import { deliverSwitchNative, makeSwitch, type ModelSwitchRecording } from './model-switch-native'

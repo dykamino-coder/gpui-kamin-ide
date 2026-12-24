@@ -80,7 +80,7 @@ async function reopen(
 async function picturesOfClaude(sessionId: string): Promise<{ user: number; refused: number }> {
   const { getSession } = await import('./session-core')
   const { activeSegment, readManifest } = await import('../conversation/manifest')
-  const { nativeTranscriptPath } = await import('../conversation/conversation')
+  const { nativeTranscriptPath } = await import('../conversation/native-paths')
   const own = nativeTranscriptPath(activeSegment(readManifest(getSession(sessionId)!.conversation!.dir)!))!
   const rows = fs.readFileSync(own, 'utf8').trim().split('\n')
   const pictures = rows.filter((row) => row.includes('"type":"image"'))

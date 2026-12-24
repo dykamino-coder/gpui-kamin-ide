@@ -16,7 +16,11 @@ const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { commitSwitch, discardSeeded, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
+import { commitSwitch } from '../conversation/switch-commit'
+import { discardSeeded } from '../conversation/switch-seed'
+import { planSwitch } from '../conversation/switch-plan'
+import { slugDirOf } from '../conversation/native-paths'
+import { unifiedLogPath } from '../conversation/conversation-ref'
 import { activeSegment, resetManifestCacheForTests, saveManifest } from '../conversation/manifest'
 import { noteRetiring, resetConversationSyncForTests, syncConversation } from './conversation-sync'
 import { SegmentPump } from '../conversation/segment-pump'

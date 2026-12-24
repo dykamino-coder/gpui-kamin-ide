@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { withLeadingContextBlock } from '../engine/handoff'
-import { unifiedLogPath } from '../conversation/conversation'
+import { unifiedLogPath } from '../conversation/conversation-ref'
 import { acceptSessionTitle, carrySessionTitle, extractTranscriptTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
 

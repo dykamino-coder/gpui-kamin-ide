@@ -11,7 +11,8 @@ import { engineOrLegacy } from '../engine/engines'
 import { infoLog } from '../logging'
 import { readJsonlLines } from '../pty/jsonl-lines'
 import { serialized } from './continuation'
-import { type ConversationRef, restartSegmentFresh, unifiedLogPath } from './conversation'
+import { type ConversationRef, unifiedLogPath } from './conversation-ref'
+import { restartSegmentFresh } from './segment-restore'
 import {
   type ConversationManifest,
   type ConversationSegment,

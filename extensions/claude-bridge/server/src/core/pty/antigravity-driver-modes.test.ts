@@ -112,7 +112,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
         .filter((m) => m.type === 'session:title')
         .map((m) => m.title),
     ).toEqual(['', 'Title B'])
-    const { nativeTranscriptPath } = await import('../conversation/conversation')
+    const { nativeTranscriptPath } = await import('../conversation/native-paths')
     const projected = nativeTranscriptPath({ settingsDir: cli.session.settingsDir, nativeId: next })!
     expect(
       rows(projected)

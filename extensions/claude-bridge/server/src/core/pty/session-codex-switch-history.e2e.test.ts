@@ -58,7 +58,7 @@ describe('engine switch inside one chat', () => {
     // Not from `session:conversation-id`: the thread's own one may still arrive after the pick.
     const id = toClaude.restarted.conversationId
     const { SESSIONS_BASE, sanitizeDirName } = await import('./session-settings')
-    const { unifiedLogPath } = await import('../conversation/conversation')
+    const { unifiedLogPath } = await import('../conversation/conversation-ref')
     const dir = path.join(SESSIONS_BASE, 'tid-a-' + sanitizeDirName('/work/project'), id)
     // The archive keeps exact CLI receipts; native continuation restores full uploads.
     expect(fs.readFileSync(unifiedLogPath({ id, dir }), 'utf8')).toContain('bridge-message-file:')

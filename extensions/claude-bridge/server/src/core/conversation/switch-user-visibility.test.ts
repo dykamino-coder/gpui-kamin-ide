@@ -20,16 +20,13 @@ import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { isVisibleEntry } from '../pty/segment-index'
-import {
-  commitSwitch,
-  deliverSwitchTail,
-  nativeTranscriptPath,
-  planSwitch,
-  slugDirOf,
-  startSegmentPump,
-  unifiedLogPath,
-  type SwitchDriver,
-} from './conversation'
+import { commitSwitch } from './switch-commit'
+import { deliverSwitchTail } from './switch-tail'
+import { nativeTranscriptPath, slugDirOf } from './native-paths'
+import { planSwitch } from './switch-plan'
+import { startSegmentPump } from './running-segment'
+import { unifiedLogPath } from './conversation-ref'
+import type { SwitchDriver } from './switch-types'
 import { resetManifestCacheForTests } from './manifest'
 import { portableTurns } from './portable-turns'
 import { UnifiedLog, readLogEntries, type LogItem } from './unified-log'

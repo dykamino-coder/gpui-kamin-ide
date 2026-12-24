@@ -1,4 +1,4 @@
-import { archiveConversation } from '../conversation/conversation'
+import { archiveConversation } from '../conversation/segment-restore'
 import { warnLog } from '../logging'
 import { archiveTranscriptForSession } from './transcript-archive'
 import type { PtySession } from '../types/pty'

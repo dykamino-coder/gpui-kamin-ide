@@ -3,7 +3,7 @@
 // and a delivery into it is undone by truncating it back.
 
 import fs from 'node:fs'
-import { nativeTranscriptPath } from '../conversation/conversation'
+import { nativeTranscriptPath } from '../conversation/native-paths'
 import { appendSingleEngineSwitch, formatSwitchNotice, singleEngineSwitchesPath } from '../conversation/switch-record'
 import { lastUuidIn, wholeLinesEnd } from '../conversation/unified-log'
 import { heldNoticesPath } from './claude-held-notices'

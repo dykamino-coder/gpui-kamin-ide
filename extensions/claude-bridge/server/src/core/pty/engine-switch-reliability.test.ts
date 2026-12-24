@@ -4,15 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
-import {
-  acknowledgeTurnContext,
-  deliverOpened,
-  deliverSwitchTail,
-  peekTurnContext,
-  releaseTurnContext,
-  unifiedLogPath,
-  type SwitchPlan,
-} from '../conversation/conversation'
+import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from '../conversation/turn-context'
+import { deliverOpened } from '../conversation/switch-delivery'
+import { deliverSwitchTail } from '../conversation/switch-tail'
+import { unifiedLogPath } from '../conversation/conversation-ref'
+import type { SwitchPlan } from '../conversation/switch-types'
 import {
   loadManifest,
   saveManifest,

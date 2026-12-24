@@ -109,12 +109,12 @@
       "count": 1
     }
   },
-  "src/core/conversation/conversation.ts": {
+  "src/core/conversation/media.test.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
-  "src/core/conversation/media.test.ts": {
+  "src/core/conversation/turn-context.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
