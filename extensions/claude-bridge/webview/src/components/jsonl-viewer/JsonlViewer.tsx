@@ -29,6 +29,7 @@ import type { ChatRowCache } from './prepare-chat-window'
 import { chatRows, liveActivity } from './chat-rows'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
 import { useRestingTail } from './useRestingTail'
+import { useNearRows } from './useNearRows'
 import { anchorWindowCap } from './scroll-anchor'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
@@ -277,6 +278,7 @@ export function JsonlViewer(): JSX.Element {
       pageCursorRef.current = null
     },
   })
+  useNearRows(containerRef, styles.entryWrapper!)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, drawnRowsRef.current)
@@ -540,7 +542,7 @@ export function JsonlViewer(): JSX.Element {
           />
         </div>
       )}
-      <div ref={containerRef} class={styles.container + (renderCap > INITIAL_RENDER_CAP ? ' ' + styles.reading : '')}>
+      <div ref={containerRef} class={styles.container}>
         {deep && deep.tab === currentTabId && deep.segment === segment && deep.generation === generation && (
           <ArchivePages key={deep.before} tab={deep.tab} before={deep.before} range={pageRange(segment ?? undefined)} />
         )}
