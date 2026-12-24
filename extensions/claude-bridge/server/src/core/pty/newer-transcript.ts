@@ -1,6 +1,8 @@
 // Discovery finds a newer transcript in the session's folder; this decides what
 // it is before the session moves to it. A successor journal keeps the chat; a
 // chat started by `/clear` is another one, and the chat left stays its own.
+import path from 'node:path'
+import { transcriptIdOf } from '../conversation/native-paths'
 import { registeredTimers } from '../utils/registered-timers'
 import { bornBefore } from './jsonl-line'
 import { continuesTranscript } from './transcript-ancestry'
@@ -15,6 +17,8 @@ const LOOK_MS = 50
 export class NewerTranscript {
   /** Transcripts the session explicitly left by a resume; discovery skips them. */
   readonly left = new Set<string>()
+  /** The chat the session's own CLI said it runs (its SessionStart hook). */
+  private reported: string | null = null
   /** When the CLI last reported an inline resume (null: never). */
   resumedAt: number | null = null
   private judging = false
@@ -24,6 +28,19 @@ export class NewerTranscript {
    *  take the view from the resumed one. */
   private leftByResume(candidate: string): boolean {
     if (this.resumedAt === null || !bornBefore(candidate, this.resumedAt)) return false
+    this.left.add(candidate)
+    return true
+  }
+
+  report(chat: string): void {
+    this.reported = chat
+    for (const file of this.left) if (transcriptIdOf(path.basename(file)) === chat) this.left.delete(file)
+  }
+
+  /** Two chats in one folder can be open at once, each with its own CLI: a
+   *  chat this session's CLI did not report belongs to the other one. */
+  private foreign(candidate: string): boolean {
+    if (this.reported === null || transcriptIdOf(path.basename(candidate)) === this.reported) return false
     this.left.add(candidate)
     return true
   }
@@ -45,6 +62,8 @@ export class NewerTranscript {
     } finally {
       this.judging = false
     }
-    if (!this.leftByResume(next)) follow(continues ? 'continued' : 'separate')
+    if (this.leftByResume(next)) return
+    if (continues) follow('continued')
+    else if (!this.foreign(next)) follow('separate')
   }
 }

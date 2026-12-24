@@ -171,9 +171,15 @@ export function declareConversationIdentity(
         }
   identities.set(session, identity)
   const separate = !continues && !!previous && previous !== conversationId
-  if (separate) leaveConversationTitle(session)
-  // Before the identity: the client files the new chat under the title it shows.
-  if (separate) sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: '' })
+  if (separate) {
+    leaveConversationTitle(session)
+    // By a name of the chat left, a client opens that chat, not this session.
+    session.conversationAliases = []
+    if (session.launchConfig?.resumeConversationId)
+      session.launchConfig = { ...session.launchConfig, resumeConversationId: conversationId }
+    // Before the identity: the client files the new chat under the title it shows.
+    sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: '' })
+  }
   session.cliConversationId = conversationId
   fileConversationTitle(session)
   identity.acknowledged = false

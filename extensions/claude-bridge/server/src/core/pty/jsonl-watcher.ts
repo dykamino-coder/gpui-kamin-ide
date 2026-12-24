@@ -252,11 +252,14 @@ export class JsonlWatcher {
 
   private fixedTranscript?: string
 
+  /** The chat the CLI resumed: `/clear` may have left newer ones beside it. */
+  private resumed?: string
   /** A server-owned transcript has a known path even before its first write. */
-  start(fixedTranscript?: string): void {
+  start(fixedTranscript?: string, resumed?: string): void {
     if (this.stopped || this.started) return
     this.started = true
     this.fixedTranscript = fixedTranscript
+    this.resumed = resumed
     this.startedAt = Date.now()
     this.timing('watcher.start')
     // Continuing an opening's preview: the client shows that history already.
@@ -653,10 +656,9 @@ export class JsonlWatcher {
   }
 
   private async scanForJsonl(): Promise<string | null> {
-    if (this.fixedTranscript) {
-      const stat = await fsp.lstat(this.fixedTranscript).catch(() => null)
-      return stat?.isFile() ? this.fixedTranscript : null
-    }
+    const known = this.fixedTranscript ?? this.resumed
+    if (known && (await fsp.lstat(known).catch(() => null))?.isFile()) return known
+    if (this.fixedTranscript) return null
     if (this.slugDir) {
       return this.scanDirectory(this.slugDir)
     }
@@ -798,7 +800,9 @@ export class JsonlWatcher {
     const from = this.filePath
     if (this.stopped || !from) return
     void this.newer.judge(from, candidate, (relation) => {
-      if (!this.stopped && this.filePath === from) this.switchToFile(candidate, relation)
+      if (this.stopped || this.filePath !== from) return
+      if (relation === 'separate') this.newer.left.add(from)
+      this.switchToFile(candidate, relation)
     })
   }
 
@@ -1560,7 +1564,8 @@ export class JsonlWatcher {
   /** An outside signal that the transcript probably changed: a CLI hook
    *  (prompt, tool, stop) reaches the server right around its JSONL write.
    *  Looks now instead of waiting for a discovery poll or a missed fs event. */
-  poke(): void {
+  poke(chat?: string): void {
+    if (chat) this.newer.report(chat)
     if (this.stopped) return
     if (!this.filePath) this.discoveryPoke?.()
     else if (this.tailTimer) void this.checkForNewContent()

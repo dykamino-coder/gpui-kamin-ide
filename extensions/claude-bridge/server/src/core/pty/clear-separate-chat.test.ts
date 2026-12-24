@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { projectsDir, slugDirOf } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
 import { createCompactLinkStore } from './compact-links'
+import { sessionConversationIds } from './session-conversation-owner'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { FrameSocket } from './testing/frame-socket'
 
@@ -64,6 +65,9 @@ async function openChat() {
 
 it('starts a separate chat after /clear: the one left keeps its entry, its identity and its title', async () => {
   const chat = await openChat()
+  // Opened from the history after an earlier compaction.
+  chat.session.launchConfig = { cwd: '/work', resumeConversationId: chat.first }
+  chat.session.conversationAliases = ['before-compaction']
   const next = randomUUID()
   const file = path.join(chat.slug, `${next}.jsonl`)
   fs.writeFileSync(file, clearedJournal(next))
@@ -74,9 +78,41 @@ it('starts a separate chat after /clear: the one left keeps its entry, its ident
     expect.not.objectContaining({ continues: expect.anything() }),
   ])
   expect(chat.recordCompactLink).not.toHaveBeenCalled()
-  expect(chat.session.conversationAliases ?? []).not.toContain(chat.first)
+  // Opening the chat left does not land in this session.
+  expect(sessionConversationIds(chat.session)).toEqual([next, next])
   fs.appendFileSync(file, journal(row(randomUUID(), null, 'Write the release notes')))
   await chat.ws.waitForFrame((m) => m.type === 'session:title' && m.title === 'Write the release notes')
+})
+
+it('keeps two chats of one folder apart while both are open', async () => {
+  const chat = await openChat()
+  const next = randomUUID()
+  chat.session.jsonlWatcher!.poke!(next)
+  const cleared = path.join(chat.slug, `${next}.jsonl`)
+  fs.writeFileSync(cleared, clearedJournal(next))
+  await chat.ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === next)
+  // The chat left is opened from the history: its file is older than the new chat's.
+  const left = path.join(chat.slug, `${chat.first}.jsonl`)
+  const ws = new FrameSocket()
+  const own = { id: 'reopened', ws, cliConversationId: chat.first, jsonlWatcher: undefined }
+  const reopened = { ...chat.session, ...own } as unknown as PtySession
+  attachSessionJsonlWatcher(reopened, { cwd: '/work', resumeConversationId: chat.first }, 0, {
+    recordCompactLink: vi.fn(),
+    engine: 'claude',
+  })
+  cleanups.push(() => reopened.jsonlWatcher?.stop())
+  reopened.jsonlWatcher!.poke!(chat.first)
+  await ws.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
+  expect(reopened.jsonlWatcher!.getFilePath()).toBe(left)
+  // Each writes on, and another /clear in the first tab starts a third chat.
+  fs.appendFileSync(left, journal(row(randomUUID(), chat.question, 'Go on with the parser')))
+  const third = randomUUID()
+  chat.session.jsonlWatcher!.poke!(third)
+  fs.writeFileSync(path.join(chat.slug, `${third}.jsonl`), clearedJournal(third))
+  await chat.ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === third)
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+  expect(reopened.jsonlWatcher!.getFilePath()).toBe(left)
+  expect(path.basename(chat.session.jsonlWatcher!.getFilePath()!)).toBe(`${third}.jsonl`)
 })
 
 it('keeps one chat when a successor journal repeats the history', async () => {
