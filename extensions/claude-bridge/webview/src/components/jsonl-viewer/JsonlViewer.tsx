@@ -25,7 +25,7 @@ import { ImageProgress } from './ImageProgress'
 import { compactingTabs } from '../../signals/compaction'
 import { CompactionProgress } from './CompactionProgress'
 import { useBridge } from '../../hooks/useBridge'
-import type { ChatRowCache } from './prepare-chat-window'
+import { ChatRowCache } from './prepare-chat-window'
 import { chatRows, liveActivity } from './chat-rows'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
 import { useRestingTail } from './useRestingTail'
@@ -82,7 +82,7 @@ export function JsonlViewer(): JSX.Element {
   const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
-  const rowCacheRef = useRef<ChatRowCache>(new Map())
+  const rowCacheRef = useRef(new ChatRowCache())
   const displayRef = useRef<DisplayRows | undefined>(undefined)
   // Tab whose JSONL is still replaying (no entries yet). Lets us show a
   // "Loading conversation…" cue instead of the "empty session" placeholder —
