@@ -10,7 +10,7 @@ import path from 'path'
 import { debugLog, warnLog } from '../logging'
 import { SESSIONS_BASE } from './session-paths'
 import { descendsFrom, lastAncestryRow } from './transcript-ancestry'
-import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
+import { archiveBeforeResume, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
 import { convertDataUrlImages } from './claude-log-images'
 import { lastAssistantFieldFromJsonlTail } from './transcript-tail'
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
@@ -100,7 +100,7 @@ async function locateSettingsDir(
         }
       }
       // Archive AFTER the repair, so the durable copy is the resumable one.
-      await archiveTranscript(jsonlPath, conversationId)
+      await archiveBeforeResume(jsonlPath, conversationId)
       if (existing) return existing
 
       // Not found — reverse the slug back to a path and recreate.
@@ -275,7 +275,7 @@ export async function repairTranscriptForResume(
   if (!fs.existsSync(jsonlPath)) return NO_REPAIR
   try {
     const stats = await repairJsonl(jsonlPath)
-    await archiveTranscript(jsonlPath, conversationId)
+    await archiveBeforeResume(jsonlPath, conversationId)
     return stats
   } catch (e) {
     warnLog('repairTranscriptForResume failed', { jsonlPath, error: String(e) })

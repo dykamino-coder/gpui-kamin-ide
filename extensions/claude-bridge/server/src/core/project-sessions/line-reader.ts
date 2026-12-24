@@ -63,7 +63,7 @@ export async function* readLines(
   // pool to large fragments so short lines don't retain a full read window.
   const windows: Buffer[] = []
   let used = 0
-  const work = new LongWork()
+  const work = new LongWork(true)
   const decodeParts = (length: number) =>
     possible && !parts.some((part) => possible(part, true)) ? '' : Buffer.concat(parts, length).toString('utf8')
   for (;;) {

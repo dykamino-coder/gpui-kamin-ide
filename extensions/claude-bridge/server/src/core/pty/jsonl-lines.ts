@@ -37,6 +37,8 @@ export interface ReadJsonlLinesOptions {
   end?: number
   signal?: AbortSignal
   chunkBytes?: number
+  /** Nobody waits for this read: it goes behind the others (utils/long-work.ts). */
+  idle?: boolean
   /** A borrowed buffer valid only during this call. */
   onChunk?: (bytes: Buffer) => void
 }
@@ -70,7 +72,7 @@ export class JsonlCarry {
  *  aborts: no further read, decode or callback happens after that point. */
 export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOptions = {}): AsyncGenerator<JsonlLine> {
   const chunkBytes = opts.chunkBytes ?? DEFAULT_CHUNK
-  const work = new LongWork()
+  const work = new LongWork(opts.idle)
   const signal = opts.signal
   signal?.throwIfAborted()
   const fd = await fsp.open(filePath, 'r')
