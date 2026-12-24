@@ -71,6 +71,9 @@ describe('checkout-only fake CLI selection', () => {
       const module = path.join(release, 'src/core/pty/dev-cli.ts')
       fs.mkdirSync(path.dirname(module), { recursive: true })
       fs.copyFileSync(new URL('./dev-cli.ts', import.meta.url), module)
+      const root = path.join(release, 'src/core/utils/app-root.ts')
+      fs.mkdirSync(path.dirname(root))
+      fs.copyFileSync(new URL('../utils/app-root.ts', import.meta.url), root)
       fs.writeFileSync(path.join(release, 'package.json'), '{"type":"module"}')
       const server = path.resolve(path.dirname(fakeCliPath), '..')
       const loader = pathToFileURL(path.join(server, 'node_modules/tsx/dist/loader.mjs')).href
@@ -98,7 +101,7 @@ describe('checkout-only fake CLI selection', () => {
     for (const source of sources) {
       expect(source).not.toMatch(/test-support|\/app\s/)
     }
-    expect(sources.some((s) => s.includes('/app/src ./src'))).toBe(true)
+    expect(sources.some((s) => s.includes('/app/dist ./dist'))).toBe(true)
   })
   it('session and usage spawn both use the guarded selector', () => {
     // The Claude driver starts the session CLI (engine-drivers.ts).

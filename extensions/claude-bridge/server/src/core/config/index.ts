@@ -3,7 +3,9 @@
 // ============================================================================
 
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import type { Config } from '../types/core'
+import { APP_ROOT } from '../utils/app-root'
 import { args } from '../utils/args'
 import { readBridgeSettings } from './opencode'
 export { claudeToolSchemaEnv } from './tool-schemas'
@@ -30,7 +32,7 @@ export const config: Config = {
   verbose: args.verbose || process.env.VERBOSE === 'true' || process.env.VERBOSE === '1',
 }
 
-const packageManifest = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf-8')) as {
+const packageManifest = JSON.parse(readFileSync(path.join(APP_ROOT, 'package.json'), 'utf-8')) as {
   version?: unknown
 }
 

@@ -3,13 +3,14 @@
 import fs from 'node:fs'
 import { engineNetworkEnvironment } from '../network/environment'
 import { execFile } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
 import { devCli } from './dev-cli'
 import { buildInteractiveEnv } from './session-env'
 import { prepareAntigravityHome } from './antigravity-home'
 import { agyProcessStarted } from './antigravity-forget'
 import { observationTime } from '../engine/observation'
+import { APP_ROOT } from '../utils/app-root'
 import { registeredTimers } from '../utils/registered-timers'
 import { modelCatalogChanged } from './model-catalog-events'
 
@@ -35,7 +36,7 @@ export function antigravityCli(): { command: string; prefix: string[] } {
     if (process.env[AGY_CLI_ENV]?.trim()) return { command: agyCommand(), prefix: [] }
     return { command: process.platform === 'win32' ? 'agy.cmd' : 'agy', prefix: [] }
   }
-  const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
+  const fixture = path.join(APP_ROOT, 'test-support/fake-antigravity.mjs')
   if (!fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')
   return { command: developmentCli.command, prefix: [fixture] }
 }
