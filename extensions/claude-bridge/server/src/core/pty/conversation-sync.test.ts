@@ -31,11 +31,11 @@ vi.mock('./engine-drivers', () => ({
   }),
 }))
 
+import { exceedsContext } from '../conversation/context-cost'
 import {
   commitSwitch,
   deliverOpened,
   deliverSwitchTail,
-  exceedsContext,
   planSwitch,
   slugDirOf,
   unifiedLogPath,

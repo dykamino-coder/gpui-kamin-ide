@@ -66,6 +66,7 @@ import {
   type StagedLog,
 } from './switched-log'
 import { allRows, logRows } from './log-rows'
+import { exceedsContext } from './context-cost'
 import { hasWholeTurn, readDelivery, readSegmentDelivery } from './delivery-read'
 import { registeredTimers } from '../utils/registered-timers'
 
@@ -268,50 +269,6 @@ export async function planSwitch(opts: {
     segment: await freshSegment(base, manifest, target, { switchMarker }),
     continuation: { session: 'fresh', delivery: 'block', ...(reason ? { reason } : {}) },
   }
-}
-
-const contextCosts = new WeakMap<
-  ConversationSegment,
-  {
-    file: string
-    from: number
-    through: number
-    estimate: NonNullable<ConversationContinuation['budget']>['estimate']
-    legacy: string
-    cost: number
-  }
->()
-
-export async function exceedsContext(
-  file: string,
-  segment: ConversationSegment,
-  source: HandoffSource,
-  continuation: ConversationContinuation | undefined,
-): Promise<boolean> {
-  const budget = continuation?.budget
-  if (budget?.capacity === undefined) return false
-  const from = segment.contextFrom ?? 0
-  const legacy = JSON.stringify(source.legacyContexts ?? [])
-  let counted = contextCosts.get(segment)
-  if (
-    !counted ||
-    counted.file !== file ||
-    counted.from !== from ||
-    counted.estimate !== budget.estimate ||
-    counted.legacy !== legacy ||
-    counted.through > fileSize(file)
-  ) {
-    counted = { file, from, through: from, estimate: budget.estimate, legacy, cost: 0 }
-  }
-  // The unified archive only appends. Count each complete record once rather
-  // than rereading a hundred-megabyte conversation on every background tick.
-  for await (const row of logRows(file, counted.through)) {
-    for (const { entry } of prepareDelivery(null, [row], source, undefined).items)
-      if (isTurnEntry(entry)) counted.cost += budget.estimate(entry.message?.content)
-    counted.through = row.end
-  }
-  contextCosts.set(segment, counted)
-  return counted.cost + (segment.historyBoundary ? budget.estimate(segment.historyBoundary) : 0) > budget.capacity
 }
 
 function rememberBoundary(

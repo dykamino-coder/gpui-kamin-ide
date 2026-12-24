@@ -1228,9 +1228,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       await deliverSwitchTail(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     }
     requireDelivery()
-    if (targetClosed) {
-      await reopenTarget()
-    }
+    if (targetClosed) await reopenTarget()
     if (sessions.get(session.id) !== session || session.state !== 'running')
       throw new Error(
         'The target engine exited before accepting the conversation. The current engine is still running.',
