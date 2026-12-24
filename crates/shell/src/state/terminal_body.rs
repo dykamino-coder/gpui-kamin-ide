@@ -27,6 +27,8 @@ impl RootView {
             let rows = (h / TERM_CELL_H).floor() as u16;
             term.resize(cols, rows);
         }
+        let found = self.term_find_visible();
+        let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
             // Карта и тулбар рисуются ВСЕГДА (`TerminalView.tsx:55-72`);
@@ -81,7 +83,12 @@ impl RootView {
                     .into_any_element(),
             );
         };
-        let grid_el = crate::state::term_grid::term_grid(self, t, p, cx);
+        let grid_el = crate::state::term_grid::term_grid(self, t, found, p, cx);
+        let find = self
+            .term
+            .find
+            .as_ref()
+            .map(|f| crate::ui::term_find::term_find(&f.find, &f.input, p, cx));
         let panel_w = crate::probe::registry::bounds_of("terminal")
             .map(|[_, _, w, _]| w)
             .unwrap_or(280.0);
@@ -99,6 +106,7 @@ impl RootView {
         );
         Some(
             div()
+                .relative()
                 .size_full()
                 .min_h(px(0.))
                 .child(
@@ -188,12 +196,25 @@ impl RootView {
                                 .pl(px(14.0))
                                 .flex()
                                 .flex_col()
-                                .child(grid_el)
+                                .child(
+                                    div()
+                                        .relative()
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .flex()
+                                        .flex_col()
+                                        .child(grid_el)
+                                        .child(crate::ui::term_scrollbar::term_scrollbar(
+                                            t, height,
+                                        )),
+                                )
                                 .when_some(t.exit, |el, code| {
                                     el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
                                 }),
                         ),
                 )
+                // Не внутри тела: его клавиши уходят программе.
+                .children(find)
                 .into_any_element(),
         )
     }

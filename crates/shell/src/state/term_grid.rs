@@ -26,16 +26,23 @@ fn ink(p: &Palette) -> Ink {
 pub(crate) fn term_grid(
     root: &RootView,
     t: &crate::term::TermSession,
+    found: Vec<crate::term::search::Found>,
     p: &Palette,
     cx: &mut Context<RootView>,
 ) -> gpui::Stateful<gpui::Div> {
     let mut screen = t.screen(&ink(p));
+    for (row, from, to) in found {
+        if let Some(row) = screen.rows.get_mut(row) {
+            row.found.push((from, to));
+        }
+    }
     let cursor = screen.cursor.take().filter(|_| t.exit.is_none());
     let place = cursor.as_ref().map(|c| (c.col, c.row));
     let (view, focus) = (cx.entity(), root.terminal_focus.clone());
     let grid = term_canvas(
         screen,
         tint(rgba(p.accent_primary), 0.3).into(),
+        tint(rgba(p.accent_orange), 0.35).into(),
         move |bounds, window, cx| {
             // Мышь слушается по всему окну: выделение тянут и за край сетки.
             let root = view.clone();
