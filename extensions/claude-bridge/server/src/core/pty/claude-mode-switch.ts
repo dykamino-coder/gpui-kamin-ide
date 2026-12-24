@@ -6,6 +6,7 @@
 // capability (shared/engine-capabilities.ts modeSwitchInPlace); any other pick
 // restarts the CLI on its conversation (session-ws.ts).
 import type { PtySession } from '../types/pty'
+import { lifecycleLog } from '../logging/lifecycle'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { NativeModeControl } from './native-mode-control'
 import type { TerminalInputScreen } from './terminal-input-screen'
@@ -119,7 +120,7 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
   const control = controls.get(session)
   if (!control) return false
   switching.add(session)
-  const from = control.current
+  const [from, began] = [control.current, Date.now()]
   const release = holdMessages(session)
   let failed: Error | undefined = new Error(NOT_CONFIRMED)
   try {
@@ -128,6 +129,13 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
     return true
   } catch (error) {
     // The one restart that follows is the fallback; its cause stays in the log.
+    lifecycleLog('mode_not_confirmed', {
+      sessionId: session.id,
+      modeFrom: from as ClaudeMode,
+      modeSeen: control.current as ClaudeMode,
+      modeTarget: mode as ClaudeMode,
+      waitedMs: Date.now() - began,
+    })
     modeRequiresRestart(
       session,
       mode,
