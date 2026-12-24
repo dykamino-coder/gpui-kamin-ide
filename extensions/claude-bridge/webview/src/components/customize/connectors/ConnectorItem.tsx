@@ -23,7 +23,7 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
   const dotStatus = waiting ? 'onDemand' : server.status
   const count = server.tools.length
   const tools = count === 1 ? '1 tool' : `${count} tools`
-  const descText = waiting ? `On demand · ${tools}` : server.status === 'connecting'
+  const descText = server.consent?.given === false ? 'Not allowed yet' : waiting ? `On demand · ${tools}` : server.status === 'connecting'
     ? 'testing...'
     : server.error
       ? server.error

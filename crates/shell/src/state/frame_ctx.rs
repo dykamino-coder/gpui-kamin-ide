@@ -105,11 +105,8 @@ impl RootView {
                     let keep =
                         crate::state::session_stash::session_alive(&old, self.sessions.as_ref());
                     // Веб-страница уходит в стэш вместе с табами
-                    if keep && let Some(inp) = &self.browser_input {
-                        let url = inp.read(cx).value().to_string();
-                        if !url.is_empty() {
-                            self.browser_url_stash.insert(old.clone(), url);
-                        }
+                    if keep && let Some(url) = self.page_address.page.clone() {
+                        self.browser_url_stash.insert(old.clone(), url);
                     }
                     if keep {
                         self.ed
@@ -135,13 +132,8 @@ impl RootView {
                 // к сессии); нет записи → страница остаётся как была
                 if let Some(sid) = &active_sid
                     && let Some(url) = self.browser_url_stash.get(sid).cloned()
-                    && let Some(inp) = &self.browser_input
                 {
-                    let differs = inp.read(cx).value() != url.as_str();
-                    if differs {
-                        crate::state::input_value::set_value_emit(inp, url.clone(), window, cx);
-                        crate::web::navigate("browser", &url);
-                    }
+                    self.restore_page(url);
                 }
                 self.ed.editor_tabs_session = active_sid;
             }
