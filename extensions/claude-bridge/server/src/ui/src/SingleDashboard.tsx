@@ -15,6 +15,7 @@ import {
 } from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
+import { formatUptime } from './utils/formatters'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
 import { EngineCards } from './components/dashboard/EngineCards'
 import { UsageChart } from './components/dashboard/UsageChart'
@@ -86,18 +87,7 @@ export function SingleDashboard() {
     const id = setInterval(() => setTick((t) => t + 1), 1000)
     return () => clearInterval(id)
   }, [])
-  const liveUptime = (() => {
-    if (!startedAt) return '—'
-    const diff = Date.now() - new Date(startedAt).getTime()
-    const d = Math.floor(diff / 86400000)
-    const h = Math.floor((diff % 86400000) / 3600000)
-    const m = Math.floor((diff % 3600000) / 60000)
-    const s = Math.floor((diff % 60000) / 1000)
-    if (d > 0) return `${d}d ${h}h ${m}m`
-    if (h > 0) return `${h}h ${m}m ${s}s`
-    if (m > 0) return `${m}m ${s}s`
-    return `${s}s`
-  })()
+  const liveUptime = startedAt ? formatUptime(Date.now() - new Date(startedAt).getTime()) : '—'
 
   useEffect(() => {
     // One request in flight per data set; a late answer never replaces a newer
