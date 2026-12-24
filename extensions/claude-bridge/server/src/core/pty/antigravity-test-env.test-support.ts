@@ -107,7 +107,7 @@ afterEach(async () => {
     session.outputDebounce?.dispose()
     // The CLI exit event can precede release of the Windows console and cwd.
     const { killPtyAndWait } = await import('./session-stop')
-    await killPtyAndWait(session, { immediate: true })
+    await killPtyAndWait(session, { idle: true })
     core!.sessions.delete(session.id)
   }
   await closeServers()
