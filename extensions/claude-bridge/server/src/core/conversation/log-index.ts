@@ -28,10 +28,8 @@ import { logIndexPath, openIndexStore, removeIndexFiles, type LogIndexStore } fr
 
 /** A smaller log gets no index file: reading it takes about ten milliseconds. */
 const FILE_FROM = 2 * 1024 * 1024
-/** Bytes read at once; a longer tail is read in such steps (prepare). */
-const STEP = 256 * 1024
-/** Connections kept open. A closed one opens again in about a millisecond. */
-const MAX_OPEN = 32
+const STEP = 256 * 1024 // Bytes read at once; a longer tail is read in such steps (prepare).
+const MAX_OPEN = 32 // Connections kept open. A closed one opens again in about a millisecond.
 
 /** By log, the longest unused first: one connection holds the file alone. */
 const open = new Map<string, LogIndex>()

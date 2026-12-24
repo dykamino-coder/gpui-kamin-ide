@@ -51,8 +51,7 @@ export type { Handoff, HandoffSource, LegacyContextReceipt } from './handoff-sou
 import { engineDescriptor, engineDisplayName } from './engines'
 import { LongWork } from '../utils/long-work'
 
-/** Tool input/result previews, as long as the Bridge Console shows them. */
-export const HANDOFF_TOOL_PREVIEW_CHARS = 400
+export const HANDOFF_TOOL_PREVIEW_CHARS = 400 // As long as the Bridge Console shows them.
 /** History budget in UTF-8 bytes (~12-20k tokens; Cyrillic or CJK text takes
  *  2-3 bytes a character, so a character budget would not bound the size). */
 export const HANDOFF_BUDGET_BYTES = 64_000
@@ -660,8 +659,7 @@ export async function readHandoff(
     return fromDigest(d.finish(), source, budget)
   }
   try {
-    const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES)
-    const work = new LongWork()
+    const [buf, work] = [Buffer.allocUnsafe(READ_CHUNK_BYTES), new LongWork()]
     let pos = options.from ?? 0
     let carry: Buffer[] = []
     let line = options.firstLine ?? 0
