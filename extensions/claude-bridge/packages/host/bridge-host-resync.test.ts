@@ -1,38 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { emit: () => {} } }))
-vi.mock('./main/tab-manager', () => ({}))
-vi.mock('./main/config/store', () => ({}))
-vi.mock('./main/ipc/sessions', () => ({}))
-vi.mock('./main/ipc/config', () => ({}))
-vi.mock('./main/ipc/tabs', () => ({}))
-vi.mock('./main/ipc/skills-agents', () => ({}))
-vi.mock('./main/ipc/hooks', () => ({}))
-vi.mock('./main/ipc/logs', () => ({}))
-vi.mock('./main/ipc/mcp', () => ({}))
-vi.mock('./main/ipc/plugins', () => ({}))
-vi.mock('./main/ipc/marketplaces', () => ({}))
-vi.mock('./main/ipc/monitors', () => ({}))
-vi.mock('./main/plugin-monitors', () => ({}))
-vi.mock('./main/plugin-lsp', () => ({}))
-vi.mock('./main/sync/sync-client', () => ({}))
-vi.mock('./main/error-log', () => ({}))
-vi.mock('./main/mcp/tools/ui-tools', () => ({}))
-vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
-vi.mock('./main/mcp/manager', () => ({}))
-vi.mock('./main/mcp/executor', () => ({}))
-vi.mock('./main/hooks/emit-bridge-event', () => ({}))
-vi.mock('./main/ws/kaminide-tab', () => ({}))
-vi.mock('./core-ipc', () => ({}))
-vi.mock('./main/ipc/sync', () => ({}))
-vi.mock('./incident-diagnostics', () => ({}))
 
-import { BridgeHost } from './bridge-host'
+import { pageHostOf, settle as settled, type TestFrame as Frame } from './bridge-host.test-support'
 import { catchUp, resyncParts } from './catch-up'
 import { SEND_WINDOW } from './view-outbox'
 import { FIRST_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
-import { ResyncTracker } from './resync-tracker'
 
 // Live 10.12: after a turn of 11 parallel 92 KB reads the chat page missed some
 // frames. Each refused frame of the catch-up started the next catch-up as soon
@@ -40,45 +13,38 @@ import { ResyncTracker } from './resync-tracker'
 // chats, and the page received ~20 frames a second while idle for 10+ minutes;
 // page requests took 3-5.7 s until KaminIDE was restarted.
 
-type Frame = { channel: string; args: unknown[] }
 const CHATS = 43
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
 afterEach(() => { vi.useRealTimers() })
 
-const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve)) }
+const settle = () => settled(40)
 
-function stand(role: 'chat' | 'tools' | 'customize' = 'chat') {
+function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = false) {
   const page: Frame[] = []
   const state = { refusing: true }
   // A slow page: it takes small live notices, refuses transcript and catch-up frames.
-  const view = { postMessage: vi.fn(async (frame: Frame) => {
+  const take = async (frame: Frame) => {
     if (state.refusing && frame.channel !== 'session:activity') return false
     page.push(frame)
     return true
-  }) }
+  }
   const connection = {
     replayJsonlToRenderer: ({ to }: { to: (channel: string, ...args: unknown[]) => void }) => {
       for (let i = 0; i < 10; i++) to('jsonl-entries', 'a', [{ uuid: `e${i}` }])
       to('jsonl-status', 'a', { status: 'watching', replayComplete: true })
     },
   }
-  const host = Object.assign(Object.create(BridgeHost.prototype), {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, role]]),
-    resync: new ResyncTracker(),
-    invokeDiagnostics: { setHidden: () => {} },
-    deferredReplies: { phases: () => [], take: () => [] },
-    folderChanges: { deliver: () => {} },
-    tabManager: {
-      forgetTerminalView: vi.fn(),
-      tabListSnapshot: () => ({ tabs: [{ id: 'a' }], revision: 1 }),
-      activeSwitch: () => ({ tabId: 'a', seq: 1, generation: 'g' }),
-      getConnection: (id: string) => (id === 'a' ? connection : undefined),
-    },
-    catchUpFrames: () => Array.from({ length: CHATS }, (_, i) =>
-      ({ channel: 'session:submission', args: [i === 0 ? 'a' : `chat-${i}`, { id: `m${i}`, state: 'read', snapshot: true }] })),
-  }) as BridgeHost
+  const { host, tabs, attach } = pageHostOf({ partedPosts, tabs: {
+    tabListSnapshot: () => ({ tabs: [{ id: 'a' }], revision: 1 }),
+    activeSwitch: () => ({ tabId: 'a', seq: 1, generation: 'g' }),
+    getConnection: (id: string) => (id === 'a' ? connection : undefined),
+  } })
+  host.catchUpFrames = () => Array.from({ length: CHATS }, (_, i) =>
+    ({ channel: 'session:submission', args: [i === 0 ? 'a' : `chat-${i}`, { id: `m${i}`, state: 'read', snapshot: true }] }))
+  const { view } = attach(role, undefined, take)
+  // On screen, with what it missed before it was attached behind it.
+  host.setWebviewVisible(view as never, true)
   const resyncs: number[] = []
   // As SessionsBridge.resyncActive does, without its 300 ms coalescing.
   host.setResyncHandler((views) => {
@@ -87,7 +53,7 @@ function stand(role: 'chat' | 'tools' | 'customize' = 'chat') {
   })
   const stalled = vi.fn()
   host.setResyncStalledHandler(stalled)
-  return { host, view, page, state, resyncs, stalled }
+  return { host, forgotten: tabs.forgetTerminalView, view, page, state, resyncs, stalled }
 }
 
 it('the refused frames of a resync never start the next one, even when other frames get through', async () => {
@@ -206,11 +172,10 @@ it('drops queued replay frames on hide and ignores late refusals after a fresh T
   f.host.setWebviewVisible(f.view as never, false)
   f.view.postMessage.mockImplementation(async frame => { f.page.push(frame); return true })
   f.host.setWebviewVisible(f.view as never, true)
-  const forget = f.host.getTabManager().forgetTerminalView
-  vi.mocked(forget).mockClear()
+  f.forgotten.mockClear()
   release(false)
   await settle()
-  expect(forget).not.toHaveBeenCalled()
+  expect(f.forgotten).not.toHaveBeenCalled()
   expect(f.page.map(frame => frame.channel)).toEqual([
     'tab:list-changed', 'tab:switched', ...Array(10).fill('jsonl-entries'), 'jsonl-status', 'session:submission',
   ])
@@ -236,7 +201,7 @@ it('does not build a delayed replay for a panel already hidden or disposed', asy
 })
 
 function sizedStand() {
-  const f = stand()
+  const f = stand('chat', true)
   f.state.refusing = false
   const posts: unknown[] = []
   f.view.postMessage.mockImplementation(async (frame: Frame) => {
@@ -244,7 +209,6 @@ function sizedStand() {
     posts.push(frame)
     return true
   })
-  Object.assign(f.host, { partedPosts: true })
   const joined = async () => {
     const { joinParts } = await import('@kamin/bridge-contracts/message-parts')
     const out: Frame[] = []
@@ -269,7 +233,7 @@ it('any frame over the 1 MiB post limit reaches the page whole, whatever its cha
 })
 
 it('transcript frames over the 1 MiB post limit reach the page in parts instead of being refused', async () => {
-  const f = stand()
+  const f = stand('chat', true)
   f.state.refusing = false
   const posts: unknown[] = []
   const limit = 1024 * 1024
@@ -278,7 +242,6 @@ it('transcript frames over the 1 MiB post limit reach the page in parts instead 
     posts.push(frame)
     return true
   })
-  Object.assign(f.host, { partedPosts: true })
   const read = 'x'.repeat(92 * 1024)
   const rows = Array.from({ length: 14 }, (_, i) => ({ uuid: `r${i}`, type: 'user', toolUseResult: read }))
   for (const channel of ['jsonl-entries', 'jsonl:older-page'])

@@ -2,39 +2,13 @@ import { expect, it, vi } from 'vitest'
 const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
-vi.mock('./main/tab-manager', () => ({}))
-vi.mock('./main/config/store', () => ({}))
-vi.mock('./main/ipc/sessions', () => ({}))
-vi.mock('./main/ipc/config', () => ({}))
-vi.mock('./main/ipc/tabs', () => ({}))
-vi.mock('./main/ipc/skills-agents', () => ({}))
-vi.mock('./main/ipc/hooks', () => ({}))
-vi.mock('./main/ipc/logs', () => ({}))
-vi.mock('./main/ipc/mcp', () => ({}))
-vi.mock('./main/ipc/plugins', () => ({}))
-vi.mock('./main/ipc/marketplaces', () => ({}))
-vi.mock('./main/ipc/monitors', () => ({}))
-vi.mock('./main/plugin-monitors', () => ({}))
-vi.mock('./main/plugin-lsp', () => ({}))
-vi.mock('./main/sync/sync-client', () => ({}))
-vi.mock('./main/error-log', () => ({}))
-vi.mock('./main/mcp/tools/ui-tools', () => ({}))
-vi.mock('./main/notifications/toast-window', () => ({}))
-vi.mock('./main/mcp/permission-manager', () => ({}))
-vi.mock('./main/mcp/manager', () => ({}))
-vi.mock('./main/mcp/executor', () => ({}))
-vi.mock('./main/hooks/emit-bridge-event', () => ({}))
-vi.mock('./main/ws/kaminide-tab', () => ({}))
-vi.mock('./core-ipc', () => ({}))
-vi.mock('./main/ipc/sync', () => ({}))
-vi.mock('./incident-diagnostics', () => ({}))
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach } from 'vitest'
-import { BridgeHost } from './bridge-host'
-import { NativeSubmissions } from './main/native-submissions'
+import { pageHostOf, settle, submissionsFor } from './bridge-host.test-support'
+import type { NativeSubmissions } from './main/native-submissions'
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
 
 // A receipt tells a page that a message moved on; it does not carry the
@@ -42,42 +16,24 @@ import { joinParts } from '@kamin/bridge-contracts/message-parts'
 // takes at most 1 MiB in one post: a 4.6 MiB message's refusal was dropped
 // ("pending message quota") and its row stayed Queued forever.
 
-type Frame = { kind?: string; channel: string; args: unknown[] }
 let dir: string
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-receipts-'))
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)) }
-
-function host(partedPosts = false, storage?: ConstructorParameters<typeof NativeSubmissions>[0]['storage']) {
-  const page: Frame[] = []
-  const posts: unknown[] = []
-  const view = { postMessage: async (frame: Frame) => (posts.push(frame), page.push(frame), true) }
-  const bridge = Object.assign(Object.create(BridgeHost.prototype), {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, 'chat']]),
-    partedPosts,
-    resync: { isHidden: () => false, markStale: vi.fn(), setVisible: () => false },
-    tabManager: { forgetTerminalView: vi.fn() },
-    event: { sender: 'sink' },
-  }) as unknown as Pick<BridgeHost, 'broadcast' | 'catchUpFrames' | 'catchUpSink' | 'sendTo'> & { submissions: NativeSubmissions }
-  bridge.submissions = new NativeSubmissions({
-    storage,
-    storageDir: () => dir,
-    config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
-    publish: (channel, ...args) => bridge.broadcast(channel, ...args),
-    entries: () => [],
-    chat: (id) => id,
-  })
-  return { bridge, page, posts, view }
+async function host(partedPosts = false, storage?: ConstructorParameters<typeof NativeSubmissions>[0]['storage']) {
+  const { host: bridge, attach, file } = pageHostOf({ partedPosts })
+  const { view, seen: page } = attach()
+  const submissions = await submissionsFor((channel, ...args) => bridge.broadcast(channel, ...args), dir, { storage })
+  file({ submissions })
+  return { bridge, submissions, file, page, posts: page as unknown[], view }
 }
 
 it('rejects a stale refusal before it can put a delivered prompt back in the draft', async () => {
-  const f = host()
+  const f = await host()
   const observe = vi.fn()
-  Object.assign(f.bridge, { drafts: { observe } })
+  f.file({ drafts: { observe } })
   const update = (tab: string, data: object) => f.bridge.broadcast('session:submission', tab, { id: 'm', ...data })
   update('sent', { state: 'read', committed: true })
   update('other', { state: 'sending' })
@@ -91,26 +47,26 @@ it('rejects a stale refusal before it can put a delivered prompt back in the dra
   expect(receipts).toHaveLength(1)
   expect(receipts[0].args[1]).toMatchObject({ state: 'read', committed: true, snapshot: true })
   expect(f.page.filter(frame => frame.channel === 'session:submission' && frame.args[0] === 'sent')).toHaveLength(1)
-  f.bridge.submissions.flush()
+  f.submissions.flush()
 })
 
 it('late receipts for a retired identity reach neither a live page nor its next catch-up', async () => {
-  const f = host(false, {
+  const f = await host(false, {
     load: () => ({ submissions: [], consumedRows: [], settled: [['tab', 'old', 'a'.repeat(64)]] }),
     save: vi.fn(),
   })
-  f.bridge.submissions.restore(new Set(['tab']))
+  f.submissions.restore(new Set(['tab']))
   f.bridge.broadcast('session:submission', 'tab', { id: 'old', state: 'sending' })
   f.bridge.broadcast('session:submission', 'other', { id: 'old', state: 'sending' })
   await settle()
   for (const frames of [f.page, f.bridge.catchUpFrames()]) {
     expect(frames.filter(frame => frame.channel === 'session:submission').map(frame => frame.args[0])).toEqual(['other'])
   }
-  f.bridge.submissions.flush()
+  f.submissions.flush()
 })
 
 it('pages get receipts of any size without the text; the host ledger keeps it whole', async () => {
-  const f = host()
+  const f = await host()
   const text = 'PARITY big line\n'.repeat(300_000)
   f.bridge.broadcast('session:submission', 'tab', {
     id: 'big', text, state: 'cancelled', rejected: true, warning: 'Not sent', restore: { text, attachments: [] },
@@ -125,8 +81,8 @@ it('pages get receipts of any size without the text; the host ledger keeps it wh
   expect(receipt.truncated).toBe(true)
   expect(JSON.stringify(shown).length).toBeLessThan(16 * 1024)
   // The whole stays with the host: a view asks for it to edit or take it back.
-  expect(f.bridge.submissions.submissionDraft('tab', 'big')).toEqual({ text, attachments: [] })
-  expect(f.bridge.submissions.submissionDraft('tab', 'unknown')).toBeUndefined()
+  expect(f.submissions.submissionDraft('tab', 'big')).toEqual({ text, attachments: [] })
+  expect(f.submissions.submissionDraft('tab', 'unknown')).toBeUndefined()
   const ledger = f.bridge.catchUpFrames().filter((frame) => frame.channel === 'session:submission')
   expect(ledger.some((frame) => (frame.args[1] as { text?: string }).text === text)).toBe(true)
   // A reloaded page's catch-up carries no text either.
@@ -140,7 +96,7 @@ it('pages get receipts of any size without the text; the host ledger keeps it wh
 })
 
 it('a reply larger than one post reaches a KaminIDE page in parts and is joined whole', async () => {
-  const f = host(true)
+  const f = await host(true)
   const text = 'draft line\n'.repeat(400_000)
   const reply = { kind: 'invoke-reply', id: 7, ok: true, result: { value: { text } } }
   expect(await f.bridge.sendTo(f.view as never, reply)).toBe(true)
@@ -153,8 +109,8 @@ it('a reply larger than one post reaches a KaminIDE page in parts and is joined 
 })
 
 it('a refused post is logged with its view, channel, size and reason', async () => {
-  const f = host()
-  ;(f.view as { postMessage: unknown }).postMessage = async () => false
+  const f = await host()
+  f.view.postMessage.mockImplementation(async () => false)
   const lines: string[] = []
   const write = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => (lines.push(String(chunk)), true))
   try {
