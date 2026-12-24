@@ -140,6 +140,42 @@ export async function writeSessionToken(
   })
 }
 
+/** Everything stored under a user's name moves to the new one: chats, spend,
+ *  requests, errors and tool observations. `rename` changes the user itself. */
+export async function renameSessionOwner(
+  db: DuckDBConnection,
+  from: string,
+  to: string,
+  rename: () => Promise<unknown>,
+): Promise<void> {
+  await withStatsWrite(async () => {
+    const renamed = await transaction(db, 'session owner rename', async () => {
+      await rename()
+      // The rollup keeps the name: recompute the user's chats and their subagents.
+      await db.run(
+        `INSERT INTO stats_rollup_dirty
+          SELECT session_id FROM session_tokens WHERE user_name = $1 UNION
+          SELECT r.session_id FROM stats_rollup r JOIN session_tokens st ON st.session_id = r.session_key
+            WHERE st.user_name = $1 ON CONFLICT DO NOTHING`,
+        [from],
+      )
+      for (const table of ['session_tokens', 'requests', 'api_errors', 'mcp_tool_observations'])
+        await db.run(`UPDATE ${table} SET user_name = ? WHERE user_name = ?`, [to, from])
+      // The new name can have a history of its own, of a user removed since.
+      await db.run('DELETE FROM session_owners WHERE user_name IN (?, ?)', [from, to])
+      const reader = await db.runAndReadAll(
+        `INSERT INTO session_owners SELECT user_name, COUNT(*), MIN(created_at), MAX(created_at) FROM session_tokens
+          WHERE deleted = 0 AND user_name = ? GROUP BY user_name RETURNING user_name, first_seen, last_seen`,
+        [to],
+      )
+      return rows(reader)
+    })
+    owners.delete(from)
+    for (const row of renamed) owners.set(row.user_name, row)
+  })
+  scheduleRollupDrain()
+}
+
 /** Persist the client project with the same ownership transaction as the watcher and sweeper. */
 export async function recordDiscoveredSession(
   db: DuckDBConnection,
