@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, render } from 'preact'
 import { useRef } from 'preact/hooks'
 import { act } from 'preact/test-utils'
+import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { mountedRows, useHistoryWindow, windowEnd } from './history-window'
 import { captureAnchor, type ScrollReader } from './scroll-anchor'
 
@@ -92,28 +93,52 @@ it('writes the scroll position after older rows only when the row being read was
   }
 })
 
-it('keeps the window around the reader when an older page changes the key of the row being read', () => {
+describe('the window while the row being read is not a live one', () => {
+  type Row = { type: 'user'; uuid: string }
+  const some = (n: number, name: string): Row[] => Array.from({ length: n }, (_, i) => ({ type: 'user', uuid: name + i }))
   const host = document.createElement('div')
   host.className = 'chat-panel'
+  Object.defineProperty(host, 'clientHeight', { value: 600 })
   const reader = { current: null as ScrollReader | null }
   let end = 0
-  function Window({ rows }: { rows: { type: 'user'; uuid: string }[] }) {
+  function Window({ rows }: { rows: Row[] }) {
     const ref = useRef<HTMLDivElement>(null)
-    end = useHistoryWindow(ref, reader, 'test-lost', 'live', rows, rows.length, false).end
+    end = useHistoryWindow(ref, reader, 'test-not-live', 'live', rows, rows.length + 100, false).end
     return h('div', { ref })
   }
-  const rows = Array.from({ length: 300 }, (_, i) => ({ type: 'user' as const, uuid: 'r' + i }))
-  try {
-    act(() => render(h(Window, { rows }), host))
-    Object.defineProperty(host, 'clientHeight', { value: 600 })
-    const row = { getAttribute: () => 'r0', getBoundingClientRect: () => ({ top: 0, bottom: 30 }) }
-    act(() => { reader.current!({ anchor: { key: 'r0', offset: 0 }, row, index: 0, historyEnd: null }, false) })
-    expect(end).toBe(48)
-    const older = Array.from({ length: 8 }, (_, i) => ({ type: 'user' as const, uuid: 'older' + i }))
-    act(() => render(h(Window, { rows: [...older, { type: 'user', uuid: 'r0-with-earlier-steps' }, ...rows.slice(1)] }), host))
-    expect(end).toBeGreaterThanOrEqual(40)
-    expect(end).toBeLessThan(60)
-  } finally {
+  const show = (rows: Row[]) => act(() => render(h(Window, { rows }), host))
+  /** As useChatScrollPin records it: the place is saved, then the window hears of it. */
+  const read = (key: string, index: number | null) => act(() => {
+    const row = { getAttribute: () => key, getBoundingClientRect: () => ({ top: 0, bottom: 30 }) }
+    const anchor = { key, offset: 0 }
+    rememberScroll('test-not-live', { scrollTop: 500, atBottom: false, anchor })
+    reader.current!({ anchor, row, index, historyEnd: null }, false)
+  })
+  afterEach(() => {
     act(() => render(null, host))
-  }
+    tabScrollMemory.delete('test-not-live')
+  })
+
+  it('stays at the first live rows when the reader goes on into an archive page', () => {
+    const rows = some(300, 'r')
+    // The window came here with the saved place alone: no step was long enough to move it.
+    rememberScroll('test-not-live', { scrollTop: 500, atBottom: false, anchor: { key: 'r0', offset: 0 } })
+    show(rows)
+    expect(end).toBe(32)
+    read('archived', null)
+    show([...rows])
+    expect(end).toBe(32)
+    // An answer goes on at the end meanwhile.
+    show([...rows, ...some(200, 'new')])
+    expect(end).toBe(32)
+  })
+
+  it('stays around the reader when an older page changes the key of the row being read', () => {
+    const rows = some(300, 'r')
+    show(rows)
+    read('r0', 0)
+    expect(end).toBe(32)
+    show([...some(8, 'older'), { type: 'user', uuid: 'r0-with-earlier-steps' }, ...rows.slice(1)])
+    expect(end).toBe(40)
+  })
 })

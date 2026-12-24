@@ -48,7 +48,7 @@ export function useHistoryWindow(
     observer.observe(host)
     return () => observer.disconnect()
   }, [scope, needsWindow])
-  const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number; total: number } | null>(null)
+  const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number } | null>(null)
   const anchor = useRef<ScrollAnchor | null>(null)
   const anchorRow = useRef<WeakRef<RowEl> | null>(null)
   const landing = useRef(false)
@@ -65,10 +65,19 @@ export function useHistoryWindow(
           ? cursor.index
           : -1
   const total = rows.length
-  // The steps of a turn fold under the key of the first of them, and an older page
-  // can bring an earlier one. The row is then as far from the end as it was.
-  const lost = index < 0 && !atBottom && cap > limit && cursor?.scope === scope
-  const end = windowEnd(total, cap, lost ? Math.max(0, cursor.index + total - cursor.total) : index, limit)
+  // The row being read may not be a live one: it is on an archive page, or its key
+  // changed as an older page brought an earlier step of its fold. The window then
+  // stays where the reader last was in it: at that row, or as far from the end.
+  const live = useRef<{ scope: string; key: string | null; fromEnd: number } | null>(null)
+  if (atBottom || live.current?.scope !== scope) live.current = null
+  let at = index
+  if (at < 0 && live.current && cap > limit) {
+    const { key: last, fromEnd } = live.current
+    at = rows.findIndex((e) => rowKey(e) === last)
+    if (at < 0) at = Math.max(0, total - fromEnd)
+  }
+  if (at >= 0) live.current = { scope, key: rowKey(rows[at]), fromEnd: total - at }
+  const end = windowEnd(total, cap, at, limit)
   // The effects below outlive the render that made them. They read the rows
   // here: a closure over `rows` would keep a list the chat has let go of.
   const latest = useRef({ rows, cap, end, limit })
@@ -116,7 +125,7 @@ export function useHistoryWindow(
         Math.abs(target - end) >= overscan(limit) / 2 ||
         (target !== end && (target === rows.length || i <= rows.length - cap + overscan(limit)))
       )
-        setCursor({ scope, key: rowKey(rows[i]), index: i, total: rows.length })
+        setCursor({ scope, key: rowKey(rows[i]), index: i })
     }
     return () => {
       reader.current = null
@@ -138,7 +147,7 @@ export function useHistoryWindow(
       if (end <= windowEnd(total, cap, first, limit)) return
       landing.current = true
       anchor.current = null
-      setCursor({ scope, key: rowKey(latest.current.rows[first]), index: first, total })
+      setCursor({ scope, key: rowKey(latest.current.rows[first]), index: first })
     }
     // A jump into a spacer can leave scrollTop unchanged at zero after
     // mounting. There is no second scroll event to record the real row.
