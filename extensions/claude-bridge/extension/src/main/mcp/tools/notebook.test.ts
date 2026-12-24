@@ -141,3 +141,28 @@ it('does not recreate a notebook removed immediately before commit', async () =>
   expect((await edit({ cell_id: 'first', new_source: 'x' })).isError).toBe(true)
   expect(fs.existsSync(file)).toBe(false)
 })
+
+const withOutputs = (outputs: unknown[]) =>
+  fs.writeFileSync(file, JSON.stringify({ cells: [{ ...cells[0], outputs }, cells[1]], nbformat: 4, nbformat_minor: 5, metadata: {} }))
+
+it('shows the pictures of outputs where they stand and the traceback of an error', async () => {
+  withOutputs([
+    { output_type: 'display_data', data: { 'text/plain': ['<Figure>'], 'image/png': 'iVBO\nRw0K' } },
+    { output_type: 'error', ename: 'ValueError', evalue: 'bad', traceback: ['\u001b[31mTraceback\u001b[0m', 'line 3'] },
+  ])
+  const { content: blocks } = await readFile({ file_path: file })
+  expect(blocks.map(b => b.type)).toEqual(['text', 'image', 'text'])
+  expect(blocks[0]!.text).toMatch(/first source\n\[Output\]\n<Figure>$/)
+  expect(blocks[1]).toEqual({ type: 'image', data: 'iVBORw0K', mimeType: 'image/png' })
+  expect(blocks[2]!.text).toContain('[Error: ValueError] bad\nTraceback\nline 3\n')
+  expect(blocks[2]!.text).toContain('second source')
+  expect(await readFile({ file_path: file })).toEqual({ content: blocks })
+})
+
+it('names a picture that does not fit in the answer and keeps the text', async () => {
+  withOutputs([{ output_type: 'display_data', data: { 'image/png': 'A'.repeat(8000) } }])
+  const { content: blocks } = await readFile({ file_path: file }, { resultByteLimit: 4000 })
+  expect(blocks.map(b => b.type)).toEqual(['text', 'text', 'text'])
+  expect(blocks[1]!.text).toContain('[Image omitted: ')
+  expect(blocks[2]!.text).toContain('second source')
+})
