@@ -4,6 +4,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import {
   hookSupport,
   isHookEvent,
+  PROMPT_HOOK_EVENTS,
   TOOL_HOOK_EVENTS,
   type HookCell,
   type HookMode,
@@ -111,12 +112,14 @@ function incompatibility(
   const clientRelay = clientSource || profiles[engine].relay
   if (mode === 'bridge' && !clientRelay && !['command', 'http'].includes(handler.type))
     return `${handler.type} handlers have no Bridge executor`
+  // Claude Code asks its own model: nothing of a prompt hook runs on the client.
+  const askedByCli = engine === 'claude' && handler.type === 'prompt' && PROMPT_HOOK_EVENTS.has(event)
   if (clientRelay) {
-    if (handler.type !== 'command')
+    if (handler.type !== 'command' && !askedByCli)
       return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
-    if ((handler.async || handler.asyncRewake) && !(mode === 'native' && profiles[engine].nativeAsync))
+    if (handler.type === 'command' && (handler.async || handler.asyncRewake) && !(mode === 'native' && profiles[engine].nativeAsync))
       return 'this relay supports synchronous commands only'
-    if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
+    if (handler.type === 'command' && handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
     // Only an older client sends project hooks nobody was asked about.
     if (source.kind === 'project' && !source.allowed)

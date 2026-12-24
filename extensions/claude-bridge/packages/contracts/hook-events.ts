@@ -63,6 +63,23 @@ export function isHookEvent(name: string): name is HookEvent {
 export const TOOL_HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'] as const
 export type { HookCell, HookMode }
 
+/** The events Claude Code runs a `prompt` hook on; it skips one declared elsewhere. */
+export const PROMPT_HOOK_EVENTS: ReadonlySet<string> = new Set<CliHookEvent>([
+  'PermissionDenied',
+  'PermissionRequest',
+  'PostToolBatch',
+  'PostToolUse',
+  'PostToolUseFailure',
+  'PreToolUse',
+  'Stop',
+  'SubagentStop',
+  'TaskCompleted',
+  'TaskCreated',
+  'TeammateIdle',
+  'UserPromptExpansion',
+  'UserPromptSubmit',
+])
+
 // Bridge's own events are the same for every engine's chat: a connected
 // producer runs them, and the two without one run nowhere.
 const BRIDGE_CELLS: Record<BridgeHookEvent, HookCell> = {
