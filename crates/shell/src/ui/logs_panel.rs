@@ -3,6 +3,8 @@
 //! И System-панель: диагностика newest-first (level + source + message).
 
 use crate::events::CzEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 pub use crate::ui::logs::system::system_panel;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
@@ -66,6 +68,7 @@ pub fn logs_panel(
         let group = SharedString::from(format!("och-group-{}", c.key));
         let mut row = div()
             .id(SharedString::from(format!("och-{}", c.key)))
+            .focus_ring(&format!("och-{}", c.key), 4.0, rgba(p.accent_primary))
             .group(group.clone())
             // `data-tooltip={`${extensionId} · ${name}`}` (`LogsPanel.tsx:91`)
             .tooltip(crate::ui::tooltip::tooltip(format!(
@@ -81,7 +84,7 @@ pub fn logs_panel(
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::SelectOutputChannel(key.clone())));
             })
             .child(

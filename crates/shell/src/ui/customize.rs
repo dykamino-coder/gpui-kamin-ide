@@ -7,10 +7,10 @@
 pub use crate::ui::cz::nav::{PANELS, customize_nav};
 pub use crate::ui::cz::page::contrib_page;
 
+use crate::ui::cz::legacy::legacy_bridge_card;
 use crate::ui::cz::page::page_header;
 use crate::ui::cz::page::section;
 use crate::ui::cz::page::title_for;
-use crate::ui::cz::prefs::legacy_bridge_card;
 use crate::ui::cz::prefs::pref_row;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};

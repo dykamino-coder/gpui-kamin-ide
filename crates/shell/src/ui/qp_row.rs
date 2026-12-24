@@ -2,6 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use crate::ui::qp_state::QuickPickState;
 use gpui::prelude::*;
@@ -75,8 +76,7 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-            cx.stop_propagation();
+        .on_press(move |_, _| {
             if multi {
                 let _ = tx_row.try_send(ShellEvent::QuickPickToggle(i));
             } else {

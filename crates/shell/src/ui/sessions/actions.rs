@@ -32,7 +32,7 @@ pub(crate) fn label_deduction(s: &Session) -> f32 {
     // Инсеты КОНТЕЙНЕРОВ вокруг строки (root SPACE_1×2 + list SPACE_1 слева
     // + SPACE_3 справа): sidebar_w приходит сырой шириной сайдбара, а строка
     // живёт внутри этих отступов — без вычета имя лезло на колонку времени.
-    const LIST_INSETS: f32 = 8.0 + m::SPACE_1 + m::SPACE_3;
+    use super::layout::LIST_INSETS;
     const DOT: f32 = 4.0 + m::SPACE_2;
     const PIN: f32 = 20.0 + m::SPACE_2;
     let time = crate::ui::text_fit::approx_width(

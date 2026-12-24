@@ -95,7 +95,7 @@ pub struct RootView {
     /// Open Panel options menu of the file panel: click point (x, y).
     pub file_panel_menu: Option<(f32, f32)>,
     pub ed: crate::state::model_editor::EditorState,
-    /// Титлбар-поповеры: Layout panels / Appearance.
+    pub(crate) popovers: crate::state::popovers::PopoverTrack,
     pub layout_popover: bool,
     pub appearance_popover: bool,
     pub term: crate::state::model_term::TerminalState,

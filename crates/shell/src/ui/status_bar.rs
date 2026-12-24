@@ -4,6 +4,7 @@
 //! Contributed-items + encoding/EOL (editor-scoped) — на фазе редактора/VSIX.
 
 use crate::events::CzEvent;
+use crate::ui::activate::Activate;
 pub use crate::ui::status::contrib::ContribItem;
 use crate::ui::status::item::{CIRCLE_FILLED, CIRCLE_SLASH, SYMBOL_KEYWORD, WARNING, item};
 
@@ -125,7 +126,7 @@ pub fn status_bar(
         // `.brand { color: accent-primary }` (0,1,0) — цвет тоже поднимается
         .hover(move |st| st.bg(brand_hover).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip("Check for updates"))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             if !crate::update_check::is_checking() {
                 let _ = tx_check.try_send(ShellEvent::Cz(CzEvent::CheckForUpdates));

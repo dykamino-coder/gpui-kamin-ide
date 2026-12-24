@@ -5,6 +5,8 @@
 
 use crate::events::EdEvent;
 use crate::file_names::{base_name as basename, dir_name as dirname};
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
 use gpui_component::Sizable as _;
@@ -55,9 +57,10 @@ pub(crate) fn hit_row(
     };
     let tx = tx.clone();
     let abs = h.abs.clone();
-    // `<li role="option">` без `tabIndex` (`QuickOpen.tsx:109`) — не таб-стоп
+    // Строку можно открыть как из поля поиска, так и отдельным Tab-стопом.
     div()
         .id(SharedString::from(format!("qo-{}", h.abs)))
+        .focus_ring(&format!("qo-{}", h.abs), 4.0, rgba(p.accent_primary))
         .relative()
         .when(first, |row| row.child(reveal.marker()))
         .flex()
@@ -75,7 +78,7 @@ pub(crate) fn hit_row(
                 let _ = tx.try_send(ShellEvent::OverlayRowHover("qo", row_index));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFile(abs.clone())));
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
             let _ = tx.try_send(ShellEvent::CloseQuickOpen);

@@ -3,6 +3,8 @@
 use crate::colors::{rgba, tint};
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use crate::ui::logs::parts::capitalize;
 use gpui::prelude::*;
@@ -66,6 +68,7 @@ pub(crate) fn toolbar(
         let hover_bg = tint(rgba(p.text_primary), 0.08);
         let mut b = div()
             .id(SharedString::from(format!("syslog-lvl-{l}")))
+            .focus_ring(&format!("syslog-lvl-{l}"), 4.0, rgba(p.accent_primary))
             .px(px(10.0))
             .py(px(4.0))
             .rounded(px(m::RADIUS_SM))
@@ -76,7 +79,7 @@ pub(crate) fn toolbar(
             .text_size(px(m::FS_XS))
             .text_color(rgba(p.text_muted))
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx_l.try_send(ShellEvent::Cz(CzEvent::SetSysLogLevel(l)));
             })
             .child(capitalize(l));
@@ -100,6 +103,7 @@ pub(crate) fn toolbar(
     toolbar = toolbar.child(
         div()
             .id("syslog-clear")
+            .focus_ring("syslog-clear", 4.0, rgba(p.accent_primary))
             .w(px(28.0))
             .h(px(28.0))
             .flex_shrink_0()
@@ -114,7 +118,7 @@ pub(crate) fn toolbar(
                 let hb = tint(rgba(p.text_primary), 0.10);
                 move |s| s.bg(hb).text_color(rgba(p.text_primary))
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx_clear.try_send(ShellEvent::Cz(CzEvent::ClearSystemLog));
             })
             .child(codicon("\u{eabf}", 16.0)), // clear-all: своего кегля у класса нет

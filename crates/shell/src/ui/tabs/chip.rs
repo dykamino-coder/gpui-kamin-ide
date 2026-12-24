@@ -2,6 +2,7 @@
 
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::session_tabs::Tx;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -73,6 +74,12 @@ pub(crate) fn chip(
         } else {
             s.name.clone()
         }))
+        .on_keyboard_activate({
+            let (tx, id) = (tx.clone(), id.clone());
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
+            }
+        })
         // Нажатие = кандидат drag-reorder; активация на mouse-up без движения.
         // stop_propagation ОБЯЗАТЕЛЕН: иначе титлбар начнёт start_window_move
         // (модальный OS-цикл) и съест mouse-move/up драга.

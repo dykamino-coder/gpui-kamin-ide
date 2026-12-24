@@ -2,6 +2,7 @@
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
+use crate::ui::activate::{Activate, centre};
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::{FA_PLUS, fa};
 use crate::ui::titlebar::TitlebarState;
@@ -169,15 +170,12 @@ pub(crate) fn tabs_slot(
                             s.bg(mix).text_color(rgba(p.accent_primary))
                         })
                         .tooltip(crate::ui::tooltip::tooltip("New session…"))
-                        .on_mouse_down(gpui::MouseButton::Left, {
+                        .on_press({
                             let tx = state.tx.clone();
-                            move |e: &gpui::MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
+                            move |_, _| {
+                                let (x, y) = centre("new-session");
                                 let _ = tx.try_send(
-                                    crate::host_link::ShellEvent::ToggleNewSessionMenu(
-                                        f32::from(e.position.x),
-                                        f32::from(e.position.y),
-                                    ),
+                                    crate::host_link::ShellEvent::ToggleNewSessionMenu(x, y),
                                 );
                             }
                         })
