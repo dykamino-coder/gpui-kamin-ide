@@ -9,6 +9,7 @@ import { sseJsonRpcRequest } from './transports/sse-legacy'
 import { httpJsonRpcAuth } from './transports/http'
 import { stdioJsonRpc } from './transports/stdio'
 import { rejectPendingMcpRequests } from './transports/request-deadline'
+import { stopPeer } from '../lib/stop-peer'
 import { endHttpSession } from './transports/http-session'
 import { isStateless } from './transports/stateless'
 
@@ -23,16 +24,7 @@ export function teardownServer(state: McpServerState | undefined): void {
   if (state.process) {
     const peer = state.process
     state.process = undefined
-    // Release stdin even for peers with a custom SIGTERM handler. Keep the
-    // deadline tied to this child only, never a replacement connection.
-    peer.stdin?.end()
-    if (peer.kill() && peer.exitCode === null && peer.signalCode === null) {
-      const deadline = setTimeout(() => {
-        if (peer.exitCode === null && peer.signalCode === null) peer.kill('SIGKILL')
-      }, 1000)
-      deadline.unref()
-      peer.once('exit', () => clearTimeout(deadline))
-    }
+    stopPeer(peer)
   }
   if (state.ws) {
     try { state.ws.close() } catch { /* already closed */ }

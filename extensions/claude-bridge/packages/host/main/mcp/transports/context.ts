@@ -36,7 +36,6 @@ export interface McpServerState {
   config: ExternalMcpServerConfig
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
-  sharedToolNames?: ReadonlySet<string>
   toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: unknown; annotations?: unknown }>
   resources: McpResourceInfo[]
   resourceTemplates: McpResourceTemplateInfo[]

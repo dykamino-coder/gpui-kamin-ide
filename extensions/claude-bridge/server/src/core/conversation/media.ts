@@ -77,14 +77,20 @@ function fromBase64(data: string, declared: string): AttachmentData {
   return { type: 'base64', media_type: imageMime(Buffer.from(data.slice(0, 16), 'base64')) ?? declared, data }
 }
 
+/** The bytes a `data:` URL holds, as a native source; undefined for any other URL. */
+export function inlineMedia(url: string): AttachmentData | undefined {
+  const inline = /^data:([^;,]+)(?:;[^;,]+)*;base64,(.+)$/is.exec(url)
+  return inline ? fromBase64(inline[2]!, inline[1]!) : undefined
+}
+
 export async function mediaData(
   block: Extract<ContentBlock, { type: 'image' | 'attachment' }>,
   readAttachment?: AttachmentReader,
 ) {
   const source = block.source
   if (source.type === 'base64') return fromBase64(source.data, source.media_type)
-  const inline = /^data:([^;,]+);base64,(.*)$/s.exec(source.url)
-  if (inline) return fromBase64(inline[2]!, inline[1]!)
+  const inline = inlineMedia(source.url)
+  if (inline) return inline
   if (source.url.startsWith('file:') || path.isAbsolute(source.url) || path.win32.isAbsolute(source.url)) {
     const file = source.url.startsWith('file:') ? fileURLToPath(source.url) : source.url
     try {

@@ -6,7 +6,7 @@ import type { PtySession } from '../types/pty'
 vi.mock('./session-mcp-call', () => ({
   pendingMcpCalls: new Map(),
 }))
-vi.mock('./mcp-call-report', () => ({ reconcileReportedCalls: () => {} }))
+vi.mock('./mcp-call-report', () => ({ reconcileReportedCalls: () => {}, holdForPerson: () => {} }))
 vi.mock('./mcp-tasks', () => ({ mcpTasks: { commands: async () => [], get: async () => undefined } }))
 vi.mock('./session-io', () => ({ sendToClient: () => {} }))
 import { acceptCommandReport, commandOutput, commandSnapshot } from './commands'
