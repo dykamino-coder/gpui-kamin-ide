@@ -237,17 +237,14 @@ async function shutdown(): Promise<void> {
   } catch {}
 
   // Stop all PTY sessions (each waits for its CLI's exit, bounded by the kill
-  // escalation, before its folder goes) and reject pending MCP calls
-  await shutdownAll()
+  // escalation, before its folder goes), reject pending MCP calls, stop the admin consoles
+  await Promise.all([shutdownAll(), cleanupTerminal()])
 
   // The shared codex app-server (one per server) goes with its sessions.
   try {
     const { shutdownCodexRuntime } = await import('./core/codex/codex-runtime')
     await shutdownCodexRuntime()
   } catch {}
-
-  // Clean up standalone terminal
-  await cleanupTerminal()
 
   // Close the DuckDB connection pool
   try {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { connect, mocks } from './terminal-fixture.test-support'
 import type { Server } from 'node:http'
 import { attachTerminalWebSocket, cleanupTerminal, getTerminalSessionCount, TERMINAL_STOP_GRACE_MS } from './terminal'
+import { IDLE_KILL_ESCALATE_MS } from '../pty/session-stop'
 import { terminalStop } from './terminal-stop'
 
 describe('a console whose browser left', () => {
@@ -36,14 +37,20 @@ describe('a console whose browser left', () => {
     expect(mocks.release).toHaveBeenCalledOnce()
   })
 
-  it('is ended without grace when the server shuts down', async () => {
-    const { ws, pty } = await connect('?engine=codex&command=interactive')
-    vi.useFakeTimers()
-    ws.emit('close')
-    cleanupTerminal()
-    expect(pty.kill).toHaveBeenCalledTimes(globalThis.process.platform === 'win32' ? 1 : 2)
-    expect(getTerminalSessionCount()).toBe(0)
-  })
+  it.each([false, true])(
+    'is asked to end once and gets a second when the server shuts down (closed: %s)',
+    async (closed) => {
+      const { ws, pty } = await connect('?engine=codex&command=interactive')
+      vi.useFakeTimers()
+      if (closed) ws.emit('close')
+      cleanupTerminal()
+      expect(getTerminalSessionCount()).toBe(0)
+      vi.advanceTimersByTime(IDLE_KILL_ESCALATE_MS - 1)
+      expect(pty.kill.mock.calls).toEqual([[]])
+      vi.advanceTimersByTime(1)
+      expect(pty.kill.mock.calls).toEqual(globalThis.process.platform === 'win32' ? [[]] : [[], ['SIGKILL']])
+    },
+  )
 })
 
 describe('terminal shutdown races', () => {
@@ -56,6 +63,7 @@ describe('terminal shutdown races', () => {
     vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS)
     stop.shutdown()
     stop.shutdown()
+    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS)
     expect(vi.getTimerCount()).toBe(0)
     expect(kill.mock.calls).toEqual(platform === 'win32' ? [[]] : [[], ['SIGKILL']])
   })

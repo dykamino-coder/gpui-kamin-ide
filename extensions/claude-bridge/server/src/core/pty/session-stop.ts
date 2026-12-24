@@ -7,6 +7,9 @@ import { registeredTimers } from '../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-stop')
 
 export const KILL_ESCALATE_MS = 3000
+/** The same, for a CLI with no turn running: its transcript is on disk, so it
+ *  only has to end what it is writing (its saved sign-in, for one). */
+export const IDLE_KILL_ESCALATE_MS = 1000
 const EXIT_GRACE_MS = 1000
 
 // Native Windows PTYs terminate on the first kill. A named signal may
@@ -21,7 +24,7 @@ const stops = new WeakMap<PtySession['pty'], Promise<void>>()
 
 export function killPtyAndWait(
   session: PtySession,
-  options?: { immediate?: boolean; onExit?: (code: number) => void },
+  options?: { idle?: boolean; onExit?: (code: number) => void },
 ): Promise<void> {
   const { pty } = session
   const pending = stops.get(pty)
@@ -36,13 +39,12 @@ export function killPtyAndWait(
   const promise = exited.then(() => awaitPtyEnd(pty, `session ${session.id}`))
   stops.set(pty, promise)
   const hard = hardKillSignal(session)
-  const immediate = options?.immediate
+  const escalateMs = options?.idle ? IDLE_KILL_ESCALATE_MS : KILL_ESCALATE_MS
   let subscription: IDisposable | undefined
   let escalation: ReturnType<typeof setTimeout> | undefined
   let finished = false
-  // Give an interactive CLI time to flush its transcript. Idle handoffs
-  // already flushed it and can terminate immediately.
-  const deadline = setTimeout(finish, EXIT_GRACE_MS + (immediate ? 0 : KILL_ESCALATE_MS))
+  // Every CLI is asked to end first and gets time to finish its writes.
+  const deadline = setTimeout(finish, EXIT_GRACE_MS + escalateMs)
   function finish() {
     if (finished) return
     finished = true
@@ -63,7 +65,7 @@ export function killPtyAndWait(
     })
     if (finished) subscription.dispose()
     else {
-      if (hard && !immediate) {
+      if (hard) {
         escalation = setTimeout(() => {
           if (session.state === 'exited') return finish()
           try {
@@ -71,9 +73,9 @@ export function killPtyAndWait(
           } catch {
             finish()
           }
-        }, KILL_ESCALATE_MS)
+        }, escalateMs)
       }
-      pty.kill(immediate ? hard : undefined)
+      pty.kill()
     }
   } catch {
     finish()
