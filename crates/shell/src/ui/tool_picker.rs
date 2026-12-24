@@ -172,7 +172,9 @@ pub fn tool_picker(
                     let _ = tx.try_send(ev);
                 })
                 .child(tool_icon(&item_icon, p))
-                .child(div().flex_1().child(item_label))
+                // Доля пикселя не хватает — строка не переносится: высота меню
+                // посчитана по одной строке.
+                .child(div().flex_1().whitespace_nowrap().child(item_label))
                 // Пометка одиночки: замок 12 приглушённым — «экземпляр один»
                 // Замок — только если тул НЕ закреплён здесь: у запиненной
                 // одиночки иначе рисовались И замок, И галка
@@ -183,6 +185,7 @@ pub fn tool_picker(
                 .when(locked, |row| {
                     row.child(
                         div()
+                            .flex_shrink_0()
                             .text_size(px(m::FS_XS))
                             .text_color(rgba(p.text_muted))
                             .child(SharedString::from(slot_label(home.unwrap()))),
