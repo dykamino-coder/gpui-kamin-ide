@@ -234,10 +234,11 @@ export const dashboardContracts: Contract[] = [
     'DELETE',
     '/sessions/:sessionId',
     'Delete historical session data',
-    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool }),
+    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool, removed: z.array(s.str) }),
     {
       query: z.object({ rmFile: z.enum(['0', '1']).optional() }),
-      description: 'Hides the chat, keeps its cost. rmFile=1 deletes its files too; 409 while it is open.',
+      description:
+        'Unlists the session, keeps its cost. rmFile=1 deletes its whole chat first; 409 while the chat is open.',
     },
   ),
   d(

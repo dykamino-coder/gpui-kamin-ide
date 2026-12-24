@@ -124,12 +124,12 @@ it('removes the whole chat, keeps what it cost, and a repeat is harmless', async
   expect(cost).toBeGreaterThan(0)
   expect(await listed(id)).toBe(true)
 
-  expect(await remove(id)).toEqual({ status: 200, body: { ok: true, softDeleted: true, fileRemoved: true } })
+  expect(await remove(id)).toMatchObject({ status: 200, body: { ok: true, softDeleted: true, fileRemoved: true } })
   expect(kept()).toEqual([])
   expect(await listed(id)).toBe(false)
   expect(await spent()).toBe(cost)
 
-  expect(await remove(id)).toEqual({ status: 200, body: { ok: true, softDeleted: false, fileRemoved: false } })
+  expect(await remove(id)).toMatchObject({ status: 200, body: { ok: true, softDeleted: false, fileRemoved: false } })
   expect(await spent()).toBe(cost)
 })
 
@@ -148,6 +148,6 @@ it('after conversation.delete only the statistics row is left to remove', async 
   const { id, kept } = await chat(3)
   await core.deleteSessionByConversationId(id, 'alice', TOKEN)
   expect(kept()).toEqual([])
-  expect(await remove(id)).toEqual({ status: 200, body: { ok: true, softDeleted: true, fileRemoved: false } })
+  expect(await remove(id)).toMatchObject({ status: 200, body: { ok: true, softDeleted: true, fileRemoved: false } })
   expect(await listed(id)).toBe(false)
 })
