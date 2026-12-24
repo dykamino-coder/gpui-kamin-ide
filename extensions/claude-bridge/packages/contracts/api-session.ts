@@ -71,6 +71,4 @@ export interface SessionApi {
   onCodexAuth(callback: (tabId: string, data: CodexAccountInfo) => void): () => void
   // ─── Model ────────────────────────────────────────
   getTabModel(tabId: string): Promise<string | null>
-  // ─── Team messaging ──────────────────────────────────
-  sendTeamMessage(teamName: string, agentName: string, message: string): Promise<void>
 }
