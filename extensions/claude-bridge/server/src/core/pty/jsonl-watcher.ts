@@ -28,7 +28,8 @@ import { replacedTranscript, transcriptStat, type TranscriptStat } from './subag
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { NewerTranscript } from './newer-transcript'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
-import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
+import { fingerprintTranscript } from './jsonl-fingerprint'
+import { holdsPrefix, lastRecord, onlyTouched, type ShownRecord } from './transcript-touch'
 import { readHistoryPage } from './jsonl-page'
 import { CHECKPOINT_BYTES, type PagedIndexCache } from './paged-index-cache'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
@@ -273,6 +274,7 @@ export class JsonlWatcher {
     return this.pagedEnd && { head: this.pagedEnd.head, pos: Math.max(this.pagedEnd.pos, this.lastOffset) }
   }
   private pagedEnd: { head: string; pos: number } | null = null
+  private lastShown: ShownRecord | undefined
 
   /** Milestones of the open path, stamped from `start()`.
    *
@@ -1029,6 +1031,7 @@ export class JsonlWatcher {
   private deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
     // Account for source records once, even if a large frame needs splitting.
     if (entries.length) this.onEntries?.(entries)
+    this.lastShown = lastRecord(entries) ?? this.lastShown
     return deliverBatch(entries, {
       send: (batch) => this.sendEntries(batch, replay),
       writable: this.writable,
@@ -1086,12 +1089,9 @@ export class JsonlWatcher {
         this.history = { mode: 'paged' }
         const fp = await fingerprintTranscript(filePath)
         if (!live()) return
-        const resume =
-          cursor &&
-          canResume(fp, cursor.head, cursor.pos) &&
-          (await isRecordBoundary(filePath, cursor.pos)) &&
-          (await recordUuidMatches(filePath, cursor.lastPos, cursor.lastUuid))
+        const resume = cursor && (await holdsPrefix(filePath, fp, cursor))
         if (!live()) return
+        this.lastShown = (resume && cursor) || undefined
         if (cursor && !resume && this.indexBuilder) {
           this.resetIndex()
           this.resetStats()
@@ -1451,11 +1451,14 @@ export class JsonlWatcher {
         if (
           stat.size < this.lastOffset ||
           (this.fileIdentity && stat.identity !== this.fileIdentity) ||
-          (this.fileStamp?.size === stat.size && this.fileStamp.mtime !== stat.mtimeMs)
+          (this.fileStamp?.size === stat.size &&
+            this.fileStamp.mtime !== stat.mtimeMs &&
+            !(await onlyTouched(filePath, stat, this.historyEnd(), this.lastShown)))
         ) {
-          this.replayRewrittenFile(filePath)
+          if (live()) this.replayRewrittenFile(filePath)
           return
         }
+        if (!live()) return
         this.fileStamp = { size: stat.size, mtime: stat.mtimeMs }
         // Appended between our read and the stat: look again.
         more = stat.size > this.lastOffset
