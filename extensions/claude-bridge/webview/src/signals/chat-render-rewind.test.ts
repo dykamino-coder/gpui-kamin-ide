@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { appendJsonlEntries, clearJsonlEntries, prependJsonlEntries } from './jsonl'
 import { activeTabId } from './tabs'
-import { compactSegments, displaySegments } from './compact-segments'
+import { compactSegments, displaySegments, setActiveSegment } from './compact-segments'
 import { dropSegmentIndex, setSegmentIndex, type SegmentIndex } from './all-segments'
 import { conversation, asPaged, asTaggedLive, rng, chunk, type Rec, type TranscriptBuilder } from './chat-audit/transcript'
 import { chatView, cliView } from './chat-audit/views'
@@ -98,10 +98,18 @@ describe.each([
   ['auto-rewind', ['U:say alpha', 'A:reply-none', 'U:say echo', 'A:reply-echo']],
   ['summarize-from', ['U:say bravo', 'A:reply-bravo', 'U:say delta', 'A:reply-delta']],
   ['summarize-to', ['U:say delta', 'A:reply-none', 'U:say echo', 'A:reply-echo']],
-])('recorded %s', (name, shown) => {
+  ['rewind-compact', ['U:say echo', 'A:reply-none'], ['U:say alpha', 'A:reply-none']],
+  ['command-compact', ['U:say delta', 'A:reply-none'], ['U:say alpha', 'A:reply-none', 'U:say bravo', 'A:reply-bravo']],
+  ['tail-compact', ['U:say echo', 'A:reply-none'], ['U:say alpha', 'A:reply-none', 'U:say bravo', 'A:reply-bravo']],
+  ['rewind-summarize-to', ['U:say delta', 'A:reply-none'], ['U:say alpha', 'A:reply-none', 'U:say bravo', 'A:reply-bravo']],
+] as [string, string[], string[]?][])('recorded %s', (name, shown, first) => {
   it.each(Object.keys(DELIVERIES))('%s', (delivery) => {
     for (const batch of DELIVERIES[delivery]!(recorded(name))) appendJsonlEntries(TAB, batch)
     expect(said()).toEqual(shown)
+    if (!first) return
+    // The oldest part, opened from the strip.
+    setActiveSegment(0)
+    expect(said()).toEqual(first)
   })
 })
 

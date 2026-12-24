@@ -78,9 +78,10 @@ export function dropRenderModelCache(tabId: string): void {
   dropToolResults(tabId) // the heaviest part of the model — drop it too
 }
 
-/** A cold, detached archive page has no active conversation tip. */
-export function archiveModel(entries: JsonlEntryData[], map: ToolResultMap) {
-  return computeModel(entries, [], 0, { map, revision: 0 }, false)
+/** A cold, detached archive page has no active conversation tip.
+ *  `left`: its rows that the chat left with /rewind. */
+export function archiveModel(entries: JsonlEntryData[], map: ToolResultMap, left?: ReadonlySet<string>) {
+  return computeModel(entries, [{ from: 0, to: entries.length, left }], 0, { map, revision: 0 }, false)
 }
 
 function computeModel(
@@ -95,8 +96,9 @@ function computeModel(
   // Grouping must not join a row the person rewound away from with a kept one.
   const branch = isLatestSegment ? branchView(scopedEntries, range?.left) : null
   const chainUuids = branch?.active ?? null
-  const gone = chainUuids && branch?.abandoned.size ? branch.abandoned : null
-  const shownEntries = gone ? scopedEntries.filter((e) => !e.uuid || !gone.has(e.uuid)) : scopedEntries
+  // An older part has no tip to follow: what was left there is all known.
+  const gone = branch ? (chainUuids && branch.abandoned) : range?.left
+  const shownEntries = gone?.size ? scopedEntries.filter((e) => !e.uuid || !gone.has(e.uuid)) : scopedEntries
   const merged = groupChatSegment(shownEntries)
   // toolResults stays over the FULL history — a tool_use in the active segment
   // can reference a tool_result outside it (looked up by tool_use_id). Shared

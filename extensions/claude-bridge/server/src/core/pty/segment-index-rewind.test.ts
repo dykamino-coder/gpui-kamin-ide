@@ -55,8 +55,26 @@ it('splits only at the compaction made after the rewind, and its first part hold
   expect(await segmentRange(join(dir, 'chat.jsonl'), index, '', boundary.ts)).toEqual({ lower: 0, upper: boundary.pos })
 })
 
+it('names what was left when a compaction, not a message, followed the rewind', () => {
+  const text = recorded('rewind-compact')
+  const { boundaries, counts, left } = indexed(text)
+  const from = between(text, 'bravo', 'echo')[0]
+  expect({ counts, left }).toEqual({ counts: [2, 2], left: [[from, boundaries[0]!.pos]] })
+  // "Summarize from here" names an older row too, but leaves nothing.
+  expect(indexed(recorded('summarize-from')).left).toBeUndefined()
+})
+
 it('gives the same index after a stop and a resume at any line', () => {
-  for (const name of ['before', 'again', 'then-compact', 'compact-command', 'auto', 'auto-rewind']) {
+  for (const name of [
+    'before',
+    'again',
+    'then-compact',
+    'compact-command',
+    'auto',
+    'auto-rewind',
+    'rewind-compact',
+    'tail-compact',
+  ]) {
     const text = recorded(name)
     const whole = indexed(text)
     for (let cut = 0; cut < lines(text).length; cut++) expect(indexed(text, cut), `${name} at ${cut}`).toEqual(whole)

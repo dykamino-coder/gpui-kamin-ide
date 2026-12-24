@@ -18,6 +18,11 @@ export { activeSegmentTsByTab }
 const within = (at: number | undefined, ranges: readonly [number, number][]): boolean =>
   at !== undefined && ranges.some(([from, to]) => at >= from && at < to)
 
+/** The rows of an archived page that the chat left with /rewind. */
+export function leftRows(rows: readonly JsonlEntryData[], ranges: readonly [number, number][] | undefined): ReadonlySet<string> | undefined {
+  return ranges && new Set(rows.flatMap((row) => row.uuid && within(row._pos, ranges) ? [row.uuid] : []))
+}
+
 const answerOf = (row: JsonlEntryData | undefined): string | undefined =>
   row?.type === 'assistant' && !row.isSidechain ? row.message?.id : undefined
 

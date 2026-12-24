@@ -19,17 +19,18 @@ interface Point {
   /** Where that message starts, and the segment's count before it. */
   at: number
   count: number
-  /** The message itself: a second copy of its row is not a rewind. */
-  message?: string
+  /** What went on from there: a second copy of its row is not a rewind. */
+  message?: string | undefined
 }
 
 /** The segments a chat stands on and the parts of its file a /rewind left,
  *  read row by row.
  *
- * `/rewind` writes nothing itself. The next message goes to the end of the file
- * and names an older row as its parent: one that another message was already
- * sent after. The file only grows, so all that was written from that other
- * message up to the new one was left, compactions included.
+ * `/rewind` writes nothing itself. What follows it goes to the end of the file
+ * and names an older row, one that another message was already sent after: the
+ * next message as its parent, a compaction as the end of what it summarised.
+ * The file only grows, so all that was written from that other message up to the
+ * new row was left, compactions included.
  *
  * Only the places a rewind can return to are kept, so a long chat costs one
  * entry per message of the person, not one per row. Positions are the caller's:
@@ -76,8 +77,7 @@ export class BranchSegments {
   private follow(row: BranchRow, uuid: string, at: number, end: number): void {
     const parent = row.parentUuid === null ? START : row.parentUuid
     if (parent !== undefined) {
-      const point = this.points.get(parent)
-      const back = this.caveats.get(parent) ?? (point && { point, from: at })
+      const back = this.returned(parent, at)
       if (isMainChatUserEntry(row)) {
         if (!back) this.points.set(parent, { at, count: this.segments.at(-1)!.count, message: uuid })
         else if (back.point.message !== uuid) this.rewind(back.point, back.from, uuid)
@@ -86,13 +86,19 @@ export class BranchSegments {
     if (uuid === this.kept?.summary) this.carryOver(end)
   }
 
-  private rewind(to: Point, end: number, message: string): void {
+  /** Set when what is written `at` goes on from a place the chat went back to. */
+  private returned(parent: string, at: number): { point: Point; from: number } | undefined {
+    const point = this.points.get(parent)
+    return this.caveats.get(parent) ?? (point && { point, from: at })
+  }
+
+  private rewind(to: Point, end: number, message: string | undefined): void {
     to.message = message
     while (this.segments.length > 1 && this.segments.at(-1)!.at >= to.at) this.segments.pop()
     this.segments.at(-1)!.count = to.count
     this.messages = new ConversationMessageCounter()
     while (this.left.length && this.left.at(-1)![0] >= to.at) this.left.pop()
-    this.left.push([to.at, end])
+    if (end > to.at) this.left.push([to.at, end])
     for (const [uuid, point] of this.points) if (point.at > to.at) this.points.delete(uuid)
     this.caveats.clear()
     this.kept = undefined
@@ -100,11 +106,17 @@ export class BranchSegments {
 
   private compact(row: BranchRow, at: number, end: number): void {
     if (!row.timestamp) return
+    const { preservedMessages: kept, preservedSegment } = row.compactMetadata ?? {}
     const tail = row.logicalParentUuid
-    if (tail && !this.points.has(tail)) this.points.set(tail, { at, count: this.segments.at(-1)!.count })
+    // Messages kept after the summary reach further than `tail`. When those
+    // before it were kept, no field names the end of what was summarised.
+    const last = preservedSegment?.anchorUuid === row.uuid ? undefined : preservedSegment?.tailUuid ?? tail
+    const back = last ? this.returned(last, at) : undefined
+    const copy = this.segments.some((segment, k) => k > 0 && segment.uuid === row.uuid)
+    if (back && !copy) this.rewind(back.point, back.from, row.uuid)
+    else if (tail && !this.points.has(tail)) this.points.set(tail, { at, count: this.segments.at(-1)!.count })
     this.segments.push({ at, ts: row.timestamp, uuid: row.uuid, count: 0 })
     this.messages = new ConversationMessageCounter()
-    const { preservedMessages: kept, preservedSegment } = row.compactMetadata ?? {}
     const uuids = (typeof kept === 'object' && kept.uuids) || (preservedSegment?.tailUuid ? [preservedSegment.tailUuid] : [])
     this.kept = { summary: preservedSegment?.anchorUuid, uuids }
     this.carryOver(end)
