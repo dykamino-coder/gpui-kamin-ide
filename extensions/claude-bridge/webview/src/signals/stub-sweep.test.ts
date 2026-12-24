@@ -1,12 +1,12 @@
 // The sweeper decision logic behind the "answer streamed then vanished" fix.
 //
-// A streaming stub is dropped by sweepOrphanStubs once its TTL expires — but ONLY
+// A streaming stub is dropped by the sweep once its TTL expires — but ONLY
 // if a later turn superseded it. A tail stub that still carries streamed text is
 // kept (its canonical merges when it finally arrives, which can lag well past the
 // TTL on a busy session or a deferred CLI flush). These two predicates ARE that
-// rule; sweepOrphanStubs is thin glue over them.
+// rule; the sweep is thin glue over them.
 import { describe, it, expect } from 'vitest'
-import { stubHasContent, stubSuperseded } from './jsonl'
+import { stubHasContent, stubSuperseded } from './stream-stub'
 import type { JsonlEntryData } from '../types/jsonl'
 
 type Rec = JsonlEntryData
