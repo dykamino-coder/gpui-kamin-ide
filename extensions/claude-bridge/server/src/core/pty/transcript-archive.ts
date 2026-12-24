@@ -24,12 +24,19 @@ import fsp from 'fs/promises'
 import path from 'path'
 
 import { withArchiveLock } from '../sync/lock'
-import { publishTranscript } from './archive-publication'
+import {
+  appendTranscript,
+  publishTranscript,
+  sharesEnds,
+  VERSION_NAME,
+  type ArchiveOutcome,
+} from './archive-publication'
 import { getDataDir } from '../stats/database/lifecycle'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { debugLog, warnLog } from '../logging'
-import { readRange } from './jsonl-lines'
 import { fingerprintTranscript } from './jsonl-fingerprint'
+import { looksResumable } from './transcript-probe'
+import { copyBounded } from '../utils/bounded-copy'
 
 /** Conversation ids come from the CLI and from client messages. The id becomes
  *  a directory name, so anything that is not a plain token is refused rather
@@ -56,6 +63,8 @@ export interface ArchiveMeta {
    *  mtime when it was copied. Absent in archives written before versioning. */
   head?: string
   mtimeMs?: number
+  /** Of the `bytes` archived. The live file still begins with them: it only grew. */
+  sha256?: string
 }
 
 export function archiveRoot(): string {
@@ -70,92 +79,6 @@ function entryDir(conversationId: string): string | null {
 export function archivedTranscriptPath(conversationId: string): string | null {
   const dir = entryDir(conversationId)
   return dir === null ? null : path.join(dir, 'transcript.jsonl')
-}
-
-/** A transcript is usable for resume only if it is non-empty JSONL. Checking
- *  the first and last records catches both an empty copy and a torn tail from a
- *  copy that raced a write. Only the first and the last record are read — a
- *  bounded, asynchronous probe, not a whole-file load on the event loop. */
-export async function looksResumable(file: string): Promise<boolean> {
-  let size: number
-  try {
-    size = (await fsp.stat(file)).size
-  } catch {
-    return false
-  }
-  if (size === 0) return false
-  try {
-    const first = await firstRecord(file, size)
-    const last = await lastRecord(file, size)
-    if (first === null || last === null) return false
-    JSON.parse(first)
-    JSON.parse(last)
-    return true
-  } catch {
-    return false
-  }
-}
-
-const PROBE = 64 * 1024
-
-const isBlank = (b: number): boolean => b === 0x0a || b === 0x0d || b === 0x20
-
-async function firstRecord(file: string, size: number): Promise<string | null> {
-  // Skip leading blank bytes, then take the first line.
-  for (let pos = 0; pos < size;) {
-    const chunk = await readRange(file, pos, Math.min(size, pos + PROBE))
-    let i = 0
-    while (i < chunk.length && isBlank(chunk[i]!)) i++
-    if (i < chunk.length) return readFromOffset(file, size, pos + i)
-    pos += chunk.length
-  }
-  return null
-}
-
-async function readFromOffset(file: string, size: number, from: number): Promise<string | null> {
-  const parts: Buffer[] = []
-  for (let pos = from; pos < size; pos += PROBE) {
-    const chunk = await readRange(file, pos, Math.min(size, pos + PROBE))
-    const nl = chunk.indexOf(0x0a)
-    if (nl !== -1) {
-      parts.push(chunk.subarray(0, nl))
-      break
-    }
-    parts.push(chunk)
-  }
-  const text = Buffer.concat(parts).toString('utf8')
-  return text.trim() ? text : null
-}
-
-async function lastRecord(file: string, size: number): Promise<string | null> {
-  // Walk back from EOF until a whole non-blank record is enclosed.
-  let end = size
-  // Trailing newline(s) / blanks are not a record.
-  for (;;) {
-    const from = Math.max(0, end - PROBE)
-    const chunk = await readRange(file, from, end)
-    let i = chunk.length
-    while (i > 0 && isBlank(chunk[i - 1]!)) i--
-    if (i > 0) {
-      end = from + i
-      break
-    }
-    if (from === 0) return null
-    end = from
-  }
-  const parts: Buffer[] = []
-  for (let stop = end; stop > 0;) {
-    const from = Math.max(0, stop - PROBE)
-    const chunk = await readRange(file, from, stop)
-    const nl = chunk.lastIndexOf(0x0a)
-    if (nl !== -1) {
-      parts.unshift(chunk.subarray(nl + 1))
-      break
-    }
-    parts.unshift(chunk)
-    stop = from
-  }
-  return Buffer.concat(parts).toString('utf8')
 }
 
 /**
@@ -191,18 +114,24 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
     if (existing && meta && meta.bytes === st.size && meta.head === fp?.head && meta.mtimeMs === st.mtimeMs) {
       return false // this generation is already the tip
     }
-    const appendOnly = !!(existing && st.size > existing.size && (await isPrefixOf(target, existing.size, jsonlPath)))
     const previousTime = Date.parse(meta?.archivedAt ?? '') || 0
-    const next: ArchiveMeta = {
+    const next: Omit<ArchiveMeta, 'sha256'> = {
       slug: path.basename(path.dirname(jsonlPath)),
       bytes: st.size,
       archivedAt: new Date(Math.max(Date.now(), previousTime + 1)).toISOString(),
       ...(fp ? { head: fp.head } : {}),
       mtimeMs: st.mtimeMs,
     }
-    const previous = existing && !appendOnly ? meta : undefined
-    if (!(await publishTranscript(jsonlPath, target, st, next, previous, looksResumable))) return false
-    debugLog('Transcript archived', { conversationId, bytes: st.size, newGeneration: !appendOnly })
+    let outcome: ArchiveOutcome | 'rewritten' = 'rewritten'
+    if (existing) outcome = await appendTranscript(jsonlPath, target, st, next, meta)
+    if (outcome === 'rewritten') {
+      // An archive from before the sum was kept cannot tell a growth from a
+      // rewrite in the middle: its ends decide, once.
+      const grew = !meta?.sha256 && !!existing && (await sharesEnds(target, existing.size, jsonlPath, st.size))
+      outcome = await publishTranscript(jsonlPath, target, st, next, existing && !grew ? meta : undefined)
+    }
+    if (outcome === 'refused') return false
+    debugLog('Transcript archived', { conversationId, bytes: st.size, outcome })
     return true
   } catch (e) {
     warnLog('Transcript archive failed', { conversationId, error: String(e) })
@@ -210,24 +139,15 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
   }
 }
 
-/** The archived tip is (by its first and last 64 KiB) a byte prefix of the
- *  live file — i.e. the live file only grew. Bounded reads, never the whole file. */
-async function isPrefixOf(tip: string, tipSize: number, live: string): Promise<boolean> {
-  const n = Math.min(64 * 1024, tipSize)
-  const [a1, b1] = await Promise.all([readRange(tip, 0, n), readRange(live, 0, n)])
-  if (!a1.equals(b1)) return false
-  const [a2, b2] = await Promise.all([readRange(tip, tipSize - n, tipSize), readRange(live, tipSize - n, tipSize)])
-  return a2.equals(b2)
-}
-
-/** Archived superseded generations, oldest first (for explicit recovery). */
+/** Archived superseded generations, oldest first (for explicit recovery): compressed
+ *  by zstd, `zstd -d`; plain when written by an older server. */
 export function archivedVersions(conversationId: string): string[] {
   const dir = entryDir(conversationId)
   if (dir === null) return []
   try {
     return fs
       .readdirSync(path.join(dir, 'versions'))
-      .filter((f) => f.endsWith('.jsonl'))
+      .filter((f) => VERSION_NAME.test(f))
       .sort()
       .map((f) => path.join(dir, 'versions', f))
   } catch {
@@ -247,6 +167,7 @@ export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
       archivedAt: String(raw.archivedAt ?? ''),
       ...(typeof raw.head === 'string' ? { head: raw.head } : {}),
       ...(typeof raw.mtimeMs === 'number' ? { mtimeMs: raw.mtimeMs } : {}),
+      ...(typeof raw.sha256 === 'string' ? { sha256: raw.sha256 } : {}),
     }
   } catch {
     return null
@@ -269,7 +190,10 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
   const meta = readArchiveMeta(conversationId)
   if (source === null || meta === null) return null
   if (!fs.existsSync(source)) return null
-  if (!(await looksResumable(source))) {
+  // An append cut short by a crash may have left half a record behind the
+  // confirmed bytes: those are whole.
+  const whole = await looksResumable(source)
+  if (!whole && !(await looksResumable(source, meta.bytes))) {
     warnLog('Archived transcript failed its integrity check; not restoring', { conversationId })
     return null
   }
@@ -280,7 +204,7 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
     if (fs.existsSync(target)) return null
     await fsp.mkdir(targetDir, { recursive: true })
     const tmp = `${target}.restore-tmp`
-    await fsp.copyFile(source, tmp)
+    await copyBounded(source, tmp, whole ? {} : { limit: meta.bytes })
     await fsp.rename(tmp, target)
     debugLog('Transcript restored from the Bridge archive', { conversationId, slug: meta.slug })
     return target
