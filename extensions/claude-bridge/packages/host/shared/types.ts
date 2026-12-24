@@ -24,6 +24,8 @@ export type {
   EngineAuth,
   EngineAuthState,
   EngineModelsPayload,
+  ExternalMcpServerConfig,
+  ExternalMcpServerInfo,
   KaminBridgeApi,
   KnownAgentEngine,
   MarketplaceInfo,
@@ -33,6 +35,7 @@ export type {
   McpRegistryEntry,
   McpResourceInfo,
   McpResourceTemplateInfo,
+  McpServerStart,
   McpToolCall,
   McpToolInfo,
   PermissionDecision,
@@ -59,12 +62,5 @@ export interface StartState extends Shared.StartState {
   config: ConnectionConfig
   tabs: TabInfo[]
 }
-
-export interface ExternalMcpServerConfig extends Shared.ExternalMcpServerConfig {
-  /** Default working directory for stdio servers declared by a project's .mcp.json. */
-  projectRoot?: string
-}
-
-export interface ExternalMcpServerInfo extends Shared.ExternalMcpServerInfo, ExternalMcpServerConfig {}
 
 export type { SubmissionContext, SubmissionUpdate } from '@kamin/bridge-submissions'

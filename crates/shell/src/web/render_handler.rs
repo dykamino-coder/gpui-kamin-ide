@@ -48,6 +48,28 @@ cef::wrap_render_handler! {
             1
         }
 
+        /// Фокус страницы вошёл в поле ввода или вышел из него.
+        fn on_virtual_keyboard_requested(
+            &self,
+            _browser: Option<&mut Browser>,
+            input_mode: TextInputMode,
+        ) {
+            super::browsers::publish(&self.id, self.incarnation, || {
+                super::ime::set_editable(&self.id, input_mode != TextInputMode::NONE);
+            });
+        }
+
+        fn on_ime_composition_range_changed(
+            &self,
+            _browser: Option<&mut Browser>,
+            _selected_range: Option<&Range>,
+            character_bounds: Option<&[Rect]>,
+        ) {
+            super::browsers::publish(&self.id, self.incarnation, || {
+                super::ime::set_caret(&self.id, character_bounds.unwrap_or_default());
+            });
+        }
+
         /// Попап страницы (дропдаун `<select>`): показать/спрятать.
         fn on_popup_show(&self, _browser: Option<&mut Browser>, show: ::std::os::raw::c_int) {
             super::browsers::publish(&self.id, self.incarnation, || {

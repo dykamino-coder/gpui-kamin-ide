@@ -111,8 +111,19 @@ pub(crate) fn window_active(active: bool) {
     }
 }
 
+static ASSUMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A test window on a hidden desktop is never the foreground one.
+pub(super) fn assume_foreground() {
+    ASSUMED.store(true, std::sync::atomic::Ordering::Relaxed);
+    window_active(true);
+}
+
 #[cfg(windows)]
 fn foreground_is_ours() -> bool {
+    if ASSUMED.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut pid = 0;
     // These APIs only inspect the foreground HWND; they never activate it.

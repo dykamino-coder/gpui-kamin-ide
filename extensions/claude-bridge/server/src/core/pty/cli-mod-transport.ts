@@ -17,13 +17,14 @@ import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod
 import { cliModNotLoaded } from './cli-mod-link'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
-/** How long an idle /poll is held open: below the 3 s lease, so a silent module still expires on time. */
+/** An idle /poll is held for less than the 3 s lease: a module that stops polling expires on time. */
 export const POLL_HOLD_MS = 2000
 /** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn;
  * `compacting`: the turn compacts its conversation first. */
 const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as const
 export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
+  readonly storesPrompts = true
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }

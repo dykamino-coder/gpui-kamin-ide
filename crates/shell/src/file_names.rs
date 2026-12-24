@@ -41,6 +41,22 @@ pub(crate) fn norm_path(s: &str) -> String {
     s.replace('/', "\\").replace("\\.\\", "\\").to_lowercase()
 }
 
+/// Абсолютный путь БЕЗ обращения к диску. `canonicalize` превращал сетевую
+/// папку и подключённый диск в `\\?\UNC\…` (дерево не открывалось) и ждал
+/// недоступный сервер в UI-потоке.
+pub(crate) fn absolute(path: &str) -> String {
+    let Ok(full) = std::path::absolute(path) else {
+        return path.to_string();
+    };
+    // Разбор по частям снимает хвостовой разделитель, корень диска остаётся.
+    let full: std::path::PathBuf = full.components().collect();
+    let text = full.to_string_lossy();
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+}
+
 /// Только потомки каталога. Сохранённый путь с выходом через '..' пропускаем.
 pub(crate) fn is_workspace_child(path: &str, root: &str) -> bool {
     use std::path::{Component, Path};
@@ -104,6 +120,23 @@ mod tests {
             assert_eq!(super::base_name(path), name);
             assert_eq!(super::dir_name(path), dir);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn workspace_root_stays_usable_on_network_and_plain_drives() {
+        for (path, want) in [
+            (r"C:\a\b\", r"C:\a\b"),
+            ("C:/a/b", r"C:\a\b"),
+            (r"C:\", r"C:\"),
+            (r"\\?\C:\a", r"C:\a"),
+            (r"\\server\share\p", r"\\server\share\p"),
+            (r"\\?\UNC\server\share\p", r"\\server\share\p"),
+        ] {
+            assert_eq!(super::absolute(path), want);
+        }
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(super::absolute("."), here.to_string_lossy());
     }
 
     #[test]

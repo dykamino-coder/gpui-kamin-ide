@@ -27,6 +27,7 @@ import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-win
 import type { CardData } from '../../stats/database/cards-overview'
 import { warnLog } from '../../logging'
 import { forgetDigest } from '../../engine/transcript-digest'
+import { UnifiedLog } from '../../conversation/unified-log'
 
 /** Resolve the owning user_name for a sessionId (session_tokens is the
  *  authoritative owner map). Returns undefined if unknown. */
@@ -487,9 +488,8 @@ export function registerStatsRoutes(api: Hono): void {
   })
 
   // ── DELETE /api/dashboard/sessions/:sessionId?rmFile=1
-  //    Soft-delete the session (drops it from Stats grid, sessions list,
-  //    and Sessions counter without losing jsonl_events history). With
-  //    `?rmFile=1` also unlinks the underlying JSONL file from disk.
+  //    Soft-delete the session (it leaves the lists and counters, its history
+  //    stays). With `?rmFile=1` also unlinks the JSONL file from disk.
   api.delete('/api/dashboard/sessions/:sessionId', async (c) => {
     const sessionId = c.req.param('sessionId')
     const denied = denyForeignUser(c, await sessionOwner(sessionId))
@@ -499,8 +499,7 @@ export function registerStatsRoutes(api: Hono): void {
     const db = await getDb()
     const rmFile = c.req.query('rmFile') === '1'
 
-    // DuckDB run() doesn't return row counts — count first to detect
-    // whether the soft-delete actually flipped anything.
+    // DuckDB run() returns no row counts: count first what the delete will flip.
     const beforeRow = (
       await db.runAndReadAll(`SELECT COUNT(*) AS n FROM session_tokens WHERE session_id = ? AND deleted = 0`, [
         sessionId,
@@ -531,6 +530,7 @@ export function registerStatsRoutes(api: Hono): void {
         try {
           fs.unlinkSync(row.file_path)
           forgetDigest(row.file_path)
+          UnifiedLog.invalidate(row.file_path)
           fileRemoved = true
         } catch (error) {
           warnLog('dashboard JSONL removal failed', { error: String(error) })

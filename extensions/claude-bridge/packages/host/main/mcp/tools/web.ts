@@ -1,4 +1,5 @@
 import { convertHtml } from './web-html'
+import { PageDecoder } from './web-encoding'
 import type { ToolCallContext } from '../tool-context'
 import { blockReason, isLikelyIntranetHost } from './web-address'
 import { errorResult, textResult } from '../tool-result'
@@ -44,21 +45,21 @@ export async function readCapped(resp: Response, maxBytes: number, signal?: Abor
   const cancel = () => { void reader.cancel().catch(() => {}) }
   signal?.addEventListener('abort', cancel, { once: true })
   if (signal?.aborted) cancel()
-  const decoder = new TextDecoder()
+  const decoder = new PageDecoder(resp.headers.get('content-type')?.toLowerCase())
   let text = ''
   let remaining = maxBytes
   try {
     for (;;) {
       const { done, value } = await reader.read()
       signal?.throwIfAborted()
-      if (done) return { text: text + decoder.decode(), truncated: false }
+      if (done) return { text: text + decoder.end(), truncated: false }
       const part = value.subarray(0, remaining)
-      text += decoder.decode(part, { stream: true })
+      text += decoder.write(part)
       remaining -= part.byteLength
       if (!remaining) {
-        // Don't flush a partial UTF-8 character or wait for another network chunk.
+        // Don't flush a partial character or wait for another network chunk.
         cancel()
-        return { text, truncated: true }
+        return { text: text + decoder.end(true), truncated: true }
       }
     }
   } finally {
