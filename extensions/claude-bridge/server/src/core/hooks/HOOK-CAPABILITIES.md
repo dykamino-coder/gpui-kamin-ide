@@ -206,7 +206,11 @@ The same selector handles event availability, handler type, async/asyncRewake,
 host, provenance and conditions. Native Claude declarations retain CLI semantics.
 Client relay paths accept reviewed user/plugin synchronous command declarations
 on local/auto, and project commands the person allowed (the client publishes them
-apart from the project's settings, `allowed-hooks.json`); unsupported handlers,
+apart from the project's settings, `allowed-hooks.json`). A client `prompt` hook
+goes to Claude Code as declared, on the events Claude runs one on
+(`PROMPT_HOOK_EVENTS`): its own model answers and nothing runs on the client.
+`agent` hooks do not: their tools would read the container, not the person's
+machine. ChatGPT and Antigravity have no such hooks. Unsupported handlers,
 remote hosts, project commands of an older client and conditions
 requiring unavailable fields are skipped with a notice. Invalid regex matchers
 also produce a notice. Unsupported protective PreToolUse declarations retain a

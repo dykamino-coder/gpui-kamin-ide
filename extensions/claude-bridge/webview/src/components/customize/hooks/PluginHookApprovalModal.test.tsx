@@ -164,13 +164,13 @@ it('says when allowed hooks start working, once the server has them', async () =
   })
 })
 
-it('says of a prompt or agent hook that Bridge does not run it', async () => {
+it('says where a prompt hook runs and that an agent hook does not', async () => {
   const item = approval('kinds')
   const handler = (type: string) => ({ type, prompt: 'Is it safe?' }) as never
   item.hooks.push({ ...item.hooks[0]!, hash: 'p', handler: handler('prompt') }, { ...item.hooks[0]!, event: 'Stop', hash: 'a', handler: handler('agent') })
   await pending([item])
   expect([...container.querySelectorAll('[data-not-run]')].map(el => el.textContent)).toEqual([
-    'Bridge does not run prompt hooks. If you allow it, the tools it checks are blocked.',
+    'Only Claude runs prompt hooks. If you allow it, the tools it checks are blocked in ChatGPT and Antigravity chats.',
     'Bridge does not run agent hooks.',
   ])
 })
