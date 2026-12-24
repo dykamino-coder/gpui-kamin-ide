@@ -7,6 +7,7 @@ import type { EngineModel } from './engine-driver'
 import { observedCapacity, type NativeCapacity } from '../engine/native-capacity'
 
 import { CLAUDE_MODELS } from '@kamin/bridge-contracts/claude-models'
+import { isSafeModelId } from '@kamin/bridge-contracts/model-id'
 export { CLAUDE_MODELS } from '@kamin/bridge-contracts/claude-models'
 
 /** Runtime status wins for this exact model. Before the first turn, use the
@@ -16,6 +17,15 @@ export function claudeNativeCapacity(id: string | null): NativeCapacity {
   const observed = observedCapacity('claude', selected, 'command')
   if (observed.source === 'runtime') return observed
   return { ...(CLAUDE_MODELS.find((entry) => entry.model === selected)?.capacity ?? observed) }
+}
+
+/** A name the catalog lacks. The CLI's short names (`haiku`, `sonnet[1m]`) are
+ *  the catalog's current model of that family. A full `claude-…` id and
+ *  `opusplan` are the CLI's to know: a model newer than this Bridge is usable. */
+export function claudeModelAlias(name: string): string | undefined {
+  const wanted = name.toLowerCase().replace(/\[1m\]$/, '')
+  const listed = CLAUDE_MODELS.find((entry) => entry.model === wanted || entry.model.split('-')[1] === wanted)
+  return listed?.model ?? (/^(claude-.+|opusplan$)/i.test(name) && isSafeModelId(name) ? name : undefined)
 }
 
 export async function listClaudeModels(): Promise<EngineModel[]> {

@@ -1,6 +1,6 @@
 // Live session model-switch notes for in-place switches (Claude `/model`, or
 // Codex fallback when native thread injection is unavailable). Kept as a leaf
-// module alongside effort-note.ts so session-io does not pull engine drivers.
+// module so session-io does not pull engine drivers.
 //
 // Persisted on disk by conversation id so an undelivered notice survives
 // effort-only restarts, hibernation, and server restarts.

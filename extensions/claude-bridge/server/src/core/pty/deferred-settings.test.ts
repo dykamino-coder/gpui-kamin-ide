@@ -112,13 +112,11 @@ describe('one desired settings record', () => {
     expect(apply).not.toHaveBeenCalled()
     expect(lastApply).toHaveBeenCalledOnce()
   })
-  it('keeps direct settings behavior for idle or non-deferred drivers and typed commands', () => {
+  it('keeps direct settings behavior for idle or non-deferred drivers', () => {
     busy = false
     expect(pick({ model: 'idle' })).toBe(false)
     busy = true
     driver = { ...driver, settingsAtIdle: false }
     expect(pick({ model: 'direct' })).toBe(false)
-    driver = { ...driver, settingsAtIdle: true }
-    expect(pick({ effort: 'typed', typed: true })).toBe(false)
   })
 })

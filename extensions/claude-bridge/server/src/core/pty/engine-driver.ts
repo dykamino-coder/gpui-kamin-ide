@@ -48,9 +48,9 @@ export interface EngineLaunch {
   signal?: AbortSignal
 }
 
-/** A model or effort the user picked in a running chat. `typed`: the user
- *  typed the CLI's own command into it; only Bridge's state follows. */
-export type SettingsChange = { model: string; typed?: false } | { effort: string; typed?: boolean }
+/** A model or effort the user picked in a running chat. `exact`: the user named
+ *  this very model, so its own effort variant wins over the chat's effort. */
+export type SettingsChange = { model: string; exact?: boolean } | { effort: string }
 
 export type SettingsOutcome =
   /** Applied in place: `session.model` and `session.effort` hold the new values. */
@@ -174,9 +174,10 @@ export interface EngineDriver {
   /** Picks during a turn replace one desired settings record. Resolve that
    * record through changeSettings and restart with it once the turn ends. */
   readonly settingsAtIdle?: boolean
-  /** The CLI applies a `/model <name>` the user types as a message itself;
-   *  Bridge only records it as the chat's model (typed-effort.ts). */
-  readonly typedModelCommand?: boolean
+  /** The CLI's own `/model <name>` and `/effort <level>` are picks of the chat's
+   *  selector (typed-settings.ts). `modelAlias`: the model a name outside the
+   *  catalog stands for; `autoEffort`: `/effort auto` is the model's default level. */
+  readonly typedSettings?: { modelAlias?(name: string): string | undefined; autoEffort?: boolean }
   /** Change the running chat's model or effort. The driver decides how: in
    *  place (a live CLI command, a per-turn setting) or by a restart with launch
    *  flags; the core does the bookkeeping and the restart. */
