@@ -51,7 +51,7 @@ const NOT_AN_EXTENSION = "the archive holds no extension (extension/package.json
 function extractFailure(err: unknown): string {
   const { stderr } = err as { stderr?: unknown }
   const said = typeof stderr === "string" ? stderr.trim() : ""
-  if (/unrecognized archive format/i.test(said)) return "the file is not a VSIX archive"
+  if (/unrecognized archive format|does not look like a tar archive/i.test(said)) return "the file is not a VSIX archive"
   if (/extension: not found in archive/i.test(said)) return NOT_AN_EXTENSION
   return `the archive could not be unpacked: ${said || String(err)}`
 }
