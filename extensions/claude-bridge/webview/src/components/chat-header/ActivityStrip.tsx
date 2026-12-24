@@ -9,6 +9,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { TurnStepsEntry } from '../jsonl-viewer/TurnStepsEntry'
 import type { TurnStepsEntry as Fold } from '../jsonl-viewer/turn-steps'
 import { currentActivity } from '../jsonl-viewer/live-turn'
+import { RowResults } from '../jsonl-viewer/row-results'
 import { compactingTabs } from '../../signals/compaction'
 import { generatingImages } from '../../signals/image-generation'
 import { streamRetry } from '../../signals/stream-retry'
@@ -52,7 +53,9 @@ export function ActivityStrip({ rows, results, fold, history }: {
   )
   return (
     <div data-live-turn={tabId} data-history-index={history?.index} data-history-end={history?.end} data-row-key={history?.key}>
-      <TurnStepsEntry entry={fold ?? pending} toolResults={results} activity={status} />
+      <RowResults entry={fold ?? pending} results={results}>
+        {own => <TurnStepsEntry entry={fold ?? pending} toolResults={own} activity={status} />}
+      </RowResults>
     </div>
   )
 }

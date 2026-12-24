@@ -18,6 +18,35 @@ const cold = new Map<string, Cold>()
 let recent: string[] = []
 let hosts = 0
 
+/** Chats whose console this document holds whole: the host gave it so far, and
+ *  nothing after it was missed. A console drawn for any other chat asks for it. */
+const whole = new Set<string>()
+let ask: ((tabId: string) => void) | null = null
+/** Consoles mounted before the page listens to the host. */
+const early = new Set<string>()
+
+export function setConsoleAsker(asker: ((tabId: string) => void) | null): void {
+  ask = asker
+  if (!asker) return
+  for (const tabId of early) asker(tabId)
+  early.clear()
+}
+
+/** The console of `tabId` is drawn here from now on. */
+export function askConsole(tabId: string): void {
+  if (whole.has(tabId)) return
+  if (ask) ask(tabId)
+  else early.add(tabId)
+}
+
+export function consoleWhole(tabId: string): boolean { return whole.has(tabId) }
+/** The host gave the whole console of `tabId`. */
+export function noteConsoleWhole(tabId: string): void { whole.add(tabId) }
+/** Output of these chats (absent: of any chat) did not arrive here. */
+export function noteConsolesMissed(tabIds: readonly string[] = [...whole]): void {
+  for (const tabId of tabIds) whole.delete(tabId)
+}
+
 /** A console panel is mounted in this view: output of its cold tabs is held.
  *  A view with no console panel (plan, agents) holds nothing. */
 export function hostConsoles(): () => void {
@@ -26,7 +55,10 @@ export function hostConsoles(): () => void {
   return () => {
     if (released) return
     released = true
-    if (--hosts === 0) cold.clear()
+    if (--hosts > 0) return
+    // Output is dropped from now on.
+    cold.clear()
+    whole.clear()
   }
 }
 
@@ -66,6 +98,7 @@ export function holdColdOutput(tabId: string, data: string, mark?: number): void
     entry.chunks = []
     entry.chars = 0
     entry.lost = true
+    whole.delete(tabId)
     terminalSnapshots.reset(tabId)
     return
   }
@@ -106,4 +139,5 @@ export function takeColdOutput(tabId: string): ColdOutput | undefined {
 
 export function dropColdOutput(tabId: string): void {
   cold.delete(tabId)
+  whole.delete(tabId)
 }

@@ -22,6 +22,15 @@ export interface TaskRecord {
   ttlMs: number
   pollIntervalMs: number
   executionDeadlineMs?: number
+  /** The wait for the person's permission (mcp-task-person.ts). */
+  person?: {
+    /** The client's last word: the permission card was open, so the command had not started. */
+    asked: boolean
+    /** Since when the card has been open on a connected client. */
+    since?: number
+    /** How long it was open before that. */
+    ms: number
+  }
   background?: boolean
   command?: string
   description?: string
@@ -82,6 +91,7 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
     resultIssuedAt: _issued,
     resultFetchedAt: _fetched,
     executionDeadlineMs: _deadline,
+    person,
     background: _background,
     command: _command,
     description: _description,
@@ -94,9 +104,13 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
       ? { statusMessage: 'Executor restarted before recording an outcome; execution remains unresolved.' }
       : task.status === 'cancelled' && task.cancelReason
         ? { statusMessage: TASK_CANCEL_REASON[task.cancelReason] }
-        : {}),
+        : task.status === 'working' && person?.asked
+          ? { statusMessage: TASK_ASKED }
+          : {}),
   }
 }
+
+export const TASK_ASKED = 'Not started yet: it waits for the user to allow it in KaminIDE.'
 
 export function taskPending(task: Pick<TaskRecord, 'status'>): boolean {
   return task.status === 'working' || task.status === 'indeterminate'
@@ -132,6 +146,11 @@ export const TASK_LIMITS = {
   foregroundGraceMs: 120_000,
   queued: 1024,
 }
-export function taskDeadline(task: TaskRecord): number {
-  return task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs
+/** Time the task waited for the person's permission. It is not the command's: no deadline counts it. */
+export function personWaitMs({ person }: Pick<TaskRecord, 'person'>, now = Date.now()): number {
+  if (!person) return 0
+  return person.ms + (person.since === undefined ? 0 : Math.max(0, now - person.since))
+}
+export function taskDeadline(task: TaskRecord, now = Date.now()): number {
+  return (task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs) + personWaitMs(task, now)
 }

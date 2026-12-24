@@ -14,6 +14,7 @@ const PROCESS_WIDE: Record<string, string> = {
   'core/utils/periodic-timers.ts': 'the shared interval of each kind',
   'core/dashboard/background-jobs.ts': 'account, health and usage refresh for the whole server',
   'core/pty/history-lock.ts': 'lives only while one history rewrite holds the lock',
+  'core/stats/database/flush.ts': 'one check of unwritten statistics',
   'core/stats/database/maintenance.ts': 'one database maintenance tick',
   'core/stats/database/write-lock.ts': 'one writer queue watch',
   'core/stats/jsonl-sweeper.ts': 'one statistics sweep',

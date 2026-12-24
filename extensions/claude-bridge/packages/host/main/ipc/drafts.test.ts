@@ -165,3 +165,15 @@ it('a stale revision is refused, and a closed chat takes its draft with it', () 
   expect(call('workspace:draft:get', 'tab-2')).toMatchObject({ revision: 0, value: { text: '' } })
   expect(call('workspace:draft:get', 'tab-1')).toMatchObject({ value: { text: 'one' } })
 })
+
+it('a store that cannot be read does not stop a message', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  fs.writeFileSync(path.join(dir, 'workspace-drafts.json'), '{')
+  const { drafts } = register()
+  const accept = vi.fn(() => true)
+  const submissions = { accept, submissionDraft: () => undefined }
+  expect(acceptSent(submissions, drafts, 'pty-submit-text', ['tab-1', 'hello', 'id-1'])).toBe(true)
+  expect(accept).toHaveBeenCalledOnce()
+  expect(warn).toHaveBeenCalled()
+  warn.mockRestore()
+})

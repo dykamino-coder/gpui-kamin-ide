@@ -22,6 +22,7 @@ function server() {
   const methods: string[] = []
   const stdout = new EventEmitter()
   const stdin = Object.assign(new EventEmitter(), {
+    end() {},
     write(chunk: Buffer) {
       const msg = JSON.parse(chunk.toString().split('\r\n\r\n')[1])
       methods.push(msg.method)

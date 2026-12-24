@@ -32,6 +32,7 @@ mod bounded_cache;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;
+mod dead_key;
 mod drag_flag;
 mod editor_file;
 mod editor_lsp;
@@ -67,6 +68,7 @@ mod theme_sync;
 mod toast;
 mod ui;
 mod update_check;
+mod update_download;
 mod updater;
 mod web;
 mod when;
