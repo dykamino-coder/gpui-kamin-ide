@@ -28,6 +28,8 @@ import {
 // eslint-disable-next-line no-magic-numbers -- the ladder of ms delays IS the schedule
 const RESPAWN_BACKOFF_MS = [200, 1000, 5000, 15_000]
 const RESPAWN_GIVE_UP = 6
+/** One card for the state of the extension host: a newer one replaces it. */
+const HOST_NOTICE = "exthost-state"
 
 /** Kill an exthost child AND its descendants (the language servers extensions
  *  fork — gopls, rust-analyzer, volar…). Without this, a crash-respawn stacks a
@@ -283,15 +285,17 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       if (respawnAttempts > RESPAWN_GIVE_UP) {
         failReadyWaiters("extension host disabled") // no child is coming — fail waiters now
         deps.broadcast("kamin:notification:show", {
-          severity: "error", title: "Extension host disabled",
+          id: HOST_NOTICE, severity: "error", title: "Extension host disabled",
           message: "The extension host crashed repeatedly and was not restarted. Reload the window to retry.",
           timestamp: Date.now(),
         })
         return
       }
       deps.broadcast("kamin:notification:show", {
-        severity: "error", title: "Extension host restarted",
-        message: `The extension host process exited (code ${String(code)}) and was restarted.`,
+        id: HOST_NOTICE, severity: "error", title: "Extension host restarted",
+        message: childGeneration === 1
+          ? `The extension host process exited (code ${String(code)}) and was restarted.`
+          : `The extension host process was restarted ${childGeneration} times. Last exit code: ${String(code)}.`,
         timestamp: Date.now(),
       })
       const delay = RESPAWN_BACKOFF_MS[Math.min(respawnAttempts - 1, RESPAWN_BACKOFF_MS.length - 1)]
