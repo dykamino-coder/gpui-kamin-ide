@@ -91,7 +91,7 @@ export interface SweepCursor {
 }
 
 export async function readCursor(db: DuckDBConnection, file: TranscriptStamp): Promise<SweepCursor> {
-  const row = (await db.runAndReadAll(SQL_GET_OFFSET, [file.path])).getRowObjects()[0] as OffsetRow | undefined
+  const row = ((await db.runAndReadAll(SQL_GET_OFFSET, [file.path])).getRowObjects() as unknown as OffsetRow[])[0]
   if (!row) return { offset: 0, atEnd: false }
   const offset = Number(row.last_offset)
   const size = Number(row.last_size)

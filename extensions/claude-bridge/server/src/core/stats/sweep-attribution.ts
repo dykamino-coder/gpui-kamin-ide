@@ -99,7 +99,7 @@ export class SessionOwnership {
 
   private async stored(): Promise<StoredOwner | undefined> {
     const sql = 'SELECT token_id, user_name FROM session_tokens WHERE session_id = ?'
-    return (await this.db.runAndReadAll(sql, [this.sessionId])).getRowObjects()[0] as StoredOwner | undefined
+    return ((await this.db.runAndReadAll(sql, [this.sessionId])).getRowObjects() as unknown as StoredOwner[])[0]
   }
 
   /** The folder names the token for certain; the user's name can have been

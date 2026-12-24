@@ -56,7 +56,7 @@ export class SessionMeta {
 
   /** What the sweeps before this one gathered. */
   async load(db: DuckDBConnection, sessionId: string): Promise<this> {
-    const row = (await db.runAndReadAll(SQL_READ, [sessionId])).getRowObjects()[0] as MetaRow | undefined
+    const row = ((await db.runAndReadAll(SQL_READ, [sessionId])).getRowObjects() as unknown as MetaRow[])[0]
     if (!row) return this
     this.title = row.title
     this.context = Number(row.last_context ?? 0)
