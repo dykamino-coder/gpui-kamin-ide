@@ -9,17 +9,19 @@ const words = 'the reader keeps every measured page near its place while older r
 const prose = (seed, count) => Array.from({ length: count }, (_, i) => words[(seed * 7 + i * 5) % words.length]).join(' ')
 
 /** Rows from one line to several screens: a guessed height is wrong for most of them.
- *  `answer` makes one turn of them all: the mounted window then slides inside one run. */
-function record(i, answer) {
+ *  `answer` makes one turn of them all: the mounted window then slides inside one run.
+ *  `folded` hides most of a page behind one line, so a page adds little to scroll. */
+function record(i, kind) {
   const turn = Math.floor(i / 4)
   const common = { uuid: `row-${i}`, parentUuid: i ? `row-${i - 1}` : null, _pos: i * 1000, _ord: i,
     timestamp: new Date(1.8e12 + i * 1000).toISOString() }
   const user = content => ({ ...common, type: 'user', message: { role: 'user', content } })
   const assistant = block => ({ ...common, type: 'assistant', message: { role: 'assistant', id: `message-${i}`, content: [block] } })
-  switch (answer && i ? 3 : i % 4) {
+  const folded = [0, ...Array.from({ length: 18 }, (_, k) => 1 + (k % 2)), 3]
+  switch (kind === 'answer' && i ? 3 : kind === 'folded' ? folded[i % 20] : i % 4) {
     case 0: return user(prose(turn, 3 + (turn % 50)))
-    case 1: return assistant({ type: 'tool_use', id: `call-${turn}`, name: 'Bash', input: { command: `echo ${turn}` } })
-    case 2: return user([{ type: 'tool_result', tool_use_id: `call-${turn}`, content: prose(turn, 20) }])
+    case 1: return assistant({ type: 'tool_use', id: `call-${kind === 'folded' ? i : turn}`, name: 'Bash', input: { command: `echo ${turn}` } })
+    case 2: return user([{ type: 'tool_result', tool_use_id: `call-${kind === 'folded' ? i - 1 : turn}`, content: prose(turn, 20) }])
     default: return assistant({ type: 'text', text: Array.from({ length: 1 + (turn % 5) }, (_, k) =>
       `${prose(i + k, 4 + (k % 5) * 12)}\n\n- ${prose(k, 6)}\n- ${prose(k + 1, 9)}`).join('\n\n') })
   }
@@ -28,8 +30,8 @@ function record(i, answer) {
 // BR-16. Heights that settle and pages that land above the view must not move
 // the text: the browser holds the first visible row, and that row must have its
 // real height by then (webview useNearRows). Only a real browser lays rows out.
-for (const answer of [false, true]) test(`a wheel step up moves the text being read by the wheel and by nothing else: ${answer ? 'one long answer' : 'short turns'}`, { timeout: 90000 }, async t => {
-  const WHEEL = answer ? 400 : 150 // its rows are tall: far enough for the window to slide several times
+for (const kind of ['short', 'answer', 'folded']) test(`a wheel step up moves the text being read by the wheel and by nothing else: ${kind} turns`, { timeout: 90000 }, async t => {
+  const WHEEL = kind === 'answer' ? 400 : 150 // its rows are tall: far enough for the window to slide several times
   const tab = { id: 'reading-tab', status: 'connected', sessionTitle: 'Reading', cwd: '/workspace' }
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const replies = {
@@ -62,7 +64,7 @@ for (const answer of [false, true]) test(`a wheel step up moves the text being r
           fromTs: range?.fromTs ?? '', toTs: range?.toTs ?? '' })
       }
     } })
-  }, { replies, records: Array.from({ length: TOTAL }, (_, i) => record(i, answer)), size: PAGE })
+  }, { replies, records: Array.from({ length: TOTAL }, (_, i) => record(i, kind)), size: PAGE })
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const panel = page.locator('.chat-panel')
   await panel.locator('[data-row-key]').first().waitFor()
@@ -80,7 +82,7 @@ for (const answer of [false, true]) test(`a wheel step up moves the text being r
       return host.scrollTop
     }, WHEEL)
     await page.mouse.wheel(0, -WHEEL)
-    await page.waitForTimeout(250)
+    await page.waitForTimeout(kind === 'folded' ? 500 : 250) // its rows come while the wheel rests
     const moves = await page.evaluate(() => window.lines.map(({ line, top }) => (line.isConnected ? line.getBoundingClientRect().top - top : null)))
     const off = moves.filter(moved => moved === null || Math.abs(moved - Math.min(WHEEL, room)) > 2)
     if (off.length || !moves.length) wrong.push({ step, room: Math.round(room), moved: off.map(px => px && Math.round(px)) })
