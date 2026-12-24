@@ -26,6 +26,7 @@ import { buildClaudeArgs } from './session-env'
 import { nativePermissionModes } from './native-permission-modes'
 import { changePermissionMode } from './permission-mode-change'
 import { signalPrompt } from './prompt-wait'
+import { deliveryGates } from './submission-expansion'
 import { infoLog } from '../logging'
 
 const RULE = '─'.repeat(100)
@@ -211,5 +212,31 @@ describe('Claude permission mode in the running CLI', () => {
       return h.sent.filter((m) => !m.reason).length
     }
     expect(await offers()).toBe(3)
+  })
+
+  // Live on 6.3.274: 8 of 11 picks waited the whole 8 s. The console opens at 40
+  // rows and shrinks to the panel; the editor was still looked for at its old rows.
+  it('sees the mode in a console that shrank after the start', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    const gap = Array(30).fill('')
+    cli.screen.resize(100, 40)
+    cli.screen.output('\x1b[2J\x1b[H' + [...gap, ...screenOf('bypassPermissions')].join('\r\n'))
+    await new Promise<void>((resolve) => cli.screen.flush(resolve))
+    cli.screen.resize(100, 17)
+    cli.screen.output('\x1b[2J\x1b[H' + screenOf('bypassPermissions').join('\r\n'))
+    await new Promise<void>((resolve) => cli.screen.flush(resolve))
+    expect(await changeClaudeModeInPlace(session, 'default')).toBe(true)
+    expect(cli.keys).toHaveLength(2)
+  })
+
+  it('holds a message sent during the change until the picked mode runs', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    const change = changeClaudeModeInPlace(session, 'plan')
+    const gate = deliveryGates.get(session)
+    expect(gate).toBeDefined()
+    await gate
+    expect(cli.mode()).toBe('plan')
+    expect(deliveryGates.has(session)).toBe(false)
+    expect(await change).toBe(true)
   })
 })

@@ -93,6 +93,12 @@ export class TerminalInputScreen extends InputSurfaceOwner {
     if (cols !== this.terminal.cols || rows !== this.terminal.rows) {
       this.terminal.resize(cols, rows)
       this.rows.invalidate()
+      // The editor's rows were counted on the old viewport. Kept, they lie
+      // below a console that shrank, and every later frame passed for
+      // conversation text above the editor: mode, draft and panels went unseen.
+      this.confirmed = undefined
+      this.painted.clear()
+      this.erased.clear()
     }
   }
 

@@ -21,6 +21,7 @@ import {
 import { modeChangeIdle } from './permission-modes'
 import { claudeScreenMode } from './claude-mode-indicator'
 import { modeRequiresRestart } from './mode-restart'
+import { deliveryGates } from './submission-expansion'
 
 export { claudeScreenMode }
 
@@ -95,12 +96,26 @@ export async function changeClaudeModeInPlace(session: PtySession, mode: ClaudeM
   return true
 }
 
+/** A message sent right after a pick runs in the picked mode: it waits for the
+ *  steps instead of starting a turn between them. */
+function holdMessages(session: PtySession): () => void {
+  if (deliveryGates.has(session)) return () => undefined
+  let open = () => {}
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  deliveryGates.set(session, gate)
+  return () => {
+    if (deliveryGates.get(session) === gate) deliveryGates.delete(session)
+    open()
+  }
+}
+
 /** Changes the running CLI's mode; false when its screen did not confirm it. */
 async function switchClaudeModeInPlace(session: PtySession, mode: string): Promise<boolean> {
   const control = controls.get(session)
   if (!control) return false
   switching.add(session)
   const from = control.current
+  const release = holdMessages(session)
   try {
     await control.change(mode, AbortSignal.timeout(8_000), CYCLE_PRESSES)
     return true
@@ -114,6 +129,7 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
     return false
   } finally {
     switching.delete(session)
+    release()
     if (control.current) noteClaudeScreenMode(session, control.current)
   }
 }

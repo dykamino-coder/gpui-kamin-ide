@@ -806,7 +806,7 @@ export class JsonlWatcher {
     })
   }
 
-  private readonly newer = new NewerTranscript()
+  private readonly newer = new NewerTranscript(() => this.processStartedAt?.())
 
   /**
    * Switch to a new JSONL file (compaction detected, or an explicit resume).

@@ -161,4 +161,22 @@ describe('JsonlWatcher — explicit resume handoff', () => {
       unsub()
     }
   })
+
+  // Live: opening an old chat showed for a second the chat its last /clear had
+  // started. That file is newer, but older than the CLI that now runs.
+  it('stays on the opened chat when a newer one was there before this CLI started', async () => {
+    const { resumed, cleared, ids, w } = setup()
+    ;(w as unknown as { filePath: string }).filePath = resumed
+    const found = (w as unknown as { onDiscoveredNewer(file: string): void }).onDiscoveredNewer.bind(w)
+    w.processStartedAt = () => Date.now() + 60_000
+    found(cleared)
+    await new Promise((resolve) => setTimeout(resolve, 1_300))
+    expect(ids).toEqual([])
+    // A chat this CLI started before its report arrives is still followed.
+    const fresh = join(dirname(cleared), 'cccccccc-8888-4777-8666-555555555555.jsonl')
+    writeFileSync(fresh, user('f1', '/clear'))
+    w.processStartedAt = () => Date.now() - 60_000
+    found(fresh)
+    await expect.poll(() => ids, { timeout: 5000 }).toEqual([['cccccccc-8888-4777-8666-555555555555', 'separate']])
+  })
 })

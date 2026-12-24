@@ -26,6 +26,9 @@ export class NewerTranscript {
   resumedAt: number | null = null
   private judging = false
 
+  /** `cliStartedAt`: when the session's current CLI process started (ms). */
+  constructor(private readonly cliStartedAt: () => number | undefined = () => undefined) {}
+
   /** A file created before the CLI reported a resume (the `/clear` just before
    *  it, often still undiscovered) is the chat the CLI has left: it must not
    *  take the view from the resumed one. */
@@ -51,9 +54,14 @@ export class NewerTranscript {
   }
 
   /** Two chats in one folder can be open at once, each with its own CLI: a
-   *  chat this session's CLI did not report belongs to the other one. */
+   *  chat this session's CLI did not report belongs to the other one. Before
+   *  the first report the file's age tells: a CLI cannot have started a chat
+   *  whose file is older than itself. A chat opened from the history used to
+   *  show the one an earlier `/clear` had left beside it, until the report. */
   private foreign(candidate: string): boolean {
-    if (this.reported === null || transcriptIdOf(path.basename(candidate)) === this.reported) return false
+    const started = this.cliStartedAt()
+    if (this.reported === null && (started === undefined || !bornBefore(candidate, started))) return false
+    if (transcriptIdOf(path.basename(candidate)) === this.reported) return false
     this.left.add(candidate)
     return true
   }
