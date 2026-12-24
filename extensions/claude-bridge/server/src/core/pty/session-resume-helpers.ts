@@ -297,7 +297,7 @@ export function lastModelEntryFromJsonlTail(
   /** Only answers of this engine: a projection can also hold turns imported from another one. */
   engine?: string,
 ): { model: string; timestamp: string } | null {
-  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, (entry) => {
+  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, 'model', (entry) => {
     if (engine && entry.engine !== engine) return null
     const model = entry.message?.model ?? entry.model
     return typeof model === 'string' && model && model !== '<synthetic>' ? model : null
@@ -308,7 +308,7 @@ export function lastModelEntryFromJsonlTail(
 /** Effort level of the latest assistant row: Claude Code records the level a
  *  turn ran with as `effort` on each row (INC-2026-0099). */
 export function lastEffortEntryFromJsonlTail(jsonlPath: string): { effort: string; timestamp: string } | null {
-  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, (entry) =>
+  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, 'effort', (entry) =>
     typeof entry.effort === 'string' && entry.effort ? entry.effort : null,
   )
   return hit ? { effort: hit.value, timestamp: hit.timestamp } : null

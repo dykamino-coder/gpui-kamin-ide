@@ -18,8 +18,10 @@ export function claudeModeForResume(
   const id = config.conversation?.id ?? requestedId ?? config.resumeConversationId
   const saved = restoredClaudeMode(owner, id, settingsDir, canonical)
   if (saved || !config.resumeConversationId || config.extraArgs?.length) return saved
-  const last = lastFieldFromJsonlTail(transcriptPathOf(settingsDir, config.resumeConversationId), (row) =>
-    !row.isSidechain && typeof row.permissionMode === 'string' ? row.permissionMode : null,
+  const last = lastFieldFromJsonlTail(
+    transcriptPathOf(settingsDir, config.resumeConversationId),
+    'permissionMode',
+    (row) => (!row.isSidechain && typeof row.permissionMode === 'string' ? row.permissionMode : null),
   )?.value
   return isClaudeMode(last) && last !== 'bypassPermissions' ? last : undefined
 }
