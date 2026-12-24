@@ -60,13 +60,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   private collaborationMode: CollaborationMode | undefined
   private workspacePermission: ChatPermissionPolicy | undefined
   private readonly idleWaiters = new Set<() => void>()
-  private compaction:
-    | {
-        turnId?: string
-        recorded: boolean
-        finish(error?: Error): void
-      }
-    | undefined
+  private compaction?: { turnId?: string; recorded: boolean; finish(error?: Error): void }
   private detach: (() => void) | undefined
   private stopped = false
   /** Submissions go out one at a time: a second message sent while the first
@@ -347,7 +341,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
           if (error) reject(error)
           else resolve()
         }
-        const timer = setTimeout(() => finish(new Error('codex compaction completion timed out')), 120_000)
+        // A long chat takes minutes: the turn's own end is waited for, only its start has a limit.
+        const timer = setTimeout(
+          () => this.compaction?.turnId || finish(new Error('codex did not start the compaction')),
+          120_000,
+        )
         timer.unref?.()
       })
       // A failed turn can precede the RPC acknowledgement.
@@ -497,18 +495,19 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return this.currentModel
   }
 
-  /** Resolves once no turn is running (immediately when idle). */
-  waitForIdle(timeoutMs = 120_000): Promise<void> {
+  /** Resolves once no turn is running (immediately when idle); without 	imeoutMs as long as it takes. */
+  waitForIdle(timeoutMs?: number): Promise<void> {
     if (!this.activeTurnId) return Promise.resolve()
     return new Promise((resolve, reject) => {
       const done = () => {
         clearTimeout(timer)
         resolve()
       }
-      const timer = setTimeout(() => {
+      const late = () => {
         this.idleWaiters.delete(done)
         reject(new Error(`codex turn still running after ${timeoutMs}ms`))
-      }, timeoutMs)
+      }
+      const timer = timeoutMs === undefined ? undefined : setTimeout(late, timeoutMs)
       this.idleWaiters.add(done)
     })
   }
