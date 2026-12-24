@@ -35,6 +35,14 @@ it('shows a provider limit as the turn-error notice only on a structured API fai
   expect(strings(AssistantEntry({ entry: { ...failure, isApiErrorMessage: false } }))).toContain(text)
 })
 
+it('a reply that talks about errors is a reply', () => {
+  for (const text of ['The context window is 1M tokens.', 'Open Claude Bridge failed with a timeout: here is why.', 'API Error: 529 means overloaded.']) {
+    const row = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } as JsonlEntryData
+    const shown = strings(AssistantEntry({ entry: row }))
+    expect(shown).toContain(text)
+    for (const badge of ['Claude CLI', 'Open Claude Bridge', 'Anthropic API']) expect(shown).not.toContain(badge)
+  }
+})
 function stub(text: string): JsonlEntryData {
   return {
     type: 'assistant',

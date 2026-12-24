@@ -4,7 +4,7 @@ import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
 import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from './known-store'
 import type { PluginPublication } from '../plugins/publish'
-import { pullAllSubClones, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
+import { updateInstalledSources, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -68,23 +68,23 @@ export async function refreshMarketplaceOnce(name: string, onPublish?: (publicat
     const { stdout: out } = await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
     let changed = !/Already up to date\.?/i.test(out)
     entry.lastUpdated = stamp()
-    // Reconcile supported Git sources with their installed cache even when
+    // Reconcile the installed plugins' sources with their cache even when
     // this pull is unchanged: the previous launch may have advanced source
     // but failed before publishing the cache. A recorded revision avoids
     // recopying an already reconciled cache on each launch. Keep progressing
     // other sources; report partial failure through the existing result contract.
     const sourceErrors: string[] = []
     try {
-      const subResults = await pullAllSubClones(loc)
+      const subResults = await updateInstalledSources(loc, name)
       for (const r of subResults) {
         if (!r.ok) {
           sourceErrors.push(`${r.pluginName}: source update failed: ${r.error ?? 'unknown error'}`)
           continue
         }
         if (!r.skipped) {
-          const sync = await syncPluginCacheFromSubClone(r.pluginName, name, loc, r.revision)
+          const sync = await syncPluginCacheFromSubClone(r.pluginName, name, loc, r.revision, r.dir)
           if (sync.ok && sync.publication) await onPublish?.(sync.publication)
-          changed = changed || !!r.changed || !!sync.changed
+          changed = changed || sync.changed
           if (!sync.ok) {
             sourceErrors.push(`${r.pluginName}: cache sync failed: ${sync.error ?? 'unknown error'}`)
           }

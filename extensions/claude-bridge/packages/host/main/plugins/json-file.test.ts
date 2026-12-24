@@ -34,6 +34,6 @@ it('counts the rest of a plugin whose LSP file is broken, and names that file', 
   fs.mkdirSync(path.join(dir, 'commands'))
   fs.writeFileSync(path.join(dir, 'commands', 'go.md'), 'go')
   fs.writeFileSync(path.join(dir, '.lsp.json'), '{')
-  expect(countPluginContents(dir, { name: 'a' })).toMatchObject({ commands: 1, lspServers: 0 })
+  expect(countPluginContents(dir)).toMatchObject({ commands: 1, lspServers: 0 })
   expect(warn.mock.calls.flat().join(' ')).toContain('.lsp.json')
 })

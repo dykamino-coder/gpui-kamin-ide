@@ -50,7 +50,6 @@ import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
 import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
-import { setPermissionStorageDir } from "./main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from "./main/mcp/host-declaration"
 import { setExternalMcpManager } from "./main/mcp/executor"
@@ -234,7 +233,6 @@ export class BridgeHost {
       ipcMain.on("diag:renderer-sample", (_event, sample: unknown) => listener(sample))
     })
 
-    setPermissionStorageDir(context.globalStorageUri.fsPath)
     this.configStore = new ConfigStore(context.globalStorageUri.fsPath, opts.persistConnectionToken)
     opts.prepareConfig?.(this.configStore)
     this.tabManager = new TabManager(this.sink)

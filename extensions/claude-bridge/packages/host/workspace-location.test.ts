@@ -11,10 +11,11 @@ describe('opening a chat location in the native text editor', () => {
     ['/C:/Fixture/sample.ts#L3C8', 'C:/Fixture/sample.ts', 3, 8],
     ['file:///C:/Fixture/space%20and%23L2.ts#L4', 'C:/Fixture/space and#L2.ts', 4, 1],
     ['file:///C:/Fixture/a%23L6', 'C:/Fixture/a#L6', 1, 1],
+    ['src/sample.ts:12', 'src/sample.ts', 12, 1],
   ])('reads %s', (destination, file, line, column) => {
     expect(parseWorkspaceLocation(String(destination))).toEqual({ path: file, line, column })
   })
-  it.each(['file://server/share', 'https://example.test/', '../sibling/file', 'C:/f:0', 'C:/f:4294967296'])(
+  it.each(['file://server/share', 'https://example.test/', '/etc/hosts', '\\\\server\\share', '#L3', 'C:/f:0', 'C:/f:4294967296'])(
     'rejects unsupported location %s', value => expect(parseWorkspaceLocation(value)).toBeNull())
 
   it('opens files under the active project and refuses directories, missing files and sibling projects', async () => {
@@ -33,7 +34,9 @@ describe('opening a chat location in the native text editor', () => {
       await fs.symlink(other, path.join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
       expect(await projectTextFile(root, path.join(root, 'linked', 'other.ts'))).toBeNull()
       if (process.platform === 'win32') {
-        expect(await workspaceLocation(root, file + ':2:1')).toEqual({ path: await fs.realpath(file), line: 2, column: 1 })
+        const opened = { path: await fs.realpath(file), line: 2, column: 1 }
+        for (const target of [file, 'пример file.ts', './пример%20file.ts']) expect(await workspaceLocation(root, target + ':2:1')).toEqual(opened)
+        for (const target of ['../project-other/other.ts', '..%2Fproject-other%2Fother.ts', '%zz.ts']) expect(await workspaceLocation(root, target)).toBeNull()
       }
     } finally { await fs.rm(tmp, { recursive: true, force: true }) }
   })

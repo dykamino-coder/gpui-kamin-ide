@@ -10,7 +10,7 @@ export function SkillContent({ content }: Props): JSX.Element {
   return (
     <div
       class={styles.content}
-      dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }}
+      dangerouslySetInnerHTML={{ __html: renderMarkdown(content, { document: true }) }}
     />
   )
 }

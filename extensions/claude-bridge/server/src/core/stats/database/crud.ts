@@ -135,8 +135,21 @@ export async function deleteRequestsByFilter(filter: RequestFilter): Promise<num
   return cnt
 }
 
-/** The request history the dashboard's "clear all" empties: the legacy request
- *  log and the OTel metrics/events behind the request list. Nothing else. */
+/** Remove one user's rows from the telemetry older versions stored. Counts are
+ *  taken before the delete: the caller reports what really went away. */
+export async function clearTelemetryForUser(userName: string): Promise<{ events: number; metrics: number }> {
+  const d = await getDb()
+  const clear = async (table: 'otel_events' | 'otel_metrics'): Promise<number> => {
+    const sql = `FROM ${table} WHERE user_name = ?`
+    const [row] = (await d.runAndReadAll(`SELECT COUNT(*) AS n ${sql}`, [userName])).getRowObjects()
+    await d.run(`DELETE ${sql}`, [userName])
+    return Number(row?.n ?? 0)
+  }
+  return { metrics: await clear('otel_metrics'), events: await clear('otel_events') }
+}
+
+/** The request history the dashboard's "clear all" empties: the prompt log and
+ *  the CLI telemetry older versions stored. Nothing else. */
 export const HISTORY_TABLES = ['requests', 'otel_metrics', 'otel_events'] as const
 
 /** Clear the whole request history in one transaction. Only tables the

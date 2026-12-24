@@ -26,6 +26,8 @@ pub struct QuickPickState {
     pub ignore_focus_out: bool,
     pub items: Vec<QpItem>,
     pub checked: HashSet<usize>,
+    /// Position of the highlighted item among `selectable`.
+    pub active: usize,
     /// Гейты фильтра (`QuickPickOptions`): без них описание и детали
     /// в поиске НЕ участвуют.
     pub match_on_description: bool,
@@ -55,18 +57,38 @@ impl QuickPickState {
             .collect()
     }
 
-    /// Ответ на Enter: multi → отмеченные, single → ПЕРВЫЙ отфильтрованный
-    /// НЕ-сепаратор (`QuickPickModal.tsx:53,83-87`).
+    /// Items the highlight can stand on: the shown ones except separators.
+    pub fn selectable(&self, query: &str) -> Vec<usize> {
+        let mut shown = self.filtered(query);
+        shown.retain(|i| !self.items[*i].separator);
+        shown
+    }
+
+    /// The highlighted item; the last one when the list became shorter.
+    pub fn active_item(&self, query: &str) -> Option<usize> {
+        let shown = self.selectable(query);
+        shown.get(self.active).or(shown.last()).copied()
+    }
+
+    /// Marks the highlighted item of an unfiltered multiple choice, or takes the mark back.
+    pub fn toggle_active(&mut self) -> bool {
+        let Some(item) = self.active_item("").filter(|_| self.can_pick_many) else {
+            return false;
+        };
+        if !self.checked.remove(&item) {
+            self.checked.insert(item);
+        }
+        true
+    }
+
+    /// The answer to Enter: the marked items, or the highlighted one of a single choice.
     pub fn enter_pick(&self, query: &str) -> Option<Vec<usize>> {
         if self.can_pick_many {
             let mut v: Vec<usize> = self.checked.iter().copied().collect();
             v.sort_unstable();
             return Some(v);
         }
-        self.filtered(query)
-            .into_iter()
-            .find(|i| !self.items[*i].separator)
-            .map(|i| vec![i])
+        self.active_item(query).map(|i| vec![i])
     }
 
     /// Из shell.showQuickPick params: (items, options).
@@ -123,6 +145,44 @@ impl QuickPickState {
                 .unwrap_or(false),
             items: parsed,
             checked,
+            active: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::QuickPickState;
+    use serde_json::json;
+
+    fn pick(many: bool) -> QuickPickState {
+        let items = json!([
+            {"label": "Files", "kind": -1}, {"label": "open"}, {"label": "Git", "kind": -1},
+            {"label": "push"}, {"label": "pull"},
+        ]);
+        QuickPickState::from_request(1, &items, &json!({ "canPickMany": many }))
+    }
+
+    #[test]
+    fn enter_takes_the_highlighted_item_and_never_a_separator() {
+        let mut state = pick(false);
+        assert_eq!(state.enter_pick(""), Some(vec![1]));
+        state.active = 1;
+        assert_eq!(state.enter_pick(""), Some(vec![3]));
+        assert_eq!(state.enter_pick("pu"), Some(vec![4]));
+        state.active = 9;
+        assert_eq!(state.enter_pick(""), Some(vec![4]));
+        assert_eq!(state.enter_pick("nothing"), None);
+        assert!(!state.toggle_active());
+    }
+
+    #[test]
+    fn space_marks_the_highlighted_item_of_a_multiple_choice() {
+        let mut state = pick(true);
+        state.active = 2;
+        assert!(state.toggle_active());
+        assert_eq!(state.enter_pick(""), Some(vec![4]));
+        assert!(state.toggle_active());
+        assert_eq!(state.enter_pick(""), Some(vec![]));
     }
 }

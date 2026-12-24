@@ -10,7 +10,7 @@ let release: (() => void) | undefined
 vi.mock('../lib/git-async', () => ({
   runGit: () => new Promise(resolve => { release = () => resolve({ stdout: 'Updating 1..2', stderr: '', code: 0 }) }),
 }))
-vi.mock('../plugins/sub-clone', () => ({ pullAllSubClones: async () => [], syncPluginCacheFromSubClone: () => ({ ok: true }) }))
+vi.mock('../plugins/sub-clone', () => ({ updateInstalledSources: async () => [], syncPluginCacheFromSubClone: () => ({ ok: true }) }))
 
 let home = ''
 let before: { HOME?: string; USERPROFILE?: string } = {}

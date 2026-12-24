@@ -74,9 +74,6 @@ export interface AppApi {
   openExternal(url: string): Promise<boolean>
   // ─── Voice input (Whisper) ──────────────────────────
   whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
-  checkMicAccess(): Promise<string>
-  nativeMicStart(): Promise<{ error?: string }>
-  nativeMicStop(): Promise<{ audioBase64?: string; error?: string }>
   // ─── App info ───────────────────────────────────────
   getVersion(): string
   /** The open folder changed while this page was kept: re-read what came from it. */
