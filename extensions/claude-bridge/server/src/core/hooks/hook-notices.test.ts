@@ -131,6 +131,30 @@ describe('one collapsed notice per engine start', () => {
     },
   )
 
+  it('waits for a long log to be read instead of holding the server', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-notice-'))
+    const file = path.join(dir, 'conversation.jsonl')
+    const locate = vi.spyOn(conversation, 'unifiedLogPath').mockReturnValue(file)
+    const old = JSON.stringify({ type: 'user', uuid: 'old', message: { role: 'user', content: 'x'.repeat(1e5) } })
+    fs.writeFileSync(file, Array.from({ length: 40 }, (_, i) => old.replace('"old"', `"old-${i}"`) + '\n').join(''))
+    try {
+      queueHookNotices(id, 'codex', [notice])
+      const { send, ws } = socket()
+      const session = { id, ws, conversation: { id: 'conversation', dir } } as PtySession
+      flushHookNotices(session)
+      flushHookNotices(session)
+      expect(rows(file)).toHaveLength(40)
+      expect(hookNoticeEntries(id)).toHaveLength(1)
+      await vi.waitFor(() => expect(sent(send)).toHaveLength(1))
+      expect(rows(file).at(-1)).toMatchObject({ subtype: HOOK_SUMMARY_SUBTYPE })
+      expect(rows(file)).toHaveLength(41)
+    } finally {
+      UnifiedLog.resetForTests()
+      locate.mockRestore()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('a chat without a log replays its notice with a stable UUID', () => {
     queueHookNotices(id, 'claude', [notice])
     const first = hookNoticeEntries(id)

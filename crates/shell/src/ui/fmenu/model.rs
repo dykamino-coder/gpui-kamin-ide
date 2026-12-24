@@ -1,20 +1,5 @@
 //! Модель файлового меню: пункты, вклады расширений, гейт when.
 
-/// `nameError` оригинала (`signals/file-context-menu.ts:57-63`) — тексты
-/// ошибок дословные; гоняется на каждый ввод prompt-модалки.
-pub fn name_error(v: &str) -> Option<&'static str> {
-    let t = v.trim();
-    if t.is_empty() {
-        return Some("Name required");
-    }
-    if t.contains('/') || t.contains('\\') {
-        return Some("Name cannot contain path separators");
-    }
-    if t == ".." || t == "." {
-        return Some("Invalid name");
-    }
-    None
-}
 /// Открытое меню: узел + позиция; open_in — развёрнут ли «Open In ▸».
 #[derive(Clone)]
 pub struct FileMenu {

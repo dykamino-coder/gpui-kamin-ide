@@ -914,7 +914,7 @@ export class JsonlWatcher {
             if (!line.terminated) break
             const parsed = parseJsonlLine(line.text)
             if (parsed) {
-              builder.add(parsed, line.start, cache && (() => cache.noteAgent(line.start, line.end)))
+              builder.add(parsed, line.start, line.end, cache && (() => cache.noteAgent(line.start, line.end)))
               // The counters fill here too, so they do not wait for a client.
               this.foldStats(parsed, line.start, line.end)
             }
@@ -1177,7 +1177,7 @@ export class JsonlWatcher {
           bounds.push(idx.length)
         }
         idx.push(line.start, line.end)
-        builder.add(parsed, line.start)
+        builder.add(parsed, line.start, line.end)
         if (!live()) return
         // Stats are reset per replay and re-accumulated, so they fold every
         // record. `onUserEntry` is NOT fired for history: it records a NEW
@@ -1539,7 +1539,7 @@ export class JsonlWatcher {
     for (const [i, parsed] of entries.entries()) {
       const [start, end] = spans[i]!
       if (start < this.indexOffset) continue // already folded by an earlier pass
-      this.indexBuilder.add(parsed, start)
+      this.indexBuilder.add(parsed, start, end)
       this.foldStats(parsed, start, end)
     }
     this.indexOffset = Math.max(this.indexOffset, to)

@@ -164,6 +164,7 @@ pub(crate) fn ext_row(
                 .when(!e.builtin, |actions| {
                     let tx = tx.clone();
                     let ext_id = e.id.clone();
+                    let ext_name = e.display_name.clone();
                     actions.child(
                         // .uninstall: 24×22, hover red 16% + red
                         div()
@@ -183,8 +184,8 @@ pub(crate) fn ext_row(
                             .tooltip(crate::ui::tooltip::tooltip("Uninstall"))
                             .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
                                 cx.stop_propagation();
-                                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UninstallExtension(
-                                    ext_id.clone(),
+                                let _ = tx.try_send(ShellEvent::OpenModal(uninstall_question(
+                                    &ext_id, &ext_name,
                                 )));
                             })
                             .child(crate::ui::icon::codicon("\u{ea81}", 16.0)), // trash: своего кегля нет
@@ -197,6 +198,21 @@ pub(crate) fn ext_row(
     }
     row.into_any_element()
 }
+
+fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
+    crate::ui::modal::Modal {
+        title: "Uninstall extension".into(),
+        body: format!("Uninstall <b>{name}</b>?").into(),
+        confirm_label: "Uninstall".into(),
+        danger: true,
+        prompt: None,
+        cancel_label: None,
+        placeholder: None,
+        validate: None,
+        action: crate::ui::modal::ModalAction::UninstallExtension(id.to_owned()),
+    }
+}
+
 /// .groupHeader: uppercase fs-xs 600 muted, «Title — N».
 pub(crate) fn group_header(title: &str, n: usize, p: &Palette) -> AnyElement {
     div()
