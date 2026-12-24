@@ -1,6 +1,7 @@
 node_modules
 src/ui/node_modules
 dist/dashboard
+dist/server
 !dist/electron
 # KaminIDE (the Tauri/VSIX client) is NOT part of the server image — its Rust
 # target/ + node_modules are GBs and the running app writes to them mid-build
