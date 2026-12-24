@@ -143,7 +143,7 @@ function foldTurn(rows: readonly JsonlEntryData[], from: number, started: boolea
     const steps = rows.slice(i, j)
     const calls = steps.flatMap(toolUses)
     const key = `steps-${String(steps[0]!.uuid ?? `${turn}-${from + i}`)}`
-    timing ??= turnTiming(rows, pauses.spans)
+    timing ??= turnTiming(rows, pauses)
     const last = j > lastStep
     const endMs = last ? timing.end : latestTime(steps)
     const live = running && j === rows.length && pauses.stoppedAt === undefined
@@ -195,7 +195,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     const running = options.working && to === liveEnd
     const turnRows = rows.slice(from, to)
     const fold = () => foldTurn(turnRows, from, started, running, pauses, options)
-    const turn = running ? fold() : foldSettled(turnRows, from, started, pauses.spans, options, fold)
+    const turn = running ? fold() : foldSettled(turnRows, from, started, pauses, options, fold)
     for (const row of turn.out) out.push(row)
     for (const item of turn.folds) folds.set(String(item.uuid), item)
   }

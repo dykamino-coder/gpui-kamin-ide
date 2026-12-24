@@ -9,6 +9,7 @@ import { isToolResultEntry, prettyToolName } from './utils'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 import { recordTime as timeOf } from '@kamin/bridge-client/transcript'
 import { turnEndNotice } from '@kamin/bridge-contracts/turn-end-notice'
+import type { WorkPauses } from './turn-work-pauses'
 
 export function blocks(entry: JsonlEntryData): ContentBlock[] {
   const content = entry.message?.content
@@ -103,6 +104,17 @@ function permissionWait(row: JsonlEntryData): number | undefined {
   return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : undefined
 }
 
+/** When a tool call was answered, and how long it had waited for a permission. */
+export interface ToolAnswer { at?: number; permission?: number }
+
+/** The answers a record carries, by the id of their call. */
+export function toolAnswers(row: JsonlEntryData, into: Map<string, ToolAnswer>): void {
+  for (const block of blocks(row)) {
+    if (block.type === 'tool_result' && block.tool_use_id)
+      into.set(block.tool_use_id, { at: timeOf(row), permission: permissionWait(row) })
+  }
+}
+
 /** Total length of the intervals, overlaps counted once. */
 function covered(spans: Array<[number, number]>): number {
   let total = 0
@@ -118,12 +130,11 @@ function covered(spans: Array<[number, number]>): number {
 /** The turn's waits on the person: closed ones summed (a question or a plan
  *  open until answered, a permission a tool waited for; overlaps once), and
  *  the start of one still open. */
-export function turnTiming(rows: readonly JsonlEntryData[], pauses: ReadonlyArray<readonly [number, number]>) {
+export function turnTiming(rows: readonly JsonlEntryData[], pauses: WorkPauses) {
   let cursor: number | undefined
   let end: number | undefined
   const calls = new Map<string, { at?: number; waiting: boolean }>()
-  const results = new Map<string, { at?: number; permission?: number }>()
-  const spans: Array<[number, number]> = pauses.map(([from, to]) => [from, to])
+  const spans: Array<[number, number]> = pauses.spans.map(([from, to]) => [from, to])
   for (const row of rows) {
     for (const member of timedMembers(row)) {
       const at = timeOf(member)
@@ -135,15 +146,13 @@ export function turnTiming(rows: readonly JsonlEntryData[], pauses: ReadonlyArra
       for (const block of blocks(member)) {
         if (block.type === 'tool_use' && block.id)
           calls.set(block.id, { at, waiting: WAITING_TOOLS.has(prettyToolName(block.name ?? '')) })
-        else if (block.type === 'tool_result' && block.tool_use_id)
-          results.set(block.tool_use_id, { at, permission: permissionWait(member) })
       }
     }
   }
   let waitingSince: number | undefined
   for (const [id, call] of calls) {
     if (call.at === undefined) continue
-    const result = results.get(id)
+    const result = pauses.answers.get(id)
     if (!result) {
       if (call.waiting) waitingSince = Math.min(waitingSince ?? call.at, call.at)
       continue
