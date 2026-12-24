@@ -18,7 +18,8 @@ import {
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
-import { closeTerminalCommands, refuseTerminalCommand, terminalCommandPromptReady } from './terminal-command-receipts'
+import { closeTerminalCommands, refuseTerminalCommand } from './terminal-command-receipts'
+import { terminalCommandPromptReady } from './terminal-command-prompt'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { TerminalInputScreen } from './terminal-input-screen'
@@ -67,9 +68,8 @@ export class SessionCliControl {
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
     /** For a CLI with nativeStatus but no mod, Bridge queues every message (terminal-delivery.ts).
-     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
-     *  or has not returned since Bridge's last hand-off. `turnEnded` permits
-     *  stale-screen recovery, never input without a prompt. */
+     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input or has not returned since
+     *  Bridge's last hand-off. `turnEnded` permits stale-screen recovery, never input without a prompt. */
     options: CliControlOptions = {},
   ) {
     controls.set(session, this)

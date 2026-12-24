@@ -38,10 +38,10 @@ import {
   sessionStartCommand,
   settleTerminalCommand,
   trackTerminalCommand,
-  terminalCommandPromptReady,
   closeTerminalCommands,
   latchTerminalCommandOutcome,
 } from './terminal-command-receipts'
+import { REPORT_GRACE_MS, terminalCommandPromptReady } from './terminal-command-prompt'
 
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
 const B = '7d2c9e40-1f3b-4a55-8e61-2c9b0d4e6f71'
@@ -291,13 +291,35 @@ describe('terminal command receipts', () => {
   })
 
   it('a command without a refusal notification closes on a fresh ready prompt', () => {
-    const s = session()
-    driverSettles(s)
-    trackTerminalCommand(s, 'picker', '/resume old chat', 1)
-    terminalCommandPromptReady(s)
-    terminalCommandPromptReady(s)
-    expect(hasPendingTerminalCommand(s)).toBe(false)
-    expect(sent).toEqual([expect.objectContaining({ id: 'picker', rejected: true })])
+    vi.useFakeTimers()
+    try {
+      const s = session()
+      driverSettles(s)
+      trackTerminalCommand(s, 'picker', '/resume old chat', 1)
+      terminalCommandPromptReady(s)
+      terminalCommandPromptReady(s)
+      expect(sent).toEqual([])
+      vi.advanceTimersByTime(REPORT_GRACE_MS)
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(sent).toEqual([expect.objectContaining({ id: 'picker', rejected: true })])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a /clear whose report comes after the prompt is a completed one', () => {
+    vi.useFakeTimers()
+    try {
+      const s = session()
+      trackTerminalCommand(s, 'clear', '/clear', 1)
+      terminalCommandPromptReady(s)
+      vi.advanceTimersByTime(REPORT_GRACE_MS - 1)
+      expect(settleTerminalCommand(s, 'clear', B)).toBe(true)
+      vi.advanceTimersByTime(REPORT_GRACE_MS)
+      expect(sent).toEqual([expect.objectContaining({ id: 'clear', committed: true })])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('never applies an event to a delivery sent after that event', () => {
