@@ -5,7 +5,14 @@ import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import { serverHealth, serverStartedAt, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
+import {
+  serverHealth,
+  serverStartedAt,
+  serverStatus,
+  isConnected,
+  ptySessions,
+  feedWireRefusal,
+} from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
