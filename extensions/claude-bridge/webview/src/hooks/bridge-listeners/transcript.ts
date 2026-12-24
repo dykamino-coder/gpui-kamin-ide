@@ -176,7 +176,7 @@ export function listenToTranscript(
   const unsubBoundaries = !agentData && !lists ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
     if (isClosedTab(tabId)) return
     if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists }); return }
-    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], agentRows: p.agentRows, lists: p.lists, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
+    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], left: p.left, agentRows: p.agentRows, lists: p.lists, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
   }) ?? (() => {})
 
   // One archived compact segment loaded from the mirror → REPLACE the window

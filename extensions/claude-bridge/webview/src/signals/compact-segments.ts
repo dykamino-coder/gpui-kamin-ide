@@ -3,6 +3,7 @@ import { activeTabId } from './tabs'
 import { jsonlEntriesByTab, getJsonlStructureVersion } from './jsonl'
 import { unchangedPrefix } from './jsonl-structure'
 import { segmentIndexByTab, activeSegmentTsByTab, segCache, type CompactSegment } from './all-segments'
+import { BranchSegments } from '@kamin/bridge-client/transcript'
 import { countConversationMessages } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntryData } from '../types/jsonl'
 
@@ -14,38 +15,57 @@ export { activeSegmentTsByTab }
 // segment indicator always visible without `position: sticky`
 // inside an overflow:auto container.
 
-/** Empty until the first compact boundary. A late answer can change an old
- *  count without moving any boundary, so reuse only a proven store prefix. */
+const within = (at: number | undefined, ranges: readonly [number, number][]): boolean =>
+  at !== undefined && ranges.some(([from, to]) => at >= from && at < to)
+
+const answerOf = (row: JsonlEntryData | undefined): string | undefined =>
+  row?.type === 'assistant' && !row.isSidechain ? row.message?.id : undefined
+
+/** Empty until the first compact boundary or rewind. What the chat left with
+ *  /rewind splits nothing: it stays inside the segment that goes on after it,
+ *  which names its rows in `left`. The rows show that when they are all here;
+ *  the server's index also knows about rows this page has not loaded. */
 export function compactSegmentsFor(id: string | null): CompactSegment[] {
   if (!id) return []
   const entries = jsonlEntriesByTab.value.get(id)
   if (!entries?.length) return []
   const version = getJsonlStructureVersion(id)
+  const left = segmentIndexByTab.value.get(id)?.left
   const hit = segCache.get(id)
-  if (hit?.version === version) return hit.segs
+  if (hit?.version === version && hit.left === left) return hit.segs
 
-  const preserved = hit ? unchangedPrefix(id, hit.version) : 0
-  const previousTail = hit?.segs.at(-1)
-  const extend = previousTail && preserved > previousTail.from
-  const segs = extend ? hit!.segs.slice(0, -1) : []
-  let from = extend ? previousTail.from : 0
-  // Before the first compaction a normal append only scans new entries.
-  const start = hit && preserved >= hit.length ? hit.length : extend ? from + 1 : 0
-  for (let i = start; i < entries.length; i++) {
-    const e = entries[i]!
-    if (e.type !== 'system' || e.subtype !== 'compact_boundary') continue
-    segs.push({ from, to: i, ts: e.timestamp, visibleCount: countConversationMessages(entries.slice(from, i)) })
-    from = i
-  }
-  if (segs.length) {
-    segs.push({ from, to: entries.length, visibleCount: countConversationMessages(entries.slice(from)) })
-  }
+  // A late answer can change an old count without moving any boundary, so
+  // go on only from a proven store prefix. The last row can be read again when
+  // it is still the same answer: with one more part, or stored after live.
+  const known = hit ? unchangedPrefix(id, hit.version) : 0
+  const append = !!hit && (known >= hit.length ||
+    (known === hit.length - 1 && !!hit.answer && answerOf(entries[known]) === hit.answer))
+  const branch = append ? hit.branch : new BranchSegments()
+  for (let i = append ? Math.min(known, hit.length) : 0; i < entries.length; i++) branch.add(entries[i]!, i)
+
+  const told = (row: JsonlEntryData): boolean => !!left && within(row._pos, left)
+  const live = branch.segments.filter((segment, k) => k === 0 || !told(entries[segment.at]!))
+  const anyLeft = branch.left.length > 0 || !!left?.length
+  const segs = live.map((segment, k): CompactSegment => {
+    const next = live[k + 1]
+    const from = segment.at
+    const to = next?.at ?? entries.length
+    const gone = new Set<string>()
+    for (let i = from; anyLeft && i < to; i++) {
+      const row = entries[i]!
+      if (row.uuid && (within(i, branch.left) || told(row))) gone.add(row.uuid)
+    }
+    const visibleCount = left?.length
+      ? countConversationMessages(entries.slice(from, to).filter((row) => !row.uuid || !gone.has(row.uuid)))
+      : segment.count
+    return { from, to, ...(next?.ts && { ts: next.ts }), visibleCount, ...(gone.size && { left: gone }) }
+  })
+  const shown = segs.length > 1 || segs[0]?.left ? segs : []
   segCache.delete(id)
-  segCache.set(id, { version, length: entries.length, segs })
+  segCache.set(id, { version, length: entries.length, segs: shown, branch, answer: answerOf(entries.at(-1)), left })
   if (segCache.size > 8) segCache.delete(segCache.keys().next().value!)
-  return segs
+  return shown
 }
-
 export const compactSegments = computed(() => compactSegmentsFor(activeTabId.value))
 
 export function segmentIndexFor(id: string | null, segs: readonly CompactSegment[]): number {

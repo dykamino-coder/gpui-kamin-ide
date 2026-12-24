@@ -1,0 +1,122 @@
+import type { BranchRow } from './active-branch.js'
+import { ConversationMessageCounter } from './conversation-messages.js'
+import { isMainChatUserEntry, isSubagentRecord, userText } from './transcript-roles.js'
+
+/** The parent key of a chat's first message. */
+const START = ''
+
+/** One conversation between two compactions. */
+export interface BranchSegment {
+  /** Where its boundary row is; 0 for the first one. */
+  at: number
+  ts?: string
+  uuid?: string | undefined
+  /** Its messages, without those a rewind left. */
+  count: number
+}
+/** A place /rewind can return to, named by the row a message was sent after. */
+interface Point {
+  /** Where that message starts, and the segment's count before it. */
+  at: number
+  count: number
+  /** The message itself: a second copy of its row is not a rewind. */
+  message?: string
+}
+
+/** The segments a chat stands on and the parts of its file a /rewind left,
+ *  read row by row.
+ *
+ * `/rewind` writes nothing itself. The next message goes to the end of the file
+ * and names an older row as its parent: one that another message was already
+ * sent after. The file only grows, so all that was written from that other
+ * message up to the new one was left, compactions included.
+ *
+ * Only the places a rewind can return to are kept, so a long chat costs one
+ * entry per message of the person, not one per row. Positions are the caller's:
+ * bytes of the file or indexes of a list. */
+export class BranchSegments {
+  segments: BranchSegment[] = [{ at: 0, count: 0 }]
+  /** The parts that were left, `[from, to)`, in file order. */
+  left: [number, number][] = []
+  private points = new Map<string, Point>()
+  /** A command run right after the rewind writes a caveat before the message. */
+  private caveats = new Map<string, { point: Point; from: number }>()
+  /** Messages the last compaction carried over, until its summary is read. */
+  private kept: { summary: string | undefined; uuids: string[] } | undefined
+  private messages = new ConversationMessageCounter()
+
+  add(row: BranchRow, at: number, end = at + 1): void {
+    if (row.type === 'system' && row.subtype === 'compact_boundary') return this.compact(row, at, end)
+    if (row.__streaming === undefined && row.uuid && !isSubagentRecord(row)) this.follow(row, row.uuid, at, end)
+    this.segments.at(-1)!.count += this.messages.add(row)
+  }
+
+  checkpoint() {
+    return {
+      segments: this.segments,
+      left: this.left,
+      points: [...this.points],
+      caveats: [...this.caveats],
+      kept: this.kept,
+      messages: this.messages.checkpoint(),
+    }
+  }
+
+  static resume(saved: ReturnType<BranchSegments['checkpoint']>): BranchSegments {
+    const branch = new BranchSegments()
+    branch.segments = saved.segments.map((segment) => ({ ...segment }))
+    branch.left = [...saved.left]
+    branch.points = new Map(saved.points.map(([uuid, point]) => [uuid, { ...point }]))
+    branch.caveats = new Map(saved.caveats)
+    branch.kept = saved.kept
+    branch.messages = ConversationMessageCounter.resume(saved.messages)
+    return branch
+  }
+
+  private follow(row: BranchRow, uuid: string, at: number, end: number): void {
+    const parent = row.parentUuid === null ? START : row.parentUuid
+    if (parent !== undefined) {
+      const point = this.points.get(parent)
+      const back = this.caveats.get(parent) ?? (point && { point, from: at })
+      if (isMainChatUserEntry(row)) {
+        if (!back) this.points.set(parent, { at, count: this.segments.at(-1)!.count, message: uuid })
+        else if (back.point.message !== uuid) this.rewind(back.point, back.from, uuid)
+      } else if (back && (this.caveats.has(parent) || isCommandCaveat(row))) this.caveats.set(uuid, back)
+    }
+    if (uuid === this.kept?.summary) this.carryOver(end)
+  }
+
+  private rewind(to: Point, end: number, message: string): void {
+    to.message = message
+    while (this.segments.length > 1 && this.segments.at(-1)!.at >= to.at) this.segments.pop()
+    this.segments.at(-1)!.count = to.count
+    this.messages = new ConversationMessageCounter()
+    while (this.left.length && this.left.at(-1)![0] >= to.at) this.left.pop()
+    this.left.push([to.at, end])
+    for (const [uuid, point] of this.points) if (point.at > to.at) this.points.delete(uuid)
+    this.caveats.clear()
+    this.kept = undefined
+  }
+
+  private compact(row: BranchRow, at: number, end: number): void {
+    if (!row.timestamp) return
+    const tail = row.logicalParentUuid
+    if (tail && !this.points.has(tail)) this.points.set(tail, { at, count: this.segments.at(-1)!.count })
+    this.segments.push({ at, ts: row.timestamp, uuid: row.uuid, count: 0 })
+    this.messages = new ConversationMessageCounter()
+    const { preservedMessages: kept, preservedSegment } = row.compactMetadata ?? {}
+    const uuids = (typeof kept === 'object' && kept.uuids) || (preservedSegment?.tailUuid ? [preservedSegment.tailUuid] : [])
+    this.kept = { summary: preservedSegment?.anchorUuid, uuids }
+    this.carryOver(end)
+  }
+
+  /** The CLI places the messages a compaction kept behind its summary: a rewind
+   *  to one of them returns to there, not to before the compaction. */
+  private carryOver(at: number): void {
+    for (const uuid of this.kept!.uuids) this.points.set(uuid, { at, count: this.segments.at(-1)!.count })
+  }
+}
+
+function isCommandCaveat(row: BranchRow): boolean {
+  return row.type === 'user' && !!row.isMeta && userText(row.message?.content).startsWith('<local-command-caveat>')
+}

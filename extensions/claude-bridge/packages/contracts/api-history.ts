@@ -30,7 +30,7 @@ export interface HistoryApi {
   onOlderPage(cb: (tabId: string, p: Partial<HistoryRange> & { beforePos: number; nextPos?: number | undefined; records: any[]; unavailable?: boolean }) => void): () => void
   /** Ask for the cached server index, including segments outside the live window. */
   requestBoundaries(tabId: string): void
-  onBoundaries(cb: (tabId: string, p: { boundaries: { ts: string }[]; counts: number[] }) => void): () => void
+  onBoundaries(cb: (tabId: string, p: { boundaries: { ts: string }[]; counts: number[]; left?: [number, number][] }) => void): () => void
   /** Load one archived compact segment by TIMESTAMP range [fromTs, toTs) from the
    *  server (empty toTs = to newest). Answer on `onSegmentPage`; the renderer
    *  REPLACES its window with these records. */

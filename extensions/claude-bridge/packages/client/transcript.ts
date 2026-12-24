@@ -43,7 +43,8 @@ export { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS } from './session/trans
 export { projectAgentReplayRow, projectForTools } from './session/tools-projection.js'
 export { RESUME_NOT_FOUND, resumeNotFoundError } from './session/resume-not-found.js'
 export { recentToolUsage } from './session/recent-tool-usage.js'
-export { activeBranchIds, type BranchRow } from './session/active-branch.js'
+export { activeBranchIds, branchView, type BranchRow, type BranchView } from './session/active-branch.js'
+export { BranchSegments } from './session/branch-segments.js'
 export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
 export {
   conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,
