@@ -81,7 +81,7 @@ export function ArchivePages({ tab, before, range }: Props) {
           }
         }
       },
-      { root: host, rootMargin: '650px 0px' },
+      { root: host, rootMargin: '200% 0px' },
     )
     watcher.current = observer
     for (const child of el.children) observer.observe(child)

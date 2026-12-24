@@ -4,21 +4,39 @@
 
 /** No scroll event for this long means that the wheel step is over. */
 const REST_MS = 120
+/** One wheel step takes up to 300 ms in the client. A longer movement is a run of them. */
+const STEP_MS = 450
 
-const movedAt = new WeakMap<HTMLElement, number>()
+type Motion = { from: number; last: number }
+const motions = new WeakMap<HTMLElement, Motion>()
 
 /** The scroll surface moved just now. */
 export function markScroll(host: HTMLElement): void {
-  movedAt.set(host, performance.now())
+  const last = performance.now()
+  const motion = motions.get(host)
+  if (motion && last - motion.last < REST_MS) motion.last = last
+  else motions.set(host, { from: last, last })
 }
 
-/** The reader is about to run out of rows, so the new ones cannot wait. */
-function urgent(host: HTMLElement): boolean {
-  return host.scrollTop <= host.clientHeight / 2
+/** So close to the first drawn row the new ones cannot wait: a wheel step ends
+ *  there, and at zero the browser no longer holds the place. */
+const EDGE_PX = 100
+
+/** A reader who keeps turning the wheel must not run into the edge. In a run of
+ *  steps a lost part of one is not seen, so the rows come a screen ahead. */
+function mustInsert(host: HTMLElement, motion: Motion): boolean {
+  return host.scrollTop <= (motion.last - motion.from > STEP_MS ? host.clientHeight : EDGE_PX)
+}
+
+/** Fewer than two screens are drawn above the reader. A page of history can fold
+ *  into a few lines, so the next one is asked for until this much is there. */
+export function shortAbove(inside: HTMLElement | null): boolean {
+  const host = inside?.closest<HTMLElement>('.chat-panel')
+  return !!host?.clientHeight && host.scrollTop < 2 * host.clientHeight
 }
 
 /** Run `insert` once the chat around `inside` stands still, or at once when the
- *  reader is near the first drawn row. Returns the way to give it up. */
+ *  rows are needed now. Returns the way to give it up. */
 export function insertAtRest(inside: HTMLElement | null, insert: () => void): () => void {
   const host = inside?.closest<HTMLElement>('.chat-panel') ?? inside
   let timer: number | undefined
@@ -28,8 +46,9 @@ export function insertAtRest(inside: HTMLElement | null, insert: () => void): ()
   }
   function check(): void {
     window.clearTimeout(timer)
-    const left = host ? (movedAt.get(host) ?? -Infinity) + REST_MS - performance.now() : 0
-    if (!host || left <= 0 || urgent(host)) {
+    const motion = host && motions.get(host)
+    const left = motion ? motion.last + REST_MS - performance.now() : 0
+    if (!motion || left <= 0 || mustInsert(host, motion)) {
       stop()
       insert()
     } else timer = window.setTimeout(check, left)

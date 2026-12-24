@@ -30,7 +30,7 @@ import { chatRows, liveActivity } from './chat-rows'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
 import { useRestingTail } from './useRestingTail'
 import { useNearRows } from './useNearRows'
-import { insertAtRest } from './scroll-rest'
+import { insertAtRest, shortAbove } from './scroll-rest'
 import { anchorWindowCap } from './scroll-anchor'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
@@ -291,9 +291,11 @@ export function JsonlViewer(): JSX.Element {
   })
 
   useShrinkWindow({ atBottom, cap: renderCap, floor: fillFloor, loadingMore: loadingMoreRef, delay: CAP_SHRINK_DELAY_MS, shrink: setRenderCap })
-  // Release the load lock once the enlarged window has rendered.
+  // Release the load lock once the enlarged window has rendered, and go on until
+  // the reader has room to scroll.
   useEffect(() => {
     loadingMoreRef.current = false
+    if (!chatAtBottom.peek() && shortAbove(containerRef.current)) onNearTop()
   }, [renderCap])
 
   useEffect(() => {
