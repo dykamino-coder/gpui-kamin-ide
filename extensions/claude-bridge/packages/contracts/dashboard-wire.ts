@@ -15,7 +15,6 @@ export type DashboardEventType =
   | 'session:created'
   | 'session:destroyed'
   | 'session:updated'
-  | 'session:tree-updated'
   | 'session:reaped'
   | 'mcp:call'
   | 'request:start'

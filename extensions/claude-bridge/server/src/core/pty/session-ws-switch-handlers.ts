@@ -114,7 +114,6 @@ export async function handleSessionSwitchEngine(
       })
     for (const item of carried.moved) submitText(next.id, item.text, item.id)
     void sendAgentPreferences(ctx.ws, session.tokenId)
-    ctx.broadcastTree(session.tokenId)
   } catch (err) {
     // Superseded (the chat ended meanwhile): its new owner is not ours to touch.
     if (operation && !ctx.ownsStartup(operation)) {

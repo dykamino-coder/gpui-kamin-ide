@@ -22,8 +22,6 @@ test('log boundaries and session events stay consistent across two pages', { tim
     session: { ids: ['api:onSessionTitle', 'event:session:title', 'api:onSessionActivity', 'event:session:activity',
       'api:onSessionUsage', 'event:session:usage', 'api:onAgentSpawned', 'event:agent-spawned'],
       assertion: 'Both pages receive title, hook activity, context usage and child agent identity for the correct tab.' },
-    tree: { ids: ['api:onTreeUpdate', 'event:tree-update', 'api:requestTreeUpdate', 'send:tree:request'],
-      assertion: 'A second request maps server session IDs to local tabs without losing the agent child.' },
   })
   const fixture = await previewFixture(t, { conversations: true })
   const browser = await chromium.launch()
@@ -50,10 +48,9 @@ test('log boundaries and session events stay consistent across two pages', { tim
   await fixture.openPage(b)
   for (const page of pages) await page.evaluate(() => {
     const bridge = window.kaminBridge
-    const data = window.eventsSeen = { logs: [], clears: [], trees: [] }
+    const data = window.eventsSeen = { logs: [], clears: [] }
     bridge.onLogEntry(entry => { if (entry.message.startsWith('Fixture log entry')) data.logs.push(entry) })
     bridge.onLogsCleared(seq => data.clears.push(seq))
-    bridge.onTreeUpdate(tree => data.trees.push(tree))
     bridge.onSessionTitle((tab, title) => { data.title = [tab, title] })
     bridge.onSessionActivity((tab, activity) => { data.activity = [tab, activity] })
     bridge.onSessionUsage((tab, usage) => { data.usage = [tab, usage] })
@@ -152,21 +149,6 @@ test('log boundaries and session events stay consistent across two pages', { tim
       assert.equal(working, true)
       assert.equal(promptReady, false)
     }
-  })
-  await evidence.prove('tree', async () => {
-    const child = { id: 'child', type: 'agent', label: 'reader', children: [] }
-    send({ type: 'session:tree-update', tree: [{ type: 'session', id: sessionId, children: [child] }] })
-    for (const page of pages) {
-      await page.waitForFunction(() => window.eventsSeen.trees.at(-1)?.[0]?.children?.[0]?.id === 'child')
-      const node = await page.evaluate(() => window.eventsSeen.trees.at(-1)[0])
-      assert.equal(node.id, id)
-      assert.deepEqual(node.children, [child])
-    }
-    await b.evaluate(() => { window.eventsSeen.trees = []; window.kaminBridge.requestTreeUpdate() })
-    await b.waitForFunction(() => window.eventsSeen.trees.length)
-    const node = await b.evaluate(() => window.eventsSeen.trees[0][0])
-    assert.equal(node.id, id)
-    assert.deepEqual(node.children, [child])
   })
   await writeFixture(t, browser, 'session-events', { kind: 'partial-session-events', checks: evidence.finish() })
 })

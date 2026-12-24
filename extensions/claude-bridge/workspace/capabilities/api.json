@@ -2089,17 +2089,6 @@
     }
   },
   {
-    "id": "api:onTreeUpdate",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "event:tree-update"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
-    }
-  },
-  {
     "id": "api:openChat",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
@@ -2468,17 +2457,6 @@
     ],
     "sources": {
       "packages/contracts/api-history.ts": 1
-    }
-  },
-  {
-    "id": "api:requestTreeUpdate",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "send:tree:request"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
     }
   },
   {
