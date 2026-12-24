@@ -26,8 +26,7 @@ import { clearRevisionCaches, createRevisionCache } from '../../stats/database/r
 import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-window'
 import type { CardData } from '../../stats/database/cards-overview'
 import { warnLog } from '../../logging'
-import { forgetDigest } from '../../engine/transcript-digest'
-import { UnifiedLog } from '../../conversation/unified-log'
+import { registerSessionDeleteRoute } from './session-delete'
 
 /** Resolve the owning user_name for a sessionId (session_tokens is the
  *  authoritative owner map). Returns undefined if unknown. */
@@ -487,58 +486,7 @@ export function registerStatsRoutes(api: Hono): void {
     return c.json({ url })
   })
 
-  // ── DELETE /api/dashboard/sessions/:sessionId?rmFile=1
-  //    Soft-delete the session (it leaves the lists and counters, its history
-  //    stays). With `?rmFile=1` also unlinks the JSONL file from disk.
-  api.delete('/api/dashboard/sessions/:sessionId', async (c) => {
-    const sessionId = c.req.param('sessionId')
-    const denied = denyForeignUser(c, await sessionOwner(sessionId))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const fs = await import('fs')
-    const db = await getDb()
-    const rmFile = c.req.query('rmFile') === '1'
-
-    // DuckDB run() returns no row counts: count first what the delete will flip.
-    const beforeRow = (
-      await db.runAndReadAll(`SELECT COUNT(*) AS n FROM session_tokens WHERE session_id = ? AND deleted = 0`, [
-        sessionId,
-      ])
-    ).getRowObjects()[0] as { n: bigint | number } | undefined
-    const matched = Number(beforeRow?.n ?? 0)
-    if (matched > 0) {
-      const { writeSessionToken } = await import('../../stats/database/session-owners')
-      // The sweeper may be healing this very row — one writer at a time (write-lock.ts).
-      await writeSessionToken(db, sessionId, () =>
-        db.run(`UPDATE session_tokens SET deleted = 1 WHERE session_id = ?`, [sessionId]),
-      )
-      // The rollup carries the live owner: refresh this session at every level now.
-      const { markRollupSessionsDirty, drainRollup } = await import('../../stats/database/rollup')
-      await markRollupSessionsDirty(db, [sessionId])
-      await drainRollup()
-    }
-
-    let fileRemoved = false
-    if (rmFile) {
-      const row = (
-        await db.runAndReadAll(
-          `SELECT file_path FROM jsonl_offsets WHERE file_path LIKE '%/' || ? || '.jsonl' LIMIT 1`,
-          [sessionId],
-        )
-      ).getRowObjects()[0] as { file_path: string } | undefined
-      if (row?.file_path && fs.existsSync(row.file_path)) {
-        try {
-          fs.unlinkSync(row.file_path)
-          forgetDigest(row.file_path)
-          UnifiedLog.invalidate(row.file_path)
-          fileRemoved = true
-        } catch (error) {
-          warnLog('dashboard JSONL removal failed', { error: String(error) })
-        }
-      }
-    }
-    return c.json({ ok: true, softDeleted: matched > 0, fileRemoved })
-  })
+  registerSessionDeleteRoute(api)
 
   // ── GET /api/dashboard/errors/count — total + last 24h count
   api.get('/api/dashboard/errors/count', async (c) => {
