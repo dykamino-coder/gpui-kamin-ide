@@ -369,7 +369,6 @@ export const costSeries = z.object({
 export const forceQuery = z.object({ force: z.enum(['true', 'false', '1', '0']).optional() })
 export const engineQuery = z.object({ engine: z.enum(['all', ...ADMIN_ENGINES.map((engine) => engine.id)]).optional() })
 export const integerQuery = str.regex(/^-?\d+$/).describe('Integer encoded as a query string')
-export const pageQuery = z.object({ limit: integerQuery.optional(), offset: integerQuery.optional() })
 export const statsQuery = engineQuery.extend({
   range: z.enum(['all', '30d', '7d']).optional(),
   token: str.optional(),

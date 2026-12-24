@@ -1,4 +1,5 @@
 import { firstPrompt } from './codex-resume-first-prompt'
+import { PersonWaits } from './person-waits'
 import { startupStep } from './session-startup'
 import { interruptCodexInput, showCodexStatus, interruptOrLog } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
@@ -91,8 +92,7 @@ export interface CodexSessionDeps {
   recordCompactLink(oldId: string, newId: string): void
   /** Where Claude-compatible transcripts live (tests point it at a temp dir). */
   projectsDir?: string
-  /** A running turn with no codex event (and no tool running) for this long is
-   *  reported as stalled. Default BRIDGE_CODEX_STALL_MS or 5 min. */
+  /** Silence of a running turn (no event, no tool) that is a stall. Default BRIDGE_CODEX_STALL_MS or 5 min. */
   stallMs?: number
 }
 const DEFAULT_STALL_MS = 5 * 60_000
@@ -197,11 +197,10 @@ const contextHash = (text: string): string => createHash('sha256').update(text).
  *  their family, not the identifier the chat runs ("Codex based on GPT-6"). */
 export function modelLine(model: string | null | undefined, effort: string | null | undefined): string {
   if (!model) return ''
-  const level = effort
   return [
     '## Model',
-    `This chat runs on the model \`${model}\`${level ? ` with reasoning effort \`${level}\`` : ''}.`,
-    level
+    `This chat runs on the model \`${model}\`${effort ? ` with reasoning effort \`${effort}\`` : ''}.`,
+    effort
       ? 'These are the settings Bridge requested at this point in the conversation. A later Bridge model line updates them for subsequent turns.'
       : 'When asked which model you are, answer with this exact identifier.',
   ].join('\n')
@@ -278,8 +277,7 @@ type CodexCommandRun = (
   submissionId: string | undefined,
 ) => Promise<string | void>
 
-/** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
- *  them; a returned text is the command's answer in the chat). */
+/** What each command of CODEX_CHAT_COMMANDS does; a returned text is its answer in the chat. */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   model: (binding, args) => binding.modelCommand(args),
   compact: (binding) => binding.compactCommand(),
@@ -725,14 +723,14 @@ export class CodexSessionBinding {
   /** The current thread's transcript (another one after /clear or /resume). */
   private transcript: string
   private readonly projector: CodexTranscriptProjector
+  private readonly waits: PersonWaits
   private lastUsage?: string
   private offEvents: () => void
   private current: CodexAgentSession
   private stream: { id: string; text: string; sentAt: number; timer?: NodeJS.Timeout } | undefined
   private disposed = false
   private stopping = false
-  /** Set while the thread is being resumed on a restarted app-server;
-   *  submissions wait for it instead of failing. */
+  /** Set while the thread resumes on a restarted app-server: submissions wait for it instead of failing. */
   private recovering: Promise<void> | undefined
   // Stall detector: a running turn that emits nothing while no tool runs.
   private turnOpen = false
@@ -758,6 +756,7 @@ export class CodexSessionBinding {
     const { parent: last, usage } = transcriptTail(transcriptPath)
     this.lastUsage = usage
     this.projector = new CodexTranscriptProjector(cwd || undefined, last)
+    this.waits = new PersonWaits(session)
     this.bindNavigation()
     this.subagentCwd = cwd || undefined
     this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, this.subagentCwd)
@@ -843,6 +842,7 @@ export class CodexSessionBinding {
     this.disposed = true
     endCompaction(this.session)
     this.heldSubmissions?.close()
+    this.waits.dispose()
     this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
@@ -1544,7 +1544,7 @@ export class CodexSessionBinding {
   }
 
   private write(event: AgentEvent): void {
-    const entries = this.projector.project(event)
+    const entries = this.waits.onto(this.projector.project(event))
     // A report and its context snapshot are projected together. Remember
     // only a successful write so a failed append can be retried.
     const usage = event.kind === 'usage' ? entries[0]?.uuid : undefined

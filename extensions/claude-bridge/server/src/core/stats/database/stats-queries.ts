@@ -369,7 +369,7 @@ export async function engineRollupStats(
     `SELECT ${who}, model, engine,
       SUM(${TOKEN_SUM}) AS it, SUM(output_tokens) AS ot
     FROM (SELECT * FROM ${modelSource}) WHERE model IS NOT NULL AND model != ''
-    GROUP BY ${group('model, engine')} HAVING SUM(assistant_msgs) > 0 ORDER BY (it + ot) DESC, model, engine`,
+    GROUP BY ${group('model, engine')} HAVING SUM(assistant_msgs) > 0 OR it + ot > 0 ORDER BY (it + ot) DESC, model, engine`,
     params,
   )
   for (const r of models)

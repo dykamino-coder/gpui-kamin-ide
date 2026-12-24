@@ -21,6 +21,7 @@ import { LOST_RUN_REASON } from './mcp-task-lost'
 import { holdTasksForPerson } from './mcp-task-person'
 import { mcpTasks } from './mcp-tasks'
 import { foregroundCallsAnswered } from './mcp-foreground-calls'
+import { noteAsked, personWaitReported } from './person-waits'
 
 /** The client process behind each socket, as its command report names it. */
 const instances = new WeakMap<object, string>()
@@ -77,8 +78,9 @@ export function holdForPerson(
   for (const [requestId, pending] of pendingMcpCalls) {
     if (pending.sessionId !== session.id) continue
     pending.deadline?.human(waiting.has(requestId))
-    if (known?.has(requestId)) pending.asked = waiting.has(requestId)
+    if (known?.has(requestId)) noteAsked(pending, waiting.has(requestId))
   }
+  personWaitReported(session)
   void holdTasksForPerson(mcpTasks, session, waiting, known)
 }
 

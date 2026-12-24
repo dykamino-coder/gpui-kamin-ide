@@ -107,7 +107,7 @@ export function checkToolPermission<D extends string>(
     // The server stops the call's deadline while the report names it as waiting.
     ctx.commandsChanged?.()
     try {
-      emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category })
+      emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now() })
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` })
     }

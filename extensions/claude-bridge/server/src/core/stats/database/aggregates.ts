@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { getDb } from './lifecycle'
+import { usageOwner } from './usage-owner'
 import { lineEngine, type AccountingEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { engineClause, type EngineFilter } from '../engine-filter'
 
@@ -24,7 +25,7 @@ export interface TimeSeriesPoint {
  * Per-user usage timeseries — drives the dashboard UsageChart.
  *
  * Source: `jsonl_events` JOINed with `session_tokens` (deleted chats too:
- * their usage stays their owner's) so the
+ * their usage stays their owner's; a subagent's is its chat owner's) so the
  * series matches the new Stats overview model exactly (same definition
  * of session, same effective-tokens formula). Grouping is by the event's
  * `day` column (already in local time) — no date math on timestamp here.
@@ -94,7 +95,7 @@ export async function getUserTimeSeries(
         MAX(COALESCE(e.output_tokens,0)) as output_tokens
       FROM jsonl_accounting_events e
       INNER JOIN session_tokens st
-        ON st.session_id = e.session_id
+        ON st.session_id = ${usageOwner('e')}
       ${where} AND e.type = 'assistant' AND e.message_id IS NOT NULL
       GROUP BY st.user_name, e.engine, day${granularity === 'hour' ? ', hour' : ''}, e.message_id
     )

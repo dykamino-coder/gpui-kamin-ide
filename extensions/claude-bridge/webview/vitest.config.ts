@@ -1,4 +1,5 @@
 import '../packages/test-support/setup.mjs'
+import { hangGuards } from '../packages/test-support/hang-guards.mjs'
 import { fileURLToPath } from 'node:url'
 
 export default {
@@ -34,8 +35,9 @@ export default {
   // Keep the same root when running outside a full workspace checkout.
   server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
   test: {
+    ...hangGuards,
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
-    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url))],
     include: ['src/**/*.{test,spec}.{ts,tsx}', '../packages/ui/test/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',

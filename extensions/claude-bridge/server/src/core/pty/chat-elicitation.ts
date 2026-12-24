@@ -37,6 +37,7 @@ export function askInChat(
   notice?: ChatQuestionNotice,
 ): Promise<ElicitationResult> {
   const requestId = randomUUID()
+  const askedAt = Date.now()
   return new Promise<ElicitationResult>((resolve, reject) => {
     const cleanup = () => {
       session.pendingElicitations.delete(requestId)
@@ -56,7 +57,7 @@ export function askInChat(
       message: question.message,
       requestedSchema: question.requestedSchema,
       ...(question.permission ? { permission: question.permission } : {}),
-      createdAt: Date.now(),
+      createdAt: askedAt,
       resolve: (result) => {
         cleanup()
         resolve(result)
@@ -68,7 +69,7 @@ export function askInChat(
     })
     signal.addEventListener('abort', abort, { once: true })
     inputActivity(session)
-    sendToClient(session.ws, { type: 'elicitation:request', requestId, ...question })
+    sendToClient(session.ws, { type: 'elicitation:request', requestId, ...question, askedAt })
     eventBus.emit('elicitation:pending', { sessionId: session.id, requestId, message: question.message })
     if (notice) void runObservedLifecycle(session, { event: 'Notification', ...notice })
   })
