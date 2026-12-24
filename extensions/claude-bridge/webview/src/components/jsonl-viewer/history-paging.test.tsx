@@ -145,7 +145,7 @@ it('anchors a newly prepended archive page once without jumping back out of a re
   expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(1)
   // The page is 300 px tall plus the next one-pixel fetch sentinel.
   Object.defineProperty(root.firstElementChild!, 'getBoundingClientRect', {
-    value: () => ({ height: page.dataset.loaded ? 1 + height : parseFloat(page.style.height) || 0 }),
+    value: () => ({ height: page.style.height ? parseFloat(page.style.height) : 1 + height }),
   })
   reply()
   expect(panel.scrollTop).toBe(320)

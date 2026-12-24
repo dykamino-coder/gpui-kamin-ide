@@ -5,7 +5,9 @@
 import { isRpcFrame, type RpcFrame } from "./protocol.js"
 
 export interface MessagePortLike {
-  post(frame: RpcFrame): void
+  /** `refused` hears that the transport could not write this frame. A refusal
+   *  known at once is thrown instead. */
+  post(frame: RpcFrame, refused?: (error: Error) => void): void
   onFrame(fn: (frame: RpcFrame) => void): void
 }
 
@@ -67,9 +69,11 @@ export function openChildPort(): MessagePortLike {
       // пять стеков `write UNKNOWN` из `process.send`). Синхронный бросок
       // по-прежнему идёт вызывающему: очередь вебвью на нём завершает свою
       // пачку как недоставленную, и молчаливой потери кадра больше нет.
-      post: (frame) => {
+      post: (frame, refused) => {
         process.send?.(frame, undefined, undefined, (err) => {
-          if (err) console.warn(`kamin-host: IPC send failed — ${err.message}`)
+          if (!err) return
+          console.warn(`kamin-host: IPC send failed — ${err.message}`)
+          refused?.(err)
         })
       },
       onFrame: (fn) => {

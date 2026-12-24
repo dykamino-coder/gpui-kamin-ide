@@ -35,7 +35,7 @@ describe('the shared Anthropic money formula', () => {
       model: 'claude-haiku-5-5',
       engine: 'claude',
       long_prompt: true,
-      input_tokens: 10n,
+      input_tokens: 10,
       output_tokens: 20,
       cache_read_tokens: 30,
       cache_write_tokens: 40,

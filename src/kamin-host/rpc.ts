@@ -45,12 +45,12 @@ export class RpcEndpoint {
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: (v) => { resolve(v as T) }, reject })
+      // Never sent: nobody will answer this ID.
+      const refused = (error: Error): void => { if (this.pending.delete(id)) reject(error) }
       try {
-        this.port.post({ kind: "req", id, method, params })
+        this.port.post({ kind: "req", id, method, params }, refused)
       } catch (err) {
-        // Never sent: nobody will answer this ID.
-        this.pending.delete(id)
-        reject(err instanceof Error ? err : new Error(String(err)))
+        refused(err instanceof Error ? err : new Error(String(err)))
       }
     })
   }
@@ -100,7 +100,10 @@ export class RpcEndpoint {
     }
     try {
       const value = await handler(...req.params)
-      this.port.post({ kind: "res", id: req.id, ok: true, value })
+      this.port.post({ kind: "res", id: req.id, ok: true, value }, (error) => {
+        // The caller still waits: a short answer may pass where this one did not.
+        this.port.post({ kind: "res", id: req.id, ok: false, error: `the answer was not sent: ${error.message}` })
+      })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       // Код переносит классификацию через границу процесса: обработчик мог
