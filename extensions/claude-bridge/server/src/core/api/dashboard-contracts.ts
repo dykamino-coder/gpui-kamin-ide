@@ -116,7 +116,7 @@ export const dashboardContracts: Contract[] = [
     'POST',
     '/db/retention',
     'Apply statistics retention',
-    z.object({ otelEventsDeleted: s.num, apiErrorsDeleted: s.num }),
+    z.object({ otelEventsDeleted: s.num, otelMetricsDeleted: s.num, apiErrorsDeleted: s.num }),
     admin,
   ),
   d('GET', '/account', 'Claude account summary', s.account, { query: s.forceQuery }),

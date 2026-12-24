@@ -25,22 +25,20 @@ import { registeredTimers } from '../../utils/registered-timers'
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
 // Retention windows. Only tables whose old rows are provably never re-read are
 // aged out (see the DB audit): api_errors (timeseries capped at 30d, recent capped
-// at 500) and otel_events, which older versions stored and nothing reads now.
-// otel_metrics has no reader either, but was kept in full: it goes only with
-// the history its owner deletes.
-const OTEL_EVENTS_RETENTION_DAYS = Number(process.env.OCB_OTEL_EVENTS_DAYS || 30)
+// at 500) and the CLI telemetry older versions stored (otel_events and
+// otel_metrics), which nothing writes or reads now.
+const OTEL_RETENTION_DAYS = Number(process.env.OCB_OTEL_EVENTS_DAYS || 30)
 const API_ERRORS_RETENTION_DAYS = Number(process.env.OCB_API_ERRORS_DAYS || 90)
+export type RetentionResult = Record<'otelEventsDeleted' | 'otelMetricsDeleted' | 'apiErrorsDeleted', number>
 /** Nightly retention: delete provably-unread old rows, then CHECKPOINT to
  *  release their blocks for reuse (stops growth without a full rewrite). */
-export async function runRetention(): Promise<{ otelEventsDeleted: number; apiErrorsDeleted: number }> {
+export async function runRetention(): Promise<RetentionResult> {
   // DELETE + CHECKPOINT need a point with no other write transaction open.
   return withExclusiveDb((db) => retentionOn(db))
 }
 
-async function retentionOn(
-  db: Awaited<ReturnType<typeof getDb>>,
-): Promise<{ otelEventsDeleted: number; apiErrorsDeleted: number }> {
-  const otelCut = new Date(Date.now() - OTEL_EVENTS_RETENTION_DAYS * 86400_000).toISOString()
+async function retentionOn(db: Awaited<ReturnType<typeof getDb>>): Promise<RetentionResult> {
+  const otelCut = new Date(Date.now() - OTEL_RETENTION_DAYS * 86400_000).toISOString()
   const errCut = new Date(Date.now() - API_ERRORS_RETENTION_DAYS * 86400_000).toISOString()
 
   // Count-then-delete per table (DuckDB's run() doesn't surface affected-row
@@ -59,18 +57,20 @@ async function retentionOn(
     }
   }
 
-  const otelEventsDeleted = await ageOut('otel_events', 'timestamp', otelCut)
-  const apiErrorsDeleted = await ageOut('api_errors', 'timestamp', errCut)
-
-  if (otelEventsDeleted + apiErrorsDeleted > 0) {
+  const deleted: RetentionResult = {
+    otelEventsDeleted: await ageOut('otel_events', 'timestamp', otelCut),
+    otelMetricsDeleted: await ageOut('otel_metrics', 'timestamp', otelCut),
+    apiErrorsDeleted: await ageOut('api_errors', 'timestamp', errCut),
+  }
+  if (Object.values(deleted).some((n) => n > 0)) {
     try {
       await db.run(`CHECKPOINT`)
     } catch (err) {
       warnLog('[db-maint] checkpoint failed', { error: String(err) })
     }
   }
-  infoLog('[db-maint] retention complete', { otelEventsDeleted, apiErrorsDeleted })
-  return { otelEventsDeleted, apiErrorsDeleted }
+  infoLog('[db-maint] retention complete', deleted)
+  return deleted
 }
 
 // ── Safe in-process compaction (rewrite + atomic swap) ─────────────────────
