@@ -237,5 +237,7 @@ fn main() {
     // Затем гасим CEF, чтобы дочерние процессы не пережили выход.
     crate::layout_store::flush_now();
     host::webview_html::shutdown();
+    // The host saves and exits while CEF stops.
+    host::connect::stop();
     web::shutdown();
 }

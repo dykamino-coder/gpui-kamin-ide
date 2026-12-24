@@ -102,7 +102,7 @@ pub fn run_once(
     if let Some(folder) = &config.open_folder {
         command.arg(format!("--open-folder={}", folder.display()));
     }
-    let child = match start_owned(&mut command, crate::job::attach) {
+    let mut child = match start_owned(&mut command, crate::job::attach) {
         Ok(child) => child,
         Err(reason) => {
             return Outcome {
@@ -111,6 +111,7 @@ pub fn run_once(
             };
         }
     };
+    state.hold_stdin(&mut child);
     supervise(child, HANDSHAKE_TIMEOUT, &|endpoint| {
         eprintln!("kamin-host ready on port {}", endpoint.port);
         state.set(endpoint.clone());

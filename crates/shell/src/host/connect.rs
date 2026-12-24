@@ -15,6 +15,15 @@ use std::time::Duration;
 pub(crate) use super::webview_resolve::request_view;
 pub use super::webview_resolve::resolve_webview;
 
+static HOST: std::sync::OnceLock<HostState> = std::sync::OnceLock::new();
+
+/// The window is gone: ask the host to save its settings and exit.
+pub fn stop() {
+    if let Some(state) = HOST.get() {
+        state.stop();
+    }
+}
+
 /// Старт всей связки. Дёргается один раз из main.
 pub fn start(tx: Sender<ShellEvent>) {
     let _ = EVENT_TX.set(tx.clone());
@@ -26,7 +35,7 @@ pub fn start(tx: Sender<ShellEvent>) {
     let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&cache_dir);
 
-    let state = HostState::default();
+    let state = HOST.get_or_init(HostState::default).clone();
     let state_for_reconnect = state.clone();
     let tx_endpoint = tx;
 
