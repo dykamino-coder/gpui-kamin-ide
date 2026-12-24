@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { core, h, socket, reloadCore } from './session-admission-fixture'
+import { core, h, restart, socket, reloadCore } from './session-admission-fixture'
 describe('a replacement start', () => {
   it('needs no place of its own and is bounded only by how many overlap at once', async () => {
     const { SessionAdmission } = await import('./session-admission')
@@ -130,7 +130,7 @@ describe('INC-2026-0012 actual core admission', () => {
     const first = await core.createSession(socket, 'tester', 'token')
     first.cliConversationId = 'conversation'
     await core.createSession(socket, 'tester', 'other')
-    const replacement = await core.restartWithModel(first.id, 'test-model', socket, 'tester', 'token')
+    const replacement = await restart(first.id, 'test-model')
     expect(core.sessions.size).toBe(2)
     expect(core.sessions.has(first.id)).toBe(false)
     expect(core.sessions.get(replacement.id)).toBe(replacement)
@@ -225,7 +225,7 @@ describe('INC-2026-0012 actual core admission', () => {
       h.spawn.mockImplementationOnce(() => {
         throw new Error('synthetic start failure')
       })
-    const failed = await core.restartWithModel(first.id, 'new-model', socket, 'tester', 'token').catch((e) => e)
+    const failed = await restart(first.id, 'new-model').catch((e) => e)
     expect(failed).toBeInstanceOf(RestartFailedError)
     expect(failed.message).toContain('synthetic start failure')
     expect(core.sessions.has(first.id)).toBe(false)
