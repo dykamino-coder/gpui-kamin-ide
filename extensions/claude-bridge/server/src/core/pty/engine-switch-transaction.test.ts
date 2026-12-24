@@ -722,10 +722,10 @@ it('attaches the transcript of an engine restarted in place after a switch (mode
   const agy = (await core.switchSessionEngine(source.id, { engine: 'antigravity', model: null }, ws, 'tester', 'tid'))
     .session
   expect(agy.launchConfig?.deferTranscript).toBe(true)
-  const restarted = await core.restartWithModel(agy.id, 'claude-opus-5-5-low', ws, 'tester', 'tid')
+  const low = { model: 'claude-opus-5-5-low', effort: null }
+  const restarted = await core.restartWithSettings(agy.id, low, ws, 'tester', 'tid')
   // A deferred transcript is attached only by a switch commit; a restart has none.
-  expect(restarted.launchConfig?.deferTranscript).toBeFalsy()
-  expect(restarted.launchConfig?.segmentStart).toBeUndefined()
+  expect(restarted.launchConfig).toMatchObject({ deferTranscript: undefined, segmentStart: undefined })
 })
 
 it('gives an engine back the effort it had in this chat, not the level another engine ran on', async () => {
