@@ -3,7 +3,7 @@
 // step-type → payload mappings, proto2 required fields and writer-required
 // proto3 fields from managed-cli.json + verified decision tables.
 import Database from 'better-sqlite3'
-import { ANTIGRAVITY_BRIDGE_RECEIPT_TABLES } from '../pty/antigravity-journal.js'
+import { ANTIGRAVITY_BRIDGE_RECEIPT_TABLES } from '../../src/core/pty/antigravity-journal.js'
 import { effectiveFieldDecision, type EngineDecisionTable } from './field-decisions.js'
 import type { Capture, Field } from './model.js'
 import { wire } from './protobuf.js'

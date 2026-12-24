@@ -1,5 +1,5 @@
-// What the lifecycle journal records. Anything not listed here never enters the file.
-export const EVENTS = new Set([
+/** What the lifecycle journal records. Anything not listed here never enters the file. */
+export const EVENTS = [
   'server_start',
   'server_shutdown',
   'db_requests_dedupe',
@@ -27,6 +27,18 @@ export const EVENTS = new Set([
   'native_sync',
   // A CLI slash command Bridge typed on its own, with its cause (no argument).
   'bridge_command',
+  // The ChatGPT app-server stopped and the thread was resumed on a new one.
+  'codex_recover_start',
+  'codex_recover_done',
+  'codex_recover_failed',
+  // The app-server was replaced and the thread moved; deferred = it stayed.
+  'codex_move_start',
+  'codex_move_done',
+  'codex_move_deferred',
+  'codex_move_failed',
+  // /clear or /resume: the chat continues on another thread.
+  'codex_thread_replaced',
+  'codex_turn_stalled',
   // The Claude CLI's delivery connection (pty/cli-mod-link.ts): silent past its
   // lease, answering again, never connected after the start, not loaded at all,
   // and a message whose delivery the CLI did not confirm.
@@ -35,21 +47,5 @@ export const EVENTS = new Set([
   'cli_mod_not_connected',
   'cli_mod_not_loaded',
   'cli_mod_unconfirmed',
-])
-
-const MOD_SKIPS = new Set(['version', 'probe', 'transport'])
-const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/
-
-/** The checked fields of the cli_mod_* events. */
-export function cliModFields(fields: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {}
-  const take = (name: string, valid: (value: string) => boolean) => {
-    const value = fields[name]
-    if (typeof value === 'string' && valid(value)) out[name] = value
-  }
-  take('cliState', (value) => /^[A-Za-z]$/.test(value))
-  take('modSkip', (value) => MOD_SKIPS.has(value))
-  take('cliVersion', (value) => VERSION.test(value))
-  take('requiredVersion', (value) => VERSION.test(value))
-  return out
-}
+] as const
+export type LifecycleEvent = (typeof EVENTS)[number]

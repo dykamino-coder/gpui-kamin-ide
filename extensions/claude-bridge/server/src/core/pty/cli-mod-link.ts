@@ -5,6 +5,8 @@
 import fs from 'node:fs'
 import type { PtySession } from '../types/pty'
 import { lifecycleLog } from '../logging/lifecycle'
+import type { LifecycleEvent } from '../logging/lifecycle-events'
+import type { LifecycleFields } from '../logging/lifecycle-fields'
 import { registeredTimers } from '../utils/registered-timers'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 import { sendToClient } from './session-io'
@@ -97,7 +99,7 @@ export class CliModLink {
     this.timer.unref?.()
   }
 
-  private log(event: string, fields: Record<string, unknown> = {}): void {
+  private log(event: LifecycleEvent, fields: LifecycleFields = {}): void {
     lifecycleLog(event, { sessionId: this.session.id, silentMs: Date.now() - this.since, ...fields })
   }
 }

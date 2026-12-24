@@ -216,6 +216,35 @@ describe('background sync of the other engines', () => {
     expect(codexCalls.flatMap(uuids)).toEqual(['ask', 'reply'])
   })
 
+  it('goes past a call the engine was killed in once the chat goes on', async () => {
+    const { ref, log, manifest } = await codexRunning()
+    const idle = manifest.segments[0]!
+    idle.syncedTo = log.size()
+    const reply = (uuid: string, content: unknown) => ({
+      type: 'assistant',
+      uuid,
+      parentUuid: null,
+      message: { id: `msg-${uuid}`, role: 'assistant', content },
+    })
+    log.append([
+      line('u2', 'user', 'run it') as never,
+      reply('cut', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }]) as never,
+    ])
+    await syncConversation(ref)
+    expect(uuids()).toEqual(['u2'])
+    log.append([
+      line('u3', 'user', 'go on') as never,
+      reply('a3', [{ type: 'text', text: 'done' }]) as never,
+      line('u4', 'user', 'and more') as never,
+      reply('a4', [{ type: 'text', text: 'done again' }]) as never,
+    ])
+    await syncConversation(ref)
+    expect(uuids()).toEqual(['cut', 'u3', 'a3', 'u4', 'a4'])
+    expect(idle.syncedTo).toBe(log.size())
+    await syncConversation(ref)
+    expect(holder.sync).toHaveBeenCalledTimes(2)
+  })
+
   it('does not delay another engine while waiting for a Codex batch', async () => {
     const { ref, log, idle, manifest } = await backgroundCodex()
     const other = { ...idle, engine: 'claude' as const, nativeId: NATIVE, settingsDir: idle.settingsDir + '-other' }

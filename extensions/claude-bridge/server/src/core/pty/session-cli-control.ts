@@ -18,7 +18,8 @@ import {
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
-import { closeTerminalCommands, refuseTerminalCommand, terminalCommandPromptReady } from './terminal-command-receipts'
+import { closeTerminalCommands, refuseTerminalCommand } from './terminal-command-receipts'
+import { terminalCommandPromptReady } from './terminal-command-prompt'
 import type { CliModTransport } from './cli-mod-transport'
 import { CliModLink } from './cli-mod-link'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -67,9 +68,8 @@ export class SessionCliControl {
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
     /** For a CLI with nativeStatus but no mod, Bridge queues every message (terminal-delivery.ts).
-     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
-     *  or has not returned since Bridge's last hand-off. `turnEnded` permits
-     *  stale-screen recovery, never input without a prompt. */
+     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input or has not returned since
+     *  Bridge's last hand-off. `turnEnded` permits stale-screen recovery, never input without a prompt. */
     options: CliControlOptions = {},
   ) {
     controls.set(session, this)
@@ -153,7 +153,7 @@ export class SessionCliControl {
         mod,
         () => this.osc,
         () => (!this.busy() ? undefined : !this.modTurnWorking() ? 'command' : this.compacting ? 'compacting' : 'turn'),
-        () => this.stop.note(),
+        this.stop,
       )
       mod.onInputState = (state) => {
         if (!ownsTerminal()) return

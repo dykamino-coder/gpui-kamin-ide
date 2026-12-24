@@ -29,6 +29,7 @@ pub fn find_in_files(
     active: usize,
     query_len: usize,
     busy: bool,
+    reveal: &crate::ui::row_reveal::RowReveal,
     input: &Entity<InputState>,
     viewport_w: f32,
     viewport_h: f32,
@@ -57,9 +58,9 @@ pub fn find_in_files(
         .flex()
         .flex_col()
         .pb(px(m::SPACE_2))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar_with(&reveal.scroll);
     for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-        list = list.child(hit_row(i, h, i == active, tx, p));
+        list = list.child(hit_row(i, h, i == active, reveal, tx, p));
     }
 
     picker_frame::keys(

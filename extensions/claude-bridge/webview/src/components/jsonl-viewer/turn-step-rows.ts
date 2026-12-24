@@ -46,6 +46,8 @@ export function staysOut(entry: JsonlEntryData): boolean {
   if (kind === 'human' || kind === 'assistant' || kind === 'action') return true
   // An engine error that ended the turn is its last word (contracts turn-end-notice.ts).
   if (turnEndNotice(entry)) return true
+  // The end of a compaction: what the person waited for, with its saving.
+  if (entry.type === 'system' && entry.subtype === 'compact_boundary') return true
   // A model may verify the generated picture with another tool before answering.
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
   return toolUses(entry).some(isReaderTool)

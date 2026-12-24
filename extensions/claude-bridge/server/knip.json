@@ -4,11 +4,18 @@
     "bin/*.ts",
     "bench/**/*.ts",
     "test-support/**/*.{mjs,mts}",
+    "test-support/native-format-map/{main,*.test,*.test-support}.ts",
     "src/cli-mod/hooks/*.js",
     "src/**/*.test.ts",
     "src/**/*.test-support.ts"
   ],
-  "project": ["src/**/*.{ts,mts,js,mjs}", "bin/**/*.ts", "bench/**/*.ts", "test-support/**/*.{mjs,mts}"],
+  "project": [
+    "src/**/*.{ts,mts,js,mjs}",
+    "bin/**/*.ts",
+    "bench/**/*.ts",
+    "test-support/**/*.{mjs,mts}",
+    "test-support/native-format-map/*.ts"
+  ],
   "ignore": ["src/ui/**"],
   "ignoreIssues": {
     "src/shared/**": ["exports", "types"]

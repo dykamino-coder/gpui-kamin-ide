@@ -48,13 +48,13 @@ describe('turn steps fold', () => {
     expect(workedText(fold._turnSteps.endMs! - fold._turnSteps.startMs!)).toBe('3 min 10 s')
   })
 
-  it('keeps a question visible and folds errors and compaction in service order', () => {
+  it('keeps a question and a finished compaction visible and folds errors in service order', () => {
     const ask = tools('q', 5, 'AskUserQuestion', { questions: [] })
     const error: JsonlEntryData = { type: 'system', subtype: 'api_error', uuid: 'err', timestamp: at(20) } as JsonlEntryData
     const compact: JsonlEntryData = { type: 'system', subtype: 'compact_boundary', uuid: 'cb', timestamp: at(30) } as JsonlEntryData
     const rows = [prompt('p', 0), tools('a', 1), ask, tools('b', 6), error, compact, tools('c', 31), say('ans', 40, 'ok')]
     expect(keys(foldTurnSteps(rows, { working: false }).rows)).toEqual(
-      ['p', '[tool-group-a]', 'tool-group-q', '[tool-group-b,err,cb,tool-group-c]', 'ans'],
+      ['p', '[tool-group-a]', 'tool-group-q', '[tool-group-b,err]', 'cb', '[tool-group-c]', 'ans'],
     )
   })
 

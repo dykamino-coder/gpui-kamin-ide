@@ -110,18 +110,6 @@
     }
   },
   {
-    "id": "api:checkMicAccess",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.",
-    "evidence": "webview/src/hooks/useVoiceInput.ts",
-    "routes": [
-      "invoke:mic:check-access"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:chooseNewConversation",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1192,30 +1180,6 @@
     }
   },
   {
-    "id": "api:nativeMicStart",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.",
-    "evidence": "webview/src/hooks/useVoiceInput.ts",
-    "routes": [
-      "invoke:native-mic:start"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
-    "id": "api:nativeMicStop",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.",
-    "evidence": "webview/src/hooks/useVoiceInput.ts",
-    "routes": [
-      "invoke:native-mic:stop"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:newAgentSession",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Opens a new KaminIDE native session on the other agent; the browser host has no KaminIDE session list (browser GPT chats are a follow-up).",
@@ -2089,17 +2053,6 @@
     }
   },
   {
-    "id": "api:onTreeUpdate",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "event:tree-update"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
-    }
-  },
-  {
     "id": "api:openChat",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
@@ -2471,17 +2424,6 @@
     }
   },
   {
-    "id": "api:requestTreeUpdate",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "send:tree:request"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
-    }
-  },
-  {
     "id": "api:resize",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2700,18 +2642,6 @@
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1
-    }
-  },
-  {
-    "id": "api:sendTeamMessage",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Obsolete unregistered client compatibility call; CLI native SendMessage owns team mailboxes in the server container.",
-    "evidence": "server/src/core/pty/session-env.ts",
-    "routes": [
-      "invoke:send-team-message"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
     }
   },
   {

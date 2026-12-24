@@ -8,6 +8,7 @@
 
 mod containing;
 pub use containing::restore_containing_block;
+mod contents;
 mod edges;
 use edges::drop_inline_side;
 mod flush;
@@ -75,13 +76,12 @@ pub fn split_block_in_inline_dir(nodes: &[Node], parent_rtl: bool) -> Cow<'_, [N
                      last: bool| {
             flush_inline(piece, out, hosts, first, last, e, edges, has_edge)
         };
-        // Split inner ancestors first, then join their inline continuations
-        // to this ancestor's fragments on either side of the actual block.
-        let kids = split_block_in_inline_dir(&e.children, own_rtl);
+        // Inner ancestors split first; their continuations join this one's fragments.
+        let opened = contents::open(&e.children, own_rtl);
+        let kids = split_block_in_inline_dir(&opened, own_rtl);
         let mut first = true;
         for child in kids.iter() {
-            // CSS 2.1 section 9.2.1.1 breaks inline ancestors around the
-            // actual block, not around each descendant's continuation.
+            // §9.2.1.1 breaks around the block, not around a descendant's continuation.
             if let Node::Element(anon) = child
                 && anon.tag == "anon-block"
             {

@@ -3,7 +3,7 @@
 // and the compact human-maintained `data/decision-overrides.json`.
 import fs from 'node:fs'
 import path from 'node:path'
-import { stepKind } from '../pty/antigravity-steps.js'
+import { stepKind } from '../../src/core/pty/antigravity-steps.js'
 import type { DefinitionDecision, EngineDecisionTable, FieldDecision } from './field-decisions.js'
 import { engines, protobufStepEnum, type Capture, type Engine, type Snapshot } from './model.js'
 

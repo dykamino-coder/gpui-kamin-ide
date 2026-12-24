@@ -43,7 +43,7 @@ export function SyncFileViewer({ selected, fileData, fileLoading, fileError }: P
           <div
             class="markdown-body"
             style="font-size:var(--fs-sm);line-height:1.55"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(fileData.content) }}
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(fileData.content, { document: true }) }}
           />
         ) : fileData && (
           <pre style="margin:0;color:var(--text-primary);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word">{fileData.content}</pre>

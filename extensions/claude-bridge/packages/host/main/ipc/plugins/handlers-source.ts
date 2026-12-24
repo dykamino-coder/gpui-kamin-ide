@@ -2,42 +2,25 @@
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import path from 'path'
-import fs from 'fs'
 import { PluginCatalog } from '../../plugins/catalog'
 import { readKnownMarketplaces } from '../../marketplace/known-store'
+import { declaredFiles } from '../../plugins/declared-files'
 import { resolvePluginSource } from '../../plugins/source'
-import { pullSubClone, syncPluginCacheFromSubClone } from '../../plugins/sub-clone'
+import { updatePluginSource, syncPluginCacheFromSubClone } from '../../plugins/sub-clone'
 import { installPluginCache, reviewPublication } from './handlers-install'
-
-async function pluginSource(pluginName: string, marketplace: string) {
-  const catalog = new PluginCatalog()
-  const root = catalog.root(marketplace)
-  if (!root) throw new Error('Marketplace not found')
-  const entry = catalog.entry(pluginName, marketplace)
-  // A failed declared source must never fall back to copying a different
-  // folder over the last working plugin.
-  if (entry?.source) {
-    const result = await resolvePluginSource(entry, marketplace, root)
-    if (!result.dir) throw new Error(result.error ?? 'Plugin source unavailable')
-    return result.dir
-  }
-  const child = path.join(root, pluginName)
-  return fs.existsSync(child) ? child : root
-}
 
 export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:get-source-path', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) =>
-    pluginSource(name, marketplace).catch(() => null))
+    declaredFiles(name, marketplace, { download: false }).then(files => files.source, () => null))
 
   ipcMain.handle('plugins:sync-cache', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) => {
-    const source = await pluginSource(name, marketplace)
-    const { version, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true })
+    const files = await declaredFiles(name, marketplace)
+    const { version, cacheDir } = await installPluginCache({ name, marketplace, ...files, preserveEnabled: true })
     await reloadMcp()
     return { version, cacheDir }
   })
 
-  // Resolve the declared source again. A failed clone never owns the final directory.
+  // Download the declared source (a preview before the install, or once more after a failure).
   ipcMain.handle('plugins:retry-plugin-source', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string) => {
     try {
       const catalog = new PluginCatalog()
@@ -52,7 +35,7 @@ export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
     }
   })
 
-  // Pull a git-sourced plugin's sub-clone and refresh its installed cache.
+  // Update a git-sourced plugin's files and refresh its installed cache.
   // UI "Update" button on the plugin card invokes this. Returns:
   //   { ok, changed?, version?, error? }
   ipcMain.handle('plugins:refresh-plugin-source', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string) => {
@@ -60,19 +43,17 @@ export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
     try { baseDir = readKnownMarketplaces()[marketplace]?.installLocation }
     catch { return { ok: false, error: 'known_marketplaces.json malformed' } }
     if (!baseDir) return { ok: false, error: 'Marketplace not found' }
-    const pullResult = await pullSubClone(baseDir, pluginName)
-    if (!pullResult.ok) {
-      return { ok: false, error: pullResult.error || 'git pull failed' }
+    const update = await updatePluginSource(baseDir, marketplace, pluginName)
+    if (!update.ok) return { ok: false, error: update.error || 'Download failed' }
+    if (update.skipped) {
+      return { ok: true, changed: false, skipped: update.skipped, note: 'The plugin does not come from a Git repository of its own' }
     }
-    if (pullResult.skipped) {
-      return { ok: true, changed: false, skipped: pullResult.skipped, note: 'Plugin source is not a git checkout — nothing to pull' }
-    }
-    const sync = await syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, pullResult.revision)
-    if (!sync.ok) return { ok: false, changed: pullResult.changed, error: 'Cache sync failed: ' + sync.error }
+    const sync = await syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, update.revision, update.dir)
+    if (!sync.ok) return { ok: false, changed: false, error: 'Cache sync failed: ' + sync.error }
     if (sync.publication) {
       await reviewPublication(sync.publication)
       await reloadMcp()
     }
-    return { ok: true, changed: !!(pullResult.changed || sync.changed), version: sync.version }
+    return { ok: true, changed: sync.changed, version: sync.version }
   })
 }

@@ -42,6 +42,7 @@ pub(crate) fn symbol_row(
     h: &SymbolHit,
     first: bool,
     light: bool,
+    reveal: &crate::ui::row_reveal::RowReveal,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -73,6 +74,8 @@ pub(crate) fn symbol_row(
     // `<li>` без `tabIndex` (`WorkspaceSymbols.tsx:94`) — не таб-стоп
     div()
         .id(SharedString::from(format!("ws-{}-{}", h.uri, h.name)))
+        .relative()
+        .when(first, |row| row.child(reveal.marker()))
         .flex()
         .items_baseline()
         .gap(px(m::SPACE_2))

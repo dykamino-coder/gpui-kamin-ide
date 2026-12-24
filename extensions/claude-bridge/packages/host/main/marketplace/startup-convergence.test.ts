@@ -3,10 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { refreshAllMarketplaces } from './refresh'
-const fixture = vi.hoisted(() => ({ home: '', failingPull: false }))
+const fixture = vi.hoisted(() => ({ home: '', failingPull: false, failingFetch: false }))
 vi.mock('os', async original => ({ ...(await original<typeof import('node:os')>()), default: { ...(await original<typeof import('node:os')>()), homedir: () => fixture.home } }))
 vi.mock('../lib/git-async', () => ({runGit: async (args: string[]) => {
- if (fixture.failingPull) throw new Error('Synthetic offline failure')
+ if (fixture.failingPull || (fixture.failingFetch && args[0] === 'fetch')) throw new Error('Synthetic offline failure')
  return {stdout: args[0] === 'rev-parse' ? 'a'.repeat(40) + '\n' : 'Already up to date.', stderr:'', code:0}
 }}))
 vi.mock('../hooks/emit-bridge-event', () => ({emitBridgeHookEvent: vi.fn()}))
@@ -21,13 +21,15 @@ function setup(options: { autoUpdate?: boolean; git?: boolean; directory?: boole
  if (options.git !== false) fs.mkdirSync(path.join(source, '.git'))
  fs.writeFileSync(path.join(source, '.claude-plugin', 'plugin.json'), JSON.stringify({name:'synthetic',version:'2.0.0'}))
  fs.writeFileSync(path.join(source, 'payload.txt'), 'new source bytes')
+ fs.mkdirSync(path.join(market, '.claude-plugin'))
+ fs.writeFileSync(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({plugins:[{name:'synthetic',source:{source:'url',url:'https://example.invalid/synthetic.git'}}]}))
  fs.mkdirSync(plugins, {recursive:true})
  fs.writeFileSync(path.join(plugins,'known_marketplaces.json'), JSON.stringify({fixture:{installLocation:market, autoUpdate:options.autoUpdate, source:{source:options.directory ? 'directory':'git'}}}))
  const oldCache = path.join(plugins, 'cache', 'fixture', 'synthetic', '1.0.0')
  fs.mkdirSync(oldCache,{recursive:true}); fs.writeFileSync(path.join(oldCache,'payload.txt'),'old installed bytes')
  fs.writeFileSync(installed,JSON.stringify({version:2,plugins:options.installed === false ? {} : {'synthetic@fixture':[{version:'1.0.0',installPath:oldCache,scope:'user',installedAt:'2026-01-01'}]}}))
 }
-beforeEach(() => {root=fs.mkdtempSync(path.join(os.tmpdir(),'inc-0044-')); fixture.home=root; fixture.failingPull=false; plugins=path.join(root,'.claude','plugins');installed=path.join(plugins,'installed_plugins.json')})
+beforeEach(() => {root=fs.mkdtempSync(path.join(os.tmpdir(),'inc-0044-')); fixture.home=root; fixture.failingPull=false; fixture.failingFetch=false; plugins=path.join(root,'.claude','plugins');installed=path.join(plugins,'installed_plugins.json')})
 afterEach(() => {vi.restoreAllMocks(); const resolved=path.resolve(root); if(path.dirname(resolved)!==path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('inc-0044-')) throw new Error('Unexpected fixture cleanup path'); fs.rmSync(resolved,{recursive:true,force:true})})
 describe('startup source/cache convergence (INC-2026-0044)', () => {
  it('repairs an older installed cache after an already advanced source has an unchanged pull', async () => {
@@ -78,9 +80,11 @@ describe('startup source/cache convergence (INC-2026-0044)', () => {
  it('does not overwrite installed data on a failed pull', async () => {
   setup(); fixture.failingPull=true;const before=fs.readFileSync(installed,'utf8');expect((await refreshAllMarketplaces()).ok).toBe(false);expect(fs.readFileSync(installed,'utf8')).toBe(before)
  })
- it('preserves a missing sub-clone and continues independent marketplaces after cache failure', async () => {
+ it('keeps the installed copy when its source cannot be downloaded again, and continues independent marketplaces after cache failure', async () => {
   setup(); fs.renameSync(source,path.join(root,'absent-source'))
-  const before=fs.readFileSync(installed,'utf8');await refreshAllMarketplaces();expect(fs.readFileSync(installed,'utf8')).toBe(before)
+  fixture.failingFetch=true
+  const before=fs.readFileSync(installed,'utf8');expect((await refreshAllMarketplaces()).ok).toBe(false);expect(fs.readFileSync(installed,'utf8')).toBe(before)
+  fixture.failingFetch=false
   fs.renameSync(path.join(root,'absent-source'),source)
   const known=path.join(plugins,'known_marketplaces.json');const data=JSON.parse(fs.readFileSync(known,'utf8'))
   const second=path.join(root,'second-market');fs.mkdirSync(second);data.second={installLocation:second,source:{source:'git'}};fs.writeFileSync(known,JSON.stringify(data))

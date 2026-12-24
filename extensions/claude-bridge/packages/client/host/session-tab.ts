@@ -267,7 +267,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       port: this.permissions.host.port, permissions: this.permissions,
       state: () => this.state, conversationId: () => this.conversationId, identityHeld: () => !!this.identityHold,
       disposed: () => this.disposed, rendererMuted: () => this.rendererMuted, socket: () => this.ws,
-      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => this.tabHooks.currentTree(),
+      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg),
       replayHandoff: () => this.desk.handoff.replay(),
     })
     this.commands = ports.commands(
@@ -920,10 +920,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
           if (engines.length) this.tabHooks.engines = engines
-        },
-        notifyTreeUpdate: (tree) => {
-          this.tabHooks.lastTree = tree
-          emitPageEvent(this.window.webContents, 'tree-update', this.tabHooks.currentTree())
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
           this.idleTracker.track(rawTitle, isWorking, hookDriven),

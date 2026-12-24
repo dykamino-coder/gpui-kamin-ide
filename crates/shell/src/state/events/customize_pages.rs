@@ -129,7 +129,7 @@ impl RootView {
                 self.update_available = Some(info);
             }
             ShellEvent::Cz(CzEvent::KeybindingsList(items)) => {
-                self.contrib_keys = crate::contrib_keys::build_map(&items);
+                self.contrib_keys = crate::contrib_keys::Bindings::new(&items);
             }
             ShellEvent::Cz(CzEvent::CustomizePages(pages)) => {
                 // Contributed-страницы обязаны попасть в реестр известных

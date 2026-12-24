@@ -21,7 +21,7 @@ function trackPending(tabs: Map<string, Set<string>>, tabId: string, id: string)
   else tabs.set(tabId, new Set([id]))
 }
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
-const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
+const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
@@ -437,7 +437,7 @@ export class WorkspacePresentation {
   forgetSessions(): void {
     this.questions.forgetSessions()
     this.engines.clear()
-    for (const [key, frame] of this.latest) if (key === 'tree-update' || !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
+    for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.returns.clear()
     this.submissions.clear()
     this.awaitingDisk.clear()
