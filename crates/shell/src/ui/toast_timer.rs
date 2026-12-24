@@ -9,8 +9,9 @@ use std::time::Instant;
 use super::anim_tick::Deadline;
 
 const RESUME_GRACE_MS: u32 = 2000;
-/// How often the bar of the time left moves: about a pixel at a time.
-pub const PROGRESS_STEP_MS: u32 = 33;
+/// How often the bar of the time left moves: two or three pixels at a time.
+/// Every step redraws the window, so twice as often costs twice the CPU.
+pub const PROGRESS_STEP_MS: u32 = 66;
 
 struct Countdown {
     last_ms: u32,
