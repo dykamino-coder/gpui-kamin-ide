@@ -3,11 +3,13 @@ export interface CachedSegmentIndex {
   boundaries: { ts: string }[]
   counts: number[]
   agentRows?: unknown[]
+  /** The Todos and Plan lists of the whole transcript (server task-history-index). */
+  lists?: object | undefined
   /** Every child agent of the session (server child-agent-index.ts). */
   childAgents?: unknown[]
 }
 
-/** Agent metadata (`agentRows`, `childAgents`) is sent only when it changed:
+/** Lists and agent metadata are sent only when they changed:
  *  an index without it keeps the last one. A null index (a new conversation)
  *  drops everything. */
 export function mergeSegmentIndex(
@@ -17,6 +19,7 @@ export function mergeSegmentIndex(
   if (!index || !prev) return index
   return {
     ...(prev.agentRows && { agentRows: prev.agentRows }),
+    ...(prev.lists && { lists: prev.lists }),
     ...(prev.childAgents && { childAgents: prev.childAgents }),
     ...index,
   }

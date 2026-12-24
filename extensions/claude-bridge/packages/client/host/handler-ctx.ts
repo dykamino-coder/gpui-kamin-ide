@@ -69,12 +69,11 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     appendDownloadChunk: (value) => history.download.chunk(value),
     endDownload: (value) => history.download.end(value),
     pushJsonlCache: (entries, replay) => history.pushJsonlCache(entries, replay),
-    getCachedJsonl: () => history.cachedJsonlEntries,
     streams: history.streams,
     pushSubagentCache: (key, agentName, agentId, entries) => {
       history.cachedSubagentEntries.push(key, agentName, agentId, entries)
     },
-    setCachedJsonlStatus: (status) => { history.cachedJsonlStatus = status },
+    setCachedJsonlStatus: (status) => history.setStatus(status),
     setSegmentIndex: (index) => history.setSegmentIndex(index),
     isIntentionallyDisconnected: () => core.isIntentionallyDisconnected(),
     notifyAuthenticated: () => {
