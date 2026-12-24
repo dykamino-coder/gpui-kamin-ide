@@ -68719,23 +68719,21 @@ function begin(state, kind) {
   const own = ++counts[kind];
   return () => counts[kind] === own;
 }
-var describe = (failed2) => failed2.size ? `Catalog refresh failed: ${[...failed2].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
+var describe = (failed2) => failed2.size ? `Not read: ${[...failed2].map(([kind, error]) => `${kind} (${error})`).join("; ")}` : void 0;
 var messageOf = (error) => error instanceof Error ? error.message : String(error ?? "unknown error");
 function report(ctx, state, kind, error) {
   const failed2 = failures2.get(state) ?? /* @__PURE__ */ new Map();
   failures2.set(state, failed2);
-  const before = describe(failed2);
   if (!error) failed2.delete(kind);
   else {
     const message = messageOf(error.reason);
     failed2.set(kind, message);
     console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
   }
-  const after = describe(failed2);
-  if (after !== before && (state.error === void 0 || state.error === before)) {
-    state.error = after;
-    ctx.notifyChanged();
-  }
+  const warning = describe(failed2);
+  if (warning === state.warning) return;
+  state.warning = warning;
+  ctx.notifyChanged();
 }
 async function refreshCatalog(ctx, id, state, kind) {
   const current2 = begin(state, kind);
@@ -68753,6 +68751,7 @@ async function refreshCatalog(ctx, id, state, kind) {
 }
 async function loadContent(ctx, id, state) {
   failures2.delete(state);
+  state.warning = void 0;
   await Promise.all(["resources", "prompts"].filter((kind) => state.capabilities && kind in state.capabilities).map((kind) => refreshCatalog(ctx, id, state, kind)));
 }
 function apply(state, kind, items) {
@@ -69929,6 +69928,7 @@ function teardownServer(state) {
   state.resources = [];
   state.resourceTemplates = [];
   state.prompts = [];
+  state.warning = void 0;
   state.capabilities = {};
   state.inputBuffer = "";
 }
@@ -71272,6 +71272,7 @@ var McpServerManager = class {
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
       error: s.error,
+      warning: s.warning,
       protocolVersion: s.protocolVersion,
       revisionRefusal: s.revisionRefusal,
       start: startReport(s, this.lazy.of(s)?.length)

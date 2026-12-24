@@ -51,12 +51,13 @@ describe('MCP catalog refresh', () => {
     notify('notifications/tools/list_changed')
     replies[0].reject(new Error('server went away'))
     await settle()
-    expect(state.error).toMatch(/tools.*server went away/)
+    expect(state.warning).toMatch(/tools.*server went away/)
+    expect(state.error).toBeUndefined()
     expect(ctx.notifyChanged).toHaveBeenCalled()
     notify('notifications/tools/list_changed')
     replies[1].resolve({ tools: [{ name: 'back' }] })
     await settle()
-    expect(state.error).toBeUndefined()
+    expect(state.warning).toBeUndefined()
     expect(state.tools).toEqual(['back'])
   })
 
@@ -67,7 +68,7 @@ describe('MCP catalog refresh', () => {
     replies.find(reply => reply.method === 'resources/templates/list')!.reject(new Error('templates broke'))
     await settle()
     expect(state.resources.map(resource => resource.uri)).toEqual(['file:///a'])
-    expect(state.error).toMatch(/templates broke/)
+    expect(state.warning).toMatch(/templates broke/)
   })
 })
 
@@ -82,7 +83,8 @@ describe('MCP lists read at the connect', () => {
     await loaded
     await settle()
     expect(state.resources).toHaveLength(1)
-    expect(state.error).toMatch(/prompts: prompts timed out/)
+    expect(state.warning).toMatch(/prompts \(prompts timed out\)/)
+    expect(state.error).toBeUndefined()
   })
 
   it('takes an unknown list for an empty one', async () => {
@@ -93,7 +95,7 @@ describe('MCP lists read at the connect', () => {
     replies.find(reply => reply.method === 'resources/templates/list')!.reject(new McpRpcError({ code: -32601, message: 'no such thing' }))
     await loaded
     expect(state.resources).toHaveLength(1)
-    expect(state.error).toBeUndefined()
+    expect(state.warning).toBeUndefined()
   })
 
   it('a connector switched off during the read gets neither the list nor an error', async () => {
@@ -103,6 +105,6 @@ describe('MCP lists read at the connect', () => {
     state.status = 'disconnected'
     replies[0].reject(new Error('Server disconnected'))
     await loaded
-    expect(state.error).toBeUndefined()
+    expect(state.warning).toBeUndefined()
   })
 })

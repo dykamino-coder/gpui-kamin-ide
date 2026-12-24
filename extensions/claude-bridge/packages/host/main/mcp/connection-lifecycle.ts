@@ -42,6 +42,7 @@ export function teardownServer(state: McpServerState | undefined): void {
   state.resources = []
   state.resourceTemplates = []
   state.prompts = []
+  state.warning = undefined
   state.capabilities = {}
   state.inputBuffer = ''
 }

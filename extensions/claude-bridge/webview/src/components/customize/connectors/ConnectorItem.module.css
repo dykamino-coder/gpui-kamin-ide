@@ -58,3 +58,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.warning {
+  color: var(--accent-yellow);
+}
+
+.warning i {
+  margin-right: 4px;
+}

@@ -222,7 +222,7 @@ export class McpServerManager {
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, start: startReport(s, this.lazy.of(s)?.length),
+      error: s.error, warning: s.warning, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, start: startReport(s, this.lazy.of(s)?.length),
     }))
   }
 

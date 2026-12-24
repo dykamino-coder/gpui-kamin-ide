@@ -17,7 +17,7 @@ type Item = Record<string, any>
 
 /** Each refresh of a list starts a new read; only the newest may apply. */
 const generations = new WeakMap<McpServerState, Record<Catalog, number>>()
-/** Reads that failed, by catalog; shown as the server's error until one succeeds. */
+/** Reads that failed, by catalog; the server's warning until one succeeds. */
 const failures = new WeakMap<McpServerState, Map<Catalog, string>>()
 
 function begin(state: McpServerState, kind: Catalog): () => boolean {
@@ -28,27 +28,25 @@ function begin(state: McpServerState, kind: Catalog): () => boolean {
 }
 
 const describe = (failed: Map<Catalog, string>): string | undefined => failed.size
-  ? `Catalog refresh failed: ${[...failed].map(([kind, error]) => `${kind}: ${error}`).join('; ')}` : undefined
+  ? `Not read: ${[...failed].map(([kind, error]) => `${kind} (${error})`).join('; ')}` : undefined
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error ?? 'unknown error')
 
-/** Records the outcome of a read. The server's error text is replaced only
- *  when it is ours (a connection error stays as it is). */
+/** Records the outcome of a read. The connector stays connected and its other
+ *  lists work: a warning beside its status, never its error. */
 function report(ctx: CatalogCtx, state: McpServerState, kind: Catalog, error?: { reason: unknown }): void {
   const failed = failures.get(state) ?? new Map<Catalog, string>()
   failures.set(state, failed)
-  const before = describe(failed)
   if (!error) failed.delete(kind)
   else {
     const message = messageOf(error.reason)
     failed.set(kind, message)
     console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`)
   }
-  const after = describe(failed)
-  if (after !== before && (state.error === undefined || state.error === before)) {
-    state.error = after
-    ctx.notifyChanged()
-  }
+  const warning = describe(failed)
+  if (warning === state.warning) return
+  state.warning = warning
+  ctx.notifyChanged()
 }
 
 /** Reads one catalog again. True: the state holds a new list. */
@@ -75,6 +73,7 @@ export async function refreshCatalog(ctx: CatalogCtx, id: string, state: McpServ
 /** The resources and prompts of a connector that has just connected. */
 export async function loadContent(ctx: CatalogCtx, id: string, state: McpServerState): Promise<void> {
   failures.delete(state)
+  state.warning = undefined
   await Promise.all((['resources', 'prompts'] as const)
     .filter(kind => state.capabilities && kind in state.capabilities)
     .map(kind => refreshCatalog(ctx, id, state, kind)))

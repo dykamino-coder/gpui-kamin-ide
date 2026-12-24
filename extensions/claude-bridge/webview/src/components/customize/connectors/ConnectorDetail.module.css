@@ -20,6 +20,10 @@
   margin-top: 4px;
 }
 
+.warning {
+  color: var(--accent-yellow);
+}
+
 .badge {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
