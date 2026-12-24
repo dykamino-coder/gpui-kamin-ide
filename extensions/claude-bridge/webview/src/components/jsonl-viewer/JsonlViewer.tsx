@@ -35,7 +35,7 @@ import { anchorWindowCap } from './scroll-anchor'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
 import { getRenderModel } from './derived-cache'
-import { shouldShrinkWindow } from './shrink-window'
+import { useShrinkWindow } from './shrink-window'
 import { INITIAL_RENDER_CAP } from './render-window'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
@@ -105,6 +105,7 @@ export function JsonlViewer(): JSX.Element {
   const projectedCap = useRef(INITIAL_RENDER_CAP)
   const hiddenCountRef = useRef(0)
   const loadingMoreRef = useRef(false)
+  const waitingRef = useRef(false)
   // Scroll-up beyond the held window: a fetch of the preceding disk page is in
   // flight (olderLoading), or the start of the transcript has been reached
   // (reachedStart) so there is nothing more to ask for. Per active tab; reset on
@@ -159,12 +160,18 @@ export function JsonlViewer(): JSX.Element {
   // `fill`: asked for by the viewport-fill effect below, not by a scroll-up.
   const onNearTop = useCallback(
     (fill = false) => {
-      if (loadingMoreRef.current || olderLoadingRef.current) return
+      if (waitingRef.current || loadingMoreRef.current || olderLoadingRef.current) return
       // First mount more of the rows already HELD (cheap — no fetch).
       if (hiddenCountRef.current > 0) {
-        loadingMoreRef.current = true
-        if (fill) fillFloor.current = Math.max(fillFloor.current, drawnRowsRef.current + RENDER_CAP_STEP)
-        insertAtRest(containerRef.current, () => currentTabId === activeTabId.peek() && setRenderCap((c) => Math.max(c, projectedCap.current) + RENDER_CAP_STEP))
+        waitingRef.current = true
+        insertAtRest(containerRef.current, () => {
+          waitingRef.current = false
+          // The reader left the tab or went back to the end while the rows waited.
+          if (currentTabId !== activeTabId.peek() || (!fill && chatAtBottom.peek())) return
+          loadingMoreRef.current = true
+          if (fill) fillFloor.current = Math.max(fillFloor.current, drawnRowsRef.current + RENDER_CAP_STEP)
+          setRenderCap((c) => Math.max(c, projectedCap.current) + RENDER_CAP_STEP)
+        })
         return
       }
       // The whole held window is on screen — pull the PRECEDING page from the disk
@@ -283,36 +290,7 @@ export function JsonlViewer(): JSX.Element {
     if (drawnRowsRef.current > 0) firstScreenShown()
   })
 
-  // Keep auto-filled rows on tall screens to avoid a grow/shrink loop.
-  useEffect(() => {
-    if (
-      !shouldShrinkWindow({
-        atBottom,
-        cap: renderCap,
-        initialCap: fillFloor.current,
-        loadingMore: loadingMoreRef.current,
-      })
-    )
-      return
-    const t = setTimeout(() => {
-      // Re-check rather than trust the 3s-old snapshot: the reader may have
-      // scrolled back up, or a scroll-up load may have started, in the meantime.
-      if (
-        !shouldShrinkWindow({
-          atBottom: chatAtBottom.peek(),
-          cap: renderCap,
-          initialCap: fillFloor.current,
-          loadingMore: loadingMoreRef.current,
-        })
-      )
-        return
-      setRenderCap(fillFloor.current)
-    }, CAP_SHRINK_DELAY_MS)
-    return () => {
-      clearTimeout(t)
-    }
-  }, [atBottom, renderCap])
-
+  useShrinkWindow({ atBottom, cap: renderCap, floor: fillFloor, loadingMore: loadingMoreRef, delay: CAP_SHRINK_DELAY_MS, shrink: setRenderCap })
   // Release the load lock once the enlarged window has rendered.
   useEffect(() => {
     loadingMoreRef.current = false
