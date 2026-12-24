@@ -2,7 +2,7 @@ import { restoreMessageFileEntry } from './message-file'
 // Transcript watcher wiring shared by every engine. Claude CLI writes its
 // JSONL itself; a codex session writes Bridge's normalized projection into the
 // same slug directory, so both are tailed, replayed, paged and indexed by the
-// one JsonlWatcher. Moved verbatim from createAdmittedSession (session-core).
+// one JsonlWatcher.
 import { noteScheduledWakeups } from './scheduled-wakeup'
 import { notePlanTranscript } from './plan-transcript'
 import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
@@ -12,6 +12,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
 import { startSegmentPump } from '../conversation/conversation'
+import { transcriptPathOf } from '../conversation/native-paths'
 import { conversationSubagentsDirs, segmentSubagentsDir } from '../conversation/segment-subagents'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
@@ -35,7 +36,7 @@ export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
   recordCompactLink(oldId: string, newId: string): void
   /** Called with every adopted conversation id (proxy usage attribution). */
-  onConversationId?(conversationId: string): void
+  onConversationId?(conversationId: string, separate?: boolean): void
   engine?: AgentEngineId
   /** A projected thread retains its file across model turns and compaction. */
   fixedTranscript?: string
@@ -163,13 +164,13 @@ function startJsonlWatcher(
       // old→new, чтобы холодный резюм после смерти PTY дошёл до свежего
       // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
       const prev = session.cliConversationId
-      declareConversationIdentity(session, conversationId, reason !== 'resume' ? hooks.recordCompactLink : undefined)
+      const successor = reason === undefined || reason === 'continued'
+      declareConversationIdentity(session, conversationId, successor ? hooks.recordCompactLink : undefined, successor)
       identityStamp = conversationIdentityStamp(session)
       flushHookNotices(session)
-      hooks.onConversationId?.(conversationId)
-      // INC-2026-0070: every identity the client is told to adopt, old→new.
-      // `discovered` with previousRef equal to conversationRef confirms the
-      // resumed id; a fresh session's first discovery has no previousRef.
+      hooks.onConversationId?.(conversationId, reason === 'separate')
+      // INC-2026-0070: every identity the client is told to adopt, old→new. A fresh
+      // session's first discovery has no previousRef.
       lifecycleLog('conversation_id', {
         sessionId,
         conversationId,
@@ -179,8 +180,7 @@ function startJsonlWatcher(
       debugLog('JSONL conversationId discovered', { sessionId, conversationId })
       // Map JSONL session → PTY token so the JSONL sweeper can attribute
       // jsonl_events rows to the right API token (Stats panel + per-token
-      // session list rely on this). DuckDB is async — wrap in a fire-and-
-      // forget IIFE so we don't change the JsonlWatcher callback signature.
+      // session list rely on this). DuckDB is async: nothing waits for it.
       void (async () => {
         try {
           const { getDb } = await import('../stats/database/lifecycle')
@@ -241,7 +241,9 @@ function startJsonlWatcher(
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
   jsonlWatcher.onRead = () => sessionCliControl(session)?.output()
   session.jsonlWatcher = jsonlWatcher
-  jsonlWatcher.start(conversation ? undefined : hooks.fixedTranscript)
+  const resumed = config.resumeConversationId && transcriptPathOf(session.settingsDir, config.resumeConversationId)
+  if (conversation) jsonlWatcher.start()
+  else jsonlWatcher.start(hooks.fixedTranscript, resumed)
   // The Agents reader may have opened a subagent before this watcher existed.
   if (session.subagentSelection) jsonlWatcher.selectSubagent(session.subagentSelection)
   return jsonlWatcher

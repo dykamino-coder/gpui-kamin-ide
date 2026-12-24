@@ -24,6 +24,9 @@ import { noteLaunchedClaudeMode } from './claude-permissions'
 import { approvedMode } from './plan-approval'
 import { buildClaudeArgs } from './session-env'
 import { nativePermissionModes } from './native-permission-modes'
+import { changePermissionMode } from './permission-mode-change'
+import { signalPrompt } from './prompt-wait'
+import { deliveryGates } from './submission-expansion'
 import { infoLog } from '../logging'
 
 const RULE = '─'.repeat(100)
@@ -171,5 +174,69 @@ describe('Claude permission mode in the running CLI', () => {
     cli.pty.write('\x1b[Z')
     await vi.waitFor(() => expect(h.sent.at(-1)).toMatchObject({ selected: 'auto' }))
     expect(session.launchConfig).toEqual({})
+  })
+
+  // Live on 6.3.274: Manual picked, /clear typed at once. The chat stayed
+  // "Bypass · Manual pending" and its next message ran a command unasked.
+  it('offers a refused pick again once the chat is idle, a few times at most', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    Object.assign(session, {
+      state: 'running',
+      lastActivityAt: new Date(0),
+      childSessions: [],
+      pendingElicitations: new Map(),
+    })
+    const host = { isCurrent: () => true, restart: vi.fn(async () => undefined) }
+    h.idle = false
+    await changePermissionMode(session, 'default', host)
+    expect(h.sent.at(-1)).toMatchObject({ selected: 'bypassPermissions', reason: expect.any(String) })
+    const refusals = h.sent.length
+    signalPrompt(session) // a prompt with something still on its way
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(h.sent).toHaveLength(refusals)
+    h.idle = true
+    signalPrompt(session)
+    await vi.waitFor(() => expect(h.sent).toHaveLength(refusals + 1))
+    expect(h.sent.at(-1).reason).toBeUndefined()
+    // The chat sends its pick again, and it is applied in place.
+    await changePermissionMode(session, 'default', host)
+    expect(cli.mode()).toBe('default')
+    expect(host.restart).not.toHaveBeenCalled()
+
+    const offers = async () => {
+      h.sent.length = 0
+      for (let i = 0; i < 6; i++) {
+        await changePermissionMode(session, 'dontAsk', host)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+      }
+      return h.sent.filter((m) => !m.reason).length
+    }
+    expect(await offers()).toBe(3)
+  })
+
+  // Live on 6.3.274: 8 of 11 picks waited the whole 8 s. The console opens at 40
+  // rows and shrinks to the panel; the editor was still looked for at its old rows.
+  it('sees the mode in a console that shrank after the start', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    const gap = Array(30).fill('')
+    cli.screen.resize(100, 40)
+    cli.screen.output('\x1b[2J\x1b[H' + [...gap, ...screenOf('bypassPermissions')].join('\r\n'))
+    await new Promise<void>((resolve) => cli.screen.flush(resolve))
+    cli.screen.resize(100, 17)
+    cli.screen.output('\x1b[2J\x1b[H' + screenOf('bypassPermissions').join('\r\n'))
+    await new Promise<void>((resolve) => cli.screen.flush(resolve))
+    expect(await changeClaudeModeInPlace(session, 'default')).toBe(true)
+    expect(cli.keys).toHaveLength(2)
+  })
+
+  it('holds a message sent during the change until the picked mode runs', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    const change = changeClaudeModeInPlace(session, 'plan')
+    const gate = deliveryGates.get(session)
+    expect(gate).toBeDefined()
+    await gate
+    expect(cli.mode()).toBe('plan')
+    expect(deliveryGates.has(session)).toBe(false)
+    expect(await change).toBe(true)
   })
 })

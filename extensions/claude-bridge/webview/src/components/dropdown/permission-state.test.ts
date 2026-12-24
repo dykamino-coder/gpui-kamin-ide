@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bridgeToolsTabPermission, consoleTabPermission } from './permission-state'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
+import { jsonlEntriesByTab } from '../../signals/jsonl'
 
 function makeTab(overrides: Partial<TabInfo>): TabInfo {
   return {
@@ -42,5 +43,29 @@ describe('permission-state Bridge tools independence', () => {
       claudePermissions: { available: ['default', 'plan'], selected: 'default' },
     })
     expect(consoleTabPermission(tab)).toBe('dontAsk')
+  })
+})
+
+// Live: an old chat left in Manual opened as "Manual · Tools: Bypass" and stayed
+// so until its first message.
+describe('Bridge tools of an old chat that sleeps', () => {
+  const asleep = (mode: string, overrides: Partial<TabInfo> = {}) => {
+    jsonlEntriesByTab.value = new Map([
+      ['tab-1', [{ type: 'user', sessionId: 'chat', permissionMode: mode }]],
+    ]) as unknown as typeof jsonlEntriesByTab.value
+    return bridgeToolsTabPermission(makeTab({ engine: 'claude', conversationId: 'chat', ...overrides }))
+  }
+
+  it('show the mode the chat last ran in', () => {
+    expect(asleep('default')).toBe('ask')
+    expect(asleep('acceptEdits')).toBe('acceptEdits')
+    expect(asleep('bypassPermissions')).toBe('bypassPermissions')
+    expect(asleep('plan')).toBe('bypassPermissions')
+  })
+
+  it('show the choice once there is one', () => {
+    const choice = { workspace: 'bypassPermissions', engine: 'bypassPermissions', origin: 'manual' } as const
+    expect(asleep('default', { permissionSelection: choice })).toBe('bypassPermissions')
+    expect(asleep('bypassPermissions', { workspacePermission: 'ask' })).toBe('ask')
   })
 })

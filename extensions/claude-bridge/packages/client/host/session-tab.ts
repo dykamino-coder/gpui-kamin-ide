@@ -251,7 +251,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       sendRaw: msg => this.sendRaw(msg), pendingMcpCalls: this.pendingMcpCalls, pendingPermissions: this.pendingPermissions,
       workspaceChanged: mode => this.tabHooks.onWorkspacePermission?.(this.tabId, mode),
       infoChanged: () => this.tabHooks.onSessionInfo?.(this.tabId),
-    }, config, restoredPermission, restoredSelection)
+    }, config, restoredPermission, restoredSelection, conversationId !== undefined)
     const manager = this
     this.tabEngine = new TabEngine({
       legacyEngine: LEGACY_ENGINE, knownEngines: KNOWN_ENGINES,

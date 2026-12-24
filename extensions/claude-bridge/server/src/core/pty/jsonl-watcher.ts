@@ -26,8 +26,10 @@ import { logSubagentScan } from './subagent-scan-log'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { replacedTranscript, transcriptStat, type TranscriptStat } from './subagent-revision'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
+import { NewerTranscript } from './newer-transcript'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
-import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
+import { fingerprintTranscript } from './jsonl-fingerprint'
+import { holdsPrefix, lastRecord, onlyTouched, type HistoryEnd, type ShownRecord } from './transcript-touch'
 import { readHistoryPage } from './jsonl-page'
 import { CHECKPOINT_BYTES, type PagedIndexCache } from './paged-index-cache'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
@@ -53,7 +55,7 @@ import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import { ActivityGroup } from '../utils/activity-group'
 import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
-import { bornBefore, parseJsonlLine } from './jsonl-line'
+import { parseJsonlLine } from './jsonl-line'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.jsonl-watcher')
@@ -98,9 +100,9 @@ type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: strin
 // one's and silently dropped never-seen entries.
 let globalOrdCounter = 0
 
-/** Why the watcher moved to another transcript: a newer file found by discovery
- *  (compaction, /clear) or the CLI's own report that it resumed a conversation. */
-export type TranscriptSwitchReason = 'discovered' | 'resume'
+/** Why the watcher moved to another transcript: a successor journal of the same
+ *  chat, another chat (`/clear`), or the CLI's report that it resumed one. */
+export type TranscriptSwitchReason = 'continued' | 'separate' | 'resume'
 
 // A CLI conversation id is the transcript's basename; nothing else may name a path.
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -251,11 +253,14 @@ export class JsonlWatcher {
 
   private fixedTranscript?: string
 
+  /** The chat the CLI resumed: `/clear` may have left newer ones beside it. */
+  private resumed?: string
   /** A server-owned transcript has a known path even before its first write. */
-  start(fixedTranscript?: string): void {
+  start(fixedTranscript?: string, resumed?: string): void {
     if (this.stopped || this.started) return
     this.started = true
     this.fixedTranscript = fixedTranscript
+    this.resumed = resumed
     this.startedAt = Date.now()
     this.timing('watcher.start')
     // Continuing an opening's preview: the client shows that history already.
@@ -265,10 +270,11 @@ export class JsonlWatcher {
 
   /** Where the delivered paged history ends, the tail included: a later watcher of the same
    *  file continues from here (history preview, a wake). Null before the first page is done. */
-  historyEnd(): { head: string; pos: number } | null {
-    return this.pagedEnd && { head: this.pagedEnd.head, pos: Math.max(this.pagedEnd.pos, this.lastOffset) }
+  historyEnd(): HistoryEnd | null {
+    return this.pagedEnd && { ...this.lastShown, ...this.pagedEnd, pos: Math.max(this.pagedEnd.pos, this.lastOffset) }
   }
   private pagedEnd: { head: string; pos: number } | null = null
+  private lastShown: ShownRecord | undefined
 
   /** Milestones of the open path, stamped from `start()`.
    *
@@ -652,10 +658,9 @@ export class JsonlWatcher {
   }
 
   private async scanForJsonl(): Promise<string | null> {
-    if (this.fixedTranscript) {
-      const stat = await fsp.lstat(this.fixedTranscript).catch(() => null)
-      return stat?.isFile() ? this.fixedTranscript : null
-    }
+    const known = this.fixedTranscript ?? this.resumed
+    if (known && (await fsp.lstat(known).catch(() => null))?.isFile()) return known
+    if (this.fixedTranscript) return null
     if (this.slugDir) {
       return this.scanDirectory(this.slugDir)
     }
@@ -754,7 +759,8 @@ export class JsonlWatcher {
       dir: this.slugDir || path.dirname(this.filePath),
       currentFilePath: this.filePath,
       sessionCreatedAt: this.sessionCreatedAt,
-      left: this.leftTranscripts,
+      left: this.newer.left,
+      awaits: this.newer.awaits,
       onNewer: (candidate) => this.onDiscoveredNewer(candidate),
     }
     this.compactionUnsub = compactionScanner.subscribe(this.compactionSub)
@@ -771,11 +777,11 @@ export class JsonlWatcher {
     if (this.stopped || this.fixedTranscript || !this.filePath || !CONVERSATION_ID.test(conversationId)) return false
     // Recorded even when the resumed file is already the current one: the
     // /clear file the CLI left may not have been discovered yet.
-    this.resumedAt = Date.now()
+    this.newer.resumedAt = Date.now()
     const target = path.join(this.slugDir || path.dirname(this.filePath), `${conversationId}.jsonl`)
     if (target === this.filePath || !fs.existsSync(target)) return false
-    this.leftTranscripts.add(this.filePath)
-    this.leftTranscripts.delete(target)
+    this.newer.left.add(this.filePath)
+    this.newer.left.delete(target)
     this.switchToFile(target, 'resume')
     return true
   }
@@ -789,36 +795,30 @@ export class JsonlWatcher {
     if (this.stopped || !this.fixedTranscript || file === this.fixedTranscript) return false
     this.fixedTranscript = file
     // Not tailing yet: discovery picks the new file up.
-    if (this.filePath) this.switchToFile(file)
+    if (this.filePath) this.switchToFile(file, 'separate')
     return true
   }
 
   private onDiscoveredNewer(candidate: string): void {
-    if (this.stopped) return
-    // A file created before the CLI reported a resume (the /clear just before
-    // it, typically still undiscovered) belongs to the conversation the CLI
-    // has left: it must not take the view from the resumed one.
-    if (this.resumedAt !== null && bornBefore(candidate, this.resumedAt)) {
-      this.leftTranscripts.add(candidate)
-      return
-    }
-    this.switchToFile(candidate)
+    const from = this.filePath
+    if (this.stopped || !from) return
+    void this.newer.judge(from, candidate, (relation) => {
+      if (this.stopped || this.filePath !== from) return
+      if (relation === 'separate') this.newer.left.add(from)
+      this.switchToFile(candidate, relation)
+    })
   }
 
-  /** Transcripts this session explicitly left by a resume; discovery skips them. */
-  private leftTranscripts = new Set<string>()
-  /** When the CLI last reported an inline resume (null: never). */
-  private resumedAt: number | null = null
+  private readonly newer = new NewerTranscript(() => this.processStartedAt?.())
 
   /**
    * Switch to a new JSONL file (compaction detected, or an explicit resume).
    * Stops polling old file, reads new file from beginning.
    */
-  private switchToFile(newPath: string, reason: TranscriptSwitchReason = 'discovered'): void {
+  private switchToFile(newPath: string, reason: TranscriptSwitchReason): void {
     this.cancelDebounce()
     // Revoke A's readers/searches before callbacks can announce B's identity.
     this.stopSubagentWatchers()
-    // Stop current polling + native watcher
     if (this.tailTimer) {
       this.tailTimer.clear()
       this.tailTimer = null
@@ -857,7 +857,6 @@ export class JsonlWatcher {
     if (this.history?.mode !== 'paged') this.sendStatus({ status: 'watching', filePath: newPath, compacted: true })
     else this.replaceOnPage = true
 
-    // Read new file from beginning
     this.readInitialContent()
   }
 
@@ -1031,6 +1030,7 @@ export class JsonlWatcher {
   private deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
     // Account for source records once, even if a large frame needs splitting.
     if (entries.length) this.onEntries?.(entries)
+    this.lastShown = lastRecord(entries) ?? this.lastShown
     return deliverBatch(entries, {
       send: (batch) => this.sendEntries(batch, replay),
       writable: this.writable,
@@ -1088,12 +1088,9 @@ export class JsonlWatcher {
         this.history = { mode: 'paged' }
         const fp = await fingerprintTranscript(filePath)
         if (!live()) return
-        const resume =
-          cursor &&
-          canResume(fp, cursor.head, cursor.pos) &&
-          (await isRecordBoundary(filePath, cursor.pos)) &&
-          (await recordUuidMatches(filePath, cursor.lastPos, cursor.lastUuid))
+        const resume = cursor && (await holdsPrefix(filePath, fp, cursor))
         if (!live()) return
+        this.lastShown = (resume && cursor) || undefined
         if (cursor && !resume && this.indexBuilder) {
           this.resetIndex()
           this.resetStats()
@@ -1379,7 +1376,6 @@ export class JsonlWatcher {
   private startPolling(): void {
     if (this.stopped) return
     this.cancelDebounce()
-    // Clear previous timers/watchers if any (from switchToFile)
     if (this.tailTimer) {
       this.tailTimer.clear()
       this.tailTimer = null
@@ -1453,11 +1449,14 @@ export class JsonlWatcher {
         if (
           stat.size < this.lastOffset ||
           (this.fileIdentity && stat.identity !== this.fileIdentity) ||
-          (this.fileStamp?.size === stat.size && this.fileStamp.mtime !== stat.mtimeMs)
+          (this.fileStamp?.size === stat.size &&
+            this.fileStamp.mtime !== stat.mtimeMs &&
+            !(await onlyTouched(filePath, stat, this.historyEnd())))
         ) {
-          this.replayRewrittenFile(filePath)
+          if (live()) this.replayRewrittenFile(filePath)
           return
         }
+        if (!live()) return
         this.fileStamp = { size: stat.size, mtime: stat.mtimeMs }
         // Appended between our read and the stat: look again.
         more = stat.size > this.lastOffset
@@ -1563,12 +1562,13 @@ export class JsonlWatcher {
     }, INDEX_ANNOUNCE_MS)
   }
 
-  /** An outside signal that the transcript probably changed: a CLI hook
-   *  (prompt, tool, stop) reaches the server right around its JSONL write.
-   *  Looks now instead of waiting for a discovery poll or a missed fs event. */
-  poke(): void {
+  /** An outside signal that the transcript probably changed: a CLI hook reaches the server right
+   *  around its JSONL write. `started`: its SessionStart names the chat it runs now. */
+  poke(started?: { session_id?: string; source?: string }): void {
+    const chat = this.newer.report(started, this.fixedTranscript ? null : this.filePath)
     if (this.stopped) return
-    if (!this.filePath) this.discoveryPoke?.()
+    if (chat) this.onDiscoveredNewer(chat)
+    else if (!this.filePath) this.discoveryPoke?.()
     else if (this.tailTimer) void this.checkForNewContent()
   }
 }

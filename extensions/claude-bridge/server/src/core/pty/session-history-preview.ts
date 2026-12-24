@@ -13,6 +13,7 @@ import type { TranscriptReader } from './transcript-reader'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { transcriptFrames } from './session-jsonl-wiring'
 import type { SessionConfig } from '../types/pty'
+import type { HistoryEnd } from './transcript-touch'
 
 type History = NonNullable<SessionConfig['history']>
 
@@ -84,6 +85,6 @@ export function previewHistory(options: {
 
 /** The history a later watcher of the same file goes on from: the client shows it up to `end`.
  *  Without an end (no paged page was delivered) the new watcher sends the history as before. */
-export function continueFrom(end: { head: string; pos: number } | null | undefined): History | undefined {
+export function continueFrom(end: HistoryEnd | null | undefined): History | undefined {
   return end ? { mode: 'paged', cursor: end, continued: true } : undefined
 }

@@ -6,6 +6,7 @@ import { exportTranscripts } from '../export-transcripts'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
+import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
@@ -333,9 +334,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const manager = requireTabs()
       const cwd = config.cwd || ctx.getUserCwd()
       if (cwd) resumeConfig.cwd = cwd
-      resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions()
-        .find((session) => session.conversationId === config.conversationId)?.label
-      return manager.resumeSession(resumeConfig, id ? { id, toRead: true } : { toRead: true })
+      const { label, permission } = savedOpening(ctx.configStore, config.conversationId)
+      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
     },
   )
 

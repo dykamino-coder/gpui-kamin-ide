@@ -74,14 +74,14 @@ export class SessionsBridge {
         ...(conversationId === null ? { name: 'New conversation' } : {}),
       })
     })
+    const prevPermission = this.host.getTabManager().hooks.onWorkspacePermission
     this.listen(this.host.getTabManager().hooks, 'onWorkspacePermission', (tabId, mode) => {
+      prevPermission?.(tabId, mode)
       const kid = this.tabToKamin.get(tabId)
+      const bridgePermissionSelection = this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null
       if (kid)
         void kaminide.sessions.updateSession(kid, {
-          metadata: {
-            bridgeWorkspacePermission: mode,
-            bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null,
-          },
+          metadata: { bridgeWorkspacePermission: mode, bridgePermissionSelection },
         })
       this.recovery?.save()
     })

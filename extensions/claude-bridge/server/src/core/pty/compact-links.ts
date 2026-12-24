@@ -2,9 +2,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { ownConversationId } from '../conversation/native-paths'
+import { ownConversationId, projectsDir } from '../conversation/native-paths'
 import { warnLog } from '../logging'
 import { runtimeCounter } from '../utils/runtime-counters'
+import { startedByClear, transcriptFolder } from './transcript-ancestry'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
@@ -96,8 +97,27 @@ export function createCompactLinkStore(file: string) {
     }
     return id
   }
+  /** Up to 1.0.197 a chat started by `/clear` was recorded as the successor of
+   *  the chat it left, which then opened as the new one. Such links of this
+   *  chat's chain are dropped before the chain is followed. */
+  async function loadFor(conversationId: string): Promise<void> {
+    await load()
+    let id = ownConversationId(conversationId)
+    if (!links.has(id)) return
+    const dir = await transcriptFolder(projectsDir(), id)
+    if (!dir) return
+    const fileOf = (name: string) => path.join(dir, `${name}.jsonl`)
+    for (let hop = 0, next = links.get(id); hop < 10 && next; hop++, id = next, next = links.get(id)) {
+      if (!(await startedByClear(fileOf(id), fileOf(next)).catch(() => false))) continue
+      links.delete(id)
+      dirty = true
+      void flush()
+      return
+    }
+  }
   return {
     load,
+    loadFor,
     flush,
     follow,
     record(oldId: string, newId: string): void {
@@ -112,6 +132,7 @@ export function createCompactLinkStore(file: string) {
 
 const store = createCompactLinkStore(path.join(os.homedir(), '.claude', 'open-claude-bridge', 'compact-links.json'))
 export const loadCompactLinks = store.load
+export const loadCompactLinksFor = store.loadFor
 export const recordCompactLink = store.record
 export const followCompactLinks = store.follow
 export const flushCompactLinks = store.flush

@@ -61,3 +61,13 @@ it('a new conversation in the same tab is its own entry', () => {
   announce({ conversationId: 'new-thread', revision: 2 })
   expect(saved.getSavedSessions().map((s) => s.conversationId)).toEqual(['new-thread', 'first-thread'])
 })
+
+it('drops the title of the chat left by /clear before the new one is named', () => {
+  const titles: string[] = []
+  tabHooks.onSessionTitle = (_tab, title) => titles.push(title)
+  chat(store())
+  const internal = managers.at(-1) as any
+  for (const title of ['Fix the parser', '', 'Write the release notes']) internal.dispatchMessage({ type: 'session:title', sessionId: 'live', title })
+  tabHooks.onSessionTitle = null
+  expect(titles).toEqual(['Fix the parser', '', 'Write the release notes'])
+})

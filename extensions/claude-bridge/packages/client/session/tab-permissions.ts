@@ -33,12 +33,18 @@ export class TabPermissions implements StartFields {
   permissionChoice: PermissionSelection | undefined
   permissionResetNotice = false
   restoredWorkspacePermission = false
+  /** An existing chat whose permission this client does not know: its engine's
+   *  reported mode is the chat's, never the default of a new chat. That default
+   *  was filed for every chat, alone or as a choice nobody made: it says nothing
+   *  about the chat. A stricter filed value is kept. */
+  followsEngine = false
   appliedPermissionChoice: string | undefined
   permissionRetryReason: string | undefined
   workspaceAwaitsEngine = false
   claudePermissions: TabInfo['claudePermissions']
   codexCollaboration: TabInfo['codexCollaboration']
-  constructor(readonly host: PermissionHost, config: ConnectionConfig, restoredPermission?: unknown, restoredSelection?: unknown) {
+  constructor(readonly host: PermissionHost, config: ConnectionConfig, restoredPermission?: unknown, restoredSelection?: unknown,
+    resumed = false) {
     if (restoredPermission !== undefined) {
       this.restoredWorkspacePermission = true
       this.permissionMode = workspaceMode(restoredPermission) ?? 'ask'
@@ -56,7 +62,11 @@ export class TabPermissions implements StartFields {
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
       this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION
     }
-    if (!this.permissionChoice && restoredPermission === undefined)
+    const filed = this.permissionChoice
+    this.followsEngine = resumed && (filed ? filed.origin === 'default' && !filed.beforePlan && !this.permissionResetNotice && filed.workspace === DEFAULT_WORKSPACE_PERMISSION
+      : restoredPermission === undefined || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
+    if (this.followsEngine) this.permissionChoice = undefined
+    if (!this.permissionChoice && restoredPermission === undefined && !resumed)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace
   }
@@ -110,6 +120,7 @@ export class TabPermissions implements StartFields {
     this.permissionChoice = { workspace: mode, engine: workspaceOnly ? (previous?.engine ?? this.permissionMode) : mode, origin: 'manual',
       ...(beforePlan ? { beforePlan } : {}) }
     this.permissionResetNotice = false
+    this.followsEngine = false
     if (!workspaceOnly) {
       this.appliedPermissionChoice = undefined
       this.permissionRetryReason = undefined

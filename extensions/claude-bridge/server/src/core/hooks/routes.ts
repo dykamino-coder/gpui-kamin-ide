@@ -113,7 +113,7 @@ export function createHooksRoutes(): Hono {
     }
     // The CLI writes its transcript around every lifecycle hook: look now
     // rather than on the next discovery poll (new chats) or a missed fs event.
-    session.jsonlWatcher?.poke?.()
+    session.jsonlWatcher?.poke?.(c.req.param('event') === 'SessionStart' ? payload : undefined)
     // An engine with its own hook protocol (driver-set adapter): same route,
     // same session credential, same command-relay envelope; its driver owns
     // the event semantics. Claude's registry, status and dispatch below stay

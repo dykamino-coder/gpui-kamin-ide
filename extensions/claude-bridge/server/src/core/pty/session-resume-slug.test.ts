@@ -7,6 +7,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { projectOwner } from '../conversation/project-owner'
 import { computeProjectSlug } from '../conversation/native-paths'
+import * as ancestry from './transcript-ancestry'
 
 /**
  * INC-2026-0070 side issue: a cold resume whose settings directory is gone
@@ -302,7 +303,6 @@ describe('resume by id stays within the caller token', () => {
   }
 
   it('proves the same as a full parse on random branches, rewinds and compactions', async () => {
-    const helpers = await freshHelpers()
     const dir = path.join(home, 'random')
     fs.mkdirSync(dir, { recursive: true })
     let seed = 7
@@ -334,12 +334,11 @@ describe('resume by id stays within the caller token', () => {
       const file = path.join(dir, `r${round}.jsonl`)
       fs.writeFileSync(file, records.map((row) => JSON.stringify(row)).join('\n') + '\n')
       for (const tip of [uuids[random(40)]!, uuids[random(40)]!, id(999_999)])
-        expect(await helpers.descendsFrom(file, tip)).toBe(referenceDescends(records, tip))
+        expect(await ancestry.descendsFrom(file, tip)).toBe(referenceDescends(records, tip))
     }
   })
 
   it('refuses a candidate that never names the tip by a byte search, without parsing a row', async () => {
-    const helpers = await freshHelpers()
     const dir = path.join(home, 'budget')
     fs.mkdirSync(dir, { recursive: true })
     const rows: object[] = []
@@ -356,18 +355,18 @@ describe('resume by id stays within the caller token', () => {
     const unrelated = path.join(dir, 'unrelated.jsonl')
     fs.writeFileSync(unrelated, rows.map((row) => JSON.stringify(row)).join('\n') + '\n')
     const size = fs.statSync(unrelated).size
-    const counters = helpers.ancestryProofCounters
+    const counters = ancestry.ancestryProofCounters
     counters.bytesRead = counters.rowsParsed = 0
-    expect(await helpers.descendsFrom(unrelated, SESSION)).toBe(false)
+    expect(await ancestry.descendsFrom(unrelated, SESSION)).toBe(false)
     expect(counters.rowsParsed).toBe(0)
     expect(counters.bytesRead).toBeLessThanOrEqual(size + 64 * 36)
     // The same file and tip again: nothing is read.
     counters.bytesRead = counters.rowsParsed = 0
-    expect(await helpers.descendsFrom(unrelated, SESSION)).toBe(false)
+    expect(await ancestry.descendsFrom(unrelated, SESSION)).toBe(false)
     expect(counters).toMatchObject({ bytesRead: 0, rowsParsed: 0 })
     // A continuation that names the tip near its end is proven from its last window.
     counters.bytesRead = counters.rowsParsed = 0
-    expect(await helpers.descendsFrom(unrelated, id(3_990))).toBe(true)
+    expect(await ancestry.descendsFrom(unrelated, id(3_990))).toBe(true)
     expect(counters.rowsParsed).toBeLessThanOrEqual((4 * 1024 * 1024) / 2_000)
     expect(counters.bytesRead).toBeLessThanOrEqual(2 * 4 * 1024 * 1024)
   })

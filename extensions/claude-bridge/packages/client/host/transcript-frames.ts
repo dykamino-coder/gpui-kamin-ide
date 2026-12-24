@@ -91,7 +91,6 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // the old copy would splice the new conversation onto the old one.
       if (statusData.compacted) {
         ctx.clearJsonlCache()
-        ctx.batcher.clear()
         ctx.resetTranscriptMirror()
         ctx.setSegmentIndex(null) // stale: the compacted file is a new conversation
       }
@@ -108,7 +107,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // marking status — otherwise `replayComplete` arrives in the renderer
       // ahead of the straggling replay entries batched behind the timer,
       // and the renderer treats those historical entries as live.
-      if (statusData.replayComplete || statusData.compacted) {
+      if (statusData.replayComplete && !statusData.compacted) {
         ctx.batcher.flushMain()
         ctx.batcher.flushSubagent()
       }
@@ -130,7 +129,9 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       if (statusData.status !== 'watching' || replayComplete !== undefined) {
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
-      emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, statusData)
+      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, statusData)
+      if (statusData.compacted) ctx.batcher.replaceMain(announce)
+      else announce()
       break
     }
 

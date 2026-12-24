@@ -19240,7 +19240,7 @@ function outputParts(output) {
 ${body}` }];
   if (output.output_type === "stream") return text6(`[Output: ${String(output.name || "stdout")}]`, joined(output.text));
   if (output.output_type === "error") {
-    const trace = Array.isArray(output.traceback) ? "\n" + (0, import_node_util2.stripVTControlCharacters)(output.traceback.join("\n")) : "";
+    const trace = Array.isArray(output.traceback) ? "\n" + (0, import_node_util3.stripVTControlCharacters)(output.traceback.join("\n")) : "";
     return [{ type: "text", text: `[Error: ${String(output.ename)}] ${String(output.evalue)}${trace}` }];
   }
   if (output.output_type !== "execute_result" && output.output_type !== "display_data") return [];
@@ -19289,11 +19289,11 @@ function withinLimit(blocks2, limit = Infinity) {
     return block;
   });
 }
-var import_node_util2, joined;
+var import_node_util3, joined;
 var init_notebook_render = __esm({
   "../packages/host/main/mcp/tools/notebook-render.ts"() {
     "use strict";
-    import_node_util2 = require("node:util");
+    import_node_util3 = require("node:util");
     init_read_format();
     joined = (value2) => Array.isArray(value2) ? value2.join("") : typeof value2 === "string" ? value2 : "";
   }
@@ -45531,17 +45531,17 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util3, import_node_child_process12, import_node_path53, import_promises29, import_node_crypto20, git, validName2;
+var import_node_util4, import_node_child_process12, import_node_path53, import_promises29, import_node_crypto20, git, validName2;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
-    import_node_util3 = require("node:util");
+    import_node_util4 = require("node:util");
     import_node_child_process12 = require("node:child_process");
     import_node_path53 = __toESM(require("node:path"), 1);
     import_promises29 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto20 = __toESM(require("node:crypto"), 1);
     init_tool_result();
-    git = (0, import_node_util3.promisify)(import_node_child_process12.execFile);
+    git = (0, import_node_util4.promisify)(import_node_child_process12.execFile);
     validName2 = /^[a-zA-Z0-9_-]+$/;
   }
 });
@@ -50098,8 +50098,8 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   const groups = hooks?.[req.event];
   const h = declaration.handler;
   const maxTimeoutMs = (h?.timeout ?? 600) * 1e3;
-  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util4.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
-    (group) => group.matcher === declaration.matcher && group.hooks?.some((handler2) => (0, import_node_util4.isDeepStrictEqual)(handler2, h))
+  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util5.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
+    (group) => group.matcher === declaration.matcher && group.hooks?.some((handler2) => (0, import_node_util5.isDeepStrictEqual)(handler2, h))
   )) {
     throw new Error(
       "The local command hook is disabled, changed, or has not been approved in this profile. Resynchronize the session."
@@ -50107,14 +50107,14 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   }
   return verifiedPluginRoot;
 }
-var import_promises33, import_node_path55, import_node_os16, import_node_util4;
+var import_promises33, import_node_path55, import_node_os16, import_node_util5;
 var init_verify_codex_tool_hook = __esm({
   "../packages/host/main/hooks/verify-codex-tool-hook.ts"() {
     "use strict";
     import_promises33 = __toESM(require("node:fs/promises"), 1);
     import_node_path55 = __toESM(require("node:path"), 1);
     import_node_os16 = __toESM(require("node:os"), 1);
-    import_node_util4 = require("node:util");
+    import_node_util5 = require("node:util");
     init_plugin_helpers();
     init_plugin_snapshot();
     init_project_hooks();
@@ -50233,6 +50233,34 @@ function matchesResume(tab, request2) {
   if (tab.conversationId === request2.conversationId) return true;
   const resume = resumes.get(tab);
   return !!resume && !!resume.confirmed && resume.confirmed === tab.conversationId && resume.requested === request2.conversationId;
+}
+
+// ../packages/host/main/config/saved-chat.ts
+var import_node_util = require("node:util");
+function savedChat(tab, conversationId, label = tab.sessionTitle || tab.label) {
+  return {
+    conversationId,
+    cwd: tab.config.cwd || "",
+    label,
+    folderName: tab.folderName,
+    engine: tab.connection.getEngine(),
+    model: tab.model || "",
+    lastActivity: (/* @__PURE__ */ new Date()).toISOString(),
+    permissionSelection: tab.connection.getPermissionSelection()
+  };
+}
+var entryOf = (history, conversationId) => history.getSavedSessions().find((entry) => entry.conversationId === conversationId);
+function rememberPermission(history, tab) {
+  if (!tab || tab.connection.isIdentityHeld()) return;
+  const entry = entryOf(history, tab.conversationId);
+  const permissionSelection2 = tab.connection.getPermissionSelection();
+  if (entry && !(0, import_node_util.isDeepStrictEqual)(entry.permissionSelection, permissionSelection2))
+    history.addSavedSession({ ...entry, permissionSelection: permissionSelection2 });
+}
+function savedOpening(history, conversationId) {
+  const entry = entryOf(history, conversationId);
+  const selection = entry?.permissionSelection;
+  return { label: entry?.label, permission: selection ? { workspacePermission: selection.workspace, permissionSelection: selection } : {} };
 }
 
 // ../packages/host/core-ipc.ts
@@ -55096,6 +55124,7 @@ var EntryQueue = class {
 // ../packages/client/host/jsonl-batcher.ts
 init_page_events();
 var BATCH_MS = 50;
+var REPLACEMENT_MS = 1e3;
 var JsonlBatcher = class {
   constructor(window8, tabId) {
     this.window = window8;
@@ -55124,9 +55153,35 @@ var JsonlBatcher = class {
   // step closure) so flushMain/clear can RUN or drop it deterministically — an
   // orphaned continuation means the replay's trailing sends never happen.
   pendingAfter = null;
+  /** The wipe that goes out with the first row of a replacement. */
+  wipe = null;
+  wipeTimer = null;
+  /** The rows from here on replace the ones the views show. `wipe` tells the
+   *  views so together with the first of them, not one batch earlier: the chat
+   *  used to go empty in between. Without a row it goes out alone. */
+  replaceMain(wipe) {
+    this.clear();
+    if (this.muted) {
+      wipe();
+      return;
+    }
+    this.wipe = wipe;
+    this.wipeTimer = setTimeout(() => this.sendWipe(), REPLACEMENT_MS);
+  }
+  sendWipe() {
+    const wipe = this.wipe;
+    this.dropWipe();
+    if (wipe && !this.window.isDestroyed()) wipe();
+  }
+  dropWipe() {
+    this.wipe = null;
+    if (this.wipeTimer) clearTimeout(this.wipeTimer);
+    this.wipeTimer = null;
+  }
   /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
    *  dropped — the webview's activation-time replay request serves the cache. */
   setMuted(muted) {
+    if (muted) this.sendWipe();
     this.muted = muted;
   }
   /** Entries were withheld while muted (since the last call): a view that had
@@ -55154,6 +55209,7 @@ var JsonlBatcher = class {
       return false;
     }
     const chunk = this.mainBatch.take();
+    this.sendWipe();
     if (chunk.length > 0) emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, chunk);
     return true;
   }
@@ -55185,6 +55241,7 @@ var JsonlBatcher = class {
     while (this.mainBatch.length > 0) {
       if (!this.sendChunk()) break;
     }
+    this.sendWipe();
     this.runPendingAfter();
   }
   runPendingAfter() {
@@ -55260,6 +55317,7 @@ var JsonlBatcher = class {
   /** Drop in-flight batches — used on compaction so pre-compact entries
    *  don't leak into the new file's stream. */
   clear() {
+    this.dropWipe();
     this.mainBatch = new EntryQueue();
     if (this.mainTimer) {
       clearTimeout(this.mainTimer);
@@ -55384,7 +55442,7 @@ function infoFrame(msg, ctx) {
     }
     case "session:title": {
       const title = msg.title;
-      if (title) {
+      if (typeof title === "string") {
         emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
         ctx.notifySessionTitle(title);
       }
@@ -55645,7 +55703,6 @@ function transcriptFrame(msg, ctx) {
       if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
       if (statusData.compacted) {
         ctx.clearJsonlCache();
-        ctx.batcher.clear();
         ctx.resetTranscriptMirror();
         ctx.setSegmentIndex(null);
       }
@@ -55654,7 +55711,7 @@ function transcriptFrame(msg, ctx) {
         ctx.setSegmentIndex(segmentIndex);
         emitPageEvent(ctx.window.webContents, "jsonl:boundaries-result", ctx.tabId, segmentIndex);
       }
-      if (statusData.replayComplete || statusData.compacted) {
+      if (statusData.replayComplete && !statusData.compacted) {
         ctx.batcher.flushMain();
         ctx.batcher.flushSubagent();
       }
@@ -55662,7 +55719,9 @@ function transcriptFrame(msg, ctx) {
       if (statusData.status !== "watching" || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
-      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
+      const announce2 = () => emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
+      if (statusData.compacted) ctx.batcher.replaceMain(announce2);
+      else announce2();
       break;
     }
     case "jsonl:segment-response": {
@@ -56651,6 +56710,7 @@ function noteClaudePermissions(permissions, value2, id) {
     } else if (!target || value2?.selected === target) permissions.permissionRetryReason = void 0;
     permissions.claudePermissions = value2 && !value2.reason && permissions.permissionRetryReason ? { ...value2, reason: permissions.permissionRetryReason } : value2;
     const info = permissions.host.engines().find((info2) => info2.id === permissions.host.port.engine());
+    if (permissions.followsEngine) followEngine(permissions, value2?.selected, !!info?.workspacePermissionsFollowMode);
     if (info?.workspacePermissionsFollowMode && value2?.selected === "plan" && previousMode !== "plan") permissions.enterPlanMode();
     else if (previousMode === "plan" && value2?.selected && value2.selected !== "plan") permissions.finishPlanMode(true);
     else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== "manual" && !permissions.permissionChoice?.beforePlan && value2?.selected && value2.selected !== "plan" && previousMode !== value2.selected) {
@@ -56667,6 +56727,15 @@ function noteClaudePermissions(permissions, value2, id) {
     if (!value2?.reason) permissions.applyPermissionChoice();
   }
 }
+function followEngine(permissions, selected, gateway) {
+  if (!selected || selected === "plan" || selected === "auto") return;
+  const mode = gateway && selected === "default" ? DEFAULT_WORKSPACE_PERMISSION : workspacePermission(selected);
+  if (!mode) return;
+  permissions.followsEngine = false;
+  permissions.permissionChoice = { workspace: mode, engine: mode, origin: "default" };
+  if (mode === permissions.permissionMode) permissions.host.workspaceChanged(mode);
+  else permissions.setPermissionMode(mode);
+}
 function noteCollaboration(permissions, value2) {
   if (!value2 || permissions.host.engineModes() === "collaboration") {
     const previous = permissions.codexCollaboration?.selected;
@@ -56679,7 +56748,7 @@ function noteCollaboration(permissions, value2) {
 
 // ../packages/client/session/tab-permissions.ts
 var TabPermissions = class {
-  constructor(host, config, restoredPermission, restoredSelection) {
+  constructor(host, config, restoredPermission, restoredSelection, resumed = false) {
     this.host = host;
     if (restoredPermission !== void 0) {
       this.restoredWorkspacePermission = true;
@@ -56691,7 +56760,10 @@ var TabPermissions = class {
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
       this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
     }
-    if (!this.permissionChoice && restoredPermission === void 0)
+    const filed = this.permissionChoice;
+    this.followsEngine = resumed && (filed ? filed.origin === "default" && !filed.beforePlan && !this.permissionResetNotice && filed.workspace === DEFAULT_WORKSPACE_PERMISSION : restoredPermission === void 0 || restoredPermission === DEFAULT_WORKSPACE_PERMISSION);
+    if (this.followsEngine) this.permissionChoice = void 0;
+    if (!this.permissionChoice && restoredPermission === void 0 && !resumed)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
   }
@@ -56700,6 +56772,11 @@ var TabPermissions = class {
   permissionChoice;
   permissionResetNotice = false;
   restoredWorkspacePermission = false;
+  /** An existing chat whose permission this client does not know: its engine's
+   *  reported mode is the chat's, never the default of a new chat. That default
+   *  was filed for every chat, alone or as a choice nobody made: it says nothing
+   *  about the chat. A stricter filed value is kept. */
+  followsEngine = false;
   appliedPermissionChoice;
   permissionRetryReason;
   workspaceAwaitsEngine = false;
@@ -56750,6 +56827,7 @@ var TabPermissions = class {
       ...beforePlan ? { beforePlan } : {}
     };
     this.permissionResetNotice = false;
+    this.followsEngine = false;
     if (!workspaceOnly) {
       this.appliedPermissionChoice = void 0;
       this.permissionRetryReason = void 0;
@@ -58126,7 +58204,7 @@ var SessionTab = class {
       pendingPermissions: this.pendingPermissions,
       workspaceChanged: (mode) => this.tabHooks.onWorkspacePermission?.(this.tabId, mode),
       infoChanged: () => this.tabHooks.onSessionInfo?.(this.tabId)
-    }, config, restoredPermission, restoredSelection);
+    }, config, restoredPermission, restoredSelection, conversationId !== void 0);
     const manager = this;
     this.tabEngine = new TabEngine({
       legacyEngine: LEGACY_ENGINE,
@@ -59365,17 +59443,10 @@ function wireConnectionCallbacks(tabManager, configStore) {
   };
   tabManager.hooks.onSessionTitle = (tabId, title) => {
     tabManager.updateTabSessionTitle(tabId, title);
+    if (!title) return;
     const tab = tabManager.getTab(tabId);
     if (tab?.conversationId && !tab.connection.isIdentityHeld()) {
-      configStore.addSavedSession({
-        conversationId: tab.conversationId,
-        cwd: tab.config.cwd || "",
-        label: title || tab.label,
-        folderName: tab.folderName,
-        engine: tab.connection.getEngine(),
-        model: tab.model || "",
-        lastActivity: (/* @__PURE__ */ new Date()).toISOString()
-      });
+      configStore.addSavedSession(savedChat(tab, tab.conversationId, title));
     }
   };
   tabManager.hooks.onConversationId = (tabId, conversationId, continues) => {
@@ -59387,29 +59458,14 @@ function wireConnectionCallbacks(tabManager, configStore) {
       tabManager.notifyTabListChangedPublic();
       return;
     }
-    configStore.addSavedSession({
-      conversationId,
-      cwd: tab.config.cwd || "",
-      label: tab.sessionTitle || tab.label,
-      folderName: tab.folderName,
-      engine: tab.connection.getEngine(),
-      model: tab.model || "",
-      lastActivity: (/* @__PURE__ */ new Date()).toISOString()
-    }, continues);
+    configStore.addSavedSession(savedChat(tab, conversationId), continues);
     tabManager.notifyTabListChangedPublic();
   };
+  tabManager.hooks.onWorkspacePermission = (tabId) => rememberPermission(configStore, tabManager.getTab(tabId));
   tabManager.hooks.onDetachedConversation = (tabId, conversationId) => {
     const tab = tabManager.getTab(tabId);
     if (!tab) return;
-    configStore.addSavedSession({
-      conversationId,
-      cwd: tab.config.cwd || "",
-      label: tab.sessionTitle || tab.label,
-      folderName: tab.folderName,
-      engine: tab.connection.getEngine(),
-      model: tab.model || "",
-      lastActivity: (/* @__PURE__ */ new Date()).toISOString()
-    });
+    configStore.addSavedSession(savedChat(tab, conversationId));
   };
   tabManager.hooks.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
     spawnToast({ kind: "question", tabId, requestId, title: `${toolName} needs your answer`, message: (message || "").slice(0, 240), sticky: true });
@@ -60316,7 +60372,7 @@ init_http2();
 init_host_compat();
 
 // ../packages/host/main/ipc/hook-edit.ts
-var import_node_util = require("node:util");
+var import_node_util2 = require("node:util");
 function editHook(hooks, draft2) {
   const { event, matcher, handler: handler2, original, index } = draft2;
   if (!event || event in Object.prototype && !Object.hasOwn(hooks, event)) throw new Error("Invalid hook event");
@@ -60327,7 +60383,7 @@ function editHook(hooks, draft2) {
     const { matcherIdx, handlerIdx } = index;
     const source = hooks[from];
     const group = source?.[matcherIdx];
-    if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !Array.isArray(source) || !Array.isArray(group?.hooks) || !group.hooks[handlerIdx] || original && (original.matcher !== group.matcher || !(0, import_node_util.isDeepStrictEqual)(original.handler, group.hooks[handlerIdx]))) {
+    if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !Array.isArray(source) || !Array.isArray(group?.hooks) || !group.hooks[handlerIdx] || original && (original.matcher !== group.matcher || !(0, import_node_util2.isDeepStrictEqual)(original.handler, group.hooks[handlerIdx]))) {
       throw new Error("Hook not found or changed. Refresh the list before editing.");
     }
     if (from === event && (group.matcher === matcher || group.hooks.length === 1)) {
@@ -64785,8 +64841,8 @@ function registerSessionsIPC(ctx) {
       const manager = requireTabs();
       const cwd = config.cwd || ctx.getUserCwd();
       if (cwd) resumeConfig.cwd = cwd;
-      resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions().find((session) => session.conversationId === config.conversationId)?.label;
-      return manager.resumeSession(resumeConfig, id ? { id, toRead: true } : { toRead: true });
+      const { label, permission } = savedOpening(ctx.configStore, config.conversationId);
+      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...id ? { id } : {}, toRead: true, ...permission });
     }
   );
   ipcMain.handle("session:get-saved", () => {
@@ -72331,12 +72387,12 @@ async function projectScope(folder, home, user2) {
   const { inside: inside3, main } = await repository(folders);
   const projectFolder = inside3[inside3.length - 1];
   const projects = new Map(Object.entries(isObject(home?.projects) ? home.projects : {}).map(([key2, value2]) => [sameFolder(key2), value2]));
-  const entryOf = (at2) => {
+  const entryOf2 = (at2) => {
     const entry = projects.get(sameFolder(at2));
     return isObject(entry) ? entry : void 0;
   };
-  const project = entryOf(projectFolder) ?? (main ? entryOf(main) : void 0);
-  const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf(at2)?.hasTrustDialogAccepted === true);
+  const project = entryOf2(projectFolder) ?? (main ? entryOf2(main) : void 0);
+  const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf2(at2)?.hasTrustDialogAccepted === true);
   const local = await Promise.all(inside3.map((at2) => readObject(import_node_path65.default.join(at2, ".claude", "settings.local.json"))));
   const agreed = [user2, project, ...trusted ? local : []];
   const allowed = new Set(agreed.flatMap((settings3) => names(settings3, "enabledMcpjsonServers")));
@@ -74058,14 +74114,14 @@ var SessionsBridge = class {
         ...conversationId === null ? { name: "New conversation" } : {}
       });
     });
+    const prevPermission = this.host.getTabManager().hooks.onWorkspacePermission;
     this.listen(this.host.getTabManager().hooks, "onWorkspacePermission", (tabId, mode) => {
+      prevPermission?.(tabId, mode);
       const kid = this.tabToKamin.get(tabId);
+      const bridgePermissionSelection = this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null;
       if (kid)
         void kaminide5.sessions.updateSession(kid, {
-          metadata: {
-            bridgeWorkspacePermission: mode,
-            bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null
-          }
+          metadata: { bridgeWorkspacePermission: mode, bridgePermissionSelection }
         });
       this.recovery?.save();
     });
