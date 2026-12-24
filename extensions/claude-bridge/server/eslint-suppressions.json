@@ -886,9 +886,6 @@
     }
   },
   "src/index.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "no-empty": {
       "count": 3
     }
