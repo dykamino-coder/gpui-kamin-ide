@@ -41,11 +41,10 @@ import {
 } from './continuation'
 import { wholeTurns } from './whole-turns'
 import { nativeTranscriptPath, projectsDir, slugDirOf, transcriptPathOf } from './native-paths'
-import { archiveTranscript, dropArchivedTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
+import { archiveTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { infoLog, warnLog } from '../logging'
 import {
   activeSegment,
-  forgetManifest,
   loadManifest,
   manifestLayout,
   saveManifest,
@@ -53,7 +52,7 @@ import {
   type ConversationManifest,
   type ConversationSegment,
 } from './manifest'
-import { SegmentPump, skippedLinesPath } from './segment-pump'
+import { SegmentPump } from './segment-pump'
 import { legacyContextReceipts } from './legacy-context'
 import {
   UnifiedLog,
@@ -780,29 +779,6 @@ export async function archiveConversation(ref: ConversationRef): Promise<void> {
   }
 }
 
-/** Explicit deletion: every segment's directory, native transcript and
- *  archive go with the conversation. `owned` guards what may be removed. */
-export function deleteConversationFiles(dir: string, owned: (settingsDir: string) => boolean): void {
-  const manifest = manifestLayout(dir)
-  if (!manifest) return
-  for (const segment of manifest.segments) {
-    if (segment.nativeId) dropArchivedTranscript(segment.nativeId)
-    const file = nativeTranscriptPath(segment)
-    if (file) fs.rmSync(file, { force: true })
-    if (file) forgetDigest(file)
-    if (segment.nativeId)
-      fs.rmSync(path.join(slugDirOf(segment.settingsDir), segment.nativeId), { recursive: true, force: true })
-    if (segment.settingsDir !== dir && owned(segment.settingsDir))
-      fs.rmSync(segment.settingsDir, { recursive: true, force: true })
-  }
-  fs.rmSync(unifiedLogPath(manifest), { force: true })
-  fs.rmSync(skippedLinesPath(unifiedLogPath(manifest)), { force: true })
-  UnifiedLog.invalidate(unifiedLogPath(manifest))
-  forgetDigest(unifiedLogPath(manifest))
-  dropArchivedTranscript(manifest.id)
-  forgetManifest(dir)
-}
-
 /** The joining session has its engine's native session open — the one it
  *  resumed, or `opened`, the one it started for this conversation: the turns
  *  the switch left to it (continuation syncOpen) go in before its first turn.
@@ -1122,8 +1098,13 @@ export function acknowledgeTurnContext(ref: ConversationRef, text: string, _subm
 
 /** Copy the running segment's native transcript into the unified log.
  *  `onCopied`: entries reached the log (the other engines' sessions can be
- *  brought up to date). */
-export function startSegmentPump(ref: ConversationRef, onCopied?: () => void, index?: number): SegmentPump | null {
+ *  brought up to date). `accepts`: a newer native transcript is the segment's. */
+export function startSegmentPump(
+  ref: ConversationRef,
+  onCopied?: () => void,
+  index?: number,
+  accepts?: (nativeId: string) => boolean,
+): SegmentPump | null {
   const manifest = loadManifest(ref.dir)
   if (!manifest) return null
   const segment = index === undefined ? activeSegment(manifest) : manifest.segments[index]!
@@ -1145,6 +1126,7 @@ export function startSegmentPump(ref: ConversationRef, onCopied?: () => void, in
     log: UnifiedLog.of(unifiedLogPath(ref)),
     from: segment.pump,
     since: segment.pump.file ? 0 : Date.parse(segment.startedAt) - 5_000,
+    accepts,
     onProgress: (at) => {
       segment.pump = at
       save()

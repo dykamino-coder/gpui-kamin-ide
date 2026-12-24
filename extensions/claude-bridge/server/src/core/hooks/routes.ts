@@ -22,6 +22,7 @@ import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answe
 import { getSession } from '../pty/session-manager'
 import { getAllSessions, isSessionTearingDown } from '../pty/session-core'
 import { isProcessContinuityStop, nativeSessionEnd, observeSessionEndFired } from './session-end'
+import { followReportedChat } from '../pty/leave-conversation'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
 import { warnLog } from '../logging'
@@ -150,11 +151,8 @@ export function createHooksRoutes(): Hono {
     // the authoritative signal (vs scraping OSC spinner glyphs). Emit before any
     // dispatch — idempotent even if the user also has a hook for the same event.
     const event = requestedEvent
-    // An inline /resume writes nothing to the resumed transcript; this hook is
-    // the CLI's only report of the new identity. Independent of status
-    // precedence below, and of whether a client is attached.
-    if (event === 'SessionStart' && payload.source === 'resume' && !session.conversation)
-      session.jsonlWatcher?.adoptResumedTranscript?.(String(payload.session_id ?? ''))
+    // Independent of status precedence below, and of whether a client is attached.
+    if (event === 'SessionStart') followReportedChat(session, payload.source, payload.session_id)
     // The same report completes the /resume, /clear or /compact that caused it.
     if (event === 'SessionStart') {
       // Arrival time cannot distinguish a buffered hook of an earlier command

@@ -136,6 +136,7 @@ export interface PtySession {
     adoptResumedTranscript?(conversationId: string): boolean
     /** An engine's projection moved to another conversation's file (agy's /clear). */
     followFixedTranscript?(file: string): boolean
+    leaveSharedLog?(settingsDir: string, left: string | null, projected: boolean): void
     detachedReader?(): TranscriptReader
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
@@ -172,11 +173,10 @@ export interface PtySession {
    *  (codex had no rollout to resume): not an error for the client, but there
    *  is nothing to replay, and the new thread id reaches it with its transcript. */
   resumedOnFreshThread?: boolean
-  /** Set when the chat's conversation spans engines: the client is served the
-   *  conversation's unified log, the engine runs one segment of it. */
+  /** A chat that spans engines: the client is served its unified log, the engine runs one segment. */
   conversation?: ConversationBinding
   /** Copies this segment's native transcript into the unified log. */
-  segmentPump?: { flush(): void; stop(): void }
+  segmentPump?: { flush(): void; stop(leaving?: boolean): void }
   /** Engine switch: attaches the transcript once the switch commits. */
   attachTranscript?: () => void
   /** Engine switch: the transcript watcher goes on from the records the client shows. */

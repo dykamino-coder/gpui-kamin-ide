@@ -11,16 +11,11 @@
 // A copy runs when the directory reports a change (pump-trigger.ts); nothing
 // runs while nothing changes, apart from one slow asynchronous safety check.
 // The directory is listed only when its mtime changed or on a reconciliation.
-// A line still being written is scanned once, later copies read what was added.
-// A failing copy (EIO, a log write error) stays inside this pump: reported
-// once, retried with growing delay, and reported again on recovery.
+// A failing copy stays inside this pump and is retried with growing delay.
 //
-// A pass copies at most `passBytes` of source, so one session far
-// behind cannot hold the shared event loop; stop() still drains everything.
-// A single line may exceed the pass, up to `maxLineBytes`; a longer line is
-// skipped without being buffered. A skipped line (unparseable or too long) is
-// kept with its range and reason next to the unified log BEFORE the copy
-// position moves past it: if it cannot be kept, the position stays.
+// A pass copies at most `passBytes` of source; stop() still drains everything.
+// A line longer than `maxLineBytes` is skipped without being buffered. A skipped
+// line is kept next to the unified log BEFORE the copy position moves past it.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -48,8 +43,7 @@ const MAX_LINE_BYTES = 64 * 1024 * 1024
 /** Bytes of a skipped line kept for analysis. */
 const KEEP_RAW_BYTES = 64 * 1024
 
-/** Where skipped native lines of a unified log are kept (not a `.jsonl`: the
- *  log's directory is an engine slug directory). */
+/** Where skipped native lines of a unified log are kept (no `.jsonl`: engines list those). */
 export function skippedLinesPath(logFile: string): string {
   return `${logFile}.skipped`
 }
@@ -57,7 +51,6 @@ export function skippedLinesPath(logFile: string): string {
 export interface PumpPosition {
   file: string | null
   pos: number
-  /** The last copied line: proves pos still ends it (pump-anchor.ts). */
   tail?: LineAnchor
 }
 
@@ -88,6 +81,8 @@ export interface SegmentPumpOptions {
   onStop?: (position: PumpPosition) => void
   /** A complete line that is not JSON: skipped, with its byte range. */
   onCorruptLine?: (line: CorruptLine) => void
+  /** Whether a newer transcript of `dir` continues the segment (default: any). */
+  accepts?: (nativeId: string) => boolean
   now?: () => number
   /** Source bytes per timer pass (PASS_BYTES). */
   passBytes?: number
@@ -115,11 +110,13 @@ export class SegmentPump {
   /** Skipped lines already kept next to the log for that batch (file:from). */
   private readonly kept = new Set<string>()
   private readonly now: () => number
+  private accepts: SegmentPumpOptions['accepts']
 
   constructor(private readonly options: SegmentPumpOptions) {
     this.position = { ...options.from }
     this.scanned = this.position.pos
     this.now = options.now ?? Date.now
+    this.accepts = options.accepts
   }
 
   get at(): PumpPosition {
@@ -134,7 +131,7 @@ export class SegmentPump {
   start(): void {
     if (this.trigger) return
     const { dir, since } = this.options
-    const copied = () => ({ dir, since, ...this.seen() })
+    const copied = () => ({ dir, since, accepts: this.accepts, ...this.seen() })
     this.trigger = new PumpTrigger(
       dir,
       () => this.tick(),
@@ -147,7 +144,9 @@ export class SegmentPump {
     return { file: this.position.file, size: this.seenSize, mtime: this.seenMtime, ctime: this.seenCtime }
   }
 
-  stop(): void {
+  /** `leaving`: no newer transcript is copied. */
+  stop(leaving = false): void {
+    if (leaving) this.accepts = () => false
     this.trigger?.stop()
     this.trigger = null
     try {
@@ -208,7 +207,8 @@ export class SegmentPump {
       if (this.position.file && !this.copyTail()) return false
       if (budget !== Infinity && !this.listingOwed && !this.directoryChanged() && this.position.file) return true
       this.listingOwed = true
-      const files = successors(this.options.dir, this.options.since, this.position.file, this.seenMtime)
+      const { dir, since } = this.options
+      const files = successors(dir, since, this.position.file, this.seenMtime, this.accepts)
       let remaining = budget === Infinity ? Infinity : this.budget < budget ? 63 : 64
       for (const { file, time } of files) {
         if (remaining-- <= 0 || this.budget <= 0) return false

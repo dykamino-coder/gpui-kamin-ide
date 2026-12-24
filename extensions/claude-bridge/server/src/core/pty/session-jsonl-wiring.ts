@@ -10,6 +10,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
+import { ownsNativeTranscript } from './leave-conversation'
 import { sessionCliControl } from './session-cli-control'
 import { startSegmentPump } from '../conversation/conversation'
 import { transcriptPathOf } from '../conversation/native-paths'
@@ -100,8 +101,7 @@ function startJsonlWatcher(
   hooks: JsonlWiringHooks,
 ): JsonlWatcher {
   const sessionId = session.id
-  // Bind frames to this watcher's file, even while the launcher's next
-  // identity has already been announced and the old tail is being stopped.
+  // Frames keep this watcher's identity, even once the launcher announced the next one.
   let identityStamp = conversationIdentityStamp(session)
   const captureSubagentSender = () => {
     const owner = identityStamp
@@ -115,23 +115,23 @@ function startJsonlWatcher(
       })
   }
   const { tokenId, userName } = session
-  // A multi-engine conversation shows the client its unified log (in the
-  // conversation's own directory, already on disk); the engine's native
-  // transcript is copied into it by the segment pump.
+  // A multi-engine conversation shows its unified log, already on disk; the
+  // segment pump copies the engine's native transcript into it.
   const conversation = session.conversation
-  const settingsDir = conversation?.dir ?? session.settingsDir
+  // `/clear` moves the session out of the shared chat (leave-conversation.ts).
+  const root = () => session.conversation?.dir ?? session.settingsDir
   if (conversation) {
     startTime = 0
-    session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
+    const synced = () => scheduleConversationSync(conversation)
+    const accepts = (id: string) => ownsNativeTranscript(session, id)
+    session.segmentPump = startSegmentPump(conversation, synced, undefined, accepts) ?? undefined
   }
-  const frames = transcriptFrames(hooks.engine, !!conversation, sessionId, settingsDir)
-  // An engine switch hands over the leaving watcher's place in the same file (session-core).
+  let frames = transcriptFrames(hooks.engine, !!conversation, sessionId, root())
   const history = session.continuedHistory ?? config.history
   session.continuedHistory = undefined
-  // All watcher callbacks send via session.ws (not the captured ws) so a
-  // reattached client keeps receiving entries.
+  // Watcher callbacks send via session.ws: a reattached client keeps receiving entries.
   const publishTitle = (entry: JsonlEntry) => {
-    const detected = extractTranscriptTitle(restoreMessageFileEntry(entry, settingsDir))
+    const detected = extractTranscriptTitle(restoreMessageFileEntry(entry, root()))
     if (detected) publishSessionTitle(session, detected.title, detected.source)
     return detected?.source
   }
@@ -155,8 +155,8 @@ function startJsonlWatcher(
       return outcome
     },
     (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
-    (entry) => handleJsonlUserEntry(session, restoreMessageFileEntry(entry, settingsDir)),
-    settingsDir,
+    (entry) => handleJsonlUserEntry(session, restoreMessageFileEntry(entry, root())),
+    root(),
     (conversationId, reason) => {
       // Смена id (авто-compact → новый файл): помнить ПРЕЖНИЕ id — клиент,
       // перезапустившийся со старым id из metadata, обязан находить эту живую
@@ -164,6 +164,7 @@ function startJsonlWatcher(
       // old→new, чтобы холодный резюм после смерти PTY дошёл до свежего
       // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
       const prev = session.cliConversationId
+      if (reason === 'separate') frames = transcriptFrames(hooks.engine, false, sessionId, root())
       const successor = reason === undefined || reason === 'continued'
       declareConversationIdentity(session, conversationId, successor ? hooks.recordCompactLink : undefined, successor)
       identityStamp = conversationIdentityStamp(session)
@@ -178,9 +179,8 @@ function startJsonlWatcher(
         idSource: reason === 'resume' ? 'resumed' : prev && prev !== conversationId ? 'changed' : 'discovered',
       })
       debugLog('JSONL conversationId discovered', { sessionId, conversationId })
-      // Map JSONL session → PTY token so the JSONL sweeper can attribute
-      // jsonl_events rows to the right API token (Stats panel + per-token
-      // session list rely on this). DuckDB is async: nothing waits for it.
+      // The JSONL sweeper attributes jsonl_events rows to the API token by this
+      // record. DuckDB is async: nothing waits for it.
       void (async () => {
         try {
           const { getDb } = await import('../stats/database/lifecycle')

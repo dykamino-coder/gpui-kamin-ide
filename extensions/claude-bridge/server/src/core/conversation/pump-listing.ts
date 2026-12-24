@@ -17,7 +17,13 @@ function after(file: string, time: number, since: number, current: string | null
 const byTime = (a: Candidate, b: Candidate) => a.time - b.time || (a.file < b.file ? -1 : 1)
 
 /** Snapshot once per pass, ordered by modification time and then by filename. */
-export function successors(dir: string, since: number, current: string | null, cursor: number): Candidate[] {
+export function successors(
+  dir: string,
+  since: number,
+  current: string | null,
+  cursor: number,
+  accepts?: (nativeId: string) => boolean,
+): Candidate[] {
   const files: Candidate[] = []
   let names: string[]
   try {
@@ -27,7 +33,8 @@ export function successors(dir: string, since: number, current: string | null, c
     throw error
   }
   for (const name of names) {
-    if (!transcriptIdOf(name)) continue
+    const id = transcriptIdOf(name)
+    if (!id || accepts?.(id) === false) continue
     const file = path.join(dir, name)
     if (file === current) continue
     try {
@@ -48,6 +55,7 @@ export interface CopiedState {
   size: number
   mtime: number
   ctime: number
+  accepts?: (nativeId: string) => boolean
 }
 
 /** Whether a copy would find anything: the current file changed since it was
@@ -60,7 +68,8 @@ export async function pendingWork(state: CopiedState): Promise<boolean> {
   }
   const names = await fs.promises.readdir(dir).catch(() => [] as string[])
   for (const name of names) {
-    if (!transcriptIdOf(name)) continue
+    const id = transcriptIdOf(name)
+    if (!id || state.accepts?.(id) === false) continue
     const candidate = path.join(dir, name)
     if (candidate === file) continue
     const st = await fs.promises.stat(candidate).catch(() => null)
