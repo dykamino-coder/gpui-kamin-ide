@@ -93,7 +93,32 @@ pub fn spinner_ring(
 /// `data:image/<fmt>;base64,<...>` → картинка для `gpui::img`.
 /// Ветка `isImageIcon` оригинала (`signals/activity.ts:89`) принимает и
 /// `data:`; движок сам такие URI не декодирует.
+/// Extension icons are drawn on every frame, so the decoded picture is kept: an
+/// icon is decoded once, and its texture stays the same.
 pub fn data_uri_image(uri: &str) -> Option<std::sync::Arc<gpui::Image>> {
+    /// More than all icons of a window; a leftover of replaced ones never grows past it.
+    const MAX_ICONS: usize = 256;
+    thread_local! {
+        static ICONS: std::cell::RefCell<std::collections::HashMap<String, Option<std::sync::Arc<gpui::Image>>>> =
+            Default::default();
+    }
+    if !uri.starts_with("data:") {
+        return None;
+    }
+    ICONS.with_borrow_mut(|icons| {
+        if let Some(known) = icons.get(uri) {
+            return known.clone();
+        }
+        if icons.len() >= MAX_ICONS {
+            icons.clear();
+        }
+        let image = decode_data_uri(uri);
+        icons.insert(uri.to_string(), image.clone());
+        image
+    })
+}
+
+fn decode_data_uri(uri: &str) -> Option<std::sync::Arc<gpui::Image>> {
     use base64::Engine as _;
     let rest = uri.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
@@ -113,4 +138,21 @@ pub fn data_uri_image(uri: &str) -> Option<std::sync::Arc<gpui::Image>> {
         .decode(payload.trim())
         .ok()?;
     Some(std::sync::Arc::new(gpui::Image::from_bytes(format, bytes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::data_uri_image;
+
+    #[test]
+    fn an_icon_is_decoded_once() {
+        let uri = "data:image/png;base64,iVBORw0KGgo=";
+        let first = data_uri_image(uri).unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &first,
+            &data_uri_image(uri).unwrap()
+        ));
+        assert!(data_uri_image("data:image/png,raw").is_none());
+        assert!(data_uri_image("extensions").is_none());
+    }
 }

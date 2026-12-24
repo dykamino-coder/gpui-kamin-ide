@@ -7,14 +7,10 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::state::consts::UI_FONT;
+use crate::state::consts::ui_font;
 use crate::state::model::RootView;
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, Context, Font, FontFeatures, FontStyle, FontWeight, IntoElement, Render, Window,
-    div,
-};
-use std::sync::Arc;
+use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -194,31 +190,17 @@ impl Render for RootView {
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                if !(this.sov.quickopen_open || this.sov.fif_open || this.sov.ws_open) {
-                    return;
+                if this.picker_key(&ev.keystroke, cx) {
+                    cx.stop_propagation();
+                    cx.notify();
                 }
-                let delta = match ev.keystroke.key.as_str() {
-                    "down" => 1,
-                    "up" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                this.move_overlay_active(delta);
-                cx.notify();
             }))
             .map(|root| self.bind_actions(root, cx))
             .map(|root| self.bind_mouse(root, window, cx))
             .flex()
             .flex_col()
             .size_full()
-            .font(Font {
-                family: UI_FONT.into(),
-                features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
-                fallbacks: None,
-                weight: FontWeight::NORMAL,
-                style: FontStyle::Normal,
-                stretch: gpui::FontStretch::Normal,
-            })
+            .font(ui_font())
             .text_color(rgba(p.text_primary))
             // Браузерный `line-height: normal` для Bricolage = 1.169 (замер в
             // оригинале: 13px → 15.2px строка). gpui по умолчанию 1.618 —
@@ -246,7 +228,7 @@ impl Render for RootView {
             ))
             .child(crate::ui::status_bar::status_bar(
                 self.status_counts,
-                self.update_available.clone(),
+                self.update_available.as_ref().map(|u| u.version.clone()),
                 self.update_progress,
                 self.status_items.values().cloned().collect(),
                 !self.ed.editor_tabs.is_empty(),

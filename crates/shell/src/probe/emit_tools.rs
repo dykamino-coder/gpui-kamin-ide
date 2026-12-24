@@ -61,8 +61,6 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
         "fsPaste" => ShellEvent::Ed(EdEvent::FsPaste(name)),
         "fsDelete" => ShellEvent::Ed(EdEvent::FsDelete(name)),
         "fsUndo" => ShellEvent::Ed(EdEvent::UndoFsOp),
-        // {"cmd":"emit","kind":"showMore","name":"C:/dir"} — раскрыть кап
-        "showMore" => ShellEvent::Tree(TreeEvent::ShowMoreDir(name)),
         // {"cmd":"emit","kind":"selectNode","name":"C:\path","ctrl":true} —
         // селект узла дерева (Ctrl синтетически не инъектируется)
         // {"cmd":"emit","kind":"newSessionMenu","x":..,"y":..}

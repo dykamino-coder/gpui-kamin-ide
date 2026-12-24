@@ -32,6 +32,7 @@ import type { SubmissionStorage } from "./submission-state"
 import { invokeReply, type DeliveryScope, type HostFrame, type InvokeOutcome } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "./view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
+import { CHAT_ONLY_CHANNELS, CUSTOMIZE_ONLY_CHANNELS, HEAVY_SESSION_CHANNELS, RESYNC_ON_REVEAL_CHANNELS, STREAMING_ONLY_CHANNELS } from "./view-channels"
 import { catchUp } from "./catch-up"
 import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
 import { projectForTools } from "@kamin/bridge-client/transcript"
@@ -49,7 +50,6 @@ import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
 import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
-import { setPermissionStorageDir } from "./main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from "./main/mcp/host-declaration"
 import { setExternalMcpManager } from "./main/mcp/executor"
@@ -88,54 +88,6 @@ export interface InboundMessage {
 
 /** A webview's panel family. Mirrors the webview-side WebviewRole. */
 export type WebviewRole = "chat" | "tools" | "customize"
-
-/** Per-session firehose channels withheld from customize panels (they render
- *  none of the conversation). Keep in sync with the webview event map — these
- *  are the ones that carry per-entry / per-frame session data. Control events
- *  (mcp-servers-changed, config-ready, toast:route, …) are NOT here; customize
- *  still needs them. */
-const HEAVY_SESSION_CHANNELS = new Set<string>([
-  "jsonl-display",
-  "jsonl-entries",
-  "jsonl-subagent-entries",
-  "streaming-entry",
-  "streaming-delta",
-  "streaming-status",
-  "pty-output",
-  "pty:data",
-])
-
-/** Live-stream channels the TOOLS panels also don't need: plan/todos read only
- *  finalized jsonl (TaskCreate/TodoWrite), and the agent/console views don't
- *  render the MITM stream. These fire ~30×/s during a response, so cloning them
- *  to the four tools panels was pure relay-flood cost on the host thread — the
- *  same kamin:webview:post saturation the freeze work traced. Mirrors the
- *  client-side `streamingOn = role === 'chat'` gate 1:1. (Customize is already
- *  covered by HEAVY_SESSION_CHANNELS above.) */
-const STREAMING_ONLY_CHANNELS = new Set<string>([
-  "streaming-entry",
-  "streaming-delta",
-  "streaming-status",
-])
-
-/** Channels whose loss behind a hidden view is REPAIRABLE by `resyncActive()`
- *  (re-send tab:switched + replay the cached JSONL). Missing one of these marks
- *  the view stale so its reveal catches it up. HEAVY_SESSION_CHANNELS are
- *  implicitly included — this set is the non-heavy remainder. */
-// The tab list is state too: a view that missed one keeps a stale list and
-// cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
-const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
-
-/** Commands and the session tree API belong to the chat and browser shell.
- *  The Agents panel builds its tree from transcript records. */
-const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output", "tree-update"])
-
-/** Diagnostic streams only the customize sections render: the connector test
- *  log and the Logs section (in KaminIDE their own views; the browser shell
- *  shows them inside its chat page, attached as `shell`). An MCP server writing
- *  to stderr kept them flowing to the chat and tools panels, ahead of a chat's
- *  history, while nothing showed them. */
-const CUSTOMIZE_ONLY_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"])
 
 /** How an embedder sets up the host. */
 export interface BridgeHostOptions {
@@ -281,7 +233,6 @@ export class BridgeHost {
       ipcMain.on("diag:renderer-sample", (_event, sample: unknown) => listener(sample))
     })
 
-    setPermissionStorageDir(context.globalStorageUri.fsPath)
     this.configStore = new ConfigStore(context.globalStorageUri.fsPath, opts.persistConnectionToken)
     opts.prepareConfig?.(this.configStore)
     this.tabManager = new TabManager(this.sink)
@@ -313,7 +264,10 @@ export class BridgeHost {
     // PTY session as "external tool schemas" and dispatched back through the
     // executor when Claude calls them.
     this.mcpManager = new McpServerManager(this.sink)
-    setExternalMcpManager(this.mcpManager)
+    const chatFolder = (tabId: string) => this.tabManager.getTab(tabId)?.config.cwd
+    setExternalMcpManager(this.mcpManager, chatFolder)
+    this.tabManager.onProjectOpened = cwd => this.mcpManager.addProjectRoot(cwd)
+    this.tabManager.onProjectClosed = cwd => this.mcpManager.removeProjectRoot(cwd)
     setHookEmitConfigStore(this.configStore)
     this.mcpStartup = mcpStartup(async () => {
       if (process.env.KAMIN_DISABLE_EXTERNAL_MCP !== '1') await this.mcpManager.initAll()
@@ -426,13 +380,13 @@ export class BridgeHost {
     registerCoreIpc(context, this.configStore, this.tabManager)
 
     // Feed external MCP tool schemas into every session at create/auth, and re-register on all authenticated connections when the server set changes.
-    const buildPayload = () => this.mcpManager.getExternalToolSchemas().map(s => ({
+    const buildPayload = (cwd?: string) => this.mcpManager.getExternalToolSchemas(cwd).map(s => ({
       name: s.name, description: s.description, inputSchema: s.inputSchema,
     }))
-    const startReports = () => this.mcpManager.getServers().flatMap(s => (s.enabled && s.start ? [s.start] : []))
-    const sendMcpCatalog = (connection: ConnectionManager): void => {
-      const catalog = this.mcpManager.getExternalContentCatalog()
-      connection.sendRaw({ type: "mcp:register-external-content", ...catalog })
+    // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
+    const sendMcpCatalog = (connection: ConnectionManager, cwd?: string): void => {
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(cwd), servers: this.mcpManager.getStartReports(cwd) })
+      connection.sendRaw({ type: "mcp:register-external-content", ...this.mcpManager.getExternalContentCatalog(cwd) })
     }
     this.tabManager.hooks.getExternalToolSchemas = buildPayload
     // Declare what this host can execute (registered tools minus the ones with
@@ -451,28 +405,24 @@ export class BridgeHost {
     this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return
       prevOnAuth?.(connection)
+      let cwd: string | undefined
       for (const info of this.tabManager.listTabs()) {
         if (this.tabManager.getConnection(info.id) !== connection) continue
         const tab = this.tabManager.getTab(info.id)
         if (tab) {
+          cwd = tab.config.cwd
           pluginLspManager.activateTab(tab.id)
           void stopMonitorsForTab(tab.id)
           startTabMonitors(tab)
         }
         break
       }
-      // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
-      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() })
-      sendMcpCatalog(connection)
+      sendMcpCatalog(connection, cwd)
     }
     this.mcpManager.onToolsChanged = () => {
-      const tools = buildPayload()
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id)
-        if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() })
-          sendMcpCatalog(conn)
-        }
+        if (conn?.getExtendedState().status === "authenticated") sendMcpCatalog(conn, chatFolder(tab.id))
       }
     }
 
@@ -577,6 +527,9 @@ export class BridgeHost {
     return scope && 'receipts' in scope ? latest : [...this.openQuestions(), ...latest]
   }
 
+  /** The chats `views` missed console output of since the last catch-up. */
+  takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.viewFrames.takeMissed(views) }
+
   /** Every message's delivery state, the latest state of each chat and the
    *  questions still waiting, as frames for a view that lost everything. */
   deliverySnapshot(scope?: DeliveryScope): HostFrame[] {
@@ -605,8 +558,8 @@ export class BridgeHost {
       for (const wv of views) {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
         if (this.withheldWhileLoading(wv, true)) continue
-        if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
-        this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => this.deliveryResult(wv, true, accepted))
+        if (this.resync.isHidden(wv)) { this.missedBy(wv, msg); continue }
+        this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => this.deliveryResult(wv, true, accepted, msg))
       }
     }
   }
@@ -779,13 +732,19 @@ export class BridgeHost {
     return this.resyncRuns?.stalled(view) === true
   }
 
-  private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
+  /** A resyncable frame did not reach `view`: its next reveal catches it up. */
+  private missedBy(view: vscode.Webview, frame: Record<string, unknown>): void {
+    this.viewFrames.miss(view, frame)
+    this.resync.markStale(view)
+  }
+
+  private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean, frame: Record<string, unknown>): void {
     if (!this.webviews.has(view)) return
     if (accepted) { this.deliveryFailures?.delete(view); return }
     this.viewFrames.forget(view)
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
     (this.deliveryFailures ??= new Set()).add(view)
-    this.resync.markStale(view)
+    this.missedBy(view, frame)
     // The view missed output: it draws nothing a CLI could wait for until it
     // reports again.
     this.tabManager.forgetTerminalView(view)
@@ -812,9 +771,10 @@ export class BridgeHost {
         for (const [wv, run] of runs) {
           if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
           if (this.withheldWhileLoading(wv, true)) continue
-          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+          if (this.resync.isHidden(wv)) { this.missedBy(wv, msg); continue }
           run.sent()
           this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => {
+            if (!accepted) this.viewFrames.miss(wv, msg)
             if (!run.current()) return
             if (!accepted) this.tabManager.forgetTerminalView(wv)
             run.settled(accepted)
@@ -993,13 +953,13 @@ export class BridgeHost {
       // as stale-making — a dropped one-shot (toast, dialog) isn't recoverable
       // by resync and must not latch a full replay on every later reveal.
       if (this.resync.isHidden(wv)) {
-        if (resyncable) this.resync.markStale(wv)
+        if (resyncable) this.missedBy(wv, msg)
         continue
       }
       if (args && !this.viewFrames.admit(wv, channel, args)) continue
       void this.sendTo(wv, this.forView(wv, msg)).then(
-        accepted => this.deliveryResult(wv, resyncable, accepted),
-        () => this.deliveryResult(wv, resyncable, false),
+        accepted => this.deliveryResult(wv, resyncable, accepted, msg),
+        () => this.deliveryResult(wv, resyncable, false, msg),
       )
     }
   }

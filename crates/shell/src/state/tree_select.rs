@@ -4,6 +4,7 @@ use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::file_names::{file_name_error, is_reserved_name};
 use crate::host_link::ShellEvent;
+use crate::state::fs_ops::{create_new, rename_new, report_failure};
 use crate::state::model::RootView;
 use crate::ui::modal::{Modal, ModalAction};
 impl RootView {
@@ -44,6 +45,7 @@ impl RootView {
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
             ModalAction::QuitWithoutSaving => self.finish_quit(cx),
+            ModalAction::DiscardAndQuit => self.save_and_quit(false, cx),
             ModalAction::OverwriteEditor { editor, disk } => self.save_revision(editor, disk, cx),
             ModalAction::DiscardEditorTabs(tabs) => self.finish_editor_close(&tabs),
             ModalAction::RemoveLegacyBridge => {
@@ -94,18 +96,13 @@ impl RootView {
                 }
                 std::thread::spawn(move || {
                     let path = std::path::Path::new(&dir).join(&name);
-                    let res = if folder {
-                        std::fs::create_dir_all(&path)
-                    } else {
-                        std::fs::write(&path, b"")
-                    };
-                    match res {
+                    match create_new(&path, folder) {
                         Ok(()) => {
                             let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
                                 crate::host_link::FsUndo::Create(path.display().to_string()),
                             )));
                         }
-                        Err(e) => eprintln!("create {} failed: {e}", path.display()),
+                        Err(e) => report_failure(&tx, "create", &name, &e.to_string()),
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });
@@ -135,7 +132,7 @@ impl RootView {
                         .parent()
                         .map(|d| d.join(&name))
                         .unwrap_or_else(|| name.into());
-                    match std::fs::rename(&src, &dst) {
+                    match rename_new(&src, &dst) {
                         Ok(()) => {
                             let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
                                 crate::host_link::FsUndo::Rename {
@@ -144,7 +141,7 @@ impl RootView {
                                 },
                             )));
                         }
-                        Err(e) => eprintln!("rename {} failed: {e}", src.display()),
+                        Err(e) => report_failure(&tx, "rename", &path, &e.to_string()),
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });
@@ -157,10 +154,21 @@ impl RootView {
                     return;
                 };
                 let mut presets = crate::layout_store::load_presets();
-                if let Some(p) = presets.iter_mut().find(|p| p.name == old) {
+                // Имя — единственный ключ раскладки: две одинаковых не
+                // различить, и удаление одной убрало бы обе.
+                if name != old && presets.iter().any(|p| p.name == name) {
+                    let taken = format!("A layout named “{name}” already exists");
+                    crate::host::rpc::toast(&tx, "warning", taken);
+                } else if let Some(p) = presets.iter_mut().find(|p| p.name == old) {
                     p.name = name;
                     crate::layout_store::save_presets(&presets);
                 }
+            }
+            ModalAction::DeletePreset(name) => {
+                let _ = tx.try_send(ShellEvent::DeleteLayoutPreset(name));
+            }
+            ModalAction::OverwritePreset(name) => {
+                let _ = tx.try_send(ShellEvent::OverwriteLayoutPreset(name));
             }
             ModalAction::SaveLayoutPreset => {
                 let Some(name) = input
@@ -189,6 +197,11 @@ impl RootView {
                 } else {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::FsDelete(path)));
                 }
+            }
+            ModalAction::UninstallExtension(id) => {
+                let _ = tx.try_send(ShellEvent::Cz(crate::events::CzEvent::UninstallExtension(
+                    id,
+                )));
             }
             ModalAction::DeleteFsMany { paths } => {
                 for path in paths {

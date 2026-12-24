@@ -1,4 +1,5 @@
 import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
+import { TaskHistoryIndex } from '@kamin/bridge-contracts/task-history-index'
 import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
 import type { ChildAgentIndex } from './child-agent-index'
 import { isPromptEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
@@ -6,10 +7,12 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export type { SegmentIndex } from './segment-index'
 
-/** Streaming segment counters and bounded child lifecycle metadata: the main
- *  transcript's spawns, and the session's child-agent index when one is given. */
+/** Streaming segment counters, the lists of the Todos and Plan panels, and
+ *  bounded child lifecycle metadata: the main transcript's spawns, and the
+ *  session's child-agent index when one is given. */
 export class SegmentIndexBuilder {
   private agents = new AgentHistoryIndex()
+  private tasks = new TaskHistoryIndex()
   private boundaries: SegmentBoundary[] = []
   private counts: number[] = []
   private current = 0
@@ -26,6 +29,7 @@ export class SegmentIndexBuilder {
     copy.messages = this.messages.clone()
     copy.prompt = this.prompt
     copy.agents = this.agents.clone()
+    copy.tasks = this.tasks.clone()
     return copy
   }
 
@@ -53,8 +57,22 @@ export class SegmentIndexBuilder {
     this.agents.add(entry)
   }
 
-  add(e: JsonlEntry, pos?: number, onAgentChange?: () => void): void {
+  replayTask(entry: JsonlEntry, span: [number, number], calls: ReadonlySet<string>): void {
+    this.tasks.add(entry, span, calls)
+  }
+
+  tasksReplayed(end: number): void {
+    this.tasks.restored(end)
+  }
+
+  /** Where the rows of the lists are: a checkpoint keeps no text of the chat. */
+  taskCheckpoint() {
+    return this.tasks.checkpoint()
+  }
+
+  add(e: JsonlEntry, pos?: number, end?: number, onAgentChange?: () => void): void {
     if (pos !== undefined) {
+      this.tasks.add(e, end === undefined ? undefined : [pos, end])
       if (onAgentChange) {
         if (this.agents.addTracked(e)) onAgentChange()
       } else this.agents.add(e)
@@ -82,11 +100,13 @@ export class SegmentIndexBuilder {
    *  links to did; a client keeps the last list it received. */
   build(publish = true): SegmentIndex {
     const agentRows = publish ? this.agents.snapshot() : undefined
+    const lists = publish ? this.tasks.snapshot() : undefined
     const childAgents = publish ? this.children?.take(this.agents.links(), !!agentRows) : undefined
     return {
       boundaries: [...this.boundaries],
       counts: [...this.counts, this.current],
       ...(agentRows && { agentRows }),
+      ...(lists && { lists }),
       ...(childAgents && { childAgents }),
     }
   }

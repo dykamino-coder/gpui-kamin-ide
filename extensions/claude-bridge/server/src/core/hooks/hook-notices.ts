@@ -14,11 +14,10 @@ import type { HookNotice } from './hook-capabilities'
 import { UnifiedLog } from '../conversation/unified-log'
 import { unifiedLogPath } from '../conversation/conversation'
 import type { HookSource, RegisteredHook } from './types'
-
-export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
-
 import type { HookSummaryItem, SessionNotices } from './hook-notice-types'
 export type { HookSummaryItem } from './hook-notice-types'
+
+export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
 
 const sessions = new Map<string, SessionNotices>()
 runtimeCounter('hookNoticeSessions', () => sessions.size)
@@ -138,8 +137,7 @@ export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source
   addItem(notices(session.id), { kind: 'component', source, reason })
 }
 
-/** A hook Bridge ran failed or gave no receipt. One entry per hook and kind
- * of failure for the session: a hook failing on every turn is one notice. */
+/** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session. */
 export function queueHookExecutionNotice(
   sessionId: string,
   hook: RegisteredHook,
@@ -152,6 +150,7 @@ export function queueHookExecutionNotice(
   const text = detail.trim().slice(0, 400)
   state.single.set(key, {
     type: 'system',
+    level: 'warning', // stays in view, outside the folded steps
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     content: `Hook ${hook.event} (${sourceLabel(hook.source)}) ${outcome}${text ? `: ${text}` : ''}.`,
@@ -231,13 +230,13 @@ export function flushHookNotices(
   state.scope = session.conversation?.id ?? session.id
   const { entries, summary } = withSummary(state, state.scope)
   if (!entries.length) return
-  // Persist before delivery: a closed tab, sleeping client or replacement
-  // socket must still see the result when it next opens this conversation.
-  // A row the conversation already holds was shown with its history.
+  // Persist before delivery: whoever opens this conversation next must see the
+  // result. A row the conversation already holds was shown with its history.
   let fresh = entries
   if (session.conversation) {
     try {
       const log = UnifiedLog.of(unifiedLogPath(session.conversation))
+      if (log.later(() => flushHookNotices(session, identity))) return // kept in `state` until then
       fresh = entries.filter((entry) => !log.has(entry.uuid as string))
       log.append(fresh)
       for (const entry of entries) state.persisted.add(entry.uuid as string)

@@ -55,6 +55,8 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'mcp:register-external-content': 'ignore',
   'session:update-base-prompt': 'ignore',
   'session:drawn': 'ignore',
+  // Nothing runs, so there is no console: the page says when it starts.
+  'session:console-request': 'ignore',
   'client-elicitation:request': 'pass',
   'client-elicitation:cancel': 'pass',
   'hook:response': 'pass',

@@ -13,7 +13,6 @@ import { registerAccountRoutes } from './controllers/account'
 import { registerCodexAccountRoutes } from './controllers/codex-account'
 import { registerHealthCheckRoutes } from './controllers/health-check'
 import { registerSettingsRoutes } from './controllers/settings'
-import { registerUserChatRoutes } from './controllers/user-chat'
 import { registerUsageRoutes } from './controllers/usage'
 import { registerTokenRoutes } from './controllers/tokens'
 import { registerSessionRoutes } from './controllers/sessions'
@@ -42,7 +41,6 @@ export function createDashboardRoutes(): Hono {
   registerCodexAccountRoutes(api)
   registerHealthCheckRoutes(api)
   registerSettingsRoutes(api)
-  registerUserChatRoutes(api)
   registerUsageRoutes(api)
   registerTokenRoutes(api)
   registerSessionRoutes(api)

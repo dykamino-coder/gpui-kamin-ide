@@ -227,6 +227,8 @@ fn forget_rendering(id: &str) {
     super::frames::forget_view(id);
     super::popup::forget_view(id);
     super::cursors::forget_view(id);
+    super::ime::forget_view(id);
+    super::pointer::forget(id);
     super::blank_probe::forget_view(id);
 }
 fn forget_instance(id: &str) {
@@ -265,10 +267,9 @@ fn close_now(id: &str) {
     close_handle(browser);
 }
 pub(crate) fn dispose(id: &str) {
-    let id = id.to_string();
-    super::handoff::before(&id.clone(), move || dispose_now(&id));
+    super::handoff::dispose_then(id, || {});
 }
-fn dispose_now(id: &str) {
+pub(super) fn dispose_now(id: &str) {
     crate::host::webview_page::closing(id);
     let browser = {
         let mut r = RUNTIME.lock().unwrap();

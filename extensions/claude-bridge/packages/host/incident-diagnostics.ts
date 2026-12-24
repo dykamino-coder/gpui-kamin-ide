@@ -1,3 +1,4 @@
+import { boundedCount, MAX_COUNTER, safeScroll } from './incident-counters'
 import { createHmac, randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
@@ -9,7 +10,6 @@ import { conversationRef } from '@kamin/bridge-client/node'
 import { knownFailure, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
 const MAX_TRACKED_TABS = 256
 const MAX_TRACKED_RENDERERS = 16
-const MAX_COUNTER = 1_000_000_000
 const MIN_SAMPLE_INTERVAL_MS = 10_000
 const INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024
 const INCIDENT_LOG_BACKUPS = 3
@@ -61,7 +61,7 @@ function convRef(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? conversationRef(value) : null
 }
 
-export interface SafeRendererSample {
+export interface SafeRendererSample extends ReturnType<typeof safeScroll> {
   event: "renderer-sample"
   role: RendererRole
   heapMB: number | null
@@ -74,11 +74,6 @@ export interface SafeRendererSample {
   /** Debug acceptance only (KAMIN_DEBUG_AGENT_RETENTION=1): subagent transcript
    *  retention counters for the INC-2026-0008 gate. Absent otherwise. */
   agentRetention?: { slots: number; storedEntries: number; uuidIndex: number; closedTabSlots: number }
-}
-
-function boundedCount(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return 0
-  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value)))
 }
 
 function boundedHeap(value: unknown): number | null {
@@ -144,6 +139,7 @@ export function normalizeRendererSample(raw: unknown): SafeRendererSample {
     storeWindow: boundedCount(sample.storeWindow),
     scrollUpMax: boundedCount(sample.scrollUpMax),
     windowState,
+    ...safeScroll(sample.scroll),
     ...debugAgentRetention(sample.agentRetention),
   }
 }

@@ -81,6 +81,7 @@ export function checkToolPermission<D extends string>(
       // Replies saved by an old renderer or teardown cannot grant a session rule.
       if (ctx.pendingPermissions.get(requestId) !== respond) return false
       ctx.pendingPermissions.delete(requestId)
+      ctx.commandsChanged?.()
       resolve(outcome)
       try {
         emitPageEvent(ctx.window.webContents, 'permission-resolved', ctx.tabId, { requestId, ...(closed ? { closed } : {}) })
@@ -103,8 +104,10 @@ export function checkToolPermission<D extends string>(
     }
     // Register first: publication can synchronously answer or fail.
     ctx.pendingPermissions.set(requestId, respond)
+    // The server stops the call's deadline while the report names it as waiting.
+    ctx.commandsChanged?.()
     try {
-      emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category })
+      emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now() })
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` })
     }

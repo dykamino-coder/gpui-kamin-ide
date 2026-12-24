@@ -1,83 +1,80 @@
 // ============================================================================
-// Sub-clone update helpers for marketplace plugins whose `source` is a git URL.
-// `<marketplaceBaseDir>/plugins/<pluginName>/` is populated by
-// `resolvePluginSource` on first browse (shallow clone). These helpers handle
-// the update side: `git pull --ff-only` and optional installed-cache refresh.
+// Updates of installed marketplace plugins. `resolvePluginSource` brings a
+// repository of the plugin's own to the commit the marketplace declares; the
+// marketplace's own folders are current after its pull. The installed copy
+// follows either one here.
 // ============================================================================
 
 import fs from 'fs'
 import path from 'path'
+import { runGit } from '../lib/git-async'
 import { publishPlugin } from './publish'
 import { readJsonObject } from '../json-settings'
-import { redactUrlsInText } from '../marketplace/url-auth'
-import { runGit } from '../lib/git-async'
 import { findMarketplaceFile, pluginManifestObject } from './manifest-file'
+import { installedPluginRows } from './installed'
+import { marketplaceEntries, pluginSource, resolvePluginSource } from './source'
 
-export interface SubClonePullResult {
+export interface SourceUpdate {
   pluginName: string
   ok: boolean
-  changed?: boolean
+  dir?: string
   revision?: string
   error?: string
-  skipped?: 'no-git' | 'not-present'
+  skipped?: 'no-git' | 'not-listed' | 'current'
 }
 
-/** Pull a single sub-clone. Silent if the plugin dir isn't a git checkout
- *  (legacy inline plugin, or plugin-as-directory source) — nothing to pull.
- *  Auth is already baked into `.git/config` from the initial clone.
- *  Async via spawn so the main-process event loop keeps responding. */
-export async function pullSubClone(baseDir: string, pluginName: string): Promise<SubClonePullResult> {
-  if (!pluginName || /[\\/:]/.test(pluginName) || /^[. ]+$/.test(pluginName)) return { pluginName, ok: false, error: 'Invalid plugin name' }
-  const pluginDir = path.join(baseDir, 'plugins', pluginName)
-  if (!fs.existsSync(pluginDir)) {
-    return { pluginName, ok: true, skipped: 'not-present' }
-  }
-  if (!fs.existsSync(path.join(pluginDir, '.git'))) {
-    return { pluginName, ok: true, skipped: 'no-git' }
-  }
-  try {
-    const { stdout } = await runGit(['pull', '--ff-only'], { cwd: pluginDir, timeoutMs: 60_000 })
-    const changed = !/Already up to date\.?/i.test(stdout)
-    // Record only a validated revision after the successful pull. An unchanged
-    // pull can still need cache repair after an interrupted previous launch.
-    const revisionResult = await runGit(['rev-parse', 'HEAD'], { cwd: pluginDir, timeoutMs: 10_000 })
-    const revision = revisionResult.stdout.trim()
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(revision)) return { pluginName, ok: false, error: 'Cannot identify plugin source revision' }
-    return { pluginName, ok: true, changed, revision }
-  } catch (err: any) {
-    const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-    return { pluginName, ok: false, error: redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500) }
-  }
+/** Brings one plugin's files to what the marketplace declares now. */
+export async function updatePluginSource(baseDir: string, marketplace: string, pluginName: string): Promise<SourceUpdate> {
+  const entry = marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? '')).find(row => row.name === pluginName)
+  if (!entry) return { pluginName, ok: true, skipped: 'not-listed' }
+  return updateEntry(baseDir, marketplace, entry)
 }
 
-/** Iterate every sub-clone in `<baseDir>/plugins/` and pull each. Used by
- *  marketplace refresh to keep git-sourced plugins current. Sequential to
- *  avoid hammering the remote, but yields between each clone so the main
- *  event loop stays responsive. */
-export async function pullAllSubClones(baseDir: string): Promise<SubClonePullResult[]> {
-  const pluginsDir = path.join(baseDir, 'plugins')
-  if (!fs.existsSync(pluginsDir)) return []
-  let entries: string[] = []
-  try {
-    entries = fs.readdirSync(pluginsDir, { withFileTypes: true })
-      .filter(e => e.isDirectory() && !e.name.startsWith('.bridge-clone-'))
-      .map(e => e.name)
-  } catch { return [] }
-  const results: SubClonePullResult[] = []
-  for (const name of entries) {
-    results.push(await pullSubClone(baseDir, name))
+/** Changes exactly when Git has another version of the folder. */
+async function folderRevision(baseDir: string, dir: string): Promise<string | undefined> {
+  if (!fs.existsSync(path.join(baseDir, '.git'))) return undefined
+  const folder = path.relative(baseDir, dir).replaceAll('\\', '/')
+  return runGit(['rev-parse', '--verify', '--quiet', `HEAD:${folder}`], { cwd: baseDir, timeoutMs: 10_000 })
+    .then(result => result.stdout.trim(), () => undefined)
+}
+
+async function updateEntry(baseDir: string, marketplace: string, entry: any): Promise<SourceUpdate> {
+  const pluginName: string = entry.name
+  const source = pluginSource(entry, baseDir)
+  if (source.kind === 'unavailable') return { pluginName, ok: false, error: source.error }
+  if (source.kind === 'local') {
+    const revision = await folderRevision(baseDir, source.dir)
+    return revision ? { pluginName, ok: true, dir: source.dir, revision } : { pluginName, ok: true, skipped: 'no-git' }
+  }
+  const { dir, revision, error } = await resolvePluginSource(entry, marketplace, baseDir)
+  if (!dir) return { pluginName, ok: false, error }
+  return revision ? { pluginName, ok: true, dir, revision } : { pluginName, ok: true, skipped: 'no-git' }
+}
+
+/** Updates the sources of the marketplace's installed plugins, one at a time.
+ *  A plugin nobody installed is downloaded when it is installed or previewed. */
+export async function updateInstalledSources(baseDir: string, marketplace: string): Promise<SourceUpdate[]> {
+  const installed = installedPluginRows()
+  const results: SourceUpdate[] = []
+  for (const entry of marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? ''))) {
+    const copy = installed[`${entry.name}@${marketplace}`]?.[0]
+    if (!copy) continue
+    const source = pluginSource(entry, baseDir)
+    // The installed copy is the pinned commit: no need to ask its repository.
+    const current = source.kind === 'git' && !!source.sha && source.sha === copy.sourceRevision
+    results.push(current ? { pluginName: entry.name, ok: true, skipped: 'current' } : await updateEntry(baseDir, marketplace, entry))
   }
   return results
 }
 
-// An unchanged pull can still need a repair after a failed previous copy.
+// An unchanged source can still need a repair after a failed previous copy.
 // A missing revision must never turn a background refresh into a new install.
 export async function syncPluginCacheFromSubClone(
   pluginName: string, marketplace: string, baseDir: string, revision?: string,
+  source = path.join(baseDir, 'plugins', pluginName),
 ) {
   try {
     if (!revision) throw new Error('Missing plugin revision')
-    const source = path.join(baseDir, 'plugins', pluginName)
     const manifest = pluginManifestObject(source) ?? {}
     const market = manifest.version ? undefined : readJsonObject(findMarketplaceFile(baseDir) ?? '')
     const entry = market?.plugins?.find((p: { name: string }) => p.name === pluginName)

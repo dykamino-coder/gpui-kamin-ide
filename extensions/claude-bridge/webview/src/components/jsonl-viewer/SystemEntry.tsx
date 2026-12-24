@@ -9,6 +9,7 @@ import { bundledModelName, entryOf, modelOption } from '../../lib/model-options'
 import { engineName } from '../../lib/engine-icon'
 import { EngineIcon } from '../common/EngineIcon'
 import { HookSummary } from './HookSummary'
+import { formatElapsed } from './compaction-time'
 import { TurnErrorNotice } from './TurnErrorNotice'
 import './system-divider.css'
 
@@ -33,10 +34,11 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const trigger = meta.trigger
   const reduction = pre && post ? Math.max(0, 100 - Math.round((post / pre) * 100)) : null
   const parts: JSX.Element[] = []
-  if (trigger) parts.push(<span>trigger: <span style="color:var(--text-primary)">{trigger}</span></span>)
-  if (pre !== undefined) parts.push(<span>before: <span style="color:var(--text-primary)">{formatNumber(pre)}</span></span>)
-  if (post !== undefined) parts.push(<span>after: <span style="color:var(--text-primary)">{formatNumber(post)}</span></span>)
-  if (reduction !== null) parts.push(<span style="color:var(--accent-green)">-{reduction}%</span>)
+  if (trigger) parts.push(<span>{trigger === 'auto' ? 'automatic' : trigger}</span>)
+  if (pre !== undefined && post !== undefined) parts.push(<span>{formatNumber(pre)} → <span style="color:var(--text-primary)">{formatNumber(post)}</span> tokens</span>)
+  else if (pre !== undefined || post !== undefined) parts.push(<span>{pre !== undefined ? 'before' : 'after'}: {formatNumber(pre ?? post)} tokens</span>)
+  if (reduction) parts.push(<span style="color:var(--accent-green)">−{reduction}%</span>)
+  if (meta.durationMs) parts.push(<span>{formatElapsed(meta.durationMs)}</span>)
 
   return (
     <div
@@ -212,13 +214,15 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />
+        {entry.level === 'warning'
+          ? <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
+          : <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />}
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
       {hasCliXmlTags(content)
         ? <CliXmlContent text={content} />
-        : <div class="entry-text" style="color:var(--text-muted)">{content}</div>
+        : <div class="entry-text" style={{ color: entry.level === 'warning' ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{content}</div>
       }
     </div>
   )

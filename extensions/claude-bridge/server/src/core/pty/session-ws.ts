@@ -21,7 +21,7 @@ import { debugLog, errorLog, warnLog } from '../logging'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
-import { sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
+import { endUnlessContinued, sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
 import { bindWokenSession } from './session-ws-wake-binding'
 import type { ClientToServerMsg } from '../types/ws'
 import { publishClaudePermissions } from './claude-permissions'
@@ -35,15 +35,7 @@ import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicke
 import { inputBudget } from './session-input-budget'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { resendSessionTitle, sendToClient } from './session-io'
-import {
-  destroySession,
-  detachGraceMs,
-  detachSession,
-  findSessionByConversation,
-  getSession,
-  getSessionTree,
-  hibernateSession,
-} from './session-manager'
+import { destroySession, detachSession, getSession, hibernateSession } from './session-manager'
 import { broadcastAgentPreferences } from './session-ws-agent'
 import { ConfigMailbox } from './session-ws-opening'
 import { wsDeflateOptions } from './ws-compression'
@@ -187,7 +179,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     const heldForStart = deliveries.held
     const returnHeldForStart = (warning: string) => deliveries.returnAll(warning)
     const configMailbox = new ConfigMailbox()
-    const liveAttach = { ws, mailbox: configMailbox, sockets: sessionWsMap, tokenSockets: tokenWsMap, broadcastTree }
+    const liveAttach = { ws, mailbox: configMailbox, sockets: sessionWsMap, tokenSockets: tokenWsMap }
     // Why the chat has no session after a restart that could start neither the
     // new nor the previous settings: messages that waited for it are refused
     // with this text, not with a fatal 'Not authenticated'.
@@ -427,6 +419,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           startLost = `The chat could not wake: ${error}. Retry opening the chat.`
           returnHeldForStart(startLost)
           sendActionError(ws, startLost)
+          // A new CLI that did start ends with hooks of its own.
+          if (created) sleeping.pendingEnd.cancel()
+          else endUnlessContinued(sleeping)
           asleep = null
           authenticatedSessionId = null
           // The client's ordinary path for a dead CLI: it resumes the chat.
@@ -592,7 +587,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       heldForStart,
       returnHeldForStart,
       liveAttach,
-      broadcastTree,
       sessionWsMap,
       tokenWsMap,
       resumeLocks,
@@ -758,10 +752,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         const sleeping = asleep
         asleep = null
         authenticatedSessionId = null
-        const identity = sleeping.session.cliConversationId ?? sleeping.session.launchConfig?.pristineClaudeId
-        sleeping.pendingEnd.scheduleOnDisconnect(detachGraceMs(), sleeping.done, () =>
-          Boolean(identity && findSessionByConversation(sleeping.session.tokenId, identity)),
-        )
+        endUnlessContinued(sleeping)
         return
       }
       if (!authenticatedSessionId) return
@@ -802,31 +793,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
   })
 }
 
-/**
- * Build and broadcast the session tree to all WS clients for a given token.
- */
-function broadcastTree(tokenId: string): void {
-  const clients = tokenWsMap.get(tokenId)
-  if (!clients || clients.size === 0) return
-
-  const tree = getSessionTree(tokenId)
-  for (const ws of clients) sendFrameNow(ws, { type: 'session:tree-update', tree })
-}
-
-// Listen for tree changes and broadcast to affected clients.
-eventBus.on('session:tree-updated', (data: any) => {
-  // Find the tokenId from the parent session
-  const parentSession = getSession(data?.parentSessionId)
-  if (parentSession) {
-    broadcastTree(parentSession.tokenId)
-  }
-})
-
-// Also broadcast on session:created and session:destroyed (tree shape changes)
-eventBus.on('session:created', (data: any) => {
-  if (data?.tokenId) broadcastTree(data.tokenId)
-})
-
 eventBus.on('session:destroyed', (event: any) => {
   const data = event?.data ?? event
   const socket = sessionWsMap.get(data?.sessionId)
@@ -836,5 +802,4 @@ eventBus.on('session:destroyed', (event: any) => {
     clients?.delete(socket)
     if (clients?.size === 0) tokenWsMap.delete(data.tokenId)
   }
-  if (data?.tokenId) broadcastTree(data.tokenId)
 })

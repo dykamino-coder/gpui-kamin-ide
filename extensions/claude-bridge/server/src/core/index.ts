@@ -18,15 +18,12 @@ export type { ParsedArgs } from './utils/args'
 // Logging
 export { LOG_PATH } from './logging'
 
-// Stats
-export { stats } from './stats/tracker'
-
 // Events
 export { eventBus } from './events/bus'
 export type { BridgeEvent, BridgeEventType } from './events/bus'
 
 // WebSocket
-export { attachWebSocket, installUpgradeHandler } from './server/ws'
+export { attachWebSocket, installUpgradeHandler, stopAcceptingClients } from './server/ws'
 export { attachTerminalWebSocket, cleanupTerminal } from './server/terminal'
 // PTY Session Management
 export {

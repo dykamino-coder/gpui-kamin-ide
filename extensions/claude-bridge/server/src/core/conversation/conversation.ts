@@ -34,12 +34,12 @@ import {
   serialized,
   syncNative,
   syncedEnd,
-  wholeTurns,
   type ContinuationFallback,
   type NativeDeliveryTimings,
   type ConversationContinuation,
   type NativeSession,
 } from './continuation'
+import { wholeTurns } from './whole-turns'
 import { nativeTranscriptPath, projectsDir, slugDirOf, transcriptPathOf } from './native-paths'
 import { archiveTranscript, dropArchivedTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { infoLog, warnLog } from '../logging'
@@ -356,16 +356,7 @@ export async function refreshSwitchContext(plan: SwitchPlan, driver: SwitchDrive
  * any user or assistant message in the archived conversation. */
 export function publishHistoryBoundary(plan: SwitchPlan): void {
   if (!plan.segment.historyBoundary) return
-  UnifiedLog.of(unifiedLogPath(plan.ref)).append([
-    {
-      type: 'system',
-      subtype: 'history_boundary',
-      uuid: `history-boundary:${plan.segment.settingsDir}:${plan.segment.contextFrom}`,
-      sessionId: plan.ref.id,
-      timestamp: plan.segment.startedAt,
-      content: plan.segment.historyBoundary,
-    } as never,
-  ])
+  UnifiedLog.of(unifiedLogPath(plan.ref)).appendHistoryBoundary(plan.segment, plan.ref.id)
 }
 
 /** The engine joins the conversation for the first time: its driver creates a
@@ -701,17 +692,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
       },
       plan.ref.id,
     )
-    if (segment.historyBoundary)
-      log.append([
-        {
-          type: 'system',
-          subtype: 'history_boundary',
-          uuid: `history-boundary:${segment.settingsDir}:${segment.contextFrom}`,
-          sessionId: plan.ref.id,
-          timestamp: segment.startedAt,
-          content: segment.historyBoundary,
-        } as never,
-      ])
+    if (segment.historyBoundary) log.appendHistoryBoundary(segment, plan.ref.id, true)
     // When the target already captured everything up to `beforeMarker` (plus
     // `plan.switchMarker`), advance syncedTo past the committed marker so
     // post-commit tail checks do not trigger a redundant reopen or re-delivery.

@@ -23,7 +23,7 @@ export const PEER_PREFIX = 'Another Claude session sent a message'
 /** Envelope tags that carry a message written by someone other than the user. */
 const PEER_TAGS = ['<teammate-message', '<cross-session-message', '<agent-message']
 /** Other text the Claude CLI delivers under the user role: its own list of
- *  openers nobody typed (server/src/core/native-format-map/data/markers.json).
+ *  openers nobody typed (server/test-support/native-format-map/data/markers.json).
  *  Their names are ordinary words, so only a text that is the envelope and
  *  nothing else counts. */
 const SERVICE = /^(?:\[[^\]\n]{1,80}\][ \t]*)?<(wake|relay|system-note|channel|thread|tick|mcp-resource-update|mcp-polling-update)(?=[\s>])[^>]*>[\s\S]*<\/\1>$/

@@ -30,6 +30,7 @@ import { antigravityModeFrame, antigravityPermissionMode } from './antigravity-p
 import { NativeModeControl } from './native-mode-control'
 import { appendAntigravityDiagnostic } from './antigravity-diagnostic'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
+import { PersonWaits } from './person-waits'
 import { bridgeWrite } from './bridge-command-journal'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import { AGY_EFFORTS, agyEffortOf, agyVariant } from './antigravity-models'
@@ -91,14 +92,13 @@ import { AntigravityNavigation } from './antigravity-navigation'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import {
   AGY_HOOK_BASE_ENV,
-  ANTIGRAVITY_SIGN_IN_REQUIRED,
   antigravityAccount,
   observeAntigravitySignIn,
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
 import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
-import { ANTIGRAVITY_START_UNFINISHED, antigravityFirstPrompt } from './antigravity-start'
+import { antigravityFirstPrompt } from './antigravity-start'
 import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
 import { declareConversationIdentity, nativeConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
@@ -158,7 +158,7 @@ export { AGY_PERMISSION_MODES } from './antigravity-launch-modes'
 const USAGE_REFRESH_MS = 60_000
 let lastUsageReadAt = 0
 import { checkedTranscript, savedTranscript } from './antigravity-transcript-path'
-import { hasAntigravitySignInLink } from './antigravity-sign-in-link'
+import { SIGN_IN_REFUSALS, watchSignInLinks } from './antigravity-sign-in-check'
 import { signInGraceMs, mcpLoadMs } from './antigravity-startup-limits'
 export { setAntigravitySignInGraceForTests, setAntigravityMcpLoadLimitForTests } from './antigravity-startup-limits'
 
@@ -300,12 +300,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let session: PtySession | undefined
   let control: SessionCliControl | undefined
   // The title source and projection destination change as one generation.
-  let conversation:
-    | {
-        readonly nativeId: string
-        readonly transcript: AntigravityTranscript
-      }
-    | undefined
+  let conversation: { readonly nativeId: string; readonly transcript: AntigravityTranscript } | undefined
+  let waits: PersonWaits | undefined
   let identityPublicationPending = false
   const identity = new AntigravityConversationIdentity()
   let journalActivity: JournalActivity | undefined
@@ -471,9 +467,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (conversation?.nativeId === id && !identityPublicationPending) {
-      return
-    }
+    if (conversation?.nativeId === id && !identityPublicationPending) return
     identityPublicationPending = true
     // agy's /clear runs a new conversation in the same process (live 1.5.20);
     // its next hook or status line names it. The chat follows it, as a Claude
@@ -513,6 +507,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       return trigger
     }
     if (!session) throw new Error('Session not registered')
+    nextTranscript.waits = waits ??= new PersonWaits(session)
     // /clear starts an independent history; resuming the old one must not
     // follow a compaction link to this new conversation.
     declareConversationIdentity(session, id, host.recordCompactLink, false)
@@ -780,24 +775,21 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const stopCli = () => {
     if (session && !cliExited) void killPtyAndWait(session)
   }
-  // Why a chat is refused before its start:
-  // - `output`: agy printed a Google sign-in link;
-  // - `token`: agy reports `authenticating` and the shared home holds no token
-  //   file (agy runs with file token storage, AGY_CLI_FORCE_FILE_TOKEN_STORAGE);
-  // both mean the shared account is signed out, and later chats are refused too.
-  // - `start`: a token exists, but agy stayed `authenticating` past its start
-  //   limit. That does not prove a signed-out account: this chat is told it
-  //   did not finish starting, and the account state stays.
-  const refuseStart = (trigger: 'output' | 'token' | 'start') => {
-    if (refused || !session) return
+  // Why a chat is refused (texts and what each says of the account: SIGN_IN_REFUSALS):
+  // - `output`: agy printed a sign-in link and says itself it is signed out;
+  // - `token`: agy reports `authenticating` and the shared home holds no token file;
+  // - `start`: a token exists, but agy stayed `authenticating` past its start limit;
+  // - `unverified`: agy printed the link but could not check the account.
+  const refuseStart = (trigger: keyof typeof SIGN_IN_REFUSALS) => {
+    if (refused || cliExited || !session) return
+    const { error, signedOut } = SIGN_IN_REFUSALS[trigger]
     refused = true
     started()
     diagnostic(trigger === 'start' ? 'start refusal' : 'sign-in refusal', { trigger })
     warnLog('Antigravity chat refused before its start', { sessionId: launch.sessionId, trigger })
     // Неотправленный вывод консоли (с запросом входа) отбрасывается.
     session.outputDebounce?.dispose()
-    if (trigger !== 'start') observeAntigravitySignIn(false)
-    const error = trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED
+    if (signedOut) observeAntigravitySignIn(false)
     returnUnsent(error)
     sendToClient(session.ws, {
       type: 'session:error',
@@ -805,7 +797,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       error,
       // A signed-out account refuses every next start the same way: the
       // client keeps the reason instead of starting a session per retry.
-      ...(trigger === 'start' ? {} : { retry: false }),
+      ...(signedOut ? { retry: false } : {}),
       // Stopping the CLI below still runs SessionEnd through this socket; the
       // teardown finalizer ends it with session:closed.
       ...(registered ? { awaitClosed: true } : {}),
@@ -1187,6 +1179,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     disposeSurvey = undefined
     clearTimeout(authTimer)
     endWaits()
+    waits?.dispose()
     refusalScreen.dispose()
     promptFooter.dispose()
     rewind.dispose()
@@ -1420,9 +1413,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         session!.attachTranscript = undefined
         watch()
       }
-    // Запрос входа: ссылку не извлекаем и не передаём. Признак — домен Google
-    // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
-    // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
     // agy 1.5.20 sends no Stop after Ctrl+C (live 02.12): the Stop Bridge sent
     // ends the turn at agy's next idle state (Status hook).
     session.onUserInterrupt = () => {
@@ -1432,7 +1422,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle = (title) => {
       conversation?.transcript.customTitle(title)
     }
-    let authTail = ''
+    // Слушатель стоит ДО пересылки вывода: ссылка входа не успевает уйти в чат.
+    const signInLinks = watchSignInLinks({ hold: (on) => session?.outputDebounce?.hold(on), refuse: refuseStart })
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {
       promptFooter.resize(pty.cols, pty.rows)
@@ -1442,11 +1433,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       rewind.output(data)
       resume.resize(pty.cols, pty.rows)
       resume.output(data)
-      authTail = (authTail + data).slice(-8192)
-      if (hasAntigravitySignInLink(authTail)) {
-        authTail = ''
-        refuseStart('output')
-      }
+      signInLinks(data)
     })
     prepareAtFirstPrompt(session, (control) => withGatewayViewport(pty, () => loadBridgeTools(prompt, control)))
     attachOutputDebounce(session)

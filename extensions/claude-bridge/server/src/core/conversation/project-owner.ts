@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { manifestPath } from './manifest'
 import { computeProjectSlug, projectSlugPrefix } from './native-paths'
 
 export interface ProjectOwner {
@@ -20,10 +21,20 @@ export async function projectOwner(base: string, tokenId: string): Promise<Proje
       owns: (slug) => slug.startsWith(prefix),
       async settingsDir(slug) {
         if (!slug.startsWith(prefix)) return null
+        // Older servers could rebuild a chat's folder under another spelling
+        // of the same slug. The one with the chat's list of engines is the
+        // chat; the empty copy would open a chat of several engines as Claude's.
+        let first: string | null = null
         for await (const { dir } of settingsDirs(base, token, false)) {
-          if (computeProjectSlug(dir) === slug) return dir
+          if (computeProjectSlug(dir) !== slug) continue
+          const listed = await fs.access(manifestPath(dir)).then(
+            () => true,
+            () => false,
+          )
+          if (listed) return dir
+          first ??= dir
         }
-        return null
+        return first
       },
     }
   }
@@ -37,7 +48,8 @@ export async function projectOwner(base: string, tokenId: string): Promise<Proje
   return { owns: (slug) => !!index.get(slug), settingsDir: async (slug) => index.get(slug) ?? null }
 }
 
-async function* settingsDirs(base: string, token: string, includeOthers: boolean) {
+/** The session directories of a token (`includeOthers`: of every token). */
+export async function* settingsDirs(base: string, token: string, includeOthers: boolean) {
   const dirs = await fs.readdir(base, { withFileTypes: true }).catch(() => [])
   for (const dir of dirs) {
     if (!dir.isDirectory()) continue

@@ -75,7 +75,7 @@ registry:snapshot · command:execute(id,...args) · extensions: list/setEnabled/
 lang:* (22 МЕТОДА; 21 register*Provider — colorProvider бэкает и documentColor, и colorPresentations): completion, hover, definition, formatting, references, documentHighlight, foldingRange, declaration, typeDefinition, implementation, signatureHelp, documentSymbol, documentLink, inlayHints, selectionRange, codeLens, documentColor, colorPresentations, rename, codeAction, semanticTokens, workspaceSymbol
 webview: inbound, viewState, closed, restore, persistState · webviewView:resolve
 tree: getChildren(viewId,handle?)→TreeNodeDto[], reportSelection/Expansion/Visibility/Checkbox, hasDnd, handleDrag/Drop, getMeta
-fileDecoration:get(fsPath) · statusBar:snapshot · diag:snapshot
+fileDecoration:get(fsPaths[]) · statusBar:snapshot · diag:snapshot
 
 ### События host→клиент (подписки)
 - registry:update, extensions:changed, exthost:respawned (ре-сид всего!), exthost:restarting

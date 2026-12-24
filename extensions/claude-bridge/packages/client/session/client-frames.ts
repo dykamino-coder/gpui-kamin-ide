@@ -23,6 +23,8 @@ export interface PostHookRun {
   outcome: 'success' | 'error' | 'timeout' | 'cancelled'
   exitCode: number
   durationMs: number
+  /** The hook ended normally, but its answer could not be read. */
+  invalid?: true
 }
 
 export interface SessionInputFrame {
@@ -47,6 +49,11 @@ export interface SessionResizeFrame {
 export interface SessionDrawnFrame {
   type: 'session:drawn'
   total: number
+}
+
+/** A page draws this console and lacks what it printed before (answered by a `session:output` with `screen`). */
+export interface SessionConsoleRequestFrame {
+  type: 'session:console-request'
 }
 
 /** Client explicitly ends the session (Disconnect button / tab close). Unlike a
@@ -182,6 +189,7 @@ export type ClientMessage =
   | SessionInterruptFrame
   | SessionResizeFrame
   | SessionDrawnFrame
+  | SessionConsoleRequestFrame
   | SessionConfigReadyFrame
   | SessionChangeEffortFrame
   | SessionChangeModelFrame

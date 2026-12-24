@@ -80,7 +80,7 @@ describe('bridgeMcpThreadConfig', () => {
           url: 'http://127.0.0.1:3456/mcp/abc',
           http_headers: { Authorization: 'Bearer tok' },
           default_tools_approval_mode: 'approve',
-          tool_timeout_sec: 3600,
+          tool_timeout_sec: 100_000,
           required: true,
           disabled_tools: ['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode'],
         },

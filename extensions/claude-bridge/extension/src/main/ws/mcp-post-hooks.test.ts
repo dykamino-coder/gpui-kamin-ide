@@ -60,6 +60,12 @@ it('withholds the result when a required hook cannot check it, and keeps it for 
   expect(required.delivered[0]!.postHooks).toEqual({ ran: [expect.objectContaining({ hookId: 'guard', outcome: 'error' })] })
   expect(required.leaked()).toBe(false)
 
+  // A hook that ended normally with an unreadable answer is told apart: its outcome and exit code look fine.
+  const unreadable = setup(async () => ({ ...answer(undefined), stdout: '{broken' }))
+  await handleMcpCall(unreadable.ctx, { requestId: 'u', toolName: 'Bash', input: {}, postHooks: [hook('guard', true)] } as never)
+  expect(unreadable.delivered[0]!.postHooks).toEqual({ ran: [expect.objectContaining({ outcome: 'success', exitCode: 0, invalid: true })] })
+  expect(unreadable.leaked()).toBe(false)
+
   const optional = setup(async () => answer(undefined, 1))
   await handleMcpCall(optional.ctx, { requestId: 'o', toolName: 'Bash', input: {}, postHooks: [hook('log')] } as never)
   expect(JSON.stringify(optional.delivered[0]!.result)).toContain(SECRET)

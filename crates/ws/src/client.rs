@@ -37,6 +37,15 @@ impl WsClient {
     pub fn request_pending(&self, method: &str, params: Vec<Value>) -> crate::PendingRequest {
         crate::PendingRequest::new(self.endpoint.clone(), method, params)
     }
+    /// Wake a parked consumer after publishing the result, including queue refusal.
+    pub fn request_pending_with_wake(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+        wake: smol::channel::Sender<()>,
+    ) -> crate::PendingRequest {
+        crate::PendingRequest::with_wake(self.endpoint.clone(), method, params, Some(wake))
+    }
     /// Подключение к `ws://127.0.0.1:{port}/rpc?token={token}`.
     /// `on_disconnect` дёргается один раз при смерти сокета (после fail_all).
     #[allow(

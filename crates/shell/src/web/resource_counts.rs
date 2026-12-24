@@ -13,6 +13,6 @@ pub(crate) fn snapshot() -> Value {
         "popup_slots": popup_slots, "popup_software": popup_software,
         "texture_slots": texture_slots, "dead_tiles": dead_tiles,
         "incoming_textures": incoming_textures, "incoming_damage": incoming_damage,
-        "pending_pulls": super::PULL_PENDING.lock().ok().map(|m| m.len())
+        "pending_pulls": super::pull::count()
     })
 }

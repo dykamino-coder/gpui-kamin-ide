@@ -1,4 +1,4 @@
-// Run with tsx inside a disposable, network-disabled Bridge image. Use an
+// Run with the checkout's tsx inside a disposable, network-disabled Bridge image. Use an
 // empty /tmp working directory and the image's CLI. The only peers are the
 // local Messages stream and the MCP catalog from the checkout under test.
 import { networkInterfaces } from 'node:os'

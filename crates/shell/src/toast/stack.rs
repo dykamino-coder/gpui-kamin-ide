@@ -1,12 +1,10 @@
 //! Стопка тостов: слоты, раскладка, очередь и переполнение.
 
 use crate::toast::STATE;
-use crate::toast::TICKER;
 use crate::toast::open_window;
 use crate::toast::win32::work_area;
 use crate::toast::win32::{place_window, raw_hwnd};
 use crate::toast::{HARD_MAX_VISIBLE, HEIGHT, MARGIN, STEP, WIDTH};
-use gpui::prelude::*;
 use gpui::{AnyWindowHandle, App};
 
 /// Зазор между карточками стопки: прежний шаг минус прежняя высота.
@@ -148,39 +146,6 @@ pub(crate) fn pump_queue(cx: &mut App) {
     }
     publish_overflow(cx);
 }
-/// Кадры тостам даёт ОДИН общий таск: у неактивного PopUp-окна gpui сам
-/// кадры не планирует (`request_animation_frame` из его же render'а
-/// молчит — полоса замирала на первом кадре, проверено замером).
-pub(crate) fn ensure_ticker(cx: &mut App) {
-    if TICKER.lock().map(|t| *t).unwrap_or(true) {
-        return;
-    }
-    if let Ok(mut t) = TICKER.lock() {
-        *t = true;
-    }
-    cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(33))
-                .await;
-            let handles: Vec<AnyWindowHandle> = STATE
-                .lock()
-                .map(|inner| inner.active.iter().map(|a| a.window).collect())
-                .unwrap_or_default();
-            if handles.is_empty() {
-                break;
-            }
-            for handle in handles {
-                let _ = cx.update_window(handle, |_, window, _| window.refresh());
-            }
-        }
-        if let Ok(mut t) = TICKER.lock() {
-            *t = false;
-        }
-    })
-    .detach();
-}
-
 #[cfg(test)]
 mod tests {
     use super::{GAP, has_room, stack_tops};

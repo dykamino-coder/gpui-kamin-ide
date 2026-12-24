@@ -77,7 +77,11 @@ fn failed_backend_resize_preserves_grid_for_retry() {
     let term = Arc::new(Mutex::new(Term::new(
         Default::default(),
         &Dims { cols: 80, rows: 24 },
-        Proxy { tx, writer },
+        Proxy {
+            tx,
+            writer,
+            shared: Default::default(),
+        },
     )));
     assert!(resize(&Master(true), &term, 100, 30).is_err());
     {

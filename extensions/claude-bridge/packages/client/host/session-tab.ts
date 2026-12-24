@@ -50,18 +50,19 @@ import type { McpCallCtx, McpPermissionPolicy, PendingMcpExecution } from './mcp
 import { McpTaskExecutor } from './mcp-task-executor.js'
 import { TabMcpCalls } from './mcp-calls.js'
 import type { McpCallsPort } from './mcp-types.js'
+import { OpenTurn } from './open-turn.js'
 import { ReconnectResync } from './reconnect-resync.js'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores.js'
 import { handleServerMessage } from './server-frames.js'
 import type { FrameRules, HandlerCtx, ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
-import { SessionActivity } from '../session/session-activity.js'
+import { TabActivity } from './tab-activity.js'
 import { waitForSessionClosed } from './session-close.js'
 import { SessionHelpSnapshots } from './session-help-snapshots.js'
 import { SessionIdleTracker } from './session-idle-tracker.js'
 import { hostStartFields } from './session-start-fields.js'
 import type { HookResult, SessionTabPorts, TabCommandsView, TabSocket, TabTodos, TabView } from './session-tab-ports.js'
 import { TabHooks, type TabToolCatalog } from './tab-hooks.js'
-import { TerminalDrawnRelay } from './terminal-drawn-relay.js'
+import { TabConsole } from './tab-console.js'
 import type { DownloadResult } from './transcript-download.js'
 import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-events'
 
@@ -69,8 +70,7 @@ import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-e
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
-const OPEN = 1
-const CONNECTING = 0
+const OPEN = 1, CONNECTING = 0
 
 export type PermissionMode = WorkspacePermissionMode
 /** This tab's connection state; the transport failure is an allowlisted label. */
@@ -110,9 +110,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private get handoffWait() {
     return this.core.handoffWait
   }
-  // The server holds this chat's CLI while its console output is not drawn;
-  // the views report what they drew, the server hears the slowest view.
-  private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
+  /** The chat's console between the server and the views that draw it. */
+  readonly console = new TabConsole({ tabId: () => this.tabId, send: (frame) => this.send(frame),
+    toViews: (...frame) => emitPageEvent(this.window.webContents, 'pty-output', ...frame) })
   private sessionHost?: TabToolCatalog['current']
 
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
@@ -209,9 +209,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   })
 
   private idleTracker: SessionIdleTracker
-  private readonly activity = new SessionActivity()
+  private readonly activity = new TabActivity()
   private hibernating = false
-  private turnRunning = false
+  private readonly turn = new OpenTurn()
   private readonly permissionManager: McpPermissionPolicy
 
   private tabId: string
@@ -267,7 +267,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       port: this.permissions.host.port, permissions: this.permissions,
       state: () => this.state, conversationId: () => this.conversationId, identityHeld: () => !!this.identityHold,
       disposed: () => this.disposed, rendererMuted: () => this.rendererMuted, socket: () => this.ws,
-      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => this.tabHooks.currentTree(),
+      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg),
       replayHandoff: () => this.desk.handoff.replay(),
     })
     this.commands = ports.commands(
@@ -354,7 +354,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.history.download.dispose(),
+      socketClosed: () => (this.turn.dropped(), this.history.download.dispose()),
       disconnected: () => this.setState({ status: 'disconnected' }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -415,8 +415,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   private socketOpened(sock: S): void {
-    // The server counts console output per connection.
-    this.drawnRelay.reset()
+    this.console.opened()
     this.setState({ status: 'connected' })
     // Suppress the "Session finished" toast for the attach-replay window: the
     // server resends cached status (possibly a stale isWorking:true) right after
@@ -441,7 +440,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   openToRead = false
   private nothingWaits(): boolean {
-    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
+    return !this.turn.open && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
       && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some(shell => shell.running)
   }
 
@@ -480,7 +479,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (this.ws !== sock || sock.readyState !== OPEN) return
     this.sessionHost = host
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? ''
-    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host)
+    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.(this.config.cwd) ?? [], host)
     this.identity.starting()
     const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() }
     const { token, cwd } = this.config
@@ -528,7 +527,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   private readonly commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === 'authenticated' ? this.state.sessionId : undefined,
-    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner)),
+    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner), this.pendingPermissions),
     report => this.send({ type: 'commands:report', report }),
   )
 
@@ -716,11 +715,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.send({ type: 'session:resize', cols, rows })
   }
 
-  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
-  terminalDrawn(view: unknown, mark: unknown): void {
-    if (mark === null) this.drawnRelay.forget(view)
-    else this.drawnRelay.drawn(view, mark)
-  }
+  terminalDrawn(view: unknown, mark: unknown): void { this.console.drawn(view, mark) }
 
   respondPermission(requestId: string, decision: PermissionDecision): void {
     this.pendingPermissions.get(requestId)?.(decision)
@@ -763,6 +758,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   } { return this.history.getViewSnapshot(maxRecords) }
   replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return this.history.replayJsonlToRenderer(opts) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.history.toolUsageEntries(toolName, max) }
+  async toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.history.toolUsageHistory(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { return this.history.resendUsage(to) }
 
   /** Answer a question this session asked ('unknown' otherwise); an answer the
@@ -778,7 +774,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { return this.tabEngine.changeModel(model, picked, shownTurn) }
   updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
-
   hasConsole(): boolean { return this.tabEngine.hasConsole() }
   requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
   requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
@@ -826,13 +821,16 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (!this.core.admit(msg, (frame) => this.frameIdentity.accept(frame as never, this.state))) return
 
     if (this.hooks.receive(msg as Parameters<ConfigHandshake<S>['receive']>[0])) return
-    if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
+    if (msg.type === 'session:created' || msg.type === 'session:started') {
+      this.sessionEndProtocol = msg.sessionEndProtocol === 1
+      this.console.started(msg)
+    }
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
       this.hibernating = this.openToRead = false
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
-    if (msg.type === 'session:activity' && typeof msg.isWorking === 'boolean') this.turnRunning = msg.isWorking
+    this.turn.receive(msg)
     if (msg.type === 'commands:request') { this.commandReporter.report(true); return }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleTabFrame(msg as ServerFrame, createHandlerCtx(this.ctxHost(msg)))
@@ -905,8 +903,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       },
       events: {
         activity: this.activity,
-        markConsoleFrame: (total) =>
-          typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
+        consoleOutput: (data, total, screen) => this.console.output(data, total, screen),
         setSettingsDir: (d) => {
           this.settingsDir = d
         },
@@ -923,10 +920,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
           if (engines.length) this.tabHooks.engines = engines
-        },
-        notifyTreeUpdate: (tree) => {
-          this.tabHooks.lastTree = tree
-          emitPageEvent(this.window.webContents, 'tree-update', this.tabHooks.currentTree())
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
           this.idleTracker.track(rawTitle, isWorking, hookDriven),

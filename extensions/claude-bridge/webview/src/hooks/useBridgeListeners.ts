@@ -29,6 +29,7 @@ export function useBridgeListeners(
       panel,
       role: panel === 'chat' || panel === 'customize' ? panel : 'tools',
       agentData: panel === 'chat' || panel === 'agents',
+      lists: panel === 'chat' || panel === 'todos' || panel === 'plan',
       history: panel !== 'customize' && panel !== 'console',
     }
     bridge.isVscodeAvailable().then(available => {

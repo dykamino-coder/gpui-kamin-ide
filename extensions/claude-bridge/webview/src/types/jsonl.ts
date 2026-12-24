@@ -73,6 +73,8 @@ export interface JsonlEntryData extends Pick<JsonlEntry, 'sentAsFile'> {
   content?: string
   subtype?: string
   level?: string
+  /** A turn cut by a server restart: what Retry sends again. */
+  retry?: import('@kamin/bridge-contracts/turn-retry').TurnRetry
   /** For assistant entries */
   model?: string
   usage?: MessageUsage
@@ -103,6 +105,8 @@ export interface JsonlEntryData extends Pick<JsonlEntry, 'sentAsFile'> {
   // pragmatic trade — see refactor plan stage B3.
   isCompactSummary?: boolean
   isMeta?: boolean
+  /** ChatGPT, Antigravity: times (ms) the chat waited for the person since its previous row. */
+  userWaits?: Array<[from: number, to: number]>
   compactMetadata?: import('@kamin/bridge-client/transcript').CompactMetadata
   interruptedByUser?: boolean
   skippedByUser?: boolean

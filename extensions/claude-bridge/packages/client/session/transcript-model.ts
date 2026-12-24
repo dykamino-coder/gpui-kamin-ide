@@ -92,6 +92,8 @@ export interface EntryAttachment {
 }
 
 export interface JsonlEntry {
+  /** A system row's weight: 'warning' stays in view, 'error' ends a turn. */
+  level?: string
   sentAsFile?: boolean
   // Core message types render in the viewer.
   // CHAT_STORED_ENTRY_TYPES (packages/client/session/chat-stored-entries.ts)
@@ -138,6 +140,9 @@ export interface JsonlEntry {
   engine?: string
   conversationId?: string
   usageKind?: 'response' | 'service'
+  /** Bridge, on rows it projects (ChatGPT, Antigravity): the times (ms) the chat
+   *  waited for the person since its previous row. */
+  userWaits?: Array<[from: number, to: number]>
   cwd?: string
   version?: string
   permissionMode?: string

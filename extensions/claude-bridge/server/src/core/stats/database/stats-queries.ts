@@ -1,10 +1,9 @@
 // Dashboard read model over the stats rollup (see rollup.ts).
-// Readers use the smallest level that answers the question: per-user totals
-// and costs come from stats_user_model, rolling-window token flow from
-// stats_user_hour, first/last activity and session context from
-// stats_session_live. Only the legacy per-session hourly overview reads level
-// 1. Every level carries the live owner, maintained through dirty marks on
-// event, owner and soft-delete changes. The metric formulas are the ones the
+// Readers use the smallest level that answers: per-user totals and costs come
+// from stats_user_model, rolling-window token flow from stats_user_hour,
+// first/last activity and session context from stats_session_live. Only the
+// legacy per-session hourly overview reads level 1. Usage belongs to the owner;
+// lists and chat counts to live chats. Dirty marks follow both. The metric formulas are the ones the
 // raw-event endpoints used before the rollup (user/assistant message counts,
 // effective input = input + cache_read + cache_write, "session tokens" = last
 // top-level context per session); only the source changed. Rolling 7d/30d
@@ -13,7 +12,6 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { derivedSource, rollupReady, rollupSource } from './rollup'
 import type { EngineFilter } from '../engine-filter'
-
 import { rangeStart, type Range } from './stats-window'
 export { rangeStart, type Range }
 const n = (v: unknown): number => Number(v ?? 0)
@@ -87,13 +85,14 @@ export interface UserCostRow {
   cache_read_tokens: number
   cache_write_tokens: number
   cache_write_1h_tokens: number
+  estimated_tokens: number
 }
 
 export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = null): Promise<UserCostRow[]> {
   const raw = await rows<Record<string, unknown>>(
     db,
     `SELECT u AS user_name, model, engine, long_prompt, long_context, input_tokens, output_tokens, cache_read_tokens,
-      cache_write_tokens, cache_write_1h_tokens
+      cache_write_tokens, cache_write_1h_tokens, estimated_tokens
     FROM ${derivedSource('stats_user_model', engine)} WHERE u != ''
       AND input_tokens + output_tokens + cache_read_tokens + cache_write_tokens > 0`,
   )
@@ -108,6 +107,7 @@ export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = 
     cache_read_tokens: n(r.cache_read_tokens),
     cache_write_tokens: n(r.cache_write_tokens),
     cache_write_1h_tokens: n(r.cache_write_1h_tokens),
+    estimated_tokens: n(r.estimated_tokens),
   }))
 }
 
@@ -228,7 +228,7 @@ export async function legacyOverview(
     ? (
         await rows<Record<string, unknown>>(
           db,
-          `SELECT COUNT(DISTINCT sid) AS sessions, SUM(user_msgs) AS user_messages,
+          `SELECT COUNT(DISTINCT sid) FILTER (WHERE live) AS sessions, SUM(user_msgs) AS user_messages,
             SUM(assistant_msgs) AS assistant_messages FROM ${l1}`,
           ownP,
         )
@@ -259,9 +259,9 @@ export async function legacyOverview(
           SUM(user_msgs) AS user_msgs, SUM(assistant_msgs) AS assistant_msgs, SUM(tk) AS model_tokens
         FROM ${uh} GROUP BY hour, model ORDER BY utc_hour`
       : `SELECT strftime(bucket, '%Y-%m-%dT%H') AS utc_hour, model,
-          ${o.compact ? `'' AS session_id,` : 'session_id,'}
+          ${o.compact ? '' : `CASE WHEN live THEN session_id ELSE '' END AS session_id,`}
           SUM(user_msgs) AS user_msgs, SUM(assistant_msgs) AS assistant_msgs, SUM(${TOKEN_SUM}) AS model_tokens
-        FROM ${l1} GROUP BY utc_hour, model${o.compact ? '' : ', session_id'} ORDER BY utc_hour`,
+        FROM ${l1} GROUP BY ALL ORDER BY utc_hour`,
     ownP,
   )
   let dailySessions: Array<{ date: string; sessions: number }> | undefined
@@ -285,7 +285,7 @@ export async function legacyOverview(
           WHERE TRUE ${since ? `AND x.hour >= ${sinceTs}` : ''} ${own.replace('u =', 'x.u =')}
           GROUP BY t.d ORDER BY t.d`
         : `SELECT strftime(bucket - to_minutes(CAST(? AS BIGINT)), '%Y-%m-%d') AS local_day,
-            COUNT(DISTINCT sid) AS sessions FROM ${l1} GROUP BY local_day ORDER BY local_day`,
+            COUNT(DISTINCT sid) FILTER (WHERE live) AS sessions FROM ${l1} GROUP BY local_day ORDER BY local_day`,
       [o.tzOffsetMin, ...ownP],
     )
     dailySessions = daily.map((r) => ({ date: String(r.local_day), sessions: n(r.sessions) }))
@@ -348,7 +348,7 @@ export async function engineRollupStats(
   const raw = await rows<Record<string, unknown>>(
     db,
     `SELECT ${who}, engine,
-      COUNT(DISTINCT sid) AS sessions, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am,
+      COUNT(DISTINCT sid) FILTER (WHERE live) AS sessions, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am,
       SUM(input_tokens) AS it, SUM(output_tokens) AS ot, SUM(cache_read_tokens) AS cr, SUM(cache_write_tokens) AS cw
     FROM ${src} GROUP BY ${group('engine')}`,
     params,
@@ -369,7 +369,7 @@ export async function engineRollupStats(
     `SELECT ${who}, model, engine,
       SUM(${TOKEN_SUM}) AS it, SUM(output_tokens) AS ot
     FROM (SELECT * FROM ${modelSource}) WHERE model IS NOT NULL AND model != ''
-    GROUP BY ${group('model, engine')} HAVING SUM(assistant_msgs) > 0 ORDER BY (it + ot) DESC, model, engine`,
+    GROUP BY ${group('model, engine')} HAVING SUM(assistant_msgs) > 0 OR it + ot > 0 ORDER BY (it + ot) DESC, model, engine`,
     params,
   )
   for (const r of models)

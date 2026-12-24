@@ -46,11 +46,10 @@ auth/statistics signals and direct fetch/WebSocket callers.
 | Kill live session, inspect MCP call log                                                          | `POST /sessions/{id}/kill`, `GET /sessions/{id}/mcp-log`                                                                                                                              |
 | Historical session cards: title, folder, counts, model, JSONL availability (`TokenSessionsList`) | `GET /tokens/{tokenId}/sessions?engine=all&limit=50&before=...`                                                                                                                       |
 | View/export transcript (`TokenSessionsList`)                                                     | `GET /sessions/{sessionId}/jsonl`; download: `POST /sessions/{sessionId}/jsonl-download`, retain the HttpOnly cookie, then GET returned URL within 30 seconds (one use)               |
-| Delete historical session/file (`TokenSessionsList`)                                             | `DELETE /sessions/{sessionId}?rmFile=1` (does not kill a live process)                                                                                                                |
+| Delete historical session/file (`TokenSessionsList`)                                             | `DELETE /sessions/{sessionId}?rmFile=1` (the whole chat; 404 for an unknown one, 409 while it is open)                                                                                |
 | MCP tools, servers, usage/wasted schema bytes, user/project breakdown (`McpUsageReport`)         | `GET /mcp-report`                                                                                                                                                                     |
-| Request list, pagination, user filtering (no dashboard view)                                     | `GET /requests?limit=50&offset=0&userName=...`; `GET /users/{userName}/requests`                                                                                                      |
-| Request detail/body/response/tool list (`ErrorLog`)                                              | `GET /requests/{id}`; `GET /user-chat/{userName}`                                                                                                                                     |
-| Clear all history, delete user history or one entry                                              | `DELETE /requests`, `DELETE /requests/filter?userName=...`, `DELETE /requests/{id}`                                                                                                   |
+| Prompts of one user (no dashboard view)                                                          | `GET /users/{userName}/requests`                                                                                                                                                      |
+| Clear all history or one user's history                                                          | `DELETE /requests`, `DELETE /requests/filter?userName=...`                                                                                                                            |
 | Error totals, timeline and recent details (`ApiErrorsCard`)                                      | `GET /errors/count`, `GET /errors/timeseries`, `GET /errors/recent`; optional `engine`                                                                                                |
 | Terminal session count and noninteractive quick-action equivalents (`Terminal`)                  | New `GET /terminal` lists HTTP equivalents for Claude status/usage and Codex status/usage/login/logout                                                                                |
 | Interactive terminal launch/resume, Claude login/logout, input/resize (`Terminal`)               | Root `/ws/terminal` WebSocket, documented below and in OpenAPI `x-websockets`                                                                                                         |
@@ -58,7 +57,7 @@ auth/statistics signals and direct fetch/WebSocket callers.
 | Installer availability/download (`Header`)                                                       | Root `GET /api/download/check`, `GET /download/kaminide`                                                                                                                              |
 | Theme, selected engine/range, sort, expanded groups, copied text                                 | Browser presentation preferences; corresponding server data/filters are exposed above; no server mutation exists                                                                      |
 
-The OTel request history retains its current filter limitations: a nonempty
+Deleting request history keeps its filter limits: a nonempty
 `status` filter and an endpoint other than `anthropic` return 400. Deletion by
 filter requires a user name. These are documented existing limitations, not
 silent approximations of a destructive filter.
@@ -75,7 +74,7 @@ login returns the short-lived user code shown by the dashboard.
 ## Remaining server routes
 
 `service-contracts.ts` also covers health (`/`, `/health`), MCP Streamable HTTP
-(`/mcp/{sessionId}` GET/POST/DELETE), OTLP JSON (`/otel/v1/{logs,metrics}`),
+(`/mcp/{sessionId}` GET/POST/DELETE),
 customization sync (`/api/sync/{tokenId}/{user,project,status,tree,file,reload-diagnostics,download-mirrors}`),
 conversation deletion by the owner's API token (`DELETE /api/conversations/{conversationId}`),
 hook dispatch/library/log/test/merged/active routes (`/api/hooks/...`), development
@@ -85,7 +84,7 @@ fixtures (`/api/test/...`), dashboard/static/legacy redirects (`/ui`, `/ui/*`,
 (`/updates/win32/...`, `/updates/kaminide/...`). Development routes are absent
 from the production specification. Existing token ownership rules are retained;
 MCP and CLI hook dispatch use the per-session MCP credential, not an admin token.
-User-defined OTLP attributes, hook payloads and MCP tool schemas intentionally
+Hook payloads and MCP tool schemas intentionally
 use open JSON extension objects. Static files, JSONL and SSE remain streaming
 responses rather than buffered JSON arrays.
 

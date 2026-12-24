@@ -5,6 +5,7 @@ import type { Duplex } from 'stream'
 import { isDashboardAuthEnabled, validateDashboardSession } from '../auth/dashboard-auth'
 import { commandSnapshot, commandOutput, stopCommand } from '../pty/commands'
 import { eventBus } from '../events/bus'
+import { dashboardClosed, dashboardOpened } from '../dashboard/background-jobs'
 import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
 import { warnLog } from '../logging'
@@ -12,6 +13,7 @@ import { encodeDashboardFrame, readDashboardClientFrame } from '@kamin/bridge-co
 import { WIRE } from '@kamin/bridge-contracts/wire-versions'
 import { feedWireRefused } from './feed-wire'
 import { sendFeed } from './feed-writes'
+import { SERVER_CLOSING, SERVICE_RESTART_CLOSE_CODE, serverClosing, setServerClosing } from './closing'
 import {
   CommandFeed,
   DashboardFanout,
@@ -41,7 +43,6 @@ let lastHealth: unknown = null
 let lastHealthAt: number | null = null
 let lastAccount: unknown = null
 let lastAccountAt: number | null = null
-let lastUsage: unknown = null
 eventBus.on('health:updated', (event) => {
   lastHealth = event.data
   lastHealthAt = Date.now()
@@ -56,10 +57,6 @@ eventBus.on('health:updated', (event) => {
 eventBus.on('account:updated', (event) => {
   lastAccount = event.data
   lastAccountAt = Date.now()
-})
-
-eventBus.on('usage:updated', (event) => {
-  lastUsage = event.data
 })
 
 // ---------------------------------------------------------------------------
@@ -84,6 +81,7 @@ export function registerWsRoute(path: string, wss: WebSocketServer): void {
  */
 export function installUpgradeHandler(server: HttpServer): void {
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (serverClosing()) return void socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
     const pathname = request.url?.split('?')[0]
     for (const route of wsRoutes) {
       if (pathname === route.path) {
@@ -98,13 +96,21 @@ export function installUpgradeHandler(server: HttpServer): void {
   })
 }
 
+/** The shutdown begins: no new client, and none that holds no running session (a
+ *  sleeping chat, one still starting). The others hear how their session ends. */
+export function stopAcceptingClients(): void {
+  setServerClosing()
+  const kept = new Set<unknown>(getAllSessions().map((session) => session.ws))
+  for (const { path, wss } of wsRoutes)
+    if (path === '/ws/session')
+      for (const ws of wss.clients) if (!kept.has(ws)) ws.close(SERVICE_RESTART_CLOSE_CODE, SERVER_CLOSING)
+}
+
 /**
  * Attach WebSocket server for dashboard real-time updates.
  * Path: /ws/dashboard
  *
  * Events are forwarded via eventBus.setBroadcast (single JSON.stringify per event).
- * `stats:updated` is throttled to max 2 sends/sec to avoid flooding WS with
- * 50-100KB payloads on every recordX call.
  */
 export function attachWebSocket(_server: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true })
@@ -142,7 +148,6 @@ export function attachWebSocket(_server: HttpServer): void {
             healthCheckedAt: lastHealthAt,
             account: lastAccount,
             accountCheckedAt: lastAccountAt,
-            usage: lastUsage,
             terminalSessions: getTerminalSessionCount(),
             ptySessions: data.ptySessions,
           }
@@ -163,7 +168,11 @@ export function attachWebSocket(_server: HttpServer): void {
     resyncs.set(ws, sendInit)
     void sendInit()
 
-    ws.once('close', () => commandFeed.unsubscribe(ws))
+    dashboardOpened()
+    ws.once('close', () => {
+      dashboardClosed()
+      commandFeed.unsubscribe(ws)
+    })
     ws.on('message', (raw) => {
       void (async () => {
         if (Buffer.byteLength(raw.toString()) > 8192) return

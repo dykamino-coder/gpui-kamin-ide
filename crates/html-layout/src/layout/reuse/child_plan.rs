@@ -51,6 +51,9 @@ struct Entry {
     /// write from the root) gives them new snapshots: a shallow compare sees any edit.
     nodes: (usize, usize),
     sources: Vec<Node>,
+    /// `Children::style_revision` of the nodes: the preparation reads styles below them
+    /// (a margin that collapses through its parents).
+    styles: Vec<u32>,
     style: BoxStyle,
     inputs: Box<[u32]>,
     /// The width accessors the preparation read (`scoped::CB_WIDTH`, `AVAIL_W`) and their values.
@@ -102,6 +105,7 @@ impl Entry {
             && self.nodes == key.nodes
             && *self.inputs == *key.inputs
             && same_nodes(&self.sources, key.sources)
+            && self.styles.iter().copied().eq(style_revisions(key.sources))
             && self.style.same_box_values(key.style)
             && (self.reads == 0 || opts.cx.constraints.read_widths(self.reads) == self.widths)
     }
@@ -184,6 +188,7 @@ impl FlowReuse {
             at,
             nodes: key.nodes,
             sources: nodes.to_vec(),
+            styles: style_revisions(nodes).collect(),
             style: inherited.clone(),
             inputs: inputs.into(),
             reads,
@@ -194,6 +199,13 @@ impl FlowReuse {
         plans.with(|map| map.insert(id, Rc::new(entry)));
         plan
     }
+}
+
+fn style_revisions(nodes: &[Node]) -> impl Iterator<Item = u32> {
+    nodes.iter().filter_map(|node| match node {
+        Node::Element(e) => Some(e.children.style_revision()),
+        Node::Text(_) => None,
+    })
 }
 
 /// The same nodes apart from their children's contents: equal values (`dom::same_box`) and
