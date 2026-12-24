@@ -19,11 +19,14 @@ import {
   sameCostTotals,
   type ConversationCostTotals,
   type CostEntry,
+  type EngineCost,
 } from '@kamin/bridge-contracts/conversation-cost'
 import type { PricingTable } from '@kamin/bridge-contracts/engine-pricing'
 import type { PtySession } from '../types/pty'
 import { pricingOf } from '../dashboard/controllers/engine-spend'
 import { sendToClient } from './session-io'
+import { agentsCostChanged, readAgentsCost, showAgentsCost, withAgents } from './agents-cost'
+import { onRollupWritten } from '../stats/database/rollup-transaction'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.conversation-cost-publisher')
 
 /** How often a held fold is checked again. */
@@ -49,13 +52,16 @@ export class ConversationCostPublisher {
   private idleChecks = 0
   private lastEnd = -1
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** The chat's own figure; its agents' part is added as it is sent. */
   private published: ConversationCostTotals | null = null
+  private agents: EngineCost[] = []
 
   constructor(
     private readonly send: (cost: ConversationCostTotals) => void,
     private readonly sizeOf: (file: string) => number | null = fileSize,
     private readonly pricing: (engine: string) => PricingTable = pricingOf,
     private readonly store?: SummaryStore,
+    private readonly changed?: () => void,
   ) {
     this.fold = new ConversationCost(pricing)
   }
@@ -66,6 +72,7 @@ export class ConversationCostPublisher {
     if (file && file !== this.file) {
       this.file = file
       this.published = null
+      this.agents = []
     }
     this.generation++
     if (this.timer) clearTimeout(this.timer)
@@ -105,7 +112,8 @@ export class ConversationCostPublisher {
       const saved = await this.store?.read()
       if (!saved || generation !== this.generation || this.published) return
       this.published = saved
-      this.send(saved)
+      this.show()
+      this.changed?.()
     } catch {
       warnLog('Chat statistics cache unavailable; using journal')
     }
@@ -117,6 +125,7 @@ export class ConversationCostPublisher {
       if (this.file) {
         this.reset()
         this.published = null
+        this.agents = []
       }
       this.file = file
       this.seen = -1
@@ -152,13 +161,25 @@ export class ConversationCostPublisher {
     const totals = { ...this.fold.totals(), statistics: this.statistics.snapshot() }
     if (sameCostTotals(this.published, totals)) return
     this.published = totals
-    this.send(totals)
+    this.show()
+    this.changed?.()
     void this.store?.save(totals, this.end).catch(() => warnLog('Cannot cache chat statistics'))
   }
 
   /** A new socket gets the last figure at once. */
   resend(): void {
-    if (this.published) this.send(this.published)
+    this.show()
+  }
+
+  /** What the chat's agents spent, by the statistics. */
+  setAgents(agents: EngineCost[]): void {
+    if (JSON.stringify(agents) === JSON.stringify(this.agents)) return
+    this.agents = agents
+    this.show()
+  }
+
+  private show(): void {
+    if (this.published) this.send(withAgents(this.published, this.agents))
   }
 
   dispose(): void {
@@ -171,7 +192,7 @@ export class ConversationCostPublisher {
     const stats = this.published?.statistics
     if (!this.published || !stats || stats.updating) return
     this.published = { ...this.published, statistics: { ...stats, updating: true } }
-    this.send(this.published)
+    this.show()
   }
 
   private schedule(): void {
@@ -182,6 +203,7 @@ export class ConversationCostPublisher {
 }
 
 const publishers = new WeakMap<PtySession, ConversationCostPublisher>()
+onRollupWritten(readAgentsCost)
 
 export function conversationCostPublisher(session: PtySession): ConversationCostPublisher {
   let publisher = publishers.get(session)
@@ -191,8 +213,11 @@ export function conversationCostPublisher(session: PtySession): ConversationCost
       fileSize,
       pricingOf,
       summaryStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
+      () => agentsCostChanged(session),
     )
     publishers.set(session, publisher)
+    const own = publisher
+    showAgentsCost(session, (agents) => own.setAgents(agents))
   }
   return publisher
 }
