@@ -1,7 +1,7 @@
 // Incremental stats rollup — the dashboard reads aggregates, not raw events.
 //
 // Level 1, `stats_rollup`: one row per (session, UTC 15-minute bucket, model,
-// engine, long-prompt flag) with the additive counters every dashboard metric
+// engine, price flags) with the additive counters every dashboard metric
 // is built from, plus the usage's owner `u` (usage-owner.ts; NULL: nobody's)
 // and `live`: a deleted chat leaves lists, counts and context, never the spend.
 // 15 minutes is the coarsest UTC grain that maps onto every real time-zone offset.
@@ -54,7 +54,7 @@ import { registeredTimers } from '../../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.rollup')
 export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
 /** Bump to rebuild the rollup when its definition changes. */
-export const ROLLUP_VERSION = '8'
+export const ROLLUP_VERSION = '9'
 /** Sessions per drain transaction (one write turn; ~5 s for 256 sessions on a 10 GB
  *  database, well under the write-lock head timeout; smaller batches cost more in total). */
 const DRAIN_BATCH = 256
@@ -114,7 +114,7 @@ export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
       e.model AS model,
       e.engine AS engine,
       (${ctx} > 100000) AS long_prompt,
-      (${ctx} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+      (${ctx} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context, e.fast AS fast,
       COUNT(*) AS events,
       SUM(CASE WHEN e.type = 'user' AND COALESCE(e.is_subagent,0) = 0 THEN 1 ELSE 0 END) AS user_msgs,
       SUM(CASE WHEN ${topLevelAssistant} THEN 1 ELSE 0 END) AS assistant_msgs,
@@ -133,7 +133,7 @@ export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
     GROUP BY ALL`
 }
 
-const COLUMNS = `session_id, sid, u, live, session_key, is_subagent, bucket, model, engine, long_prompt, long_context, events, user_msgs,
+const COLUMNS = `session_id, sid, u, live, session_key, is_subagent, bucket, model, engine, long_prompt, long_context, fast, events, user_msgs,
   assistant_msgs, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
   estimated_tokens, first_ts, last_ts, last_ctx, last_ctx_key`
 
@@ -172,7 +172,7 @@ const USER_MODEL_SUMS = [
   'estimated_tokens',
 ]
 export function userModelSelect(src: string, sign = 1): string {
-  return `SELECT u, COALESCE(model, '') AS model, engine, long_prompt, long_context,
+  return `SELECT u, COALESCE(model, '') AS model, engine, long_prompt, long_context, fast,
       ${USER_MODEL_SUMS.map((c) => `${sign} * SUM(${c}) AS ${c}`).join(', ')}
     FROM ${src} WHERE u IS NOT NULL GROUP BY ALL`
 }
@@ -195,7 +195,7 @@ export function userHourSessionsSelect(src: string, sign = 1): string {
 
 const DERIVED = {
   stats_user_model: {
-    keys: 'u, model, engine, long_prompt, long_context',
+    keys: 'u, model, engine, long_prompt, long_context, fast',
     sums: USER_MODEL_SUMS,
     select: userModelSelect,
   },
@@ -284,7 +284,7 @@ export async function initRollupSchema(db: DuckDBConnection): Promise<void> {
   const sums = (cs: readonly string[]) => cs.map((c) => `${c} BIGINT NOT NULL`).join(', ')
   await db.run(`CREATE TABLE IF NOT EXISTS stats_rollup (
     session_id TEXT NOT NULL, sid UBIGINT NOT NULL, u TEXT, live BOOLEAN NOT NULL, session_key TEXT NOT NULL, is_subagent INTEGER NOT NULL,
-    bucket TIMESTAMP NOT NULL, model TEXT, engine TEXT NOT NULL, long_prompt BOOLEAN NOT NULL, long_context BOOLEAN NOT NULL,
+    bucket TIMESTAMP NOT NULL, model TEXT, engine TEXT NOT NULL, long_prompt BOOLEAN NOT NULL, long_context BOOLEAN NOT NULL, fast BOOLEAN NOT NULL,
     events BIGINT NOT NULL, user_msgs BIGINT NOT NULL, assistant_msgs BIGINT NOT NULL,
     input_tokens BIGINT NOT NULL, output_tokens BIGINT NOT NULL, cache_read_tokens BIGINT NOT NULL,
     cache_write_tokens BIGINT NOT NULL, cache_write_1h_tokens BIGINT NOT NULL, estimated_tokens BIGINT NOT NULL,
@@ -298,8 +298,8 @@ export async function initRollupSchema(db: DuckDBConnection): Promise<void> {
   // The user's sessions list: a bare `u = ?` point lookup.
   await db.run(`CREATE INDEX IF NOT EXISTS idx_stats_session_live_u ON stats_session_live(u)`)
   await db.run(`CREATE TABLE IF NOT EXISTS stats_user_model (
-    u TEXT NOT NULL, model TEXT NOT NULL, engine TEXT NOT NULL, long_prompt BOOLEAN NOT NULL, long_context BOOLEAN NOT NULL, ${sums(USER_MODEL_SUMS)},
-    PRIMARY KEY (u, model, engine, long_prompt, long_context)
+    u TEXT NOT NULL, model TEXT NOT NULL, engine TEXT NOT NULL, long_prompt BOOLEAN NOT NULL, long_context BOOLEAN NOT NULL, fast BOOLEAN NOT NULL, ${sums(USER_MODEL_SUMS)},
+    PRIMARY KEY (u, model, engine, long_prompt, long_context, fast)
   )`)
   await db.run(`CREATE TABLE IF NOT EXISTS stats_user_hour (
     u TEXT NOT NULL, hour TIMESTAMP NOT NULL, model TEXT NOT NULL, ${sums(USER_HOUR_SUMS)},

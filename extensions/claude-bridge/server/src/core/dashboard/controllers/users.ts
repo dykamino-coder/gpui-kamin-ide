@@ -34,7 +34,7 @@ const usersCache = createRevisionCache<{
  *  (agy's `system/engine_cost` lines), its own figure instead (engine-spend.ts). */
 export async function userSpend(db: Awaited<ReturnType<typeof getDb>>, engine: EngineFilter): Promise<SpendBook> {
   const spend = new SpendBook()
-  for (const r of await userCostRows(db, engine)) addTableRow(spend.at(r.user_name, r.engine), r)
+  for (const r of await userCostRows(db, engine)) addTableRow(spend.at(r.key, r.engine), r)
   for (const r of await reportedSessionRows(db, engine)) addTableRow(spend.at(r.key, r.engine), r, -1)
   for (const r of await reportedCosts(db, 'user', engine)) addReported(spend.at(r.key, r.engine), r.usd, r.estimated)
   return spend

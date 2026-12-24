@@ -12,6 +12,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { derivedSource, rollupReady, rollupSource } from './rollup'
 import type { EngineFilter } from '../engine-filter'
+import { type KeyedSpendRow, spendRows } from './engine-costs'
 import { rangeStart, type Range } from './stats-window'
 export { rangeStart, type Range }
 const n = (v: unknown): number => Number(v ?? 0)
@@ -74,41 +75,14 @@ export async function userTotals(
   }))
 }
 
-export interface UserCostRow {
-  user_name: string
-  model: string
-  long_prompt: boolean
-  engine: string
-  long_context: boolean
-  input_tokens: number
-  output_tokens: number
-  cache_read_tokens: number
-  cache_write_tokens: number
-  cache_write_1h_tokens: number
-  estimated_tokens: number
-}
-
-export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = null): Promise<UserCostRow[]> {
+/** Totals of every owner (`key`) by model and price flags. */
+export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = null): Promise<KeyedSpendRow[]> {
   const raw = await rows<Record<string, unknown>>(
     db,
-    `SELECT u AS user_name, model, engine, long_prompt, long_context, input_tokens, output_tokens, cache_read_tokens,
-      cache_write_tokens, cache_write_1h_tokens, estimated_tokens
-    FROM ${derivedSource('stats_user_model', engine)} WHERE u != ''
+    `SELECT u AS k, * FROM ${derivedSource('stats_user_model', engine)} WHERE u != ''
       AND input_tokens + output_tokens + cache_read_tokens + cache_write_tokens > 0`,
   )
-  return raw.map((r) => ({
-    user_name: String(r.user_name),
-    model: String(r.model),
-    long_prompt: Boolean(r.long_prompt),
-    engine: String(r.engine),
-    long_context: Boolean(r.long_context),
-    input_tokens: n(r.input_tokens),
-    output_tokens: n(r.output_tokens),
-    cache_read_tokens: n(r.cache_read_tokens),
-    cache_write_tokens: n(r.cache_write_tokens),
-    cache_write_1h_tokens: n(r.cache_write_1h_tokens),
-    estimated_tokens: n(r.estimated_tokens),
-  }))
+  return spendRows(raw)
 }
 
 // ── /api/dashboard/tokens/:user/sessions ────────────────────────────────

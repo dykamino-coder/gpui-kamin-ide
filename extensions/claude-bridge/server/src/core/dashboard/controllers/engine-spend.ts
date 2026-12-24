@@ -28,8 +28,7 @@ import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 
 export type { EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 
-/** The shared Anthropic rates of a model (also the chat cost bar's). Aggregated
- *  rows carry no speed, so fast-mode turns are priced at the standard rate. */
+/** The shared Anthropic rates of a model (also the chat cost bar's). */
 export const tierForModel = anthropicRate
 
 /** One (model, engine, rate flags) group of rollup tokens. */
@@ -38,12 +37,13 @@ export interface SpendRow {
   engine: string
   long_prompt?: boolean
   long_context?: boolean
-  input_tokens: bigint | number
-  output_tokens: bigint | number
-  cache_read_tokens: bigint | number
-  cache_write_tokens: bigint | number
-  cache_write_1h_tokens?: bigint | number
-  estimated_tokens?: bigint | number
+  fast?: boolean
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  cache_write_1h_tokens?: number
+  estimated_tokens?: number
 }
 
 /** The registry's price table of an engine; an engine this server does not
@@ -65,7 +65,7 @@ export function tableCost(table: PricingTable, r: SpendRow): number | null {
   return anthropicCost(
     anthropicRate(r.model),
     { ...t, cacheWrite1h: Number(r.cache_write_1h_tokens ?? 0) },
-    { longPrompt: Boolean(r.long_prompt) },
+    { longPrompt: Boolean(r.long_prompt), fast: Boolean(r.fast) },
   )
 }
 

@@ -39,7 +39,7 @@ export async function userUsage(db: DuckDBConnection): Promise<UserUsage> {
   }
   for (const r of await userCostRows(db)) {
     if (!r.model) continue
-    const models = (usage.userModelTokens[r.user_name] ??= {})
+    const models = (usage.userModelTokens[r.key] ??= {})
     const tokens = (models[r.model] ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
     tokens.input += r.input_tokens
     tokens.output += r.output_tokens
