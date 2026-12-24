@@ -93,7 +93,8 @@ export function latestTime(rows: readonly JsonlEntryData[]): number | undefined 
 const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
 /** How long a Bridge tool waited for the person's permission before it ran:
- *  its MCP result's `_meta`, which the CLI keeps on the result row. */
+ *  its MCP result's `_meta`, which the CLI keeps on the result row. The other
+ *  engines keep no such mark: their rows carry the waits (`userWaits`). */
 const PERMISSION_WAIT = 'bridge/userWaitMs'
 
 function permissionWait(row: JsonlEntryData): number | undefined {
@@ -122,9 +123,11 @@ export function turnTiming(rows: readonly JsonlEntryData[], pauses: ReadonlyArra
   let end: number | undefined
   const calls = new Map<string, { at?: number; waiting: boolean }>()
   const results = new Map<string, { at?: number; permission?: number }>()
+  const spans: Array<[number, number]> = pauses.map(([from, to]) => [from, to])
   for (const row of rows) {
     for (const member of timedMembers(row)) {
       const at = timeOf(member)
+      for (const [from, to] of member.userWaits ?? []) spans.push([from, to])
       if (at !== undefined && agentRow(member)) {
         if (cursor === undefined || at < cursor) cursor = at
         if (end === undefined || at > end) end = at
@@ -137,7 +140,6 @@ export function turnTiming(rows: readonly JsonlEntryData[], pauses: ReadonlyArra
       }
     }
   }
-  const spans: Array<[number, number]> = pauses.map(([from, to]) => [from, to])
   let waitingSince: number | undefined
   for (const [id, call] of calls) {
     if (call.at === undefined) continue
@@ -151,9 +153,15 @@ export function turnTiming(rows: readonly JsonlEntryData[], pauses: ReadonlyArra
     if (call.waiting) spans.push([call.at, result.at])
     else if (result.permission) spans.push([call.at, Math.min(result.at, call.at + result.permission)])
   }
-  const waits = (from = -Infinity, to = Infinity) => {
-    const waitMs = covered(spans.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => b > a))
-    const open = waitingSince !== undefined && waitingSince <= to ? Math.max(from, waitingSince) : undefined
+  // A running block (`live`) counts to the first wait still open: one the rows
+  // show, or a card asked after the last row (`asked`). Closed waits after
+  // that moment are outside of what it counts.
+  const waits = (from = -Infinity, to = Infinity, live = false, asked?: number) => {
+    const row = waitingSince !== undefined && waitingSince <= to ? waitingSince : Infinity
+    const since = live ? Math.min(row, asked ?? Infinity) : row
+    const open = since < Infinity ? Math.max(from, since) : undefined
+    const end = live ? open ?? Infinity : to
+    const waitMs = covered(spans.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, end)]).filter(([a, b]) => b > a))
     return { ...(waitMs ? { waitMs } : {}), ...(open !== undefined ? { waitingSince: open } : {}) }
   }
   return { cursor, end, waits }

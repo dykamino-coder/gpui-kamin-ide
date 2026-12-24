@@ -21,7 +21,7 @@ import { onSocketWritable } from '../utils/socket-writes'
 import { commandsChanged } from './commands-change'
 import { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
 import { runtimeCounter } from '../utils/runtime-counters'
-
+import { ToolDeniedError } from './person-waits'
 export { mcpCallTimeoutMs } from './mcp-call-timeout'
 /** Pending MCP calls waiting for a client response. Key = requestId,
  *  shared across all sessions. */
@@ -277,7 +277,7 @@ export function handleMcpDenied(requestId: string, reason: string): void {
   pending.retryWait?.()
   pendingMcpCalls.delete(requestId)
   debugLog('MCP call denied', { requestId, toolName: pending.toolName, reason })
-  pending.reject(new Error(`Tool denied by user: ${reason}`))
+  pending.reject(new ToolDeniedError(reason, pending))
 }
 
 /** Abort reason of a tool call the user stopped (Stop button or the CLI's

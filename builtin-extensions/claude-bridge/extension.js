@@ -41268,7 +41268,7 @@ function askInTab(tabId, card, signal) {
     pendingQuestions.set(requestId, entry);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card });
+      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card, askedAt: Date.now() });
     } catch (error) {
       reject(error);
       stop();
@@ -54248,7 +54248,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     ctx.pendingPermissions.set(requestId, respond);
     ctx.commandsChanged?.();
     try {
-      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
+      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now() });
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -55487,7 +55487,8 @@ function infoFrame(msg, ctx) {
         toolName,
         message,
         requestedSchema: msg.requestedSchema,
-        ...msg.permission ? { permission: msg.permission } : {}
+        ...msg.permission ? { permission: msg.permission } : {},
+        ...typeof msg.askedAt === "number" ? { askedAt: msg.askedAt } : {}
       });
       break;
     }
