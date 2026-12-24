@@ -6,6 +6,7 @@ import { endTestSessions } from '../../../test-support/end-sessions'
 import { Client, text } from '../../../test-support/session-client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getSession } from './session-core'
+import { sessionPolicyChanged } from './session-policy'
 import { createChat, port, say } from './session-codex-fixture.test-support'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -27,21 +28,6 @@ function shown(client: Client): string[] {
 const asleep = (client: Client) =>
   client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 30_000)
 
-/** The chat's first turn lasts longer than its idle time. */
-async function longTurn(client: Client): Promise<void> {
-  const { sessionId } = await client.next((f) => f.type === 'session:created')
-  const session = getSession(sessionId)!
-  const ws = session.ws!
-  const send = ws.send.bind(ws) as (...args: unknown[]) => void
-  // As the turn starts, in the same tick: the fake turns end within milliseconds.
-  ws.send = ((...args: unknown[]) => {
-    send(...args)
-    const frame = JSON.parse(String(args[0]))
-    if (frame.type === 'session:activity' && frame.hookDriven && frame.isWorking)
-      session.lastActivityAt = new Date(Date.now() - 60_000)
-  }) as typeof ws.send
-}
-
 /** The first message of a sleeping chat wakes it; everything shown before stays. */
 async function wakes(client: Client): Promise<void> {
   const before = shown(client)
@@ -57,14 +43,16 @@ async function wakes(client: Client): Promise<void> {
 it.each(['claude', 'codex', 'antigravity'])(
   'a %s chat that fell asleep keeps its messages when it wakes',
   async (engine) => {
-    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '0.02')
+    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '15')
     const client = await Client.open(port)
-    await createChat(client, { engine, history: { mode: 'paged' } })
-    await longTurn(client)
+    const { sessionId } = await createChat(client, { engine, history: { mode: 'paged' } })
     await say(client, 'remember the harbour', 'first')
     await client.entry((e) => e.type === 'assistant', 30_000)
+    // Idle by the clock only once the answer is here: a short limit instead let
+    // a loaded machine put the chat to sleep before it had read the answer.
+    getSession(sessionId)!.lastActivityAt = new Date(Date.now() - 20 * 60_000)
+    sessionPolicyChanged(sessionId)
     await asleep(client)
-    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '15')
     await wakes(client)
     await endTestSessions()
     client.close()

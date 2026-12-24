@@ -3,7 +3,7 @@
 // switch, and keys typed while a message is being pasted. Input is accepted only after it has
 // reserved its place; beyond the budget the sender gets the reason back.
 import type { PtySession } from '../types/pty'
-import { sessionPolicyChanged } from './session-policy'
+import { sessionWasUsed } from './session-policy'
 
 export const INPUT_BUDGET = { messages: 64, bytes: 4 * 1024 * 1024 }
 
@@ -75,7 +75,7 @@ export function inputBudget(owner: PtySession | object): SessionInputBudget {
   let budget = budgets.get(owner)
   if (!budget) {
     // Idle policies wait while a message is held; nothing else may follow it.
-    const emptied = 'id' in owner ? () => sessionPolicyChanged(owner.id) : undefined
+    const emptied = 'lastActivityAt' in owner ? () => sessionWasUsed(owner) : undefined
     budgets.set(owner, (budget = new SessionInputBudget(INPUT_BUDGET, emptied)))
   }
   return budget
