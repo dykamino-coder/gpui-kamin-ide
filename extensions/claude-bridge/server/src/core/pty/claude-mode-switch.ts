@@ -101,7 +101,9 @@ export async function changeClaudeModeInPlace(session: PtySession, mode: ClaudeM
  *  stand in a mode nobody picked, so the message goes back to its sender. */
 function holdMessages(session: PtySession): (failed?: Error) => void {
   if (deliveryGates.has(session)) return () => undefined
-  const { promise, resolve, reject } = Promise.withResolvers<void>()
+  let resolve = () => {}
+  let reject: (failed: Error) => void = () => {}
+  const promise = new Promise<void>((done, fail) => ([resolve, reject] = [done, fail]))
   promise.catch(() => undefined) // nobody may be waiting
   deliveryGates.set(session, promise)
   return (failed) => {

@@ -16,8 +16,11 @@ export interface ShownRecord {
 }
 
 export function lastRecord(entries: readonly JsonlEntry[]): ShownRecord | undefined {
-  const last = entries.findLast((entry) => entry.uuid && (entry as Tagged)._pos !== undefined)
-  return last && { lastPos: (last as Tagged)._pos, lastUuid: last.uuid }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { uuid, _pos } = entries[i] as Tagged
+    if (uuid && _pos !== undefined) return { lastPos: _pos, lastUuid: uuid }
+  }
+  return undefined
 }
 
 export async function holdsPrefix(
