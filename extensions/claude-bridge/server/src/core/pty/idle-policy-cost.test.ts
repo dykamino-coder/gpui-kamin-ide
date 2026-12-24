@@ -15,7 +15,8 @@ import { startSessionReaper, stopSessionReaper } from './session-reaper'
 import { startConsoleShrinkSweep, stopConsoleShrinkSweep } from './console-shrink'
 import { registerHibernationHandle } from './session-hibernation'
 import { CommandFeed } from '../server/dashboard-feed'
-import { boundSessionDeadline, sessionDeadline, sessionPolicyChanged } from './session-policy'
+import { boundSessionDeadline, sessionDeadline } from './session-policy'
+import { sessionPolicyChanged } from './session-use'
 import { runtimeCounterValues } from '../utils/runtime-counters'
 
 describe('idle policy operation budget', () => {
