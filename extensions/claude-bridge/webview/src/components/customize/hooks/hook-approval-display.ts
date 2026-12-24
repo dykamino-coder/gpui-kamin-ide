@@ -119,6 +119,15 @@ export function handlerTypeLabel(handler: ApprovalHandler): string {
   return typeof type === 'string' && type ? type : 'invalid'
 }
 
+/** Bridge runs only commands (server hook-capabilities.ts), whatever the engine.
+ *  A check before a tool it cannot run keeps that tool from running. */
+export function notRunByBridge(handler: ApprovalHandler, event: string): string {
+  const type = handlerTypeLabel(handler)
+  if (type === 'command' || !isReviewableHandler(handler)) return ''
+  const name = type === 'mcp_tool' ? 'MCP tool' : type === 'http' ? 'HTTP' : type
+  return `Bridge does not run ${name} hooks.${event === 'PreToolUse' ? ' If you allow it, the tools it checks are blocked.' : ''}`
+}
+
 const EVENT_HINTS: Record<string, string> = {
   SessionStart: 'when a session starts',
   SessionEnd: 'when a session ends',

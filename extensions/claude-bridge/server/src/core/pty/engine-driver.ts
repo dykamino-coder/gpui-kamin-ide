@@ -119,7 +119,6 @@ export interface EngineDriver {
     /** Validate the attached host's snapshot before allowing the next turn. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
     readonly applyAtIdle?: boolean
-    hookInOpenChats?(event: string, handler: import('../hooks/types').HookHandler): boolean // absent: every hook
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */
     readonly retainOnRefreshFailure?: boolean

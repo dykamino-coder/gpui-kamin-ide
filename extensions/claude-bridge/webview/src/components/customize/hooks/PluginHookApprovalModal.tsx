@@ -26,12 +26,11 @@ interface SelectionState {
 
 const EMPTY_SELECTION = new Set<string>()
 
-function showRestartNotice(name: string): void {
+function showSavedNotice(name: string, allowed: number): void {
   showToast({
     type: 'info',
-    title: `${name}: restart required`,
-    message: 'Hook approvals are synced. Close and reopen existing chats to apply the new hook set.',
-    duration: 12_000,
+    title: `${name}: ${allowed ? 'hooks allowed' : 'no hooks allowed'}`,
+    message: allowed ? 'Open chats start using them within a second, a busy Antigravity chat after its turn.' : 'They do not run in any chat.',
   })
 }
 
@@ -98,7 +97,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     try {
       const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
-      if (result.restartRequired) showRestartNotice(owner.name)
+      if (result.live) showSavedNotice(owner.name, hashes.length)
       setQueue(current => current.filter(item => item.pluginId !== pluginId))
       saved()
     } catch (err) {
@@ -257,7 +256,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                         )}
                       </div>
                     )}
-                    <HookSummaryLine handler={h.handler} />
+                    <HookSummaryLine handler={h.handler} event={h.event} />
                   </label>
                 </div>
                 {open && (

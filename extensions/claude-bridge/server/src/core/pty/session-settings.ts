@@ -12,7 +12,8 @@ import { SESSIONS_BASE } from './session-paths'
 import { config } from '../config'
 import { debugLog, warnLog } from '../logging'
 import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
-import { mergeAllHooks } from '../hooks/source-merger'
+import { launchClaudeClientHooks, writeChatSettings } from '../hooks/claude-client-hooks'
+import { mergeServerHooks } from '../hooks/source-merger'
 import { rewriteHooksForCli } from '../hooks/proxy-rewriter'
 import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
 import type { HookMatcher, HookSource } from '../hooks/types'
@@ -164,14 +165,12 @@ export function writeSessionSettings(
   const claudeDir = path.join(settingsDir, '.claude')
   fs.mkdirSync(claudeDir, { recursive: true })
 
-  // Merge hooks (user-global / synced / project / plugins) and rewrite each
-  // command-type hook into an http proxy pointing at /api/hooks/<sid>/...
-  // The synced copies are the ones that actually exist in the container —
-  // the client uploads its ~/.claude/settings.json (and the project's) to
-  // the per-token sync dir; container-local paths are empty by design.
-  const snapshot = bearerHash ? userConfigSnapshot(bearerHash, userCwd) : undefined
-  const syncedSettingsFiles = snapshot?.settings ?? []
-  const merged = mergeAllHooks(userCwd, syncedSettingsFiles, snapshot?.plugins)
+  // Hooks of the server's own disk and of Bridge: --settings, each command
+  // rewritten into a proxy pointing at /api/hooks/<sid>/... The client's (its
+  // ~/.claude/settings.json, the project's and the plugins', uploaded to the
+  // per-token sync dir) go to the chat's settings file (claude-client-hooks.ts).
+  const syncedSettingsFiles = bearerHash ? userConfigSnapshot(bearerHash, userCwd).settings : []
+  const merged = mergeServerHooks(userCwd, syncedSettingsFiles)
   // Inject bridge-owned status hooks (deterministic session state — see
   // hooks/bridge-status-hooks.ts). Appended AFTER the user/project/plugin merge
   // so both coexist: the CLI runs every matcher for an event, and these no-op
@@ -191,6 +190,7 @@ export function writeSessionSettings(
 
   const settings: Record<string, unknown> = {
     permissions: { deny: settingsDenyRules() },
+    ...(bearerHash && launchClaudeClientHooks(sessionId, bearerHash, userCwd, client)),
   }
   // Bridge-owned PreModelSwitch `allow`: a model picked in the chat UI is
   // applied live without the CLI's cache-warning dialog in the Console panel
@@ -199,10 +199,8 @@ export function writeSessionSettings(
   // client round-trip, so it is added after the rewrite.
   const cliHooks: Record<string, unknown[]> = { ...(rewrittenHooks as Record<string, unknown[]>) }
   cliHooks.PreModelSwitch = [...(cliHooks.PreModelSwitch ?? []), preModelSwitchAllowMatcher()]
-  // Каталог беседы переиспользуется при resume. CLI получает hooks через
-  // --settings: чужой запуск и перезагрузка project settings не должны
-  // подменять URL при неизменном Bearer в окружении живого процесса.
-  // Перезапись settings.json также удаляет hooks от предыдущих версий Bridge.
+  // Каталог беседы переиспользуется при resume, поэтому хуки с URL этой сессии
+  // идут через --settings, а URL в settings.json сессию не называют.
   // Live subscription limits / context fill for the chat (session-statusline.ts).
   // The user's own status line is shown through the same script (user-statusline.ts).
   const userLine = readUserStatusLine(syncedSettingsFiles)
@@ -212,7 +210,7 @@ export function writeSessionSettings(
     userLine ? `http://127.0.0.1:${port}/api/hooks/${sessionId}/${USER_STATUSLINE_EVENT}/user` : undefined,
     userLine?.padding,
   )
-  fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify(settings, null, 2))
+  writeChatSettings(settingsDir, settings)
 
   // ─── 3. Local settings → .claude/settings.local.json ───
   // Launch models belong exclusively to buildClaudeArgs (--model / native
