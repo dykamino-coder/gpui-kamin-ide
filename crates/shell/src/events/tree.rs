@@ -13,8 +13,6 @@ pub enum TreeEvent {
     RefreshTree,
     /// Тулбар дерева: свернуть все папки (корень остаётся).
     CollapseTree,
-    /// «Show N more» дерева: раскрыть усечённый листинг директории.
-    ShowMoreDir(String),
     /// Батч file-decorations: (path, dto|null) из kamin:fileDecoration:get.
     DecoSet(Vec<(String, Value)>),
     /// kamin:fileDecoration:changed: None = refresh all, Some(paths) = точечно.
@@ -23,8 +21,8 @@ pub enum TreeEvent {
     SelectTreeNode(String, bool, bool),
     /// Показать тост (host `kamin:notification:show`).
     /// Клик по пилюле апдейта — качать и ставить внутри приложения.
-    /// Кнопка Refresh в тулбаре дерева: ПОЛНЫЙ ремаунт (кэш и капы детей
-    /// сбрасываются, папки снова показывают «Loading…»), как
+    /// Кнопка Refresh в тулбаре дерева: ПОЛНЫЙ ремаунт (кэш
+    /// сбрасывается, папки снова показывают «Loading…»), как
     /// `FileTreeHeader.tsx:64-71`. Watcher шлёт обычный `RefreshTree` —
     /// тот кэш не чистит, иначе панель мигала бы на каждое событие ФС.
     RefreshTreeHard,

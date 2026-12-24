@@ -11,26 +11,25 @@ use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// Одна строка дерева. `dir_seen`/`file_seen` — были ли ДО этой записи
-/// встречены папка и файл (разделитель групп рисуется по ним).
+/// Одна строка дерева. `topmost` — первая под корнем, `first_of_kind` — первая
+/// папка или первый файл уровня: их снимает probe.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn row_of(
-    out: &mut Vec<AnyElement>,
     e: &DirEntry,
     path: &str,
     tree: &TreeState,
     selected_paths: &std::sync::Arc<[String]>,
     depth: f32,
     panel_w: f32,
-    dir_marked: bool,
-    file_marked: bool,
+    topmost: bool,
+    first_of_kind: bool,
     p: &Palette,
     on_toggle: &(impl Fn(String) + Clone + 'static),
     on_open_file: &(impl Fn(String) + Clone + 'static),
     on_menu: &(impl Fn(String, bool, f32, f32) + Clone + 'static),
     on_select: &(impl Fn(String, bool, bool) + Clone + 'static),
     panel_key: &'static str,
-) -> bool {
+) -> AnyElement {
     let path = path.to_string();
     let expanded = e.is_dir && tree.expanded.contains(&path);
     // .row:hover bg-surface 55% (FileTreeView.module.css:87)
@@ -46,14 +45,14 @@ pub(crate) fn row_of(
         .id(SharedString::from(format!("{panel_key}:{path}")))
         .relative()
         // Поэлементный кроп: регион у ПЕРВОЙ строки корневого уровня
-        .when(out.is_empty(), |r| r.child(probe_area("file-tree-row")))
+        .when(topmost, |r| r.child(probe_area("file-tree-row")))
         // Досье 94 и 95 — РАЗНЫЕ элементы (папка и файл), и общий регион
         // строки давал им один кроп на двоих. Метим ПЕРВУЮ
         // папку и ПЕРВЫЙ файл уровня отдельно
-        .when(e.is_dir && !dir_marked, |r| {
+        .when(e.is_dir && first_of_kind, |r| {
             r.child(probe_area("file-tree-folder-row"))
         })
-        .when(!e.is_dir && !file_marked, |r| {
+        .when(!e.is_dir && first_of_kind, |r| {
             r.child(probe_area("file-tree-file-row"))
         })
         .flex()
@@ -64,7 +63,8 @@ pub(crate) fn row_of(
         .pr(px(m::SPACE_2))
         // .row height 22 + `border: 1px solid transparent` — резерв, чтобы
         // accent-бордер выделения не сдвигал лейаут
-        .h(px(22.0))
+        .w_full()
+        .h(px(crate::ui::file_tree::rows::ROW_H))
         // `.row { white-space: nowrap; overflow: hidden }` — было только у
         // лейбла, длинный бейдж/описание вылезали за строку
         .whitespace_nowrap()
@@ -193,14 +193,11 @@ pub(crate) fn row_of(
         }
         _ => row,
     };
-    out.push(
-        crate::ui::focus_ring::focusable(
-            row,
-            &format!("frow:{path}"),
-            m::RADIUS_XS,
-            rgba(p.accent_primary),
-        )
-        .into_any_element(),
-    );
-    expanded
+    crate::ui::focus_ring::focusable(
+        row,
+        &format!("frow:{path}"),
+        m::RADIUS_XS,
+        rgba(p.accent_primary),
+    )
+    .into_any_element()
 }

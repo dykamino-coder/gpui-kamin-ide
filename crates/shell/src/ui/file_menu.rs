@@ -38,7 +38,12 @@ pub fn file_menu(
     // Размер по содержимому, а не уже ограниченной коробке прошлого кадра.
     let menu_w = MENU_W;
     let outer_w = menu_w + 2.0;
-    let outer_h = if menu.is_dir { 380.0 } else { 330.0 } + contributed.len() as f32 * 34.0;
+    let builtin_h = match menu {
+        FileMenu { is_root: true, .. } => 270.0,
+        FileMenu { is_dir: true, .. } => 380.0,
+        _ => 330.0,
+    };
+    let outer_h = builtin_h + contributed.len() as f32 * 34.0;
     let frame = fit(
         [menu.x, menu.y, 0.0, 0.0],
         [outer_w, outer_h],

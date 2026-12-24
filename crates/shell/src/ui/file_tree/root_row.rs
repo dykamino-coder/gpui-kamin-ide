@@ -56,7 +56,8 @@ pub(crate) fn root_row(
             .gap(px(6.0))
             .pl(px(8.0))
             .pr(px(m::SPACE_2))
-            .h(px(22.0))
+            .w_full()
+            .h(px(crate::ui::file_tree::rows::ROW_H))
             // Корень в оригинале — обычный `.row`: `white-space: nowrap` +
             // `overflow: hidden`
             .whitespace_nowrap()
