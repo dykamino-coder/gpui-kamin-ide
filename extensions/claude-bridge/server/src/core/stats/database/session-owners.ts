@@ -1,10 +1,10 @@
 // Постоянный roster: одна строка на владельца живых session_tokens.
 // Изменение сессии и её вклад в roster коммитятся одной транзакцией.
 import type { DuckDBConnection } from '@duckdb/node-api'
+import { transaction } from './transaction'
 import { withStatsWrite } from './write-lock'
 import { markOwnerDirty } from './usage-owner'
 import { scheduleRollupDrain } from './rollup'
-import { warnLog } from '../../logging'
 
 interface SessionOwner {
   user_name: string
@@ -43,18 +43,13 @@ export async function initSessionOwners(db: DuckDBConnection): Promise<void> {
   await db.run('CREATE INDEX IF NOT EXISTS idx_session_tokens_user ON session_tokens(user_name)')
   const seeded = (await db.runAndReadAll("SELECT value FROM settings WHERE key = 'session_owners_v1'")).getRowObjects()
   if (!seeded.length) {
-    await db.run('BEGIN')
-    try {
+    await transaction(db, 'session owners seed', async () => {
       await db.run('DELETE FROM session_owners')
       await db.run(`INSERT INTO session_owners
       SELECT user_name, COUNT(*), MIN(created_at), MAX(created_at) FROM session_tokens
       WHERE deleted = 0 AND user_name IS NOT NULL AND user_name != '' GROUP BY user_name`)
       await db.run("INSERT INTO settings (key, value) VALUES ('session_owners_v1', '1')")
-      await db.run('COMMIT')
-    } catch (error) {
-      await rollback(db)
-      throw error
-    }
+    })
   }
   owners = new Map(
     rows(await db.runAndReadAll('SELECT user_name, first_seen, last_seen FROM session_owners')).map((r) => [
@@ -81,10 +76,6 @@ async function owner(db: DuckDBConnection, sessionId: string): Promise<Owner | u
   return row ? { user_name: String(row.user_name), created_at: String(row.created_at) } : undefined
 }
 
-async function rollback(db: DuckDBConnection): Promise<void> {
-  await db.run('ROLLBACK').catch((error) => warnLog('session owner rollback failed', { error: String(error) }))
-}
-
 /** Только записи, меняющие владельца/created_at/deleted; metadata не затрагивает roster. */
 export async function writeSessionToken(
   db: DuckDBConnection,
@@ -92,13 +83,12 @@ export async function writeSessionToken(
   write: () => Promise<unknown>,
 ): Promise<void> {
   await withStatsWrite(async () => {
-    await db.run('BEGIN')
-    try {
+    const changedOwners = new Set<string>()
+    let committedRows: SessionOwner[] = []
+    await transaction(db, 'session owner', async () => {
       const before = await owner(db, sessionId)
       await write()
       const after = await owner(db, sessionId)
-      const changedOwners = new Set<string>()
-      let committedRows: SessionOwner[] = []
       if (before?.user_name !== after?.user_name || before?.created_at !== after?.created_at) {
         await markOwnerDirty(db, sessionId)
         if (before) changedOwners.add(before.user_name)
@@ -142,15 +132,11 @@ export async function writeSessionToken(
           ),
         )
       }
-      await db.run('COMMIT')
-      tokenRevision++
-      if (changedOwners.size) scheduleRollupDrain()
-      for (const user of changedOwners) owners.delete(user)
-      for (const row of committedRows) owners.set(row.user_name, row)
-    } catch (error) {
-      await rollback(db)
-      throw error
-    }
+    })
+    tokenRevision++
+    if (changedOwners.size) scheduleRollupDrain()
+    for (const user of changedOwners) owners.delete(user)
+    for (const row of committedRows) owners.set(row.user_name, row)
   })
 }
 
