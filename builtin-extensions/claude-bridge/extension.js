@@ -9627,7 +9627,6 @@ var init_http_routes = __esm({
       "dashboard.stats.users": get("/api/dashboard/stats/users-overview"),
       "dashboard.requests.clear": { method: "DELETE", path: "/api/dashboard/requests" },
       "dashboard.requests.delete": { method: "DELETE", path: "/api/dashboard/requests/filter" },
-      "dashboard.user-chat": get("/api/dashboard/user-chat/:user"),
       "dashboard.users": get("/api/dashboard/users"),
       "dashboard.user.requests": get("/api/dashboard/users/:user/requests"),
       "dashboard.costs": get("/api/dashboard/costs"),
