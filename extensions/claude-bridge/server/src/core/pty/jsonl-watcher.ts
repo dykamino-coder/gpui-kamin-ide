@@ -271,8 +271,7 @@ export class JsonlWatcher {
   /** Where the delivered paged history ends, the tail included: a later watcher of the same
    *  file continues from here (history preview, a wake). Null before the first page is done. */
   historyEnd(): HistoryEnd | null {
-    const { pagedEnd, lastOffset, lastShown } = this
-    return pagedEnd && { ...lastShown, head: pagedEnd.head, pos: Math.max(pagedEnd.pos, lastOffset) }
+    return this.pagedEnd && { ...this.lastShown, ...this.pagedEnd, pos: Math.max(this.pagedEnd.pos, this.lastOffset) }
   }
   private pagedEnd: { head: string; pos: number } | null = null
   private lastShown: ShownRecord | undefined
