@@ -11,7 +11,7 @@ import {
 import type { Tagged } from './jsonl-replay'
 import { registeredTimers } from '../utils/registered-timers'
 
-const { setTimeout } = registeredTimers('transcript-touch')
+const { setTimeout } = registeredTimers('core.pty.transcript-touch')
 
 /** The last record the client holds, by its place in the file. */
 export interface ShownRecord {
