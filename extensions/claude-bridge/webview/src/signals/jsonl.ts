@@ -10,6 +10,7 @@ import { forgetStructure } from './jsonl-structure'
 import { forgetWindow, oweRefill, startGeneration } from './jsonl-window'
 import { clearMessageText } from './message-display'
 import { setReplayProgress } from './replay-progress'
+import { forgetResting } from './resting-tail'
 import { forgetStubs } from './stub-sweep'
 import { completedReplays } from './tab-load'
 import { clearThinkingExpanded } from './thinking-display'
@@ -65,4 +66,5 @@ export function forgetJsonlTab(tabId: string): void {
   forgetStreaming(tabId)
   forgetStructure(tabId)
   forgetWindow(tabId)
+  forgetResting(tabId)
 }

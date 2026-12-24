@@ -11,6 +11,7 @@ import { mergeRows } from './jsonl-merge'
 import { heldRows, replaceRows, seenRows, showRows } from './jsonl-store'
 import { enforceTabCap } from './jsonl-window'
 import { foldAssistantEntries } from './merge-assistant'
+import { restInBackground } from './resting-tail'
 import { scheduleQueueReconciliation } from './queue'
 import { settleStalledStubs } from './stub-sweep'
 import { setThinkingExpanded } from './thinking-display'
@@ -51,6 +52,7 @@ function merge(tabId: string, rows: readonly JsonlEntryData[], older: boolean): 
   if (!merged) return false
   showRows(tabId, merged.rows, merged.from, merged.prepended)
   enforceTabCap(tabId)
+  restInBackground(tabId)
   settleStalledStubs(tabId)
   scheduleQueueReconciliation(tabId)
   return true
