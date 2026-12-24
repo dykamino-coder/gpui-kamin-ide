@@ -9,6 +9,7 @@ use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::file_names::norm_path;
 use crate::host_link::{self, ShellEvent};
+use crate::state::fs_ops::report_failure;
 use crate::ui::modal::{Modal, ModalAction};
 use gpui::Context;
 
@@ -167,7 +168,7 @@ impl RootView {
                                 crate::host_link::FsUndo::Delete(path),
                             )));
                         }
-                        Err(e) => eprintln!("delete {path} failed: {e}"),
+                        Err(e) => report_failure(&tx, "delete", &path, &e.to_string()),
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });

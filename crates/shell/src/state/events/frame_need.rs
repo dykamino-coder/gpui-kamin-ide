@@ -2,7 +2,7 @@
 //!
 //! Каждый `true` — кадр всего окна через насос (`web/pump.rs`). Ошибиться в
 //! сторону `true` безопасно (лишний кадр), в сторону `false` — нет (устаревшая
-//! картинка), поэтому исключения ЯВНЫЕ и короткие: вывод терминала, доставка
+//! картинка), поэтому исключения ЯВНЫЕ и короткие: вывод скрытого терминала, доставка
 //! страницам, пустые маршруты и повторные признаки жизни вью.
 
 use std::collections::HashSet;
@@ -10,8 +10,13 @@ use std::collections::HashSet;
 use crate::events::{TermEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 
-/// `alive` — полные ключи вью, чей скрипт уже отчитался (`RootView::webviews_alive`).
-pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
+/// `alive` — полные ключи вью, чей скрипт уже отчитался (`RootView::webviews_alive`);
+/// `terminal_shown` — терминал сейчас на экране.
+pub(super) fn needs_frame(
+    event: &ShellEvent,
+    alive: &HashSet<String>,
+    terminal_shown: bool,
+) -> bool {
     match event {
         // Страница шлёт признак жизни с КАЖДЫМ своим сообщением (опросы чата,
         // `pty-resize` консоли — около одного в секунду в простое). Состояние
@@ -22,12 +27,12 @@ pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
             crate::host::webview_owner::active(id)
                 && !alive.contains(&crate::host::webview_owner::key(id))
         }
+        // Вывод меняет только сетку терминала.
+        ShellEvent::Term(TermEvent::TermWakeup) => terminal_shown,
         _ => !matches!(
             event,
-            // Насос терминала сам будит грид; событие состояния не меняет.
-            ShellEvent::Term(TermEvent::TermWakeup)
-                // JS в страницы: исполняется в CEF, поля RootView не трогает.
-                | ShellEvent::Term(TermEvent::WvJs { .. })
+            // JS в страницы: исполняется в CEF, поля RootView не трогает.
+            ShellEvent::Term(TermEvent::WvJs { .. })
                 // Маршрут «в сторы следующих фаз» — пустой обработчик.
                 | ShellEvent::HostEvent { .. }
                 | ShellEvent::HostRpc { .. }
@@ -55,22 +60,26 @@ mod tests {
         let chat = crate::host::webview_owner::key("claudeBridgeChat");
         let console = crate::host::webview_owner::key("claudeBridgeConsoleView");
         let event = ShellEvent::Term(TermEvent::WebviewAlive(chat.clone()));
-        assert!(needs_frame(&event, &alive(&[])));
-        assert!(needs_frame(&event, &alive(&[&console])));
-        assert!(!needs_frame(&event, &alive(&[&chat])));
+        assert!(needs_frame(&event, &alive(&[]), false));
+        assert!(needs_frame(&event, &alive(&[&console]), false));
+        assert!(!needs_frame(&event, &alive(&[&chat]), false));
     }
 
     #[test]
     fn idle_traffic_needs_no_frame_and_state_changes_do() {
         let none = alive(&[]);
         assert!(!needs_frame(
-            &ShellEvent::Term(TermEvent::TermWakeup),
-            &none
-        ));
-        assert!(!needs_frame(
             &ShellEvent::Tree(TreeEvent::RefreshTree),
-            &none
+            &none,
+            true
         ));
-        assert!(needs_frame(&ShellEvent::WsConnected, &none));
+        assert!(needs_frame(&ShellEvent::WsConnected, &none, false));
+    }
+
+    #[test]
+    fn terminal_output_is_drawn_while_the_terminal_is_shown() {
+        let output = ShellEvent::Term(TermEvent::TermWakeup);
+        assert!(needs_frame(&output, &alive(&[]), true));
+        assert!(!needs_frame(&output, &alive(&[]), false));
     }
 }

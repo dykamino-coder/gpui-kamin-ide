@@ -1,3 +1,4 @@
+import type { RetiredSubmissions } from '../pty/session-exit-queue'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 /** Input side of a session driven by a non-PTY engine (codex app-server).
@@ -19,6 +20,13 @@ export interface SessionAgentInput {
   liveWork?(): 'turn' | 'submission' | null
   /** The chat's action on a message that waits for the turn's end (steer, cancel); a reason when it cannot. */
   action?(id: string, action: string): string | undefined
-  /** Escape: the messages that still wait go back to their senders (their ids). */
-  returnQueue?(): string[]
+  /** Messages the engine has not taken yet. */
+  readonly queue?: {
+    /** Escape: those that wait for the turn's end go back to their senders (their ids). */
+    returnAll(): string[]
+    /** The session ends: every one goes back. */
+    close(): void
+    /** Another engine takes the chat over. */
+    retire(): RetiredSubmissions
+  }
 }

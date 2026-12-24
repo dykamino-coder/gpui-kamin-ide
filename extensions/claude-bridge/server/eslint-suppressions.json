@@ -578,11 +578,6 @@
       "count": 1
     }
   },
-  "src/core/pty/session-engine-switch.e2e.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    }
-  },
   "src/core/pty/session-folder-lifecycle.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

@@ -36,7 +36,6 @@ export interface McpServerState {
   config: ExternalMcpServerConfig
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
-  sharedToolNames?: ReadonlySet<string>
   toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: unknown; annotations?: unknown }>
   resources: McpResourceInfo[]
   resourceTemplates: McpResourceTemplateInfo[]
@@ -119,7 +118,7 @@ export interface TransportContext {
   /** Attempt a refresh token grant. Returns true if new tokens were saved. */
   tryRefreshTokens(id: string): Promise<boolean>
   /** Persist discovered OAuth metadata back into the config (on 401 challenge). */
-  saveConfigs(): void
+  saveConfig(id: string): void
   /** Only used by HTTP 401 auto-discovery flow. */
   setDiscoveredOAuthMetadata(id: string, asUrl: string, scopes?: string[]): void
   /** Called by transports when the connection drops without us asking

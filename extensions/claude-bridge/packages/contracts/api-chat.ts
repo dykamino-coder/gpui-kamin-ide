@@ -54,8 +54,16 @@ export interface ChatApi extends SubmissionApi {
   ): void
   resize(tabId: string, cols: number, rows: number): void
   /** `mark` names a console frame the server holds its CLI for until a view
-   *  reports it drawn (reportTerminalDrawn); absent on unstamped output. */
-  onOutput(callback: (tabId: string, data: string, mark?: number) => void): () => void
+   *  reports it drawn (reportTerminalDrawn); absent on unstamped output.
+   *  screen: data is the chat's whole console so far, in place of what this
+   *  view draws; the output that follows continues it. */
+  onOutput(callback: (tabId: string, data: string, mark?: number, screen?: boolean) => void): () => void
+  /** This view starts to draw the console of 	abId and does not have what it
+   *  printed before: it comes as an onOutput with screen. */
+  attachConsole(tabId: string): void
+  /** Console output of these chats did not reach this view (it was hidden, or
+   *  refused it): what it draws of them is no longer the whole console. */
+  onOutputMissed(callback: (tabIds: string[]) => void): () => void
   /** This view's console of `tabId` has parsed every frame up to `mark`;
    *  null: it no longer draws that console. */
   reportTerminalDrawn(tabId: string, mark: number | null): void

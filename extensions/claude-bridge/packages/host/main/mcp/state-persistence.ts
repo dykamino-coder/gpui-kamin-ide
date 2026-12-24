@@ -1,15 +1,14 @@
 // State persistence for `McpServerManager` — extracted from `manager.ts`
 // (Sprint 2 / Stage C, C3). Owns:
 //   1. Legacy electron-store cache (gradual deprecation, kept for migration).
-//   2. `~/.claude.json` mutator (the actual source of truth, shared with CLI).
-//   3. Serialise-and-write helpers used by the manager class.
+//   2. The tool schemas of stdio connectors, kept between runs.
+// The connectors themselves live in `~/.claude.json`: ./claude-json.ts.
 //
 // All functions are pure / class-free so the manager file shrinks and the
 // FS-touching code can be unit-tested in isolation.
 
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { bridgeStatePath } from '../bridge-state'
 
@@ -46,45 +45,6 @@ export function getMcpStore(): McpLegacyStore {
   const file = bridgeStatePath('mcp-servers.json')
   if (_store?.file !== file) _store = new McpLegacyStore(file)
   return _store
-}
-
-/** Serialise a server config into `~/.claude.json` `mcpServers` entry shape.
- *  Stripping unset fields keeps the file tidy (CLI re-emits the same shape
- *  on its own writes). */
-export function configToClaudeJsonEntry(config: ExternalMcpServerConfig): Record<string, unknown> {
-  const entry: Record<string, unknown> = { type: config.type }
-  if (config.type === 'http' || config.type === 'sse' || config.type === 'ws') {
-    if (config.url) entry.url = config.url
-    if (config.headers && Object.keys(config.headers).length > 0) entry.headers = config.headers
-  } else {
-    if (config.command) entry.command = config.command
-    if (config.args && config.args.length > 0) entry.args = config.args
-    if (config.env && Object.keys(config.env).length > 0) entry.env = config.env
-  }
-  if (config.oauth) entry.oauth = config.oauth
-  return entry
-}
-
-/** Read-modify-write of `~/.claude.json` so MCP config stays consistent.
- *  The file is shared with Claude Code CLI — the mutator only touches the
- *  `mcpServers` slice; everything else is preserved verbatim. */
-export async function mutateClaudeJson(
-  mutate: (mcpServers: Record<string, any>, root: any) => void,
-): Promise<void> {
-  const claudeJsonPath = path.join(os.homedir(), '.claude.json')
-  let parsed: any = {}
-  try {
-    const raw = await fs.promises.readFile(claudeJsonPath, 'utf-8')
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Cannot safely read ~/.claude.json')
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid ~/.claude.json')
-  if (parsed.mcpServers === undefined) parsed.mcpServers = {}
-  if (!parsed.mcpServers || typeof parsed.mcpServers !== 'object' || Array.isArray(parsed.mcpServers))
-    throw new Error('Invalid mcpServers in ~/.claude.json')
-  mutate(parsed.mcpServers, parsed)
-  await fs.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), 'utf-8')
 }
 
 // ─── Кэш схем тулов для ленивых stdio-серверов (экономия RAM) ────────────────

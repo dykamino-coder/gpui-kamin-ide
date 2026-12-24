@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
-import { hasRemoteImages, InOrder, inlineRemoteImages } from './codex-media'
+import { codexImageBlock, hasRemoteImages, InOrder, inlineRemoteImages } from './codex-media'
 
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
 let server: http.Server
@@ -44,10 +44,22 @@ describe('remote pictures of a Codex chat', () => {
     const [, result] = new CodexTranscriptProjector().project(ready)
     const blocks = (result!.message!.content as { content: unknown }[])[0]!.content
     expect(blocks).toEqual([
-      { type: 'image', source: { type: 'url', url: `data:image/png;base64,${png.toString('base64')}` } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } },
       { type: 'text', text: `[Image not loaded: ${origin}/page.html]` },
       { type: 'text', text: `[Image not loaded: ${origin}/missing.png]` },
     ])
+  })
+
+  it('writes an inline picture as its bytes, with the type they really have', () => {
+    const data = png.toString('base64')
+    const source = { type: 'base64', media_type: 'image/png', data }
+    expect(codexImageBlock(`data:image/png;base64,${data}`)).toEqual({ type: 'image', source })
+    expect(codexImageBlock(`data:image/jpeg;charset=binary;base64,${data}`)).toEqual({ type: 'image', source })
+    for (const broken of ['data:image/png;base64,', 'data:image/svg+xml,%3Csvg/%3E'])
+      expect(codexImageBlock(broken)).toEqual({
+        type: 'text',
+        text: '[Image unavailable: its inline data cannot be read]',
+      })
   })
 
   it('keeps the journal in event order while a picture is fetched', async () => {

@@ -15,19 +15,19 @@ const fingerprint = (c: ExternalMcpServerConfig) =>
 const cachedTool = { name: 'lookup', description: 'cached lookup', inputSchema: { type: 'object', properties: {} } }
 
 const hoisted = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }))
+vi.mock('vscode', () => ({}))
 vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [], set: () => {} }),
   loadToolSchemaCache: () => hoisted.cache,
   saveToolSchemaCache: vi.fn(),
-  mutateClaudeJson: vi.fn(async () => {}),
-  configToClaudeJsonEntry: (c: unknown) => c,
 }))
+vi.mock('./claude-json', () => ({ saveEntry: vi.fn(async () => {}), removeEntry: vi.fn(async () => {}), mutateClaudeJson: vi.fn(async () => {}), configToClaudeJsonEntry: (c: unknown) => c }))
+vi.mock('./switched-off', () => ({ SwitchedOff: class { has() { return false } set() {} } }))
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
 vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),
-  discoverProjectConfigs: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
 vi.mock('./transports/stdio', () => ({ connectStdio: vi.fn(), callStdioTool: vi.fn(), stdioWorkingDirectory: () => '/fixture' }))
@@ -99,18 +99,18 @@ describe('MCP catalog publication after cache-only changes', () => {
     expect(catalog).toHaveLength(2)
     const names = catalog.map(s => s.name)
     expect(new Set(names).size).toBe(2)
-    expect(instance.hasExternalTool(raw)).toBe(false)
+    expect(instance.externalServerOf(raw)).toBeUndefined()
     vi.mocked(connectStdio).mockImplementationOnce(async (_, id) => activate(id))
     for (const [idx, target] of [first, second].entries()) {
-      expect(instance.hasExternalTool(names[idx]!)).toBe(true)
+      expect(instance.externalServerOf(names[idx]!)).toBe(target.id)
       await instance.callTool(names[idx]!, {})
       expect(callStdioTool).toHaveBeenLastCalledWith(expect.anything(), target.id, raw, {})
     }
     expect(instance.getExternalToolSchemas().map(s => s.name)).toEqual(names)
     instance.removeServer(first.id)
-    expect(instance.hasExternalTool(names[0]!)).toBe(false)
-    expect(instance.hasExternalTool(raw)).toBe(false)
-    expect(instance.hasExternalTool(names[1]!)).toBe(true)
+    expect(instance.externalServerOf(names[0]!)).toBeUndefined()
+    expect(instance.externalServerOf(raw)).toBeUndefined()
+    expect(instance.externalServerOf(names[1]!)).toBe(second.id)
   })
 
   it('publishes an empty catalog when a dormant connector is removed', async () => {
