@@ -5,11 +5,15 @@ import { replayConsole } from './console-replay'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 import { acknowledgeConversationIdentity } from './session-conversation-identity'
+import { sendActionError } from './session-error'
 import { sendToClient } from './session-io'
 import { getSession, resizeTerminal, submitText, writeInput } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
+import { handleSessionChangeEffort } from './session-ws-settings-handlers'
 import { dismissSubmissionReceipt } from './submission-receipts'
 import { noSubmissionQueue } from './submission-cut-in'
+import { bindSelector, type PickAnswer, type Selector } from './typed-settings'
+import type { PtySession } from '../types/pty'
 export async function handleSessionEnd(ctx: SocketContext, msg: SocketMessage<'session:end'>): Promise<void> {
   ctx.cancelStartup('ended')
   const ending =
@@ -68,8 +72,31 @@ export async function handleSessionSubmitText(
     ctx.sendError(ctx.ws, 'Not authenticated — send session:create first')
     return
   }
+  const session = getSession(ctx.authenticatedSessionId)
+  if (session) bindSelector(session, chatSelector(ctx, session))
   submitText(ctx.authenticatedSessionId, msg.data, msg.submissionId, msg.submissionContext)
   return
+}
+/** A pick typed in this chat goes the way of its selector (typed-settings.ts).
+ *  The chat shows the first answer; a later refusal of a pick that waited for
+ *  the turn's end is shown as the selector's is. */
+function chatSelector(ctx: SocketContext, session: PtySession): Selector {
+  return (pick, show) => {
+    if (ctx.authenticatedSessionId !== session.id) return show({ refused: 'Not changed: this chat was restarted.' })
+    let shown = false
+    const answer = (result: PickAnswer) => {
+      if (!shown) show(result)
+      else if (typeof result === 'object') sendActionError(ctx.ws, result.refused)
+      shown = true
+    }
+    const lost = (reason: string) => {
+      if (!shown) answer({ refused: reason })
+    }
+    handleSessionChangeEffort(ctx, pick, answer).then(
+      () => lost('Not changed: the client left this chat.'),
+      (error: Error) => lost(`Not changed: ${error.message}`),
+    )
+  }
 }
 export async function handleSessionWarm(ctx: SocketContext, msg: SocketMessage<'session:warm'>): Promise<void> {
   return

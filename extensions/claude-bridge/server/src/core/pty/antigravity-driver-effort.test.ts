@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
+import type { SettingsChange } from './engine-driver'
 
 describe('Antigravity model and effort through its driver', { timeout: 30_000 }, () => {
   it('launches with the variant id only, never Claude flags, and its effort is the variant level', async () => {
@@ -20,8 +21,6 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     const { antigravityDriver } = await import('./antigravity-launch')
     // Another engine's level does not move agy's variant on a switch.
     expect(antigravityDriver.switchEffort('max')).toBeUndefined()
-    // No hidden Claude effort block on the next message.
-    expect((await import('./effort-note')).takeEffortNote(cli.session, 'hello')).toBeNull()
   }, 40000)
 
   it('runs the requested level of a model named by its family id, and that is the level it shows', async () => {
@@ -97,17 +96,16 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     expect(sent).not.toHaveBeenCalled()
   }, 40000)
 
-  it('records a typed /effort in the chat state, as the selector does', async () => {
+  it('keeps the effort of a variant the user named, not the effort of the chat', async () => {
     const cli = await start({ model: 'fake-pro-high' })
-    await named(cli.session)
-    const notify = vi.fn()
-    ;(await import('./typed-effort')).applyTypedEffort(cli.session, '/effort medium', notify)
-    await expect.poll(() => notify.mock.calls.length, { timeout: 15000 }).toBe(1)
-    expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-medium', effort: 'medium' }),
-    )
-    expect(cli.session).toMatchObject({ model: 'fake-pro-medium', effort: 'medium' })
-    expect(h.models.get(cli.session.cliConversationId!)).toBe('fake-pro-medium')
+    const { antigravityDriver } = await import('./antigravity-launch')
+    const pick = (change: SettingsChange) => antigravityDriver.changeSettings(cli.session, change, write(cli.session))
+    expect(await pick({ model: 'fake-pro-low' })).toMatchObject({ kind: 'restart', model: 'fake-pro-high' })
+    expect(await pick({ model: 'fake-pro-low', exact: true })).toMatchObject({
+      kind: 'restart',
+      model: 'fake-pro-low',
+      effort: 'low',
+    })
   }, 40000)
 
   it('resumes only a written conversation, and with the model last picked in it', async () => {

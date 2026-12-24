@@ -20,7 +20,7 @@ export async function codexModelCommand(
   if (!next) return `${wanted} is not a ChatGPT model of this server. Models${choices || ': none listed'}.`
   if (next.model === session.model) return `Model: ${next.model} already.`
   const before = session.model ?? null
-  // Loaded on use, as typed-effort.ts: the driver imports this chat's module.
+  // Loaded on use: the driver imports this chat's module.
   const [{ engineDriver }, { rememberModelSelection }, { recordInPlaceModelSwitch }, { sendToClient }] =
     await Promise.all([
       import('./engine-drivers'),

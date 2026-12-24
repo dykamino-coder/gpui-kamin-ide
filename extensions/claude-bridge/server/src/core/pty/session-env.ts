@@ -206,7 +206,7 @@ export function thinkingDisplayArgs(sessionConfig: SessionConfig): string[] {
 export function claudeEffortLine(effort: string): string {
   return [
     '## Reasoning effort',
-    `This chat was started with reasoning effort \`${effort}\`. A later \`/effort\` command, or a Bridge note in a user message that names a new reasoning effort, sets the current level.`,
+    `This chat was started with reasoning effort \`${effort}\`. A later \`/effort\` command sets the current level.`,
     'When asked about your reasoning effort, answer with that exact level.',
   ].join('\n')
 }

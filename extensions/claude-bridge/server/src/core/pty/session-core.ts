@@ -71,7 +71,6 @@ import { carrySessionTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
 import { cancelSessionLocalExecs } from '../hooks/dispatcher'
-import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
 import { forgetUserStatusLine } from './user-statusline'
 import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
@@ -764,8 +763,7 @@ async function restartResumed(
   // Mark as restarting so onExit handler doesn't send session:exit
   retiredSubmissions.set(session, retireSessionQueues(session))
   session.isRestarting = true
-  // The respawned CLI's system prompt names the current effort and instructions.
-  forgetEffortChange(session)
+  // The respawned CLI's system prompt names the current instructions.
   forgetInstructionsUpdate(session)
   // Keep queued /model notices across effort-only restarts (the model did not
   // change again, so recordRestartModelSwitch will not recreate them).

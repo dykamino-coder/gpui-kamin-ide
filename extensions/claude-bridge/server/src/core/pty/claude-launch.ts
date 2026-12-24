@@ -53,7 +53,7 @@ import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { claudeModelSwitch } from './claude-model-switch'
 import { changeClaudeSettings } from './claude-turn'
-import { claudeNativeCapacity, listClaudeModels } from './claude-models'
+import { claudeModelAlias, claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { carryHeldNotices } from './claude-held-notices'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
@@ -140,7 +140,7 @@ export const claudeDriver: EngineDriver = {
   changeSettings: changeClaudeSettings,
   // A pick restarts the CLI; one restart at idle, never mid-turn (deferred-settings.ts).
   settingsAtIdle: true,
-  typedModelCommand: true,
+  typedSettings: { modelAlias: claudeModelAlias, autoEffort: true },
   // The first engine switch assigns a new logical chat id. The chat's Claude
   // mode must survive returning to another native segment, including a cold
   // resume.

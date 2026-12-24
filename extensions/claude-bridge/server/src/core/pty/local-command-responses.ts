@@ -5,6 +5,7 @@ import { engineDriver } from './engine-drivers'
 import { publishSubmission } from './submission-receipts'
 import { ADMIN_ENGINES, engineDescriptor } from '../engine/engines'
 import { componentInvocation } from './user-components'
+import { pickTyped, settingsCommand } from './typed-settings'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.local-command-responses')
@@ -39,8 +40,9 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
   const name = /^\s*\/([\w-]+)(?:\s|$)/.exec(text)?.[1]
   const navigate = name === 'rewind' && session.engine ? engineDriver(session.engine).navigation : undefined
   const command = name && session.engine ? engineDriver(session.engine).informationCommands?.[name] : undefined
+  const settings = settingsCommand(session, text)
   const unavailable = !command && !navigate && name && unavailableCommand(session, name, text)
-  if (!command?.opensPanel && !navigate && !unavailable) return false
+  if (!command?.opensPanel && !navigate && !settings && !unavailable) return false
   let items = responses.get(session)
   if (!items) responses.set(session, (items = new Map()))
   if (items.size >= 256) {
@@ -65,6 +67,14 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
   if (unavailable) {
     Object.assign(receipt, { state: 'read', committed: true, localResponse: unavailable })
     emit(session, receipt)
+    return true
+  }
+  if (settings) {
+    const answered = (localResponse: string) => {
+      Object.assign(receipt, { state: 'read', committed: true, localResponse })
+      emit(session, receipt)
+    }
+    void pickTyped(session, settings).then(answered, (error: Error) => answered(`Not changed: ${error.message}`))
     return true
   }
   if (navigate) {
