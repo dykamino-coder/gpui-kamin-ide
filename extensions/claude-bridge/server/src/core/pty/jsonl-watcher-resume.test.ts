@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import fsp from 'node:fs/promises'
 import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { JsonlWatcher, type TranscriptSwitchReason } from './jsonl-watcher'
 import { CompactionScanner } from './compaction-scanner'
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
@@ -94,9 +94,10 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     // A transcript created after the resume (a later /clear or compaction) is followed.
     await new Promise((r) => setTimeout(r, 20))
     const next = join(dirname(resumed), 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl')
-    writeFileSync(next, user('n1', '/clear'))
+    writeFileSync(next, user('aaaaaaaa-0000-4000-8000-000000000001', '/clear'))
     discovered(next)
-    expect(w.getFilePath()).toBe(next)
+    await expect.poll(() => w.getFilePath()).toBe(next)
+    expect(ids).toEqual([[basename(next, '.jsonl'), 'separate']])
   })
 
   it('keeps discovery from handing the view back to the newer abandoned file', async () => {

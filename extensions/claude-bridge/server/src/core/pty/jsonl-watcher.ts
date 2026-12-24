@@ -26,6 +26,7 @@ import { logSubagentScan } from './subagent-scan-log'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { replacedTranscript, transcriptStat, type TranscriptStat } from './subagent-revision'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
+import { NewerTranscript } from './newer-transcript'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
 import { readHistoryPage } from './jsonl-page'
@@ -53,7 +54,7 @@ import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import { ActivityGroup } from '../utils/activity-group'
 import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
-import { bornBefore, parseJsonlLine } from './jsonl-line'
+import { parseJsonlLine } from './jsonl-line'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.jsonl-watcher')
@@ -98,9 +99,9 @@ type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: strin
 // one's and silently dropped never-seen entries.
 let globalOrdCounter = 0
 
-/** Why the watcher moved to another transcript: a newer file found by discovery
- *  (compaction, /clear) or the CLI's own report that it resumed a conversation. */
-export type TranscriptSwitchReason = 'discovered' | 'resume'
+/** Why the watcher moved to another transcript: a successor journal of the same
+ *  chat, another chat (`/clear`), or the CLI's report that it resumed one. */
+export type TranscriptSwitchReason = 'continued' | 'separate' | 'resume'
 
 // A CLI conversation id is the transcript's basename; nothing else may name a path.
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -754,7 +755,7 @@ export class JsonlWatcher {
       dir: this.slugDir || path.dirname(this.filePath),
       currentFilePath: this.filePath,
       sessionCreatedAt: this.sessionCreatedAt,
-      left: this.leftTranscripts,
+      left: this.newer.left,
       onNewer: (candidate) => this.onDiscoveredNewer(candidate),
     }
     this.compactionUnsub = compactionScanner.subscribe(this.compactionSub)
@@ -771,11 +772,11 @@ export class JsonlWatcher {
     if (this.stopped || this.fixedTranscript || !this.filePath || !CONVERSATION_ID.test(conversationId)) return false
     // Recorded even when the resumed file is already the current one: the
     // /clear file the CLI left may not have been discovered yet.
-    this.resumedAt = Date.now()
+    this.newer.resumedAt = Date.now()
     const target = path.join(this.slugDir || path.dirname(this.filePath), `${conversationId}.jsonl`)
     if (target === this.filePath || !fs.existsSync(target)) return false
-    this.leftTranscripts.add(this.filePath)
-    this.leftTranscripts.delete(target)
+    this.newer.left.add(this.filePath)
+    this.newer.left.delete(target)
     this.switchToFile(target, 'resume')
     return true
   }
@@ -789,32 +790,25 @@ export class JsonlWatcher {
     if (this.stopped || !this.fixedTranscript || file === this.fixedTranscript) return false
     this.fixedTranscript = file
     // Not tailing yet: discovery picks the new file up.
-    if (this.filePath) this.switchToFile(file)
+    if (this.filePath) this.switchToFile(file, 'separate')
     return true
   }
 
   private onDiscoveredNewer(candidate: string): void {
-    if (this.stopped) return
-    // A file created before the CLI reported a resume (the /clear just before
-    // it, typically still undiscovered) belongs to the conversation the CLI
-    // has left: it must not take the view from the resumed one.
-    if (this.resumedAt !== null && bornBefore(candidate, this.resumedAt)) {
-      this.leftTranscripts.add(candidate)
-      return
-    }
-    this.switchToFile(candidate)
+    const from = this.filePath
+    if (this.stopped || !from) return
+    void this.newer.judge(from, candidate, (relation) => {
+      if (!this.stopped && this.filePath === from) this.switchToFile(candidate, relation)
+    })
   }
 
-  /** Transcripts this session explicitly left by a resume; discovery skips them. */
-  private leftTranscripts = new Set<string>()
-  /** When the CLI last reported an inline resume (null: never). */
-  private resumedAt: number | null = null
+  private readonly newer = new NewerTranscript()
 
   /**
    * Switch to a new JSONL file (compaction detected, or an explicit resume).
    * Stops polling old file, reads new file from beginning.
    */
-  private switchToFile(newPath: string, reason: TranscriptSwitchReason = 'discovered'): void {
+  private switchToFile(newPath: string, reason: TranscriptSwitchReason): void {
     this.cancelDebounce()
     // Revoke A's readers/searches before callbacks can announce B's identity.
     this.stopSubagentWatchers()

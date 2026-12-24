@@ -457,10 +457,10 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
           }
         }
       },
-      onConversationId: (conversationId) => {
+      onConversationId: (conversationId, separate) => {
         usageRecorder.bind(conversationId)
-        if (session.launchConfig?.pristineClaudeId && session.launchConfig.claudePermissionMode) {
-          // The first persisted turn makes this an ordinary resumable chat.
+        // The first persisted turn makes this an ordinary resumable chat; so does /clear.
+        if ((separate || session.launchConfig?.pristineClaudeId) && session.launchConfig?.claudePermissionMode) {
           try {
             retainClaudeMode(session, session.launchConfig.claudePermissionMode)
             delete session.launchConfig.pristineClaudeId

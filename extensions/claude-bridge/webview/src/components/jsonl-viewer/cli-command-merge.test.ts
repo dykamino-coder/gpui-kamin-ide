@@ -4,6 +4,8 @@
 // message vanished from the chat. The echo itself rendered as a USER message.
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { isCommandAnswer } from './cli-command-merge'
+import { foldTurnSteps } from './turn-steps'
 import { mergeConsecutiveCliEntries } from './utils'
 import { stripBridgeContext } from '../../utils/bridge-context'
 
@@ -42,6 +44,25 @@ describe('CLI command rows in the chat', () => {
     expect(out[0]!.type).toBe('system')
     expect(textOf(out[0]!)).toContain('/model')
     expect(textOf(out[0]!)).toContain('Set model to Sonnet 5.5')
+  })
+
+  const ran = (name: string, output: string) => mergeConsecutiveCliEntries([
+    user('r1', `<command-name>${name}</command-name>\n<command-args></command-args>`, 25, { promptId: 'p' }),
+    user('r2', `<local-command-stdout>${output}</local-command-stdout>`, 25, { promptId: 'p' }),
+  ])[0]!
+
+  it('keeps the answer of a command in view, out of the folded steps', () => {
+    const failed = ran('/resume', 'Session \u001b[1mno-such-chat\u001b[22m was not found.')
+    const step = { type: 'assistant', uuid: 'a1', timestamp: at(26), message: { content: [{ type: 'tool_use', id: 't', name: 'Read' }] } } as unknown as JsonlEntryData
+    const { rows } = foldTurnSteps([user('q', 'Hello', 20), step, failed, { ...step, uuid: 'a2' } as JsonlEntryData], { working: false })
+    expect(rows.map((row) => row.type)).toEqual(['user', 'turn_steps', 'system', 'turn_steps'])
+  })
+
+  it('leaves out what the reader did not ask or already sees', () => {
+    expect(isCommandAnswer(ran('/context', '\u001b[1mContext usage\u001b[22m'))).toBe(true)
+    for (const [name, output] of [['/clear', ''], ['/reload-skills', 'Reloaded skills: 45 skills available'], ['/compact', 'Compacted (ctrl+o to see full summary)']])
+      expect(isCommandAnswer(ran(name!, output!)), name).toBe(false)
+    expect(isCommandAnswer(ran('/compact', 'Not enough messages to compact.'))).toBe(true)
   })
 
   it('shows the text the CLI stored as pasted content', () => {

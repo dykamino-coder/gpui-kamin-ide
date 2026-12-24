@@ -264,7 +264,7 @@ export type ServerMessage =
   | { type: 'jsonl:sync-begin'; from?: number; head?: string; size?: number }
   | { type: 'jsonl:sync-end'; head?: string; size?: number }
   | { type: 'session:pong' } // the answer to session:ping, at once
-  | { type: 'session:title'; sessionId?: string; title: string }
+  | { type: 'session:title'; sessionId?: string; title: string } // '': the session moved to a chat without a title yet
   | { type: 'session:usage'; sessionId: string; usage: SessionUsage }
   | { type: 'session:cost'; sessionId: string; cost: ConversationCostTotals }
   | {

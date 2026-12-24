@@ -35,7 +35,7 @@ export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
   recordCompactLink(oldId: string, newId: string): void
   /** Called with every adopted conversation id (proxy usage attribution). */
-  onConversationId?(conversationId: string): void
+  onConversationId?(conversationId: string, separate?: boolean): void
   engine?: AgentEngineId
   /** A projected thread retains its file across model turns and compaction. */
   fixedTranscript?: string
@@ -163,10 +163,11 @@ function startJsonlWatcher(
       // old→new, чтобы холодный резюм после смерти PTY дошёл до свежего
       // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
       const prev = session.cliConversationId
-      declareConversationIdentity(session, conversationId, reason !== 'resume' ? hooks.recordCompactLink : undefined)
+      const successor = reason === undefined || reason === 'continued'
+      declareConversationIdentity(session, conversationId, successor ? hooks.recordCompactLink : undefined, successor)
       identityStamp = conversationIdentityStamp(session)
       flushHookNotices(session)
-      hooks.onConversationId?.(conversationId)
+      hooks.onConversationId?.(conversationId, reason === 'separate')
       // INC-2026-0070: every identity the client is told to adopt, old→new.
       // `discovered` with previousRef equal to conversationRef confirms the
       // resumed id; a fresh session's first discovery has no previousRef.

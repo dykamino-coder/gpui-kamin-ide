@@ -187,6 +187,7 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
 
   tabManager.hooks.onSessionTitle = (tabId, title) => {
     tabManager.updateTabSessionTitle(tabId, title)
+    if (!title) return
     const tab = tabManager.getTab(tabId)
     // A held tab shows a temporary session: its title must not relabel the
     // stored conversation's history entry (INC-2026-0070).
