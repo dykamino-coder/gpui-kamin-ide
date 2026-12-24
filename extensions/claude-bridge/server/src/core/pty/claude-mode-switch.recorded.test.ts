@@ -26,6 +26,7 @@ import { attachClaudeModeControl, changeClaudeModeInPlace } from './claude-mode-
 import { noteLaunchedClaudeMode } from './claude-permissions'
 import { warnLog } from '../logging'
 import recorded from './__fixtures__/claude-mode-cycle.json'
+import hookDialog from './__fixtures__/claude-hook-dialog.json'
 
 type Recording = { cols: number; rows: number; events: { out?: string; resize?: number[]; key?: string }[] }
 
@@ -126,4 +127,20 @@ describe('Claude permission mode in place, against the recorded CLI', () => {
     expect(await changeClaudeModeInPlace(session, 'plan')).toBe(false)
     expect(cli.keys).toEqual([])
   })
+
+  // A hook that answers "ask" makes the CLI draw its permission dialog over the
+  // editor. Taking it away, the CLI does not write the row that is blank in both
+  // (between the editor and the mode line). The server waited for that row for
+  // good: 8 s later the pick ended in a restart and a sent message came back.
+  // The recording is anonymised: visible paths, the session id and the plan name
+  // are replaced by text of the same length, and each base64 msg= of the CLI's
+  // OSC 7501 status by one neutral text. The mode does not depend on them.
+  it('changes the mode after a permission dialog covered the editor', async () => {
+    const { session, cli } = await chat(hookDialog as Recording, BYPASS.args)
+    expect(cli.screen.current).toMatchObject({ kind: 'composer', complete: true })
+    expect(await changeClaudeModeInPlace(session, 'acceptEdits')).toBe(true)
+    expect(cli.keys).toEqual(Array(3).fill('\x1b[Z'))
+    expect(h.sent.at(-1)).toMatchObject({ type: 'session:claude-permissions', selected: 'acceptEdits' })
+    expect(warnLog).not.toHaveBeenCalled()
+  }, 12_000)
 })

@@ -1,0 +1,334 @@
+{
+  "about": "Claude Code 2.1.354 PTY output, recorded live through Bridge (120x40 console, 24.12.2026): a chat launched in Bypass whose PreToolUse hook answered \"ask\" twice, so the CLI drew its permission dialog over the editor and took it away again. key = the Shift+Tab the server sent; the outputs after it are the CLI's answer. The server never sent the second and third key of this chat; their answers come from a chat without a hook, recorded in the same run, whose first answer is byte for byte the same. Anonymised: visible paths, the session id and the plan name are replaced by text of the same length, and every base64 msg= of the OSC 7501 status by one neutral text.",
+  "cols": 120,
+  "rows": 40,
+  "events": [
+    {
+      "out": "\u001b7\u001b[r\u001b8\u001b[?25h"
+    },
+    {
+      "out": "\u001b[?2004h\u001b[?2031h\u001b[?1004h\u001b]0;Claude Code\u0007"
+    },
+    {
+      "out": "\u001b[?1049h\u001b[2J\u001b[H\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h\u001b[?25l\u001b[?25l\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;248mv2.1.354\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;248mSonnet 5.5 with low effort · Claude Local\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;248m~/…/00000000-0000-4000-8000-000000000000\r\u001b[103C\u001b[31B○ low · /effort\r\u001b[1B\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;248m (shift+tab to cycle) · ← for agents\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[>0q\u001b[?u\u001b]7501;?\u0007\u001b[c"
+    },
+    {
+      "out": "\u001b]7501;state=idle:app=claude-code\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[103C\u001b[34B\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[47C\u001b[39B\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[6B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ REC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[26B\u001b[49m\u001b[38;5;174m✽\u001b[3GWibbling… \r\u001b[3B\u001b[38;5;248m❯ \r\u001b[47C\u001b[3B · esc to interrupt\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[12C\u001b[33B\u001b[38;5;248m(running UserPromptSubmit hook · 0s)\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[33B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✶\u001b[13G\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[33B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[33B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m·\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✽\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[7B\u001b[48;5;236m\u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\r\u001b[2B\u001b[49m●\u001b[3G\u001b[39mR0\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[12C\u001b[33B\u001b[38;5;248m(running Stop hook · 2s)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[35C\u001b[33B\u001b[38;5;248m · ↓\u001b[41G2 tokens)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=done:app=claude-code\u0007\u001b[H\r\u001b[11B\u001b[38;5;248m✻\u001b[3GCooked for 2s · done 2:53 PM\r\u001b[22B\u001b[39m\u001b[K\r\u001b[3B❯ \r\u001b[47C\u001b[3B\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[13B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ Run this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;248mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;248mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[16B\u001b[49m\u001b[38;5;174m✻\u001b[3GEnchanting… \r\u001b[1B\u001b[38;5;248m  ⎿  Tip: Use /color and /rename to tell your sessions apart\r\u001b[3B❯ \r\u001b[47C\u001b[3B · esc to interrupt\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[15G\u001b[38;5;248m(running UserPromptSubmit hook · 0s)\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[14C\u001b[32B\u001b[K\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✽\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[14B\u001b[48;5;236m\u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \r\u001b[2C\u001b[1BC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \r\u001b[2C\u001b[1BThen reply with only: H-DONE or H-REFUSED\r\u001b[2B\u001b[49m\u001b[38;5;248m \u001b[3G\u001b[39mCalling\u001b[11Guser-tools…\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[13G\u001b[38;5;216m…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[18B\u001b[38;5;248m●\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code:msg=cmVjb3JkZWQgdGV4dCByZW1vdmVk\u0007\u001b[H\r\u001b[2C\u001b[18BAppending ASK11 to ran-rec3.txt\r\u001b[2C\u001b[14B\u001b[38;5;216mEnchanting\u001b[15G\u001b[38;5;248m(running PreToolUse hook · 3s)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[44G\u001b[38;5;248m · ↓\u001b[49G38 tokens)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✽\u001b[49G\u001b[38;5;248m63\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=blocked:app=claude-code:kind=permission:msg=cmVjb3JkZWQgdGV4dCByZW1vdmVk\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[39m \u001b[38;5;248mPrompt from the\u001b[19Gkamin-bridge\u001b[32Gplugin\u001b[39m\u001b[K\r\u001b[1B\u001b[48;5;236m\u001b[38;5;248m❯ \u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[2B\u001b[49m\u001b[38;5;231m●\u001b[3G\u001b[39mR0\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[39m \u001b[38;5;248mCooked for 2s · done 2:53 PM\u001b[39m\u001b[K\r\u001b[2B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;248m●\u001b[39m Appending ASK11 to ran-rec3.txt\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;153m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1C\u001b[1B\u001b[1mTool use\r\u001b[1B\u001b[22m\u001b[39m \u001b[1muser-tools — Bash Tool:\u001b[22m\u001b[38;5;248m (MCP)\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\r\u001b[1C\u001b[1B\u001b[38;5;248mcommand:\r\u001b[3C\u001b[1B\u001b[39m\u001b[2m│\u001b[6G\u001b[22mecho\u001b[11GASK11\u001b[17G>>\u001b[20GC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt\r\u001b[1C\u001b[1B\u001b[38;5;248mdescription: \u001b[39m\"Append\u001b[23GASK11\u001b[29Gto\u001b[32Gran-rec3.txt\"\r\u001b[1B\u001b[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\r\u001b[1C\u001b[1B\u001b[39m\u001b[3mAbout the \u001b[1muser-tools — Bash\u001b[22m Tool:\r\u001b[1C\u001b[1B\u001b[23m\u001b[2m│\u001b[4G\u001b[22m\u001b[38;5;248m\u001b[3mRun Bash in a fresh shell at the session working directory. Double-quote paths containing spaces. Use Glob/Grep\r\u001b[1C\u001b[1B\u001b[23m\u001b[39m\u001b[2m│\u001b[4G\u001b[22m\u001b[38;5;248m\u001b[3mfor searches and Read/Edit/Write for files.…\r\u001b[1C\u001b[1B\u001b[23m(ctrl+o to expand description)\r\u001b[1C\u001b[2B\u001b[39m\u001b[2m│\u001b[4G\u001b[22mHook\u001b[9G\u001b[1mPreToolUse:mcp__user-tools__Bash\u001b[42G\u001b[22mrequires\u001b[51Gconfirmation\u001b[64Gfor\u001b[68Gthis\u001b[73Gtool:\r\u001b[1C\u001b[1B\u001b[2m│\u001b[4G\u001b[22mtest\u001b[9Ghook\u001b[14Greason\u001b[21GASK11\u001b[27G\u001b[38;5;248m[settings]\r\u001b[1C\u001b[1Bsettings.json to update hooks\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B \u001b[2m│\u001b[22m This tool: user-tools — Bash\u001b[K\r\u001b[1C\u001b[1BDo\u001b[5Gyou\u001b[9Gwant\u001b[14Gto\u001b[17Gproceed?\r\u001b[1B \u001b[38;5;153m❯\u001b[39m \u001b[38;5;248m1. \u001b[38;5;153mYes\u001b[39m\u001b[K\r\u001b[1B   \u001b[38;5;248m2. \u001b[39mYes,\u001b[12Gand\u001b[16Gdon't\u001b[22Gask\u001b[26Gagain\u001b[32Gfor\u001b[36Gthis\u001b[41Gtool\u001b[46Gin\u001b[49Gthis\u001b[54Gproject\r\u001b[1B   \u001b[38;5;248m3. \u001b[39mNo\u001b[K\r\u001b[1C\u001b[2B\u001b[38;5;248mtab to amend · esc to cancel\u001b[39m\u001b[K\u001b[40;1H\u001b[36;2H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;248mv2.1.354\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;248mSonnet\u001b[19G5.5 with low\u001b[32Geffort · Claude Local\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[39m  \u001b[38;5;248m~/…/00000000-0000-4000-8000-000000000000\u001b[39m\u001b[K\r\u001b[2B\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[2B\u001b[49m\u001b[38;5;231m●\u001b[3G\u001b[39mR0\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[39m \u001b[38;5;248mCooked for 2s · done 2:53 PM\u001b[39m\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[1C\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;248m●\u001b[39m Appending ASK11 to ran-rec3.txt\r\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[3C\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1C\u001b[2B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;174m✽\u001b[3G\u001b[38;5;180mEnchanting…\u001b[38;5;174m \u001b[38;5;248m(3s · ↓\u001b[23G155 tokens)\r\u001b[1B  ⎿  Tip: Use /color and /rename to tell your sessions apart\r\u001b[1C\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1B\u001b[38;5;248m❯ \u001b[39m\u001b[7m \u001b[27m\u001b[K\r\u001b[1B\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1C\u001b[2B\u001b[39m \u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;248m (shift+tab to cycle) · esc to interrupt\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[18B\u001b[38;5;248m \r\u001b[14B\u001b[38;5;174m✻\u001b[3GEnchanting…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[19B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[15C\u001b[32B\u001b[38;5;248m4\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[3G\u001b[38;5;180mEnchanting…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[18B\u001b[38;5;248m●\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[32B\u001b[38;5;216mEnchanting…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[18B \u001b[3G\u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[3B\u001b[38;5;231m●\u001b[3G\u001b[39mH-DONE\r\u001b[2C\u001b[11B\u001b[38;5;174mEnc\u001b[9Gting…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[K\r\u001b[1B\u001b[38;5;174m·\u001b[39m \u001b[38;5;216mEnchanting…\u001b[38;5;174m \u001b[38;5;248m(running Stop hook\u001b[34G· 4s · ↓\u001b[39m \u001b[38;5;248m155\u001b[47Gtokens)\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✢\u001b[45G\u001b[38;5;248m7\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=done:app=claude-code\u0007\u001b[H\r\u001b[23B\u001b[38;5;248m✻\u001b[3GSautéed for 4s · done 2:53 PM\r\u001b[10B\u001b[39m\u001b[K\r\u001b[3B❯ \r\u001b[47C\u001b[3B\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[25B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ Run this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;248mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;248mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[4B\u001b[49m\u001b[38;5;174m✢\u001b[3GBloviating… \r\u001b[1B\u001b[38;5;248m  ⎿  Tip: Use /color and /rename to tell your sessions apart\r\u001b[3B❯ \r\u001b[47C\u001b[3B · esc to interrupt\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[14C\u001b[32B\u001b[38;5;248m(running UserPromptSubmit hook · 0s)\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[14C\u001b[32B\u001b[K\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✽\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[12C\u001b[32B\u001b[38;5;216m…\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[12G\u001b[38;5;216mg\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[11G\u001b[38;5;216mn\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[10G\u001b[38;5;216mi\u001b[13G\u001b[38;5;174m…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[8C\u001b[32B\u001b[38;5;216mt\u001b[12G\u001b[38;5;174mg\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[8G\u001b[38;5;216ma\u001b[11G\u001b[38;5;174mn\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[7G\u001b[38;5;216mi\u001b[10G\u001b[38;5;174mi\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[6G\u001b[38;5;216mv\u001b[9G\u001b[38;5;174mt\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[K\r\u001b[1B\u001b[38;5;211m✻\u001b[39m \u001b[38;5;211mAPI error\u001b[38;5;248m ·\u001b[15Gretrying in 1s · at\u001b[35Gempt 1/10\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[22C\u001b[33B\u001b[38;5;248m… ·\u001b[27Gattemp\u001b[34G 1/10\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[26B\u001b[48;5;236m\u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \r\u001b[2C\u001b[1BC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \r\u001b[2C\u001b[1BThen reply with only: H-DONE or H-REFUSED\r\u001b[2B\u001b[49m\u001b[38;5;248m●\u001b[3G\u001b[39mCalling\u001b[11Guser-tools…\r\u001b[2B\u001b[38;5;174m✻\u001b[3GBloviating… \r\u001b[1B\u001b[38;5;248m  ⎿  Tip: Use\u001b[15G/color and /rena\u001b[32Ge to tell your sessions apart\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✽\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[30B\u001b[38;5;248m \u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[14C\u001b[32B\u001b[38;5;248m(running PreToolUse hook · 5s)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code:msg=cmVjb3JkZWQgdGV4dCByZW1vdmVk\u0007\u001b[H\r\u001b[2C\u001b[30BAppending ASK11 to ran-rec4.txt\r\u001b[43C\u001b[2B\u001b[38;5;248m · ↓\u001b[49G38 tokens)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[49G\u001b[38;5;248m63\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[49G\u001b[38;5;248m88\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[49G\u001b[38;5;248m113 tokens)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[30B\u001b[38;5;248m●\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[32B\u001b[38;5;180mBloviating…\u001b[50G\u001b[38;5;248m25\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[42G\u001b[38;5;248m6\u001b[50G37\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[49C\u001b[32B\u001b[38;5;248m40\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[32B\u001b[38;5;216mBloviating…\u001b[51G\u001b[38;5;248m2\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[51G\u001b[38;5;248m3\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[50C\u001b[32B\u001b[38;5;248m6\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[30B\u001b[38;5;248m \u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[51G\u001b[38;5;248m7\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[51G\u001b[38;5;248m9\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[50G\u001b[38;5;248m50\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=blocked:app=claude-code:kind=permission:msg=cmVjb3JkZWQgdGV4dCByZW1vdmVk\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[1B\u001b[K\r\u001b[1B  \u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\u001b[39m\u001b[K\r\u001b[2B\u001b[38;5;231m●\u001b[3G\u001b[39mH-DONE\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[39m \u001b[38;5;248mSautéed for 4s · done 2:53 PM\u001b[39m\u001b[K\r\u001b[2B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;248m \u001b[39m Appending ASK11 to ran-rec4.txt\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;153m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1C\u001b[1B\u001b[1mTool use\r\u001b[1C\u001b[1B\u001b[39muser-tools — Bash Tool:\u001b[22m\u001b[38;5;248m (MCP)\r\u001b[1B\u001b[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\r\u001b[1C\u001b[1B\u001b[38;5;248mcommand:\r\u001b[1B\u001b[39m \u001b[3G \u001b[2m│\u001b[22m echo\u001b[11GASK11\u001b[17G>>\u001b[20GC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt\r\u001b[1C\u001b[1B\u001b[38;5;248mdescription: \u001b[39m\"Append\u001b[23GASK11\u001b[29Gto\u001b[32Gran-rec4.txt\"\r\u001b[1B\u001b[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\r\u001b[1C\u001b[1B\u001b[39m\u001b[3mAbout the \u001b[1muser-tools — Bash\u001b[22m Tool:\r\u001b[1B\u001b[23m \u001b[2m│\u001b[22m \u001b[38;5;248m\u001b[3mRun Bash in a fresh shell at the session working directory. Double-quote paths containing spaces. Use Glob/Grep\r\u001b[1B\u001b[23m\u001b[39m \u001b[2m│\u001b[22m \u001b[38;5;248m\u001b[3mfor searches and Read/Edit/Write for files.…\u001b[23m\u001b[39m\u001b[K\r\u001b[1B \u001b[38;5;248m(ctrl+o to expand description)\u001b[39m\u001b[K\r\u001b[1B\u001b[K\r\u001b[1C\u001b[1B\u001b[2m│\u001b[4G\u001b[22mHook\u001b[9G\u001b[1mPreToolUse:mcp__user-tools__Bash\u001b[42G\u001b[22mrequires\u001b[51Gconfirmation\u001b[64Gfor\u001b[68Gthis\u001b[73Gtool:\r\u001b[1B \u001b[2m│\u001b[22m test hook reason ASK11 \u001b[38;5;248m[settings]\r\u001b[1C\u001b[1Bsettings.json to update hooks\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B \u001b[2m│\u001b[22m This tool: user-tools — Bash\u001b[K\r\u001b[1C\u001b[1BDo\u001b[5Gyou\u001b[9Gwant\u001b[14Gto\u001b[17Gproceed?\r\u001b[1B \u001b[38;5;153m❯\u001b[39m \u001b[38;5;248m1. \u001b[38;5;153mYes\u001b[39m\u001b[K\r\u001b[1B   \u001b[38;5;248m2. \u001b[39mYes,\u001b[12Gand\u001b[16Gdon't\u001b[22Gask\u001b[26Gagain\u001b[32Gfor\u001b[36Gthis\u001b[41Gtool\u001b[46Gin\u001b[49Gthis\u001b[54Gproject\r\u001b[1B   \u001b[38;5;248m3. \u001b[39mNo\u001b[K\r\u001b[1C\u001b[2B\u001b[38;5;248mtab to amend · esc to cancel\u001b[39m\u001b[K\u001b[40;1H\u001b[36;2H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[14B\u001b[38;5;248m●\u001b[39m\u001b[40;1H\u001b[36;2H"
+    },
+    {
+      "out": "\u001b]7501;state=working:app=claude-code\u0007"
+    },
+    {
+      "out": "\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;248mv2.1.354\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;248mSonnet 5.5 with low effort · Claude Local\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[39m  \u001b[38;5;248m~/…/00000000-0000-4000-8000-000000000000\r\u001b[2B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[2B\u001b[49m\u001b[38;5;231m●\u001b[3G\u001b[39mR0\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[39m \u001b[38;5;248mCooked for 2s · done 2:53 PM\u001b[39m\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[1C\u001b[1B\u001b[49m\u001b[K\r\u001b[1C\u001b[1B \u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\u001b[39m\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[3G\u001b[39mH-DONE\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[39m \u001b[38;5;248mSautéed for 4s · done 2:53 PM\u001b[39m\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[39m \u001b[38;5;248mPrompt from the kamin-bridge plugin\u001b[39m\u001b[K\r\u001b[1B\u001b[48;5;236m\u001b[38;5;248m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[1C\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;248m●\u001b[39m Appending ASK11 to ran-rec4.txt\u001b[K\r\u001b[1C\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;174m✽\u001b[3G\u001b[38;5;180mBloviating…\u001b[38;5;174m \u001b[38;5;248m(7s · ↓\u001b[23G155 tokens)\r\u001b[1B  ⎿  Tip: Use /color and /rename to tell your sessions apart\r\u001b[1C\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1B\u001b[38;5;248m❯ \u001b[39m\u001b[7m \u001b[27m\u001b[K\r\u001b[1B\u001b[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\u001b[1C\u001b[2B\u001b[39m \u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;248m (shift+tab to cycle) · esc to interrupt\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✻\u001b[3GBloviating…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;248mv2.1.354\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█\u001b[7G█\u001b[49m█▀\u001b[12G\u001b[38;5;248mSonnet 5.5 with low effort · Claude Local\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;248m~/…/00000000-0000-4000-8000-000000000000\u001b[39m\u001b[K\r\u001b[1B\u001b[K\r\u001b[2B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[3G\u001b[39mR0\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[3GCooked for 2s · done 2:53 PM\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/User\u001b[11G/usr/recorded-foldx\u001b[31Gx-xxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \r\u001b[2C\u001b[1BThen reply with o\u001b[21Gly: H-DONE or H-REFUSED\u001b[39m                                                                           \r\u001b[1B\u001b[49m\u001b[K\r\u001b[2C\u001b[1B\u001b[38;5;248mCalled user-tools\r\u001b[1B  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[3G\u001b[39mH-DONE\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[3GSautéed for 4s · done 2:53 PM\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/User\u001b[11G/usr/recorded-foldx\u001b[31Gx-xxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \r\u001b[2C\u001b[1BThen reply with o\u001b[21Gly: H-DONE or H-REFUSED\u001b[39m                                                                           \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;248m●\u001b[3G\u001b[39mAppending\u001b[13GASK11\u001b[19Gto\u001b[22Gran-rec4.txt\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✶\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m*\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m✢\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[32B\u001b[38;5;174m·\u001b[3G\u001b[38;5;180mBloviating…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[32B\u001b[38;5;216mBloviating…\u001b[16G\u001b[38;5;248m8\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\u001b[2G\u001b[38;5;174m▝▝   ▝▝ \u001b[12G\u001b[38;5;248m~/…/00000000-0000-4000-8000-000000000000\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[3GPrompt from the kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[39m R0\u001b[K\r\u001b[2B\u001b[38;5;248m✻\u001b[3GCooked for 2s · done 2:53 PM\r\u001b[2B›\u001b[3GPr\u001b[6Gmpt\u001b[11Grom the\u001b[19Gkamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with \u001b[20Gnly: H-DONE or H-REFUSED\u001b[39m          \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B  \u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\r\u001b[2C\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[39m H-DONE\u001b[K\r\u001b[2B\u001b[38;5;248m✻\u001b[3GSautéed for 4s · done 2:53 PM\r\u001b[2B›\u001b[3GPrompt fr\u001b[13Gm\u001b[15Gthe kamin-bridge plugin\r\u001b[1B\u001b[48;5;236m❯ \u001b[38;5;231mRun this shell command exactly once: echo ASK11 >> \u001b[39m                                                                   \r\u001b[1B  \u001b[38;5;231mC:/Users/usr/recorded-folder-xxxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \u001b[39m  \r\u001b[1B  \u001b[38;5;231mThen reply with \u001b[20Gnly: H-DONE or H-REFUSED\u001b[39m          \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B  \u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[39m H-DONE\u001b[K\r\u001b[2C\u001b[2B\u001b[38;5;174mBloviat\u001b[13G…\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;248mSonnet 5.5 with low effort · Claude Local\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;248m~/…/00000000-0000-4000-8000-000000000000\r\u001b[2B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[39m \u001b[38;5;248mPrompt from the kamin-bridge plugin\u001b[39m\u001b[K\r\u001b[1B\u001b[48;5;236m\u001b[38;5;248m❯ \u001b[38;5;231mREC hook-allow-deny. Reply with only: R0\u001b[39m                                                                              \r\u001b[1B\u001b[49m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[3G\u001b[39mR0\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[3GCooked for 2s · done 2:53 PM\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[39m \u001b[38;5;248mPrompt from the kamin-bridge plugin\u001b[39m\u001b[K\r\u001b[1B\u001b[48;5;236m\u001b[38;5;248m❯ \u001b[38;5;231mRun thi\u001b[11G shell command exac\u001b[31Gly once: echo ASK11 >> \u001b[39m                                                                 \r\u001b[2C\u001b[1B\u001b[38;5;231mC:/Users/usr/reco\u001b[21Gide-privatx-xxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec3.txt . Do not retry it. \r\u001b[1B\u001b[39m  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[2C\u001b[1B\u001b[49m\u001b[K\r\u001b[1B  \u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[3G\u001b[39mH-DONE\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;248m✻\u001b[3GSautéed for 4s · done 2:53 PM\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m›\u001b[39m \u001b[38;5;248mPrompt from the kamin-bridge plugin\u001b[39m\u001b[K\r\u001b[1B\u001b[48;5;236m\u001b[38;5;248m❯ \u001b[38;5;231mRun thi\u001b[11G shell command exac\u001b[31Gly once: echo ASK11 >> \u001b[39m                                                                 \r\u001b[2C\u001b[1B\u001b[38;5;231mC:/Users/usr/reco\u001b[21Gide-privatx-xxxxxxxxxxx/case-xxxxxxxxxxx/agents/agent/live/folder/ran-rec4.txt . Do not retry it. \r\u001b[1B\u001b[39m  \u001b[38;5;231mThen reply with only: H-DONE or H-REFUSED\u001b[39m                                                                             \r\u001b[2C\u001b[1B\u001b[49m\u001b[K\r\u001b[1B  \u001b[38;5;248mCalled user-tools\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;248m  ⎿  Allowed by \u001b[1mPermissionRequest\u001b[22m hook\r\u001b[1B\u001b[39m\u001b[K\r\u001b[1B\u001b[38;5;231m●\u001b[3G\u001b[39mH-DONE\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;174m·\u001b[39m \u001b[38;5;216mBloviating…\u001b[38;5;174m \u001b[38;5;248m(running Stop hook\u001b[34G· 8s · ↓\u001b[39m \u001b[38;5;248m155\u001b[47Gtokens)\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b[H\r\u001b[33B\u001b[38;5;174m✢\u001b[45G\u001b[38;5;248m7\u001b[39m\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "out": "\u001b]7501;state=done:app=claude-code\u0007\u001b[H\r\u001b[33B\u001b[38;5;248m✻\u001b[3GCrunched for 8s · done 2:54 PM\u001b[39m\u001b[K\r\u001b[3B❯ \r\u001b[47C\u001b[3B\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "key": "\u001b[Z"
+    },
+    {
+      "out": "\u001b(B\u000f\u001b[?2004h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[39B\u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;248m (shift+tab to cycle)\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "key": "\u001b[Z"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[39B\u001b[38;5;248m⏸ manual mode on\u001b[39m\u001b[K\u001b[40;1H\u001b[37;3H"
+    },
+    {
+      "key": "\u001b[Z"
+    },
+    {
+      "out": "\u001b[H\r\u001b[2C\u001b[39B\u001b[38;5;147m⏵⏵ accept edits on\u001b[38;5;248m (shift+tab to cycle)\u001b[39m\u001b[40;1H\u001b[37;3H"
+    }
+  ]
+}
