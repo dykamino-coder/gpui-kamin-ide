@@ -39,6 +39,16 @@ it('claude: a typed model and effort restart this chat with them, and the chat g
   client.close()
 }, 90_000)
 
+it('claude: a model id Bridge does not list starts this chat with it', async () => {
+  const client = await chat('claude')
+  await teach(client, 'claude', 'before')
+  const { from, text } = await answer(client, '/model claude-nova-7', 'newer')
+  expect(text).toContain('not in the model list of Bridge')
+  expect(await restarted(client, from)).toMatchObject({ model: 'claude-nova-7' })
+  await teach(client, 'claude', 'after')
+  client.close()
+}, 60_000)
+
 it('claude: an unknown model leaves the running CLI alone', async () => {
   const client = await chat('claude')
   await teach(client, 'claude', 'kept')

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { anthropicRate, costForUsage } from '@kamin/bridge-contracts/anthropic-pricing'
+import { unknownCapacity } from '../engine/native-capacity'
 import type { PtySession } from '../types/pty'
+import { claudeNativeCapacity } from './claude-models'
 import { submitTextToSession } from './session-io'
 import { bindSelector, type PickAnswer, type SettingsPick, settingsCommand } from './typed-settings'
 
@@ -54,7 +57,6 @@ describe('a chat message that sets the model or the effort', () => {
     ['  /model claude-sonnet-5-6  ', 'claude-sonnet-5-6', 'Sonnet 5.6'],
     ['/model Sonnet 5.6', 'claude-sonnet-5-6', 'Sonnet 5.6'],
     ['/model sonnet[1m]', 'claude-sonnet-5-6', 'Sonnet 5.6'],
-    ['/model opusplan', 'opusplan', 'opusplan'],
   ])('claude: %j picks %s', async (text, model, name) => {
     const f = chat('claude')
     expect(await f.say(text)).toBe(`Model of this chat: ${name}. Other chats and new chats keep theirs.`)
@@ -81,6 +83,31 @@ describe('a chat message that sets the model or the effort', () => {
     )
     expect(f.picks).toEqual([{ type: 'session:change-effort', effort: 'high' }])
     expect(f.write).not.toHaveBeenCalled()
+  })
+
+  // A model newer than this Bridge must not wait for its next release.
+  it.each(['claude-nova-7', 'claude-Nova-7-20270101[1m]', 'opusplan'])(
+    'claude: the unlisted %s goes to the CLI as typed, and the chat says so',
+    async (model) => {
+      const f = chat('claude')
+      expect(await f.say(`/model ${model}`)).toBe(
+        `Model of this chat: ${model}. Other chats and new chats keep theirs. ` +
+          'It is not in the model list of Bridge and goes to the CLI as you typed it.',
+      )
+      expect(f.picks).toEqual([{ type: 'session:change-model', model }])
+    },
+  )
+
+  it('claude: an unlisted model has no borrowed window and the price of an unknown model', () => {
+    expect(claudeNativeCapacity('claude-nova-7')).toEqual(unknownCapacity('command'))
+    expect(anthropicRate('claude-nova-7')).toEqual(anthropicRate(undefined))
+    expect(costForUsage({ input_tokens: 1_000_000 }, anthropicRate('claude-nova-7'))).toBe(3)
+  })
+
+  it.each(['/model claude-nova;rm', '/model claude-', '/model claude nova'])('claude: %j is refused', async (text) => {
+    const f = chat('claude')
+    expect(await f.say(text)).toContain('was not recognized')
+    expect(f.picks).toEqual([])
   })
 
   it("claude: /model default and /effort auto are the catalog's defaults, not a change of the shared file", async () => {

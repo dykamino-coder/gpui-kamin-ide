@@ -176,8 +176,8 @@ export interface EngineDriver {
    * record through changeSettings and restart with it once the turn ends. */
   readonly settingsAtIdle?: boolean
   /** The CLI's own `/model <name>` and `/effort <level>` are picks of the chat's
-   *  selector (typed-settings.ts). `modelAlias`: the model a short name of the
-   *  CLI stands for; `autoEffort`: `/effort auto` is the model's default level. */
+   *  selector (typed-settings.ts). `modelAlias`: the model a name outside the
+   *  catalog stands for; `autoEffort`: `/effort auto` is the model's default level. */
   readonly typedSettings?: { modelAlias?(name: string): string | undefined; autoEffort?: boolean }
   /** Change the running chat's model or effort. The driver decides how: in
    *  place (a live CLI command, a per-turn setting) or by a restart with launch

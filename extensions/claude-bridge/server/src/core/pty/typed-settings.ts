@@ -52,16 +52,19 @@ function namedModel(driver: EngineDriver, models: readonly EngineModel[], name: 
     const variant = Object.values(entry.efforts ?? {}).find((id) => id.toLowerCase() === wanted)
     if (variant) return variant
   }
-  return driver.typedSettings?.modelAlias?.(wanted)
+  return driver.typedSettings?.modelAlias?.(name)
 }
 
 /** Make the pick the selector would make; resolves to what the chat shows. */
 export async function pickTyped(session: PtySession, command: SettingsCommand): Promise<string> {
   const driver = engineDriver(engineOrLegacy(session.engine))
   const models = (await driver.listModels?.()) ?? []
+  const listed = (model: string) =>
+    models.find((entry) => entry.model === model || Object.values(entry.efforts ?? {}).includes(model))
   const nameOf = (model: string) => models.find((entry) => entry.model === model)?.displayName ?? model
   let pick: SettingsPick
   let what: string
+  let unlisted = ''
   if (command.setting === 'model') {
     const model = namedModel(driver, models, command.value)
     if (!model) {
@@ -71,6 +74,7 @@ export async function pickTyped(session: PtySession, command: SettingsCommand): 
     if (session.model === model && !settingsPending(session)) return `This chat already uses ${nameOf(model)}.`
     pick = { type: 'session:change-model', model }
     what = `Model of this chat: ${nameOf(model)}`
+    if (!listed(model)) unlisted = ' It is not in the model list of Bridge and goes to the CLI as you typed it.'
   } else {
     const current = models.find((entry) => entry.model === session.model) ?? models.find((entry) => entry.isDefault)
     const effort = command.value === 'auto' ? (current?.defaultReasoningEffort ?? 'high') : command.value
@@ -83,5 +87,5 @@ export async function pickTyped(session: PtySession, command: SettingsCommand): 
     else resolve({ refused: 'Not changed: no client is connected to this chat.' })
   })
   if (typeof answer === 'object') return answer.refused
-  return `${what}${answer === 'idle' ? ', once the current work ends' : ''}. Other chats and new chats keep theirs.`
+  return `${what}${answer === 'idle' ? ', once the current work ends' : ''}. Other chats and new chats keep theirs.${unlisted}`
 }
