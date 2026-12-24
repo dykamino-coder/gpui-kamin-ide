@@ -109,7 +109,7 @@ fn stop_lets_the_host_exit_by_itself_also_when_it_starts_late() {
     for stop_first in [false, true] {
         let state = crate::HostState::default();
         if stop_first {
-            state.stop();
+            state.stop(Duration::ZERO);
         }
         let mut child = start_owned(fake("stdin").stdin(Stdio::piped()), |_| Ok(())).unwrap();
         state.hold_stdin(&mut child);
@@ -117,7 +117,7 @@ fn stop_lets_the_host_exit_by_itself_also_when_it_starts_late() {
             assert!(!state.stopping());
             std::thread::sleep(Duration::from_millis(300));
             assert!(child.try_wait().unwrap().is_none(), "the host left early");
-            state.stop();
+            state.stop(Duration::ZERO);
         }
         assert!(state.stopping());
         let (outcome, _) =

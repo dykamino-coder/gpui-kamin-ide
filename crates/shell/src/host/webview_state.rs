@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 pub(super) mod storage;
 #[path = "webview_state_sync.rs"]
 mod sync;
-pub(crate) use sync::restore_panels;
+pub(crate) use sync::{flush, restore_panels};
 
 #[derive(Clone, Default)]
 pub(crate) struct Snapshot {

@@ -28,8 +28,12 @@ pub(in crate::web) fn closed() {
 pub(super) fn stop_cef() {
     let log = crate::web::startup_log;
     let open = OPEN.load(Ordering::SeqCst);
+    #[cfg(windows)]
+    let raised = super::priority::raise_for_exit();
+    #[cfg(not(windows))]
+    let raised = 0;
     log(format!(
-        "[exit] window loop finished, closing {open} browser(s)"
+        "[exit] window loop finished, closing {open} browser(s), {raised} process(es) raised in priority"
     ));
     let started = Instant::now();
     for id in crate::web::browsers::ids() {

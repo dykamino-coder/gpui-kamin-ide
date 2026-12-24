@@ -14,7 +14,7 @@ mod stop;
 pub use ready::HostEndpoint;
 pub use spawn::{HostConfig, HostMode};
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use budget::{Decision, RestartBudget, RunSummary};
@@ -45,6 +45,7 @@ pub struct HostState {
     endpoint: Arc<Mutex<Option<HostEndpoint>>>,
     phase: Arc<Mutex<HostPhase>>,
     stdin: Arc<Mutex<stop::HostStdin>>,
+    ended: Arc<Condvar>,
 }
 
 impl HostState {
@@ -87,6 +88,7 @@ pub fn start(
             while !state.stopping() {
                 state.set_phase(HostPhase::Starting);
                 let outcome = spawn::run_once(&config, &state, on_endpoint.as_ref());
+                state.host_ended();
                 eprintln!("{}", outcome.reason);
                 if state.stopping() {
                     break;

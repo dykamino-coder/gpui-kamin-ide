@@ -77,6 +77,21 @@ fn run_writer(rx: mpsc::Receiver<()>, retry: Duration, mut persist: impl FnMut()
     }
 }
 
+/// Hand the last page states to the host before it stops; give up after `limit`.
+pub(crate) fn flush(limit: Duration) {
+    if !has_dirty() {
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        persist_dirty();
+        let _ = tx.send(());
+    });
+    if rx.recv_timeout(limit).is_err() {
+        crate::web::startup_log(format!("[wv:state-flush] not finished in {limit:?}"));
+    }
+}
+
 fn has_dirty() -> bool {
     STATES.lock().unwrap().values().any(|s| s.dirty)
 }

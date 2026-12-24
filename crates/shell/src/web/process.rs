@@ -3,6 +3,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) mod exit;
+#[cfg(windows)]
+mod priority;
 
 use cef::rc::*;
 use cef::*;
