@@ -15,6 +15,7 @@ import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { debugLog, warnLog } from '../logging'
 import { readRange, yieldToEventLoop } from './jsonl-lines'
+import { backUpTail, dropOldTails } from './repair-backups'
 import {
   isBrokenAssistant,
   isCompactCheckpoint,
@@ -267,13 +268,8 @@ async function applyPlan(
   plan: Plan,
 ): Promise<JsonlRepairStats> {
   // Back up exactly the bytes being replaced; the prefix is not touched.
-  const backup = `${jsonlPath}.bak-${Date.now()}-tail-${plan.changeStart}`
-  try {
-    await fsp.writeFile(backup, buf.subarray(plan.changeStart - winStart))
-  } catch (e) {
-    warnLog('repairJsonl backup failed; skipping repair to avoid data loss', { jsonlPath, error: String(e) })
-    return NO_REPAIR
-  }
+  const backup = await backUpTail(jsonlPath, plan.changeStart, buf.subarray(plan.changeStart - winStart))
+  if (!backup) return NO_REPAIR
   const fh = await fsp.open(jsonlPath, 'r+')
   try {
     // Another writer appended (or rewrote) since the analysis: never clobber it.
@@ -289,6 +285,7 @@ async function applyPlan(
   } finally {
     await fh.close()
   }
+  await dropOldTails(jsonlPath)
   debugLog('repairJsonl: transcript tail repaired', { jsonlPath, ...plan.stats })
   return plan.stats
 }

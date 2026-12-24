@@ -380,7 +380,7 @@ export class CliSubmissions {
       const again = queued && !owned && this.busy() && this.justInterrupted()
       if (again || (!owned && this.abort())) {
         if (queued) item.interrupt = true
-        item.warning = again ? INTERRUPTED : INTERRUPTING
+        item.warning = again ? (this.mod.promptWait?.(this.handOffAt) ?? INTERRUPTED) : INTERRUPTING
         this.emit(item)
       } else if (queued) {
         this.drain()

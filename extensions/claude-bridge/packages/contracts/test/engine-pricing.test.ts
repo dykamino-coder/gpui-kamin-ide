@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { apiEquivalentCost, isAnthropicModel, pricesAsOf, pricingNote } from '../engine-pricing'
+import { anthropicRate, costForUsage } from '../anthropic-pricing'
 import { GEMINI_PRICES_AS_OF, geminiRateFor } from '../gemini-pricing'
 
 const opus = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }
@@ -25,7 +26,14 @@ describe('engine pricing tables', () => {
     expect(apiEquivalentCost('google', null, million, false, anthropic)).toBeNull()
   })
 
+  it('bills an Opus 5 fast turn at twice the standard rate', () => {
+    const usage = { input_tokens: 1_000_000, output_tokens: 1_000_000 }
+    expect(costForUsage(usage, anthropicRate('claude-opus-5'))).toBeCloseTo(30, 9)
+    expect(costForUsage({ ...usage, speed: 'fast' }, anthropicRate('claude-opus-5'))).toBeCloseTo(60, 9)
+  })
+
   it('keeps the other tables apart', () => {
+    expect(apiEquivalentCost('openai', 'gpt-5.6-sol', million, false, anthropic)).toBeCloseTo(5, 9)
     expect(apiEquivalentCost('openai', 'gpt-5.5', million, false, anthropic)).toBeCloseTo(5, 9)
     expect(apiEquivalentCost('openai', 'gemini-4-carbon', million, false, anthropic)).toBeNull()
     expect(apiEquivalentCost('unpriced', 'gemini-4-carbon', million, false, anthropic)).toBeNull()

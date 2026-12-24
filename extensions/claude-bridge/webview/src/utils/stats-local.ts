@@ -131,3 +131,6 @@ export function aggregateLocal(hourly: HourlyBucket[], dailySessions?: DailySess
     modelsTimeseries,
   }
 }
+
+/** A bare `YYYY-MM-DD` parses as UTC midnight, the day before in the Americas. */
+export const localDay = (date: string): Date => new Date(date + 'T00:00')

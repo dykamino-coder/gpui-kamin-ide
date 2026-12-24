@@ -1,4 +1,4 @@
-import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry } from '../types'
+import type { ServerConfig, UserTimeSeriesEntry } from '../types'
 import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
@@ -73,8 +73,6 @@ export const api = {
   killSession: (id: string) =>
     callJson('dashboard.session.kill', { params: { id } }) as Promise<{ ok: boolean; id: string }>,
   getStatus: () => callJson('dashboard.status') as Promise<Record<string, unknown>>,
-  getStats: () => callJson('dashboard.stats') as Promise<ExtendedStats>,
-  getRequest: (id: string) => callJson('dashboard.request', { params: { id } }) as Promise<RequestLogEntry>,
   getConfig: () => callJson('dashboard.config') as Promise<ServerConfig>,
   refreshHealth: (prompt?: string, force = false) =>
     callJson('dashboard.health.refresh', {

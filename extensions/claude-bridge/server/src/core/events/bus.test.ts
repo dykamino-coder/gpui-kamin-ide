@@ -14,16 +14,16 @@ afterEach(() => vi.clearAllMocks())
 describe('event bus failures are reported (audit H41)', () => {
   it('reports a failing listener and a failing broadcast, and still reaches the others', () => {
     const reached: string[] = []
-    const offBad = eventBus.on('usage:updated', () => {
+    const offBad = eventBus.on('health:updated', () => {
       throw new Error('listener broke')
     })
-    const offGood = eventBus.on('usage:updated', () => reached.push('typed'))
+    const offGood = eventBus.on('health:updated', () => reached.push('typed'))
     const offAll = eventBus.on('*', () => reached.push('wildcard'))
     eventBus.setBroadcast(() => {
       throw new Error('socket broke')
     })
     try {
-      eventBus.emit('usage:updated', {})
+      eventBus.emit('health:updated', {})
     } finally {
       offBad()
       offGood()
@@ -35,11 +35,11 @@ describe('event bus failures are reported (audit H41)', () => {
     expect(warned).toEqual([
       {
         msg: expect.stringContaining('listener'),
-        data: expect.objectContaining({ type: 'usage:updated', error: expect.stringContaining('listener broke') }),
+        data: expect.objectContaining({ type: 'health:updated', error: expect.stringContaining('listener broke') }),
       },
       {
         msg: expect.stringContaining('broadcast'),
-        data: expect.objectContaining({ type: 'usage:updated', error: expect.stringContaining('socket broke') }),
+        data: expect.objectContaining({ type: 'health:updated', error: expect.stringContaining('socket broke') }),
       },
     ])
   })

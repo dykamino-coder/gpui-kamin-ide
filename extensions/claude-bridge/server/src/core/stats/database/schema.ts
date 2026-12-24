@@ -241,7 +241,7 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   await tryExec(db, 'DROP TABLE IF EXISTS pty_sessions') // unused under new sweeper
   await tryExec(db, 'DROP TABLE IF EXISTS counters')
 
-  // ── OTel telemetry — metrics + events from Claude Code CLI via OTLP receiver
+  // ── CLI telemetry stored by older versions: no writer or reader, kept so its owner can delete it
   // DuckDB SEQUENCE replaces SQLite AUTOINCREMENT.
   await tryExec(db, `CREATE SEQUENCE IF NOT EXISTS seq_otel_metrics_id START 1`)
   await db.run(`

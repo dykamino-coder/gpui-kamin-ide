@@ -43,12 +43,12 @@ pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String, generation: 
 }
 
 /// Фоновый поиск символов (kamin:lang:workspaceSymbol) → WorkspaceSymbolsResults.
-pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String) {
+pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
         let Some(client) = client() else { return };
         let Ok(v) = client.request("kamin:lang:workspaceSymbol", vec![serde_json::json!(query)])
         else {
-            let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(Vec::new()));
+            let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(generation, Vec::new()));
             return;
         };
         let hits = v
@@ -75,7 +75,7 @@ pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String) {
                     .collect()
             })
             .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(hits));
+        let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(generation, hits));
     });
 }
 
@@ -117,32 +117,37 @@ pub fn request_commands(tx: Sender<ShellEvent>) {
                     .collect()
             })
             .unwrap_or_default();
-        // `contributes.menus.commandPalette` + ключи контекста реестра:
-        // без них палитра показывает команды, которые оригинал прячет
-        let gate: Vec<(String, String)> = snap
-            .get("menus")
-            .and_then(|m| m.get("commandPalette"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|m| {
-                        Some((
-                            m.get("command")?.as_str()?.to_string(),
-                            m.get("when")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string(),
-                        ))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ctx: Vec<(String, Value)> = snap
-            .get("contextKeys")
-            .and_then(Value::as_object)
-            .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-            .unwrap_or_default();
         let _ = tx.try_send(ShellEvent::Commands(cmds));
-        let _ = tx.try_send(ShellEvent::PaletteGate(gate, ctx));
+        let _ = tx.try_send(palette_gate(&snap));
     });
+}
+
+/// What decides which commands and keys apply now, from a registry snapshot.
+pub(crate) fn palette_gate(snap: &Value) -> ShellEvent {
+    // `contributes.menus.commandPalette` + ключи контекста реестра:
+    // без них палитра показывает команды, которые оригинал прячет
+    let gate: Vec<(String, String)> = snap
+        .get("menus")
+        .and_then(|m| m.get("commandPalette"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|m| {
+                    Some((
+                        m.get("command")?.as_str()?.to_string(),
+                        m.get("when")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let ctx: Vec<(String, Value)> = snap
+        .get("contextKeys")
+        .and_then(Value::as_object)
+        .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    ShellEvent::PaletteGate(gate, ctx)
 }

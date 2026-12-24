@@ -8,12 +8,13 @@
 import { signal } from '@preact/signals'
 import type { JsonlEntryData } from '../types/jsonl'
 
-export const compactingTabs = signal<ReadonlySet<string>>(new Set())
+/** Each compacting chat and when this page saw its compaction start. */
+export const compactingTabs = signal<ReadonlyMap<string, number>>(new Map())
 
 function set(tabId: string, on: boolean): void {
   if (compactingTabs.peek().has(tabId) === on) return
-  const next = new Set(compactingTabs.peek())
-  if (on) next.add(tabId)
+  const next = new Map(compactingTabs.peek())
+  if (on) next.set(tabId, Date.now())
   else next.delete(tabId)
   compactingTabs.value = next
 }

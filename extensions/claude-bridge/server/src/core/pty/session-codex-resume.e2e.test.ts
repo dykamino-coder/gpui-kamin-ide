@@ -1,4 +1,5 @@
 import { state, port, runtimeMod, newRuntime, createChat, say } from './session-codex-fixture.test-support'
+import { idleForAnHour } from '../../../test-support/idle-hour'
 import { Client, text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -6,18 +7,19 @@ import { describe, expect, it } from 'vitest'
 
 describe('codex chat over the Bridge session WebSocket', () => {
   it('lets an idle ChatGPT chat sleep instead of ending it, and wakes it with the next message', async () => {
-    const { sweepIdleSessions } = await import('./session-hibernation')
     const client = await Client.open(port)
-    await createChat(client, { engine: 'codex', basePrompt: 'Standing rule BP-SLEEP-3301: answer tersely.' })
+    const created = await createChat(client, {
+      engine: 'codex',
+      basePrompt: 'Standing rule BP-SLEEP-3301: answer tersely.',
+    })
     await say(client, 'before sleep', 'z1')
     const first = await client.entry((e) => text(e).startsWith('echo: before sleep'))
     const conv = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
 
-    // An hour later: the sweep puts the chat to sleep; the client is told it
+    // An hour later the chat goes to sleep; the client is told it
     // sleeps, not that the session ended (which made it resume at once).
     const mark = client.frames.length
-    const config = { idleMs: 15 * 60_000, maxAwake: 0, wakeConcurrency: 2, evictIdleMs: 60_000 }
-    expect(sweepIdleSessions(Date.now() + 60 * 60_000, config)).toBeGreaterThanOrEqual(1)
+    await idleForAnHour(created.sessionId)
     await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 15_000, mark)
 
     await say(client, '/fake-recall BP-SLEEP-3301', 'z2')
@@ -41,14 +43,12 @@ describe('codex chat over the Bridge session WebSocket', () => {
   }, 30_000)
 
   it('keeps a ChatGPT chat awake while its turn runs', async () => {
-    const { sweepIdleSessions } = await import('./session-hibernation')
     const client = await Client.open(port)
-    await createChat(client, { engine: 'codex' })
+    const created = await createChat(client, { engine: 'codex' })
     await say(client, '/fake-slow', 'w1')
     await client.next((f) => f.type === 'session:activity' && f.isWorking === true, 15_000)
     const mark = client.frames.length
-    const config = { idleMs: 15 * 60_000, maxAwake: 0, wakeConcurrency: 2, evictIdleMs: 60_000 }
-    sweepIdleSessions(Date.now() + 60 * 60_000, config)
+    await idleForAnHour(created.sessionId)
     await new Promise((r) => setTimeout(r, 300))
     expect(client.frames.slice(mark).some((f) => f.type === 'session:activity' && f.hibernation === 'asleep')).toBe(
       false,

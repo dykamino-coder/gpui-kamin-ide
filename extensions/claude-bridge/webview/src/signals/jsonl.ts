@@ -703,14 +703,6 @@ export function clearJsonlEntries(tabId: string): void {
   nextSeen.delete(tabId)
   jsonlSeenUuidsByTab.value = nextSeen
   seenRowKeysByTab.delete(tabId)
-  // Drop the input-history seed reference too — JsonlViewer stashes the full
-  // entries array on `window.__jsonlEntries[tabId]` and it was NEVER deleted, so
-  // a closed/compacted huge session's ~100MB object graph stayed reachable
-  // forever, defeating GC and pushing the shared WebView2 renderer toward OOM.
-  try {
-    const store = (window as unknown as { __jsonlEntries?: Record<string, unknown> }).__jsonlEntries
-    if (store) delete store[tabId]
-  } catch { /* window unavailable */ }
   setReplayProgress(tabId, null) // a cleared/compacted tab's old bar is meaningless
 }
 

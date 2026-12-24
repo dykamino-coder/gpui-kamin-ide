@@ -30,6 +30,7 @@ pub(crate) fn add_pickers(
                 gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
             }),
             &filter,
+            &r.sov.reveal,
             vw,
             vh,
             tx,

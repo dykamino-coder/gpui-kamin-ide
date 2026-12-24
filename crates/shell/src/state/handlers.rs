@@ -30,7 +30,7 @@ impl RootView {
         .on_action(cx.listener(|this, _: &ToggleQuickOpen, _, cx| {
             this.sov.quickopen_open = !this.sov.quickopen_open;
             if this.sov.quickopen_open {
-                host_link::request_find_file(this.tx.clone(), String::new());
+                host_link::request_find_file(this.tx.clone(), String::new(), this.sov.qo_gen);
             } else {
                 this.sov.quickopen_input = None;
                 this.sov.quickopen_sub = None;
@@ -60,12 +60,13 @@ impl RootView {
         }))
         // Contributed keybindings после action-биндингов и фокусных инпутов.
         .capture_key_down(|_, _, _| crate::web::frame_rhythm::input("input/key"))
-        .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+        .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
             if this.tree_key(ev, cx) {
                 return;
             }
             let norm = crate::contrib_keys::normalize_keystroke(&ev.keystroke);
-            if let Some(cmd) = this.contrib_keys.get(&norm).cloned() {
+            let context = || this.key_context(window, cx);
+            if let Some(cmd) = this.contrib_keys.command(&norm, context).map(str::to_owned) {
                 cx.stop_propagation();
                 crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
             }

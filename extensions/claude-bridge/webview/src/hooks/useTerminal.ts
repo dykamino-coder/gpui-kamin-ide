@@ -14,7 +14,6 @@ import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/termi
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
-import { tabPromptVisible } from '../signals/connection'
 import { enableTerminalRenderer } from './terminal-renderer'
 
 /** True once the terminal buffer holds ANY non-blank line — used to keep the
@@ -143,46 +142,6 @@ export function useTerminal(tabId: string): TerminalRefs {
       viewportEl.addEventListener('scroll', checkAtBottom, { passive: true })
     }
 
-    // Detect whether the CLI `>` / `›` prompt line is actually rendered in the
-    // viewport. The server-side promptReady flip can arrive before xterm has
-    // redrawn, so pressing Enter at that moment sends into the void. We check
-    // the last few lines of the visible buffer on every render; debounced at
-    // 50ms to avoid thrashing on streaming output.
-    let promptVisibleTimer: ReturnType<typeof setTimeout> | null = null
-    let lastPromptVisible: boolean | undefined
-    function checkPromptVisible(): void {
-      const buf = terminal.buffer.active
-      const viewportTop = buf.viewportY
-      const rows = terminal.rows
-      let found = false
-      // Scan from bottom up, last ~3 rows is enough — CLI prompt sits on the
-      // bottom-most non-empty line.
-      for (let i = rows - 1; i >= Math.max(0, rows - 4); i--) {
-        const line = buf.getLine(viewportTop + i)
-        if (!line) continue
-        const text = line.translateToString(true)
-        if (!text.trim()) continue
-        // Match either ASCII `>` or the Unicode `❯`/`›` Claude CLI uses,
-        // optionally followed by trailing user input. The prompt marker just
-        // needs to be present at/near the start of the last non-empty line.
-        if (/^\s*[›❯>]\s?/.test(text)) found = true
-        break
-      }
-      if (found === lastPromptVisible) return
-      lastPromptVisible = found
-      const next = new Map(tabPromptVisible.value)
-      next.set(tabId, found)
-      tabPromptVisible.value = next
-    }
-    function scheduleCheckPromptVisible(): void {
-      if (promptVisibleTimer) return
-      promptVisibleTimer = setTimeout(() => {
-        promptVisibleTimer = null
-        checkPromptVisible()
-      }, 50)
-    }
-    terminal.onRender(scheduleCheckPromptVisible)
-
     // One shared tick checkpoints only parsed writes. Snapshot payloads never
     // enter the UI state API or a multi-tab IPC serialization.
     const snapshot = terminalSnapshots.attach(tabId, scrollback => serializeAddon.serialize({ scrollback }))
@@ -224,9 +183,6 @@ export function useTerminal(tabId: string): TerminalRefs {
         holdColdOutput(tabId, entry.pendingOutput.join(''))
       // This view no longer draws the console: no CLI waits for it.
       releaseTerminalEntry(tabId, entry)
-      if (promptVisibleTimer) clearTimeout(promptVisibleTimer)
-      const next = new Map(tabPromptVisible.value)
-      if (next.delete(tabId)) tabPromptVisible.value = next
       // Dispose the GPU renderer first — terminal.dispose() will release
       // the addon, but explicit dispose surfaces WebGL context release
       // immediately so a fast tab-recreate doesn't pile up zombie GL

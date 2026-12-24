@@ -60,6 +60,8 @@ pub enum CzEvent {
     ThemesList(Vec<(String, String, String, bool)>),
     /// Применить contributed-тему: (id, путь к JSON, dark_ui).
     SetContributedTheme(String, String, bool),
+    /// Хост прочитал тему: (id, dark_ui, собранная тема либо причина отказа).
+    ThemeRead(String, bool, Result<Value, String>),
     /// Contributed keybindings: (key, command, when) из registry.
     KeybindingsList(Vec<(String, String, String)>),
     /// Contributed iconThemes из registry: (id, label, path).

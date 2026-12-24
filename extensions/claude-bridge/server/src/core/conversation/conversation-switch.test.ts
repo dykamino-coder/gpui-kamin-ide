@@ -154,8 +154,8 @@ describe('engine switch: plan and commit', () => {
           const before = structuredClone(loadManifest(plan.ref.dir)!)
           const native = activeSegment(manifest).pump.file!
           const projection = new CodexNavigationProjection({ conversation: plan.ref } as PtySession, native, () => {})
-          projection.prepare(`1-${selected}`)
-          projection.apply()
+          await projection.prepare(`1-${selected}`)
+          await projection.apply()
           const remaining = fs
             .readFileSync(unifiedLogPath(plan.ref), 'utf8')
             .trim()
@@ -184,8 +184,8 @@ describe('engine switch: plan and commit', () => {
     activeSegment(manifest).pump = { file: native, pos: fs.statSync(native).size }
     saveManifest(manifest)
     const projection = new CodexNavigationProjection({ conversation: plan.ref } as PtySession, native, () => {})
-    projection.prepare('first')
-    projection.apply()
+    await projection.prepare('first')
+    await projection.apply()
     expect(takeTurnContext(plan.ref)).toContain('FALCON')
     expect(takeTurnContext(plan.ref)).toBeNull()
   })
@@ -215,9 +215,9 @@ describe('engine switch: plan and commit', () => {
         native,
         reset,
       )
-      projection.prepare('discard')
-      projection.apply()
-      projection.apply() // Publication can be retried after a crash; no duplicate prefix.
+      await projection.prepare('discard')
+      await projection.apply()
+      await projection.apply() // Publication can be retried after a crash; no duplicate prefix.
       expect(replay).toHaveBeenCalledTimes(2)
       expect(fs.readFileSync(native, 'utf8')).not.toContain('REMOVED')
       expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')).toContain('api_usage')
