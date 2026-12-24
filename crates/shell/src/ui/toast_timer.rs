@@ -9,6 +9,8 @@ use std::time::Instant;
 use super::anim_tick::Deadline;
 
 const RESUME_GRACE_MS: u32 = 2000;
+/// How often the bar of the time left moves: about a pixel at a time.
+pub const PROGRESS_STEP_MS: u32 = 33;
 
 struct Countdown {
     last_ms: u32,

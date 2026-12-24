@@ -64,7 +64,8 @@ impl Render for ToastView {
         focus_ring::begin_frame(window, cx);
         self.hovered = crate::toast::cursor_over(self.hwnd);
         self.timer.set_hovered(self.hovered);
-        self.clock.update(self.timer.running(), 100);
+        self.clock
+            .update(self.timer.running(), super::toast_timer::PROGRESS_STEP_MS);
         if self.timer.expired() {
             let id = self.id;
             let timer = self.timer.clone();

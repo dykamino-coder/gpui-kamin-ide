@@ -136,7 +136,7 @@ pub(super) fn toast_card(
         });
         if !tm.persistent() && !closing {
             if tm.running() {
-                crate::ui::anim_tick::step(100);
+                crate::ui::anim_tick::step(crate::ui::toast_timer::PROGRESS_STEP_MS.into());
             }
             let life = t.life_ms();
             let active = tm.active_ms().min(life) as f32;

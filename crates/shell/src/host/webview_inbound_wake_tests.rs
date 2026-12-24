@@ -32,3 +32,16 @@ fn a_completed_batch_sends_the_remainder_in_the_same_worker_pass() {
             .is_empty()
     );
 }
+
+/// A refused notice waits at the head of its document until the document is
+/// replaced; the frames behind it go then, without a new frame of the page.
+#[test]
+fn a_replaced_document_wakes_the_queue() {
+    let _serial = view_resolution::serial_test();
+    let doc = Document::new("inbound-replaced-document");
+    while WAKE.1.try_recv().is_ok() {}
+    crate::host::webview_state::bind(&doc.id, "another-provider");
+    assert!(WAKE.1.try_recv().is_ok());
+    crate::host::webview_state::bind(&doc.id, "another-provider");
+    assert!(WAKE.1.try_recv().is_err(), "nothing changed");
+}
