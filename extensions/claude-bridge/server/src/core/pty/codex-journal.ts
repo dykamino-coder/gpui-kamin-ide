@@ -9,7 +9,10 @@ import { JournalFile, type JournalWatch } from '../codex/journal-file'
 import { CodexTranscriptProjector } from '../codex/transcript'
 import { noteAppended } from '../engine/transcript-digest'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
 import { transcriptTail } from './codex-transcript-state'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.codex-journal')
 
 /** What the person reads when the disk refuses the rows of their chat. */
 export function describeUnsaved(error: unknown): string {

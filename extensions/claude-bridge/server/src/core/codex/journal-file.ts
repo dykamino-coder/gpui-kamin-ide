@@ -5,6 +5,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { wholeLinesEnd } from '../conversation/unified-log'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.journal-file')
 
 const RETRY_MIN_MS = 250
 const RETRY_MAX_MS = 10_000
