@@ -19,7 +19,7 @@ export interface CompactionPlace {
 }
 
 export const isCompactBoundary = (entry: JsonlEntry): boolean =>
-  entry.type === 'system' && entry.subtype === 'compact_boundary'
+  entry.type === 'system' && (entry as { subtype?: string }).subtype === 'compact_boundary'
 
 /** The summary an engine wrote when it compacted; '' for any other entry. */
 export function compactionSummary(entry: JsonlEntry): string {
