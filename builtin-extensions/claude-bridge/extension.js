@@ -4232,7 +4232,12 @@ var init_found = __esm({
 // ../packages/host/main/sources/ledger.ts
 function readLedger(source) {
   const kept2 = objectOf(readOwn("sources")[source]);
-  return { taken: objectOf(kept2.taken), failed: objectOf(kept2.failed) };
+  return {
+    taken: objectOf(kept2.taken),
+    failed: objectOf(kept2.failed),
+    offered: kept2.offered === true,
+    left: Number(kept2.left) || 0
+  };
 }
 function changeLedger(source, change2) {
   const all2 = readOwn("sources");
@@ -63404,6 +63409,9 @@ function registerMcpIPC(ctx) {
 init_host_compat();
 init_page_events();
 
+// ../packages/host/main/sources/offer.ts
+init_ledger();
+
 // ../packages/host/main/sources/claude.ts
 var import_node_path34 = __toESM(require("node:path"), 1);
 init_bridge_home();
@@ -64093,6 +64101,7 @@ init_known_store();
 init_own_files();
 init_manifest_file();
 init_plugin_id();
+init_plugin_hooks();
 init_found();
 var isInside2 = (folder, file) => {
   const relative = import_node_path33.default.relative(folder, file);
@@ -64165,11 +64174,15 @@ async function onePlugin({ mark }, files3, id, rows) {
     ...isObject(field(files3.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : [],
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files3.installed, one.id).length).map((one) => `plugin/${one.id}`)
   ];
+  const hooks = Object.keys(await collectPluginHooks(rows[0].installPath, manifest));
+  const [here, there] = [own[0]?.version, rows[0].version];
   return {
     kind: "plugin",
     id,
     name,
     needs: wanted,
+    ...hooks.length ? { hooks } : {},
+    ...here && there && here !== there ? { change: `${here} \u2192 ${there}` } : {},
     off: field(objectOf(files3.settings.enabledPlugins), id) === false || void 0,
     description: [marketplace, rows[0].version, manifest.description].filter((part) => typeof part === "string" && part).join(" \xB7 "),
     theirs: mark(versions(rows)),
@@ -64449,7 +64462,10 @@ function shown(found, ledger) {
 async function listSource(source) {
   const ledger = readLedger(source);
   const { found, unreadable } = await look(source, ledger, false);
-  return { source, items: found.map((item) => shown(item, ledger)), unreadable };
+  const items = found.map((item) => shown(item, ledger));
+  const listed = new Set(items.map(({ key: key2 }) => key2));
+  const gone = Object.entries(ledger.failed).filter(([key2]) => !listed.has(key2)).map(([key2, { name, error }]) => ({ key: key2, kind: key2.slice(0, key2.indexOf("/")), name, state: "gone", error }));
+  return { source, items: [...items, ...gone], unreadable };
 }
 function takeFromSource(source, keys, progress = () => {
 }) {
@@ -64486,14 +64502,50 @@ function takeFromSource(source, keys, progress = () => {
         delete failed2[key2];
       });
     }
+    changeLedger(source, (kept2) => {
+      Object.assign(kept2, { offered: true, left: 0 });
+    });
     progress({ source, done: items.length, total: items.length, name: "" });
     return result;
+  });
+}
+
+// ../packages/host/main/sources/offer.ts
+async function toChoose(source) {
+  const list = await listSource(source);
+  return { left: list.items.filter(({ state }) => state === "new").length, list };
+}
+async function offerFrom(source) {
+  const { offered, left } = readLedger(source);
+  if (offered) return { left };
+  const offer = await toChoose(source);
+  if (offer.left) return offer;
+  if (!offer.list?.unreadable.length) changeLedger(source, (ledger) => {
+    ledger.offered = true;
+  });
+  return { left: 0 };
+}
+async function putOff(source) {
+  const { left } = await toChoose(source);
+  changeLedger(source, (ledger) => {
+    Object.assign(ledger, { offered: true, left });
+  });
+}
+function giveUp(source, keys) {
+  changeLedger(source, ({ failed: failed2 }) => {
+    for (const key2 of keys) delete failed2[key2];
   });
 }
 
 // ../packages/host/main/ipc/sources.ts
 function registerSourcesIPC(reload) {
   ipcMain.handle("sources:list", (_event, source) => listSource(source));
+  ipcMain.handle("sources:offer", (_event, source) => offerFrom(source));
+  ipcMain.handle("sources:put-off", (_event, source) => putOff(source));
+  ipcMain.handle("sources:leave", (_event, source, keys) => {
+    giveUp(source, keys);
+    void reload();
+  });
   ipcMain.handle("sources:take", async (event, source, keys) => {
     try {
       return await takeFromSource(source, keys, (progress) => emitPageEvent(event.sender, "sources:progress", progress));
@@ -75682,6 +75734,7 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzMcp",
   "claudeBridgeCzHooks",
   "claudeBridgeCzPlugins",
+  "claudeBridgeCzSources",
   "claudeBridgeCzCompatibility",
   "claudeBridgeCzMonitors",
   "claudeBridgeCzSync",

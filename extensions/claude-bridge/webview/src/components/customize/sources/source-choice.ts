@@ -72,6 +72,7 @@ export const stateName = ({ state }: SourceItem): string => STATES[state]
 /** What the person should know before choosing it. */
 export function notesOf(item: SourceItem, needs: string[] | undefined): string[] {
   const { state, change, off, leadsBack, signInAgain } = item
+  if (state === 'same') return []
   return [
     ...(change ? [change] : []),
     ...(state === 'both' ? ['Different here and there: bringing it replaces what Bridge has'] : []),

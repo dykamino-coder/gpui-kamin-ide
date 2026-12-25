@@ -30,7 +30,7 @@ export function SourceLeftNotice(): JSX.Element | null {
   if (!left) return null
   return (
     <>
-      <div class={styles.warning} role="status">
+      <div class={`${styles.warning} ${styles.left}`} role="status">
         <i class="fas fa-download" aria-hidden="true" />
         <span class={styles.outcome}>{count(left, 'item')} from Claude Code {left === 1 ? 'is' : 'are'} not in Bridge and {left === 1 ? 'does' : 'do'} not work here.</span>
         <Button onClick={() => void choose()}>Choose…</Button>

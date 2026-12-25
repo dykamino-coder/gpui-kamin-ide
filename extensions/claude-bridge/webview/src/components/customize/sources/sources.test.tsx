@@ -106,7 +106,7 @@ it('filters and finds, and reads the folder only while the page is shown', async
   await click(button(/^All/))
   const search = root.querySelector<HTMLInputElement>('input[type=search]')!
   search.value = 'rev'
-  await act(() => search.dispatchEvent(new Event('input', { bubbles: true })))
+  await act(() => { search.dispatchEvent(new Event('input', { bubbles: true })) })
   expect(rows()).toEqual(['skill/review'])
 })
 

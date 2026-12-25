@@ -47,7 +47,7 @@ export function useSource(source: SourceId, given?: SourceList, before: (item: S
     try {
       const done = await bridge.takeFromSource(source, keys)
       setResult(done)
-      setChosen(current => new Set([...current].filter(key => !done.brought.includes(key))))
+      setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
       await load()
       return done
     } catch (failure) {
