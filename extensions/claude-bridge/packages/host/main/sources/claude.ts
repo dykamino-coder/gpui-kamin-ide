@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { SourceList } from '@kamin/bridge-contracts/extension-source'
 import { bridgeHome, claudeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
+import { lostMarketplaces, marketplacesIn } from '../marketplace/rebuild'
 import { findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, pages, type Place } from './files'
 import { objectOf, type Context, type Found, type Json } from './found'
@@ -27,6 +28,17 @@ async function places(): Promise<Place[]> {
   ]
 }
 
+/** A list that is cut or empty is made again from the downloads: nothing is written there. */
+function marketplacesOf(home: ReturnType<typeof claudeHome>, installed: Json, failed: (file: string, error: unknown) => void): Json {
+  try { return readJsonObject(home.knownMarketplaces) } catch (error) {
+    const again = marketplacesIn(home.marketplaces)
+    const lost = lostMarketplaces(Object.keys(objectOf(installed.plugins)), again)
+    if (lost.length) failed(home.knownMarketplaces, new Error(`The list is damaged, and these marketplaces were not found: ${lost.join(', ')}`))
+    else if (!Object.keys(again).length) failed(home.knownMarketplaces, error)
+    return again as Json
+  }
+}
+
 export async function findInClaude(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }> {
   const home = claudeHome()
   const unreadable: SourceList['unreadable'] = []
@@ -41,7 +53,8 @@ export async function findInClaude(context: Context): Promise<{ found: Found[]; 
   }
   const settings = read(home.settings)
   const [older, connectors, credentials] = [read(path.join(home.root, '.claude.json')), read(home.connectors), read(home.credentials)]
-  const [marketplaces, installed] = [read(home.knownMarketplaces), read(home.installedPlugins)]
+  const installed = read(home.installedPlugins)
+  const marketplaces = marketplacesOf(home, installed, failed)
   // Bridge took a connector that is in both files from the older place.
   const all = { ...connectors, mcpServers: { ...objectOf(connectors.mcpServers), ...objectOf(older.mcpServers) } }
   const files = await places().then((all) => findFiles(context, all, failed)).catch((error) => {

@@ -3,6 +3,7 @@
 // for the settings: a new file would no longer say that hooks are missing.
 import path from 'path'
 import { bridgeHome } from './bridge-home'
+import { restoredMarketplaces } from './marketplace/rebuild'
 import { SettingsFile } from './settings-file'
 
 const LOST = {
@@ -20,7 +21,7 @@ const files = new Map<string, SettingsFile>()
 function ownFile(name: OwnFile): SettingsFile {
   const file = bridgeHome()[name]
   let kept = files.get(file)
-  if (!kept) files.set(file, kept = new SettingsFile(file, LOST[name], name !== 'settings'))
+  if (!kept) files.set(file, kept = new SettingsFile(file, LOST[name], name !== 'settings', name === 'knownMarketplaces' ? restoredMarketplaces : undefined))
   return kept
 }
 
