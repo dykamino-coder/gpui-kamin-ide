@@ -41,8 +41,8 @@ Plugin hooks are inert until the user reviews their hashes. Approval is
 invalidated when a hook changes, while an explicit Reject All decision is
 remembered for the reviewed version. Hook requests carry the real session cwd,
 plugin id, and arguments. The client expands `CLAUDE_PLUGIN_ROOT`,
-`CLAUDE_PLUGIN_DATA`, and `CLAUDE_PROJECT_DIR`, and for a hook of ChatGPT
-`PLUGIN_ROOT` and `PLUGIN_DATA`; exec-form arguments may use
+`CLAUDE_PLUGIN_DATA`, and `CLAUDE_PROJECT_DIR`, and for a hook of a
+manifest for Codex `PLUGIN_ROOT` and `PLUGIN_DATA`; exec-form arguments may use
 `user_config`, while shell-form hook commands and monitors reject it to avoid
 injecting option text into a shell program.
 

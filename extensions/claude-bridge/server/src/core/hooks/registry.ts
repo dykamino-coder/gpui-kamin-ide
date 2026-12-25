@@ -45,9 +45,9 @@ export function registeredBy(session: PtySession, hook: RegisteredHook): boolean
   return mark === (capabilitiesOf(session.engine)?.hookMark ?? null)
 }
 
-/** The engine that registered it: a plugin's command gets that engine's environment. */
-export function hookEngine(hook: RegisteredHook): AgentEngineId {
-  return hook.antigravityHook ? 'antigravity' : hook.codexToolHook ? 'codex' : 'claude'
+/** The engine its plugin declares it for, when it is for that one only: the command gets that engine's environment. */
+export function onlyEngine({ source }: RegisteredHook): AgentEngineId | undefined {
+  return source.kind === 'plugin' ? source.engines?.[0] : undefined
 }
 
 export function removeSessionHooks(sessionId: string, predicate: (hook: RegisteredHook) => boolean): void {

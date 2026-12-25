@@ -4328,49 +4328,24 @@ function declared(pluginRoot, files3, spec, read) {
   }
   return out;
 }
-function marked(settings3, other, engines, shared2) {
-  const out = {};
-  for (const [event, groups] of Object.entries(settings3)) {
-    const kept2 = groups.flatMap((group) => {
-      const handlers = handlersOf(group);
-      const same = (other[event] ?? []).filter((row) => row?.matcher === group?.matcher).flatMap(handlersOf);
-      const common = handlers.filter((handler2) => same.some((one) => (0, import_node_util3.isDeepStrictEqual)(one, handler2)));
-      const own = handlers.filter((handler2) => !common.includes(handler2));
-      return [
-        ...shared2 && common.length ? [{ ...group, hooks: common }] : [],
-        ...own.length ? [{ ...group, hooks: own, engines }] : []
-      ];
-    });
-    if (kept2.length) out[event] = kept2;
-  }
-  return out;
-}
 function collectPluginHooks(pluginRoot, manifest, read = pluginFileReader(pluginRoot)) {
   const hooks = declared(pluginRoot, [DEFAULT_FILE, ...LEGACY_FILES], manifest.hooks, read);
-  const codex = codexPluginManifest(read)?.manifest;
-  if (!codex) return hooks;
-  const own = declared(pluginRoot, codex.hooks === void 0 ? [DEFAULT_FILE] : [], codex.hooks, read);
-  const out = marked(hooks, own, OTHERS, true);
-  for (const [event, groups] of Object.entries(marked(own, hooks, CODEX2, false))) out[event] = [...out[event] ?? [], ...groups];
-  return out;
+  const codex = declared(pluginRoot, [], codexPluginManifest(read)?.manifest.hooks, read);
+  for (const [event, groups] of Object.entries(codex)) {
+    if (!Object.hasOwn(hooks, event)) hooks[event] = groups.map((group) => ({ ...group, engines: ["codex"] }));
+  }
+  return hooks;
 }
-var import_node_path23, import_node_util3, CODEX2, OTHERS, DEFAULT_FILE, LEGACY_FILES, handlersOf;
+var import_node_path23, DEFAULT_FILE, LEGACY_FILES;
 var init_hook_declarations = __esm({
   "../packages/host/main/plugins/hook-declarations.ts"() {
     "use strict";
     import_node_path23 = __toESM(require("node:path"), 1);
-    import_node_util3 = require("node:util");
     init_plugin_manifest();
     init_plugin_files();
     init_manifest_file();
-    CODEX2 = ["codex"];
-    OTHERS = ["claude", "antigravity"];
     DEFAULT_FILE = "hooks/hooks.json";
     LEGACY_FILES = ["hooks.json", ".claude-plugin/hooks.json"];
-    handlersOf = (group) => {
-      const hooks = group?.hooks;
-      return Array.isArray(hooks) ? hooks : [];
-    };
   }
 });
 
@@ -19212,7 +19187,7 @@ function outputParts(output) {
 ${body}` }];
   if (output.output_type === "stream") return text7(`[Output: ${String(output.name || "stdout")}]`, joined(output.text));
   if (output.output_type === "error") {
-    const trace = Array.isArray(output.traceback) ? "\n" + (0, import_node_util5.stripVTControlCharacters)(output.traceback.join("\n")) : "";
+    const trace = Array.isArray(output.traceback) ? "\n" + (0, import_node_util4.stripVTControlCharacters)(output.traceback.join("\n")) : "";
     return [{ type: "text", text: `[Error: ${String(output.ename)}] ${String(output.evalue)}${trace}` }];
   }
   if (output.output_type !== "execute_result" && output.output_type !== "display_data") return [];
@@ -19261,11 +19236,11 @@ function withinLimit(blocks2, limit = Infinity) {
     return block;
   });
 }
-var import_node_util5, joined;
+var import_node_util4, joined;
 var init_notebook_render = __esm({
   "../packages/host/main/mcp/tools/notebook-render.ts"() {
     "use strict";
-    import_node_util5 = require("node:util");
+    import_node_util4 = require("node:util");
     init_read_format();
     joined = (value2) => Array.isArray(value2) ? value2.join("") : typeof value2 === "string" ? value2 : "";
   }
@@ -46018,17 +45993,17 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util6, import_node_child_process12, import_node_path67, import_promises30, import_node_crypto26, git, validName2;
+var import_node_util5, import_node_child_process12, import_node_path67, import_promises30, import_node_crypto26, git, validName2;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
-    import_node_util6 = require("node:util");
+    import_node_util5 = require("node:util");
     import_node_child_process12 = require("node:child_process");
     import_node_path67 = __toESM(require("node:path"), 1);
     import_promises30 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto26 = __toESM(require("node:crypto"), 1);
     init_tool_result();
-    git = (0, import_node_util6.promisify)(import_node_child_process12.execFile);
+    git = (0, import_node_util5.promisify)(import_node_child_process12.execFile);
     validName2 = /^[a-zA-Z0-9_-]+$/;
   }
 });
@@ -50589,8 +50564,8 @@ async function verifyCodexToolHook(req, declaration2, cwd) {
   const groups = hooks?.[req.event];
   const h = declaration2.handler;
   const maxTimeoutMs = (h?.timeout ?? 600) * 1e3;
-  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util7.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
-    (group) => group.matcher === declaration2.matcher && group.hooks?.some((handler2) => (0, import_node_util7.isDeepStrictEqual)(handler2, h))
+  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util6.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
+    (group) => group.matcher === declaration2.matcher && group.hooks?.some((handler2) => (0, import_node_util6.isDeepStrictEqual)(handler2, h))
   )) {
     throw new Error(
       "The local command hook is disabled, changed, or has not been approved in this profile. Resynchronize the session."
@@ -50598,11 +50573,11 @@ async function verifyCodexToolHook(req, declaration2, cwd) {
   }
   return verifiedPluginRoot;
 }
-var import_node_util7;
+var import_node_util6;
 var init_verify_codex_tool_hook = __esm({
   "../packages/host/main/hooks/verify-codex-tool-hook.ts"() {
     "use strict";
-    import_node_util7 = require("node:util");
+    import_node_util6 = require("node:util");
     init_effective_manifest();
     init_enabled();
     init_hook_declarations();
@@ -64251,7 +64226,7 @@ async function findPlugins(context3, files3) {
 }
 
 // ../packages/host/main/sources/settings.ts
-var import_node_util4 = require("node:util");
+var import_node_util3 = require("node:util");
 init_bridge_home();
 init_own_files();
 init_found();
@@ -64276,7 +64251,7 @@ function addHook({ event, matcher, handler: handler2 }, replaced) {
     const groups = field(hooks, event) ?? [];
     if (!Array.isArray(groups)) throw new Error(`Expected a list of ${event} hooks in settings.json`);
     for (const group of groups) {
-      const at2 = Array.isArray(group?.hooks) ? group.hooks.findIndex((one) => (0, import_node_util4.isDeepStrictEqual)(one, replaced)) : -1;
+      const at2 = Array.isArray(group?.hooks) ? group.hooks.findIndex((one) => (0, import_node_util3.isDeepStrictEqual)(one, replaced)) : -1;
       if (replaced && at2 >= 0 && group.matcher === matcher) {
         group.hooks[at2] = handler2;
         return;
