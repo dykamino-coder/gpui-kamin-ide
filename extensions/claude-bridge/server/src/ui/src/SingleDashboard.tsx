@@ -5,7 +5,7 @@ import { TokenSessionsList } from './components/dashboard/TokenSessionsList'
 import { TokensStatsGrid } from './components/dashboard/TokensStatsGrid'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import { ptySessions, serverStatus } from './signals/server'
+import { ptySessions, serverStatus, sessionsKnown } from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, type PollState } from './services/dashboard-poll'
@@ -47,30 +47,38 @@ function SelectedTokenModal() {
   )
 }
 
-/** Reads the list itself: it changes every few seconds, the page does not. */
-const LiveSessions = () => <ActivePtySessions sessions={ptySessions.value} />
-
 const statusPoll = signal<PollState>({ lastSuccessAt: null, error: null })
 const sessionsPoll = signal<PollState>({ lastSuccessAt: null, error: null })
 
+// One request in flight per data set; a late answer never replaces a newer one,
+// and a failure shows with the age of the last success.
+const fetchStatus = createPoll(
+  () => api.getStatus(),
+  (data) => {
+    serverStatus.value = data as any
+  },
+  statusPoll,
+)
+// The sessions REST list adds live CPU%/RSS, presence and counters to the
+// WS-driven list, and restores its membership when it is at least as new.
+const refreshSessionStats = createPoll(
+  () => api.getSessions(),
+  (data) => wsClient.reconcileSessions(data.sessions, data.revision),
+  sessionsPoll,
+)
+
+/** Reads the list itself: it changes every few seconds, the page does not. */
+const LiveSessions = () => (
+  <ActivePtySessions
+    sessions={ptySessions.value}
+    known={sessionsKnown(sessionsPoll.value)}
+    failed={!!sessionsPoll.value.error}
+    retry={refreshSessionStats}
+  />
+)
+
 export function SingleDashboard() {
   useEffect(() => {
-    // One request in flight per data set; a late answer never replaces a newer
-    // one, and a failure shows with the age of the last success.
-    const fetchStatus = createPoll(
-      () => api.getStatus(),
-      (data) => {
-        serverStatus.value = data as any
-      },
-      statusPoll,
-    )
-    // The sessions REST list adds live CPU%/RSS, presence and counters to the
-    // WS-driven list, and restores its membership when it is at least as new.
-    const refreshSessionStats = createPoll(
-      () => api.getSessions(),
-      (data) => wsClient.reconcileSessions(data.sessions, data.revision),
-      sessionsPoll,
-    )
     fetchStatus()
     refreshSessionStats()
     wsClient.onReconnect = () => {

@@ -54,3 +54,7 @@ export const serverStatus = signal<{
 } | null>(null)
 /** Bumped on every codex `account:updated` push; the ChatGPT card refetches on change. */
 export const codexAccountEventAt = signal(0)
+
+/** Whether the server ever told which sessions run: an empty list alone does not say. */
+export const sessionsKnown = (poll: { lastSuccessAt: number | null }): boolean =>
+  ptySessions.value.length > 0 || poll.lastSuccessAt !== null || isConnected.value

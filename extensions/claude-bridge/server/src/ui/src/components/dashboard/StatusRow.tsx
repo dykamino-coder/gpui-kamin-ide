@@ -5,7 +5,14 @@ import type { Signal } from '@preact/signals'
 import { StatusCard } from './StatusCard'
 import { formatDiskSize, storageItems } from './chat-disk'
 import { engineBreakdown, ptyUserKey } from './pty-groups'
-import { feedWireRefusal, isConnected, ptySessions, serverStartedAt, serverStatus } from '../../signals/server'
+import {
+  feedWireRefusal,
+  isConnected,
+  ptySessions,
+  serverStartedAt,
+  serverStatus,
+  sessionsKnown,
+} from '../../signals/server'
 import { pollAge, type PollState } from '../../services/dashboard-poll'
 import { formatUptime } from '../../utils/formatters'
 import styles from '../../SingleDashboard.module.css'
@@ -27,7 +34,8 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
   }, [])
   const liveUptime = startedAt ? formatUptime(Date.now() - new Date(startedAt).getTime()) : '—'
 
-  const sessionsStatus = sessions.length > 0 ? 'ok' : 'warning'
+  const known = sessionsKnown(sessionsPoll.value)
+  const sessionsStatus = !known ? 'error' : sessions.length > 0 ? 'ok' : 'warning'
   // Derive a few useful breakdowns from the live PTY session list so the
   // status card carries weight even when a single tab is open.
   const distinctUsers = new Set(sessions.map(ptyUserKey)).size
@@ -50,16 +58,16 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
   const sessionsItems = [
     {
       label: 'Active Sessions',
-      value: engineBreakdown(sessions),
+      value: known ? engineBreakdown(sessions) : '—',
       color: sessions.length > 0 ? 'var(--accent-green)' : 'var(--text-muted)',
     },
     {
       label: 'Active Users',
-      value: engineBreakdown(sessions, true),
+      value: known ? engineBreakdown(sessions, true) : '—',
       color: distinctUsers > 0 ? 'var(--accent-blue)' : 'var(--text-muted)',
     },
-    { label: 'User msg', value: String(totalInputs), color: 'var(--text-secondary)' },
-    { label: 'MCP Calls', value: String(totalMcpCalls), color: 'var(--text-secondary)' },
+    { label: 'User msg', value: known ? String(totalInputs) : '—', color: 'var(--text-secondary)' },
+    { label: 'MCP Calls', value: known ? String(totalMcpCalls) : '—', color: 'var(--text-secondary)' },
     { label: 'Last Activity', value: lastActivityAgo, color: 'var(--text-muted)' },
     (() => {
       const age = pollAge(sessionsPoll.value, Date.now())

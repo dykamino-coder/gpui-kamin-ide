@@ -3961,8 +3961,8 @@ function isInside(root, candidate) {
   return rel === "" || !rel.startsWith(".." + import_path9.default.sep) && rel !== ".." && !import_path9.default.isAbsolute(rel);
 }
 function safeResolve(root, ref2) {
-  const resolved = import_path9.default.isAbsolute(ref2) ? import_path9.default.resolve(ref2) : import_path9.default.resolve(root, ref2);
-  return isInside(root, resolved) ? resolved : null;
+  const resolved2 = import_path9.default.isAbsolute(ref2) ? import_path9.default.resolve(ref2) : import_path9.default.resolve(root, ref2);
+  return isInside(root, resolved2) ? resolved2 : null;
 }
 function manifestPathRefs(value2) {
   if (typeof value2 === "string") return [value2];
@@ -15593,8 +15593,8 @@ async function discoverPluginLspConfigs() {
     const declarations2 = Array.isArray(declared2) ? declared2 : declared2 === void 0 ? [] : [declared2];
     for (const item of declarations2) {
       if (typeof item === "string") {
-        const resolved = import_node_path35.default.resolve(plugin.installPath, item);
-        if (isInside2(plugin.installPath, resolved)) collectConfigMap(rawMap, readJson(resolved));
+        const resolved2 = import_node_path35.default.resolve(plugin.installPath, item);
+        if (isInside2(plugin.installPath, resolved2)) collectConfigMap(rawMap, readJson(resolved2));
       } else {
         collectConfigMap(rawMap, item);
       }
@@ -16258,13 +16258,13 @@ function closeQuestionCards() {
 }
 function receiveAnswer(_event, requestId, answer, tabId) {
   const card = cards.get(requestId);
-  if (!card) return tellPage("ask-user-resolved", typeof tabId === "string" ? tabId : null, { requestId });
+  if (!card) return resolved(typeof tabId === "string" ? tabId : null, requestId);
   if (typeof tabId === "string" && card.tabId !== tabId) return;
   card.answer(typeof answer === "string" ? answer.trim() : "");
 }
-function tellPage(channel, tabId, data) {
+function tell2(emit2) {
   try {
-    if (window5 && !window5.isDestroyed()) emitPageEvent(window5.webContents, channel, tabId, data);
+    if (window5 && !window5.isDestroyed()) emit2(window5.webContents);
   } catch {
   }
 }
@@ -16283,7 +16283,7 @@ function askInTab(tabId, card, { signal, message }) {
     const close = (answer2) => {
       if (answer2 === null) signal?.removeEventListener("abort", ended);
       if (!cards.delete(requestId)) return;
-      tellPage("ask-user-resolved", tabId, { requestId });
+      resolved(tabId, requestId);
       resolve2(answer2);
     };
     const sameChat = () => !!conversation && chats2?.conversation(tabId) === conversation;
@@ -16302,7 +16302,7 @@ function askInTab(tabId, card, { signal, message }) {
         return close(text7);
       }
       if (say(text7)) return close(null);
-      tellPage("question-undelivered", tabId, { requestId, kind: "askUser", reason: "The chat is not connected yet. Answer again in a moment." });
+      undelivered(tabId, requestId, "The chat is not connected yet. Answer again in a moment.");
     };
     const ended = () => {
       if (signal.reason !== CALL_SESSION_ENDED) return close(null);
@@ -16321,7 +16321,7 @@ function askInTab(tabId, card, { signal, message }) {
     }
   });
 }
-var import_crypto7, cards, window5, chats2;
+var import_crypto7, cards, window5, chats2, resolved, undelivered;
 var init_question_cards = __esm({
   "../packages/host/main/mcp/tools/question-cards.ts"() {
     "use strict";
@@ -16331,6 +16331,8 @@ var init_question_cards = __esm({
     init_call_end();
     cards = /* @__PURE__ */ new Map();
     window5 = null;
+    resolved = (tabId, requestId) => tell2((page) => emitPageEvent(page, "ask-user-resolved", tabId, { requestId }));
+    undelivered = (tabId, requestId, reason) => tell2((page) => emitPageEvent(page, "question-undelivered", tabId, { requestId, kind: "askUser", reason }));
   }
 });
 
@@ -63501,14 +63503,14 @@ async function discoverPluginConfigs(chosen) {
             console.warn(`[MCP] ${name}: .mcpb bundles not supported (${item})`);
             continue;
           }
-          const resolved = import_path27.default.resolve(installPath, item);
-          const relative = import_path27.default.relative(installPath, resolved);
+          const resolved2 = import_path27.default.resolve(installPath, item);
+          const relative = import_path27.default.relative(installPath, resolved2);
           if (relative === ".." || relative.startsWith(".." + import_path27.default.sep) || import_path27.default.isAbsolute(relative)) {
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`);
             continue;
           }
-          const raw = await import_fs26.default.promises.readFile(resolved, "utf-8").catch(() => null);
-          if (raw !== null) sources.push({ path: resolved, raw });
+          const raw = await import_fs26.default.promises.readFile(resolved2, "utf-8").catch(() => null);
+          if (raw !== null) sources.push({ path: resolved2, raw });
         } else if (item && typeof item === "object" && !Array.isArray(item)) {
           sources.push({ path: manifestJson, raw: JSON.stringify({ mcpServers: item }) });
         }
@@ -65212,16 +65214,16 @@ init_installed();
 var import_node_fs33 = __toESM(require("node:fs"), 1);
 var import_node_path39 = __toESM(require("node:path"), 1);
 function insidePlugin(pluginRoot, ref2) {
-  const resolved = import_node_path39.default.resolve(pluginRoot, ref2);
-  const relative = import_node_path39.default.relative(import_node_path39.default.resolve(pluginRoot), resolved);
-  return relative === ".." || relative.startsWith(`..${import_node_path39.default.sep}`) || import_node_path39.default.isAbsolute(relative) ? null : resolved;
+  const resolved2 = import_node_path39.default.resolve(pluginRoot, ref2);
+  const relative = import_node_path39.default.relative(import_node_path39.default.resolve(pluginRoot), resolved2);
+  return relative === ".." || relative.startsWith(`..${import_node_path39.default.sep}`) || import_node_path39.default.isAbsolute(relative) ? null : resolved2;
 }
 async function declaredPaths(pluginRoot, refs) {
   const found = [];
   for (const ref2 of refs) {
-    const resolved = typeof ref2 === "string" ? insidePlugin(pluginRoot, ref2) : null;
-    const stat2 = resolved && await presentOr(import_node_fs33.default.promises.stat(resolved), null);
-    if (resolved && stat2) found.push({ path: resolved, folder: stat2.isDirectory() });
+    const resolved2 = typeof ref2 === "string" ? insidePlugin(pluginRoot, ref2) : null;
+    const stat2 = resolved2 && await presentOr(import_node_fs33.default.promises.stat(resolved2), null);
+    if (resolved2 && stat2) found.push({ path: resolved2, folder: stat2.isDirectory() });
   }
   return found;
 }
@@ -66965,9 +66967,9 @@ var UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-requ
 var QUESTION_CHANNELS = QUESTIONS;
 var QuestionLedger = class {
   /** `resolved`: a card left the ledger (its receipt, its tab closed). */
-  constructor(resolved = () => {
+  constructor(resolved2 = () => {
   }) {
-    this.resolved = resolved;
+    this.resolved = resolved2;
   }
   resolved;
   questions = /* @__PURE__ */ new Map();
@@ -70687,8 +70689,8 @@ var PluginRuntime = class {
   projectOf(tabId, file) {
     const own = tabId ? this.tabs.getTab(tabId)?.config.cwd : void 0;
     if (own) return own;
-    const resolved = import_node_path72.default.resolve(file);
-    return this.tabs.getDistinctCwds().map((cwd) => import_node_path72.default.resolve(cwd)).filter((cwd) => resolved === cwd || resolved.startsWith(cwd + import_node_path72.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const resolved2 = import_node_path72.default.resolve(file);
+    return this.tabs.getDistinctCwds().map((cwd) => import_node_path72.default.resolve(cwd)).filter((cwd) => resolved2 === cwd || resolved2.startsWith(cwd + import_node_path72.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
   }
 };
 
