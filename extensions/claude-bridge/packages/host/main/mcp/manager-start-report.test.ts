@@ -21,6 +21,7 @@ vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [], set: () => {} }),
   loadToolSchemaCache: () => hoisted.cache,
   saveToolSchemaCache: vi.fn(),
+  toolSchemaKey: (fingerprint: string) => fingerprint,
 }))
 vi.mock('./own-connectors', () => ({ saveConnector: vi.fn(), removeConnector: vi.fn(), addConnector: vi.fn(), migrateLegacyConnectors: vi.fn(), isOwnConnector: () => true }))
 vi.mock('./switched-off', () => ({ SwitchedOff: class { has() { return false } set() {} forget() {} } }))
