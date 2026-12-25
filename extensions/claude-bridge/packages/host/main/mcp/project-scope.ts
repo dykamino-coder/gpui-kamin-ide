@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { projectClaudeDir } from '../bridge-home'
 import { readOwn } from '../own-files'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { ownConfigs, parseMcpJson } from './discovery'
@@ -73,7 +74,10 @@ async function projectScope(folder: string, own: Json, user: Json): Promise<Exte
   }
   const project = entryOf(projectFolder) ?? (main ? entryOf(main) : undefined)
   const trusted = [...folders, ...(main ? [main] : [])].some(at => entryOf(at)?.hasTrustDialogAccepted === true)
-  const local = await Promise.all(inside.map(at => readObject(path.join(at, '.claude', 'settings.local.json'))))
+  const local = await Promise.all(inside.map(at => {
+    const dir = projectClaudeDir(at)
+    return dir ? readObject(path.join(dir, 'settings.local.json')) : undefined
+  }))
   const agreed = [user, project, ...(trusted ? local : [])]
   const allowed = new Set(agreed.flatMap(settings => names(settings, 'enabledMcpjsonServers')))
   const everything = agreed.some(settings => settings?.enableAllProjectMcpServers === true)

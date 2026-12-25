@@ -1,7 +1,6 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import path from 'node:path'
-import { bridgeHome } from '../bridge-home'
+import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { scanAgents } from '../components/agents'
 import { scanOutputStyles } from '../components/output-styles'
 import { scanSkills } from '../components/skills'
@@ -30,7 +29,7 @@ function skillsChanged(): void {
 
 function skillRoots(cwd: string | null): SkillRoots {
   return {
-    projectClaudeDir: cwd ? path.join(cwd, '.claude') : null,
+    projectClaudeDir: cwd ? projectClaudeDir(cwd) : null,
     userDir: bridgeHome().root,
   }
 }

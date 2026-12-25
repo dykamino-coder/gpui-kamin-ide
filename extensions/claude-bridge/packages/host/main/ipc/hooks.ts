@@ -7,6 +7,7 @@ import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'
 import path from 'path'
+import { projectClaudeDir } from '../bridge-home'
 import { changeUserHooks, userHooks } from '../hooks/user-hooks'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
@@ -131,9 +132,10 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   pushAll(userHooks().hooks as Record<string, MinimalMatcher[]>, { kind: 'user' })
 
   // 2. project
-  if (cwd) {
+  const project = cwd ? projectClaudeDir(cwd) : null
+  if (cwd && project) {
     for (const file of ['settings.json', 'settings.local.json']) {
-      const projectHooks = readHooksAtPath(path.join(cwd, '.claude', file))
+      const projectHooks = readHooksAtPath(path.join(project, file))
       if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
     }
   }

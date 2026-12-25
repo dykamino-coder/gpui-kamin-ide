@@ -219,7 +219,7 @@ it('publishes a linked skill with its text resources, but not what is linked ins
   expect(sources['skills/linked/SKILL.md']).toBe(path.join(skills, 'linked', 'SKILL.md'))
 })
 
-it('does not upload the file of Claude Code for a chat in the home folder', async () => {
+it('uploads nothing of Claude Code as project files for a chat in the home folder', async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-home-project-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   const project = path.join(root, 'project')
@@ -229,8 +229,17 @@ it('does not upload the file of Claude Code for a chat in the home folder', asyn
     return new Response('{}')
   }))
   fs.mkdirSync(project)
-  for (const folder of [root, project]) fs.writeFileSync(path.join(folder, '.claude.json'), '{"mcpServers":{}}')
+  const files = {
+    '.claude.json': '{"mcpServers":{}}', '.claude/settings.json': '{"env":{}}', '.claude/settings.local.json': '{"disableAllHooks":true}',
+    '.claude/CLAUDE.md': 'x', '.claude/AGENTS.md': 'x', '.claude/skills/one/SKILL.md': 'x', '.claude/agents/one.md': 'x', '.claude/commands/one.md': 'x', '.claude/rules/one.md': 'x',
+  }
+  for (const folder of [root, project]) for (const [file, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true })
+    fs.writeFileSync(path.join(folder, file), text)
+  }
   await syncProjectData('ws://test', root, root)
   await syncProjectData('ws://test', root, project)
-  expect(bodies.map(({ claudeJson }) => claudeJson)).toEqual([undefined, '{"mcpServers":{}}'])
+  const sent = ({ claudeJson, settings, localSettings, dotClaudeMd, dotAgentsMd, skills, agents, commands, rules }: any) =>
+    [claudeJson, settings, localSettings, dotClaudeMd, dotAgentsMd, ...[skills, agents, commands, rules].map(all => Object.keys(all)[0])].filter(Boolean)
+  expect(bodies.map(body => sent(body).length)).toEqual([0, 9])
 })

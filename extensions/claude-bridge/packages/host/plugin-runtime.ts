@@ -8,6 +8,7 @@ import type { McpServerManager } from './main/mcp/manager'
 import { pluginLspManager, setPluginLspProjectResolver } from './main/plugin-lsp'
 import { startMonitorsForTab, stopMonitorsForTab } from './main/plugin-monitors'
 import { setMonitorsWindow } from './main/plugins/monitors/page'
+import { removeUnusedCopies } from './main/plugins/unused-copies'
 import { resetSyncTimers, syncUserData } from './main/sync/sync-client'
 import type { TabManager } from './main/tab-manager'
 import type { Tab } from './main/tabs/tab'
@@ -31,6 +32,7 @@ export class PluginRuntime {
     private readonly connectors: McpServerManager,
   ) {
     setMonitorsWindow(window)
+    void removeUnusedCopies().catch(error => console.warn('[plugins] Unused copies were not removed', String(error)))
     setPluginLspProjectResolver((tabId, file) => this.projectOf(tabId, file))
   }
 
