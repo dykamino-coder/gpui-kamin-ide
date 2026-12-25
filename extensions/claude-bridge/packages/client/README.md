@@ -18,7 +18,8 @@ of its file a rewind left), human prompts (`isMainChatUserEntry`), task notices
 (`taskNotificationText` finds one in a record, `parseTaskNotification` reads what a task
 left, `parseHookWake` a hook that wakes the chat), the live rows kept while a view reads an archive (`pending-history`), the transition a view
 is in between segments (`range-transitions`), the open question cards a host
-keeps for every page (`question-ledger`) and the bounded index of transcript
+keeps for every page (`question-ledger`), those a chat still asks after its tab
+closed (`left-questions`) and the bounded index of transcript
 rows that settled a submission (`transcript-claims`). `host/` holds the chat
 tab a host runs (`host/session-tab.ts` is what the host holds; `host/tab-session.ts`
 puts its protocol, history store, permissions, engine, tool calls and their
@@ -502,7 +503,10 @@ rows of a long chat. A change shows at once and is taken back when its result is
 
 The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
-to restore unanswered cards when a tab reconnects.
+to restore unanswered cards when a tab reconnects. `LeftQuestions` keeps, in a
+store of yours, the questions and plans of chats whose tab closed: `leave` them
+with the tab, show those of `of(chat)` in its next tab, and pass every page event
+to `observe`, which drops the answered ones.
 
 A transcript reader can pass the stored records and its own `PendingSubmission[]`
 to `pendingSubmissionRows(records, sends)` from the same entry. It returns

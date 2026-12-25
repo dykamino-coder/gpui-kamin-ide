@@ -11,6 +11,7 @@ export interface ConversationTabs {
   disconnectTab(tabId: string, reason: 'delete'): void
   closeTab(tabId: string): void
   getFirstConnection(): DeletionConnection | null | undefined
+  onConversationDeleted?: ((conversationId: string) => void) | null
 }
 
 /** End the CLI before DELETE, but keep the transcript, draft and retry action
@@ -34,6 +35,7 @@ export async function deleteConversationWithTabs(
     for (const [id, tab] of targets) {
       if (tabs.getTab(id) === tab && (!tab.conversationId || tab.conversationId === conversationId)) tabs.closeTab(id)
     }
+    tabs.onConversationDeleted?.(conversationId)
   }
   return result
 }

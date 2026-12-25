@@ -87,10 +87,9 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
         this.invokes.detach(webview)
         this.feed.detach(webview)
         this.transport.close(webview)
-        // The chat is the only page that reports which transcript is on screen.
-        // If it goes away, no session is "showing": the host's gap check must
-        // not report a divergence against a page that is gone.
-        if (role === 'chat') clearDisplayedTab()
+        // Only a chat page reports which transcript is on screen: without the last
+        // one no session is "showing", nor does the gap check wait for one.
+        if (role === 'chat' && !this.views.chats().length) clearDisplayedTab()
       },
     }
   }
@@ -114,6 +113,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (visible) void this.flushDeferredReplies(webview)
     this.feed.setVisible(webview, visible)
   }
+  protected chatVisible(): boolean { return this.views.chats().some(view => this.feed.isVisible(view)) }
 
   flushDeferredReplies(webview: vscode.Webview): Promise<void> {
     return this.invokes.flush(webview)

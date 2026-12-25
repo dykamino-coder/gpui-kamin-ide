@@ -55,6 +55,7 @@ export function tabElicitations<S extends TabSocket>(tab: TabSession<S>): TabEli
         if (!left) permissions.finishPlanMode()
         return tab.submitText(approvedPlanMessage(plan, left || inPlan), newId())
       },
+      show: (card) => emitPageEvent(tab.window.webContents, 'elicitation-request', tabId, card),
       undelivered: (requestId) => {
         const reason = 'The chat is not connected yet. Answer again in a moment.'
         emitPageEvent(tab.window.webContents, 'question-undelivered', tabId, { requestId, kind: 'elicitation', reason })

@@ -14,7 +14,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: {
   },
 } }))
 import { cancelTabQuestions } from './question-cards'
-import { askUserQuestion, disposeUiTools, enterPlanMode, exitPlanMode, setupUiTools } from './ui-tools'
+import { askUserQuestion, disposeUiTools, enterPlanMode, exitPlanMode, reopenQuestion, setupUiTools } from './ui-tools'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import type { McpResult } from '../tool-result'
 
@@ -247,4 +247,24 @@ it('preserves CLI JSON questions and legacy string options', async () => {
     questions: [{ question: 'Which?', header: 'Color', multiSelect: true, options: ['Blue', 'Red — warm'] }],
   })
   expect(text(await askUserQuestion({ message: 'Which?', options: ['Blue'] }))).toContain('Which?\nBlue')
+})
+
+it('a question of an earlier tab is shown again, answered by a message, and gives way to a new question', async () => {
+  const messages: string[][] = []
+  setupUiTools(win() as any, () => null, undefined, undefined,
+    { conversation: () => 'chat', send: (tab: string, message: string) => { messages.push([tab, message]); return true } })
+  const card = (requestId: string) => ({ requestId, question: 'color?', questions: [{ question: 'color?', options: [{ label: 'Blue' }] }], askedAt: 7 })
+  reopenQuestion('b', card('left') as never)
+  expect(cards()).toEqual([['ask-user-question', 'b', card('left')]])
+  answer('left', 'Blue', 'b')
+  await flush()
+  expect(messages).toEqual([['b', 'You asked: color?\nMy answer: Blue']])
+  expect(receipts()).toEqual([['b', 'left']])
+
+  reopenQuestion('b', card('older') as never)
+  const next = ask('b', 'size?')
+  expect(receipts()).toEqual([['b', 'left'], ['b', 'older']])
+  answer(next.id, 'Big', 'b')
+  expect(text(await next.result)).toContain('Big')
+  expect(messages).toHaveLength(1)
 })

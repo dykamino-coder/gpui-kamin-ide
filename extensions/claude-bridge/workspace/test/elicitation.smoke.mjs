@@ -84,8 +84,8 @@ test('a question survives reload and leaves both pages on answer or cancellation
     const request = { type: 'elicitation:request', requestId: 'retry', message: 'Keep my answer', toolName: 'Fixture', requestedSchema }
     send(request)
     await check(request.message)
-    const notices = pages.map(page => page.locator('.browser-notice').filter({ hasText: 'Fixture needs your answer — Keep my answer' }))
-    await Promise.any(notices.map(notice => notice.waitFor()))
+    // The chat is in front of the person: its card says it, no notice covers the tabs.
+    for (const page of pages) assert.equal(await page.locator('.browser-notice').filter({ hasText: 'Keep my answer' }).count(), 0)
     for (const page of pages) assert.equal(await page.locator('dialog:modal').count(), 0)
     const start = fixture.receivedFrames().length
     await a.evaluate(id => window.kaminBridge.disconnectTab(id), id)
@@ -106,7 +106,7 @@ test('a question survives reload and leaves both pages on answer or cancellation
     assert.equal(answer.action, 'accept')
     send({ type: 'elicitation:resolved', requestId: 'retry' })
     await check(request.message, 'hidden')
-    await Promise.all(notices.map(notice => notice.waitFor({ state: 'detached' })))
+
     for (const events of receipts) assert.deepEqual(events.filter(args => args[0] === 'retry'),
       [['retry', id, 'elicitation-request']])
   })
