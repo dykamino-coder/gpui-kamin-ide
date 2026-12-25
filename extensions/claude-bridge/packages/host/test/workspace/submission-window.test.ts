@@ -130,7 +130,7 @@ test('a restarted host still blocks a replay of a finished message whose receipt
   assert.deepEqual(storage.load().consumedRows, [['a', ['uuid:row-1', 'uuid:row-2']]])
   assert.deepEqual(before.held(), ['a:3'])
   const after = host({ open: 10, retained: 1 }, storage)
-  after.state.restore(new Set(['a']))
+  after.state.restored.load(new Set(['a']))
   for (const id of ['1', '2', '3']) assert.equal(after.send('a', `text ${id}`, id), false, `replay of ${id}`)
   assert.throws(() => after.send('a', 'different', '1'), /identity/)
   assert.ok(after.send('a', 'text 1', 'new'))
@@ -143,7 +143,7 @@ test('a restarted host still blocks a replay of a finished message whose receipt
   after.state.observe({ kind: 'event', channel: 'tab:closed', args: ['a'] })
   after.state.flush() // status changes are written once per burst
   const third = host({ open: 10, retained: 1 }, storage)
-  third.state.restore(new Set(['a']))
+  third.state.restored.load(new Set(['a']))
   assert.equal(third.send('a', 'text 1', '1'), true)
 })
 
@@ -213,15 +213,15 @@ test('a returned queue survives an interrupted dismissal without pretending deli
   first.state.flush()
   const marker = ReturnMarker.from({ kind: 'queue', ids: ['x', 'y'] })
   const after = new WorkspacePresentation(() => {}, () => [], storage, undefined, tab => tab === 'a' ? marker : undefined)
-  after.restore(new Set(['a', 'b']))
+  after.restored.load(new Set(['a', 'b']))
   assert.equal(after.snapshot().length, 3)
   for (const frame of after.snapshot()) {
     const [tab, receipt] = frame.args as [string, any]
     assert.equal(receipt.state, 'uncertain')
     assert.equal(!!receipt.fallbackQueue.dismissed, tab === 'a')
   }
-  assert.equal(after.awaitsServer('a'), false)
-  assert.equal(after.awaitsServer('b'), true)
+  assert.equal(after.restored.awaitsServer('a'), false)
+  assert.equal(after.restored.awaitsServer('b'), true)
 })
 
 test('unacknowledged queue and refusal hashes survive edits, then retire after a successful ledger save', () => {

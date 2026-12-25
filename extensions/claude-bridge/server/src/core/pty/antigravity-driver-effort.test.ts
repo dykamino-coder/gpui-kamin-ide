@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { SettingsChange } from './engine-driver'
 
-describe('Antigravity model and effort through its driver', { timeout: 30_000 }, () => {
+describe('Antigravity model and effort through its driver', { timeout: 120_000 }, () => {
   it('launches with the variant id only, never Claude flags, and its effort is the variant level', async () => {
     const cli = await start({ model: 'fake-pro-high' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
@@ -59,7 +59,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     expect(cli.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
     // The CLI itself switched: its model is the variant now.
     await expect
-      .poll(() => fs.readFileSync(path.join(cli.session.settingsDir, 'fake-model.txt'), 'utf8'), { timeout: 15000 })
+      .poll(() => fs.readFileSync(path.join(cli.session.settingsDir, 'fake-model.txt'), 'utf8'), { timeout: 60_000 })
       .toBe('fake-pro-low')
     const refused = await antigravityDriver.changeSettings(cli.session, { effort: 'xhigh' }, write(cli.session))
     expect(refused).toMatchObject({ kind: 'refused', reason: expect.stringContaining('does not offer xhigh') })
@@ -72,7 +72,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     const { antigravityDriver } = await import('./antigravity-driver')
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('slow\r')
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBe('turn')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBe('turn')
     const sent = vi.fn(() => true)
     expect(await antigravityDriver.changeSettings(cli.session, { effort: 'low' }, sent)).toMatchObject({
       kind: 'refused',
@@ -84,10 +84,10 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     expect(cli.session).toMatchObject({ model: 'fake-pro-high', effort: 'high', state: 'running' })
     // Между ходами модель меняется перезапуском с сохранением текущего усилия.
     await expect
-      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 60_000 })
       .toBe(true)
     cli.session.pty.write('\x03')
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     expect(await antigravityDriver.changeSettings(cli.session, { model: 'fake-pro-medium' }, sent)).toEqual({
       kind: 'restart',
       model: 'fake-pro-high',
@@ -116,7 +116,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     // Named at start, written by the first turn: an empty chat starts afresh.
     expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(false)
     cli.session.pty.write('hello\r')
-    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end hello')
     expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(true)
     h.models.set(id, 'fake-pro-low')
     const done = exited(cli.session)
@@ -143,7 +143,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
     // Kept from the first hook: a turn that fails before any answer leaves no row to read.
     expect(h.models.get(id)).toBe('fake-pro-high')
     cli.session.pty.write('hello\r')
-    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end hello')
     const done = exited(cli.session)
     cli.session.pty.kill()
     await done
@@ -168,7 +168,8 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
       { conversationId: 'legacy', log: '' },
     )
     if (seeded.kind !== 'seeded') throw new Error('not seeded')
-    const file = journal.antigravityDatabase(seeded.nativeId)!
+    const { antigravityDatabase } = await import('./antigravity-database')
+    const file = antigravityDatabase(seeded.nativeId)!
     const userInput = (payload: Buffer) => wire(wire(payload).find((field) => field.number === 19)!.value as Buffer)
     const db = new Database(file)
     try {

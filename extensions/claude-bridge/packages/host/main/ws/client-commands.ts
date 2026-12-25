@@ -1,12 +1,7 @@
 // The tab's Commands view (@kamin/bridge-client TabCommands) over this host's local shells.
 import { TabCommands, type CommandsPublisher } from '@kamin/bridge-client/host'
 import { shellCommand, type RunningCommand, type ShellSnapshot } from '../../shared/commands'
-import {
-  localBackgroundShellSnapshot,
-  onLocalShellChange,
-  stopLocalBackgroundShell,
-  clearLocalCompletedShells,
-} from '../mcp/tools/shell'
+import { localBackgroundShellSnapshot, onLocalShellChange, stopLocalBackgroundShell, clearLocalCompletedShells } from '../mcp/tools/shell-background-panel'
 
 export class ClientCommands extends TabCommands<RunningCommand, ShellSnapshot> {
   constructor(tabId: string, publish: CommandsPublisher<RunningCommand>, ask: () => void = () => {}) {

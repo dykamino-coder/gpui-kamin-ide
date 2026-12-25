@@ -97,7 +97,7 @@ async function bench(dir: string, runs: number): Promise<void> {
     const b0 = performance.now()
     // An already-built rollup is reset so the build is timed from scratch.
     // BENCH_KEEP=1 keeps a built rollup (drain timings only).
-    if (rollupReady() && !process.env.BENCH_KEEP) await rollup.resetStatsRollup(await lc.getDb())
+    if (rollupReady() && !process.env.BENCH_KEEP) await dropRollup(lc)
     await rollup.startRollupBuild()
     console.log(`rollup build ${(performance.now() - b0).toFixed(0)} ms`)
     const db = await lc.getDb()
@@ -272,8 +272,7 @@ async function endpoints(
     return res
   }
   const { clearOverviewCache } = (await import('../src/core/dashboard/controllers/stats')) as any
-  const touch = ((await import('../src/core/stats/database/rollup-source')) as any).touchRollupRevision as
-    (() => void) | undefined
+  const { rollupState } = await import('../src/core/stats/database/rollup-source')
   for (const [name, url] of urls) {
     const cells: string[] = []
     for (let i = 0; i < runs; i++) {
@@ -288,17 +287,29 @@ async function endpoints(
       const warm = await timed(url)
       // Live-server case: the data changed since the cached answer (every
       // drained sweep). Served stale-while-revalidate where supported.
-      let changed = ''
-      if (touch) {
-        touch()
-        changed = ` / ${await timed(url)}`
-        await new Promise((r) => setTimeout(r, 5_000)) // let the background refresh finish
-      }
-      cells.push(`${cold} / ${warm}${changed}`)
+      rollupState.revision++
+      const changed = await timed(url)
+      await new Promise((r) => setTimeout(r, 5_000)) // let the background refresh finish
+      cells.push(`${cold} / ${warm} / ${changed}`)
     }
-    console.log(`${name.padEnd(24)} cold / warm${touch ? ' / changed' : ''}: ${cells.join(' | ')}`)
+    console.log(`${name.padEnd(24)} cold / warm / changed: ${cells.join(' | ')}`)
   }
   console.log(`peakRSS ${(process.resourceUsage().maxRSS / 1024).toFixed(0)} MiB`)
+}
+
+/** Forget the rollup, so that the next build starts from nothing. */
+async function dropRollup(lc: typeof import('../src/core/stats/database/lifecycle')): Promise<void> {
+  const { TABLES } = await import('../src/core/stats/database/rollup-schema')
+  const { rollupState } = await import('../src/core/stats/database/rollup-source')
+  const { withStatsWrite } = await import('../src/core/stats/database/write-lock')
+  const db = await lc.getDb()
+  await withStatsWrite(async () => {
+    await db.run(`DELETE FROM settings WHERE key IN ('stats_rollup_built', 'stats_rollup_progress')`)
+    for (const t of TABLES.filter((t) => t !== 'stats_session_rollup')) await db.run(`DELETE FROM ${t}`)
+  })
+  rollupState.built = false
+  rollupState.buildDone = 0
+  rollupState.revision++
 }
 
 // First boot after an upgrade: the one-time build runs in the background while
@@ -312,7 +323,7 @@ async function duringBuild(
   const { monitorEventLoopDelay } = await import('perf_hooks')
   const rollup = await import('../src/core/stats/database/rollup')
   const { rollupReady } = await import('../src/core/stats/database/rollup-source')
-  if (rollupReady()) await rollup.resetStatsRollup(await lc.getDb())
+  if (rollupReady()) await dropRollup(lc)
   const lag = monitorEventLoopDelay({ resolution: 10 })
   lag.enable()
   const b0 = performance.now()

@@ -1,44 +1,47 @@
 // The port a tab's server-frame dispatch runs against (HandlerCtx), and the
 // protocol checks the host owns (engines, collaboration, switch timing).
-import type { ExtendedConnectionState } from './connection-state.js'
 import type { JsonlBatcher } from './jsonl-batcher.js'
 import type { LiveStreamCache } from './live-stream-cache.js'
 import type { TabActivity } from './tab-activity.js'
-import type { SessionUsage } from '@kamin/bridge-contracts/types'
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
+import type { PageEventTarget } from '@kamin/bridge-contracts/page-events'
+import type { AgentEngine, AgentEngineInfo, SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
+import type { SentRecord } from '../session/sent-record.js'
+import type { ExtendedConnectionState } from '../session/tab-state.js'
+import type { JsonlStatus } from '../session/transcript-model.js'
 import type { ConsoleScreen } from './tab-console.js'
 import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
-/** A frame from the Bridge server, as it comes off the wire: the dispatch reads
- *  and checks each field it uses. */
-export type ServerFrame = { type: string; [field: string]: any }
+/** A frame from the Bridge server, by its contract. It comes off the wire: the
+ *  dispatch checks a field where a newer or older server may send another. */
+export type ServerFrame = ServerMessage
+export type FrameOf<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>
 
 /** Protocol checks whose vocabularies the host owns. */
 export interface FrameRules {
-  isAgentEngine(value: unknown): boolean
-  isCollaborationState(value: unknown): boolean
+  isAgentEngine(value: unknown): value is AgentEngine
+  isCollaborationState(value: unknown): value is NonNullable<TabInfo['codexCollaboration']>
   /** The known numeric fields of an engine switch's timing, as `{ engineSwitch }`. */
   switchTimingFields(value: unknown): object
 }
 
 export interface HandlerCtx {
-  window: { webContents: { send(channel: string, ...args: any[]): void } }
+  window: { webContents: PageEventTarget }
   tabId: string
   batcher: JsonlBatcher
   activity?: TabActivity
   /** The host's protocol checks (the host's adapter supplies them). */
   rules?: FrameRules
 
-  setState: (s: ExtendedConnectionState<any>) => void
+  setState: (s: ExtendedConnectionState) => void
   setSettingsDir: (d: string) => void
   /** Returns false when the tab keeps its stored identity (INC-2026-0070
    *  hold): the id must then not be persisted as the tab's conversation. */
   setConversationId: (id: string, revision?: number, sessionId?: string) => boolean
   scheduleReconnect: () => void
-  resetReconnectAttempt: () => void
-  /** Ghost-resume loop breaker: mark session:created, and on session:exit decide
-   *  whether to drop the (dead) conversationId before the next resume. */
-  noteSessionCreated: () => void
-  noteSessionExit: () => void
+  /** On session:exit: whether the engine keeps ending at its start, so that the
+   *  chat waits for the user instead of starting it again. */
+  noteSessionExit: (code?: number) => void
   /** session:created resumed/created as requested — ends any identity hold. */
   noteIdentityConfirmed: () => void
   clearJsonlCache: () => void
@@ -54,10 +57,10 @@ export interface HandlerCtx {
   /** `replay` — the server's flag for a history/preview batch (outside file
    *  order): the mirror must not take it, or its cursor jumps to the end of the
    *  file and the gap not yet sent is filtered as a "duplicate" forever. */
-  pushJsonlCache: (entries: any[], replay?: boolean) => void
+  pushJsonlCache: (entries: SentRecord[], replay?: boolean) => void
   streams: LiveStreamCache
-  pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
-  setCachedJsonlStatus: (status: any) => void
+  pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: SentRecord[]) => void
+  setCachedJsonlStatus: (status: JsonlStatus) => void
   /** Server's authoritative compact-segment index (arrives with replayComplete).
    *  Cached so an on-demand `loadBoundaries` re-request can answer without a
    *  round-trip; cleared on compaction (the file changed). */
@@ -70,6 +73,7 @@ export interface HandlerCtx {
   terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
   /** Stop automatic retries until the user retries; `error` stays shown. */
   holdRefusal: (error: string) => void
+  noteRefusal: (error: string, retry: boolean) => void
   rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
@@ -85,27 +89,27 @@ export interface HandlerCtx {
   noteCost: (cost: ConversationCostTotals) => void
   notifySessionTitle: (title: string) => void
   notifyConversationId: (id: string, continues?: string) => void // continues: the chat's identity it takes over
-  notifySessionInfo: (effort?: string, model?: string) => void
+  notifySessionInfo: (effort?: string | null, model?: string | null) => void
   /** The Claude permission modes this session offers (session:claude-permissions). */
-  noteClaudePermissions?: (value: any, sessionId?: string) => void
+  noteClaudePermissions?: (value: TabInfo['claudePermissions'], sessionId?: string) => void
   /** The server's outcome of session:delete-data. */
   settleDeletion?: (conversationId: string, ok: boolean, error?: string) => void
-  noteCollaboration?: (value: any) => void
+  noteCollaboration?: (value: TabInfo['codexCollaboration']) => void
   /** session:created's engine (absent from older servers → Claude) and model. */
-  noteSessionEngine?: (engine: any, model: string | undefined) => void
+  noteSessionEngine?: (engine: AgentEngine | undefined, model: string | null | undefined) => void
   /** An engine switch was reported: done, or refused (the tab's request is undone). */
   settleEngineSwitch?: (ok: boolean) => void
   /** The user's main agent arrived (agent:preferences). */
-  notifyAgentPreferences?: (engine: any) => void
+  notifyAgentPreferences?: (engine: AgentEngine) => void
   /** The server's registry of engines (agent:preferences `engines`). */
-  noteEngines?: (engines: readonly any[]) => void
+  noteEngines?: (engines: readonly AgentEngineInfo[]) => void
   trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
   /** The replay closed: end the idle tracker's settle window (C17). */
   noteReplayCompleteForIdle: () => void
   notifyActivity: (working: boolean, hookDriven: boolean) => void
 
-  handleMcpCall: (msg: any) => void
-  handleHookExecute: (msg: any) => void
+  handleMcpCall: (msg: FrameOf<'mcp:call'>) => void
+  handleHookExecute: (msg: FrameOf<'hook:execute'>) => void
 }
 
 /** A context with the host's protocol checks in place. */

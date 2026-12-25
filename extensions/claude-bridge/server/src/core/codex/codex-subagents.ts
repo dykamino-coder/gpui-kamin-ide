@@ -5,7 +5,8 @@
 // interrupts it with its own Stop and lets it go when the session ends.
 // Without an owner its frames sat in the host's early buffer and were lost.
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
-import type { CodexHost, ThreadSink } from './codex-host'
+import type { CodexHost } from './codex-host'
+import type { ThreadSink } from './codex-host-contracts'
 import { CodexEventNormalizer } from './normalize'
 import { warnLog } from '../logging'
 

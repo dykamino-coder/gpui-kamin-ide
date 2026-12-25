@@ -106,6 +106,28 @@ it('keeps retrying after a refusal that may pass', () => {
   expect((manager as any).session.core.connect).toHaveBeenCalledOnce()
 })
 
+it.each([
+  ['exits', { type: 'session:exit', code: 3 }, 'exit code 3'],
+  ['is refused', { type: 'session:error', error: 'Bridge could not check the sign-in' }, 'Bridge could not check the sign-in'],
+])('a new chat whose engine %s right after its start waits for Retry with the reason', (_what, end, reason) => {
+  // Live 25.12: a new tab has no conversation id, so nothing stopped it from starting an engine every 16 s.
+  const { manager, internal } = fixture()
+  const { connect } = (manager as any).session.core
+  for (const sessionId of ['s1', 's2', 's3']) {
+    internal.session.dispatchMessage({ type: 'session:created', sessionId })
+    vi.advanceTimersByTime(5000)
+    internal.session.dispatchMessage({ ...end, sessionId })
+    vi.advanceTimersByTime(30_000)
+  }
+  expect(connect).toHaveBeenCalledTimes(2)
+  vi.advanceTimersByTime(3_600_000)
+  expect(connect).toHaveBeenCalledTimes(2)
+  expect(manager.getState()).toMatchObject({ status: 'error', error: expect.stringContaining(reason) })
+  expect(manager.getState().resumeNotFound).toBeFalsy()
+  manager.retryStoredConversation()
+  expect(connect).toHaveBeenCalledTimes(3)
+})
+
 it('uses the latest Bridge refusal and preserves a slot refusal through a transport retry', () => {
   const { manager, internal } = fixture()
   refusedClose(internal)

@@ -11,7 +11,7 @@ import { monitorEvidence } from '../acceptance/monitor-evidence.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 
 async function installMonitor({ home }) {
-  const plugin = path.join(home, '.claude', 'plugins', 'cache', 'fixture')
+  const plugin = path.join(home, '.kbridge', 'plugins', 'cache', 'fixture')
   for (const dir of ['.claude-plugin', 'monitors', 'bin']) await mkdir(path.join(plugin, dir), { recursive: true })
   await copyFile(new URL('./fixtures/monitor.cjs', import.meta.url), path.join(plugin, 'monitor.cjs'))
   const json = (file, value) => writeFile(file, JSON.stringify(value))
@@ -19,9 +19,9 @@ async function installMonitor({ home }) {
   await json(path.join(plugin, 'monitors', 'monitors.json'), [{ name: 'watch',
     command: 'exec node "${CLAUDE_PLUGIN_ROOT}/monitor.cjs"', description: 'Independent monitor proof', when: 'always' },
     { name: 'invalid', command: 'echo ${user_config.unset}', when: 'always' }])
-  await json(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2,
+  await json(path.join(home, '.kbridge', 'plugins', 'installed_plugins.json'), { version: 2,
     plugins: { 'fixture@local': [{ installPath: plugin }] } })
-  await json(path.join(home, '.claude', 'settings.json'), { enabledPlugins: { 'fixture@local': true } })
+  await json(path.join(home, '.kbridge', 'settings.json'), { enabledPlugins: { 'fixture@local': true } })
 }
 
 async function eventually(read, predicate, label) {
@@ -88,7 +88,7 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
   const otherRoot = path.join(fixture.root, 'other-project')
   await mkdir(otherRoot)
   const first = await session(fixture.root), other = await session(otherRoot)
-  const plugin = path.join(fixture.root, 'home', '.claude', 'plugins', 'cache', 'fixture')
+  const plugin = path.join(fixture.root, 'home', '.kbridge', 'plugins', 'cache', 'fixture')
   const resolvedCommand = `exec node "${plugin}/monitor.cjs"`
   await evidence.prove('failure', async () => {
     for (const target of [page, replica]) {
@@ -105,7 +105,7 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
     assert.deepEqual(await list(replica), await list(page))
     for (const [owner, cwd] of [[first, fixture.root], [other, otherRoot]]) {
       assert.deepEqual(owner.trace, { pid: owner.trace.pid, cwd, plugin,
-        data: path.join(fixture.root, 'home', '.claude', 'plugins', 'data', 'fixture-local'), project: cwd,
+        data: path.join(fixture.root, 'home', '.kbridge', 'plugins', 'data', 'fixture-local'), project: cwd,
         pathFirst: path.join(plugin, 'bin') })
       assert.ok(Number.isInteger(owner.trace.pid) && owner.trace.pid > 0)
       assert.deepEqual(owner.monitor, { id: `${owner.tab.id}/fixture@local/watch`, tabId: owner.tab.id,

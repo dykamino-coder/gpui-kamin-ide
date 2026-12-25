@@ -1,5 +1,6 @@
 import '../packages/test-support/setup.mjs'
 import { hangGuards } from '../packages/test-support/hang-guards.mjs'
+import { moduleCache } from '../packages/test-support/module-cache.mjs'
 import { fileURLToPath } from 'node:url'
 
 export default {
@@ -36,7 +37,7 @@ export default {
   server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
   test: {
     ...hangGuards,
-    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    ...moduleCache('webview'),
     setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url))],
     include: ['src/**/*.{test,spec}.{ts,tsx}', '../packages/ui/test/*.test.ts'],
     exclude: ['node_modules', 'dist'],

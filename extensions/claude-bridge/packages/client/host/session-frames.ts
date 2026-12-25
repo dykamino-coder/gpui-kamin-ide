@@ -18,8 +18,6 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         ctx.terminateSessionWithError(wire.refusal.message, false)
         break
       }
-      ctx.resetReconnectAttempt()
-      ctx.noteSessionCreated()
       // NOTE: do NOT send `{compacted:true}` here. session:created fires on
       // every reconnect/restart; renderer's appendJsonlEntries already
       // dedupes by uuid, so a replay of cached entries is a no-op when the
@@ -36,7 +34,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         sessionId: msg.sessionId,
         ...(Number.isSafeInteger(inputBytes) && (inputBytes as number) > 0 ? { inputBytes: inputBytes as number } : {}),
       })
-      const settingsDir = (msg as any).settingsDir
+      const settingsDir = msg.settingsDir
       if (settingsDir) ctx.setSettingsDir(settingsDir)
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
       const engineNotice = typeof msg.engineNotice === 'string' && msg.engineNotice ? msg.engineNotice : undefined
@@ -89,7 +87,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       // Break the ghost-resume blink BEFORE the reconnect: if this was a resume
       // that authenticated then died fast, drop the dead conversationId so the
       // next attempt starts fresh instead of re-resuming the same dead id.
-      ctx.noteSessionExit()
+      ctx.noteSessionExit(msg.code)
       // Session ended — schedule reconnect so user can start a new session.
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect()
       break
@@ -102,7 +100,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       else {
         // The server says the same start would be refused again: keep the
         // reason on the tab instead of starting a session per retry.
-        if (!refused.retry) ctx.holdRefusal(refused.error)
+        // So does this client, after several refused starts in a row.
+        ctx.noteRefusal(refused.error, refused.retry)
         ctx.terminateSessionWithError(refused.error, refused.awaitClosed)
       }
       break
@@ -124,7 +123,6 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
 
     case 'session:restarted': {
-      ctx.resetReconnectAttempt()
       // An engine switch that goes on from the chat shown keeps its records.
       if (msg.historyKept !== true) ctx.clearJsonlCache()
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })

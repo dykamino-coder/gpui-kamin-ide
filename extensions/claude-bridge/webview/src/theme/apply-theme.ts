@@ -63,7 +63,7 @@ function apply(resolved: ResolvedTheme): void {
   resolvedTheme.value = resolved
   // Push to main so toast mini-windows flip live too. Bridge may not be
   // exposed yet during initial paint — guard the call.
-  try { (window as any).kaminBridge?.setTheme?.(resolved) } catch { /* noop */ }
+  try { window.kaminBridge?.setTheme?.(resolved) } catch { /* noop */ }
 }
 
 /** Initial paint — read stored choice and apply before render so we
@@ -80,7 +80,7 @@ export function applyInitialTheme(): void {
       if (themeChoice.value === 'system') apply(resolve('system'))
     }
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange)
-    else if (typeof (mq as any).addListener === 'function') (mq as any).addListener(onChange)
+    else if (typeof mq.addListener === 'function') mq.addListener(onChange)
   } catch { /* ignore */ }
 
   // Re-apply when KaminIDE flips its theme — it toggles the vscode-dark/light

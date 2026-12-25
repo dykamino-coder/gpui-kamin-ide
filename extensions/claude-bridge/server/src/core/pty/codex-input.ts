@@ -10,6 +10,7 @@ import { CodexHeldSubmissions, prepareHeld, settleHeld, type HeldSubmission } fr
 import { showCodexStatus } from './codex-local-status'
 import type { CodexSessionBinding } from './codex-session-binding'
 import { workspaceAttachments } from './conversation-media'
+import { tellModel } from './model-notes'
 import { sendToClient } from './session-io'
 import { publishSubmission, submissionOriginal } from './submission-receipts'
 
@@ -138,6 +139,8 @@ export class CodexInput {
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
       settleHeld(item, false)
+      // Sent by a hook or a monitor: no client holds the text, so it goes with the next message.
+      if (!submissionId) tellModel(this.chat.session.id, userText)
       // codex said no to the steer: not delivered, it waits for the next turn (send).
       if (error instanceof SteerRefused && submissionId) throw error
       const info = classifyCodexError((error as Error).message)

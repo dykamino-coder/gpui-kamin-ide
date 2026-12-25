@@ -10,7 +10,7 @@ public static class BridgeHomeMetadata {
     public static void Scan(string root) {
         root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
         var pending = new Stack<FileSystemInfo>();
-        foreach (var name in new [] { ".claude", ".kamin-bridge", ".codex", ".antigravity" }) {
+        foreach (var name in new [] { ".claude", ".kbridge", ".kamin-bridge", ".codex", ".antigravity" }) {
             var full = Path.Combine(root, name);
             try {
                 var attributes = File.GetAttributes(full);

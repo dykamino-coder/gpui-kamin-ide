@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cloneMarketplace } from './clone'
 import { listMarketplaces } from './list'
 import { resolvePluginSource } from '../plugins/source'
-import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { updatePluginSource } from '../plugins/sub-clone'
 
 const git = vi.hoisted(() => vi.fn())
@@ -32,7 +32,7 @@ afterEach(() => {
 
 it('keeps authentication on disk and out of marketplace results', async () => {
   const result = await cloneMarketplace({ name: 'sample', rawInput: url, auth })
-  expect(JSON.stringify(readKnownMarketplaces())).toContain(auth.token)
+  expect(JSON.stringify(knownMarketplaces())).toContain(auth.token)
   expect(JSON.stringify([result, listMarketplaces()])).not.toContain(auth.token)
 })
 
@@ -40,7 +40,7 @@ it('redacts errors from clone, plugin fetch and pull including fallback messages
   git.mockRejectedValue(Object.assign(new Error(error), { stderr: error, stdout: error }))
   const failure = await cloneMarketplace({ name: 'sample', rawInput: url, auth }).catch(e => String(e))
   const resolved = await resolvePluginSource(source, 'fixture', home)
-  fs.mkdirSync(path.join(home, 'plugins/demo/.git'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kbridge/plugins/sources/fixture/demo/.git'), { recursive: true })
   fs.mkdirSync(path.join(home, '.claude-plugin'))
   fs.writeFileSync(path.join(home, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [source] }))
   git.mockRejectedValue(new Error(error))
@@ -50,7 +50,7 @@ it('redacts errors from clone, plugin fetch and pull including fallback messages
 })
 
 it('never clears a non-empty unregistered directory to make room for a clone', async () => {
-  const dir = path.join(home, '.claude/plugins/marketplaces/sample')
+  const dir = path.join(home, '.kbridge/plugins/marketplaces/sample')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'notes'), 'keep')
   await expect(cloneMarketplace({ name: 'sample', rawInput: url })).rejects.toThrow()
@@ -59,7 +59,7 @@ it('never clears a non-empty unregistered directory to make room for a clone', a
 })
 
 it('preserves a competing checkout after a failed clone and retries without stale staging', async () => {
-  const target = path.join(home, 'plugins/demo')
+  const target = path.join(home, '.kbridge/plugins/sources/fixture/demo')
   git.mockImplementationOnce(async () => {
     fs.mkdirSync(target, { recursive: true })
     fs.writeFileSync(path.join(target, 'notes'), 'keep')
@@ -81,17 +81,17 @@ it('shares concurrent requests without exposing a half-cloned checkout', async (
   const first = resolvePluginSource(source, 'fixture', home)
   await vi.waitFor(() => expect(git).toHaveBeenCalledOnce())
   const second = resolvePluginSource(source, 'fixture', home)
-  const visible = fs.existsSync(path.join(home, 'plugins/demo'))
+  const visible = fs.existsSync(path.join(home, '.kbridge/plugins/sources/fixture/demo'))
   complete()
   const [a, b] = await Promise.all([first, second])
   expect(visible).toBe(false)
-  expect(a.dir).toBe(path.join(home, 'plugins/demo'))
+  expect(a.dir).toBe(path.join(home, '.kbridge/plugins/sources/fixture/demo'))
   expect(b).toEqual(a)
   expect(git.mock.calls.filter(([args]) => args[0] === 'init')).toHaveLength(1)
 })
 
 it('preserves an existing registration when adding a duplicate directory', async () => {
-  writeKnownMarketplaces({ sample: { source: { source: 'directory', path: home }, installLocation: home, lastUpdated: 'old' } })
+  updateOwnMarketplaces(known => { known.sample = { source: { source: 'directory', path: home }, installLocation: home, lastUpdated: 'old' } })
   await expect(cloneMarketplace({ name: 'sample', rawInput: home })).rejects.toThrow()
-  expect(readKnownMarketplaces().sample?.lastUpdated).toBe('old')
+  expect(knownMarketplaces().sample?.lastUpdated).toBe('old')
 })

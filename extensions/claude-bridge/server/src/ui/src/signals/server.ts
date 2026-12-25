@@ -1,7 +1,6 @@
 import type { WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import { signal } from '@preact/signals'
 import type { CodexStatus } from '../components/dashboard/codex-account-model'
-import type { HealthCheck } from '../types'
 
 export interface PtySessionInfo {
   id: string
@@ -40,8 +39,6 @@ export interface PtySessionInfo {
   detachedForSec?: number | null
 }
 
-export const serverHealth = signal<HealthCheck | null>(null)
-export const healthCheckedAt = signal<Date | null>(null)
 export const serverStartedAt = signal<string | null>(null)
 export const isConnected = signal(false)
 /** The server and this dashboard do not speak one feed wire: why, shown instead of reconnecting. */
@@ -57,3 +54,7 @@ export const serverStatus = signal<{
 } | null>(null)
 /** Bumped on every codex `account:updated` push; the ChatGPT card refetches on change. */
 export const codexAccountEventAt = signal(0)
+
+/** Whether the server ever told which sessions run: an empty list alone does not say. */
+export const sessionsKnown = (poll: { lastSuccessAt: number | null }): boolean =>
+  ptySessions.value.length > 0 || poll.lastSuccessAt !== null || isConnected.value

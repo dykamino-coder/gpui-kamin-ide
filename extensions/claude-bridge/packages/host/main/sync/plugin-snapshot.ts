@@ -1,317 +1,16 @@
-import { toolsForRoute } from '@kamin/bridge-contracts/client-tools'
-import fs from 'fs'
-import crypto from 'crypto'
-import os from 'os'
 import path from 'path'
-import { bridgeStatePath } from '../bridge-state'
+import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
 import type { SyncPluginData } from '../../shared/sync-types'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { substituteUserConfig } from '../plugins/options'
+import { collectPluginHooks } from '../plugins/hook-declarations'
 import { buildMonitorTriggerHooks } from '../plugins/monitors/declarations'
+import { attachSkillResources, skippedComponent } from './component-resources'
+import { orderedFiles } from './component-walk'
+import { addDeclaredCommands, collectComponentFiles, loadNonSensitiveOptions } from './plugin-components'
+import { manifestPathRefs, readText } from './plugin-files'
+import { filterApprovedHooks, rewritePluginMcpMatchers } from './plugin-hooks'
 import { collectPluginModuleTree } from './plugin-modules'
-import { orderedFiles, walkComponentTree } from './component-walk'
-import { attachSkillResources, componentText, skippedComponent } from './component-resources'
-import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
-
-const MAX_TEXT_FILE_BYTES = 100_000
-
-function isInside(root: string, candidate: string): boolean {
-  const rel = path.relative(path.resolve(root), path.resolve(candidate))
-  return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel))
-}
-
-function safeResolve(root: string, ref: string): string | null {
-  const resolved = path.isAbsolute(ref) ? path.resolve(ref) : path.resolve(root, ref)
-  return isInside(root, resolved) ? resolved : null
-}
-
-function manifestPathRefs(value: unknown): string[] {
-  if (typeof value === 'string') return [value]
-  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string')
-  return []
-}
-
-async function readText(filePath: string, component = false): Promise<string | undefined> {
-  try {
-    const stat = await fs.promises.stat(filePath)
-    if (!stat.isFile() || stat.size > MAX_TEXT_FILE_BYTES) return undefined
-    return component ? await componentText(filePath, stat) : await fs.promises.readFile(filePath, 'utf-8')
-  } catch {
-    return undefined
-  }
-}
-
-async function walkFiles(root: string, accept: (filePath: string) => boolean): Promise<string[]> {
-  const out: string[] = []
-  await walkComponentTree(root, true, (entry, full) => {
-    if (entry.isFile() && accept(full)) out.push(full)
-  })
-  return out.sort()
-}
-
-function annotateWithHostPath(content: string, absHostPath: string): string {
-  const marker = '<!-- bridge-sync -->'
-  if (content.includes(marker)) return content
-  return `${content}\n\n---\n${marker}\n**Bridge sync note:** This plugin file is loaded by the remote Claude CLI, but its original files live on the user's machine at:\n\n\`\`\`\n${absHostPath}\n\`\`\`\n\nResolve sibling scripts, references, and assets from that original host path. File tools and Bash execute on the user's machine.\n`
-}
-
-export function mergeNonSensitivePluginOptions(
-  manifest: Record<string, any>,
-  savedOptions: unknown,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [key, spec] of Object.entries(manifest?.userConfig ?? {})) {
-    if (spec && typeof spec === 'object' && (spec as any).sensitive !== true && 'default' in spec) {
-      out[key] = (spec as { default: unknown }).default
-    }
-  }
-  if (savedOptions && typeof savedOptions === 'object' && !Array.isArray(savedOptions)) {
-    for (const [key, value] of Object.entries(savedOptions)) {
-      const spec = manifest?.userConfig?.[key]
-      // Old Claude builds could leave a plaintext shadow of a sensitive
-      // option in settings.json. Never materialize that value into remote
-      // skill/agent/command content; only declared non-sensitive options are
-      // eligible for content substitution.
-      if (spec && typeof spec === 'object' && spec.sensitive !== true) out[key] = value
-    }
-  }
-  return out
-}
-
-function loadNonSensitiveOptions(pluginId: string, manifest: Record<string, any>): Record<string, unknown> {
-  let savedOptions: unknown = null
-  try {
-    const settings = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf-8'))
-    savedOptions = settings?.pluginConfigs?.[pluginId]?.options
-  } catch {
-    /* no saved values */
-  }
-  return mergeNonSensitivePluginOptions(manifest, savedOptions)
-}
-
-function substituteContent(
-  content: string,
-  sourcePath: string,
-  pluginRoot: string,
-  options: Record<string, unknown>,
-): string {
-  let out = substituteUserConfig(content, options)
-  out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot)
-  return annotateWithHostPath(out, sourcePath)
-}
-
-type ComponentKind = 'skills' | 'agents' | 'commands' | 'workflows' | 'outputStyles' | 'themes' | 'rules'
-
-async function collectComponentFiles(
-  pluginRoot: string,
-  refs: string[],
-  kind: ComponentKind,
-  options: Record<string, unknown>,
-  componentSources: Record<string, string> = {},
-): Promise<Record<string, string>> {
-  const out: Record<string, string> = {}
-  const sourceSeen = new Set<string>()
-
-  const accept = (filePath: string): boolean => {
-    const lower = path.basename(filePath).toLowerCase()
-    if (kind === 'skills') return lower === 'skill.md'
-    if (kind === 'themes') return lower.endsWith('.json')
-    if (kind === 'workflows') return /\.(?:c|m)?js$/.test(lower)
-    return lower.endsWith('.md')
-  }
-
-  for (const ref of refs) {
-    const source = safeResolve(pluginRoot, ref)
-    if (!source) continue
-    let stat: fs.Stats
-    try {
-      stat = await fs.promises.stat(source)
-    } catch {
-      continue
-    }
-    const files = stat.isDirectory() ? await walkFiles(source, accept) : stat.isFile() && accept(source) ? [source] : []
-
-    for (const filePath of files) {
-      const canonical = path.resolve(filePath)
-      if (sourceSeen.has(canonical)) continue
-      sourceSeen.add(canonical)
-
-      let rel: string
-      if (stat.isDirectory()) {
-        rel = path.relative(source, filePath)
-        // A custom skill path may point directly at a directory containing a
-        // root SKILL.md. Give it a stable skill directory in the proxy plugin.
-        if (kind === 'skills' && !rel.includes(path.sep)) {
-          rel = path.join(path.basename(source), rel)
-        }
-      } else if (kind === 'skills') {
-        rel = path.join(path.basename(path.dirname(filePath)), path.basename(filePath))
-      } else {
-        rel = path.basename(filePath)
-      }
-      rel = rel.split(path.sep).join('/')
-      if (!rel || rel.startsWith('../')) continue
-      if (out[rel] !== undefined) {
-        rel = `${path.basename(path.dirname(filePath))}--${rel}`
-      }
-
-      const raw = await readText(filePath, true)
-      if (raw === undefined) continue
-      componentSources[`${kind}/${rel}`] = filePath
-      out[rel] = kind === 'themes' || kind === 'workflows' ? raw : substituteContent(raw, filePath, pluginRoot, options)
-    }
-  }
-  return out
-}
-
-export type HookSettings = Record<string, unknown[]>
-
-function mergeHooks(target: HookSettings, source: unknown): void {
-  if (!source || typeof source !== 'object' || Array.isArray(source)) return
-  const obj = source as Record<string, unknown>
-  const hooks =
-    obj.hooks && typeof obj.hooks === 'object' && !Array.isArray(obj.hooks)
-      ? (obj.hooks as Record<string, unknown>)
-      : obj
-  for (const [event, matchers] of Object.entries(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    target[event] = [...(target[event] ?? []), ...matchers]
-  }
-}
-
-async function readHookFile(filePath: string): Promise<unknown> {
-  const raw = await readText(filePath)
-  if (raw === undefined) return null
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
-}
-
-export async function collectPluginHooks(pluginRoot: string, manifest: Record<string, unknown>): Promise<HookSettings> {
-  const out: HookSettings = {}
-  const seen = new Set<string>()
-  const addPath = async (ref: string): Promise<void> => {
-    const filePath = safeResolve(pluginRoot, ref)
-    if (!filePath || seen.has(filePath)) return
-    seen.add(filePath)
-    mergeHooks(out, await readHookFile(filePath))
-  }
-
-  // Canonical current path plus legacy paths supported by older bridge builds.
-  await addPath('hooks/hooks.json')
-  await addPath('hooks.json')
-  await addPath('.claude-plugin/hooks.json')
-
-  const spec = manifest.hooks
-  if (typeof spec === 'string') await addPath(spec)
-  else if (Array.isArray(spec)) {
-    for (const item of spec) {
-      if (typeof item === 'string') await addPath(item)
-      else mergeHooks(out, item)
-    }
-  } else {
-    mergeHooks(out, spec)
-  }
-  return out
-}
-
-export function hashPluginHook(event: string, matcher: string | undefined, handler: unknown): string {
-  return crypto.createHash('sha256').update(JSON.stringify({ event, matcher, handler })).digest('hex').slice(0, 16)
-}
-
-/** Hashes the person's reviews of this owner allowed; undefined: never reviewed. */
-export function approvedHashes(owner: string): string[] | undefined {
-  try {
-    const store = JSON.parse(fs.readFileSync(bridgeStatePath('plugin-hook-approvals.json'), 'utf-8'))
-    const hashes = Object.prototype.hasOwnProperty.call(store, owner) ? store[owner] : undefined
-    return Array.isArray(hashes) ? hashes : undefined
-  } catch {
-    return undefined // no approval store
-  }
-}
-
-export function filterApprovedHooks(pluginId: string, hooks: HookSettings): HookSettings {
-  const approved = new Set(approvedHashes(pluginId))
-  if (!approved.size) return {}
-
-  const out: HookSettings = {}
-  for (const [event, rawMatchers] of Object.entries(hooks)) {
-    if (!Array.isArray(rawMatchers)) continue
-    const kept: unknown[] = []
-    for (const rawMatcher of rawMatchers) {
-      if (!rawMatcher || typeof rawMatcher !== 'object') continue
-      const matcher = rawMatcher as { matcher?: string; hooks?: unknown[] }
-      const handlers = (matcher.hooks ?? []).filter((handler) =>
-        approved.has(hashPluginHook(event, matcher.matcher, handler)),
-      )
-      if (handlers.length > 0) kept.push({ ...matcher, hooks: handlers })
-    }
-    if (kept.length > 0) out[event] = kept
-  }
-  return out
-}
-
-/** Complete effective plugin tool-hook declarations for one trusted tab root. */
-export async function scopedToolHookPlugins(cwd?: string) {
-  const installed = await listEnabledInstalledPlugins({ cwd })
-  return Promise.all(
-    installed.map(async (plugin) => {
-      const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
-      const hooks = rewritePluginMcpMatchers(
-        plugin.name,
-        filterApprovedHooks(plugin.key, await collectPluginHooks(plugin.installPath, manifest)),
-      )
-      return { id: plugin.key, sourceRoot: plugin.installPath, hooks }
-    }),
-  )
-}
-
-// Leave native names intact for server-side matching and native payloads.
-const bridgeOnlyMatcher = new RegExp("\\b(" + toolsForRoute('bridge').join('|') + ")\\b", 'g')
-
-export function rewritePluginMcpMatchers(pluginName: string, hooks: HookSettings): HookSettings {
-  const pluginPart = pluginName.replace(/[^a-zA-Z0-9_-]/g, '_')
-  const officialPrefix = `mcp__plugin_${pluginPart}_`
-  const bridgePrefix = `mcp__user-tools__plugin_${pluginPart}_`
-  const out: HookSettings = {}
-  for (const [event, rawMatchers] of Object.entries(hooks)) {
-    if (!Array.isArray(rawMatchers)) continue
-    out[event] = rawMatchers.map((raw) => {
-      if (!raw || typeof raw !== 'object') return raw
-      const matcher = raw as { matcher?: unknown; hooks?: unknown[] }
-      const rewrittenHandlers = Array.isArray(matcher.hooks)
-        ? matcher.hooks.map((handler) => {
-            if (!handler || typeof handler !== 'object') return handler
-            const h = handler as Record<string, unknown>
-            if (h.type !== 'mcp_tool' || typeof h.server !== 'string' || typeof h.tool !== 'string') return h
-            const rawServer = h.server.trim()
-            const officialServerPrefix = `plugin:${pluginName}:`
-            const serverKey = rawServer.startsWith(officialServerPrefix)
-              ? rawServer.slice(officialServerPrefix.length)
-              : rawServer
-            const serverPart = serverKey.replace(/[^a-zA-Z0-9_-]/g, '_') || 'server'
-            return { ...h, server: 'user-tools', tool: `plugin_${pluginPart}_${serverPart}__${h.tool}` }
-          })
-        : matcher.hooks
-      return {
-        ...matcher,
-        ...(typeof matcher.matcher === 'string'
-          ? {
-              matcher: matcher.matcher
-                .split(officialPrefix)
-                .join(bridgePrefix)
-                .replace(bridgeOnlyMatcher, 'mcp__user-tools__$1'),
-            }
-          : {}),
-        ...(rewrittenHandlers ? { hooks: rewrittenHandlers } : {}),
-      }
-    })
-  }
-  return out
-}
 
 function proxyManifest(manifest: Record<string, unknown>, fallbackName: string): Record<string, unknown> {
   // `types` is the contract of a hooks module, which does run in the CLI.
@@ -386,7 +85,6 @@ export async function buildPluginSnapshots(
         workflows,
         outputStyles,
         themes,
-        hooks,
         monitorHooks,
         settings,
         moduleTree,
@@ -398,7 +96,6 @@ export async function buildPluginSnapshots(
         collectComponentFiles(plugin.installPath, workflowRefs, 'workflows', options),
         collectComponentFiles(plugin.installPath, outputStyleRefs, 'outputStyles', options),
         collectComponentFiles(plugin.installPath, themeRefs, 'themes', options),
-        collectPluginHooks(plugin.installPath, manifest),
         buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
         readText(path.join(plugin.installPath, 'settings.json')),
         collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
@@ -407,33 +104,9 @@ export async function buildPluginSnapshots(
         collectComponentFiles(plugin.installPath, ['rules'], 'rules', options),
       ])
 
-      // The menu also accepts named inline/source declarations. Publish the same
-      // names and retain the host path for the normal Read permission decision.
-      // Same normalization as the menu: one object, or objects inside an array of declarations.
-      const declarations = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
-        (item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item),
-      )
-      for (const declaration of declarations) {
-        for (const [name, value] of Object.entries(declaration)) {
-          if (!/^[\w-]+(?:\/[\w-]+)*$/.test(name) || !value || typeof value !== 'object') continue
-          const meta = value as Record<string, unknown>
-          const source = typeof meta.source === 'string' ? safeResolve(plugin.installPath, meta.source) : undefined
-          if (typeof meta.source === 'string' && !source) continue
-          const raw = source ? await readText(source) : typeof meta.content === 'string' ? meta.content : undefined
-          if (raw === undefined) continue
-          const file = `${name}.md`
-          commands[file] = substituteContent(
-            raw,
-            source ?? path.join(plugin.installPath, '.claude-plugin/plugin.json'),
-            plugin.installPath,
-            options,
-          )
-          componentSources[`commands/${file}`] = source ?? path.join(plugin.installPath, '.claude-plugin/plugin.json')
-        }
-      }
-
+      await addDeclaredCommands(plugin.installPath, manifest, options, commands, componentSources)
       const pluginName = plugin.name
-      const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks))
+      const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)))
       for (const [event, matchers] of Object.entries(monitorHooks)) {
         approvedHooks[event] = [...(approvedHooks[event] ?? []), ...matchers]
       }

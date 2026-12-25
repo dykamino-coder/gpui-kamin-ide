@@ -70,7 +70,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   ipcMain.handle('get-editor-selection', () => null)
   const config = host.getConfigStore()
   configureToastGate({ notificationsEnabled: () => config.getNotifications().backgroundToasts })
-  config.set({ ...config.get(), serverUrl, token, cwd: root })
+  config.useStarted({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
   // The workspace reaches, switches and creates its chats as the library's

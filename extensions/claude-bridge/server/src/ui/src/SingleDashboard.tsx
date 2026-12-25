@@ -1,35 +1,24 @@
-import { useEffect, useState } from 'preact/compat'
+import { useEffect } from 'preact/compat'
 import { signal } from '@preact/signals'
-import { StatusCard } from './components/dashboard/StatusCard'
-import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
+import { StatusRow } from './components/dashboard/StatusRow'
 import { TokenSessionsList } from './components/dashboard/TokenSessionsList'
 import { TokensStatsGrid } from './components/dashboard/TokensStatsGrid'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import {
-  serverHealth,
-  serverStartedAt,
-  serverStatus,
-  isConnected,
-  ptySessions,
-  feedWireRefusal,
-} from './signals/server'
+import { ptySessions, serverStatus, sessionsKnown } from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
-import { formatUptime } from './utils/formatters'
-import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
+import { createPoll, type PollState } from './services/dashboard-poll'
+import { pollWhileShown } from './services/shown-poll'
 import { EngineCards } from './components/dashboard/EngineCards'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { SpendChart } from './components/dashboard/SpendChart'
 import { ApiErrorsCard } from './components/dashboard/ApiErrorsCard'
 import { McpUsageReport } from './components/dashboard/McpUsageReport'
 import { ActivePtySessions } from './components/dashboard/ActivePtySessions'
-import { engineBreakdown, ptyUserKey } from './components/dashboard/pty-groups'
 
 import styles from './SingleDashboard.module.css'
 
-const showHealthModal = signal(false)
-const showResponseModal = signal(false)
 const selectedTokenSessionCount = signal<number | null>(null)
 
 function SelectedTokenModal() {
@@ -57,56 +46,39 @@ function SelectedTokenModal() {
     </Modal>
   )
 }
+
 const statusPoll = signal<PollState>({ lastSuccessAt: null, error: null })
 const sessionsPoll = signal<PollState>({ lastSuccessAt: null, error: null })
-const healthRefreshing = signal(false)
-const healthPrompt = signal('Say hi briefly (one short sentence)')
 
-function handleHealthRefreshClick() {
-  showHealthModal.value = true
-}
+// One request in flight per data set; a late answer never replaces a newer one,
+// and a failure shows with the age of the last success.
+const fetchStatus = createPoll(
+  () => api.getStatus(),
+  (data) => {
+    serverStatus.value = data as any
+  },
+  statusPoll,
+)
+// The sessions REST list adds live CPU%/RSS, presence and counters to the
+// WS-driven list, and restores its membership when it is at least as new.
+const refreshSessionStats = createPoll(
+  () => api.getSessions(),
+  (data) => wsClient.reconcileSessions(data.sessions, data.revision),
+  sessionsPoll,
+)
 
-function handleRunHealthCheck() {
-  showHealthModal.value = false
-  healthRefreshing.value = true
-  api
-    .refreshHealth(healthPrompt.value, true)
-    .catch(() => {})
-    .finally(() => {
-      healthRefreshing.value = false
-    })
-}
+/** Reads the list itself: it changes every few seconds, the page does not. */
+const LiveSessions = () => (
+  <ActivePtySessions
+    sessions={ptySessions.value}
+    known={sessionsKnown(sessionsPoll.value)}
+    failed={!!sessionsPoll.value.error}
+    retry={refreshSessionStats}
+  />
+)
 
 export function SingleDashboard() {
-  const health = serverHealth.value
-  const startedAt = serverStartedAt.value
-  const connected = isConnected.value
-  const sessions = ptySessions.value
-
-  const [_tick, setTick] = useState(0)
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 1000)
-    return () => clearInterval(id)
-  }, [])
-  const liveUptime = startedAt ? formatUptime(Date.now() - new Date(startedAt).getTime()) : '—'
-
-  useEffect(() => {
-    // One request in flight per data set; a late answer never replaces a newer
-    // one, and a failure shows with the age of the last success.
-    const fetchStatus = createPoll(
-      () => api.getStatus(),
-      (data) => {
-        serverStatus.value = data as any
-      },
-      statusPoll,
-    )
-    // The sessions REST list adds live CPU%/RSS, presence and counters to the
-    // WS-driven list, and restores its membership when it is at least as new.
-    const refreshSessionStats = createPoll(
-      () => api.getSessions(),
-      (data) => wsClient.reconcileSessions(data.sessions, data.revision),
-      sessionsPoll,
-    )
     fetchStatus()
     refreshSessionStats()
     wsClient.onReconnect = () => {
@@ -114,135 +86,23 @@ export function SingleDashboard() {
     }
     // Poll server + per-session CPU/RAM every 5s. The server samples on its own
     // 2s background loop, so these endpoint reads just return the latest values.
-    const statsTimer = setInterval(() => {
+    const stopStats = pollWhileShown(() => {
       fetchStatus()
       refreshSessionStats()
     }, 5000)
 
-    api
-      .getAuthStatus()
-      .then((data) => {
-        if (data.loggedIn) {
-          if (!serverHealth.value) {
-            healthRefreshing.value = true
-            api
-              .refreshHealth(healthPrompt.value)
-              .catch(() => {})
-              .finally(() => {
-                healthRefreshing.value = false
-              })
-          }
-        }
-      })
-      .catch(() => {})
-
     return () => {
       wsClient.onReconnect = null
-      clearInterval(statsTimer)
+      stopStats()
     }
   }, [])
-
-  const sessionsStatus = sessions.length > 0 ? 'ok' : 'warning'
-  // Derive a few useful breakdowns from the live PTY session list so the
-  // status card carries weight even when a single tab is open.
-  const distinctUsers = new Set(sessions.map(ptyUserKey)).size
-  const totalInputs = sessions.reduce((acc, s) => acc + (s.userMessages || 0), 0)
-  const totalMcpCalls = sessions.reduce((acc, s) => acc + (s.mcpCallCount || 0), 0)
-  const lastActivityAt = sessions.reduce<number>((acc, s) => {
-    const t = new Date(s.lastActivityAt).getTime()
-    return t > acc ? t : acc
-  }, 0)
-  const lastActivityAgo =
-    lastActivityAt > 0
-      ? (() => {
-          const sec = Math.max(0, Math.round((Date.now() - lastActivityAt) / 1000))
-          if (sec < 60) return `${sec}s ago`
-          if (sec < 3600) return `${Math.floor(sec / 60)}m ago`
-          if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`
-          return `${Math.floor(sec / 86400)}d ago`
-        })()
-      : '—'
-  const sessionsItems = [
-    {
-      label: 'Active Sessions',
-      value: engineBreakdown(sessions),
-      color: sessions.length > 0 ? 'var(--accent-green)' : 'var(--text-muted)',
-    },
-    {
-      label: 'Active Users',
-      value: engineBreakdown(sessions, true),
-      color: distinctUsers > 0 ? 'var(--accent-blue)' : 'var(--text-muted)',
-    },
-    { label: 'User msg', value: String(totalInputs), color: 'var(--text-secondary)' },
-    { label: 'MCP Calls', value: String(totalMcpCalls), color: 'var(--text-secondary)' },
-    { label: 'Last Activity', value: lastActivityAgo, color: 'var(--text-muted)' },
-    (() => {
-      const age = pollAge(sessionsPoll.value, Date.now())
-      return {
-        label: 'Updated',
-        value: age.text,
-        color: age.stale ? 'var(--accent-red)' : 'var(--text-muted)',
-      }
-    })(),
-  ]
 
   return (
     <div class={styles.dashboard}>
       <EngineCards />
-      {/* Status Cards */}
-      <div class={styles.statusRow}>
-        <StatusCard
-          icon="fa-solid fa-terminal"
-          iconColor="var(--accent-blue)"
-          title="Sessions"
-          status={sessionsStatus}
-          items={sessionsItems}
-        />
-        <StatusCard
-          icon="fa-solid fa-server"
-          iconColor="var(--accent-green)"
-          title="Server"
-          status={connected ? 'ok' : 'error'}
-          items={(() => {
-            const status = serverStatus.value as any
-            const dbInfo = status?.db as { type?: string; version?: string | null; sizeBytes?: number } | undefined
-            const dbValue = dbInfo
-              ? `${dbInfo.type || 'duckdb'}${dbInfo.version ? ` ${dbInfo.version}` : ''}${dbInfo.sizeBytes ? ` · ${formatDiskSize(dbInfo.sizeBytes)}` : ''}`
-              : '—'
-            const startedStr = startedAt ? new Date(startedAt).toLocaleString() : '—'
-            return [
-              { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
-              {
-                label: 'WebSocket',
-                value: feedWireRefusal.value?.message ?? (connected ? 'Connected' : 'Disconnected'),
-                color: connected ? 'var(--accent-green)' : 'var(--accent-red)',
-              },
-              { label: 'Started / Uptime', value: `${startedStr} / ${liveUptime}` },
-              { label: 'DB', value: dbValue, color: 'var(--accent-blue)' },
-              ...storageItems(serverStatus.value?.chatDisk),
-              {
-                label: 'OS',
-                value: (() => {
-                  const sys = status?.system as { cpuPercent?: number; memPercent?: number } | undefined
-                  const base = status?.os || '—'
-                  return sys ? `${base}, CPU ${sys.cpuPercent ?? 0}%, RAM ${sys.memPercent ?? 0}%` : base
-                })(),
-              },
-              { label: 'Node', value: status?.nodeVersion || '—' },
-              (() => {
-                const age = pollAge(statusPoll.value, Date.now())
-                return {
-                  label: 'Updated',
-                  value: age.text,
-                  color: age.stale ? 'var(--accent-red)' : 'var(--text-muted)',
-                }
-              })(),
-            ]
-          })()}
-        />
-      </div>
+      <StatusRow status={statusPoll} sessions={sessionsPoll} />
 
-      <ActivePtySessions sessions={sessions} />
+      <LiveSessions />
 
       {/* API Errors — captured from CLI retry log lines via session-io regex. */}
       <ApiErrorsCard />
@@ -262,83 +122,6 @@ export function SingleDashboard() {
       {/* Selected token → modal with session list (titles, download); the
           count is in the modal's title. */}
       <SelectedTokenModal />
-
-      {/* Response Detail Modal */}
-      <Modal
-        isOpen={showResponseModal.value}
-        onClose={() => {
-          showResponseModal.value = false
-        }}
-        title="Health Check Response"
-        size="sm"
-      >
-        <pre
-          style={{
-            background: 'var(--bg-tertiary)',
-            border: '1px solid var(--border-primary)',
-            borderRadius: '6px',
-            padding: '14px',
-            color: 'var(--text-primary)',
-            fontFamily: 'var(--font-mono)',
-            fontSize: '13px',
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-            margin: 0,
-            lineHeight: '1.5',
-          }}
-        >
-          {health?.testResponse || health?.error || '—'}
-        </pre>
-      </Modal>
-
-      {/* Health Check Modal */}
-      <Modal
-        isOpen={showHealthModal.value}
-        onClose={() => {
-          showHealthModal.value = false
-        }}
-        title="Health Check"
-        size="sm"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <label style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            Test prompt (sent to /claude-code/v1/messages)
-          </label>
-          <textarea
-            value={healthPrompt.value}
-            onInput={(e) => {
-              healthPrompt.value = (e.target as HTMLTextAreaElement).value
-            }}
-            rows={3}
-            style={{
-              background: 'var(--bg-tertiary)',
-              border: '1px solid var(--border-primary)',
-              borderRadius: '6px',
-              padding: '10px',
-              color: 'var(--text-primary)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '13px',
-              resize: 'vertical',
-            }}
-          />
-          <button
-            onClick={handleRunHealthCheck}
-            style={{
-              background: 'var(--accent-blue)',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '6px',
-              padding: '8px 16px',
-              cursor: 'pointer',
-              fontWeight: '600',
-              fontSize: '13px',
-            }}
-          >
-            <i class="fa-solid fa-play" style={{ marginRight: '6px' }} />
-            Run Health Check
-          </button>
-        </div>
-      </Modal>
     </div>
   )
 }

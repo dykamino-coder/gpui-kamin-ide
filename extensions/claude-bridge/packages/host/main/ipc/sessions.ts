@@ -1,8 +1,4 @@
-import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
-import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import fs from 'fs'
-import { exportTranscripts } from '../export-transcripts'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
@@ -10,10 +6,13 @@ import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
-import { isAgentEngine, type ConnectionConfig, type ConnectionState, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
+import { isAgentEngine, type ConnectionConfig, type ConnectionState, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
 import { registerConsoleIpc } from './console'
-import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { registerSessionEngineIpc } from './session-engine'
+import { registerSessionExportIpc } from './session-export'
+import { registerSessionHistoryIpc } from './session-history'
+import { registerSessionInputIpc } from './session-input'
 
 export interface SessionsIpcContext {
   configStore: ConfigStore
@@ -34,7 +33,13 @@ export function tabConfigProblem(config: unknown): string | null {
 }
 
 export function registerSessionsIPC(ctx: SessionsIpcContext): void {
-  const tm = () => ctx.getTabManager()
+  const tm = ctx.getTabManager
+  registerSessionInputIpc(ctx)
+  registerConsoleIpc(tm)
+  registerSessionEngineIpc(ctx)
+  registerSessionHistoryIpc(ctx)
+  registerSessionExportIpc(ctx)
+
   const requireTabs = () => {
     const manager = tm()
     if (!manager) throw new Error('Tab manager is not ready')
@@ -119,15 +124,6 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
   })
 
-  // A composer takes back the drafts of its tab's refused messages, once each.
-  ipcMain.handle('submission:claim-restores', (_event: IpcMainInvokeEvent, tabId: string, ids?: unknown) => {
-    if (typeof tabId !== 'string') return []
-    const wanted = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
-    const claimed = tm()?.acts.claimRestores(tabId, wanted) ?? []
-    for (const { id } of claimed) ctx.claimedRestore?.(tabId, id)
-    return claimed
-  })
-
   // ─── Connection (legacy) ──────
   ipcMain.on('connect', (_event: IpcMainEvent, config: ConnectionConfig) => {
     // A send has no reply to carry an error: a partial config changes nothing.
@@ -166,140 +162,6 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
         revision: 0,
       }
     )
-  })
-
-  // ─── PTY / Terminal (per-tab) ──────────────────────
-  ipcMain.on('session:interrupt', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.acts.interruptSession(tabId)
-  })
-  // Escape in the chat: stop the turn and return the queue (see escapeSession).
-  ipcMain.on('session:escape', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.acts.escapeSession(tabId)
-  })
-
-  ipcMain.on('session:warm', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.acts.warmSession(tabId)
-  })
-
-  ipcMain.on('pty-input', (_event: IpcMainEvent, tabId: string, data: string) => {
-    tm()?.acts.sendInput(tabId, data)
-  })
-
-  ipcMain.on(
-    'pty-submit-text',
-    (_event: IpcMainEvent, tabId: string, text: string, submissionId?: string, original?: unknown) => {
-      tm()?.acts.submitText(tabId, text, submissionId, original)
-    },
-  )
-
-  ipcMain.on(
-    'submission-action',
-    (
-      _event: IpcMainEvent,
-      tabId: string,
-      id: string,
-      action: import('@kamin/bridge-submissions').SubmissionAction,
-      dialogEpoch?: string,
-    ) => {
-      tm()?.acts.submissionAction(tabId, id, action, dialogEpoch)
-    },
-  )
-
-  ipcMain.on('pty-resize', (_event: IpcMainEvent, tabId: string, cols: number, rows: number) => {
-    tm()?.acts.resize(tabId, cols, rows)
-  })
-
-  registerConsoleIpc(tm)
-
-  // ─── MCP permissions / responses ────────────────────
-  ipcMain.on('permission-response', (_event: IpcMainEvent, requestId: string, decision: PermissionDecision, tabId?: unknown) => {
-    tm()?.questions.respondPermission(requestId, decision, typeof tabId === 'string' ? tabId : undefined)
-  })
-
-  ipcMain.on('mcp-respond', (_event: IpcMainEvent, requestId: string, result: unknown) => {
-    tm()?.questions.respondMcp(requestId, result)
-  })
-
-  ipcMain.on('mcp-deny', (_event: IpcMainEvent, requestId: string, reason: string) => {
-    tm()?.questions.denyMcp(requestId, reason)
-  })
-
-  // ─── Elicitation ──────────────────────────────────
-  ipcMain.on(
-    'elicitation-response',
-    (_event: IpcMainEvent, requestId: string, action: string, content?: Record<string, unknown>, tabId?: unknown) => {
-      tm()?.questions.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content ?? undefined,
-        typeof tabId === 'string' ? tabId : undefined)
-    },
-  )
-
-  // ─── Permission mode / effort / model ─────────────
-  function activeMenuConnection(tabId: string) {
-    const manager = tm()
-    return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : undefined
-  }
-
-  ipcMain.on(
-    'change-permission-mode',
-    (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string | null, workspaceOnly?: boolean) => {
-      const conn = activeMenuConnection(tabId)
-      // A chat with no session yet (dormant, restored) names none; the page's
-      // IPC carries that missing id as null. A choice made for an earlier
-      // session is not applied to another.
-      if (conn && (sessionId == null || sessionId === conn.getSessionId()))
-        conn.selectPermissionMode(mode, workspaceOnly)
-    },
-  )
-
-  ipcMain.on(
-    'claude:change-permission-mode',
-    (_event: IpcMainEvent, tabId: string, sessionId: string, mode: string) => {
-      activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId)
-    },
-  )
-
-  ipcMain.on('codex:change-collaboration', (_event: IpcMainEvent, tabId: string, sessionId: string, mode: string) => {
-    activeMenuConnection(tabId)?.changeCodexCollaboration(mode, sessionId)
-  })
-
-  ipcMain.on('change-effort', (_event: IpcMainEvent, tabId: string, effort: string) => {
-    tm()?.acts.changeEffort(tabId, effort)
-  })
-
-  ipcMain.on('change-model',
-    (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
-      if (isModelSelection(model, engine)) tm()?.acts.changeModel(tabId, model, engine, shownTurn)
-    },
-  )
-
-  // The model list of an engine without its own selector request (reply: engine:models).
-  ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
-    if (isAgentEngine(engine)) tm()?.acts.requestEngineModels(tabId, engine, preferences === true)
-  })
-
-  // ─── Agent engine (Claude / ChatGPT via codex) ─────
-  // The server owns the main agent; the store keeps the last answer so the
-  // first new chat after a restart opens on it before any socket replies.
-  const tabHooks = tm()?.hooks
-  const prevAgentPreferences = tabHooks?.onAgentPreferences
-  if (tabHooks) tabHooks.onAgentPreferences = (tabId, engine) => {
-    prevAgentPreferences?.(tabId, engine)
-    ctx.configStore.setDefaultEngine(engine)
-  }
-
-  ipcMain.on('codex:models', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.getConnection(tabId)?.requestCodexModels()
-  })
-
-  ipcMain.on('agent:set-default-engine', (_event: IpcMainEvent, tabId: string, engine: unknown) => {
-    if (!isAgentEngine(engine)) return
-    ctx.configStore.setDefaultEngine(engine)
-    tm()?.getConnection(tabId)?.setDefaultEngine(engine)
-  })
-
-  ipcMain.handle('get-tab-model', (_event: IpcMainInvokeEvent, tabId: string) => {
-    const conn = tm()?.getConnection(tabId)
-    return conn?.getLastModel() ?? null
   })
 
   // ─── Session Resume ───────────────────────────────
@@ -344,158 +206,5 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // chat is ended first, as the server deletes only a conversation no CLI runs.
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm())
-  })
-
-  // ─── JSONL Replay (after renderer reload) ────────────────
-  // A `tabId` targets ONE session. The renderer drops background tabs' entries
-  // to keep the shared WebView2 renderer under its memory ceiling and refills
-  // the tab it activates — replaying every open session for that would re-push
-  // the very transcripts eviction just freed. No tabId = the reload case, where
-  // the renderer really did lose everything.
-  ipcMain.on('jsonl:request-replay', (event: unknown, tabId?: string) => {
-    const mgr = tm()
-    if (!mgr) return
-    // The replay goes to the view that asked (BridgeHost names it `to`), not to
-    // every view: each page asks on load, and a broadcast answer sent every
-    // transcript to every panel once per asking page.
-    const { to, replay } = (event ?? {}) as {
-      to?: (channel: string, ...args: unknown[]) => void
-      replay?: (tabId: string, mirrorPainted: boolean) => void
-    }
-    const ids = typeof tabId === 'string' && tabId ? [tabId] : mgr.listTabs().map((t) => t.id)
-    for (const id of ids) {
-      const conn = mgr.getConnection(id)
-      if (!conn) {
-        // The webview asked for a tab this run does not have (a stale id from a
-        // previous app run, or a tab torn down mid-request). Silence here left
-        // the chat's load-cover spinning forever — answer with an explicit
-        // "nothing will come" so the viewer settles into the empty state.
-        const status = { status: 'watching' as const, replayComplete: true, unknownTab: true }
-        if (to) { to('jsonl-status', id, status); continue }
-        const win = ctx.getMainWindow()
-        if (win && !win.isDestroyed()) {
-          emitPageEvent(win.webContents, 'jsonl-status', id, status)
-        }
-        continue
-      }
-      // The usage chip (limits, context) arrives only when the CLI's status
-      // line changes; a reloaded page gets the last one back with the replay.
-      conn.resendUsage(to)
-      // Paint from the local copy FIRST — it is a disk read, not a download —
-      // then let the in-memory replay land on top. The renderer dedups on uuid,
-      // so the overlap is free; what the user gets is a chat that is already
-      // there instead of a spinner. An empty or untrusted mirror simply serves
-      // nothing and the path below is unchanged.
-      void conn
-        .replayFromMirror(undefined, to)
-        .then((painted) => {
-          if (replay) replay(id, painted > 0)
-          else conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 })
-        })
-        .catch(() => {
-          if (replay) replay(id, false)
-          else conn.replayJsonlToRenderer()
-        })
-    }
-  })
-
-  // ─── JSONL older-page (scroll-up for the windowed store) ───────────────
-  // The webview holds only a recent window; when the reader scrolls to the top
-  // it asks for the page just before its oldest held byte offset. The range belongs to
-  // the requesting view. Results arrive on `jsonl:older-page`.
-  ipcMain.on('jsonl:load-older', (_event: IpcMainEvent, tabId: string, beforePos: number, count: number, range?: HistoryRange) => {
-    if (range && (typeof range.fromTs !== 'string' || typeof range.toTs !== 'string')) return
-    const conn = tm()?.getConnection(tabId)
-    if (conn) void conn.loadOlderPage(beforePos, count, range)
-  })
-
-  // Full compact-boundary index (all segments, from the disk mirror), delivered
-  // on `jsonl:boundaries-result`.
-  ipcMain.on('jsonl:boundaries', (_event: IpcMainEvent, tabId: string) => {
-    const conn = tm()?.getConnection(tabId)
-    if (conn) void conn.loadBoundaries()
-  })
-
-  // Load one archived compact segment by timestamp range, delivered on
-  // `jsonl:segment-page`; the renderer replaces its window with it.
-  ipcMain.on('jsonl:load-segment', (_event: IpcMainEvent, tabId: string, fromTs: string, toTs: string) => {
-    const conn = tm()?.getConnection(tabId)
-    if (conn) void conn.loadSegment(fromTs, toTs)
-  })
-
-  ipcMain.on('jsonl:subagent-select', (_event: IpcMainEvent, tabId: string, agentId: string | null) => {
-    tm()?.getConnection(tabId)?.selectSubagent(agentId)
-  })
-
-  // Применения тула для инлайн-просмотра в панели Tools (панельный стор —
-  // только plan/todo-срез, полные записи живут в кэше хоста).
-  ipcMain.handle('toolusage:entries', (_event: IpcMainInvokeEvent, tabId: string, toolName: string) => {
-    const conn = tm()?.getConnection(tabId)
-    return conn && typeof toolName === 'string' ? conn.toolUsageHistory(toolName) : []
-  })
-
-  // ─── JSONL Download ─────────────────────────────────────
-  ipcMain.handle('jsonl:download', async (_event: IpcMainInvokeEvent, tabId: string, agentId?: string) => {
-    const conn = tm()?.getConnection(tabId)
-    if (!conn) return { success: false, error: 'No connection' }
-
-    // ASK WHERE FIRST, fetch second. The transcript used to be pulled over the
-    // WS before the dialog opened — on a big session that's megabytes and
-    // SECONDS during which the button looks dead and no save window appears,
-    // and if the user then cancelled, the whole transfer was wasted. The
-    // server names the file `basename(jsonlPath)` = `<conversationId>.jsonl`,
-    // which we already know locally, so the dialog needs nothing from it.
-    const { dialog } = await import('@kaminide/host-compat')
-    const win = ctx.getMainWindow()
-    if (!win) return { success: false, error: 'No main window' }
-    const convId = conn.getConversationId()
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-      defaultPath:
-        agentId && /^[a-zA-Z0-9_-]{1,128}$/.test(agentId)
-          ? `${agentId}.jsonl`
-          : convId
-            ? `${convId}.jsonl`
-            : 'session.jsonl',
-      filters: [{ name: 'JSONL', extensions: ['jsonl'] }],
-    })
-    if (canceled || !filePath) return { success: false, error: 'Cancelled' }
-
-    const result = await conn.requestJsonlDownload(filePath, agentId)
-    if (result.error) return { success: false, error: result.error }
-    return { success: true, filePath }
-  })
-
-  ipcMain.handle('jsonl:download-all', async () => {
-    const cfg = ctx.configStore.get()
-    if (!cfg.token) return { success: false, error: 'No token configured' }
-    const { dialog } = await import('@kaminide/host-compat')
-    const win = ctx.getMainWindow()
-    if (!win) return { success: false, error: 'No main window' }
-    const picked = await dialog.showOpenDialog({
-      title: 'Choose a folder for the exported session logs',
-      properties: ['openDirectory', 'createDirectory'],
-    })
-    if (picked.canceled || !picked.filePaths[0]) return { success: false, error: 'Cancelled' }
-    return exportTranscripts(cfg.serverUrl, cfg.token, picked.filePaths[0],
-      progress => emitPageEvent(win.webContents, 'jsonl:download-all-progress', progress))
-  })
-
-  // ─── Session diagnostic → file ──────────────────────────
-  // The webview collects the dump (it owns the chat store) and hands it here to
-  // land on disk. It used to go to the CLIPBOARD, which is the wrong medium for
-  // this: a big session's dump is megabytes of JSON — awkward to paste, easy to
-  // truncate, and gone the moment anything else is copied. A file can just be
-  // attached to a report.
-  ipcMain.handle('diag:save', async (_event: IpcMainInvokeEvent, fileName: string, content: string) => {
-    const { dialog } = await import('@kaminide/host-compat')
-    const win = ctx.getMainWindow()
-    if (!win) return { success: false, error: 'No main window' }
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-      defaultPath: fileName,
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    })
-    if (canceled || !filePath) return { success: false, error: 'Cancelled' }
-    await fs.promises.writeFile(filePath, content, 'utf-8')
-    return { success: true, filePath }
   })
 }

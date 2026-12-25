@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { collectPluginHooks, hashPluginHook, rewritePluginMcpMatchers } from './sync/plugin-snapshot'
+import { collectPluginHooks } from './plugins/hook-declarations'
+import { hashPluginHook, rewritePluginMcpMatchers } from './sync/plugin-hooks'
 import { buildMonitorTriggerHooks } from './plugins/monitors/declarations'
 import {
   LSP_MAX_CONTENT_BYTES,
@@ -58,7 +59,7 @@ describe('plugin harness discovery', () => {
       themes: ['./themes'],
     })
 
-    const hooks = await collectPluginHooks(root, effective)
+    const hooks = collectPluginHooks(root, effective)
     expect(hooks.PreToolUse).toHaveLength(2)
   })
 
@@ -72,7 +73,7 @@ describe('plugin harness discovery', () => {
       hooks: { PostToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'audit-write' }] }] },
     }))
 
-    const hooks = await collectPluginHooks(root, { hooks: 'extra-hooks.json' })
+    const hooks = collectPluginHooks(root, { hooks: 'extra-hooks.json' })
     expect(hooks.PreToolUse).toHaveLength(1)
     expect(hooks.PostToolUse).toHaveLength(1)
     expect(hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'guard-read' }))

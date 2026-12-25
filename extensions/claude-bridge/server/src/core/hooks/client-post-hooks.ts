@@ -22,7 +22,7 @@ import type {
   HookSource,
   RegisteredHook,
 } from './types'
-import { hookBlockedReason, type HookNotice } from './hook-capabilities'
+import { hookBlockedReason, runsInBackground, type HookNotice } from './hook-capabilities'
 import { appendExecution } from './audit-log'
 import { getHook } from './registry'
 import { callKey } from './call-key'
@@ -171,8 +171,12 @@ export function withClientGaps(
       const source = selected.sourceByMatcher.get(group) ?? { kind: 'user' }
       for (const handler of group.hooks) {
         if (hookBlockedReason(handler)) continue
-        const reason =
-          relay && PRE_EVENTS.has(event) && !operations.includes('pre-tool')
+        const toolEvent = PRE_EVENTS.has(event) || POST_EVENTS.has(event)
+        const reason = runsInBackground(handler)
+          ? relay && toolEvent && !operations.includes('pre-tool')
+            ? 'this client cannot run the hook; update KaminIDE or the Bridge client'
+            : undefined
+          : relay && PRE_EVENTS.has(event) && !operations.includes('pre-tool')
             ? 'this client cannot run the hook before a tool call, so matching tools are refused; update KaminIDE or the Bridge client'
             : (relay || source.kind === 'plugin') && POST_EVENTS.has(event) && !operations.includes('post-tool')
               ? "this client cannot run the hook on a Bridge tool's result before it leaves the machine: the result reaches the Bridge server first; update KaminIDE or the Bridge client"

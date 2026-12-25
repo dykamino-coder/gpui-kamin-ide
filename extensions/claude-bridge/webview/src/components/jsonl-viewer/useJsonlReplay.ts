@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
 import { activeTabId } from '../../signals/tabs'
 import { boundTabId } from '../../signals/session-binding'
-import { clearRefillDebt, jsonlEntriesByTab, tabNeedsRefill } from '../../signals/jsonl'
+import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/jsonl'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
@@ -63,14 +63,14 @@ export function useJsonlReplay(
         markOpen(tabId, 'bound')
         // An empty chat has no rows to draw: its screen is up now.
         firstScreenShown()
-        ;(window as any).__scrollChatToBottom?.({ onlyIfPinned: true })
+        window.__scrollChatToBottom?.({ onlyIfPinned: true })
       }),
     [],
   )
 
   useEffect(() => {
     if (!currentTabId) return
-    const empty = !jsonlEntriesByTab.value.get(currentTabId)?.length
+    const empty = !getJsonlEntries(currentTabId).length
     // A background completion already bound this empty chat during layout.
     // Refresh it without putting a loading cover back over a usable composer.
     setReplayingTab(empty && !completedReplays.has(currentTabId) ? currentTabId : null)

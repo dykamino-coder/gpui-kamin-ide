@@ -1,5 +1,6 @@
 import '../packages/test-support/setup.mjs'
 import { hangGuards } from '../packages/test-support/hang-guards.mjs'
+import { moduleCache } from '../packages/test-support/module-cache.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
@@ -39,14 +40,14 @@ export default defineConfig({
   },
   test: {
     ...hangGuards,
-    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    ...moduleCache('server'),
     setupFiles: [
       fileURLToPath(new URL('./test-support/setup.mjs', import.meta.url)),
       fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url)),
     ],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
-    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),
+    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 3)),
     // The large Windows fixture creates and removes 20,480 package directories.
     // Set libuv's pool before the test worker starts. The workspace child has
     // its own explicit environment, so its measured Grep stays at the default.

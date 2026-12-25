@@ -27,7 +27,7 @@ export async function spawnInteractivePty(
 }
 
 export function interactiveSession(
-  launch: EngineLaunch,
+  launch: Pick<EngineLaunch, 'sessionId' | 'ws' | 'userName' | 'tokenId' | 'settingsDir' | 'config' | 'resumeNotFound'>,
   pty: IPty,
   mcpToken: string,
   mcpEndpoint: PtySession['mcpEndpoint'],

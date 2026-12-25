@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { resetTurnStepsState, revealEntry, setShownFolds, setTurnStepsMode } from '../../signals/turn-steps'
+import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
 import { activeTabId } from '../../signals/tabs'
 import { JsonlEntry } from './JsonlEntry'
-import { foldHolding, foldTurnSteps, type TurnStepsEntry } from './turn-steps'
+import { foldTurnSteps, type TurnStepsEntry } from './turn-steps'
 
 const root = document.createElement('div')
 afterEach(() => {
@@ -32,21 +32,10 @@ const turn = (working: boolean): TurnStepsEntry => {
     call('a', 1), call('b', 2),
     ...(working ? [] : [answer]),
   ]
-  const folded = foldTurnSteps(rows, { working })
-  setShownFolds((uuid) => foldHolding(folded.folds, uuid))
-  return folded.rows[1] as TurnStepsEntry
+  return foldTurnSteps(rows, { working }).rows[1] as TurnStepsEntry
 }
 
 describe('TurnStepsEntry', () => {
-  it('releases the unmounted viewer without removing its replacement', () => {
-    const first = setShownFolds(uuid => 'old-' + uuid)
-    const second = setShownFolds(uuid => 'new-' + uuid)
-    first()
-    expect(revealEntry('a')).toBe(true)
-    second()
-    expect(revealEntry('b')).toBe(false)
-  })
-
   it('shows a finished turn folded as one row and unfolds the same rows on click', () => {
     act(() => render(<JsonlEntry entry={turn(false)} />, root))
     const button = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
@@ -106,16 +95,12 @@ describe('TurnStepsEntry', () => {
     expect(root.querySelector('.turn-steps-time')).not.toBeNull()
   })
 
-  it('opens every fold with expand all, and a jump to a hidden row opens its fold', () => {
+  it('opens every fold with expand all', () => {
     const entry = turn(false)
     act(() => render(<JsonlEntry entry={entry} />, root))
     act(() => setTurnStepsMode('expanded'))
     expect(root.querySelector('.turn-steps-body')).not.toBeNull()
     act(() => setTurnStepsMode('folded'))
     expect(root.querySelector('.turn-steps-body')).toBeNull()
-    let opened = false
-    act(() => { opened = revealEntry('b-call') })
-    expect(opened).toBe(true)
-    expect(root.querySelector('.turn-steps-body')).not.toBeNull()
   })
 })

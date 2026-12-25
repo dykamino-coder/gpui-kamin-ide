@@ -4,12 +4,13 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { setImmediate as nextTurn } from 'timers/promises'
+import { knownMarketplaces } from '../../marketplace/known-store'
+import { marketplaceAddress } from '../../marketplace/url-auth'
 import { countPluginContents, listPluginContents } from './content-scan'
-import { installedPluginRows } from '../../plugins/installed'
-import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
-import { readPluginJson } from '../../plugins/json-file'
+import { installedPluginRows, pluginSwitches } from '../../plugins/installed'
+import { findPluginManifest } from '../../plugins/manifest-file'
+import { readMarketplace } from '../../plugins/marketplace-file'
 
 export function registerContentHandlers(): void {
   ipcMain.handle('plugins:get-contents', (_event: IpcMainInvokeEvent, pluginDir: string) => {
@@ -18,23 +19,17 @@ export function registerContentHandlers(): void {
   })
 
   ipcMain.handle('plugins:list-installed', async () => {
-    const enabledMap = new Map<string, boolean>()
-    const ep = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.enabledPlugins
-    if (ep && typeof ep === 'object') {
-      for (const [k, v] of Object.entries(ep)) {
-        if (typeof v === 'boolean') enabledMap.set(k, v)
-      }
-    }
+    const enabledMap = pluginSwitches()
     try {
       const plugins = installedPluginRows()
       const installedKeys = new Set(Object.keys(plugins))
       const installedBareNames = new Set([...installedKeys].map(k => k.split('@')[0]!))
       // Each marketplace file is read once: it can list hundreds of plugins.
+      const known = knownMarketplaces()
       const catalogues = new Map<string, any[]>()
       const declaredEntry = (marketplace: string, name: string): any => {
         if (!catalogues.has(marketplace)) {
-          const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
-          catalogues.set(marketplace, Array.isArray(mkt?.plugins) ? mkt.plugins : [])
+          catalogues.set(marketplace, readMarketplace(known[marketplace]?.installLocation)?.plugins ?? [])
         }
         return catalogues.get(marketplace)?.find((p: any) => p?.name === name) ?? null
       }
@@ -47,7 +42,7 @@ export function registerContentHandlers(): void {
         let description = ''
         let rawDeps: unknown = null
         if (entry?.installPath) {
-          const manifest = readPluginJson(findPluginManifest(entry.installPath)?.file)
+          const manifest = findPluginManifest(entry.installPath)?.manifest as any
           description = manifest?.description || ''
           rawDeps = manifest?.dependencies
           if (!description && declared) {
@@ -58,8 +53,8 @@ export function registerContentHandlers(): void {
         const installPath = entry?.installPath || ''
         const isCached = installPath ? fs.existsSync(installPath) : false
         let contentDir = isCached ? installPath : ''
-        if (!contentDir && marketplace) {
-          const mktRoot = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)
+        const mktRoot = marketplace && known[marketplace]?.installLocation
+        if (!contentDir && mktRoot) {
           for (const candidate of [
             path.join(mktRoot, 'plugins', name),
             path.join(mktRoot, 'plugins', 'mcp', name),
@@ -92,6 +87,7 @@ export function registerContentHandlers(): void {
         rows.push({
           name,
           marketplace: marketplace || '',
+          marketplaceAddress: marketplaceAddress(known[marketplace ?? '']?.source),
           enabled: enabledMap.get(key) !== false,
           version: entry?.version || 'unknown',
           scope: entry?.scope || 'user',

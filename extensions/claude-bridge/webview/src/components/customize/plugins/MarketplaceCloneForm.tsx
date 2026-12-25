@@ -97,7 +97,7 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
             />
           </div>
           <div class={styles.hint}>
-            Token is baked into the URL saved in <code>~/.claude/plugins/known_marketplaces.json</code> so the Claude Code CLI can clone/pull the same repo. For GitLab use <code>oauth2</code> as username with a Personal Access Token (scope: <code>read_repository</code>).
+            Token is baked into the URL saved in <code>~/.kbridge/plugins/known_marketplaces.json</code> so Bridge can update the marketplace. For GitLab use <code>oauth2</code> as username with a Personal Access Token (scope: <code>read_repository</code>).
           </div>
         </>
       )}

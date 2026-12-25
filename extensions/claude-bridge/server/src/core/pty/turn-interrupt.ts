@@ -63,6 +63,11 @@ export class TurnInterrupt {
     return this.phase === 'failed' ? NOT_INTERRUPTED : INTERRUPTING
   }
 
+  /** The work the attempt is for still runs. */
+  pending(): boolean {
+    return this.note() !== undefined
+  }
+
   /** The work this attempt was for has just ended: one more press is no new stop. */
   justEnded(): boolean {
     this.settle()

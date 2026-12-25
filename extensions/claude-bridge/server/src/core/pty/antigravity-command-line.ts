@@ -9,7 +9,7 @@ import { antigravityProcess, cachedAntigravityModels, loadAntigravityModels } fr
 import type { AntigravityChat } from './antigravity-chat'
 import { loadAntigravityDefaultModel } from './antigravity-default-model'
 import { AGY_HOOK_BASE_ENV } from './antigravity-home'
-import { repairAntigravityJournal } from './antigravity-journal'
+import { repairAntigravityJournal } from './antigravity-journal-repair'
 import { AGY_PERMISSION_MODES, interactiveModeFlags } from './antigravity-launch-modes'
 import { AGY_EFFORTS, agyEffortOf, agyVariant } from './antigravity-models'
 import { knownAgyWindow } from './antigravity-usage-row'

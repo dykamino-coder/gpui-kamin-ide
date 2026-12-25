@@ -6,6 +6,7 @@
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { warnLog } from '../logging'
 import { getDb } from '../stats/database/lifecycle'
+import { ReadCache } from '../utils/read-cache'
 import { DEFAULT_AGENT_ENGINE, parseEngineId } from './engines'
 
 export function storedDefaultEngine(value: unknown): AgentEngineId {
@@ -15,24 +16,21 @@ export function storedDefaultEngine(value: unknown): AgentEngineId {
   return DEFAULT_AGENT_ENGINE
 }
 
-const cache = new Map<string, { value: AgentEngineId; expiresAt: number }>()
-const CACHE_TTL_MS = 60_000
+const cache = new ReadCache<AgentEngineId>(60_000)
 
 export async function getDefaultEngine(tokenId: string): Promise<AgentEngineId> {
-  const hit = cache.get(tokenId)
-  if (hit && hit.expiresAt > Date.now()) return hit.value
-  let value: AgentEngineId = DEFAULT_AGENT_ENGINE
   try {
-    const db = await getDb()
-    const rows = (
-      await db.runAndReadAll(`SELECT default_engine FROM user_agent_settings WHERE token_id = ?`, [tokenId])
-    ).getRowObjects()
-    value = storedDefaultEngine(rows[0]?.default_engine)
-  } catch {
-    /* defaults */
+    return await cache.get(tokenId, async () => {
+      const db = await getDb()
+      const rows = await db.runAndReadAll(`SELECT default_engine FROM user_agent_settings WHERE token_id = ?`, [
+        tokenId,
+      ])
+      return storedDefaultEngine(rows.getRowObjects()[0]?.default_engine)
+    })
+  } catch (error) {
+    warnLog('Main agent could not be read, using the default', { error: String(error) })
+    return DEFAULT_AGENT_ENGINE
   }
-  cache.set(tokenId, { value, expiresAt: Date.now() + CACHE_TTL_MS })
-  return value
 }
 
 export async function setDefaultEngine(tokenId: string, engine: AgentEngineId): Promise<void> {
@@ -45,9 +43,9 @@ export async function setDefaultEngine(tokenId: string, engine: AgentEngineId): 
        updated_at = excluded.updated_at`,
     [tokenId, engine, new Date().toISOString()],
   )
-  cache.set(tokenId, { value: engine, expiresAt: Date.now() + CACHE_TTL_MS })
+  cache.set(tokenId, engine)
 }
 
 export function invalidateDefaultEngineCache(): void {
-  cache.clear()
+  cache.forget()
 }

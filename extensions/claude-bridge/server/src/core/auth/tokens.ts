@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { DuckDBValue } from '@duckdb/node-api'
 import { getDb } from '../stats/database/lifecycle'
 import { renameSessionOwner } from '../stats/database/session-owners'
+import { ReadCache } from '../utils/read-cache'
 
 export interface ApiToken {
   id: string
@@ -27,26 +28,20 @@ export interface ResolvedToken {
   userName: string
 }
 
-// In-memory cache: bearer token → { tokenId, userName }
-// Populated lazily via async DB read; subsequent CRUD invalidates so the next
-// caller re-hydrates from the DB.
-let tokenCache: Map<string, ResolvedToken> | null = null
+/** Bearer token → its owner, read whole on the first use and after each change. */
+const owners = new ReadCache<Map<string, ResolvedToken>>()
 
-async function ensureCache(): Promise<Map<string, ResolvedToken>> {
-  if (tokenCache) return tokenCache
-  const d = await getDb()
-  const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens')
-  const next = new Map<string, ResolvedToken>()
-  for (const { id, token, name } of reader.getRowObjects().map(tokenOf)) {
-    next.set(token, { tokenId: id, userName: name })
-  }
-  tokenCache = next
-  return tokenCache
-}
-
-function invalidateCache(): void {
-  tokenCache = null
-}
+const tokenOwners = () =>
+  owners.get('all', async () => {
+    const d = await getDb()
+    const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens')
+    return new Map(
+      reader
+        .getRowObjects()
+        .map(tokenOf)
+        .map(({ id, token, name }) => [token, { tokenId: id, userName: name }]),
+    )
+  })
 
 // ---------------------------------------------------------------------------
 // CRUD
@@ -66,7 +61,7 @@ export async function createToken(name: string): Promise<ApiToken> {
     createdAt,
     1,
   ])
-  invalidateCache()
+  owners.forget()
   return { id, name, token, createdAt }
 }
 
@@ -75,11 +70,11 @@ export async function deleteToken(id: string): Promise<boolean> {
   const countReader = await d.runAndReadAll('SELECT COUNT(*) AS n FROM api_tokens WHERE id = ?', [id])
   const n = Number((countReader.getRowObjects()[0] as { n: bigint | number }).n)
   if (n === 0) {
-    invalidateCache()
+    owners.forget()
     return false
   }
   await d.run('DELETE FROM api_tokens WHERE id = ?', [id])
-  invalidateCache()
+  owners.forget()
   return true
 }
 
@@ -123,7 +118,7 @@ export async function updateToken(id: string, patch: { name?: string }): Promise
       d.run('UPDATE api_tokens SET name = ? WHERE id = ?', [name, id]),
     )
 
-  invalidateCache()
+  owners.forget()
 
   const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens WHERE id = ?', [id])
   return tokenOf(reader.getRowObjects()[0]!)
@@ -135,12 +130,11 @@ export async function updateToken(id: string, patch: { name?: string }): Promise
 
 /** Async resolver — hydrates cache on first call. Use this for new callsites. */
 export async function resolveToken(bearer: string): Promise<ResolvedToken | null> {
-  const cache = await ensureCache()
-  return cache.get(bearer) ?? null
+  return (await tokenOwners()).get(bearer) ?? null
 }
 
 /** Eagerly hydrate the in-memory token cache. Call once at server startup so
  *  `resolveTokenSync` works without spamming `await` on every Bearer check. */
 export async function primeTokenCache(): Promise<void> {
-  await ensureCache()
+  await tokenOwners()
 }

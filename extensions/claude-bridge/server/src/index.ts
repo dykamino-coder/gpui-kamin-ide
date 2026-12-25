@@ -231,10 +231,6 @@ async function shutdown(): Promise<void> {
 
   stopAcceptingClients()
   stopSessionReaper()
-  try {
-    const { stopBackgroundJobs } = await import('./core/dashboard/background-jobs')
-    stopBackgroundJobs()
-  } catch {}
 
   // Stop all PTY sessions (each waits for its CLI's exit, bounded by the kill
   // escalation, before its folder goes), reject pending MCP calls, stop the admin consoles

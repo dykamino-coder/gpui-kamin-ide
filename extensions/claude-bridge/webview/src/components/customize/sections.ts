@@ -10,6 +10,7 @@ import { SyncedDataPanel } from './sync/SyncedDataPanel'
 import { LogsPanel } from './logs/LogsPanel'
 import { HooksPanel } from './hooks/HooksPanel'
 import { StatsPanel } from './stats/StatsPanel'
+import { SourcesPanel } from './sources/SourcesPanel'
 import { CompatibilityPanel } from './compatibility/CompatibilityPanel'
 
 /** A concrete customize section id (everything except the `landing` hub and null). */
@@ -26,6 +27,8 @@ export interface CustomizeSection {
   desc: string
   /** The panel body rendered by the content router. */
   Component: ComponentType
+  /** Scrolls inside of itself, so what stands under its list is always in view. Any other scrolls as a whole. */
+  ownScroll?: true
 }
 
 /**
@@ -41,6 +44,7 @@ export const SECTIONS: CustomizeSection[] = [
   { panel: 'mcp', icon: 'fas fa-plug', label: 'MCP Servers', desc: 'External tool servers', Component: ConnectorsPanel },
   { panel: 'hooks', icon: 'fas fa-link', label: 'Hooks', desc: 'Pre/post tool, session lifecycle handlers', Component: HooksPanel },
   { panel: 'plugins', icon: 'fas fa-puzzle-piece', label: 'Plugins', desc: 'Community extensions', Component: PluginsPanel },
+  { panel: 'sources', icon: 'fas fa-download', label: 'Sources', desc: 'What to bring from other programs', Component: SourcesPanel, ownScroll: true },
   { panel: 'compatibility', icon: 'fas fa-table-cells', label: 'Compatibility', desc: 'What each plugin gives each engine', Component: CompatibilityPanel },
   { panel: 'monitors', icon: 'fas fa-chart-line', label: 'Monitors', desc: 'Plugin status-bar monitors', Component: MonitorsPanel },
   { panel: 'sync', icon: 'fas fa-cloud-arrow-up', label: 'Synced data', desc: 'Skills / agents / commands on server', Component: SyncedDataPanel },

@@ -50,7 +50,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
   // page reload). Hide them in the main viewer; the Subagent panel can show
   // them separately if needed.
   if (e.__streaming !== undefined) {
-    if ((e as any).isSidechain) return false
+    if (e.isSidechain) return false
     // A SETTLED synthetic turn — the CLI's "No response requested." after a
     // slash command, or an empty/thinking-only turn — must stay hidden even as
     // a streaming stub. Its canonical JSONL twin is filtered at line 98, so
@@ -67,7 +67,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
   // (isLatestSegment && chainUuids), но при реплее/не-последнем сегменте
   // chainUuids=null, и sidechain-строки проваливались в основной чат («ответы
   // субагентов в основном чате»). isSidechain от сервера — надёжный маркер.
-  if ((e as { isSidechain?: boolean }).isSidechain) return false
+  if (e.isSidechain) return false
   // Bookkeeping rows have no rendering path — counting them as "visible" let a
   // run of them eat the whole render window and blank the chat (see the list).
   if (NON_RENDERING_ENTRY_TYPES.has(e.type)) return false
@@ -89,7 +89,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
   // Chain membership — orphans (cancelled prompts, dead /branch siblings)
   // are CLI-hidden, so we hide them too. Entries without uuid fall through.
   if (ctx.isLatestSegment && ctx.chainUuids && (e.type === 'user' || e.type === 'assistant')) {
-    const u = (e as any).uuid
+    const u = e.uuid
     if (typeof u === 'string' && !ctx.chainUuids.has(u)) return false
   }
   if (e.type === 'user') {
@@ -97,7 +97,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
       const content = e.message?.content
       if (Array.isArray(content)) {
         const allMerged = content.every(
-          (b: any) => b.type !== 'tool_result' || (b.tool_use_id && ctx.toolResults!.has(b.tool_use_id)),
+          (b) => b.type !== 'tool_result' || (b.tool_use_id && ctx.toolResults!.has(b.tool_use_id)),
         )
         if (allMerged) return false
       }
@@ -107,7 +107,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
 }
 
 export function isApiErrorEntry(e: JsonlEntryData): boolean {
-  return e.type === 'system' && (e as any).subtype === 'api_error'
+  return e.type === 'system' && e.subtype === 'api_error'
 }
 
 function textOfUserEntry(e: JsonlEntryData): string {

@@ -19,7 +19,7 @@ import { registeredTimers } from '../../utils/registered-timers'
 import type { IndexedFilter } from './accounting-schema'
 import { type BuildBatch, BUILD_CHUNKS, planRollupBuild, saveBuildProgress } from './rollup-build'
 import { rebuildSmallRollup, replaceSessions } from './rollup-replace'
-import { markDirtySql, ROLLUP_VERSION, SET_SETTING, TABLES } from './rollup-schema'
+import { markDirtySql, ROLLUP_VERSION, SET_SETTING } from './rollup-schema'
 import { rollupState } from './rollup-source'
 import { rollupTransaction } from './rollup-transaction'
 import {
@@ -195,16 +195,4 @@ export function startRollupBuild(getConn?: () => Promise<DuckDBConnection>): Pro
     building = null
   })
   return building
-}
-
-/** Drop the rollup and rebuild it in the background (bulk deletes, repairs). */
-export async function resetStatsRollup(db: DuckDBConnection): Promise<void> {
-  await withStatsWrite(async () => {
-    await db.run(`DELETE FROM settings WHERE key IN ('stats_rollup_built', 'stats_rollup_progress')`)
-    for (const t of TABLES.filter((t) => t !== 'stats_session_rollup')) await db.run(`DELETE FROM ${t}`)
-  })
-  rollupState.built = false
-  rollupState.buildDone = 0
-  rollupState.revision++
-  void startRollupBuild().catch((err) => warnLog('[stats-rollup] rebuild failed', { error: String(err) }))
 }

@@ -89,14 +89,20 @@ test('keeps Claude summaries visible once between tools in the current and resto
     const label = 'Progress update ' + (i + 1)
     labels.push(label)
     if (kind === 'text') add('assistant', [{ type: 'text', text: label }], id)
-    else add('assistant', [{ type: 'thinking', thinking: label }], id, { thinkingDisplay: kind })
+    else {
+      // What the model reasoned stays in the folded steps; the server marks the note.
+      add('assistant', [{ type: 'thinking', thinking: 'Reasoning before ' + label }], id, { thinkingDisplay: kind })
+      add('assistant', [{ type: 'thinking', thinking: label, narration: true }], id, { thinkingDisplay: kind })
+    }
     add('assistant', [{ type: 'tool_use', name: 'Read', id, input: { file_path: id + '.md' } }], id)
     add('user', [{ type: 'tool_result', tool_use_id: id, content: 'ok' }])
   }
   const verify = async () => {
     const host = page.locator('.chat-panel').first()
-    const rows = host.locator('[data-row-key^="item-"]')
-    await page.waitForFunction(() => document.querySelectorAll('.chat-panel [data-row-key^="item-"]').length >= 9)
+    // A note shares its message with the reasoning before it: its row is a part of that message.
+    const said = '.chat-panel :is([data-row-key^="item-"], [data-row-key^="answer-"])'
+    const rows = page.locator(said)
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length >= 9, said)
     assert.equal(await rows.count(), labels.length + 1)
     // Reader input releases auto-follow. Offscreen rows use content-visibility:
     // inspect each label after it enters the viewport, not the full innerText.
@@ -117,6 +123,7 @@ test('keeps Claude summaries visible once between tools in the current and resto
     }
   }
   await verify()
+  assert.equal(await page.getByText('Reasoning before').count(), 0)
   send({ type: 'session:activity', hookDriven: true, isWorking: false, rawTitle: '' })
   send({ type: 'jsonl:entries', replay: true, entries })
   send({ type: 'jsonl:status', status: 'watching', replayComplete: true })

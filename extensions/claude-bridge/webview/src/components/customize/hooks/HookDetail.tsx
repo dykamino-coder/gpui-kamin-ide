@@ -60,7 +60,7 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
   const summary = handler.command || handler.prompt || handler.url || '(no body)'
   const sourceLabel = fh.source.pluginId ? `Plugin: ${fh.source.pluginId}`
     : fh.source.projectPath ? `Project: ${fh.source.projectPath}`
-    : fh.source.kind === 'user' ? 'User-global (~/.claude/settings.json)'
+    : fh.source.kind === 'user' ? 'User-global (~/.kbridge/settings.json)'
     : fh.source.kind === 'bridge' ? 'Bridge built-in'
     : fh.source.kind === 'library' ? 'Library template'
     : fh.source.kind

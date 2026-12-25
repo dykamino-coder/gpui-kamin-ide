@@ -76,7 +76,8 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `plugins.onMarketplaceUpdated()`, `plugins.onBrowseProgress()`, `plugins.onHooksAwaitingApproval()` | events `marketplace-updated`, `plugins:browse-progress`, `plugin-hooks-pending-approval` |
 | `hooks.list()`, `hooks.listAll(cwd?)`, `hooks.save(draft)`, `hooks.remove(event, matcherIdx, handlerIdx)`, `hooks.test(draft)` | invoke `hooks:list`, `hooks:list-all`, `hooks:save`, `hooks:delete`, `hooks:test` |
 | `hooks.library()`, `hooks.installTemplate(id)` | invoke `hooks:library`, `hooks:install-template` |
-| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval` |
+| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
+| `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -201,7 +202,8 @@ Listing, renaming, reading and writing are available through
 
 These groups manage what the agent can use in this workspace. Every member was
 run against a workspace host without a window with the packaged client; state
-lives in the workspace (`.claude/` of the project and of the host user), so the
+lives in the workspace (`.claude/` of the project and `.kbridge/` of the host
+user; the host user's `.claude/` is only a source to bring from), so the
 embedding deployment decides what persists by what it mounts.
 
 - **MCP servers** are run by the workspace host. `addServer` takes

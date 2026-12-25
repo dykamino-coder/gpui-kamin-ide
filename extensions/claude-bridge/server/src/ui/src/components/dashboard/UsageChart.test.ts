@@ -51,6 +51,7 @@ function shown() {
     period: textOf(classed('active')[0]!),
     loading: classed('fa-spinner').length > 0,
     empty: all.some((n) => textOf(n) === 'No usage data'),
+    failed: all.some((n) => n.props.role === 'alert'),
     totals: classed('legendValue').map(textOf),
   }
 }
@@ -103,7 +104,7 @@ it('an older answer that comes last changes neither the numbers nor the spinner'
   expect(shown()).toMatchObject({ period: 'Yearly', loading: true })
   asked[1]!.answer([point(MONTH, 900)])
   await settle()
-  expect(shown()).toEqual({ period: 'Yearly', loading: false, empty: false, totals: ['900 tokens'] })
+  expect(shown()).toEqual({ period: 'Yearly', loading: false, empty: false, failed: false, totals: ['900 tokens'] })
 
   pick('Daily')
   pick('Yearly')
@@ -111,10 +112,10 @@ it('an older answer that comes last changes neither the numbers nor the spinner'
   await settle()
   asked[2]!.answer([point(HOUR, 8)])
   await settle()
-  expect(shown()).toEqual({ period: 'Yearly', loading: false, empty: false, totals: ['901 tokens'] })
+  expect(shown()).toEqual({ period: 'Yearly', loading: false, empty: false, failed: false, totals: ['901 tokens'] })
 })
 
-it('a late failure of an older request keeps the shown numbers; the failure of the last one empties the chart', async () => {
+it('a late failure of an older request keeps the shown numbers; the failure of the last one says so', async () => {
   open()
   pick('Yearly')
   asked[1]!.answer([point(MONTH, 900)])
@@ -125,7 +126,11 @@ it('a late failure of an older request keeps the shown numbers; the failure of t
   pick('Daily')
   asked[2]!.fail()
   await settle()
-  expect(shown()).toEqual({ period: 'Daily', loading: false, empty: true, totals: [] })
+  expect(shown()).toEqual({ period: 'Daily', loading: false, empty: false, failed: true, totals: [] })
+  pick('Try again')
+  asked[3]!.answer([])
+  await settle()
+  expect(shown()).toEqual({ period: 'Daily', loading: false, empty: true, failed: false, totals: [] })
 })
 
 it('an answer that comes after the page was left does not replace what the next visit asked for', async () => {

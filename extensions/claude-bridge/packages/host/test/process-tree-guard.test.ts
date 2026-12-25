@@ -58,16 +58,16 @@ describe('stopping a process tree', () => {
     expect(runsTaskkillDirectly).toEqual([])
   })
 
-  it('routes background cancellation and disposal through the shell tree helper', () => {
-    const shell = fs.readFileSync(
-      path.join(repo, 'extensions/claude-bridge/packages/host/main/mcp/tools/shell.ts'),
+  it.each([
+    ['shell-background-tools.ts', 'stopBackgroundProcess', /\bawait stopBackgroundProcess\(child\)/],
+    ['shell-background-panel.ts', 'disposeBackgroundProcess', /\bdisposeBackgroundProcess\(child\)/],
+  ])('%s ends background commands through the shell tree helper', (file, helper, call) => {
+    const text = fs.readFileSync(
+      path.join(repo, 'extensions/claude-bridge/packages/host/main/mcp/tools', file),
       'utf8',
     )
-    expect(shell).toMatch(
-      /import \{[^}]*\bdisposeBackgroundProcess\b[^}]*\bstopBackgroundProcess\b[^}]*\} from '(?:\.\/|@kamin\/bridge-host\/main\/mcp\/tools\/)shell-stop'/,
-    )
-    expect(shell).toMatch(/\bawait stopBackgroundProcess\(child\)/)
-    expect(shell).toMatch(/\bdisposeBackgroundProcess\(child\)/)
+    expect(text).toMatch(new RegExp(`import \\{[^}]*\\b${helper}\\b[^}]*\\} from '\\./shell-stop'`))
+    expect(text).toMatch(call)
   })
 
   it.each(['packages/host/main/hooks/executor.ts', 'server/src/core/hooks/dispatcher.ts'])(

@@ -109,12 +109,12 @@ describe('cold MCP startup', () => {
       "  console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: replies[request.method] || {} }));",
       "});",
     ].join('\n'))
-    await json('.claude.json', { mcpServers: {
+    await json('.kbridge/mcp.json', { mcpServers: {
       local: { type: 'stdio', command: process.execPath, args: [executable] },
       user: { type: 'http', url: '${MCP_FIXTURE_ORIGIN}/user' },
       disabled: { type: 'http', url: '${MCP_FIXTURE_ORIGIN}/hidden', disabled: true },
     } })
-    await json('.claude/plugins/installed_plugins.json', { version: 2, plugins: {
+    await json('.kbridge/plugins/installed_plugins.json', { version: 2, plugins: {
       'sample@fixture': [{ scope: 'user', installPath: path.join(home, 'installed') }],
       'other@fixture': [{ scope: 'project', projectPath: path.join(home, 'other-project'), installPath: path.join(home, 'other-plugin') }],
     } })
@@ -136,7 +136,7 @@ describe('cold MCP startup', () => {
   })
 
   it('publishes a slow connector after admission and keeps the ready connector callable', async () => {
-    await json('.claude.json', { mcpServers: {
+    await json('.kbridge/mcp.json', { mcpServers: {
       first: { type: 'http', url: 'https://fixture.invalid/first' },
       delayed: { type: 'http', url: 'https://fixture.invalid/delayed' },
     } })
@@ -156,7 +156,7 @@ describe('cold MCP startup', () => {
   })
 
   it('recovers a temporary HTTP failure without Test and leaves access refusals idle', async () => {
-    await json('.claude.json', { mcpServers: {
+    await json('.kbridge/mcp.json', { mcpServers: {
       slow: { type: 'http', url: 'https://fixture.invalid/slow' },
       denied: { type: 'http', url: 'https://fixture.invalid/denied' },
     } })

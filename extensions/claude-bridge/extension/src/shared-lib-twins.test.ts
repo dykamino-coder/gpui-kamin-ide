@@ -24,7 +24,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'refusal to draft', pattern: /\bnew WorkspaceRefusalRestores\(|\bclass WorkspaceRefusalRestores\b/,
     owners: ['packages/host/main/ipc/drafts.ts', 'packages/host/refusal-restores.ts'] },
   { what: 'the submission window', pattern: /\bnew SubmissionWindow\(|\bclass SubmissionWindow\b/,
-    owners: ['packages/host/presentation.ts', 'packages/host/submission-window.ts'] },
+    owners: ['packages/host/submission-journal.ts', 'packages/host/submission-window.ts'] },
   { what: 'the per-view delivery queue', pattern: /\bnew ViewOutbox\(|\bclass ViewOutbox\b/,
     owners: ['packages/host/view-transport.ts', 'packages/host/view-outbox.ts'] },
   { what: 'resync after a refused delivery', pattern: /\bnew ResyncTracker\b|\bclass ResyncTracker\b/,

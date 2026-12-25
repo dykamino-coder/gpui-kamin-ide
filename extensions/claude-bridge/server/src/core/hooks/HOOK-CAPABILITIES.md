@@ -204,8 +204,7 @@ Evidence, checked against installed clients on 2026-12-05:
 
 The same selector handles event availability, handler type, async/asyncRewake,
 host, provenance and conditions. Native Claude declarations retain CLI semantics.
-Client relay paths accept reviewed user/plugin synchronous command declarations
-on local/auto, and project commands the person allowed (the client publishes them
+Client relay paths accept reviewed user/plugin command declarations on local/auto, and project commands the person allowed (the client publishes them
 apart from the project's settings, `allowed-hooks.json`). A client `prompt` hook
 goes to Claude Code as declared, on the events Claude runs one on
 (`PROMPT_HOOK_EVENTS`): its own model answers and nothing runs on the client.
@@ -219,6 +218,24 @@ the hook is repaired, while chat startup and healthy neighboring hooks continue.
 Malformed hook declarations are isolated with their source and reason.
 Unauthenticated publications and atomic publication failures remain security or
 infrastructure errors; they are not capability rejections.
+
+### Background hooks
+
+`async` and `asyncRewake` commands of the events Bridge runs start on the client
+and nothing waits for them (`background-hooks.ts`, one path for every engine). Their
+answer cannot allow, deny or change anything. Read in Claude Code 2.1.177 and kept:
+
+- `async`: `systemMessage` and `additionalContext` reach the model with the next message;
+- `asyncRewake`: exit code 2 starts a turn with stderr, or stdout when it is empty, in the
+  CLI's own words; the Stop hooks of that turn get `stop_hook_active: true`. Any other
+  code is silent;
+- the declared timeout holds, ten minutes without one. A failure is only in the hook log.
+
+A SessionEnd hook is started and left; the engine switch or the close goes on. When the
+client is away at that moment, Bridge waits for it as for any other SessionEnd hook. A
+client that leaves ends the wait: the command goes on there, and its answer is dropped.
+A background PreToolUse declaration that cannot run gets its notice and no guard. The
+client does not run these hooks with the call (`call-offer.ts`).
 
 The map records the connected payload contract: Claude native JSON and command
 stdout/stderr/exit status pass through; Codex MCP names/arguments/results become

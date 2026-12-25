@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { foldHolding, foldTurnSteps, isTurnSteps, workedText, type TurnStepsEntry } from './turn-steps'
+import { foldTurnSteps, isTurnSteps, workedText, type TurnStepsEntry } from './turn-steps'
 
 const at = (s: number): string => new Date(Date.UTC(2026, 11, 10, 12, 0, s)).toISOString()
 
@@ -34,7 +34,6 @@ describe('turn steps fold', () => {
       const rows = [prompt('p', 0), tools('generate', 1, 'Agent'), image, tools('verify', 5), say('answer', 7, 'Done')]
       const folded = foldTurnSteps(rows, { working: false })
       expect(keys(folded.rows)).toEqual(['p', '[tool-group-generate]', 'image', '[tool-group-verify]', 'answer'])
-      expect(foldHolding(folded.folds, 'image')).toBeUndefined()
       expect(foldTurnSteps(rows.slice(0, -1), { working: true }).rows).toContain(image)
     }
   })
@@ -87,13 +86,11 @@ describe('turn steps fold', () => {
     expect(keys(out)).toEqual(['p', '[tool-group-a]', 's', '[tool-group-b]'])
   })
 
-  it('reuses the previous row object while its steps are unchanged and finds the fold of a member row', () => {
+  it('reuses the previous row object while its steps are unchanged', () => {
     const rows = [prompt('p', 0), tools('a', 1), say('ans', 2, 'ok')]
     const first = foldTurnSteps(rows, { working: false })
     const again = foldTurnSteps(rows, { working: false, previous: first.folds })
     expect(again.rows[1]).toBe(first.rows[1])
-    expect(foldHolding(again.folds, 'a-result')).toBe(String(first.rows[1]!.uuid))
-    expect(foldHolding(again.folds, 'ans')).toBeUndefined()
   })
 
   it('ends the worked time at the agent\'s last row, not at a command typed after the answer', () => {

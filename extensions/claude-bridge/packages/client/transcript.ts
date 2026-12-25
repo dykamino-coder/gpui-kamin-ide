@@ -32,6 +32,8 @@ export { stripMcpPrefix } from './session/mcp-tool-name.js'
 export { lineEngine } from './session/line-engine.js'
 export { entryOf, bundledModelName, historyModel } from './session/model-label.js'
 export { assistantBlocks, mergeAssistantEntry, foldAssistantEntries, foldAssistantParts, type AssistantPart, type PartBlocks } from './session/assistant-parts.js'
+export { progressNotes, type NoteRecord, type ProgressNote } from './session/progress-notes.js'
+export { compactionAfter, endsCompaction, type CompactionMarker, type RunningCompaction } from './session/compaction-progress.js'
 export { orderEntries, appendInOrder, prependInOrder, carryOrder, minimumOrdinal, recordTime } from './session/order-entries.js'
 export { QUESTION_CHANNELS, QuestionLedger, uniqueQuestionOwner, type QuestionFrame } from './session/question-ledger.js'
 export { MAX_CLAIM_ROWS, MAX_CLAIM_TABS, TranscriptClaims, boundClaims } from './session/transcript-claims.js'
@@ -47,9 +49,9 @@ export { activeBranchIds, branchView, type BranchRow, type BranchView } from './
 export { BranchSegments } from './session/branch-segments.js'
 export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
 export {
-  conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,
+  asUserRecord, conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,
   type ConversationRecord, type ConversationRecordKind,
 } from './session/conversation-records.js'
 export { isSubagentRecord, PEER_PREFIX, isPeerEnvelope, isPeerMessage, isServiceEnvelope, isMainChatUserEntry, userText, type TranscriptUserRow } from './session/transcript-roles.js'
-export { TASK_STATUSES, TASK_STATUS_WORD, isTaskStatus, isKnownTaskStatus, parseMcpTaskNotification, taskNotificationContent, type TaskStatus, type KnownTaskStatus } from './session/task-notification.js'
+export { TASK_STATUSES, TASK_STATUS_WORD, isTaskStatus, isKnownTaskStatus, parseHookWake, parseMcpTaskNotification, parseTaskNotification, taskNotificationContent, taskNotificationText, type TaskNotification, type TaskStatus, type KnownTaskStatus } from './session/task-notification.js'
 export { FileReceiptIndex, replayKeys, rowKey } from './session/replay-keys.js'

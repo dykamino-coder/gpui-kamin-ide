@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { PERSIST_DELAY_MS, STORAGE_REFUSED_WARNING, WorkspacePresentation } from '../../presentation.js'
+import { STORAGE_REFUSED_WARNING, WorkspacePresentation } from '../../presentation.js'
+import { PERSIST_DELAY_MS } from '../../submission-journal.js'
 import { WorkspaceSubmissionState, type SubmissionStorage } from '../../submission-state.js'
 
 function fixture(t: any) {
@@ -18,7 +19,7 @@ function fixture(t: any) {
   const file = path.join(root, 'workspace-submissions.json')
   function host(tabIds?: string[]) {
     const state = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }), () => [], storage)
-    if (tabIds) state.restore(new Set(tabIds))
+    if (tabIds) state.restored.load(new Set(tabIds))
     return state
   }
   return { root, storage, file, host }
@@ -179,7 +180,7 @@ test('preforward storage failure refuses that send visibly; the next send retrie
   const before = host()
   send(before, 'safe')
   const recovered = new WorkspacePresentation((channel, ...args) => recovered.observe({ kind: 'event', channel, args }), () => [], broken)
-  recovered.restore(new Set(['tab']))
+  recovered.restored.load(new Set(['tab']))
   fail = true
   assert.doesNotThrow(() => update(recovered, { id: 'safe', state: 'read', uuid: 'uuid-safe' }))
   assert.equal(send(recovered, 'refused'), false)
@@ -337,7 +338,7 @@ test('the draft a message was sent from is filed with it and given back on resto
   assert.equal(before.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'with draft', 'sent'] }, draft), true)
   send(before, 'plain', 'no draft')
   before.flush()
-  assert.deepEqual(host().restore(new Set(['tab'])), [{ tabId: 'tab', draft }])
+  assert.deepEqual(host().restored.load(new Set(['tab'])), [{ tabId: 'tab', draft }])
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
   saved.submissions[0].draft = { revision: -1, digest: 'not-a-digest' }
   fs.writeFileSync(file, JSON.stringify(saved))

@@ -12,6 +12,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { holdConversationSync, scheduleConversationSync } from './conversation-sync'
 import { readHandoff } from '../engine/handoff'
 import { copyRanges, journalRows, type JournalRange } from './journal-rewrite'
+import { forgetGivenRules } from './tool-rules'
 import {
   ENGINE_CONTEXT_SUBTYPE,
   ENGINE_COST_SUBTYPE,
@@ -190,6 +191,7 @@ export class CodexNavigationProjection {
       }
       saveManifest(manifest)
     }
+    forgetGivenRules(this.session)
     this.reset(lastUuidIn(this.native))
     this.session.jsonlWatcher?.historyRewritten?.()
   }

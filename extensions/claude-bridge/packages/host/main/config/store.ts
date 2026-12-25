@@ -8,6 +8,7 @@
 import fs from "fs"
 import path from "path"
 import { tokenHash } from "../../sync-namespace"
+import { SettingsFile } from "../settings-file"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
@@ -16,13 +17,9 @@ const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCou
 
 export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
-export interface NotificationsConfig {
-  backgroundToasts: boolean
-}
+export interface NotificationsConfig { backgroundToasts: boolean }
 
-export interface TerminalPrefs {
-  useConptyDll: boolean
-}
+export interface TerminalPrefs { useConptyDll: boolean }
 
 interface StoreData {
   config: ConnectionConfig
@@ -54,11 +51,17 @@ function tokenKey(token: string | undefined): string {
 
 export class ConfigStore {
   private data: StoreData
-  private readonly file: string
+  private readonly file: SettingsFile
+  /** Nothing of an earlier use was found at this start: no connection of the person's own and no chat. */
+  readonly firstUse: boolean
+  private readonly listeners = new Set<(config: ConnectionConfig, previous: ConnectionConfig) => void>()
 
   constructor(storageDir: string, private readonly persistToken = true) {
-    this.file = path.join(storageDir, "open-claude-bridge-config.json")
+    this.file = new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
+      "Enter the server address and the token again in Customize → Settings.")
     this.data = this.load()
+    const { config, savedSessions, savedSessionsByToken } = this.data
+    this.firstUse = !config.token && !savedSessions.length && !Object.values(savedSessionsByToken).some(({ length }) => length > 0)
     // Container credentials come from process configuration, never this file.
     if (!persistToken) this.data.config = { ...this.data.config, token: "" }
   }
@@ -73,25 +76,16 @@ export class ConfigStore {
       notifications: { ...notificationsDefaults },
       terminal: { ...terminalPrefsDefaults },
     }
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.file, "utf8")) as Partial<StoreData>
-      return { ...base, ...raw }
-    } catch {
-      return base
-    }
+    const raw = this.file.read()
+    return raw === 'unreadable' ? base : { ...base, ...(raw as Partial<StoreData> | undefined) }
+  }
+
+  private stored(data: StoreData): StoreData {
+    return this.persistToken ? data : { ...data, config: { ...data.config, token: "" } }
   }
 
   private persist(): void {
-    try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true })
-      const tmp = `${this.file}.tmp`
-      const snapshot = this.persistToken ? this.data
-        : { ...this.data, config: { ...this.data.config, token: "" } }
-      fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), "utf8")
-      fs.renameSync(tmp, this.file)
-    } catch {
-      /* best-effort */
-    }
+    this.file.write(this.stored(this.data))
   }
 
   getTerminalPrefs(): TerminalPrefs {
@@ -126,9 +120,25 @@ export class ConfigStore {
     return this.data.config
   }
 
+  /** Throws when the connection did not reach the disk; the previous one stays in use then. */
   set(config: ConnectionConfig): void {
+    const previous = this.data.config
+    this.file.save(this.stored({ ...this.data, config }))
+    this.data.config = config
+    for (const listener of [...this.listeners]) listener(config, previous)
+  }
+
+  /** The connection this process was started with. It comes again with every
+   *  start, so a disk that takes no writes does not stop the host. */
+  useStarted(config: ConnectionConfig): void {
     this.data.config = config
     this.persist()
+  }
+
+  /** Called after a new connection was saved, in the order of registration. */
+  onDidChange(listener: (config: ConnectionConfig, previous: ConnectionConfig) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
   }
 
   private currentKey(): string {

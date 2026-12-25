@@ -6,7 +6,7 @@ import { firstScreenShown } from '../../lib/first-screen'
 import { activeSegmentIdx, activeSegmentTsByTab, compactSegments } from '../../signals/compact-segments'
 import { compactingTabs } from '../../signals/compaction'
 import { generatingImages } from '../../signals/image-generation'
-import { archivedRange, getJsonlGeneration, getJsonlStructureVersion, jsonlEntriesByTab } from '../../signals/jsonl'
+import { archivedRange, getJsonlGeneration, getJsonlStructureVersion, getJsonlEntries } from '../../signals/jsonl'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
@@ -23,7 +23,7 @@ import { displayRows, type DisplayRows } from './display-rows'
 import { shortAbove } from './fill-viewport'
 import { historyLoad } from './history-load'
 import { HistoryLoadState } from './HistoryLoadState'
-import { useHistoryProjection, useShownFolds } from './history-projection'
+import { useHistoryProjection } from './history-projection'
 import { useHistoryWindow } from './history-window'
 import { ImageProgress } from './ImageProgress'
 import { ChatRowCache } from './prepare-chat-window'
@@ -56,7 +56,7 @@ export function JsonlViewer(): JSX.Element {
   // inputs stay the same keeps the closures of an old render. So no closure of
   // this component may use a list of rows: it would hold the whole history the
   // reader once scrolled through (INC-2026-0177).
-  const currentEntries = currentTabId ? (jsonlEntriesByTab.value.get(currentTabId) ?? []) : []
+  const currentEntries = currentTabId ? getJsonlEntries(currentTabId) : []
   const held = currentEntries.length
   const segment = currentTabId ? archivedRange(currentTabId) : null
   const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
@@ -123,7 +123,6 @@ export function JsonlViewer(): JSX.Element {
   )
   rows.projected.current = timeline.cap
   const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, timeline.rows, timeline.cap, atBottom)
-  useShownFolds(timeline.folds)
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
@@ -135,7 +134,7 @@ export function JsonlViewer(): JSX.Element {
   const showCover = empty && !missing && loadingUnderway
   const silentTopUpPct = held > 0 ? replayPct : undefined
   // A stuck cover is read from outside through the shell's wvjs probe.
-  ;(window as any).__coverDiag = {
+  window.__coverDiag = {
     showCover,
     replayingTab,
     currentTabId,

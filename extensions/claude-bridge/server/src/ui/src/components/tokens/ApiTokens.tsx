@@ -2,18 +2,10 @@ import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { Modal } from '../shared'
 import styles from './ApiTokens.module.css'
-import { callRoute } from '../../services/http'
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-interface ApiToken {
-  id: string
-  name: string
-  token: string
-  createdAt: string
-}
+import { callJson } from '../../services/http'
+import { ask, tell } from '../../signals/ask'
+import { messageOf } from '../../utils/formatters'
+import { TokensTable, type ApiToken } from './TokensTable'
 
 // ---------------------------------------------------------------------------
 // State
@@ -33,8 +25,9 @@ const copiedId = signal<string | null>(null)
 async function fetchTokens() {
   loading.value = true
   try {
-    const answer = await callRoute('tokens.list')
-    if (answer.ok) tokens.value = answer.data as typeof tokens.value
+    tokens.value = (await callJson('tokens.list')) as ApiToken[]
+  } catch (error) {
+    tell('The tokens did not load', messageOf(error))
   } finally {
     loading.value = false
   }
@@ -44,19 +37,30 @@ async function handleCreate() {
   if (!newName.value.trim()) return
   creating.value = true
   try {
-    const answer = await callRoute('tokens.create', { json: { name: newName.value.trim() } })
-    if (answer.ok) {
-      await fetchTokens()
-      showModal.value = false
-      newName.value = ''
-    }
+    await callJson('tokens.create', { json: { name: newName.value.trim() } })
+    showModal.value = false
+    newName.value = ''
+  } catch (error) {
+    // The form stays open behind the notice, with the name in it.
+    return tell('The token was not created', messageOf(error))
   } finally {
     creating.value = false
   }
+  await fetchTokens()
 }
 
-async function handleDelete(id: string) {
-  await callRoute('token.delete', { params: { id } })
+async function handleDelete({ id, name }: ApiToken) {
+  const agreed = await ask({
+    title: 'Delete token?',
+    text: `Clients that connect with “${name}” will lose access to this server. This cannot be undone.`,
+    action: 'Delete',
+  })
+  if (!agreed) return
+  try {
+    await callJson('token.delete', { params: { id } })
+  } catch (error) {
+    return tell('The token was not deleted', messageOf(error))
+  }
   await fetchTokens()
 }
 
@@ -83,15 +87,6 @@ function copyToClipboard(text: string, id: string) {
   setTimeout(() => {
     if (copiedId.value === id) copiedId.value = null
   }, 1500)
-}
-
-function maskToken(token: string): string {
-  if (token.length <= 8) return token
-  return token.slice(0, 4) + '•'.repeat(Math.min(token.length - 8, 24)) + token.slice(-4)
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 // ---------------------------------------------------------------------------
@@ -128,37 +123,12 @@ export function ApiTokens() {
           <div>No tokens yet. Create one to start using the API.</div>
         </div>
       ) : (
-        <div class={styles.tableWrap}>
-          <table class={styles.table}>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Token</th>
-                <th>Created</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {tokens.value.map((t) => (
-                <tr key={t.id}>
-                  <td class={styles.cellName}>{t.name}</td>
-                  <td class={styles.cellToken}>
-                    <code class={styles.tokenCode}>{maskToken(t.token)}</code>
-                    <button class={styles.copyBtn} onClick={() => copyToClipboard(t.token, t.id)} title="Copy token">
-                      <i class={copiedId.value === t.id ? 'fa-solid fa-check' : 'fa-solid fa-copy'} />
-                    </button>
-                  </td>
-                  <td class={styles.cellDate}>{formatDate(t.createdAt)}</td>
-                  <td class={styles.cellActions}>
-                    <button class={styles.deleteBtn} onClick={() => handleDelete(t.id)} title="Delete token">
-                      <i class="fa-solid fa-trash" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TokensTable
+          tokens={tokens.value}
+          copiedId={copiedId.value}
+          onCopy={({ token, id }) => copyToClipboard(token, id)}
+          onDelete={handleDelete}
+        />
       )}
 
       {/* Usage instructions */}

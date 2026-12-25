@@ -20,6 +20,7 @@ import { callClientTool } from './mcp-tools-call-client'
 import { runShellAsTask } from './mcp-tools-call-task'
 import type { McpPhases } from './mcp-trace'
 import { runPlanModeTool } from './plan-mode-gateway'
+import { withToolRules } from './tool-rules'
 
 /** A tool call that may run. */
 export interface ToolCall {
@@ -80,7 +81,8 @@ export async function handleToolsCall(context: McpRequestContext): Promise<Respo
     finish: async (result, onUnmodified) => {
       const output = hooks ? await hooks.after(result) : result
       if (output === result) onUnmodified?.()
-      return jsonRpcResponse(body.id, output)
+      const context = driver.callContext?.(params)
+      return jsonRpcResponse(body.id, withToolRules(session, { name, input, context }, output))
     },
     log: (status, timed = {}) =>
       logMcpRequest(session, method, status, timed.error, Date.now() - reqStart, timed.sticky ?? false, timed.phases),

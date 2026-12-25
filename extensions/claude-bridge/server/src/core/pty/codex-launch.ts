@@ -1,5 +1,5 @@
 import { codexReattached } from './engine-reattached'
-import { codexToolLimit } from './codex-tool-limit'
+import { codexCallContext, codexToolLimit } from './codex-tool-limit'
 // ============================================================================
 
 import fs from 'node:fs'
@@ -50,6 +50,7 @@ export const codexDriver: EngineDriver = {
   },
   userConfiguration: { refresh: registerCodexToolHooks },
   toolLimit: codexToolLimit,
+  callContext: codexCallContext,
   // A reattaching host must have synchronized its workspace hooks; the live
   // thread then reloads them under the host's hook protocol.
   reattach: async (session, config) => {

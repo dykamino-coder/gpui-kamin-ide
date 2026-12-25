@@ -332,7 +332,7 @@ describe('background sync of the other engines', () => {
     } finally {
       reads.restore()
     }
-    holder.inputLimit = 120_000
+    holder.inputLimit = 400_000
     await syncConversation(ref)
     expect(holder.sync).toHaveBeenCalledOnce()
     expect(uuids()).toEqual(['new'])
@@ -389,7 +389,8 @@ describe('background sync of the other engines', () => {
     const reads = countReads(log.file)
     try {
       await syncConversation(ref)
-      expect(reads.bytes).toBe(end - middle)
+      // The first pass also counts what the session holds: the log once, for all later ones.
+      expect(reads.bytes).toBe(log.size() + end - middle)
       expect(uuids()).toEqual(['foreign-late'])
       expect(own.syncedTo).toBe(log.size())
     } finally {

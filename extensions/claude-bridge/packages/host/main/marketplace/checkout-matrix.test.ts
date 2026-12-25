@@ -21,8 +21,8 @@ vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 let root = ''
 const HOST = 'https://market.example.invalid/'
 const at = (...parts: string[]): string => path.join(root, ...parts)
-const checkout = (): string => at('.claude', 'plugins', 'marketplaces', 'sample')
-const installed = (): string => at('.claude', 'plugins', 'cache', 'sample', 'demo', '1.0.0')
+const checkout = (): string => at('.kbridge', 'plugins', 'marketplaces', 'sample')
+const installed = (): string => at('.kbridge', 'plugins', 'cache', 'sample', 'demo', '1.0.0')
 const git = (args: string[], cwd: string) =>
   runGit(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd, timeoutMs: 30_000 })
 const put = (file: string, bytes: string): void => {

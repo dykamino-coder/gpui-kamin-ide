@@ -33,8 +33,7 @@ test('memory credential survives every store mutation but never enters atomic di
   expect(store.get().token).toBe(credential)
   expect(store.getBasePrompt()).toBe('standing instruction')
   expect(writes.mock.calls).toHaveLength(7)
-  for (const [target, content] of writes.mock.calls) {
-    expect(target).toBe(`${file}.tmp`)
+  for (const [, content] of writes.mock.calls) {
     expect(String(content).includes(credential)).toBe(false)
     expect(JSON.parse(String(content)).config.token).toBe('')
   }
@@ -43,7 +42,7 @@ test('memory credential survives every store mutation but never enters atomic di
   expect(reopened.getLayout().sidebarWidth).toBe(321)
   reopened.set({ ...reopened.get(), token: credential })
   expect(reopened.getBasePrompt()).toBe('standing instruction')
-  expect(fs.existsSync(`${file}.tmp`)).toBe(false)
+  expect(fs.readdirSync(root)).toEqual([path.basename(file)])
 })
 
 test('memory mode ignores stale disk credentials and never imports desktop migration data', () => {
@@ -69,12 +68,15 @@ test('a config saved with the removed hideSystemLines setting opens and keeps it
 })
 
 test('failed atomic rename cannot leave a credential in a temporary config', () => {
-  const { root, file } = fixture()
+  const { root } = fixture()
   const store = new ConfigStore(root, false)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('synthetic write failure') })
-  store.set({ serverUrl: 'ws://fixture.invalid', token: 'synthetic-temporary-token' })
+  const connection = { serverUrl: 'ws://fixture.invalid', token: 'synthetic-temporary-token' }
+  expect(() => store.set(connection)).toThrow('synthetic write failure')
+  store.useStarted(connection)
   expect(store.get().token).toBe('synthetic-temporary-token')
-  expect(JSON.parse(fs.readFileSync(`${file}.tmp`, 'utf8')).config.token).toBe('')
+  expect(fs.readdirSync(root)).toEqual([])
 })
 
 test('desktop default retains existing persisted credential behavior', () => {

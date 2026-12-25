@@ -6,17 +6,19 @@ import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@ka
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'
-import os from 'os'
 import path from 'path'
+import { projectClaudeDir } from '../bridge-home'
+import { changeUserHooks, userHooks } from '../hooks/user-hooks'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
-import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
+import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
-import { installedPluginsFile } from '../plugins/installed'
+import { installedPluginRows, pluginSwitches } from '../plugins/installed'
+import { collectPluginHooks } from '../plugins/hook-declarations'
 import { findPluginManifest } from '../plugins/manifest-file'
-import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
-import { homeSyncSettings } from '../sync/home-sync'
+import type { ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { watchOpenedProjects } from '../sync/project-hooks'
+import { reviewUploaded, uploadReview } from '../sync/review-upload'
 import { refreshComponents } from '../sync/sync-client'
 
 export type { HooksIpcContext }
@@ -38,17 +40,6 @@ interface MinimalHookCmd {
   asyncRewake?: boolean
 }
 interface MinimalMatcher { matcher?: string; hooks: MinimalHookCmd[] }
-interface MinimalSettings { hooks?: Record<string, MinimalMatcher[]> }
-
-const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json')
-
-function readSettings(): MinimalSettings {
-  const settings = readJsonObject(USER_SETTINGS)
-  if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
-    throw new Error('Expected a hooks object in settings.json')
-  }
-  return settings
-}
 
 interface FlatHook {
   event: string
@@ -60,72 +51,32 @@ interface FlatHook {
 
 function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | null {
   try {
-    const parsed = readJsonObject(filePath) as MinimalSettings
-    return parsed.hooks ?? null
+    return readJsonObject(filePath).hooks ?? null
   } catch {
     return null
   }
 }
 
+function effectiveManifest(pluginId: string, installPath: string) {
+  const at = pluginId.lastIndexOf('@')
+  return readEffectivePluginManifestSync(installPath, at > 0 ? pluginId.slice(0, at) : pluginId, at > 0 ? pluginId.slice(at + 1) : '')
+}
+
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
-    const parsed = readJsonObject(installedPluginsFile())
-    let enabledMap: Record<string, boolean> = {}
-    try {
-      enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
-    } catch { /* default to the manifest */ }
+    const enabledMap = pluginSwitches()
     const out: Array<{ pluginId: string; installPath: string }> = []
-    for (const [key, entries] of Object.entries(parsed.plugins ?? {})) {
-      if (enabledMap[key] === false) continue
-      const entry = Array.isArray(entries) ? entries[0] : null
+    for (const [key, entries] of Object.entries(installedPluginRows())) {
+      if (enabledMap.get(key) === false) continue
+      const entry = entries[0]
       if (!entry?.installPath) continue
-      if (!Object.prototype.hasOwnProperty.call(enabledMap, key)) {
-        const at = key.lastIndexOf('@')
-        const name = at > 0 ? key.slice(0, at) : key
-        const marketplace = at > 0 ? key.slice(at + 1) : ''
-        if (readEffectivePluginManifestSync(entry.installPath, name, marketplace).defaultEnabled === false) continue
-      }
+      if (!enabledMap.has(key) && effectiveManifest(key, entry.installPath).defaultEnabled === false) continue
       out.push({ pluginId: key, installPath: entry.installPath })
     }
     return out
   } catch {
     return []
   }
-}
-
-function readPluginHooksHost(installPath: string): Record<string, MinimalMatcher[]> | null {
-  // 1. The manifest in any format (plugins/manifest-file.ts), then the standard paths.
-  const manifest = findPluginManifest(installPath)?.file
-  const manifests = [...(manifest ? [manifest] : []), path.join(installPath, 'plugin.json')]
-  const refs: string[][] = []
-  for (const file of [
-    ...manifests,
-    path.join(installPath, 'hooks.json'),
-    path.join(installPath, '.claude-plugin', 'hooks.json'),
-    path.join(installPath, 'hooks', 'hooks.json'),
-  ]) {
-    try {
-      const { hooks } = readJsonObject(file)
-      if (hooks && typeof hooks === 'object' && !Array.isArray(hooks) && Object.keys(hooks).length) return hooks
-      // Preserve inline hooks' precedence over manifest file references.
-      if (manifests.includes(file)) {
-        if (typeof hooks === 'string') refs.push([hooks])
-        else if (Array.isArray(hooks)) refs.push(hooks)
-      }
-    } catch { /* skip malformed manifests */ }
-  }
-  for (const group of refs) {
-    const merged: Record<string, MinimalMatcher[]> = {}
-    for (const ref of group) {
-      if (typeof ref !== 'string') continue
-      const hooks = readHooksAtPath(path.resolve(installPath, ref))
-      for (const [event, matchers] of Object.entries(hooks ?? {})) {
-        if (Array.isArray(matchers)) (merged[event] ??= []).push(...matchers)
-      }
-    }
-    if (Object.keys(merged).length) return merged
-  }
-  return null
 }
 
 function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
@@ -144,23 +95,22 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   }
 
   // 1. user-global
-  const userHooks = readHooksAtPath(USER_SETTINGS)
-  if (userHooks) pushAll(userHooks, { kind: 'user' })
+  pushAll(userHooks().hooks as Record<string, MinimalMatcher[]>, { kind: 'user' })
 
   // 2. project
-  if (cwd) {
+  const project = cwd ? projectClaudeDir(cwd) : null
+  if (cwd && project) {
     for (const file of ['settings.json', 'settings.local.json']) {
-      const projectHooks = readHooksAtPath(path.join(cwd, '.claude', file))
+      const projectHooks = readHooksAtPath(path.join(project, file))
       if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
     }
   }
 
   // 3. plugins
   for (const p of loadEnabledPluginsHost()) {
-    const hooks = readPluginHooksHost(p.installPath)
-    if (!hooks) continue
     const manifestPath = findPluginManifest(p.installPath)?.file ?? path.join(p.installPath, '.claude-plugin', 'plugin.json')
-    pushAll(hooks, { kind: 'plugin', pluginId: p.pluginId, manifestPath })
+    const hooks = collectPluginHooks(p.installPath, effectiveManifest(p.pluginId, p.installPath))
+    pushAll(hooks as Record<string, MinimalMatcher[]>, { kind: 'plugin', pluginId: p.pluginId, manifestPath })
   }
 
   return { hooks: flat }
@@ -183,10 +133,11 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     const cfg = ctx.configStore.get()
     if (cfg?.serverUrl && cfg?.token) await refreshComponents(cfg.serverUrl, cfg.token)
   }
-  // ── Read user-defined hooks straight from host settings.json. ──
+  // ── The person's hooks. ──
   ipcMain.handle('hooks:list', async () => {
-    const settings = readSettings()
-    return { hooks: settings.hooks ?? {} }
+    const { hooks, broken } = userHooks()
+    if (broken) throw new Error('The hooks in settings.json could not be read')
+    return { hooks }
   })
 
   // ── Merged view of user + project + plugins (with source labels). ──
@@ -194,13 +145,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // bridge container only sees synced copies of these files, and freshly
   // installed user-hooks haven't propagated there yet, so a server-side
   // merge would lag the host's true state.
-  ipcMain.handle('hooks:list-all', async (_e: IpcMainInvokeEvent, cwd?: string) => {
-    try {
-      return mergeHooksOnHost(cwd)
-    } catch {
-      return { hooks: [] }
-    }
-  })
+  ipcMain.handle('hooks:list-all', async (_e: IpcMainInvokeEvent, cwd?: string) => mergeHooksOnHost(cwd))
 
   // ── Library templates (static catalog from bridge). ──
   ipcMain.handle('hooks:get-library', async () => {
@@ -247,14 +192,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const tmpl = templates.find(t => t.id === templateId)
       if (!tmpl) return { ok: false, error: `Template "${templateId}" not found` }
 
-      const settings = readSettings()
-      settings.hooks = settings.hooks ?? {}
-      settings.hooks[tmpl.event] = settings.hooks[tmpl.event] ?? []
-      settings.hooks[tmpl.event]!.push({
-        matcher: tmpl.matcher,
-        hooks: [tmpl.handler],
-      })
-      writeJsonAtomic(USER_SETTINGS, settings)
+      changeUserHooks<MinimalHookCmd>(hooks => { (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] }) })
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -265,10 +203,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Create a new hook in user settings (HookEditor "Save"). ──
   ipcMain.handle('hooks:save', async (_e, draft: HookDraft<MinimalHookCmd>) => {
     try {
-      const settings = readSettings()
-      settings.hooks = settings.hooks ?? {}
-      editHook(settings.hooks, draft)
-      writeJsonAtomic(USER_SETTINGS, settings)
+      changeUserHooks<MinimalHookCmd>(hooks => editHook(hooks, draft))
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -344,31 +279,27 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
       writeJsonAtomic(approvalsFile, parsed)
       announceHookReview(pluginId)
-      // A previous upload can predate the review. Refresh both user and project snapshots.
-      const cfg = ctx.configStore.get()
-      if (!cfg?.serverUrl || !cfg.token) return { ok: true }
-      const result = await trackHookUpload(forceSync(ctx))
-      if (!result.ok) return { ok: false, error: 'Saved locally. ' + result.error }
-      announceHookReview(pluginId) // the server's compatibility report has them now
-      const { enabled, off } = homeSyncSettings()
-      return { ok: true, live: enabled && !off.includes('plugins') }
+      uploadReview(ctx, pluginId)
+      return { ok: true }
     } catch (err) {
       return hookFailure(err)
     }
   })
 
+  ipcMain.handle('hooks:plugin-approval-upload', (_e, pluginId: string) => reviewUploaded(pluginId))
+
   // ── Delete a hook by index (in user settings only). ──
   ipcMain.handle('hooks:delete', async (_e, event: string, matcherIdx: number, handlerIdx: number) => {
     try {
-      const settings = readSettings()
-      const matchers = settings.hooks?.[event]
-      if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
-        throw new Error('Hook not found. Refresh the list before deleting.')
-      }
-      matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
-      if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
-      if (matchers.length === 0) delete settings.hooks![event]
-      writeJsonAtomic(USER_SETTINGS, settings)
+      changeUserHooks(hooks => {
+        const matchers = hooks[event]
+        if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
+          throw new Error('Hook not found. Refresh the list before deleting.')
+        }
+        matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
+        if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
+        if (matchers.length === 0) delete hooks[event]
+      })
       await syncHookConfig()
       return { ok: true }
     } catch (err) {

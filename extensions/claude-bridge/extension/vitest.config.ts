@@ -1,5 +1,6 @@
 import '../packages/test-support/setup.mjs'
 import { hangGuards } from '../packages/test-support/hang-guards.mjs'
+import { moduleCache } from '../packages/test-support/module-cache.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bridgeHostDependencies } from './build-packages.mjs'
@@ -33,7 +34,7 @@ export default {
   },
   test: {
     ...hangGuards,
-    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    ...moduleCache('extension'),
     setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url))],
     // The client library's own suite runs here: this host is its first consumer.
     include: ['build-packages.test.mjs', 'src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts', '../packages/host/**/*.{test,spec}.ts'],

@@ -22,6 +22,8 @@ export interface PluginsApi {
       version: string
       scope: string
       installPath: string
+      /** Of its marketplace (MarketplaceInfo.address); empty when it is not known. */
+      marketplaceAddress: string
       isCached: boolean
     }[]
   >
@@ -31,9 +33,10 @@ export interface PluginsApi {
   /** The kept report became another one. */
   onPluginCompatibilityChanged(cb: () => void): () => void
   syncPluginCache(pluginName: string, marketplace: string): Promise<{ version: string; cacheDir: string }>
-  getPluginSourcePath(pluginName: string, marketplace: string): Promise<string | null>
-  openFolder(folderPath: string): void
-  revealInExplorer(filePath: string): void
+  /** The folder the plugin is declared in, or its installed copy. Rejects with the reason when there is neither. */
+  getPluginSourcePath(pluginName: string, marketplace: string): Promise<string>
+  /** Shows a folder, or a file selected in its folder; rejects with the reason. */
+  openFolder(path: string): Promise<void>
   // ─── Marketplace / Plugin Browser ────────────────────
   listMarketplaces(): Promise<MarketplaceInfo[]>
   browseMarketplace(marketplaceName: string): Promise<MarketplacePlugin[]>

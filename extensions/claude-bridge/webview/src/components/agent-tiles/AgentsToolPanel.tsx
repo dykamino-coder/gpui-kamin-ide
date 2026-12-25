@@ -7,7 +7,6 @@ import { segmentIndexByTab } from '../../signals/all-segments'
 import { archivedAgents } from '../../hooks/child-agents'
 import { tabAgentTrees, tabAgentHistory, agentIdentity, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
 import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
-import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import { PanelTabs } from '../ui/PanelTabs'
@@ -175,8 +174,6 @@ function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; 
 function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }): JSX.Element {
   const name = info.name
   const tabId = activeTabId.value
-  // Subscribe to the main store so the live streaming stub repaints as it flushes.
-  void (tabId ? jsonlEntriesByTab.value.get(tabId)?.length : 0)
   const downloadId = agentTranscriptDownloadId(tabId, name, info.agentType, info.agentId, info.id)
   const entries = agentEntriesWithLive(tabId, name, info.agentType, info.agentId ?? downloadId, info.teamName, info.id) as JsonlEntryData[]
   const bridge = useBridge()

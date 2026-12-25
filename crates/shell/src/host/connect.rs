@@ -210,13 +210,16 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                 }
                 // env.openExternal: ссылка/путь — системному обработчику.
                 "shell.openExternal" => {
-                    let target = params
-                        .first()
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    let ok = !target.is_empty() && open::that_detached(&target).is_ok();
-                    kamin_ws::HostReply::Now(Ok(Value::Bool(ok)))
+                    let target = params.first().and_then(Value::as_str);
+                    kamin_ws::HostReply::Now(Ok(crate::os_open::external_answer(target)))
+                }
+                "shell.revealPath" => {
+                    let path = params.first().and_then(Value::as_str).map(String::from);
+                    let ticket = deferred::defer(generation, req_id);
+                    std::thread::spawn(move || {
+                        deferred::reply(ticket, crate::os_open::reveal_answer(path.as_deref()));
+                    });
+                    kamin_ws::HostReply::Later
                 }
                 other => kamin_ws::HostReply::Now(Err(format!("not implemented: {other}"))),
             },

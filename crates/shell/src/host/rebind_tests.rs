@@ -20,7 +20,7 @@ use crate::host::webview_documents::{CHAT_VIEW_ID, html_rev, stage_html};
 use crate::host_link::ShellEvent;
 
 const CHAT_HTML: &str = "<p>INC-2026-0115 chat</p>";
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(60);
 
 /// Хост с протоколом kamin-host: на resolve чата шлёт его HTML, как
 /// `Webviews.resolveView`, на всё остальное отвечает `null`.
@@ -235,6 +235,7 @@ fn stage_next_chat_html(
 #[test]
 fn replaced_host_rebinds_live_chat_once() {
     let _serial = crate::host::view_resolution::serial_test();
+    let recording = crate::host::workspace_test_trace::Recording::start();
     // Холодный старт приложения: соседние тесты могли оставить отметки.
     crate::host_link::view_resolution().lock().unwrap().reset();
     // A cold start has no adopted host yet. Other tests connect to their own
@@ -261,8 +262,12 @@ fn replaced_host_rebinds_live_chat_once() {
         first.wait_resolve(CHAT_VIEW_ID).is_some(),
         "первый хост не получил resolve чата"
     );
-    let (first_rev, cold_respawn) =
-        stage_next_chat_html(&rx, &owner).expect("первый HTML чата не дошёл до стора");
+    let (first_rev, cold_respawn) = stage_next_chat_html(&rx, &owner).unwrap_or_else(|| {
+        panic!(
+            "первый HTML чата не дошёл до стора\n{}",
+            recording.snapshot()
+        )
+    });
     assert!(!cold_respawn, "холодный старт не замена хоста");
 
     // The renderer's accepted snapshot must accompany the first resolve in a

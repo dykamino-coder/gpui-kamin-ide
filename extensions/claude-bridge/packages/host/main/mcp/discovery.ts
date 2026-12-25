@@ -2,7 +2,7 @@
 //
 // Three sources scanned concurrently:
 //   1. Installed plugins: <installPath>/.mcp.json + plugin.json:mcpServers
-//   2. User's Claude config: ~/.claude.json → mcpServers
+//   2. The person's own: mcp.json in the folder of Bridge
 //   3. The open chats' folders: ./project-scope.ts
 //
 // Also exports the `.mcp.json` → ExternalMcpServerConfig parser and the
@@ -15,10 +15,14 @@ import fs from 'fs'
 import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
-import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
+import { bridgeHome } from '../bridge-home'
+import { readOwn } from '../own-files'
+import { findPluginManifest } from '../plugins/manifest-file'
+import { readMarketplace } from '../plugins/marketplace-file'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
+import { knownMarketplaces } from '../marketplace/known-store'
 import { pluginDataDir } from '../plugins/plugin-id'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
@@ -34,7 +38,7 @@ export function resolveEnvVars(value: string): string {
 
 /** Expand a leading `~/` or `~\` to the current user's home directory. Matches
  *  how shells expand paths in plugin config values like `PSM_DOTENV_PATH:
- *  "~/.claude/plugins/…"`. Only touches the prefix — a tilde in the middle of
+ *  "~/.kbridge/plugins/…"`. Only touches the prefix — a tilde in the middle of
  *  a string stays literal. */
 export function expandHome(value: string): string {
   if (value === '~') return os.homedir()
@@ -47,7 +51,7 @@ export function expandHome(value: string): string {
 /** Parse a .mcp.json file into ExternalMcpServerConfig entries. When the
  *  source is a plugin (pluginId = `name@marketplace`), also resolves
  *  `${user_config.KEY}` refs using the saved plugin options from
- *  `settings.json:pluginConfigs` + `.credentials.json:pluginSecrets`. */
+ *  `settings.json:pluginConfigs` + `credentials.json:pluginSecrets`. */
 export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pluginId?: string): ExternalMcpServerConfig[] {
   const configs: ExternalMcpServerConfig[] = []
 
@@ -68,7 +72,7 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
   // CLAUDE_PLUGIN_DATA / ROOT next for the same reason. Tilde is last so
   // paths that come out of an env var expansion also get expanded.
   const userConfig = pluginId ? loadPluginOptions(pluginId) : null
-  // Mirror CLI's `getPluginDataDir`: ~/.claude/plugins/data/<sanitizedId>/
+  // Mirror CLI's `getPluginDataDir`: ~/.kbridge/plugins/data/<sanitizedId>/
   // (sanitized: non-alnum/`-`/`_` → `-`). Created lazily on first access
   // so the dir exists before subprocesses try to write to it.
   const dataDir = pluginId ? pluginDataDir(pluginId) : null
@@ -144,32 +148,20 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
   return configs
 }
 
-/** Load plugin descriptions from marketplace.json files (async). */
-async function loadMarketplaceDescriptionsAsync(pluginsDir: string): Promise<Map<string, string>> {
+/** What each marketplace says about its plugins. */
+function marketplaceDescriptions(): Map<string, string> {
   const descriptions = new Map<string, string>()
-  let marketplaces: string[]
-  try { marketplaces = await fs.promises.readdir(pluginsDir) }
-  catch { return descriptions }
-  await Promise.allSettled(marketplaces.map(async (marketplace) => {
-    const manifestPath = findMarketplaceFile(path.join(pluginsDir, marketplace)) ?? ''
-    let raw: string
-    try { raw = await fs.promises.readFile(manifestPath, 'utf-8') } catch { return }
-    try {
-      const data = JSON.parse(raw)
-      if (!Array.isArray(data.plugins)) return
-      for (const p of data.plugins) {
-        if (p.name && p.description) {
-          descriptions.set(`${p.name}@${marketplace}`, p.description)
-        }
-      }
-    } catch { /* skip */ }
-  }))
+  for (const [marketplace, { installLocation }] of Object.entries(knownMarketplaces())) {
+    for (const p of readMarketplace(installLocation)?.plugins ?? []) {
+      if (p.description) descriptions.set(`${p.name}@${marketplace}`, p.description)
+    }
+  }
   return descriptions
 }
 
 // Discover MCP servers declared by installed+enabled plugins.
 //
-// Source of truth is `~/.claude/plugins/installed_plugins.json` →
+// Source of truth is `~/.kbridge/plugins/installed_plugins.json` →
 // `entry.installPath`. We do NOT walk `marketplaces/<m>/external_plugins/`
 // or `marketplaces/<m>/plugins/mcp/` anymore — different CLI versions
 // lay plugins out differently (current versions use `plugins/cache/<m>/<p>/<version>/`),
@@ -179,11 +171,9 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir: string): Promise<Map
 //   1. `<installPath>/.mcp.json` (standalone)
 //   2. `<installPath>/.claude-plugin/plugin.json:mcpServers` (inline, 3 shapes)
 export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise<ExternalMcpServerConfig[]> {
-  const [plugins, marketplaceDescriptions] = await Promise.all([
-    // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
-    chosen ?? listEnabledInstalledPlugins({}),
-    loadMarketplaceDescriptionsAsync(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces')),
-  ])
+  // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
+  const plugins = chosen ?? await listEnabledInstalledPlugins({})
+  const descriptions = marketplaceDescriptions()
 
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
     const sources: Array<{ path: string; raw: string }> = []
@@ -225,6 +215,7 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`)
             continue
           }
+          if (sources.some(one => one.path === resolved)) continue
           const raw = await fs.promises.readFile(resolved, 'utf-8').catch(() => null)
           if (raw !== null) sources.push({ path: resolved, raw })
         } else if (item && typeof item === 'object' && !Array.isArray(item)) {
@@ -237,9 +228,10 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
     } catch { /* ignore malformed effective manifest */ }
 
     if (sources.length === 0) return []
-    const desc = manifestDescription || marketplaceDescriptions.get(`${name}@${marketplace}`)
+    const desc = manifestDescription || descriptions.get(`${name}@${marketplace}`)
     const pluginId = `${name}@${marketplace}`
-    const out: ExternalMcpServerConfig[] = []
+    // As the CLI: .mcp.json always counts, and a later server replaces one of its name.
+    const servers = new Map<string, ExternalMcpServerConfig>()
     for (const src of sources) {
       let parsed: any
       try { parsed = JSON.parse(src.raw) } catch { continue }
@@ -252,21 +244,20 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
         config.pluginServerName = pluginServerName
         config.marketplace = marketplace
         if (desc) config.description = desc
+        servers.set(pluginServerName, config)
       }
-      out.push(...configs)
     }
-    return out
+    return [...servers.values()]
   }))
   return nested.flat()
 }
 
-/** The connectors as `claude mcp add` writes them into ~/.claude.json. */
-export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourcePath: string): ExternalMcpServerConfig[] {
+/** The connectors of `mcp.json`, in the form of Claude Code's own list. */
+export function ownConfigs(mcpServers: Record<string, unknown>): ExternalMcpServerConfig[] {
   const collected: ExternalMcpServerConfig[] = []
   for (const [name, entry] of Object.entries(mcpServers)) {
     if (typeof entry !== 'object' || entry === null) continue
     const e = entry as Record<string, any>
-    if (e.disabled === true) continue
     const serverType = e.type === 'sse' ? 'sse' : e.type === 'http' ? 'http' : e.type === 'ws' ? 'ws' : 'stdio'
     const config: ExternalMcpServerConfig = {
       id: randomUUID(),
@@ -274,9 +265,9 @@ export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourc
       type: serverType,
       enabled: true,
       autoDiscovered: true,
-      sourcePath: sourcePath,
-      sourceType: 'claude-config',
-      description: `From ${path.basename(sourcePath)}`,
+      sourcePath: bridgeHome().connectors,
+      sourceType: 'user',
+      ...(e.disabled === true ? { offInFile: true } : {}),
     }
     if (serverType === 'http' || serverType === 'sse' || serverType === 'ws') {
       config.url = typeof e.url === 'string' ? resolveEnvVars(e.url) : e.url
@@ -314,23 +305,8 @@ export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourc
   return collected
 }
 
-/** Discover MCP servers from ~/.claude.json mcpServers section (async). */
-export async function discoverFromClaudeJsonAsync(claudeDir: string): Promise<ExternalMcpServerConfig[]> {
-  const claudeJsonPath = path.join(claudeDir, '.claude.json')
-  const homeClaudeJson = path.join(os.homedir(), '.claude.json')
-
-  const collected: ExternalMcpServerConfig[] = []
-  const reads = await Promise.all([claudeJsonPath, homeClaudeJson].map(async (jsonPath) => {
-    try { return { path: jsonPath, raw: await fs.promises.readFile(jsonPath, 'utf-8') } }
-    catch { return null }
-  }))
-
-  for (const r of reads) {
-    if (!r) continue
-    let parsed: any
-    try { parsed = JSON.parse(r.raw) } catch { continue }
-    const mcpServers = parsed.mcpServers
-    if (mcpServers && typeof mcpServers === 'object') collected.push(...configsFromClaudeJson(mcpServers, r.path))
-  }
-  return collected
+/** The person's own connectors. */
+export async function discoverOwnConnectors(): Promise<ExternalMcpServerConfig[]> {
+  const { mcpServers } = readOwn('connectors')
+  return mcpServers && typeof mcpServers === 'object' ? ownConfigs(mcpServers) : []
 }

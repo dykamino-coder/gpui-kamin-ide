@@ -11,7 +11,9 @@ import { spawn } from 'node:child_process'
 import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
-import { getHook } from './registry'
+import { onClientLoss } from './client-loss'
+import { dispatchHttp } from './dispatch-http'
+import { getHook, onlyEngine } from './registry'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
 import { debugLog, warnLog } from '../logging'
 import { appendExecution } from './audit-log'
@@ -40,6 +42,7 @@ interface PendingHookExec {
   sessionId: string
   resolve: (r: HookExecutionResult) => void
   startedAt: number
+  detached?: boolean
 }
 const pendingLocalExecs: Map<string, PendingHookExec> = new Map()
 runtimeCounter('hookPendingLocalExecs', () => pendingLocalExecs.size)
@@ -52,7 +55,8 @@ export async function dispatchHook(
   wsSource: ClientWsSource,
   auditTokenId?: string,
   conditionContext: PathRuleContext = {},
-  budget: { timeoutMs?: number } = {},
+  /** `detached`: nothing waits for the hook, and it outlives its chat (background-hooks.ts). */
+  budget: { timeoutMs?: number; detached?: boolean } = {},
 ): Promise<HookExecutionResult> {
   const reg = getHook(sessionId, hookId)
   if (!reg) {
@@ -78,7 +82,7 @@ export async function dispatchHook(
       } else if (ws) {
         absentClientReported.delete(sessionId)
         reattachGivenUp.delete(sessionId)
-        result = await dispatchLocal(reg, payload, ws, timeoutMs)
+        result = await dispatchLocal(reg, payload, ws, timeoutMs, budget.detached)
       } else if (absentClientReported.has(sessionId)) {
         auditNote = 'Skipped: client host is still disconnected'
         result = { stdout: '', stderr: '', exitCode: 0, outcome: 'cancelled', durationMs: Date.now() - start }
@@ -97,7 +101,7 @@ export async function dispatchHook(
       result = await dispatchServer(reg, payload, start, timeoutMs)
     } else if (reg.handler.type === 'http') {
       // Original HTTP hooks with native argument conditions are relayed here.
-      result = await dispatchHttp(reg, payload, start, timeoutMs)
+      result = await dispatchHttp(reg.handler, payload, start, timeoutMs)
     } else {
       result = errorResult(`Cannot dispatch host ${reg.effectiveHost}`, start)
     }
@@ -142,6 +146,7 @@ async function dispatchLocal(
   payload: HookInputPayload,
   ws: WS,
   timeoutMs: number,
+  detached?: boolean,
 ): Promise<HookExecutionResult> {
   if (reg.handler.type !== 'command') {
     return errorResult(`Only command hooks dispatch to local; got type ${reg.handler.type}`)
@@ -160,12 +165,12 @@ async function dispatchLocal(
     const finish = (result: HookExecutionResult) => {
       if (!pendingLocalExecs.delete(requestId)) return
       clearTimeout(timer)
-      ws.off('close', disconnected)
-      ws.off('error', disconnected)
+      stopWatching()
       resolve(result)
     }
     const disconnected = () => {
       if (!pendingLocalExecs.has(requestId)) return
+      if (detached) return finish(cancelledResult('The chat closed before the hook answered', start))
       // This line is the report of the disconnect; later hooks stay quiet.
       absentClientReported.add(reg.sessionId)
       finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })
@@ -179,9 +184,8 @@ async function dispatchLocal(
         durationMs: Date.now() - start,
       })
     }, timeoutMs)
-    pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start })
-    ws.once('close', disconnected)
-    ws.once('error', disconnected)
+    const stopWatching = onClientLoss(ws, disconnected)
+    pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start, detached })
     sendFrameNow(
       ws,
       {
@@ -192,6 +196,7 @@ async function dispatchLocal(
         requestId,
         sessionId: reg.sessionId,
         hookId: reg.id,
+        engine: onlyEngine(reg),
         event: reg.event,
         command: (reg.handler as { command: string }).command,
         args: (reg.handler as { args?: string[] }).args,
@@ -251,14 +256,8 @@ export function handleLocalHookResponse(
 export function cancelSessionLocalExecs(sessionId: string): void {
   cancelReattachWaits(sessionId)
   for (const p of pendingLocalExecs.values()) {
-    if (p.sessionId !== sessionId) continue
-    p.resolve({
-      stdout: '',
-      stderr: `Session ${sessionId} cancelled`,
-      exitCode: 130,
-      outcome: 'cancelled',
-      durationMs: Date.now() - p.startedAt,
-    })
+    if (p.sessionId === sessionId && !p.detached)
+      p.resolve(cancelledResult(`Session ${sessionId} cancelled`, p.startedAt))
   }
 }
 
@@ -290,48 +289,8 @@ async function dispatchServer(
   }
 }
 
-async function dispatchHttp(
-  reg: RegisteredHook,
-  payload: HookInputPayload,
-  start: number,
-  timeoutMs: number,
-): Promise<HookExecutionResult> {
-  if (reg.handler.type !== 'http') return errorResult('not http', start)
-  const h = reg.handler
-  try {
-    const response = await fetch(h.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...expandedHttpHeaders(h.headers, h.allowedEnvVars) },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-    const stdout = await response.text()
-    return {
-      stdout,
-      stderr: '',
-      exitCode: response.ok ? 0 : 1,
-      outcome: response.ok ? 'success' : 'error',
-      durationMs: Date.now() - start,
-      httpStatus: response.status,
-    }
-  } catch (err) {
-    return errorResult(err instanceof Error ? err.message : String(err), start)
-  }
-}
-
-/** HTTP hooks expand only the variables explicitly allowed in their declaration. */
-export function expandedHttpHeaders(
-  headers: Record<string, string> = {},
-  allowed: string[] = [],
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(headers).map(([name, value]) => [
-      name,
-      value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (_, braced: string, plain: string) =>
-        allowed.includes(braced ?? plain) ? (process.env[braced ?? plain] ?? '') : '',
-      ),
-    ]),
-  )
+function cancelledResult(stderr: string, start: number): HookExecutionResult {
+  return { stdout: '', stderr, exitCode: 130, outcome: 'cancelled', durationMs: Date.now() - start }
 }
 
 function errorResult(msg: string, start: number = Date.now(), reg?: RegisteredHook): HookExecutionResult {

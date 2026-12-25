@@ -6,6 +6,8 @@ import {
   resolveAssistantAuthor,
   type AgentIdentity,
 } from '../conversation/switch-record'
+import { compactionSummary, formatCompaction } from '../conversation/compaction-notice'
+import { asTurnEntry } from '../conversation/turn-entries'
 import { withoutContextBlocks } from './context-block'
 import { resultText, type HandoffTurn } from './handoff-turn'
 
@@ -27,17 +29,19 @@ function ownText(text: string): string {
 
 /** The turn pieces one transcript entry contributes, in order. Side chains
  *  (sub-agents), CLI meta lines, thinking and Bridge's own hidden context
- *  blocks are left out; switch markers become system turns; assistant turns
+ *  blocks are left out; switch markers and compactions become system turns; assistant turns
  *  carry authoring engine/model; tool calls and results are previews. */
 export function entryPieces(
-  e: JsonlEntry,
+  row: JsonlEntry,
   toolNames: Map<string, string>,
   tracked: AgentIdentity | null,
 ): HandoffTurn[] {
+  const e = asTurnEntry(row)
   if (isSwitchEntry(e)) {
     return [{ role: 'system', text: formatSwitchNotice(e, tracked) }]
   }
-  if (e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) return []
+  if (compactionSummary(e)) return [{ role: 'system', text: formatCompaction(e, tracked) }]
+  if (e.isSidechain || e.isMeta || e.isCompactSummary || (e.type !== 'user' && e.type !== 'assistant')) return []
   const content = e.message?.content
   if (content === undefined) return []
   const author = e.type === 'assistant' ? resolveAssistantAuthor(e, tracked).label : undefined

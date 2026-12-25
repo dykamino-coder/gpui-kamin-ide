@@ -1,5 +1,5 @@
 // How much of a transcript a tab keeps resident, and which tabs owe a refill.
-import { heldRows, jsonlEntriesByTab, replaceRows } from './jsonl-store'
+import { heldRows, getJsonlEntries, replaceRows } from './jsonl-store'
 import { activeTabId } from './tabs'
 
 // ── Store memory cap (the OOM backstop) ──────────────────────────────────
@@ -89,7 +89,7 @@ export function oweRefill(tabId: string): void {
  *  for again. */
 export function tabOwesHistory(tabId: string): boolean {
   if (!needsRefill.has(tabId)) return false
-  const entries = jsonlEntriesByTab.value.get(tabId) ?? []
+  const entries = getJsonlEntries(tabId)
   return !entries.some((e) => e.type === 'user' || e.type === 'assistant')
 }
 

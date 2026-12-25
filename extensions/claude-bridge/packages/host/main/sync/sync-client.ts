@@ -4,10 +4,12 @@
 
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
+import { bridgeHome, projectClaudeDir } from '../bridge-home'
+import { userSettingsText } from '../hooks/user-hooks'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
-import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
+import { scopedToolHookPlugins } from './plugin-hooks'
+import { buildPluginSnapshots } from './plugin-snapshot'
 import { publishedProjectHooks, withoutHooks } from './project-hooks'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText } from './component-resources'
@@ -120,22 +122,28 @@ async function localSettings(file: string): Promise<string | undefined> {
   }
 }
 
+/** What the person tells every agent. They may have both files, each brought
+ *  from another program, so neither hides the other as in a project. */
+async function personalInstructions(folder: string): Promise<string | undefined> {
+  const texts = await Promise.all(['CLAUDE.md', 'AGENTS.md'].map((name) => safeReadFile(path.join(folder, name))))
+  const said = new Set(texts.flatMap((text) => text?.trim() ? [text] : []))
+  return said.size ? [...said].join('\n\n') : undefined
+}
+
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
-  const claudeDir = path.join(os.homedir(), '.claude')
+  const home = bridgeHome()
   const componentSources: Record<string, string> = {}
 
   // User skills and plugin skills share one body, hence one resource budget.
-  const localSkills = readEntrypointMd(path.join(claudeDir, 'skills'), 'skills', componentSources, undefined, budget)
-  const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+  const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget)
+  const [skills, agents, commands, plugins, claudeMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
-    readEntrypointMd(path.join(claudeDir, 'agents'), 'agents'),
-    readEntrypointMd(path.join(claudeDir, 'commands'), 'commands', componentSources),
+    readEntrypointMd(home.agents, 'agents'),
+    readEntrypointMd(home.commands, 'commands', componentSources),
     buildPluginSnapshots(undefined, budget, localSkills),
-    safeReadFile(path.join(claudeDir, 'settings.json')),
-    safeReadFile(path.join(claudeDir, 'CLAUDE.md')),
-    safeReadFile(path.join(claudeDir, 'AGENTS.md')),
+    personalInstructions(home.root),
     scopedToolHookPlugins(),
-    readEntrypointMd(path.join(claudeDir, 'rules'), 'commands'),
+    readEntrypointMd(home.rules, 'commands'),
   ])
   return {
     skills,
@@ -143,18 +151,20 @@ async function userData(budget: ResourceBudget): Promise<SyncUserData> {
     agents,
     commands,
     plugins,
-    settings,
+    settings: userSettingsText(),
     claudeMd,
-    agentsMd,
     toolHookPlugins,
     componentSources: orderedFiles(componentSources),
   }
 }
 
 async function projectData(projectPath: string, budget: ResourceBudget): Promise<SyncProjectData> {
-  const dotClaudeDir = path.join(projectPath, '.claude')
+  const dir = projectClaudeDir(projectPath)
   const componentSources: Record<string, string> = {}
-  const localSkills = readEntrypointMd(path.join(dotClaudeDir, 'skills'), 'skills', componentSources, undefined, budget)
+  const components = async (folder: string, kind: 'skills' | 'agents' | 'commands', sources = {}, resources?: ResourceBudget) =>
+    dir ? readEntrypointMd(path.join(dir, folder), kind, sources, undefined, resources) : {}
+  const inside = async (file: string, read = safeReadFile) => dir ? read(path.join(dir, file)) : undefined
+  const localSkills = components('skills', 'skills', componentSources, budget)
 
   const [
     skills,
@@ -173,17 +183,18 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     plugins,
   ] = await Promise.all([
     localSkills,
-    readEntrypointMd(path.join(dotClaudeDir, 'rules'), 'commands'), // rules: flat .md, treat like commands
-    readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
-    readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
-    safeReadFile(path.join(dotClaudeDir, 'settings.json')),
-    localSettings(path.join(dotClaudeDir, 'settings.local.json')),
+    components('rules', 'commands'), // rules: flat .md, treat like commands
+    components('agents', 'agents'),
+    components('commands', 'commands', componentSources),
+    inside('settings.json'),
+    inside('settings.local.json', localSettings),
     publishedProjectHooks(projectPath),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
-    safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
-    safeReadFile(path.join(projectPath, '.claude.json')),
+    inside('CLAUDE.md'),
+    // In the home folder Claude Code keeps the person's connectors and account in it.
+    dir ? safeReadFile(path.join(projectPath, '.claude.json')) : undefined,
     safeReadFile(path.join(projectPath, 'AGENTS.md')),
-    safeReadFile(path.join(dotClaudeDir, 'AGENTS.md')),
+    inside('AGENTS.md'),
     scopedToolHookPlugins(projectPath),
     buildPluginSnapshots(projectPath, budget, localSkills),
   ])

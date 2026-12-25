@@ -1,10 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// known_marketplaces.json is shared with the Claude Code CLI: Bridge must never
-// replace it with an empty or stale copy.
+// Bridge's list of marketplaces is never replaced with an empty or stale copy.
 
 let release: (() => void) | undefined
 vi.mock('../lib/git-async', () => ({
@@ -14,8 +13,11 @@ vi.mock('../plugins/sub-clone', () => ({ updateInstalledSources: async () => [],
 
 let home = ''
 let before: { HOME?: string; USERPROFILE?: string } = {}
-const file = () => join(home, '.claude', 'plugins', 'known_marketplaces.json')
-const write = (data: unknown) => { mkdirSync(join(home, '.claude', 'plugins'), { recursive: true }); writeFileSync(file(), JSON.stringify(data)) }
+const file = (folder = '.kbridge') => join(home, folder, 'plugins', 'known_marketplaces.json')
+const write = (data: unknown, folder?: string) => {
+  mkdirSync(dirname(file(folder)), { recursive: true })
+  writeFileSync(file(folder), typeof data === 'string' ? data : JSON.stringify(data))
+}
 const entry = (name: string) => {
   const installLocation = join(home, 'checkouts', name)
   mkdirSync(installLocation, { recursive: true })
@@ -37,25 +39,28 @@ afterEach(() => {
 })
 
 describe('known marketplaces file', () => {
-  it('an unreadable file is an error, never an empty list that the next write would save', async () => {
-    const { readKnownMarketplaces } = await import('./known-store')
-    expect(readKnownMarketplaces()).toEqual({})
-    mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
-    writeFileSync(file(), '{ half written')
-    expect(() => readKnownMarketplaces()).toThrow(/could not be read/)
-    expect(readFileSync(file(), 'utf8')).toBe('{ half written')
+  it('keeps an unreadable list aside, never as an empty one that the next write would save', async () => {
+    const { knownMarketplaces, updateOwnMarketplaces } = await import('./known-store')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(knownMarketplaces()).toEqual({})
+    write('{ half written')
+    write({ theirs: entry('theirs') }, '.claude')
+    expect(knownMarketplaces()).toEqual({})
+    updateOwnMarketplaces(known => { known.added = entry('added') })
+    const kept = readdirSync(dirname(file())).find(name => name.includes('.unreadable-'))!
+    expect(readFileSync(join(dirname(file()), kept), 'utf8')).toBe('{ half written')
   })
 
   it('is replaced whole: no temporary file is left and a failed write keeps the previous file', async () => {
-    const { writeKnownMarketplaces } = await import('./known-store')
+    const { updateOwnMarketplaces } = await import('./known-store')
     write({ kept: entry('kept') })
     const previous = readFileSync(file(), 'utf8')
     const fs = await import('node:fs')
     const rename = vi.spyOn(fs.default, 'renameSync').mockImplementationOnce(() => { throw new Error('EPERM') })
-    expect(() => writeKnownMarketplaces({})).toThrow(/EPERM/)
+    expect(() => updateOwnMarketplaces(known => { delete known.kept })).toThrow(/EPERM/)
     rename.mockRestore()
     expect(readFileSync(file(), 'utf8')).toBe(previous)
-    expect(readdirSync(join(home, '.claude', 'plugins')).filter(name => name !== 'known_marketplaces.json')).toEqual([])
+    expect(readdirSync(dirname(file())).filter(name => name !== 'known_marketplaces.json')).toEqual([])
   })
 
   it('a refresh keeps what another writer changed while the pull was running', async () => {
@@ -63,7 +68,7 @@ describe('known marketplaces file', () => {
     write({ slow: entry('slow') })
     const pending = refreshMarketplaceOnce('slow')
     await vi.waitFor(() => expect(release).toBeTypeOf('function'))
-    // The CLI (or another window) adds a marketplace during the pull.
+    // Another window adds a marketplace during the pull.
     const current = JSON.parse(readFileSync(file(), 'utf8'))
     write({ ...current, added: entry('added') })
     release!()

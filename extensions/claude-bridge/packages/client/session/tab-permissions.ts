@@ -11,6 +11,7 @@ interface PendingMcpExecution {
 }
 type PendingPermissionDecision = PermissionDecision | 'cancelled' | 'disconnected'
 import { noteClaudePermissions, noteCollaboration } from './tab-permission-events.js'
+import type { SentRecord } from './sent-record.js'
 import type { StartFields, TabPort } from './tab-ports.js'
 export { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspacePermission as workspaceMode } from './permission-policy.js'
 export type { PermissionSelection } from './permission-policy.js'
@@ -210,7 +211,7 @@ export class TabPermissions implements StartFields {
     this.host.infoChanged()
   }
 
-  permissionNotice(): any[] {
+  permissionNotice(): SentRecord[] {
     return this.permissionResetNotice ? [{ type: 'system', subtype: 'permissions_reset',
       uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`, content: PERMISSION_RESET_NOTICE }] : []
   }

@@ -7,7 +7,7 @@ import { warnLog } from '../logging'
 import { runAntigravityCommand } from './antigravity-catalog'
 import { forgetAntigravityTraces } from './antigravity-forget'
 import { prepareAntigravityHome } from './antigravity-home'
-import { hasAntigravitySteps } from './antigravity-journal'
+import { hasAntigravitySteps } from './antigravity-database'
 import { savedTranscript, transcriptPointer, validAntigravityId } from './antigravity-transcript-path'
 import { ConversationDeletionError } from './deletion-error'
 

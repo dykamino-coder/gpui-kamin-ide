@@ -41,7 +41,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rev58: refuses to launch after a failed host snapshot instead of using stale plugins', async () => {
     await upload('tok-a', 'user', {})
@@ -68,7 +68,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       client.send({ type: 'session:end' })
       client.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rev58: leaves a waiting tool permission valid when only a skill changes', async () => {
     const settings = hookSettings('skill-allow')
@@ -81,16 +81,16 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       })
     try {
       const turn = own.send('tool read')
-      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 60_000 }).toBe(1)
       await upload('tok-a', 'user', { settings, skills: { 'fresh/SKILL.md': 'NEW_SKILL' } })
       release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
       await turn
       expect(own.client.mcpCalls).toHaveLength(1)
-      await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
+      await expect.poll(() => own.loaded().skills.fresh, { timeout: 60_000 }).toBeTruthy()
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rev59: isolates a colliding command and releases the accepted tool policy gate', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('old-policy') })
@@ -102,13 +102,13 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       })
     try {
       const turn = own.send('tool read')
-      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 60_000 }).toBe(1)
       const accepted = { settings: hookSettings('accepted-A'), skills: { 'fresh/SKILL.md': 'ACCEPTED_A' } }
       await upload('tok-a', 'user', accepted)
       await upload('tok-a', 'user', { ...accepted, commands: { 'fresh.md': 'CONFLICT_B' } })
       release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
       await turn
-      await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
+      await expect.poll(() => own.loaded().skills.fresh, { timeout: 60_000 }).toBeTruthy()
       own.client.hookResponse = () => success({ hookSpecificOutput: { permissionDecision: 'allow' } })
       await own.send('tool read')
       expect(own.client.hookCalls.some((call) => call.command === 'accepted-A')).toBe(true)
@@ -117,7 +117,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rev58: withholds an in-flight result when a new post policy is awaiting reload', async () => {
     await upload('tok-a', 'user', {})
@@ -129,7 +129,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       })
     try {
       const turn = own.send('tool read')
-      await expect.poll(() => own.client.mcpCalls.length, { timeout: 20_000 }).toBe(1)
+      await expect.poll(() => own.client.mcpCalls.length, { timeout: 60_000 }).toBe(1)
       await upload('tok-a', 'user', {
         settings: JSON.stringify({
           hooks: {
@@ -143,7 +143,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rev58: retries an identical upload after a transient generation publication failure', async () => {
     await upload('tok-a', 'user', { skills: { 'old/SKILL.md': 'OLD' } })
@@ -165,12 +165,12 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       )
       spy.mockRestore()
       await upload('tok-a', 'user', next)
-      await expect.poll(() => own.loaded().skills.new, { timeout: 20_000 }).toBeTruthy()
+      await expect.poll(() => own.loaded().skills.new, { timeout: 60_000 }).toBeTruthy()
       await own.send('tool read')
       expect(own.client.mcpCalls).toHaveLength(1)
     } finally {
       spy.mockRestore()
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 })

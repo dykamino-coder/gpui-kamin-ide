@@ -154,19 +154,19 @@ export class NativeSubmissions {
 
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds: Set<string>): Array<{ tabId: string; draft: DraftRef }> {
-    const sent = this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
+    const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
     for (const tabId of tabIds) this.settleFromDisk(tabId)
     return sent
   }
 
   private settleFromDisk(tabId: string): void {
     const read = this.ctx.transcriptOnDisk
-    if (!read || !this.presentation.awaitsDisk(tabId)) return
+    if (!read || !this.presentation.restored.awaitsDisk(tabId)) return
     const settle = (entries: readonly QueueEntry[]) => {
-      this.presentation.settleRestored(tabId, entries)
+      this.presentation.restored.settle(tabId, entries)
       // What the transcript does not show is settled by the server's list:
       // a chat left dormant by the restart attaches for it (no resend).
-      if (this.presentation.awaitsServer(tabId)) this.ctx.attach?.(tabId)
+      if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId)
     }
     let pending: Promise<readonly QueueEntry[]>
     try {
@@ -222,8 +222,8 @@ export class NativeSubmissions {
     this.storage.restoring = new Map([[chat, tabId]])
     let drafts: DraftRef[]
     try {
-      drafts = this.presentation
-        .restore(new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk })
+      drafts = this.presentation.restored
+        .load(new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk })
         .map((item) => item.draft)
     } finally {
       this.storage.restoring = undefined

@@ -15,6 +15,7 @@ import { registerHooksIPC } from './main/ipc/hooks'
 import { registerLogsIPC } from './main/ipc/logs'
 import { registerMarketplaceIPC } from './main/ipc/marketplaces'
 import { registerMcpIPC } from './main/ipc/mcp'
+import { registerSourcesIPC } from './main/ipc/sources'
 import { registerMonitorsIPC } from './main/ipc/monitors'
 import { registerPluginsIPC } from './main/ipc/plugins'
 import { registerSessionsIPC } from './main/ipc/sessions'
@@ -23,7 +24,9 @@ import { registerSyncIPC } from './main/ipc/sync'
 import { registerTabsIPC } from './main/ipc/tabs'
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
 import type { McpServerManager } from './main/mcp/manager'
-import { cancelTabQuestions, disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
+import { randomUUID } from 'crypto'
+import { cancelTabQuestions } from './main/mcp/tools/question-cards'
+import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
 import { messageLedgers } from './message-ledgers'
@@ -95,7 +98,10 @@ export class BridgeHost extends PageHost {
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
     setupUiTools(window, () => tabs.getActiveTabId(),
       tabId => planApprovalFor(() => tabs.getConnection(tabId)),
-      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false)
+      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, {
+        conversation: tabId => tabs.getConnection(tabId)?.getConversationId() ?? undefined,
+        send: (tabId, text) => tabs.acts.submitText(tabId, text, randomUUID()),
+      })
     this.releases.push(() => disposeUiTools(window))
   }
 
@@ -132,6 +138,7 @@ export class BridgeHost extends PageHost {
     const reloadPlugins = registerPluginsIPC({
       reloadPluginRuntime: this.plugins.reload, compatibility: { config, servers: () => connectors.getServers() },
     })
+    registerSourcesIPC(reloadPlugins, configStore.firstUse)
     this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window))
     registerSyncIPC({ configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!ownMachine })
     registerCoreIpc(context, configStore, tabs)

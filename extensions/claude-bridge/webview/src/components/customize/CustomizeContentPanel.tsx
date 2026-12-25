@@ -21,7 +21,7 @@ export function CustomizeContentPanel(): JSX.Element | null {
   const Body = section.Component
 
   return (
-    <div class={styles.container}>
+    <div class={section.ownScroll ? `${styles.container} ${styles.bounded}` : styles.container}>
       <Body />
     </div>
   )

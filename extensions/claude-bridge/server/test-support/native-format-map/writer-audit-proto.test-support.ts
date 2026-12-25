@@ -3,10 +3,12 @@
 // step-type → payload mappings, proto2 required fields and writer-required
 // proto3 fields from managed-cli.json + verified decision tables.
 import Database from 'better-sqlite3'
-import { ANTIGRAVITY_BRIDGE_RECEIPT_TABLES } from '../../src/core/pty/antigravity-journal.js'
 import { effectiveFieldDecision, type EngineDecisionTable } from './field-decisions.js'
 import type { Capture, Field } from './model.js'
 import { wire } from './protobuf.js'
+
+/** What Bridge itself keeps in the same file: its receipts of imports and of their migrations. */
+const BRIDGE_TABLES: ReadonlySet<string> = new Set(['bridge_imports', 'bridge_import_migrations'])
 
 type ProtoRaw = Array<{ number: number; value: number | string }>
 
@@ -188,7 +190,7 @@ export function auditAntigravityWrittenDb(capture: Capture, dbPath: string, tabl
       db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>
     ).map((r) => r.name)
     for (const t of tables) {
-      if (!nativeTables.has(t) && !ANTIGRAVITY_BRIDGE_RECEIPT_TABLES.has(t)) {
+      if (!nativeTables.has(t) && !BRIDGE_TABLES.has(t)) {
         problems.push(`antigravity: unexpected SQLite table '${t}'`)
       } else if (nativeTables.has(t)) {
         const expectedCols = new Set(sqliteSchema[t] ?? [])

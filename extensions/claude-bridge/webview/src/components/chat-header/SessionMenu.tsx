@@ -8,6 +8,7 @@ import { activeTabId, pinnedTabs } from '../../signals/tabs'
 import { savedSessionsSignal } from '../../signals/saved-sessions'
 import { deleteConversation } from '../../hooks/useSavedSessions'
 import { showToast } from '../../signals/toasts'
+import { askToConfirm } from '../../signals/confirm'
 import { SESSION_MENU, type SessionMenuAction, type SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import './session-menu.css'
 import { showSystemLines } from '../../signals/turn-steps'
@@ -67,10 +68,8 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     close()
     try {
       if (action === 'delete') {
-        const confirm = (window as unknown as { __showConfirmModal?: (options: object) => Promise<boolean> }).__showConfirmModal
-        if (!confirm) throw new Error('Confirmation is unavailable.')
-        if (!await confirm({ title: 'Delete session?', bodyHtml: 'This will close the session and permanently delete its conversation history from the server. Project files will be kept.',
-          isDanger: true, confirmLabel: 'Delete session' })) return
+        if (!await askToConfirm({ title: 'Delete session?', text: 'This will close the session and permanently delete its conversation history from the server. Project files will be kept.',
+          confirmLabel: 'Delete session' })) return
       }
       if (activeTabId.peek() !== tabId) return
       if (browser) {

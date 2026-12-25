@@ -1,14 +1,13 @@
 // A synced declaration is a session snapshot. Confirm the command against
 // this profile at execution time, including plugin enablement and approvals.
-import fs from 'node:fs/promises'
-import path from 'node:path'
-import os from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-snapshot'
+import { collectPluginHooks } from '../plugins/hook-declarations'
+import { filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-hooks'
 import { approvedProjectHooks } from '../sync/project-hooks'
 import type { HookExecuteRequest } from './executor'
+import { userHooks } from './user-hooks'
 
 interface Declaration {
   source: 'user' | 'project' | 'plugin'
@@ -17,23 +16,19 @@ interface Declaration {
 }
 
 export async function verifyCodexToolHook(req: HookExecuteRequest, declaration: Declaration, cwd?: string): Promise<string | undefined> {
-  const settingsPath = path.join(os.homedir(), '.claude', 'settings.json')
-  let settings
-  try {
-    settings = JSON.parse(await fs.readFile(settingsPath, 'utf-8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Cannot verify the current hook settings')
-  }
+  const user = userHooks()
+  if (user.broken) throw new Error('Cannot verify the current hook settings')
+  const off = user.settings.disableAllHooks === true
   let verifiedPluginRoot: string | undefined
   let hooks: Record<string, unknown[]> | undefined
-  if (!settings?.disableAllHooks && declaration.source === 'user' && !req.pluginId) hooks = settings?.hooks
-  if (!settings?.disableAllHooks && declaration.source === 'project' && !req.pluginId && cwd) hooks = await approvedProjectHooks(cwd)
-  if (!settings?.disableAllHooks && declaration.source === 'plugin' && req.pluginId) {
+  if (!off && declaration.source === 'user' && !req.pluginId) hooks = user.hooks as Record<string, unknown[]>
+  if (!off && declaration.source === 'project' && !req.pluginId && cwd) hooks = await approvedProjectHooks(cwd)
+  if (!off && declaration.source === 'plugin' && req.pluginId) {
     const plugin = (await listEnabledInstalledPlugins({cwd})).find((p) => p.key === req.pluginId)
     if (plugin) {
       verifiedPluginRoot = plugin.installPath
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
-      const actual = await collectPluginHooks(plugin.installPath, manifest)
+      const actual = collectPluginHooks(plugin.installPath, manifest)
       hooks = rewritePluginMcpMatchers(plugin.name, filterApprovedHooks(plugin.key, actual))
     }
   }

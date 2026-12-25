@@ -13,7 +13,7 @@ async function prepare({ root, home }) {
     await writeFile(file, typeof value === 'string' ? value : JSON.stringify(value))
   }
   const dir = path.join(root, 'market')
-  await put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+  await put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
     fixture: { installLocation: dir, source: { source: 'directory', path: dir }, autoUpdate: false },
   })
   const plugins = ['base', 'sample'].map(name => ({ name, source: './plugins/' + name }))
@@ -108,6 +108,25 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.deepEqual(names(await call('listMarketplaces')), ['fixture'])
     assert.equal(await readFile(file, 'utf8'), 'keep')
   })
+  // The chat stays in the page behind Customize, with a window of its own for such questions.
+  await call('addMarketplace', 'another', path.join(fixture.root, 'local'))
+  await page.getByRole('button', { name: 'Customize', exact: true }).click()
+  await page.locator('#sidebar-plugins-item').click()
+  await page.getByRole('button', { name: 'Personal', exact: true }).click()
+  const question = page.getByRole('dialog', { name: 'Remove marketplace?' })
+  const remove = async () => {
+    await page.getByText('···', { exact: true }).last().click()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await question.getByText('Remove the marketplace "another"').waitFor()
+  }
+  await remove()
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await question.waitFor({ state: 'detached' })
+  assert.deepEqual(names(await call('listMarketplaces')), ['another', 'fixture'])
+  await remove()
+  await question.getByRole('button', { name: 'Remove' }).click()
+  await question.waitFor({ state: 'detached' })
+  await page.waitForFunction(async () => (await window.kaminBridge.listMarketplaces()).length === 1)
   await evidence.prove('retry', async () => {
     const missing = await call('retryPluginSource', 'missing', 'fixture')
     assert.equal(missing.ok, false)
@@ -141,7 +160,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     const options = await call('getPluginOptionsSchema', id)
     assert.deepEqual(options.values, { label: 'public' })
     assert.deepEqual(options.sensitiveKeys, ['privateValue'])
-    assert.ok(!(await readFile(path.join(fixture.root, 'home/.claude/settings.json'), 'utf8')).includes('test-only-private'))
+    assert.ok(!(await readFile(path.join(fixture.root, 'home/.kbridge/settings.json'), 'utf8')).includes('test-only-private'))
   })
   await evidence.prove('refresh', async () => {
     assert.equal((await call('setPluginEnabled', 'base@fixture', false)).ok, false)
@@ -157,7 +176,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     await assert.rejects(text(cacheDir), { code: 'ENOENT' })
   })
   await evidence.prove('auth', async () => {
-    const registry = path.join(fixture.root, 'home/.claude/plugins/known_marketplaces.json')
+    const registry = path.join(fixture.root, 'home/.kbridge/plugins/known_marketplaces.json')
     const read = async () => JSON.parse(await readFile(registry, 'utf8'))
     const known = await read()
     assert.equal((await call('setMarketplaceAuth', 'fixture', { token: 'unused' })).ok, false)

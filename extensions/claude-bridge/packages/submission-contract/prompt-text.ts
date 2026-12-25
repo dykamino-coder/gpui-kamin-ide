@@ -68,13 +68,11 @@ interface PromptSource extends TranscriptScope {
 
 export function mainPromptText(row: PromptSource): string | undefined {
   if (!isMainTranscriptRow(row)) return
-  if (row.type === 'attachment') {
-    const attachment = row.attachment
-    if (attachment?.type === 'queued_command' && typeof attachment.prompt === 'string') return attachment.prompt
-    return
-  }
-  if (row.type !== 'user') return
-  const content = row.message?.content
+  // A message given to a running turn is an attachment. With a pasted picture its
+  // prompt is a list of blocks, like the content of a user row.
+  const delivered = row.type === 'attachment' && row.attachment?.type === 'queued_command'
+  if (!delivered && row.type !== 'user') return
+  const content = delivered ? row.attachment!.prompt : row.message?.content
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return
   const texts: string[] = []

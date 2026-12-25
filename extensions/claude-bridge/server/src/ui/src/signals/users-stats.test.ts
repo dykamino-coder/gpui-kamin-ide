@@ -29,6 +29,7 @@ it('discards pending roster/cards responses across engine switches and resets af
       async () => new Response(JSON.stringify({ revision: 'codex-rev', cards: { '*': { sessions: 2 } } })),
     )
   vi.stubGlobal('fetch', fetchCards)
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
   getUsers
     .mockReturnValueOnce(oldUsers.promise)
     .mockResolvedValue({ list: [{ userName: 'codex-user' }], building: null })

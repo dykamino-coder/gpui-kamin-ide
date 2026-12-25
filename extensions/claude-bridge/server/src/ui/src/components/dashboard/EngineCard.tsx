@@ -82,14 +82,14 @@ export function EngineCard({
   )
   const canLogout =
     !!logoutCommand && engine.cli.available && (deviceLogin ? !!account.loggedIn : engine.enabled && engine.runnable)
-  const logout = () => {
+  const logout = async () => {
     if (!canLogout || !logoutCommand) return
     // The device account asks in its own signOut, the same question.
     if ('account' in logoutCommand) {
       void device.signOut()
       return
     }
-    if (!confirmSignOut(engine.displayName)) return
+    if (!(await confirmSignOut(engine.displayName))) return
     requestedTerminalCommand.value = { engine: engine.id, command: logoutCommand.launch }
     navigateToConsole()
   }
@@ -137,7 +137,7 @@ export function EngineCard({
               data-primary={false}
               type="button"
               disabled={!canLogout || device.busy}
-              onClick={logout}
+              onClick={() => void logout()}
             >
               <i class={busyIcon('fa-solid fa-right-from-bracket')} aria-hidden="true" />
               Sign out

@@ -1,15 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  bashExecute,
-  killBackgroundShell,
-  powerShellExecute,
-  backgroundShellSnapshot,
-  localBackgroundShellSnapshot,
-  readBackgroundOutput,
-  stopBackgroundShellForOwner,
-} from './shell'
+import { bashExecute, powerShellExecute } from './shell'
+import { killBackgroundShell, readBackgroundOutput } from './shell-background-tools'
+import { backgroundShellSnapshot, localBackgroundShellSnapshot, stopBackgroundShellForOwner } from './shell-background-panel'
 
 const mock = vi.hoisted(() => ({ foreground: vi.fn(), spawn: vi.fn(), bins: vi.fn(async () => [] as string[]) }))
 vi.mock('./shell-foreground', () => ({

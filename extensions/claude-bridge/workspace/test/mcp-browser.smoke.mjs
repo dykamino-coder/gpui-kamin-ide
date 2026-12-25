@@ -58,7 +58,7 @@ test('shared browser MCP APIs, two-page events and zero-page external execution'
       }
     }
   }
-  const persisted = async () => JSON.parse(await readFile(path.join(fixture.root, 'home', '.claude.json'), 'utf8')).mcpServers
+  const persisted = async () => JSON.parse(await readFile(path.join(fixture.root, 'home', '.kbridge/mcp.json'), 'utf8')).mcpServers
   const proof = mcpBrowserEvidence()
   await proof.prove('external', async () => {
     const url = 'https://example.invalid/bridge'

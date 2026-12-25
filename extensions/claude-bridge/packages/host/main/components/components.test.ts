@@ -17,7 +17,7 @@ function put(relative: string, content: unknown): void {
 
 /** One installed plugin, `kit@local`, with these files. */
 function plugin(files: Record<string, unknown>): void {
-  put('.claude/plugins/installed_plugins.json', {
+  put('.kbridge/plugins/installed_plugins.json', {
     version: 2,
     plugins: { 'kit@local': [{ scope: 'user', installPath: path.join(root, 'kit') }] },
   })
@@ -26,7 +26,7 @@ function plugin(files: Record<string, unknown>): void {
 }
 
 const skills = () =>
-  scanSkills(project(), { projectClaudeDir: null, userClaudeDir: path.join(root, '.claude') }).then((rows) =>
+  scanSkills(project(), { projectClaudeDir: null, userDir: path.join(root, '.kbridge') }).then((rows) =>
     rows.map(({ name, description, source }) => ({ name, description, source })),
   )
 

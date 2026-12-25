@@ -1,10 +1,10 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import os from 'node:os'
-import path from 'node:path'
+import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { scanAgents } from '../components/agents'
 import { scanOutputStyles } from '../components/output-styles'
 import { scanSkills } from '../components/skills'
+import { resetSyncTimers } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import { readCatalogText } from './catalog-read'
 import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
@@ -21,10 +21,16 @@ export function invalidateSkillsCache(): void {
   skillsCache = undefined
 }
 
+/** The page's list and the next chat both read the folders anew. */
+function skillsChanged(): void {
+  invalidateSkillsCache()
+  resetSyncTimers()
+}
+
 function skillRoots(cwd: string | null): SkillRoots {
   return {
-    projectClaudeDir: cwd ? path.join(cwd, '.claude') : null,
-    userClaudeDir: path.join(os.homedir(), '.claude'),
+    projectClaudeDir: cwd ? projectClaudeDir(cwd) : null,
+    userDir: bridgeHome().root,
   }
 }
 
@@ -71,22 +77,19 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
 
   ipcMain.handle('skills:create', (_event: IpcMainInvokeEvent, name: string, content: string) => {
     const created = createSkillFile(skillRoots(ctx.getUserCwd()), name, content)
-    invalidateSkillsCache()
+    skillsChanged()
     return created
   })
 
   ipcMain.handle('skills:delete', (_event: IpcMainInvokeEvent, skillPath: string) => {
     deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath)
-    invalidateSkillsCache()
+    skillsChanged()
   })
 
-  ipcMain.handle('skills:open', (_event: IpcMainInvokeEvent, filePath: string) => {
-    shell.openPath(filePath)
-  })
+  ipcMain.handle('skills:open', (_event: IpcMainInvokeEvent, filePath: string) => shell.openPath(filePath))
 
-  ipcMain.handle('skills:show-in-folder', (_event: IpcMainInvokeEvent, filePath: string) => {
-    shell.showItemInFolder(filePath)
-  })
+  ipcMain.handle('skills:show-in-folder', (_event: IpcMainInvokeEvent, filePath: string) =>
+    shell.showItemInFolder(filePath))
 
   ipcMain.handle('skills:read', async (_event: IpcMainInvokeEvent, filePath: string) => {
     try {

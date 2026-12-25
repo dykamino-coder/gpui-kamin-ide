@@ -52,13 +52,10 @@ function coreCtx<S extends TabSocket>(tab: TabSession<S>): CoreCtx {
     },
     adoptConversationId: (id, revision, sessionId) => core.adopt(id, revision, sessionId),
     scheduleReconnect: () => link.scheduleReconnect(),
-    resetReconnectAttempt: () => {
-      link.armStability()
+    noteRefusal: (error, retry) => {
+      core.refused(error, retry)
     },
-    identityCreated: () => {
-      core.identity.created()
-    },
-    noteSessionExit: () => core.exited(),
+    noteSessionExit: (code) => core.exited(code),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {

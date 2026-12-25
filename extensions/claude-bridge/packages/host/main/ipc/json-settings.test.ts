@@ -17,8 +17,8 @@ let root: string, settings: string, store: string
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-json-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
-  settings = path.join(root, '.claude', 'settings.json')
-  store = path.join(root, '.claude', '.credentials.json')
+  settings = path.join(root, '.kbridge', 'settings.json')
+  store = path.join(root, '.kbridge', 'credentials.json')
   registerOptionsHandlers(async () => {})
 })
 afterEach(() => {
@@ -47,7 +47,7 @@ it.skipIf(process.platform === 'win32')('preserves a linked file and creates pri
 it('checks both plugin files before migrating a legacy option', async () => {
   const id = 'fixture@local'
   const save = () => handlers.get('plugins:save-options')!({}, id, {})
-  writeJsonAtomic(path.join(root, '.claude/plugins/installed_plugins.json'), { plugins: { [id]: [{ installPath: root }] } })
+  writeJsonAtomic(path.join(root, '.kbridge/plugins/installed_plugins.json'), { plugins: { [id]: [{ installPath: root }] } })
   const original = { pluginConfigs: { [id]: { options: { legacy: 'synthetic' } } }, unrelated: 42 }
   writeJsonAtomic(settings, original)
   fs.writeFileSync(store, '{"test":')
@@ -57,5 +57,5 @@ it('checks both plugin files before migrating a legacy option', async () => {
   writeJsonAtomic(store, { other: true })
   await save()
   expect(readJsonObject(store)).toEqual({ other: true, pluginSecrets: { [id]: { legacy: 'synthetic' } } })
-  expect(readJsonObject(settings)).toEqual({ unrelated: 42, pluginConfigs: { [id]: { options: {} } } })
+  expect(readJsonObject(settings)).toEqual({ pluginConfigs: { [id]: { options: {} } }, unrelated: 42 })
 })

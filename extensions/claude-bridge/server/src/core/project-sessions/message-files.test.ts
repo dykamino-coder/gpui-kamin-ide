@@ -95,6 +95,25 @@ it('recovers verified queued commands but leaves edited receipts untouched', asy
   expect(body).toContain('writer #0')
   expect(body).not.toContain('writer #1')
 })
+it('reads what was said to a running turn as a message of the user', async () => {
+  const said = (prompt: unknown, extra: object = {}) => ({
+    type: 'attachment',
+    timestamp: at(1),
+    attachment: { type: 'queued_command', commandMode: 'prompt', prompt, ...extra },
+  })
+  const rows = [
+    user('first', at(0)),
+    said([
+      { type: 'text', text: 'look at this' },
+      { type: 'image', source: {} },
+    ]),
+    said('a word of an agent', { isMeta: true, origin: { kind: 'peer' } }),
+  ]
+  addConversation(layout, 'owner', '/work', 'writer', rows)
+  const { body } = await call('project_session_read', { session_id: 'writer' })
+  expect(body).toContain('look at this\n[image]')
+  expect(body).not.toContain('a word of an agent')
+})
 it('never resolves a receipt against another chat, a subagent or a foreign project', async () => {
   const { settingsDir, receipt, file, slugDir } = await fixture()
   const foreign = addConversation(layout, 'owner', '/elsewhere', 'foreign', [])

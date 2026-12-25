@@ -41,11 +41,10 @@ export interface SyncUserData {
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string>   // relativePath → fileContent
   agents: Record<string, string>
-  commands: Record<string, string> // ~/.claude/commands/*.md — custom slash commands
+  commands: Record<string, string> // ~/.kbridge/commands/*.md — custom slash commands
   plugins: Record<string, SyncPluginData> // pluginId → namespaced proxy-plugin snapshot
   settings?: string
-  claudeMd?: string
-  agentsMd?: string        // ~/.claude/AGENTS.md (applied only without a user CLAUDE.md)
+  claudeMd?: string        // CLAUDE.md and AGENTS.md of ~/.kbridge together
 }
 
 export interface SyncProjectData {

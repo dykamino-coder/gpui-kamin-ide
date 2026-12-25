@@ -1,11 +1,11 @@
-// The user's choice about what this client uploads of `~/.claude` and of each
+// The user's choice about what this client uploads of `~/.kbridge` and of each
 // project's `.claude` to the Bridge server (sync-client.ts): the whole upload
 // on or off, and which categories it carries. Every upload path goes through
 // publishSync, which reads this choice at the moment it collects the files. A
 // category that is off is sent empty (a map) or absent (a file), so the server
 // replaces its earlier copy instead of keeping it.
-import fs from 'node:fs'
 import path from 'node:path'
+import { SettingsFile } from '../settings-file'
 import type { SyncProjectData, SyncUserData } from '../../shared/sync-types'
 
 export const HOME_SYNC_CATEGORIES = [
@@ -14,7 +14,7 @@ export const HOME_SYNC_CATEGORIES = [
   { id: 'commands', label: 'Commands' },
   { id: 'rules', label: 'Rules' },
   { id: 'instructions', label: 'CLAUDE.md and AGENTS.md' },
-  { id: 'settings', label: "settings.json (hooks, permissions) and the project's .claude.json" },
+  { id: 'settings', label: "Hooks, status line and the project's settings" },
   { id: 'plugins', label: 'Plugins and their hooks' },
 ] as const
 
@@ -36,21 +36,20 @@ export interface HomeSyncStore {
 
 /** The client's own file beside its config (`home-sync.json` in its storage). */
 export function fileHomeSyncStore(storageDir: string): HomeSyncStore {
-  const file = path.join(storageDir, 'home-sync.json')
+  const file = new SettingsFile(path.join(storageDir, 'home-sync.json'),
+    'Nothing is uploaded until you choose again in Customize → Synced data.')
+  // The user may have switched the upload off: a choice that cannot be read is
+  // never the default (all on).
   const read = (): Record<string, unknown> => {
-    try {
-      const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-      return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-    } catch {
-      return {}
-    }
+    const stored = file.read()
+    if (stored !== 'unreadable') return stored ?? {}
+    const off = { [KEY]: { enabled: false } }
+    file.write(off)
+    return off
   }
   return {
     section: key => read()[key],
-    setSection: (key, value) => {
-      fs.mkdirSync(storageDir, { recursive: true })
-      fs.writeFileSync(file, JSON.stringify({ ...read(), [key]: value }, null, 2))
-    },
+    setSection: (key, value) => { file.write({ ...read(), [key]: value }) },
   }
 }
 
@@ -62,7 +61,7 @@ export function bindHomeSyncStore(next: HomeSyncStore | null): void {
   store = next
 }
 
-/** The stored choice; anything unreadable counts as the default (all on). */
+/** The stored choice; without one everything is on. */
 export function homeSyncSettings(): HomeSyncSettings {
   const raw = (store?.section(KEY) ?? {}) as Partial<Record<keyof HomeSyncSettings, unknown>>
   const off = Array.isArray(raw.off) ? raw.off.filter((id): id is HomeSyncCategory => IDS.has(id as string)) : []

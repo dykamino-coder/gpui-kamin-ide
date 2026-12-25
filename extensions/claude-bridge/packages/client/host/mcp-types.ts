@@ -12,7 +12,7 @@ export interface McpCall {
   preparation?: boolean
   /** A legacy renderer already answered it. */
   rendererSettled?: boolean
-  controller?: { abort(): void; signal: { aborted: boolean } }
+  controller?: { abort(reason?: unknown): void; signal: { aborted: boolean } }
   output?: { last(): string }
   finishPermissionHook?: (ask: boolean, reason?: string) => void
   finishTaskHook?: (allowed: boolean, reason?: string) => void
