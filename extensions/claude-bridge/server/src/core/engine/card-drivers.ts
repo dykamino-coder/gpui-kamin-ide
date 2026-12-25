@@ -72,7 +72,7 @@ export const claudeCardDriver: EngineAdminDriver = {
 export const codexCardDriver: EngineAdminDriver = {
   async account(fresh) {
     const runtime = (await import('../codex/codex-runtime')).codexRuntime()
-    const status = await runtime.accountStatus({ fresh })
+    const status = await runtime.account.status({ fresh })
     return {
       loggedIn: status.checkFailed ? null : status.loggedIn,
       error: status.checkFailed ? (status.error?.message ?? 'ChatGPT account check failed') : null,
@@ -86,8 +86,8 @@ export const codexCardDriver: EngineAdminDriver = {
     let quotasAt: string
     let modelsAt: string
     const [models, limits] = await Promise.all([
-      runtime
-        .recentModelObservation()
+      runtime.models
+        .recent()
         .catch(() => null)
         .then((value) => {
           modelsAt = value?.observedAt ?? observationTime()

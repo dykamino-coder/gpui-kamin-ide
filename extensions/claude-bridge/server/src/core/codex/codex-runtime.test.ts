@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CodexRuntime, codexStatus, codexUnavailableReason, parseCodexVersion } from './codex-runtime'
+import { codexStatus, codexUnavailableReason, parseCodexVersion } from './availability'
+import { CodexRuntime } from './codex-runtime'
 import { classifyCodexError, type CodexErrorInfo } from './codex-errors'
 import type { CodexNetworkReport } from './network-probe'
 
@@ -77,7 +78,7 @@ describe('codex account read that fails on the network', () => {
       }),
     )
     const runtime = new CodexRuntime({ home: '/tmp/bridge-codex-test', env: {}, startHost: blocked, probeNetwork })
-    const status = await runtime.accountStatus()
+    const status = await runtime.account.status()
     expect(status.loggedIn).toBe(false)
     expect(status.checkFailed).toBe(true)
     expect(status.error).toEqual({
@@ -95,7 +96,7 @@ describe('codex account read that fails on the network', () => {
       startHost: blocked,
       probeNetwork: async () => report(null),
     })
-    const status = await runtime.accountStatus()
+    const status = await runtime.account.status()
     expect(status.checkFailed).toBe(true)
     expect(status.error?.detail).toBe('workspace routing discovery failed')
   })
@@ -108,7 +109,7 @@ describe('codex account read that fails on the network', () => {
     }
     const probeNetwork = vi.fn(async () => report(denied))
     const runtime = new CodexRuntime({ home: '/tmp/bridge-codex-test', env: {}, startHost: blocked, probeNetwork })
-    const info = await runtime.explainFailure(
+    const info = await runtime.network.explain(
       classifyCodexError('device code request failed with status 403 Forbidden'),
     )
     expect(info).toEqual({
@@ -116,10 +117,10 @@ describe('codex account read that fails on the network', () => {
       message: denied.message,
       detail: `device code request failed with status 403 Forbidden; ${denied.detail}`,
     })
-    await runtime.networkReport()
+    await runtime.network.report()
     expect(probeNetwork).toHaveBeenCalledTimes(1)
     // A cause codex already names is not re-probed.
-    expect((await runtime.explainFailure(classifyCodexError('407 Proxy Authentication Required'))).kind).toBe(
+    expect((await runtime.network.explain(classifyCodexError('407 Proxy Authentication Required'))).kind).toBe(
       'proxy-auth',
     )
     expect(probeNetwork).toHaveBeenCalledTimes(1)

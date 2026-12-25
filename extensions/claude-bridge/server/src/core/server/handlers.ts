@@ -19,7 +19,7 @@ export async function handleHealth(c: Context) {
   const codexNetwork =
     c.req.query('probe') === 'codex'
       ? await codexRuntime()
-          .networkReport()
+          .network.report()
           .catch(() => undefined)
       : undefined
 

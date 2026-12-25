@@ -78,7 +78,7 @@ describe('codex: its own count of its context window', () => {
       new CodexSessionBinding(
         { engine: 'codex', settingsDir: dir, clients: new Set() } as any,
         agent as any,
-        { rateLimits: async () => null, knownModel: () => undefined } as any,
+        { account: { limits: async () => null }, models: { known: () => undefined } } as any,
         file,
       )
       emit({ ...report, at: report.at + 1 })

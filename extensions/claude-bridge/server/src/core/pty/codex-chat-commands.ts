@@ -96,7 +96,7 @@ async function plan(binding: CodexSessionBinding, args: string, submissionId: st
 
 /** A returned text is the command's answer in the chat. */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
-  model: async ({ session, runtime }, args) => codexModelCommand(session, args, await runtime.models()),
+  model: async ({ session, runtime }, args) => codexModelCommand(session, args, await runtime.models.list()),
   compact,
   rename,
   // A new thread in this chat (thread/start).

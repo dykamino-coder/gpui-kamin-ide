@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto'
 import type { CodexAgentSession, TurnContext } from '../codex/codex-session'
 import type { CodexRuntime } from '../codex/codex-runtime'
+import type { CodexModels } from '../codex/models'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
 import type { PtySession } from '../types/pty'
 import { loadCodexChoice, writeCodexChoice } from './codex-choice'
@@ -34,13 +35,9 @@ export function modelLine(model: string | null | undefined, effort: string | nul
 export function effectiveEffort(
   model: string | null | undefined,
   effort: string | null | undefined,
-  catalog: {
-    knownModel(
-      model: string | null | undefined,
-    ): { defaultReasoningEffort: string | null; reasoningEfforts: string[] } | undefined
-  },
+  models: Pick<CodexModels, 'known'>,
 ): string | undefined {
-  const entry = catalog.knownModel(model)
+  const entry = models.known(model)
   return (
     codexEffort(effort, entry?.reasoningEfforts) ?? codexEffort(entry?.defaultReasoningEffort, entry?.reasoningEfforts)
   )
@@ -100,7 +97,7 @@ export function nextTurnContext(
     loadCodexChoice(settingsDir, threadId)?.context,
     instructions,
     // The effort this turn/start names, so the line never says another one.
-    modelLine(model, agent.reasoningEffort ?? effectiveEffort(model, session.effort, runtime)),
+    modelLine(model, agent.reasoningEffort ?? effectiveEffort(model, session.effort, runtime.models)),
   )
   if (!next) return null
   return {

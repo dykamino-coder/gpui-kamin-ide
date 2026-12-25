@@ -43,7 +43,7 @@ export class CodexInput {
   }
 
   showStatus(text: string, submissionId?: string): void {
-    showCodexStatus(this.chat.runtime.knownAccount(), this.chat.agent, (status) => {
+    showCodexStatus(this.chat.runtime.account.known(), this.chat.agent, (status) => {
       this.receipt(text, submissionId, 'read', undefined, status)
       this.chat.appendSystem(status, 'info')
     })
@@ -98,7 +98,7 @@ export class CodexInput {
       if (this.chat.thread.moving) await this.chat.thread.moving
       // The server's sign-in changed: the next turn runs on the current one.
       await this.chat.thread.leaveReplacedHost()
-      const account = await this.chat.runtime.accountStatus()
+      const account = await this.chat.runtime.account.status()
       if (!account.loggedIn) {
         // A failed account read (proxy 407, untrusted CA, no route) is shown as
         // such — never as "not signed in".

@@ -123,7 +123,7 @@ export async function handleAgentWsMessage(
     sendToClient(ws, { type: 'codex:models', models: [], unavailable: availability.reason })
   } else {
     try {
-      const [models, account] = await Promise.all([runtime.models(), runtime.accountStatus()])
+      const [models, account] = await Promise.all([runtime.models.list(), runtime.account.status()])
       rememberEngineModels('codex', models)
       sendToClient(ws, { type: 'codex:models', models, account })
     } catch (error) {
