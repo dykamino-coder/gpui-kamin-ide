@@ -425,11 +425,6 @@
       "count": 4
     }
   },
-  "src/core/pty/mcp-http-handler.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/pty/mcp-result-size.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
