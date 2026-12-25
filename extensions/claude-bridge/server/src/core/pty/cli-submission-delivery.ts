@@ -3,7 +3,7 @@
 import type { SubmissionQueue } from './cli-submission-queue'
 import { accepted, deferred, dropped } from './cli-submission-outcomes'
 import { handedOff } from './cli-submission-rows'
-import { final, type Submission } from './cli-submission-state'
+import { final, releasePrepared, type Submission } from './cli-submission-state'
 import { getSessionInputSnapshot, sessionInputAllowed, submitCoordinatedText } from './session-input-coordinator'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
@@ -12,12 +12,14 @@ export function deliver(queue: SubmissionQueue, item: Submission, steering: bool
   const { mod } = queue
   if (item.prepare) {
     const prepared = item.prepare()
-    if (Buffer.byteLength(prepared.text) > 131_072)
+    item.prepare = undefined
+    item.released = prepared.released
+    if (Buffer.byteLength(prepared.text) > 131_072) {
+      releasePrepared(item) // the history it was bound to goes with the next message
       return queue.refuse(item, 'Not sent: the message with its history is too long for the terminal.')
+    }
     item.text = prepared.text
     item.accepted = prepared.accepted
-    item.released = prepared.released
-    item.prepare = undefined
   }
   if (!queue.capable || !mod.healthy()) return fallback(queue, item)
   // A slash command stores no prompt row to match: it stays 'sending' until the terminal accepts it
