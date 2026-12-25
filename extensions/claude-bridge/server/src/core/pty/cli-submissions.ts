@@ -42,10 +42,9 @@ export class CliSubmissions {
     private busy: () => boolean,
     abort: () => boolean,
     dialogEpoch: () => string | undefined = () => undefined,
-    justInterrupted: () => boolean = () => false,
-    interrupting: () => boolean = () => false,
+    stop: Pick<TurnControl, 'justEnded' | 'pending'> = { justEnded: () => false, pending: () => false },
   ) {
-    this.turn = { abort, justInterrupted, interrupting }
+    this.turn = { abort, justEnded: () => stop.justEnded(), pending: () => stop.pending() }
     this.queue = new SubmissionQueue(session, mod, busy, dialogEpoch, () => this.changed())
     this.holds = new SubmissionHolds(this.queue)
     this.alarm = new SubmissionAlarm(this.queue, this.holds)
@@ -227,7 +226,7 @@ export class CliSubmissions {
     if (!item) return
     // The CLI may run a message it already held after the interruption: the one
     // that asked for it goes into that turn, like any other.
-    if (item.interrupt && !this.turn.interrupting()) item.interrupt = undefined
+    if (item.interrupt && !this.turn.pending()) item.interrupt = undefined
     if (!item.steer && this.busy() && mayCutIn(item) && cutInByDefault() && queue.offers(item, 'push'))
       item.steer = true
     // A CLI that never showed its first prompt holds nothing for good (launch-phase.ts).

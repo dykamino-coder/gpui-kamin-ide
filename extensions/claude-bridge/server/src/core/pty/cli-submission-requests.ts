@@ -11,9 +11,10 @@ export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the tu
 /** The running turn, as the user's request to interrupt it meets it. */
 export interface TurnControl {
   abort(): boolean
-  justInterrupted(): boolean
+  /** The interrupted work ended a moment ago. */
+  justEnded(): boolean
   /** The interrupted work still runs. */
-  interrupting(): boolean
+  pending(): boolean
 }
 
 /** Runs a client's action; a reason when it cannot. */
@@ -54,7 +55,7 @@ function interrupt(queue: SubmissionQueue, turn: TurnControl, item: Submission):
   const queued = item.state === 'queued'
   if (queued) item.prioritized = true
   const owned = sessionInputPanelOpen(session) || !!session.pendingElicitations?.size
-  const again = queued && !owned && queue.busy() && turn.justInterrupted()
+  const again = queued && !owned && queue.busy() && turn.justEnded()
   if (again || (!owned && turn.abort())) {
     if (queued) item.interrupt = true
     item.warning = again ? (queue.mod.promptWait?.(queue.handOffAt) ?? INTERRUPTED) : INTERRUPTING
