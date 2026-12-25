@@ -38,9 +38,6 @@ export function resendSessionTitle(session: PtySession): void {
   if (!session.sessionTitle) return
   sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
 }
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
 import {
   OUTPUT_DEBOUNCE_MS,
   OUTPUT_MAX_WAIT_MS,
@@ -531,10 +528,11 @@ export function attachOutputDebounce(session: PtySession): void {
         SPIN_SCAN.lastIndex = 0
         while ((sp = SPIN_SCAN.exec(data)) !== null) spinIdx.push(sp.index)
         for (let k = spinIdx.length - 1; k >= 0; k--) {
-          const plain = data
-            .slice(spinIdx[k]!, spinIdx[k]! + STATUS_WINDOW)
-            .replace(ANSI_STRIP_CSI, '')
-            .replace(ANSI_STRIP_OSC, '')
+          const window = data.slice(spinIdx[k]!, spinIdx[k]! + STATUS_WINDOW)
+          // A status has an ellipsis and then a bracket: most glyphs have neither near them.
+          const dots = window.indexOf('…')
+          if (dots < 0 || window.indexOf('(', dots) < 0) continue
+          const plain = window.replace(ANSI_STRIP_CSI, '').replace(ANSI_STRIP_OSC, '')
           const statusMatch = plain.match(STATUS_RE)
           if (statusMatch) {
             statusText = `${statusMatch[1]!.trim()} (${statusMatch[2]!.trim()})`
