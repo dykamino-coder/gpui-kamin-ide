@@ -179,9 +179,9 @@ export class NativeSubmissions {
   }
 
   keptDraft(tabId: string, id: string) { return this.presentation.keptDraft(tabId, id) }
-  openQuestions(): HostFrame[] {
-    return this.presentation.openQuestions()
-  }
+  openQuestions(): HostFrame[] { return this.presentation.openQuestions() }
+  /** Which cards wait for an answer may have changed. */
+  onQuestions(changed: () => void): void { this.presentation.questions.onChange = changed }
   unsettledQuestions(tabId: string) { return this.presentation.unsettledQuestions(tabId) }
 
   /** Every session ended at once (disconnect): nothing of them stays. */

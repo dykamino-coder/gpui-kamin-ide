@@ -33,7 +33,7 @@ function sentDraft(value: unknown): SentDraft | undefined {
  * shared ConnectionManager; this index never implements an agent handler. */
 export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
-  private questions: QuestionLedger
+  readonly questions: QuestionLedger
   private engines = new Map<string, string>()
   private journal: SubmissionJournal
   private submissions: SubmissionWindow

@@ -3619,6 +3619,9 @@ var init_question_ledger = __esm({
       }
       resolved;
       questions = /* @__PURE__ */ new Map();
+      /** Which cards wait for an answer (`open`) may have changed. */
+      onChange = () => {
+      };
       /** Every host→page event passes here. */
       observe(channel, args) {
         if (QUESTIONS.has(channel)) {
@@ -3630,6 +3633,7 @@ var init_question_ledger = __esm({
               questionKey(channel, tabId, request2.requestId),
               { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
             );
+          this.onChange();
         }
         const data = args[1];
         const tab = typeof args[0] === "string" ? args[0] : null;
@@ -3638,6 +3642,7 @@ var init_question_ledger = __esm({
         if (reopens && typeof data?.requestId === "string") {
           const question = this.questions.get(questionKey(reopens, tab, data.requestId));
           if (question) question.answered = false;
+          this.onChange();
         }
         if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
           this.resolve(questionKey("permission-request", args[0], data.requestId));
@@ -3678,6 +3683,7 @@ var init_question_ledger = __esm({
         const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
         if (!question || question.answered) return false;
         question.answered = true;
+        this.onChange();
         return true;
       }
       resolve(key2) {
@@ -3685,6 +3691,7 @@ var init_question_ledger = __esm({
         if (!question) return;
         this.questions.delete(key2);
         this.resolved(question.requestId, question.tabId, question.kind);
+        this.onChange();
       }
     };
   }
@@ -17178,7 +17185,7 @@ function textOf(value2) {
   return value2 !== null && typeof value2 === "object" ? JSON.stringify(value2) : String(value2);
 }
 function flagOf(value2) {
-  return WORDS[String(value2).trim().toLowerCase()];
+  return WORDS2[String(value2).trim().toLowerCase()];
 }
 function countOf(value2) {
   const count = typeof value2 === "string" && value2.trim() ? Number(value2) : value2;
@@ -17197,12 +17204,12 @@ function frontmatterFields(content) {
   };
   return { text: read(textOf), flag: read(flagOf), count: read(countOf), list: read(listOf) };
 }
-var import_yaml, WORDS;
+var import_yaml, WORDS2;
 var init_frontmatter = __esm({
   "../packages/host/main/frontmatter.ts"() {
     "use strict";
     import_yaml = __toESM(require_dist(), 1);
-    WORDS = {
+    WORDS2 = {
       true: true,
       yes: true,
       y: true,
@@ -52853,25 +52860,62 @@ init_host_compat();
 // ../packages/host/chat-notices.ts
 init_plan_approval();
 init_toast_window();
-function chatNotices(tabs2, pageVisible) {
+var PLAN2 = "A plan is waiting for your decision";
+var QUESTION = "A chat is waiting for your answer";
+var WORDS = {
+  "permission-request": (_card, chat) => ["A chat is waiting for your permission", chat],
+  "elicitation-request": ({ toolName, message }, chat) => toolName === PLAN_TOOL ? [PLAN2, chat] : [QUESTION, message || chat],
+  "ask-user-question": ({ isPlanApproval, questions, question }, chat) => isPlanApproval ? [PLAN2, chat] : [QUESTION, questions?.[0]?.question || question || chat],
+  "mcp-elicitation-request": ({ serverName, message }, chat) => ["A connector is waiting for your answer", [serverName, message].filter(Boolean).join(": ") || chat]
+};
+function chatNotices(tabs2, pageVisible, open) {
   const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && pageVisible();
   const nameOf = (tabId, otherwise = "Session") => {
     const tab = tabs2.getTab(tabId);
     return tab?.sessionTitle || tab?.label || otherwise;
   };
-  tabs2.hooks.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
-    if (onScreen(tabId)) return;
-    const [title, text7] = toolName === PLAN_TOOL ? ["A plan is waiting for your decision", `Tab \xAB${nameOf(tabId)}\xBB`] : ["A chat is waiting for your answer", message || `Tab \xAB${nameOf(tabId)}\xBB`];
-    spawnToast({ kind: "question", tabId, requestId, title, message: text7.slice(0, 240), sticky: true });
+  const known2 = /* @__PURE__ */ new Map();
+  let marked = /* @__PURE__ */ new Set();
+  const asked = ({ channel, args }) => {
+    const words = WORDS[channel];
+    const own = channel !== "mcp-elicitation-request";
+    const tabId = own ? args[0] : tabs2.getActiveTabId() ?? "";
+    const card = args[own ? 1 : 0];
+    return words && typeof tabId === "string" ? { key: JSON.stringify([channel, own ? tabId : null, card.requestId]), tabId, card, words: (chat) => words(card, chat) } : void 0;
   };
-  tabs2.hooks.onElicitationResolved = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
+  const closeNotice = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
   tabs2.hooks.onSessionIdle = (tabId, rawTitle) => {
     if (onScreen(tabId)) return;
     spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf(tabId, rawTitle)}\xBB is ready.` });
   };
   return {
-    /** The person may see another chat now: its question is in front of them. */
-    seen: () => closeToastsMatching(({ kind, tabId }) => kind === "question" && onScreen(tabId))
+    /** A card came or went, or the person may see another chat now. A card is
+     *  announced once: when it comes and nobody sees it. */
+    update() {
+      const cards2 = open().map(asked).filter((card) => card !== void 0);
+      const keys = new Set(cards2.map(({ key: key2 }) => key2));
+      for (const [key2, { tabId, requestId }] of known2) if (!keys.has(key2)) {
+        known2.delete(key2);
+        closeNotice(tabId, requestId);
+      }
+      const unseen = cards2.filter(({ tabId }) => !onScreen(tabId));
+      for (const { key: key2, tabId, card: { requestId }, words } of cards2) {
+        const before = known2.get(key2);
+        if (onScreen(tabId)) closeNotice(before?.tabId ?? tabId, requestId);
+        if (before) continue;
+        known2.set(key2, { tabId, requestId });
+        if (onScreen(tabId)) continue;
+        const [title, text7] = words(`Tab \xAB${nameOf(tabId)}\xBB`);
+        spawnToast({ kind: "question", tabId, requestId, title, message: text7.slice(0, 240), sticky: true });
+      }
+      const asking = new Set(unseen.map(({ tabId }) => tabId));
+      const changed2 = [...marked, ...asking].filter((tabId) => marked.has(tabId) !== asking.has(tabId));
+      marked = asking;
+      for (const tabId of changed2) {
+        tabs2.acts.markAsking(tabId, asking.has(tabId));
+        tabs2.hooks.onAsking?.(tabId, asking.has(tabId));
+      }
+    }
   };
 }
 
@@ -58131,6 +58175,8 @@ var TabHooks = class {
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning = null;
   onActivity = null;
+  // A card of the chat waits for the person, who does not see it; false: no more.
+  onAsking = null;
 };
 
 // ../packages/client/host/tab-session.ts
@@ -70669,6 +70715,7 @@ function tabInfo(tab) {
     effort: tab.effort,
     model: tab.model,
     dormant: tab.waits === "dormant" || void 0,
+    asks: tab.asks || void 0,
     engine: tab.connection.getEngine(),
     workspacePermission: tab.connection.getWorkspacePermission(),
     permissionSelection: tab.connection.getPermissionSelection(),
@@ -70771,6 +70818,13 @@ var TabActs = class {
   awake(tabId) {
     wakeTab(this.open, tabId);
     return this.connection(tabId);
+  }
+  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  markAsking(tabId, asks) {
+    const tab = this.open.byId.get(tabId);
+    if (!tab) return;
+    tab.asks = asks;
+    this.open.tellListChanged();
   }
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
@@ -72634,6 +72688,10 @@ var NativeSubmissions = class {
   }
   openQuestions() {
     return this.presentation.openQuestions();
+  }
+  /** Which cards wait for an answer may have changed. */
+  onQuestions(changed2) {
+    this.presentation.questions.onChange = changed2;
   }
   unsettledQuestions(tabId) {
     return this.presentation.unsettledQuestions(tabId);
@@ -77807,7 +77865,8 @@ var BridgeHost = class extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs2, (tabId) => submissions.unsettledQuestions(tabId));
     this.describeSessions(opts);
     wireConnectionCallbacks(tabs2, config);
-    this.notices = chatNotices(tabs2, () => this.chatVisible());
+    const notices2 = this.notices = chatNotices(tabs2, () => this.chatVisible(), () => this.openQuestions());
+    submissions.onQuestions(() => notices2.update());
     const folders = vscode6.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged());
     this.releases.push(() => folders?.dispose());
     setupUiTools(
@@ -77828,11 +77887,11 @@ var BridgeHost = class extends PageHost {
   broadcast(channel, ...args) {
     this.leftQuestions?.observe(channel, args);
     super.broadcast(channel, ...args);
-    if (channel === "tab:switched") this.notices?.seen();
+    if (channel === "tab:switched") this.notices?.update();
   }
   setWebviewVisible(webview, visible) {
     super.setWebviewVisible(webview, visible);
-    this.notices?.seen();
+    this.notices?.update();
   }
   /** The handlers behind the pages' calls. */
   registerPages(window10, context3, { ownMachine }) {
@@ -78485,6 +78544,7 @@ function nativeSessionRecord(s) {
 
 // src/session-indicators.ts
 var kaminide5 = __toESM(require("kaminide"), 1);
+var KEYS = ["bridgeStatus", "bridgeWorking", "bridgeAsks"];
 var SessionIndicators = class {
   constructor(owners) {
     this.owners = owners;
@@ -78512,6 +78572,10 @@ var SessionIndicators = class {
     if ((row.pending?.bridgeWorking ?? row.last.bridgeWorking) !== working)
       this.patch(tabId, row).bridgeWorking = working;
   }
+  asking(tabId, asks) {
+    const row = this.row(tabId);
+    if (row && (row.pending?.bridgeAsks ?? row.last.bridgeAsks ?? false) !== asks) this.patch(tabId, row).bridgeAsks = asks;
+  }
   patch(tabId, row) {
     if (row.pending) return row.pending;
     const patch = {};
@@ -78519,13 +78583,11 @@ var SessionIndicators = class {
     queueMicrotask(() => {
       if (this.rows.get(tabId) !== row || this.owners.get(tabId) !== row.owner) return;
       row.pending = void 0;
-      if (patch.bridgeStatus === row.last.bridgeStatus) delete patch.bridgeStatus;
-      if (patch.bridgeWorking === row.last.bridgeWorking) delete patch.bridgeWorking;
+      for (const key2 of KEYS) if (patch[key2] === row.last[key2]) delete patch[key2];
       if (!Object.keys(patch).length) return;
       Object.assign(row.last, patch);
       void kaminide5.sessions.updateSession(row.owner, { metadata: { ...patch } }).catch((error) => {
-        if (row.last.bridgeStatus === patch.bridgeStatus) delete row.last.bridgeStatus;
-        if (row.last.bridgeWorking === patch.bridgeWorking) delete row.last.bridgeWorking;
+        for (const key2 of KEYS) if (row.last[key2] === patch[key2]) delete row.last[key2];
         console.warn("[sessions] Could not update session indicators", error);
       });
     });
@@ -78534,10 +78596,10 @@ var SessionIndicators = class {
   forget(tabId, closed) {
     const row = this.rows.get(tabId);
     this.rows.delete(tabId);
-    if (!closed || !row || row.last.bridgeStatus === "disconnected" && !row.last.bridgeWorking) return;
+    if (!closed || !row || row.last.bridgeStatus === "disconnected" && !row.last.bridgeWorking && !row.last.bridgeAsks) return;
     if (!kaminide5.sessions.all.some((session) => session.id === row.owner)) return;
     void kaminide5.sessions.updateSession(row.owner, {
-      metadata: { bridgeStatus: "disconnected", bridgeWorking: false }
+      metadata: { bridgeStatus: "disconnected", bridgeWorking: false, ...row.last.bridgeAsks ? { bridgeAsks: false } : {} }
     }).catch((error) => console.warn("[sessions] Could not reset closed session indicators", error));
   }
   dispose() {
@@ -78792,6 +78854,7 @@ var SessionsBridge = class {
     });
     this.follow(tm.hooks, "onStatus", (id, status) => this.indicators.status(id, status));
     this.follow(tm.hooks, "onActivity", (id, working, hooks) => this.indicators.activity(id, working, hooks));
+    this.follow(tm.hooks, "onAsking", (id, asks) => this.indicators.asking(id, asks));
     this.follow(tm, "onTabClosing", (tab) => this.noteTabClosed(tab.id));
     this.follow(tm, "onTabCreated", (tab) => this.adoption.offer(tab.id));
   }

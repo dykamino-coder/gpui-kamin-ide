@@ -19,6 +19,14 @@ export class TabActs {
     return this.connection(tabId)
   }
 
+  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  markAsking(tabId: string, asks: boolean): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    tab.asks = asks
+    this.open.tellListChanged()
+  }
+
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId: string): void {
