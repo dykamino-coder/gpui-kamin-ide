@@ -165,18 +165,25 @@ mod tests {
         para.indent = Indent {
             px: 40.,
             ..Default::default()
-        };
+        }
+        .into();
         assert_eq!(of(&para, true, true), 40., "первая строка блока");
         assert_eq!(of(&para, true, false), 0., "первая строка ВТОРОГО куска");
         assert_eq!(of(&para, false, true), 0., "перенесённая строка");
-        para.indent.each_line = true;
+        para.indent = Indent {
+            px: 40.,
+            each_line: true,
+            ..Default::default()
+        }
+        .into();
         assert_eq!(of(&para, true, false), 40., "each-line: каждый кусок");
         assert_eq!(of(&para, false, true), 0., "each-line: не перенос");
         para.indent = Indent {
             px: 40.,
             hanging: true,
             ..Default::default()
-        };
+        }
+        .into();
         assert_eq!(of(&para, true, true), 0., "hanging: кроме первой");
         assert_eq!(of(&para, false, true), 40.);
         assert_eq!(of(&para, true, false), 40.);
@@ -189,14 +196,17 @@ mod tests {
         para.indent = Indent {
             pct: 0.1,
             ..Default::default()
-        };
+        }
+        .into();
         assert_eq!(f32::from(para.indent_of(true, true, Some(px(300.)))), 30.);
         assert_eq!(f32::from(para.indent_of(true, true, None)), 0.);
     }
 }
 pub use crate::text::paragraph::element::PointerTargets;
+pub use crate::text::paragraph::indent::Indent;
+pub(crate) use crate::text::paragraph::indent::KeptIndent;
 pub(crate) use crate::text::paragraph::line_types::Line;
-pub use crate::text::paragraph::line_types::{Align, Indent, Wrap};
+pub use crate::text::paragraph::line_types::{Align, Wrap};
 use crate::text::paragraph::line_types::{ELLIPSIS, SOFT_HYPHEN};
 pub use crate::text::paragraph::model::Paragraph;
 
@@ -210,6 +220,7 @@ mod controlled_shape;
 mod decor;
 mod emphasis;
 mod hyphen_shape;
+mod indent;
 mod overflow_marker;
 mod ruby_justification;
 mod ruby_overhang;

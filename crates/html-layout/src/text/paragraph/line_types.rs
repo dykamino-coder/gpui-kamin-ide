@@ -82,23 +82,6 @@ pub(crate) struct Line {
     pub(crate) indent: Pixels,
 }
 
-/// `text-indent`: отступ первой строки блока.
-///
-/// Значение хранится ДВУМЯ частями. Абсолютную (`px`) считает разбор стилей,
-/// а доля (`pct`) берётся от ширины содержащего блока и известна только там,
-/// где ширина уже решена, — в раскладке строк.
-#[derive(Default, Clone, Copy, PartialEq, Debug)]
-pub struct Indent {
-    /// Абсолютная часть в точках; отрицательная выводит строку за край.
-    pub px: f32,
-    /// Доля ширины строки: `10%` — это `0.1`.
-    pub pct: f32,
-    /// `each-line`: отступ повторяется после каждого жёсткого разрыва.
-    pub each_line: bool,
-    /// `hanging`: отступ получают все строки, КРОМЕ той, что получила бы его.
-    pub hanging: bool,
-}
-
 #[cfg(test)]
 impl Line {
     /// Unclamped, unindented line fixture shared by paragraph geometry tests.

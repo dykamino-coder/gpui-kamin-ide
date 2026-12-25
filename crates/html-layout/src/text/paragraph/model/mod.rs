@@ -4,7 +4,7 @@ use crate::{layout::layout_state::LayoutState, values::ValueDoc};
 mod configuration;
 mod construct;
 mod overflow_config;
-use super::{Align, Indent, Line, Wrap};
+use super::{Align, KeptIndent, Line, Wrap};
 pub use crate::text::paragraph::probes::*;
 use gpui::{AnyElement, Bounds, ElementId, Hsla, Pixels, Point, SharedString, TextRun};
 /// Абзац со своей раскладкой строк.
@@ -146,7 +146,7 @@ pub struct Paragraph {
     /// Какая пунктуация свисает за край (`hanging-punctuation`).
     pub(super) hanging: crate::style::computed::Hanging,
     /// Отступ первой строки (`text-indent`).
-    pub(super) indent: Indent,
+    pub(super) indent: KeptIndent,
     /// Места знаков-распорок (`inline::SPACER`) — байтовые смещения по
     /// возрастанию. Точки переноса считаются по тексту без них.
     pub(super) spacers: Vec<usize>,
