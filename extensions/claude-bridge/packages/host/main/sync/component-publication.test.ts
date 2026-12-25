@@ -256,3 +256,11 @@ it('stops reading an oversized resource set as soon as the remaining quota is ex
   expect(files['good/ref.md']).toBe('REF')
   expect(read.mock.calls.filter(([name]) => String(name).includes(path.join('b', 'part')))).toHaveLength(1)
 })
+
+it.each([['FROM CODEX', 'MEMORY\n\nFROM CODEX'], ['MEMORY', 'MEMORY'], ['', 'MEMORY']])(
+  'sends both files with what the person tells every agent, and the same text once: %j', async (other, sent) => {
+    const { write, bodies } = home()
+    write('AGENTS.md', other)
+    await syncUserData('ws://test', 'token')
+    expect(JSON.parse(bodies.at(-1)!).claudeMd).toBe(sent)
+  })

@@ -7,6 +7,7 @@ import {
   type AgentIdentity,
 } from '../conversation/switch-record'
 import { compactionSummary, formatCompaction } from '../conversation/compaction-notice'
+import { asTurnEntry } from '../conversation/turn-entries'
 import { withoutContextBlocks } from './context-block'
 import { resultText, type HandoffTurn } from './handoff-turn'
 
@@ -31,10 +32,11 @@ function ownText(text: string): string {
  *  blocks are left out; switch markers and compactions become system turns; assistant turns
  *  carry authoring engine/model; tool calls and results are previews. */
 export function entryPieces(
-  e: JsonlEntry,
+  row: JsonlEntry,
   toolNames: Map<string, string>,
   tracked: AgentIdentity | null,
 ): HandoffTurn[] {
+  const e = asTurnEntry(row)
   if (isSwitchEntry(e)) {
     return [{ role: 'system', text: formatSwitchNotice(e, tracked) }]
   }

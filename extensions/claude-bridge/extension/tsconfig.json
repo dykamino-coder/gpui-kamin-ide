@@ -17,6 +17,7 @@
       "*": ["./node_modules/@types/*"],
       "vitest": ["./node_modules/vitest/dist/index.d.ts"],
       "yaml": ["./node_modules/yaml/dist/index.d.ts"],
+      "smol-toml": ["./node_modules/smol-toml/dist/index.d.ts"],
       "fast-glob": ["./node_modules/fast-glob/out/index.d.ts"],
       "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],

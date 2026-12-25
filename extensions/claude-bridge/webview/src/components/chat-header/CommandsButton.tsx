@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { onPageShown } from '../../lib/page-shown'
 import type { RunningCommand } from '@kamin/bridge-contracts/commands'
@@ -31,7 +31,8 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   }
   useEffect(() => { if (!visible) setOpen(false) }, [visible])
   useEscapeLayer(open, escapePriority.dialog, close, () => popover.current)
-  useEffect(() => {
+  // It ends with the button: a passive effect would hear the page for some time after.
+  useLayoutEffect(() => {
     setCommands([])
     setOpen(false)
     setExpanded(false)

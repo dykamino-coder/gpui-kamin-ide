@@ -50,7 +50,7 @@ export { activeBranchIds, branchView, type BranchRow, type BranchView } from './
 export { BranchSegments } from './session/branch-segments.js'
 export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
 export {
-  conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,
+  asUserRecord, conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,
   type ConversationRecord, type ConversationRecordKind,
 } from './session/conversation-records.js'
 export { isSubagentRecord, PEER_PREFIX, isPeerEnvelope, isPeerMessage, isServiceEnvelope, isMainChatUserEntry, userText, type TranscriptUserRow } from './session/transcript-roles.js'

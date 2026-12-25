@@ -4,6 +4,7 @@
     "paths": {
       "*": ["./node_modules/@types/*", "../extension/node_modules/@types/*"],
       "yaml": ["../extension/node_modules/yaml/dist/index.d.ts"],
+      "smol-toml": ["../extension/node_modules/smol-toml/dist/index.d.ts"],
       "fast-glob": ["../extension/node_modules/fast-glob/out/index.d.ts"],
       "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],

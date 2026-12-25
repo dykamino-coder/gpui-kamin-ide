@@ -142,6 +142,7 @@ const TRANSCRIPT = [
   'ConversationMessageCounter',
   'countConversationMessages',
   'conversationContent',
+  'asUserRecord',
   'conversationRecordKind',
   'conversationText',
   'isAssistantNotice',

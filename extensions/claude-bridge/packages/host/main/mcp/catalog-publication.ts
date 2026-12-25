@@ -21,10 +21,19 @@ export class CatalogPublication {
   private timer: ReturnType<typeof setTimeout> | null = null
   private lastAt = 0
   private disposed = false
+  private readonly listeners = new Set<() => void>()
   /** The catalog the chats were given last. */
   private offered = ''
 
   constructor(private readonly source: Source) {}
+
+  /** Hears every report of a change, whether or not a page is open. */
+  readonly onDidChange = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
 
   /** Something about the connectors changed. */
   readonly notifyChanged = (): void => {
@@ -34,6 +43,7 @@ export class CatalogPublication {
     this.timer = setTimeout(() => {
       this.timer = null
       this.lastAt = Date.now()
+      for (const listener of this.listeners) listener()
       if (this.source.showServers()) this.offerChanged()
     }, wait)
   }
@@ -56,6 +66,7 @@ export class CatalogPublication {
 
   dispose(): void {
     this.disposed = true
+    this.listeners.clear()
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }

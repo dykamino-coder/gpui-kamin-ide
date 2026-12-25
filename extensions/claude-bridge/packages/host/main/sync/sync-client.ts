@@ -122,19 +122,26 @@ async function localSettings(file: string): Promise<string | undefined> {
   }
 }
 
+/** What the person tells every agent. They may have both files, each brought
+ *  from another program, so neither hides the other as in a project. */
+async function personalInstructions(folder: string): Promise<string | undefined> {
+  const texts = await Promise.all(['CLAUDE.md', 'AGENTS.md'].map((name) => safeReadFile(path.join(folder, name))))
+  const said = new Set(texts.flatMap((text) => text?.trim() ? [text] : []))
+  return said.size ? [...said].join('\n\n') : undefined
+}
+
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   const home = bridgeHome()
   const componentSources: Record<string, string> = {}
 
   // User skills and plugin skills share one body, hence one resource budget.
   const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget)
-  const [skills, agents, commands, plugins, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+  const [skills, agents, commands, plugins, claudeMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
     readEntrypointMd(home.agents, 'agents'),
     readEntrypointMd(home.commands, 'commands', componentSources),
     buildPluginSnapshots(undefined, budget, localSkills),
-    safeReadFile(path.join(home.root, 'CLAUDE.md')),
-    safeReadFile(path.join(home.root, 'AGENTS.md')),
+    personalInstructions(home.root),
     scopedToolHookPlugins(),
     readEntrypointMd(home.rules, 'commands'),
   ])
@@ -146,7 +153,6 @@ async function userData(budget: ResourceBudget): Promise<SyncUserData> {
     plugins,
     settings: userSettingsText(),
     claudeMd,
-    agentsMd,
     toolHookPlugins,
     componentSources: orderedFiles(componentSources),
   }

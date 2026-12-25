@@ -4,6 +4,7 @@ import type { SubmissionQueue } from './cli-submission-queue'
 import { final, releasePrepared, type Submission } from './cli-submission-state'
 import { sessionInputPanelOpen } from './session-input-coordinator'
 import { INTERRUPTED, INTERRUPTING, actionNotTaken, notWaiting } from './submission-cut-in'
+import { interruptible } from './submission-actions'
 import { untrackTerminalCommand } from './terminal-command-receipts'
 
 export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
@@ -11,7 +12,10 @@ export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the tu
 /** The running turn, as the user's request to interrupt it meets it. */
 export interface TurnControl {
   abort(): boolean
-  justInterrupted(): boolean
+  /** The interrupted work ended a moment ago. */
+  justEnded(): boolean
+  /** The interrupted work still runs. */
+  pending(): boolean
 }
 
 /** Runs a client's action; a reason when it cannot. */
@@ -32,8 +36,8 @@ export function requestAction(queue: SubmissionQueue, turn: TurnControl, id: str
     releasePrepared(item)
     item.state = 'cancelled'
     queue.emit(item)
-    if (queue.dispatching !== id) return
-    queue.dispatching = undefined
+    if (!queue.onWay().includes(item)) return
+    queue.letGo(item)
     queue.stopAwaiting(item)
     queueMicrotask(() => queue.changed())
   } else if (action === 'push' && item.state === 'queued') {
@@ -43,7 +47,7 @@ export function requestAction(queue: SubmissionQueue, turn: TurnControl, id: str
     }
     item.prioritized = true
     queue.changed()
-  } else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) interrupt(queue, turn, item)
+  } else if (action === 'interrupt' && interruptible(item, queue.mod)) interrupt(queue, turn, item)
   else if (action !== 'dismiss') return notWaiting(item.state)
 }
 
@@ -52,7 +56,7 @@ function interrupt(queue: SubmissionQueue, turn: TurnControl, item: Submission):
   const queued = item.state === 'queued'
   if (queued) item.prioritized = true
   const owned = sessionInputPanelOpen(session) || !!session.pendingElicitations?.size
-  const again = queued && !owned && queue.busy() && turn.justInterrupted()
+  const again = !owned && queue.busy() && turn.justEnded()
   if (again || (!owned && turn.abort())) {
     if (queued) item.interrupt = true
     item.warning = again ? (queue.mod.promptWait?.(queue.handOffAt) ?? INTERRUPTED) : INTERRUPTING

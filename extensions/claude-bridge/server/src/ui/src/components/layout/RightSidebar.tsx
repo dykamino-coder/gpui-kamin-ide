@@ -16,13 +16,13 @@ import {
   usersError,
   usersLoaded,
 } from '../../signals/users-stats'
-import { dashboardEngines } from '../../signals/engines'
+import { dashboardEngines, readEnginesOnce } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
 import { costLines, engineTokensTooltip } from './user-engine-lines'
 import { loadSort, saveSort, SORT_LABELS, sortedNames, totalTokens, type SortMode } from './user-sort'
 
 const engineColor = (id: string): string =>
-  dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--accent-green)'
+  dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--text-muted)'
 
 function userInitial(name: string): string {
   return name.charAt(0).toUpperCase()
@@ -124,6 +124,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
 export function RightSidebar() {
   useEffect(() => subscribeUserStats(), [])
   const data = users.value
+  useEffect(readEnginesOnce, [data]) // again with the next list, if it failed
   const [mode, setMode] = useState<SortMode>(loadSort)
   const [order, setOrder] = useState<string[]>([])
 
