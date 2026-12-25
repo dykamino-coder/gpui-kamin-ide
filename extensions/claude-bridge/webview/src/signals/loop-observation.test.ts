@@ -34,26 +34,26 @@ const completed = (): JsonlEntryData[] =>
 it('keeps conversations independent of the number of past turns in the project', async () => {
   const { tabs } = await import('./tabs')
   const { appendJsonlEntries } = await import('./jsonl')
-  const { loopObservations } = await import('./loop-observation')
+  const { loopObservation } = await import('./loop-observation')
   tabs.value = [tab('live'), tab('history'), tab('foreign', 'server-b')]
   appendJsonlEntries('live', [prompt('current')])
   appendJsonlEntries('history', completed())
   appendJsonlEntries('foreign', [prompt('foreign')])
-  expect(loopObservations.value.get('history')?.current).toBeNull()
-  expect(loopObservations.value.get('foreign')?.current?.key).toBe('foreign')
-  expect(loopObservations.value.get('live')?.current?.key).toBe('current')
+  expect(loopObservation('history').current).toBeNull()
+  expect(loopObservation('foreign').current?.key).toBe('foreign')
+  expect(loopObservation('live').current?.key).toBe('current')
 })
 
 it('reuses observations across streaming text flushes and rescans committed structure', async () => {
   const { tabs } = await import('./tabs')
   const { appendJsonlEntries, jsonlEntriesByTab } = await import('./jsonl')
-  const { loopObservations } = await import('./loop-observation')
+  const { loopObservation } = await import('./loop-observation')
   tabs.value = [tab('live')]
   appendJsonlEntries('live', [prompt('current')])
-  const before = loopObservations.value
+  const before = loopObservation('live')
   // Same reference refresh used by the streaming renderer: no structural change.
   jsonlEntriesByTab.value = new Map(jsonlEntriesByTab.value)
-  expect(loopObservations.value).toBe(before)
+  expect(loopObservation('live')).toBe(before)
   appendJsonlEntries('live', [
     {
       type: 'assistant',
@@ -62,22 +62,23 @@ it('reuses observations across streaming text flushes and rescans committed stru
       message: { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Read', input: { path: 'a' } }] },
     },
   ])
-  expect(loopObservations.value).not.toBe(before)
-  expect(loopObservations.value.get('live')?.current?.toolCalls).toBe(1)
+  expect(loopObservation('live')).not.toBe(before)
+  expect(loopObservation('live').current?.toolCalls).toBe(1)
 })
 
 it('clears stale live observations when a tab is reset or closed', async () => {
   const { tabs } = await import('./tabs')
-  const { appendJsonlEntries, clearJsonlEntries } = await import('./jsonl')
-  const { loopObservations } = await import('./loop-observation')
+  const { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab } = await import('./jsonl')
+  const { loopObservation } = await import('./loop-observation')
   tabs.value = [tab('live')]
   appendJsonlEntries('live', [prompt('old')])
-  expect(loopObservations.value.get('live')?.current?.key).toBe('old')
+  expect(loopObservation('live').current?.key).toBe('old')
   clearJsonlEntries('live')
-  expect(loopObservations.value.get('live')?.current).toBeNull()
+  expect(loopObservation('live').current).toBeNull()
   tabs.value = [{ ...tab('live'), conversationId: 'new-conversation' }]
   appendJsonlEntries('live', [prompt('new')])
-  expect(loopObservations.value.get('live')?.current?.key).toBe('new')
+  expect(loopObservation('live').current?.key).toBe('new')
   tabs.value = []
-  expect(loopObservations.value.size).toBe(0)
+  forgetJsonlTab('live')
+  expect(loopObservation('live').current).toBeNull()
 })

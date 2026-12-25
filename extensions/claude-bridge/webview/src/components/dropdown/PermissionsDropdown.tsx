@@ -1,4 +1,5 @@
 import type { JSX } from "preact";
+import { useComputed } from "@preact/signals";
 import { useState } from "preact/hooks";
 import styles from "./ModelDropdown.module.css";
 import { Dropdown } from "./Dropdown";
@@ -27,22 +28,26 @@ import {
 
 type PermissionGroup = "console" | "bridge-tools";
 
+const shownTab = () => tabs.value.find((t) => t.id === activeTabId.value);
+
 /** The console and Bridge tools each have their own permission options. */
 export function PermissionsDropdown(): JSX.Element {
   const [openedFor, setOpenedFor] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<PermissionGroup | null>(null);
   const bridge = useBridge();
-  const tab = tabs.value.find((t) => t.id === activeTabId.value);
+  const tab = shownTab();
   const info = engineInfo(tab?.engine);
   const target = tab
     ? JSON.stringify([tab.id, tab.engine, tab.sessionId])
     : null;
   const open = target !== null && openedFor === target;
   const native = info.modes === "session" ? tab?.claudePermissions : undefined;
-  const consolePolicy = consoleTabPermission(tab);
-  const toolsPolicy = bridgeToolsTabPermission(tab);
+  // Read from the rows of the chat: a new row draws this only with a new answer.
+  const consolePolicy = useComputed(() => consoleTabPermission(shownTab())).value;
+  const toolsPolicy = useComputed(() => bridgeToolsTabPermission(shownTab())).value;
+  const effective = useComputed(() => effectiveTabPermission(shownTab())).value;
   const toolsOption = permissionOptionFor(toolsPolicy);
-  const triggerIcon = permissionOptionFor(effectiveTabPermission(tab)).icon;
+  const triggerIcon = permissionOptionFor(effective).icon;
   const pendingPolicy = pendingTabPermission(tab);
   const triggerLabel = permissionTriggerLabel(
     consolePolicy,

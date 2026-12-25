@@ -1,5 +1,5 @@
 import type { TabInfo } from "@kamin/bridge-contracts/types";
-import { jsonlEntriesByTab } from "../../signals/jsonl";
+import { getJsonlEntries } from "../../signals/jsonl";
 import { engineInfo } from "../../signals/agent";
 import {
   DEFAULT_WORKSPACE_PERMISSION,
@@ -59,8 +59,8 @@ function lastReportedMode(
   engine: string,
   conversation?: string,
 ): string | undefined {
-  const entries = jsonlEntriesByTab.value.get(tabId);
-  if (!entries || !conversation) return;
+  const entries = getJsonlEntries(tabId);
+  if (!conversation) return;
   for (let i = entries.length - 1; i >= 0; i--) {
     const row = entries[i] as
       | {

@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
-import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
+import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
 import { replayProgressByTab } from '../../signals/replay-progress'
@@ -47,7 +47,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   const stats = useComputed(() => {
     const id = activeTabId.value
     if (!id) return null
-    const allEntries = jsonlEntriesByTab.value.get(id) ?? []
+    const allEntries = getJsonlEntries(id)
     // Мемо по структуре: usage приходит только со СТРУКТУРНЫМ аппендом,
     // текстовые rAF-дельты стрима её не меняют — а computed дёргается на
     // каждый флаш и гнал O(N) computeContextStats по сегменту каждый кадр

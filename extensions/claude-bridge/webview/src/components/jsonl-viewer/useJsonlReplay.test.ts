@@ -16,7 +16,7 @@ vi.mock("preact/hooks", () => ({
 vi.mock("../../signals/tabs", () => ({ activeTabId: fixture.active }));
 vi.mock("../../signals/session-binding", () => ({ boundTabId: fixture.bound }));
 vi.mock("../../signals/jsonl", () => ({
-  jsonlEntriesByTab: fixture.entries,
+  getJsonlEntries: (tab: string) => fixture.entries.value.get(tab) ?? [],
   tabNeedsRefill: (tab: string) => fixture.debt.has(tab),
   clearRefillDebt: (tab: string) => fixture.debt.delete(tab),
 }));

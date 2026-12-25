@@ -16,7 +16,7 @@ import { tabActivity } from '../signals/ui'
 import { replayProgressByTab } from '../signals/replay-progress'
 import { tabJsonlLive } from '../signals/agents'
 import { isAgentReplayStaging } from '../signals/agent-replay'
-import { jsonlEntriesByTab, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
+import { getJsonlEntries, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
 import { compactSegments, activeSegmentIdx } from '../signals/compact-segments'
 import { localQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
@@ -52,7 +52,7 @@ export function snapshot(): BridgeState {
     promptReady,
     working,
     replayPct,
-    entryCount: id ? (jsonlEntriesByTab.value.get(id)?.length ?? 0) : 0,
+    entryCount: id ? getJsonlEntries(id).length : 0,
     segmentCount: compactSegments.value.length,
     activeSegment: activeSegmentIdx.value,
     archived: id ? archivedViewTs(id) !== undefined : false,
