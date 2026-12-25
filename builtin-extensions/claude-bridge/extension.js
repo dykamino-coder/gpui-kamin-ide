@@ -51770,6 +51770,10 @@ var SessionLink = class {
   armStability() {
     this.retry.armStability();
   }
+  /** The session ended before the connection proved stable: the pause keeps growing. */
+  clearStability() {
+    this.retry.clearStability();
+  }
   /** Schedule the next attempt with the shared backoff. */
   scheduleReconnect() {
     if (this.intentional || this.retry.timer) return;
@@ -52097,6 +52101,7 @@ var SubmissionDesk = class {
 // ../packages/client/session/identity.ts
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
+var REFUSED_START_MS = 9e4;
 var ConversationIdentity = class {
   constructor(id, record6 = () => {
   }, now = () => Date.now()) {
@@ -52112,7 +52117,7 @@ var ConversationIdentity = class {
   holding = null;
   parkedNow = false;
   rapidExits = 0;
-  createdAt = 0;
+  startedAt = 0;
   noticeShown = false;
   announced = null;
   /** The conversation this tab is bound to. */
@@ -52158,11 +52163,12 @@ var ConversationIdentity = class {
   }
   /** The start frame went out. */
   starting() {
+    this.startedAt = 0;
     this.log(this.resumeTarget() ? "send-resume" : "send-create");
   }
-  /** session:created arrived. */
-  created() {
-    this.createdAt = this.now();
+  /** An engine runs for this tab now: a new one, or one it reattached to. */
+  running() {
+    this.startedAt = this.now();
   }
   /** session:created confirmed the identity asked for. `startedNew`: the tab
    *  left its conversation for the new one the user asked for. */
@@ -52178,11 +52184,26 @@ var ConversationIdentity = class {
     this.noticeShown = false;
     return { startedNew };
   }
-  /** session:exit. True when this was one fast resumed exit too many: the
-   *  host stops reconnecting and offers the choice. */
+  /** session:exit. True when this was one fast exit too many, of a stored
+   *  conversation or of a new chat: the host stops reconnecting. */
   exited() {
-    const alive2 = this.createdAt > 0 ? this.now() - this.createdAt : Infinity;
-    if (!this.id || alive2 >= RESUME_LOOP_ALIVE_MS) {
+    if (!this.failedStart(RESUME_LOOP_ALIVE_MS)) return false;
+    this.parkedNow = true;
+    this.log("resume-parked", { reason: "rapid-exit" });
+    return true;
+  }
+  /** The server ended the session with an error it may not repeat. True when
+   *  it was one refused start too many. A refusal before any engine ran (a
+   *  busy or restarting server) is not one: the growing pause is for those. */
+  refused() {
+    return this.failedStart(REFUSED_START_MS);
+  }
+  /** The engine ended. True when it was the last allowed one in a row to end within its start. */
+  failedStart(within) {
+    if (!this.startedAt) return false;
+    const alive2 = this.now() - this.startedAt;
+    this.startedAt = 0;
+    if (alive2 >= within) {
       this.rapidExits = 0;
       return false;
     }
@@ -52190,8 +52211,6 @@ var ConversationIdentity = class {
     this.log("rapid-exit", { count: this.rapidExits });
     if (this.rapidExits < MAX_RESUME_FAILURES_BEFORE_FRESH) return false;
     this.rapidExits = 0;
-    this.parkedNow = true;
-    this.log("resume-parked", { reason: "rapid-exit" });
     return true;
   }
   /** The server could not find the stored conversation. The id stays (a
@@ -52428,6 +52447,7 @@ var CoreBase = class {
 
 // ../packages/client/session/core.ts
 var DEFERRED_LIMIT = 256;
+var stoppedAtStart = (code) => `The engine of this chat stopped right after its start ${MAX_RESUME_FAILURES_BEFORE_FRESH} times in a row${code === void 0 ? "" : ` (exit code ${code})`}. Choose Retry to start it again.`;
 var SessionProtocol = class extends CoreBase {
   /** History frames stamped with an identity revision the tab has not adopted yet. */
   deferred = [];
@@ -52455,6 +52475,7 @@ var SessionProtocol = class extends CoreBase {
       ...bound2 ? { bound: bound2 } : {},
       holdsHistory: (held) => this.holdsHistory(held)
     })) return false;
+    this.noteEngine(frame);
     if (frame.type === "session:restarted") {
       const msg = frame;
       const id = msg.conversationId;
@@ -52505,12 +52526,36 @@ var SessionProtocol = class extends CoreBase {
     before?.();
     this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
   }
-  /** session:exit: one fast resumed exit too many parks the reconnect loop and
-   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
-  exited() {
+  /** What a frame says about the chat's engine. Only an engine that runs, or a
+   *  chat that sleeps without one, may prove the connection stable: a chat shown
+   *  before its engine started may still fail to start. */
+  noteEngine(frame) {
+    const pending6 = frame.type === "session:created" && frame.cliPending === true;
+    if (!pending6 && ["session:created", "session:started", "session:restarted"].includes(frame.type)) {
+      this.identity.running();
+      this.link.armStability();
+    } else if (frame.type === "session:activity" && frame.hibernation === "asleep") this.link.armStability();
+  }
+  /** session:exit: one fast exit too many stops the reconnect loop. A stored
+   *  conversation offers the choice, its id is never dropped (INC-2026-0070);
+   *  a new chat has nothing to choose from and waits for Retry. */
+  exited(code) {
+    this.link.clearStability();
     if (!this.identity.exited()) return;
     this.link.cancelReconnect();
-    this.offer("rapid-exit");
+    if (this.identity.conversationId) this.offer("rapid-exit");
+    else this.heldRefusal = stoppedAtStart(code);
+  }
+  /** A terminal session:error. Returns whether the chat now waits for the user:
+     *  the server says the next start would be refused too (
+  etry false), or
+     *  several starts in a row already were. */
+  refused(error, retry) {
+    this.link.clearStability();
+    const last = this.identity.refused();
+    if (retry && !last) return false;
+    this.heldRefusal = error;
+    return true;
   }
   /** A session:created that resumed (or freshly created) as requested. */
   confirmed() {
@@ -55572,8 +55617,6 @@ function sessionFrame(msg, ctx) {
         ctx.terminateSessionWithError(wire.refusal.message, false);
         break;
       }
-      ctx.resetReconnectAttempt();
-      ctx.noteSessionCreated();
       emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
       const inputBytes = msg.inputBytes;
@@ -55627,7 +55670,7 @@ function sessionFrame(msg, ctx) {
     case "session:exit":
       emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
       ctx.setState({ status: "disconnected" });
-      ctx.noteSessionExit();
+      ctx.noteSessionExit(msg.code);
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error": {
@@ -55636,7 +55679,7 @@ function sessionFrame(msg, ctx) {
       else if (refused2.kind === "action")
         emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
       else {
-        if (!refused2.retry) ctx.holdRefusal(refused2.error);
+        ctx.noteRefusal(refused2.error, refused2.retry);
         ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
       }
       break;
@@ -55654,7 +55697,6 @@ function sessionFrame(msg, ctx) {
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     case "session:restarted": {
-      ctx.resetReconnectAttempt();
       if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
@@ -56492,12 +56534,11 @@ function createHandlerCtx(host) {
     setState: (state) => core.setState(state),
     terminateSessionWithError: (error, awaitClosed) => core.terminateSessionWithError(error, awaitClosed),
     holdRefusal: (error) => core.holdRefusal(error),
+    noteRefusal: (error, retry) => core.noteRefusal(error, retry),
     rejectConfiguration: (error) => core.rejectConfiguration(error),
     setConversationId: (id, revision3, sessionId) => core.adoptConversationId(id, revision3, sessionId),
     scheduleReconnect: () => core.scheduleReconnect(),
-    resetReconnectAttempt: () => core.resetReconnectAttempt(),
-    noteSessionCreated: () => core.identityCreated(),
-    noteSessionExit: () => core.noteSessionExit(),
+    noteSessionExit: (code) => core.noteSessionExit(code),
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head3) => history.noteTranscriptFingerprint(head3),
@@ -56760,13 +56801,10 @@ function coreCtx(tab) {
     },
     adoptConversationId: (id, revision3, sessionId) => core.adopt(id, revision3, sessionId),
     scheduleReconnect: () => link.scheduleReconnect(),
-    resetReconnectAttempt: () => {
-      link.armStability();
+    noteRefusal: (error, retry) => {
+      core.refused(error, retry);
     },
-    identityCreated: () => {
-      core.identity.created();
-    },
-    noteSessionExit: () => core.exited(),
+    noteSessionExit: (code) => core.exited(code),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {

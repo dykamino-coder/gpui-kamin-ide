@@ -9,10 +9,13 @@ import type { ReceiptFrame } from './desk.js'
 import type { SessionSocket, SocketFactory } from '../transport/socket.js'
 import type { LinkLiveness } from '../transport/liveness.js'
 import type { CoreHost } from './core-host.js'
-import type { IdentityRecord } from './identity.js'
+import { MAX_RESUME_FAILURES_BEFORE_FRESH, type IdentityRecord } from './identity.js'
 import { SubmissionHandoff } from './handoff.js'
 
 const DEFERRED_LIMIT = 256
+
+const stoppedAtStart = (code?: number): string =>
+  `The engine of this chat stopped right after its start ${MAX_RESUME_FAILURES_BEFORE_FRESH} times in a row${code === undefined ? '' : ` (exit code ${code})`}. Choose Retry to start it again.`
 
 export class SessionProtocol<S extends SessionSocket, M extends { type: string }> extends CoreBase<S, M> {
   /** History frames stamped with an identity revision the tab has not adopted yet. */
@@ -47,6 +50,7 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
       ...(bound ? { bound } : {}),
       holdsHistory: (held) => this.holdsHistory(held),
     })) return false
+    this.noteEngine(frame as unknown as Frame)
     if (frame.type === 'session:restarted') {
       const msg = frame as unknown as Frame
       const id = msg.conversationId
@@ -106,12 +110,37 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
     this.desk.flush(this.identity.hold ? null : this.identity.conversationId)
   }
 
-  /** session:exit: one fast resumed exit too many parks the reconnect loop and
-   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
-  exited(): void {
+  /** What a frame says about the chat's engine. Only an engine that runs, or a
+   *  chat that sleeps without one, may prove the connection stable: a chat shown
+   *  before its engine started may still fail to start. */
+  private noteEngine(frame: Frame): void {
+    const pending = frame.type === 'session:created' && frame.cliPending === true
+    if (!pending && ['session:created', 'session:started', 'session:restarted'].includes(frame.type)) {
+      this.identity.running()
+      this.link.armStability()
+    } else if (frame.type === 'session:activity' && frame.hibernation === 'asleep') this.link.armStability()
+  }
+
+  /** session:exit: one fast exit too many stops the reconnect loop. A stored
+   *  conversation offers the choice, its id is never dropped (INC-2026-0070);
+   *  a new chat has nothing to choose from and waits for Retry. */
+  exited(code?: number): void {
+    this.link.clearStability()
     if (!this.identity.exited()) return
     this.link.cancelReconnect() // an earlier exit's pending retry must not slip past the park
-    this.offer('rapid-exit')
+    if (this.identity.conversationId) this.offer('rapid-exit')
+    else this.heldRefusal = stoppedAtStart(code)
+  }
+
+  /** A terminal session:error. Returns whether the chat now waits for the user:
+   *  the server says the next start would be refused too (etry false), or
+   *  several starts in a row already were. */
+  refused(error: string, retry: boolean): boolean {
+    this.link.clearStability()
+    const last = this.identity.refused()
+    if (retry && !last) return false
+    this.heldRefusal = error
+    return true
   }
 
   /** A session:created that resumed (or freshly created) as requested. */
