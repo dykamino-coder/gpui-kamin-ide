@@ -133,7 +133,7 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
   }
 
   /** A terminal session:error. Returns whether the chat now waits for the user:
-   *  the server says the next start would be refused too (etry false), or
+   *  the server says the next start would be refused too, or
    *  several starts in a row already were. */
   refused(error: string, retry: boolean): boolean {
     this.link.clearStability()
