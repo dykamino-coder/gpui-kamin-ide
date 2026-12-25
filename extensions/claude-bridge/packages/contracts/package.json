@@ -21,6 +21,7 @@
     "./api-hooks": "./api-hooks.ts",
     "./antigravity-chat-commands": "./antigravity-chat-commands.ts",
     "./api-app": "./api-app.ts",
+    "./call-end": "./call-end.ts",
     "./plugin-compatibility": "./plugin-compatibility.ts",
     "./server-unreachable": "./server-unreachable.ts",
     "./api-prompts": "./api-prompts.ts",

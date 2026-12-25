@@ -129,6 +129,46 @@ it('lets one transfer run at a time and takes the place of a holder that died', 
   expect(fs.existsSync(at('.kbridge/sources.lock'))).toBe(false)
 })
 
+it('leaves the lock of another that waited too and was first to remove the dead one', async () => {
+  const lock = '.kbridge/sources.lock'
+  put(lock, 'dead')
+  fs.utimesSync(at(lock), new Date(0), new Date(0))
+  const rename = fs.renameSync
+  // Between the look at the time and the removal the other one gets its lock.
+  const first = vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+    put(lock, 'other')
+    rename(from, to)
+  })
+  let ran = false
+  const mine = withSourcesLock(async () => { ran = true })
+  await vi.waitFor(() => expect(first).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(ran).toBe(false)
+  expect(text(lock)).toBe('other')
+  fs.rmSync(at(lock))
+  await mine
+  expect(ran).toBe(true)
+  expect(fs.readdirSync(at('.kbridge'))).toEqual([])
+})
+
+it('puts back the copy that a killed transfer had taken away, before it clears the rest', async () => {
+  put('.claude/skills/review/SKILL.md', 'There.')
+  put('.claude/rules/a.md', 'A')
+  put('.kbridge/skills/review/SKILL.md', 'Mine.')
+  const rename = fs.promises.rename
+  // The process ends after the first rename: nothing after it runs.
+  const killed = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    if (killed.mock.calls.length > 1) throw new Error('killed')
+    await rename(from, to)
+  })
+  expect((await takeFromSource('claude', ['skill/review'])).failed).toHaveLength(1)
+  killed.mockRestore()
+  expect(fs.existsSync(at('.kbridge/skills/review'))).toBe(false)
+  await takeFromSource('claude', ['rule/a.md'])
+  expect(text('.kbridge/skills/review/SKILL.md')).toBe('Mine.')
+  expect(fs.readdirSync(at('.kbridge/incoming'))).toEqual([])
+})
+
 it('keeps fingerprints only, made with a salt that lies elsewhere', async () => {
   put('.claude.json', { mcpServers: { docs: { command: 'docs', env: { KEY: 'hush' } } } })
   await takeFromSource('claude', ['connector/docs'])
