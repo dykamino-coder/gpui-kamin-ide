@@ -11,7 +11,7 @@ import type { Context, Found } from './found'
 import { copyTree, readTree } from './tree'
 
 /** One such thing: where it is, where Bridge keeps it, and the files that say what it is. */
-export interface Place { kind: SourceItemKind; id: string; from: string; to: string; about: string[] }
+export interface Place { kind: SourceItemKind; id: string; from: string; to: string; about: string[]; off?: boolean }
 
 async function describe(files: string[]): Promise<string | undefined> {
   for (const file of files) {
@@ -50,12 +50,12 @@ export const instructionsAt = (from: string, id = path.basename(from)): Place =>
 export async function findFiles(context: Context, places: Place[], unreadable: (file: string, error: unknown) => void): Promise<Found[]> {
   const found: Found[] = []
   // One after another: the list is opened by hand, and a skill may be large.
-  for (const { kind, id, from, to, about } of places) {
+  for (const { kind, id, from, to, about, off } of places) {
     try {
       const { print: theirPrint, leadsBack } = await readTree(from, context)
       found.push({
         kind, id, name: kind === 'instructions' ? id : id.replace(/\.md$/i, ''), description: await describe(about),
-        theirs: theirPrint, leadsBack,
+        theirs: theirPrint, leadsBack, off,
         ours: fs.existsSync(to) ? (await readTree(to, context)).print : undefined,
         async take() {
           await copyTree(from, to)

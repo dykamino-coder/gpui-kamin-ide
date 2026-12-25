@@ -5,17 +5,7 @@ import styles from './ApiTokens.module.css'
 import { callJson } from '../../services/http'
 import { ask, tell } from '../../signals/ask'
 import { messageOf } from '../../utils/formatters'
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-interface ApiToken {
-  id: string
-  name: string
-  token: string
-  createdAt: string
-}
+import { TokensTable, type ApiToken } from './TokensTable'
 
 // ---------------------------------------------------------------------------
 // State
@@ -99,15 +89,6 @@ function copyToClipboard(text: string, id: string) {
   }, 1500)
 }
 
-function maskToken(token: string): string {
-  if (token.length <= 8) return token
-  return token.slice(0, 4) + '•'.repeat(Math.min(token.length - 8, 24)) + token.slice(-4)
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
-}
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -142,37 +123,12 @@ export function ApiTokens() {
           <div>No tokens yet. Create one to start using the API.</div>
         </div>
       ) : (
-        <div class={styles.tableWrap}>
-          <table class={styles.table}>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Token</th>
-                <th>Created</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {tokens.value.map((t) => (
-                <tr key={t.id}>
-                  <td class={styles.cellName}>{t.name}</td>
-                  <td class={styles.cellToken}>
-                    <code class={styles.tokenCode}>{maskToken(t.token)}</code>
-                    <button class={styles.copyBtn} onClick={() => copyToClipboard(t.token, t.id)} title="Copy token">
-                      <i class={copiedId.value === t.id ? 'fa-solid fa-check' : 'fa-solid fa-copy'} />
-                    </button>
-                  </td>
-                  <td class={styles.cellDate}>{formatDate(t.createdAt)}</td>
-                  <td class={styles.cellActions}>
-                    <button class={styles.deleteBtn} onClick={() => handleDelete(t)} title="Delete token">
-                      <i class="fa-solid fa-trash" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TokensTable
+          tokens={tokens.value}
+          copiedId={copiedId.value}
+          onCopy={({ token, id }) => copyToClipboard(token, id)}
+          onDelete={handleDelete}
+        />
       )}
 
       {/* Usage instructions */}

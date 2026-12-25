@@ -53,7 +53,7 @@ export class BridgeHost extends BridgeHostCore {
   /** Read-only view of the external-MCP manager — for the status-bar
    *  connected/error count. Narrowed so this accessor can't be used to mutate
    *  server config from an unrelated surface. */
-  getMcpManager(): Pick<McpServerManager, "getServers"> {
+  getMcpManager(): Pick<McpServerManager, "getServers" | "onDidChangeServers"> {
     return this.mcpManager
   }
 

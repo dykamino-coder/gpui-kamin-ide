@@ -99,8 +99,10 @@ test('keeps Claude summaries visible once between tools in the current and resto
   }
   const verify = async () => {
     const host = page.locator('.chat-panel').first()
-    const rows = host.locator('[data-row-key^="item-"]')
-    await page.waitForFunction(() => document.querySelectorAll('.chat-panel [data-row-key^="item-"]').length >= 9)
+    // A note shares its message with the reasoning before it: its row is a part of that message.
+    const said = '.chat-panel :is([data-row-key^="item-"], [data-row-key^="answer-"])'
+    const rows = page.locator(said)
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length >= 9, said)
     assert.equal(await rows.count(), labels.length + 1)
     // Reader input releases auto-follow. Offscreen rows use content-visibility:
     // inspect each label after it enters the viewport, not the full innerText.

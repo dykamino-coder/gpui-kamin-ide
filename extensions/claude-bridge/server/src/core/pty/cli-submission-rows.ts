@@ -39,7 +39,7 @@ function read(queue: SubmissionQueue, item: Submission, uuid: string): void {
   if (late || item.warning === UNSETTLED) item.warning = undefined
   item.state = 'read'
   item.uuid = uuid
-  queue.landed(item)
+  queue.letGo(item)
   queue.emit(item)
   queue.changed()
 }

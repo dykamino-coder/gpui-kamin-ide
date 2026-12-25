@@ -39,7 +39,8 @@ export function submissionDeadline(
   }
   if (launch?.phase === 'starting') consider(launch.deadline)
   if (sent && !final(sent) && !busy) {
-    if (sent.acceptedAt === undefined) consider(Math.max(handOffAt, progressAt) + 30_001)
+    if (sent.acceptedAt === undefined && sent.idleSince === undefined)
+      consider(Math.max(handOffAt, progressAt) + 30_001)
     else consider(sent.idleSince === undefined ? undefined : sent.idleSince + UNMATCHED_MS + 1)
   }
   for (const item of items)
@@ -74,7 +75,7 @@ export class SubmissionAlarm {
     }
     this.offActivity ??= onInputActivity(queue.session, this.activity)
     const now = Date.now()
-    const sent = queue.sent()
+    const sent = queue.onWay()[0]
     const next = submissionDeadline(
       now,
       sent,
