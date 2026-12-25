@@ -8,20 +8,12 @@ import {
   codexPluginManifest,
   type PluginManifestChoice,
 } from '@kamin/bridge-contracts/plugin-manifest'
-import { readPluginJson } from './json-file'
+import { readPluginJson, readPluginJsonAsync } from './json-file'
 
 export type FoundManifest = PluginManifestChoice & { file: string }
 
 type Manifest = Record<string, unknown>
 type FileReader = (relative: string) => unknown
-
-function parse(raw: string): unknown {
-  try {
-    return JSON.parse(raw.replace(/^\uFEFF/, ''))
-  } catch {
-    return undefined
-  }
-}
 
 /** Reads each existing file once. */
 export function pluginFileReader(pluginRoot: string): FileReader {
@@ -68,7 +60,7 @@ export async function pluginManifestObjectAsync(pluginRoot: string): Promise<Man
   await Promise.all(PLUGIN_MANIFEST_CANDIDATES.map(async candidate => {
     const file = path.join(pluginRoot, candidate.path)
     if (!fs.existsSync(path.dirname(file))) return
-    values.set(candidate.path, parse(await fs.promises.readFile(file, 'utf8').catch(() => '')))
+    values.set(candidate.path, await readPluginJsonAsync(file))
   }))
   return completed(pluginRoot, relative => values.get(relative))
 }

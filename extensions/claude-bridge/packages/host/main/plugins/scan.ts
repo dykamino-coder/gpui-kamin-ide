@@ -1,5 +1,5 @@
 import { knownMarketplaces } from '../marketplace/known-store'
-import { readMarketplace } from './marketplace-file'
+import { readMarketplaceAsync } from './marketplace-file'
 
 type Entry = Record<string, any>
 
@@ -17,7 +17,7 @@ export class PluginScan {
     this.signal?.throwIfAborted()
     const entries = new Map<string, Entry>()
     if (typeof root !== 'string') return entries
-    for (const entry of readMarketplace(root)?.plugins ?? []) entries.set(entry.name, entry)
+    for (const entry of (await readMarketplaceAsync(root))?.plugins ?? []) entries.set(entry.name, entry)
     return entries
   }
 
