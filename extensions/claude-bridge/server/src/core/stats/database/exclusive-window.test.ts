@@ -60,7 +60,7 @@ describe('exclusive DB maintenance window', () => {
     const order: string[] = []
     const slow = h.runAndReadAll(`SELECT count(*) FROM range(150000000)`).then(() => order.push('query'))
     await sleep(5)
-    expect(lc.dbCallsInFlight()).toBeGreaterThan(0)
+    expect(order).toEqual([])
     await lc.withExclusiveDb(async () => {
       order.push('window')
     })

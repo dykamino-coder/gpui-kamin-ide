@@ -2,12 +2,7 @@
   "[\"src/core/codex/codex-runtime.ts\",\"exports\",\"setCodexRuntimeForTests\"]",
   "[\"src/core/pty/antigravity-catalog.ts\",\"exports\",\"antigravityModelObservation\"]",
   "[\"src/core/pty/antigravity-catalog.ts\",\"exports\",\"resetAntigravityModelsForTests\"]",
-  "[\"src/core/pty/antigravity-journal.ts\",\"exports\",\"ANTIGRAVITY_BRIDGE_RECEIPT_TABLES\"]",
   "[\"src/core/pty/antigravity-usage.ts\",\"exports\",\"forgetAntigravityUsage\"]",
-  "[\"src/core/stats/database/lifecycle.ts\",\"exports\",\"dbCallsInFlight\"]",
-  "[\"src/core/stats/database/rollup-source.ts\",\"exports\",\"touchRollupRevision\"]",
-  "[\"src/core/stats/database/rollup.ts\",\"exports\",\"resetStatsRollup\"]",
-  "[\"src/core/stats/database/write-lock.ts\",\"exports\",\"configureStatsWriteQueue\"]",
   "[\"src/ui/src/api-docs.ts\",\"files\"]",
   "[\"src/ui/src/vite-env.d.ts\",\"files\"]",
   "[\"src/ui/vite.config.ts\",\"files\"]"
