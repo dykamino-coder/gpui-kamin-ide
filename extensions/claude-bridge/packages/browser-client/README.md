@@ -281,7 +281,9 @@ embedding deployment decides what persists by what it mounts.
   and rejects when the skill exists; `read` and `remove` take the `path` of a
   listed skill, and `remove` rejects for plugin skills.
 - **Agents**: `agents.list()` is read-only (project, user and plugin agents).
-- **Plugins**: add a marketplace (`owner/repo`, a git URL, or an absolute
+- **Plugins**: `addMarketplace(null, source)` keeps a marketplace under the name in its
+  `marketplace.json`, as Claude Code does. When that is taken, it rejects with the code
+  `MARKETPLACE_EXISTS`: give another name instead of null. Add a marketplace (`owner/repo`, a git URL, or an absolute
   directory inside the workspace host), `browse(name)` it, then
   `install(plugin.name, marketplace, plugin.path)`. `setEnabled` and
   `saveOptions` return `{ ok, restartRequired }`: open sessions pick the

@@ -13,43 +13,33 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
   const bridge = useBridge()
   const [url, setUrl] = useState('')
   const [token, setToken] = useState('')
+  /** Asked for only when the marketplace's own name cannot be used. */
+  const [name, setName] = useState<string | null>(null)
   const [username, setUsername] = useState('oauth2')
   const [showAuth, setShowAuth] = useState(false)
   const [label, setLabel] = useState('Add')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Derive a marketplace name that's stable across the three input shapes
-  // Claude Code's known_marketplaces.json supports: git URL, owner/repo
-  // shortform, or absolute local path. Back end decides the source type,
-  // we only need the bare directory-ish name here for the registry key.
-  function deriveName(raw: string): string {
-    const trimmed = raw.trim()
-    if (!trimmed) return 'marketplace'
-    const cleaned = trimmed.replace(/[\/\\]+$/, '').replace(/\.git$/, '')
-    const seg = cleaned.split(/[\/\\]/).pop() || 'marketplace'
-    // Sanitize to match VALID_NAME on the backend (/^[A-Za-z0-9._-]{1,64}$/)
-    return seg.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64) || 'marketplace'
-  }
-
   async function handleClone(): Promise<void> {
     const raw = url.trim()
     if (!raw || busy) return
-    const name = deriveName(raw)
     setBusy(true)
     setLabel('Adding…')
     setError(null)
     try {
       const auth = token.trim() ? { username: username.trim() || 'oauth2', token: token.trim() } : null
-      await bridge.addMarketplace(name, raw, auth)
+      const added = await bridge.addMarketplace(name?.trim() || null, raw, auth)
       setUrl('')
+      setName(null)
       setToken('')
       setLabel('Add')
       setBusy(false)
-      onDone(name)
+      onDone(added.name)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setLabel('Retry')
+      if (/^MARKETPLACE_/.test(String((err as { code?: unknown }).code))) setName(name ?? '')
       setError(msg)
       setBusy(false)
     }
@@ -64,12 +54,26 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
           placeholder="owner/repo · https://github.com/user/repo.git · /absolute/local/path"
           value={url}
           disabled={busy}
-          onInput={(e) => setUrl((e.target as HTMLInputElement).value)}
+          onInput={(e) => { setUrl((e.target as HTMLInputElement).value); setName(null) }}
           onKeyDown={(e) => { if (e.key === 'Enter') handleClone() }}
         />
         <Button variant="primary" onClick={handleClone} disabled={busy}>{label}</Button>
         <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
+      {name !== null && (
+        <div class={styles.row}>
+          <input
+            class={styles.input}
+            type="text"
+            aria-label="Marketplace name"
+            placeholder="Another name for this marketplace"
+            value={name}
+            disabled={busy}
+            onInput={(e) => setName((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') handleClone() }}
+          />
+        </div>
+      )}
       {!showAuth && (
         <button class={styles.toggleAuth} onClick={() => setShowAuth(true)}>
           + Add personal access token (for private repos)

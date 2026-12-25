@@ -107,6 +107,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     await writeFile(file, 'keep')
     const added = await call('addMarketplace', 'mine', local)
     assert.equal(added.installLocation, local)
+    await assert.rejects(call('addMarketplace', null, market), /already a marketplace "fixture"/)
     const update = await call('updateMarketplace', 'mine')
     assert.ok(update.ok && update.lastUpdated && !update.changed)
     const result = await call('refreshAllMarketplaces')
