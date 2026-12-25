@@ -1,5 +1,5 @@
 // ============================================================================
-// Open Claude Bridge — Main Entry Point (PTY mode)
+// KBridge — Main Entry Point (PTY mode)
 // ============================================================================
 
 import { claudeInvocation } from './core/pty/dev-cli'

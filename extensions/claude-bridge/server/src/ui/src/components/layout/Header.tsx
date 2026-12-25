@@ -5,6 +5,7 @@ import { ask, tell } from '../../signals/ask'
 import { theme, toggleTheme } from '../../signals/ui'
 import { api } from '../../services/api-client'
 import { messageOf } from '../../utils/formatters'
+import { BridgeWord } from '../shared/BridgeLogo'
 import styles from './Header.module.css'
 import { callJson } from '../../services/http'
 
@@ -18,14 +19,6 @@ callJson('download.check')
     installerAvailable.value = (d as { available?: boolean }).available === true
   })
   .catch(() => {})
-
-const ASCII_BANNER = `\
- ██████╗ ██████╗ ███████╗███╗   ██╗     ██████╗██╗      █████╗ ██╗   ██╗██████╗ ███████╗    ███╗   ███╗ █████╗ ██╗  ██╗    ██████╗ ██████╗ ██╗██████╗  ██████╗ ███████╗
-██╔═══██╗██╔══██╗██╔════╝████╗  ██║    ██╔════╝██║     ██╔══██╗██║   ██║██╔══██╗██╔════╝    ████╗ ████║██╔══██╗╚██╗██╔╝    ██╔══██╗██╔══██╗██║██╔══██╗██╔════╝ ██╔════╝
-██║   ██║██████╔╝█████╗  ██╔██╗ ██║    ██║     ██║     ███████║██║   ██║██║  ██║█████╗      ██╔████╔██║███████║ ╚███╔╝     ██████╔╝██████╔╝██║██║  ██║██║  ███╗█████╗
-██║   ██║██╔═══╝ ██╔══╝  ██║╚██╗██║    ██║     ██║     ██╔══██║██║   ██║██║  ██║██╔══╝      ██║╚██╔╝██║██╔══██║ ██╔██╗     ██╔══██╗██╔══██╗██║██║  ██║██║   ██║██╔══╝
-╚██████╔╝██║     ███████╗██║ ╚████║    ╚██████╗███████╗██║  ██║╚██████╔╝██████╔╝███████╗    ██║ ╚═╝ ██║██║  ██║██╔╝ ██╗    ██████╔╝██║  ██║██║██████╔╝╚██████╔╝███████╗
- ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═══╝     ╚═════╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝    ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝╚═════╝  ╚═════╝ ╚══════╝`
 
 async function handleClearHistory() {
   const agreed = await ask({
@@ -41,7 +34,7 @@ export function Header() {
   return (
     <header class={styles.header}>
       <div class={styles.left}>
-        <pre class={styles.ascii}>{ASCII_BANNER}</pre>
+        <BridgeWord />
       </div>
       <div class={styles.right}>
         <button

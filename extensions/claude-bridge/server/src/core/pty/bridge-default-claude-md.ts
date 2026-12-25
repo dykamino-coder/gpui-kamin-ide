@@ -59,7 +59,7 @@ ${legacyShellGuidance(shells.join('/'), host?.tools)} Bridge's Running commands 
     ? `
 Use EnterWorktree only when the user explicitly asks for a worktree. It creates a worktree and branch but does not switch the session working directory; use the returned path explicitly.`
     : ''
-  return `# Open Claude Bridge — remote session
+  return `# KBridge — remote session
 
 ${intro}
 

@@ -9056,11 +9056,11 @@ function renderCallbackHtml(message) {
     '"': "&quot;",
     "'": "&#39;"
   })[c]);
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Open Claude Bridge</title>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>KBridge</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#1e1e2e;color:#cdd6f4;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
 .card{background:#181825;border:1px solid #313244;border-radius:12px;padding:32px;max-width:420px;text-align:center}
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
-</head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
+</head><body><div class="card"><h1>KBridge</h1><p>${safe}</p></div></body></html>`;
 }
 var import_http8, import_crypto4;
 var init_oauth_flow = __esm({
@@ -52681,7 +52681,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
   try {
     return import_node_fs10.default.readFileSync(import_node_path10.default.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase);
   } catch {
-    return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>Claude Bridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
+    return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>KBridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
   }
 }
 
@@ -64633,7 +64633,7 @@ function registerMcpIPC(ctx) {
         }
       }
       if ((!clientId || clientId.trim() === "") && metadata.registration_endpoint) {
-        const candidateNames = ["Claude Code", "Codex", "Cursor", `Open Claude Bridge \xB7 ${server.name}`];
+        const candidateNames = ["Claude Code", "Codex", "Cursor", `KBridge \xB7 ${server.name}`];
         let registered = null;
         let lastErr = null;
         for (const clientName of candidateNames) {
