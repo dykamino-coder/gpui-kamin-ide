@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { showToast } from '../../signals/toasts'
 import { writeClipboardText } from '../../lib/clipboard'
+import { errorText } from '../../lib/own-errors'
 
 /** Compact "Copy / Save" button group rendered in the top-right of a
  *  message entry header. Visibility is driven by the parent's `:hover`
@@ -24,8 +25,8 @@ export function MessageActions({
       await writeClipboardText(resolveText())
       setCopied(true)
       setTimeout(() => setCopied(false), 1200)
-    } catch {
-      showToast({ type: 'error', title: 'Copy failed', message: 'Could not access clipboard' })
+    } catch (error) {
+      showToast({ type: 'error', title: 'Copy failed', message: errorText(error) })
     }
   }
 

@@ -32,7 +32,7 @@ it('indicates the active view and distinguishes failures from an empty log', asy
   await vi.waitFor(() => expect(root.textContent).toContain('No templates available.'))
   api.hooksGetLog.mockRejectedValueOnce(new Error('Unavailable'))
   await select('Log')
-  await vi.waitFor(() => expect(root.textContent).toContain('Could not load the hook log.'))
+  await vi.waitFor(() => expect(root.textContent).toContain('Could not load: Unavailable'))
   await select('Active')
   await select('Log')
   await vi.waitFor(() => expect(root.textContent).toContain('No hook executions yet.'))

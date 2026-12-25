@@ -8,7 +8,7 @@ import { WidgetButton } from '../widgets/WidgetButton'
 import { dropKept, keptRefusals, type KeptRefusal } from '../../signals/kept-refusals'
 import { showToast } from '../../signals/toasts'
 import styles from './ResumeNotFoundNotice.module.css'
-import { ownErrors } from '../../lib/own-errors'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 /** Takes a kept refusal back from the host: into the input when both fit in a
  *  draft, else it stays kept and the person is told why. */
@@ -28,10 +28,10 @@ export async function resolveKept(bridge: KaminBridgeApi, tabId: string, id: str
     const result = await ownErrors(bridge).resolveKeptRefusal(tabId, id, action)
     dropKept(tabId, id)
     if (result === 'missing') showToast({ type: 'info', title: 'Message delivery', message: 'This message is no longer pending.' })
-  } catch {
+  } catch (error) {
     const message = action === 'restore'
-      ? 'Could not confirm recovery. Check the input and attached files, then try again.'
-      : 'Could not confirm removal. Please try again.'
+      ? `Could not confirm recovery: ${errorText(error)}. Check the input and attached files, then try again.`
+      : `Could not confirm removal: ${errorText(error)}`
     showToast({ type: 'error', title: 'Message delivery', message })
   }
 }

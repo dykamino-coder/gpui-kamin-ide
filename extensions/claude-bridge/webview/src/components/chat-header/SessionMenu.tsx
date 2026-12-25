@@ -48,7 +48,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
       void ownErrors(bridge).invoke(SESSION_MENU, tabId, 'state').then(reply => {
         const result = reply as SessionMenuResult
         if (live && result?.ok) setState(result)
-      }).catch(() => { if (live) showToast({ type: 'error', title: 'Session actions unavailable' }) })
+      }).catch((error) => { if (live) showToast({ type: 'error', title: 'Session actions unavailable', message: errorText(error) }) })
     }
     const outside = (e: Event) => {
       const el = e.target as Element

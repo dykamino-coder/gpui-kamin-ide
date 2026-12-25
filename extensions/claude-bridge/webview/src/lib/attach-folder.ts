@@ -2,6 +2,7 @@ import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderItem } from '@kamin/bridge
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { encodeBase64 } from '@kamin/bridge-ui/base64'
 import { startDraftOperation, type DraftOwner } from './draft-owner'
+import { ownErrors } from './own-errors'
 
 export const FOLDER_EXT = '/'
 
@@ -48,13 +49,15 @@ export function pickedFolder(files: File[]): Folder {
 }
 
 export function attachFolder(bridge: KaminBridgeApi, folder: Folder, owner: DraftOwner) {
+  // A failure stays on the item in the input.
+  const host = ownErrors(bridge)
   return startDraftOperation(owner, folder.name, async (_operation, signal) => {
-    const id = await bridge.transferFolder({ op: 'begin', name: folder.name })
+    const id = await host.transferFolder({ op: 'begin', name: folder.name })
     let items: FolderItem[] = []
     let size = 0
     async function flush() {
       signal.throwIfAborted()
-      if (items.length) await bridge.transferFolder({ op: 'write', id, items })
+      if (items.length) await host.transferFolder({ op: 'write', id, items })
       signal.throwIfAborted()
       items = []
       size = 0
@@ -80,11 +83,11 @@ export function attachFolder(bridge: KaminBridgeApi, folder: Folder, owner: Draf
       }
       await flush()
       signal.throwIfAborted()
-      const path = await bridge.transferFolder({ op: 'finish', id })
+      const path = await host.transferFolder({ op: 'finish', id })
       if (!path) throw new Error('Folder was not saved')
       return { attachments: [folderAttachment(path, folder.name)] }
     } catch (error) {
-      await bridge.transferFolder({ op: 'abort', id }).catch(() => {})
+      await host.transferFolder({ op: 'abort', id }).catch(() => {})
       throw error
     }
   })

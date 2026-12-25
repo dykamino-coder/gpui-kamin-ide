@@ -15,7 +15,8 @@ import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { serverFetch } from '../../../lib/server-fetch'
 import { isBrowserHost } from '../../../lib/webview-api'
 import styles from './SettingsPanel.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 export function SettingsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -35,13 +36,13 @@ export function SettingsPanel(): JSX.Element {
   const [configuredToken, setConfiguredToken] = useState<string | null>(null)
   // Don't auto-save while the initial getConfig is still populating the form.
   const hydrated = useRef(false)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     let active = true
     hydrated.current = false
-    setLoadFailed(false)
+    setLoadFailed(null)
     ownErrors(bridge).getConfig().then((config) => {
       if (!active) return
       setServerUrl(config.serverUrl || 'ws://localhost:3456')
@@ -51,7 +52,7 @@ export function SettingsPanel(): JSX.Element {
       setWhisperModel(config.whisperModel || '')
       setWhisperToken(config.whisperToken || '')
       hydrated.current = true
-    }).catch(() => { if (active) setLoadFailed(true) })
+    }).catch((error) => { if (active) setLoadFailed(errorText(error)) })
     return () => { active = false }
   }, [bridge, retry])
 
@@ -70,10 +71,10 @@ export function SettingsPanel(): JSX.Element {
         whisperUrl: whisperUrl || undefined,
         whisperModel: whisperModel || undefined,
         whisperToken: whisperToken || undefined,
-      }).then(() => setConfiguredToken(tok)).catch(() => {
+      }).then(() => setConfiguredToken(tok)).catch((error) => {
         // A delayed save can finish its config read after browser disconnect.
         // Do not replay the mutation; make its unconfirmed outcome visible.
-        showToast({ type: 'error', title: 'Settings', message: 'Settings could not be confirmed. Check the connection and try again.' })
+        showToast({ type: 'error', title: 'Settings', message: `Settings could not be confirmed: ${errorText(error)}` })
       })
       if (!tok) hasToken.value = false
     }, 600)
@@ -158,18 +159,13 @@ export function SettingsPanel(): JSX.Element {
         body: JSON.stringify(next),
       })
       if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`)
-    } catch {
+    } catch (error) {
       revert()
-      showToast({ type: 'error', title: 'Setting not saved', message: 'Could not reach the server — reverted.' })
+      showToast({ type: 'error', title: 'Setting not saved', message: `It is back as it was: ${errorText(error)}` })
     } finally { setStreamingSaveBusy(false) }
   }
 
-  if (loadFailed) return (
-    <div class={styles.panel} role="alert">
-      Could not load connection settings.
-      <button onClick={() => setRetry(n => n + 1)}>Retry</button>
-    </div>
-  )
+  if (loadFailed) return <div class={styles.panel}><PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} /></div>
   if (configuredToken === null) return <div class={styles.panel} role="status">Loading settings…</div>
   return (
     <div class={styles.panel}>

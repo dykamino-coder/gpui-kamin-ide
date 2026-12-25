@@ -40,7 +40,7 @@ import { wholeDraft } from '@kamin/bridge-client/composer'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
-import { ownErrors } from '../lib/own-errors'
+import { errorText, ownErrors } from '../lib/own-errors'
 
 export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
   useEffect(() => {
@@ -87,11 +87,14 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // through the same draft operation a refusal of that id would use.
       // A reloaded view holds only a preview of a long message: the whole comes
       // from the host, in queue order; a part never replaces it.
-      void Promise.all(queued.map(item => wholeDraft(ownErrors(bridge), tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
+      let why = ''
+      const host = { submissionDraft: (tab: string, id: string) => ownErrors(bridge).submissionDraft(tab, id)
+        .catch((error: unknown) => { why = `: ${errorText(error)}`; throw error }) }
+      void Promise.all(queued.map(item => wholeDraft(host, tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
         .then(drafts => drafts.forEach((draft, i) => {
           if (draft) returnToDraft(tabId, `submission:${queued[i]!.id}:restore`, draft)
           else showToast({ type: 'error', title: 'Queue restored',
-            message: 'A long queued message could not be taken back whole from the host, so it was not put into the input.' })
+            message: `A long queued message could not be taken back whole from the host and is not in the input${why}` })
         }))
       clearLocalQueue(tabId)
       return true

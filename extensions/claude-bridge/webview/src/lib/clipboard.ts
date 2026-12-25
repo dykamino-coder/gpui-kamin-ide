@@ -6,7 +6,7 @@
 // write through vscode.env.clipboard → the native KaminIDE clipboard, which has no
 // focus requirement (see memory: reference_kaminide_clipboard).
 import { showToast } from '../signals/toasts'
-import { ownErrors } from './own-errors'
+import { errorText, ownErrors } from './own-errors'
 
 interface ClipboardBridge {
   writeClipboard?: (text: string) => Promise<void> | void
@@ -47,7 +47,7 @@ export async function copyWithFeedback(text: string, successTitle: string, durat
       delete control.dataset.copied
       if (anchored) control.style.position = ''
     }, duration)
-  } catch {
-    showToast({ type: 'error', title: 'Copy failed', message: 'Could not access clipboard' })
+  } catch (error) {
+    showToast({ type: 'error', title: 'Copy failed', message: errorText(error) })
   }
 }

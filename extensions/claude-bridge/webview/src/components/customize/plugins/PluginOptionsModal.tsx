@@ -4,7 +4,8 @@ import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './PluginOptionsModal.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   pluginId: string  // "name@marketplace"
@@ -36,14 +37,14 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [sensitiveKeys, setSensitiveKeys] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let active = true
     setLoading(true)
-    setLoadFailed(false)
+    setLoadFailed(null)
     ownErrors(bridge).getPluginOptionsSchema(pluginId).then(({ schema, values, sensitiveKeys }) => {
       if (!active) return
       setSchema(schema ?? {})
@@ -58,8 +59,8 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       setValues(merged)
       setSensitiveKeys(new Set(sensitiveKeys ?? []))
       setLoading(false)
-    }).catch(() => {
-      if (active) { setLoading(false); setLoadFailed(true) }
+    }).catch((error) => {
+      if (active) { setLoading(false); setLoadFailed(errorText(error)) }
     })
     return () => { active = false }
   }, [pluginId, retry])
@@ -189,11 +190,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
           <button class={styles.closeBtn} onClick={onClose}><i class="fas fa-times" /></button>
         </div>
         {loading && <div class={styles.empty}>Loading schema…</div>}
-        {loadFailed && (
-          <div role="alert" class={styles.empty}>
-            Could not load plugin options. <button onClick={() => setRetry(n => n + 1)}>Retry</button>
-          </div>
-        )}
+        {loadFailed && <PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} />}
         {!loading && !loadFailed && entries.length === 0 && (
           <div class={styles.empty}>This plugin does not declare any user-configurable options.</div>
         )}
@@ -216,7 +213,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
         )}
         <div class={styles.footer}>
           <button class={styles.cancelBtn} onClick={onClose} disabled={saving}>Cancel</button>
-          <button class={styles.saveBtn} onClick={handleSave} disabled={saving || loading || loadFailed || entries.length === 0}>
+          <button class={styles.saveBtn} onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>

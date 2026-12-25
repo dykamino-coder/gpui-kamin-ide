@@ -3,7 +3,7 @@ import { activeCustomizePanel, sidebarMode } from '../../signals/ui'
 import { showToast } from '../../signals/toasts'
 import type { PersistedTabState } from '@kamin/bridge-contracts/types'
 import { scheduleSaveTabsState, togglePinTab } from '../../lib/tabs-persist'
-import { ownErrors } from '../../lib/own-errors'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 export function activateSession(id: string): void {
   sidebarMode.value = 'sessions'; activeCustomizePanel.value = null
@@ -17,7 +17,7 @@ export async function newSession(folder: boolean): Promise<void> {
     const config = await bridge.getConfig()
     const id = await bridge.createTab({ ...config, cwd: cwd || '' })
     if (id) activateSession(id)
-  } catch { showToast({ type: 'error', title: 'Session could not be opened', message: 'Check the connection and workspace folder.' }) }
+  } catch (error) { showToast({ type: 'error', title: 'Session could not be opened', message: errorText(error) }) }
 }
 export async function resumeSession(conversationId: string, cwd: string, label: string): Promise<void> {
   const open = tabs.value.find(t => t.conversationId === conversationId)
@@ -26,7 +26,7 @@ export async function resumeSession(conversationId: string, cwd: string, label: 
     const config = await ownErrors(window.kaminBridge).getConfig()
     const id = await ownErrors(window.kaminBridge).resumeSession({ ...config, cwd, conversationId })
     if (id) activateSession(id)
-  } catch { showToast({ type: 'error', title: 'Session could not be resumed', message: 'Check the connection and try again.' }) }
+  } catch (error) { showToast({ type: 'error', title: 'Session could not be resumed', message: errorText(error) }) }
 }
 export function renameSession(id: string): void {
   activateSession(id)
@@ -48,5 +48,5 @@ export async function wakeSession(saved: PersistedTabState): Promise<void> {
     if (!pinnedTabs.value.has(id)) togglePinTab(id)
     scheduleSaveTabsState()
     activateSession(id)
-  } catch { showToast({ type: 'error', title: 'Session could not be opened', message: 'Check the connection and workspace folder.' }) }
+  } catch (error) { showToast({ type: 'error', title: 'Session could not be opened', message: errorText(error) }) }
 }

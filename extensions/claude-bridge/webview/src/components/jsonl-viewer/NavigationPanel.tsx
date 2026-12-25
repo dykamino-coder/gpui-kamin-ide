@@ -6,7 +6,7 @@ import { restoreOwnedDraft } from '../../lib/draft-owner'
 import { sendMessageToTab } from '../../lib/send-message'
 import { claimNavigationDraft } from '../../lib/navigation-grant'
 import { Button } from '../ui/Button'
-import { ownErrors } from '../../lib/own-errors'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 export function NavigationPanel({ panel }: { panel: Panel }) {
   const bridge = useBridge()
@@ -46,8 +46,8 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
         return
       }
       setNotice('The draft changed or is not empty. Keep it, or clear it before restoring the original.')
-    } catch {
-      setNotice('The draft could not be saved. Reconnect and try restoring it again.')
+    } catch (error) {
+      setNotice(`The original could not be restored: ${errorText(error)}`)
     }
     setRestoring(false)
   }

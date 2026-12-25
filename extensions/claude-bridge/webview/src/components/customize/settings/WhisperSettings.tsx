@@ -7,7 +7,7 @@ import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
 import { useMicTest } from './useMicTest'
 import styles from './WhisperSettings.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   url: string
@@ -34,9 +34,9 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
       })
       setSaveLabel('Saved!')
       setTimeout(() => setSaveLabel('Save'), 1500)
-    } catch {
+    } catch (error) {
       setSaveLabel('Save')
-      showToast({ type: 'error', title: 'Voice settings not saved', message: 'Check the connection and try again.' })
+      showToast({ type: 'error', title: 'Voice settings not saved', message: errorText(error) })
     }
   }
 

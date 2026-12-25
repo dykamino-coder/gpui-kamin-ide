@@ -14,6 +14,7 @@ import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
 import { installedInOrder, pluginMatchesSearch } from './plugin-search'
 import styles from './PluginsPanel.module.css'
+import { PanelError } from '../../ui/PanelError'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Tab = 'installed' | 'anthropic' | 'personal'
@@ -66,8 +67,8 @@ export function PluginsPanel(): JSX.Element {
             await loadInstalled(true) // Disk may have partial successes.
           } while (queued && !cancelled && !disposed.current && currentTab.current === 'installed')
         } finally { running = false }
-      })().catch(() => {
-        if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable' })
+      })().catch((error) => {
+        if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable', message: errorText(error) })
       })
     })
     return () => { cancelled = true; off() }
@@ -126,9 +127,9 @@ export function PluginsPanel(): JSX.Element {
       if (!isCurrent(generation) || currentTab.current !== 'installed') return
       setInstalledPlugins(result ?? [])
       writePluginsCache('installed', result ?? [])
-    } catch {
+    } catch (error) {
       if (!isCurrent(generation)) return
-      showToast({ type: 'error', title: 'Plugin list unavailable', message: 'Could not refresh the installed plugin list.' })
+      showToast({ type: 'error', title: 'Plugin list unavailable', message: errorText(error) })
     }
     if (!isCurrent(generation)) return
     setLoading(false); setBgRefreshing(false); setLoadProgress(null)
@@ -274,10 +275,7 @@ export function PluginsPanel(): JSX.Element {
       )
     }
   } else if (loadError) {
-    content = <div class={styles.placeholder} role="alert">
-      <p>The marketplace could not be loaded: {loadError}</p>
-      <Button onClick={() => void handleRefresh()}>Retry</Button>
-    </div>
+    content = <PanelError message={loadError} onRetry={() => void handleRefresh()} />
   } else {
     const filtered = plugins.filter((p) => pluginMatchesSearch(p, search))
     if (filtered.length === 0) {

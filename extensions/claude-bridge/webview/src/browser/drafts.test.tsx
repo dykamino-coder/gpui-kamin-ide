@@ -172,7 +172,7 @@ it('the reason does not hide that the draft is not saved', async () => {
   const unbind = await refusedIntoInput('reason-and-unsaved')
   f.invoke.mockRejectedValue(new Error('disk full'))
   await save('reason-and-unsaved', 'mine')
-  expect(notice()).toBe('Blocked by a hook.Draft could not be saved. Keep this page open.')
+  expect(notice()).toBe('Blocked by a hook.Draft could not be saved: disk full. Keep this page open.')
   expect(buttons()).toEqual(['Check saved draft'])
   unbind()
 })

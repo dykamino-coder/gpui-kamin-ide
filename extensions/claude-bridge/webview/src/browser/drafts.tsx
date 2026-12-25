@@ -8,6 +8,7 @@ import { withReturned } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
+import { errorText } from '../lib/own-errors'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -42,8 +43,18 @@ function migrateLegacy(id: string): void {
     error => console.warn('An earlier draft stays in this document until the host takes it', error))
 }
 let client: WorkspaceDraftClient
+/** Why the host's last answer about a tab's draft did not come; gone with the next one. */
+const unanswered = new Map<string, string>()
+/** A failure is a state of the draft, shown by DraftNotice. */
+function ask(channel: string, ...args: unknown[]): Promise<unknown> {
+  const answer = invShown(channel, ...args)
+  const id = String(args[0])
+  if (channel.startsWith('workspace:draft:')) void answer.then(() => unanswered.delete(id), error => unanswered.set(id, errorText(error)))
+  return answer
+}
 function retainDrafts(keep: ReadonlySet<string>): void {
   for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
+  for (const id of unanswered.keys()) if (!keep.has(id)) unanswered.delete(id)
   for (const id of back.peek().keys()) if (!keep.has(id)) setBack(id, undefined)
   const current = notices.peek()
   if (!current.size) return
@@ -53,7 +64,7 @@ function retainDrafts(keep: ReadonlySet<string>): void {
 
 export function connectDrafts(): void {
   client = connectWorkspaceDrafts({
-    invoke: invShown, // a failure is a state of the draft (DraftNotice)
+    invoke: ask,
     on: sub,
     onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
   }, {
@@ -117,9 +128,10 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
     <button type="button" onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
   if (problemsOnly && !problem) return null
+  const why = unanswered.get(id)?.replace(/\.$/, '')
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
-    unsaved: 'Draft could not be saved. Keep this page open.', returned: 'Saving draft…' }[status]
+    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. Keep this page open.`, returned: 'Saving draft…' }[status]
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
       <span>{reason && <>{reason}<br /></>}{text}</span></span>

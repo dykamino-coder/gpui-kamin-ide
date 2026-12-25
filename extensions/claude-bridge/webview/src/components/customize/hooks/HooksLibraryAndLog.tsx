@@ -42,7 +42,7 @@ export function LibraryHooks(): JSX.Element {
   const [installing, setInstalling] = useState<string | null>(null)
   const [installed, setInstalled] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   // Detect "already installed": user has a hook entry in their settings.json
   // matching this template's event+matcher+(handler shape). Hash-compare on
@@ -62,13 +62,13 @@ export function LibraryHooks(): JSX.Element {
   }
 
   async function refreshAll(): Promise<void> {
-    setLoadError(false)
+    setLoadError(null)
     try {
       const [libRes, listRes] = await Promise.all([
         ownErrors(bridge).hooksGetLibrary(),
         ownErrors(bridge).hooksList(),
       ])
-      if (!Array.isArray(libRes?.templates)) throw new Error("Missing templates")
+      if (!Array.isArray(libRes?.templates)) throw new Error("The host sent no templates.")
       const tmpls = libRes.templates as unknown as LibraryTemplate[]
       const hooks = (listRes?.hooks ?? {}) as unknown as HooksByEvent
       setTemplates(tmpls)
@@ -79,8 +79,8 @@ export function LibraryHooks(): JSX.Element {
         if (templateInstalled(t, hooks)) already.add(t.id)
       }
       setInstalled(already)
-    } catch {
-      setLoadError(true)
+    } catch (error) {
+      setLoadError(errorText(error))
     } finally {
       setLoading(false)
     }
@@ -91,7 +91,7 @@ export function LibraryHooks(): JSX.Element {
     return <ListSkeleton rows={5} />
   }
   if (loadError && templates.length === 0) {
-    return <PanelError message="Could not load hook templates." onRetry={() => { setLoading(true); void refreshAll() }} />
+    return <PanelError message={loadError} onRetry={() => { setLoading(true); void refreshAll() }} />
   }
 
   async function install(id: string): Promise<void> {
@@ -116,6 +116,7 @@ export function LibraryHooks(): JSX.Element {
 
   return (
     <div style="flex:1;overflow-y:auto;padding:var(--space-3) var(--space-4)">
+      {loadError && <PanelError message={loadError} kept onRetry={() => { void refreshAll() }} />}
       <div style="display:flex;flex-direction:column;gap:var(--space-3)">
         {templates.map(t => (
           <div key={t.id} style="background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
@@ -153,17 +154,17 @@ export function LogPane(): JSX.Element {
   const bridge = useBridge()
   const [entries, setEntries] = useState<LogEntry[]>([])
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   async function refresh(): Promise<void> {
     setLoading(true)
-    setLoadError(false)
+    setLoadError(null)
     try {
       const r = await ownErrors(bridge).hooksGetLog(200)
-      if (!Array.isArray(r?.entries)) throw new Error('Missing log')
+      if (!Array.isArray(r?.entries)) throw new Error('The host sent no log.')
       setEntries(r.entries)
-    } catch {
-      setLoadError(true)
+    } catch (error) {
+      setLoadError(errorText(error))
     } finally {
       setLoading(false)
     }
@@ -174,7 +175,7 @@ export function LogPane(): JSX.Element {
     return <ListSkeleton rows={6} />
   }
   if (loadError) {
-    return <PanelError message="Could not load the hook log." onRetry={() => { void refresh() }} />
+    return <PanelError message={loadError} onRetry={() => { void refresh() }} />
   }
   if (!loading && entries.length === 0) {
     return <EmptyState title="No hook executions yet." />

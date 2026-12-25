@@ -12,7 +12,7 @@ import { ConnectorDetailEmpty } from './ConnectorDetailEmpty'
 import { AddServerForm } from './AddServerForm'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type DetailView = 'empty' | 'detail' | 'add' | 'edit'
 
@@ -25,13 +25,13 @@ export function ConnectorsPanel(): JSX.Element {
   // Distinguish the initial fetch from a genuinely server-less state (the list
   // otherwise shows only the Built-in group with no "still loading" cue).
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   function loadServers(): void {
-    setLoadError(false)
+    setLoadError(null)
     ownErrors(bridge).getMcpServers()
       .then((s) => { setServers(s ?? []); setLoading(false) })
-      .catch(() => { setLoadError(true); setLoading(false) })
+      .catch((error) => { setLoadError(errorText(error)); setLoading(false) })
   }
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export function ConnectorsPanel(): JSX.Element {
     return bridge.onMcpServersChanged((updated) => {
       setServers(updated ?? [])
       setLoading(false)
-      setLoadError(false) // a fresh push supersedes any earlier fetch failure
+      setLoadError(null) // a fresh push supersedes any earlier fetch failure
     })
   }, [bridge])
 
@@ -93,11 +93,10 @@ export function ConnectorsPanel(): JSX.Element {
           <ThreeColumnListFooter label="Add connector" onClick={handleAddClick} />
         }
       >
+        {loadError && <PanelError message={loadError} kept={servers.length > 0} onRetry={() => { setLoading(true); loadServers() }} />}
         {loading && servers.length === 0 ? (
           <ListSkeleton rows={6} />
-        ) : loadError && servers.length === 0 ? (
-          <PanelError message="Could not load connectors." onRetry={() => { setLoading(true); loadServers() }} />
-        ) : (
+        ) : (!loadError || servers.length > 0) && (
           <ConnectorsList
             servers={servers}
             filter={filter}
