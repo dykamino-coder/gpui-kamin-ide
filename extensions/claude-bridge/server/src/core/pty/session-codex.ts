@@ -33,6 +33,7 @@ import { interactiveSession } from './pty-launch'
 import { attachOutputDebounce } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { startupStep } from './session-startup'
+import { chatRules, getsRulesFromBridge } from './tool-rules'
 export interface CodexSessionDeps {
   runtime: CodexRuntime
   /** Registers the session (sessions map + admission release). */
@@ -125,6 +126,8 @@ export async function createCodexSession(
     model: start.options.model ?? null,
   }
   await startupStep(signal, 'Syncing Codex hooks', () => refreshCodexToolHooks(session, signal))
+  // A rule that cannot be read is named in the chat, not left out in silence.
+  if (getsRulesFromBridge(session)) chatRules(session)
   holdToolLimits(session, roles.limits)
   const releaseEndpoint = holdMcpEndpoint(session)
   let agent: CodexAgentSession | undefined
