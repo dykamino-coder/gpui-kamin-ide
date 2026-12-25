@@ -28,6 +28,7 @@
 import type { PumpPosition } from './pump-options'
 import fs from 'node:fs'
 import path from 'node:path'
+import { replaceFile } from '../utils/replace-file'
 import { SharedWhileHeld } from './shared-while-held'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineOrLegacy } from '../engine/engines'
@@ -177,10 +178,7 @@ export function manifestLayout(dir: string): {
 /** Atomic replace: a torn manifest would orphan the whole conversation. */
 export function writeManifest(manifest: ConversationManifest): void {
   fs.mkdirSync(manifest.dir, { recursive: true })
-  const file = manifestPath(manifest.dir)
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(manifest, null, 1), { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  replaceFile(manifestPath(manifest.dir), JSON.stringify(manifest, null, 1))
 }
 
 export function activeSegment(manifest: ConversationManifest): ConversationSegment {

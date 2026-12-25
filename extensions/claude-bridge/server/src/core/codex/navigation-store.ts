@@ -2,6 +2,7 @@
 // strings contain injected context and cannot be used as editable originals.
 import fs from 'node:fs'
 import path from 'node:path'
+import { replaceFile } from '../utils/replace-file'
 import { parseNavigationDraft } from '@kamin/bridge-submissions/navigation'
 import type { NavigationDraft, NavigationPanel } from '@kamin/bridge-submissions/navigation'
 
@@ -35,9 +36,7 @@ export interface NavigationState {
 
 export function atomicWrite(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temp, content, { mode: 0o600 })
-  fs.renameSync(temp, file)
+  replaceFile(file, content)
 }
 export class NavigationStore {
   state: NavigationState

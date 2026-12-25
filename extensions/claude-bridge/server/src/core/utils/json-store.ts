@@ -3,8 +3,8 @@
 // not replace what it held.
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { warnLog } from '../logging'
+import { replaceFile } from './replace-file'
 
 export function readJsonStore<T>(file: string): Record<string, T> {
   let raw: string
@@ -36,13 +36,10 @@ function setAside(file: string, error: unknown): Record<string, never> {
 
 /** Whole or not at all; a failure is logged and leaves the previous file. */
 export function writeJsonStore(file: string, store: Record<string, unknown>): void {
-  const next = `${file}.${randomUUID()}.tmp`
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(next, JSON.stringify(store, null, 2), { mode: 0o600 })
-    fs.renameSync(next, file)
+    replaceFile(file, JSON.stringify(store, null, 2))
   } catch (error) {
-    fs.rmSync(next, { force: true })
     warnLog('Store not written', { file: path.basename(file), error: String(error) })
   }
 }

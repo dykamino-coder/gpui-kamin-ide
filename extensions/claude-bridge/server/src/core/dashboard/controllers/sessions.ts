@@ -6,9 +6,8 @@ import type { Hono } from 'hono'
 import { getAllSessions, getSession, getSessionTree, destroySession } from '../../pty/session-manager'
 import { getProcessTreeStats, startSystemStatsSampler } from '../system-stats'
 import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
-import { persistedContextTokens, ptySessionCounters } from '../pty-session-counters'
-import { dashboardRevision } from '../../server/dashboard-feed'
-import { sessionConversationFields } from '../session-conversations'
+import { persistedContextTokens } from '../pty-session-counters'
+import { dashboardRevision, sessionRow } from '../../server/dashboard-feed'
 import { toolSchemaCounters } from '../../pty/tool-schema-counters'
 
 export function registerSessionRoutes(api: Hono): void {
@@ -29,24 +28,7 @@ export function registerSessionRoutes(api: Hono): void {
       // → MCP children). Null on non-Linux (no /proc) or before the first sample.
       const proc = getProcessTreeStats(s.pty?.pid)
       return {
-        id: s.id,
-        ...sessionConversationFields(s, all),
-        sessionTitle: s.sessionTitle ?? null,
-        cliConversationId: s.cliConversationId ?? null,
-        userName: s.userName,
-        tokenId: s.tokenId,
-        engine: s.engine ?? 'claude',
-        cwd: s.cwd,
-        state: s.state,
-        createdAt: s.createdAt.toISOString(),
-        lastActivityAt: s.lastActivityAt.toISOString(),
-        mcpCallCount: s.mcpCallCount,
-        inputCount: s.inputCount,
-        // Live JSONL-derived counters for the sessions table (User/Asst/Context/
-        // Total columns) — recomputed on replay, incremented on tail.
-        ...ptySessionCounters(s, persisted),
-        mcpInitialized: s.mcpInitialized,
-        mcpLastError: s.mcpLastError,
+        ...sessionRow(s, persisted, all),
         mcpLog: s.mcpLog.slice(-20), // last 20 entries
         cpuPercent: proc?.cpuPercent ?? null,
         memBytes: proc?.memBytes ?? null,
