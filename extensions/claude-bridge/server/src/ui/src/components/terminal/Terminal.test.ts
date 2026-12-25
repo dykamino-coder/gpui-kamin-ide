@@ -31,7 +31,7 @@ vi.mock('preact/hooks', () => {
     },
   }
 })
-vi.mock('../dashboard/EngineCards', () => ({ EngineCard: () => null, EngineIcon: () => null }))
+vi.mock('../dashboard/EngineCard', () => ({ EngineCard: () => null }))
 vi.mock('./console-view', () => ({
   openConsoleView: async () => ({
     write: () => {},
@@ -47,7 +47,7 @@ import { cases, expectSnapshot, snapshot } from '../../../test-fixtures/engine-s
 import { browser, receive, stubBrowser } from '../../../test-fixtures/console.test-support'
 import { api } from '../../services/api-client'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
-import { EngineCard } from '../dashboard/EngineCards'
+import { EngineCard } from '../dashboard/EngineCard'
 import { ConsoleAccount } from './ConsoleAccount'
 import { ConsoleToolbar } from './ConsoleToolbar'
 import { ConsoleWelcome } from './ConsoleWelcome'

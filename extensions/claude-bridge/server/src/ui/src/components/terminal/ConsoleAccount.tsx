@@ -1,6 +1,6 @@
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { refreshEngineSnapshots } from '../../signals/engines'
-import { EngineCard } from '../dashboard/EngineCards'
+import { EngineCard } from '../dashboard/EngineCard'
 import styles from './Terminal.module.css'
 
 /** The engine's account beside its console, after an account command. */
