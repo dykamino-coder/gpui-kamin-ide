@@ -115,7 +115,8 @@ it('surfaces a rejected clear request and gives the HTTP call a deadline', async
 it('publishes fresh approval snapshots for the user and every open project, including revocation', async () => {
   for (const hashes of [['a'], []]) {
     uploads.syncProjectData.mockClear()
-    expect(await invoke('set-plugin-approval', 'p@local', hashes)).toMatchObject({ ok: true })
+    expect(await invoke('set-plugin-approval', 'p@local', hashes)).toEqual({ ok: true })
+    expect(await invoke('plugin-approval-upload', 'p@local')).toEqual({ ok: true, live: true })
     expect(uploads.syncUserData).toHaveBeenLastCalledWith('ws://fixture.invalid/ws', 'fixture', { force: true })
     expect(uploads.syncProjectData.mock.calls.map(call => call.slice(2))).toEqual([
       ['/a', { force: true }], ['/b', { force: true }],
@@ -123,20 +124,25 @@ it('publishes fresh approval snapshots for the user and every open project, incl
   }
 })
 
-it('reports a failed approval upload and keeps the local review available for retry', async () => {
-  uploads.syncProjectData.mockResolvedValueOnce({ ok: false, error: 'HTTP 503' })
-  expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toMatchObject({
-    ok: false, error: expect.stringContaining('503'),
-  })
+it('answers a save without waiting for its upload, and tells how the upload ended apart from it', async () => {
+  let end!: (result: { ok: boolean; error?: string }) => void
+  uploads.syncUserData.mockReturnValueOnce(new Promise(resolve => { end = resolve }))
+  expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toEqual({ ok: true })
   expect((await invoke('get-plugin-approval', 'p@local')).hashes).toEqual(['a'])
-  expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toMatchObject({ ok: true })
+  const ended = invoke('plugin-approval-upload', 'p@local')
+  end({ ok: false, error: 'HTTP 503' })
+  expect(await ended).toEqual({ ok: false, error: 'HTTP 503' })
+  await invoke('set-plugin-approval', 'p@local', ['a'])
+  expect(await invoke('plugin-approval-upload', 'p@local')).toMatchObject({ ok: true })
+  expect(await invoke('plugin-approval-upload', 'never-reviewed')).toEqual({ ok: true })
 })
 
 it('does not announce a synced review when plugin uploads are disabled', async () => {
   const { bindHomeSyncStore } = await import('../sync/home-sync')
   bindHomeSyncStore({ section: () => ({ off: ['plugins'] }), setSection: () => {} })
   try {
-    expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toEqual({ ok: true, live: false })
+    await invoke('set-plugin-approval', 'p@local', ['a'])
+    expect(await invoke('plugin-approval-upload', 'p@local')).toEqual({ ok: true, live: false })
   } finally {
     bindHomeSyncStore(null)
   }
@@ -180,12 +186,14 @@ it('announces a review once it is saved, and again once the server has it', asyn
   })
   uploads.syncUserData.mockImplementation(async () => { steps.push('upload'); return { ok: true } })
   await invoke('set-plugin-approval', 'p@local', ['a'])
+  await invoke('plugin-approval-upload', 'p@local')
   expect(steps).toEqual(['announce p@local a', 'upload', 'announce p@local a'])
 
   // A failed upload leaves the server's report as it was.
   steps.length = 0
   uploads.syncUserData.mockResolvedValueOnce({ ok: false, error: 'HTTP 503' })
   await invoke('set-plugin-approval', 'p@local', ['b'])
+  await invoke('plugin-approval-upload', 'p@local')
   expect(steps).toEqual(['announce p@local b'])
 })
 

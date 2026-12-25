@@ -15,8 +15,10 @@ export interface HooksApi {
   test(draft: Omit<HookDraft, 'index'> & { mockPayload?: Record<string, unknown> }): Promise<HookTestResult>
   pendingPluginApprovals(owner?: string): Promise<PendingPluginHookApproval[]>
   pluginApproval(pluginId: string): Promise<{ approved: boolean; hashes: string[] }>
-  /** Pass the review as it was shown: an outdated answer is refused. A bare id overwrites whatever is stored. */
+  /** Answers once the review is saved. Pass it as it was shown: an outdated answer is refused. A bare id overwrites whatever is stored. */
   setPluginApproval(plugin: ShownHookReview | string, hashes: string[]): Promise<RestartResult>
+  /** Answers once the last saved review has reached the server, or failed to; `live`: open chats have it. */
+  pluginApprovalUpload(pluginId: string): Promise<{ ok: boolean; error?: string; live?: boolean }>
 }
 
 export const hooksApi = (host: ChannelPort): HooksApi => ({
@@ -34,4 +36,5 @@ export const hooksApi = (host: ChannelPort): HooksApi => ({
   pluginApproval: (pluginId) => host.invoke<{ approved: boolean; hashes: string[] }>('hooks:get-plugin-approval', pluginId),
   setPluginApproval: (plugin, hashes) => host.invoke<RestartResult>('hooks:set-plugin-approval', ...(typeof plugin === 'string' ? [plugin, hashes]
     : [plugin.pluginId, hashes, { hooks: plugin.hooks?.map(({ hash }) => hash), approved: plugin.approvedHashes }])),
+  pluginApprovalUpload: (pluginId) => host.invoke<{ ok: boolean; error?: string; live?: boolean }>('hooks:plugin-approval-upload', pluginId),
 })

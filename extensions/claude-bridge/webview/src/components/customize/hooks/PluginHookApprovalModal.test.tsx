@@ -18,6 +18,7 @@ let composer: HTMLTextAreaElement
 let enqueue: (item: Approval) => void
 let resolvePending: (items: Approval[]) => void
 let save: ReturnType<typeof vi.fn>
+let uploaded: ReturnType<typeof vi.fn>
 let off: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
@@ -33,12 +34,14 @@ beforeEach(() => {
   document.body.append(composer, container)
   composer.focus()
   save = vi.fn(async () => ({ ok: true }))
+  uploaded = vi.fn(async () => ({ ok: true }))
   off = vi.fn()
   window.kaminBridge = {
     onPluginHooksAwaitingApproval: (listener: typeof enqueue) => { enqueue = listener; return off },
     onPluginHooksReviewed: () => () => {},
     hooksListPendingPluginApprovals: () => new Promise<Approval[]>(resolve => { resolvePending = resolve }),
     hooksSetPluginApproval: save,
+    hooksPluginApprovalUpload: uploaded,
   } as unknown as Window['kaminBridge']
   act(() => { render(<PluginHookApprovalModal />, container) })
 })
@@ -152,15 +155,31 @@ it('lays a hook out for narrow panels: name and Details share a line, the rest s
   expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Not now', 'Reject all', 'Allow 0 of 1'])
 })
 
-it('says when allowed hooks start working, once the server has them', async () => {
-  save.mockResolvedValue({ ok: true, live: true })
+it('closes once the answer is saved, and says when allowed hooks start working once the server has them', async () => {
+  let arrive!: (result: { ok: boolean; live: boolean }) => void
+  uploaded.mockReturnValue(new Promise(resolve => { arrive = resolve }))
+  vi.mocked(showToast).mockClear()
   await pending([approval('first')])
   await act(async () => { container.querySelector<HTMLInputElement>('input')!.click() })
   const allow = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.startsWith('Allow'))!
   await act(async () => { allow.click() })
-  await settle()
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) }) // a long upload is no doubt about the save
+  expect(dialog()).toBeNull()
+  expect(uploaded).toHaveBeenCalledExactlyOnceWith('first')
+  expect(showToast).not.toHaveBeenCalled()
+  await act(async () => { arrive({ ok: true, live: true }) })
   expect(vi.mocked(showToast).mock.lastCall![0]).toMatchObject({
     title: 'first: hooks allowed', message: expect.stringContaining('within a second'),
+  })
+})
+
+it('says that the answer is saved when only its upload failed', async () => {
+  uploaded.mockResolvedValue({ ok: false, error: 'HTTP 503' })
+  await pending([approval('first')])
+  await reject()
+  expect(dialog()).toBeNull()
+  expect(vi.mocked(showToast).mock.lastCall![0]).toMatchObject({
+    type: 'error', title: 'first', message: expect.stringMatching(/^Your answer is saved, but the server did not get it: HTTP 503\./),
   })
 })
 

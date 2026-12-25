@@ -1,10 +1,10 @@
 import type { JSX } from 'preact'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList, SourceOffer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
-import { onPageShown } from '../../../lib/page-shown'
+import { useShownRead } from '../../../lib/page-shown'
 import { hasToken } from '../../../signals/ui'
 import { Button } from '../../ui/Button'
 import { SourcePicker } from './SourcePicker'
@@ -86,10 +86,7 @@ export function SourceOfferModal(): JSX.Element | null {
       if (list) return setQuestion(current => current ?? { from, list, fresh: !!fresh })
     }
   }, [bridge])
-  useEffect(() => {
-    if (!document.hidden) void look()
-    return onPageShown(() => void look())
-  }, [look])
+  useShownRead(look, [look])
 
   function next(id: string): void {
     answered.current.add(id)

@@ -1,7 +1,5 @@
 // The external MCP connectors, as the rest of Bridge sees them: the list, the
-// changes the user makes, the tools they offer and the calls to them.
-//
-// Connections: ./connections.ts. Finding connectors: ./connector-scan.ts. Tools of
+// changes the user makes, the tools they offer and the calls to them. Connections: ./connections.ts. Finding connectors: ./connector-scan.ts. Tools of
 // stopped connectors: ./lazy-tools.ts. Telling the page and the chats:
 // ./catalog-publication.ts. The person's own connectors on disk: ./own-connectors.ts.
 import { randomUUID } from 'crypto'
@@ -63,6 +61,8 @@ export class McpServerManager {
     connecting: () => [...this.servers.values()].some(state => state.status === 'connecting'),
     offer: () => this.onToolsChanged,
   })
+  /** The list, or the state of a connector in it, changed. */
+  readonly onDidChangeServers = this.publication.onDidChange
   private readonly connections = new Connections({
     servers: this.servers,
     ctx: () => this.ctx(),
