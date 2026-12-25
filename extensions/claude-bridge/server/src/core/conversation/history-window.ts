@@ -128,7 +128,7 @@ export class HistoryWindow {
       edges[to - base + 1] = edges[to - base + 1]! - 1
     }
     let crossing = 0
-    const lastKept = items.findLastIndex(({ entry }) => compactionSummary(entry))
+    const lastKept = items.reduce((last, { entry }, at) => (compactionSummary(entry) ? at : last), -1)
     for (let cut = 1; cut <= items.length; cut++) {
       this.omit(cut - 1)
       crossing += edges[cut]!
