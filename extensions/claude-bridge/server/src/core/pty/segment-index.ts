@@ -6,6 +6,7 @@ import {
   NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
   SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS,
 } from '@kamin/bridge-client/transcript'
+import { isVisibleAttachment } from '@kamin/bridge-client/chat-view'
 // The streaming builder lives beside; existing importers keep this path.
 export { SegmentIndexBuilder } from './segment-index-builder'
 
@@ -68,13 +69,6 @@ function isVisibleAssistant(e: JsonlEntry): boolean {
     if (b.type === 'text' && b.text.trim() && !SYNTHETIC_TEXTS.has(b.text.trim())) return true
     if (b.type === 'thinking' && b.thinking.trim()) return true
   }
-  return false
-}
-
-function isVisibleAttachment(e: JsonlEntry): boolean {
-  const att = e.attachment
-  if (att?.type === 'queued_command') return typeof att.prompt === 'string' && att.prompt.trim().length > 0
-  if (att?.type === 'edited_text_file') return typeof att.filename === 'string'
   return false
 }
 
