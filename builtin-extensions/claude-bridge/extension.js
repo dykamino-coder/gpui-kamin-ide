@@ -52808,40 +52808,9 @@ init_host_compat();
 
 // ../packages/host/chat-notices.ts
 init_plan_approval();
-
-// ../packages/host/displayed-tab.ts
-var displayed = null;
-var listeners = /* @__PURE__ */ new Set();
-function reportDisplayedTab(tabId) {
-  if (displayed === tabId) return;
-  displayed = tabId;
-  for (const fn of listeners) fn(tabId);
-}
-function getDisplayedTab() {
-  return displayed;
-}
-function onDisplayedTabChange(fn) {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-}
-function forgetDisplayedTab(tabId) {
-  if (displayed === tabId) {
-    displayed = null;
-    for (const fn of listeners) fn("");
-  }
-}
-function clearDisplayedTab() {
-  if (displayed === null) return;
-  displayed = null;
-  for (const fn of listeners) fn("");
-}
-
-// ../packages/host/chat-notices.ts
 init_toast_window();
 function chatNotices(tabs2, pageVisible) {
-  const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && getDisplayedTab() === tabId && pageVisible();
+  const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && pageVisible();
   const nameOf = (tabId, otherwise = "Session") => {
     const tab = tabs2.getTab(tabId);
     return tab?.sessionTitle || tab?.label || otherwise;
@@ -52856,8 +52825,10 @@ function chatNotices(tabs2, pageVisible) {
     if (onScreen(tabId)) return;
     spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf(tabId, rawTitle)}\xBB is ready.` });
   };
-  const seen = () => closeToastsMatching(({ kind, tabId }) => kind === "question" && onScreen(tabId));
-  return { seen, dispose: onDisplayedTabChange(seen) };
+  return {
+    /** The person may see another chat now: its question is in front of them. */
+    seen: () => closeToastsMatching(({ kind, tabId }) => kind === "question" && onScreen(tabId))
+  };
 }
 
 // ../packages/client/transport/endpoint.ts
@@ -62528,15 +62499,15 @@ init_effective_manifest();
 init_enabled();
 
 // ../packages/host/main/plugins/plugin-state.ts
-var listeners2 = /* @__PURE__ */ new Set();
+var listeners = /* @__PURE__ */ new Set();
 function onPluginState(listener) {
-  listeners2.add(listener);
+  listeners.add(listener);
   return () => {
-    listeners2.delete(listener);
+    listeners.delete(listener);
   };
 }
 function pluginStateChanged(change2) {
-  for (const listener of listeners2) listener(change2);
+  for (const listener of listeners) listener(change2);
 }
 
 // ../packages/host/main/sync/hook-approvals.ts
@@ -67195,15 +67166,15 @@ init_host_compat();
 init_page_events();
 
 // ../packages/host/main/extensions/changes.ts
-var listeners3 = /* @__PURE__ */ new Set();
+var listeners2 = /* @__PURE__ */ new Set();
 function onExtensionsTouched(listener) {
-  listeners3.add(listener);
+  listeners2.add(listener);
   return () => {
-    listeners3.delete(listener);
+    listeners2.delete(listener);
   };
 }
 function extensionsTouched() {
-  for (const listener of listeners3) listener();
+  for (const listener of listeners2) listener();
 }
 
 // ../packages/host/main/mcp/own-connectors.ts
@@ -69191,6 +69162,35 @@ async function deleteConversationWithTabs(server, conversationId, tabs2, ownerId
 
 // ../packages/host/main/ipc/sessions.ts
 init_session_activation();
+
+// ../packages/host/displayed-tab.ts
+var displayed = null;
+var listeners3 = /* @__PURE__ */ new Set();
+function reportDisplayedTab(tabId) {
+  if (displayed === tabId) return;
+  displayed = tabId;
+  for (const fn of listeners3) fn(tabId);
+}
+function getDisplayedTab() {
+  return displayed;
+}
+function onDisplayedTabChange(fn) {
+  listeners3.add(fn);
+  return () => {
+    listeners3.delete(fn);
+  };
+}
+function forgetDisplayedTab(tabId) {
+  if (displayed === tabId) {
+    displayed = null;
+    for (const fn of listeners3) fn("");
+  }
+}
+function clearDisplayedTab() {
+  if (displayed === null) return;
+  displayed = null;
+  for (const fn of listeners3) fn("");
+}
 
 // ../packages/host/main/tabs-state-store.ts
 var import_crypto8 = __toESM(require("crypto"), 1);
@@ -73894,7 +73894,7 @@ var PageHost = class {
     this.feed.setVisible(webview, visible);
   }
   chatVisible() {
-    return this.views.chats().some((view) => this.feed.isVisible(view));
+    return this.views.chats().some((view) => this.feed.isVisible(view) && !this.feed.isStalled(view));
   }
   flushDeferredReplies(webview) {
     return this.invokes.flush(webview);
@@ -77465,8 +77465,7 @@ var BridgeHost = class extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs2, (tabId) => submissions.unsettledQuestions(tabId));
     this.describeSessions(opts);
     wireConnectionCallbacks(tabs2, config);
-    const notices2 = this.notices = chatNotices(tabs2, () => this.chatVisible());
-    this.releases.push(() => notices2.dispose());
+    this.notices = chatNotices(tabs2, () => this.chatVisible());
     const folders = vscode6.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged());
     this.releases.push(() => folders?.dispose());
     setupUiTools(
@@ -77487,6 +77486,7 @@ var BridgeHost = class extends PageHost {
   broadcast(channel, ...args) {
     this.leftQuestions?.observe(channel, args);
     super.broadcast(channel, ...args);
+    if (channel === "tab:switched") this.notices?.seen();
   }
   setWebviewVisible(webview, visible) {
     super.setWebviewVisible(webview, visible);

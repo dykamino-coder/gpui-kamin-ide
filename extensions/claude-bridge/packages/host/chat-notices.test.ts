@@ -3,14 +3,13 @@ const toasts = vi.hoisted(() => ({ spawnToast: vi.fn(), closeToastsMatching: vi.
 vi.mock('./main/notifications/toast-window', () => toasts)
 
 import { chatNotices } from './chat-notices'
-import { clearDisplayedTab, reportDisplayedTab } from './displayed-tab'
+
 import type { TabManager } from './main/tab-manager'
 
 type Notice = { kind: string; tabId: string; requestId?: string; title: string; message: string }
 let shown: Notice[] = []
 
 beforeEach(() => {
-  clearDisplayedTab()
   shown = []
   toasts.spawnToast.mockImplementation((notice: Notice) => shown.push(notice))
   toasts.closeToastsMatching.mockImplementation((match: (notice: Notice) => boolean) => { shown = shown.filter(notice => !match(notice)) })
@@ -26,17 +25,15 @@ function chats() {
 }
 
 it('a chat on the screen gets no notice of its own question or of its end', () => {
-  const { plan, hooks, notices } = chats()
-  reportDisplayedTab('open')
+  // Whether its history is drawn yet does not matter: its card is there.
+  const { plan, hooks } = chats()
   plan('open')
   hooks.onSessionIdle!('open', '')
   expect(shown).toEqual([])
-  notices.dispose()
 })
 
 it('a chat the person does not see tells of its plan in words, without a tool name', () => {
-  const { plan, state, notices } = chats()
-  reportDisplayedTab('open')
+  const { plan, state } = chats()
   plan('other')
   expect(shown).toEqual([expect.objectContaining({ kind: 'question', tabId: 'other',
     title: 'A plan is waiting for your decision', message: 'Tab «Chat other»' })])
@@ -45,30 +42,26 @@ it('a chat the person does not see tells of its plan in words, without a tool na
   plan('open')
   expect(shown.map(({ tabId }) => tabId)).toEqual(['other', 'open'])
   expect(JSON.stringify(shown.map(({ title, message }) => [title, message]))).not.toContain('ExitPlanMode')
-  notices.dispose()
 })
 
 it('a notice goes once its chat is shown', () => {
   const { plan, state, notices } = chats()
-  reportDisplayedTab('open')
   plan('other')
-  state.active = 'other'
   expect(shown).toHaveLength(1)
-  reportDisplayedTab('other')
+  state.active = 'other'
+  notices.seen()
   expect(shown).toEqual([])
   state.visible = false
   plan('other')
   state.visible = true
   notices.seen()
   expect(shown).toEqual([])
-  notices.dispose()
 })
 
 it('a question that is no plan shows its own text', () => {
-  const { hooks, notices } = chats()
+  const { hooks } = chats()
   hooks.onElicitationRequest!('other', { requestId: 'q', toolName: 'Fixture', message: 'Which harbour?' } as never)
   expect(shown).toEqual([expect.objectContaining({ title: 'A chat is waiting for your answer', message: 'Which harbour?' })])
   hooks.onElicitationResolved!('other', 'q')
   expect(shown).toEqual([])
-  notices.dispose()
 })

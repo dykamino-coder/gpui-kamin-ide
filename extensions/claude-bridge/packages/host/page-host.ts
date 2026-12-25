@@ -113,7 +113,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (visible) void this.flushDeferredReplies(webview)
     this.feed.setVisible(webview, visible)
   }
-  protected chatVisible(): boolean { return this.views.chats().some(view => this.feed.isVisible(view)) }
+  protected chatVisible(): boolean { return this.views.chats().some(view => this.feed.isVisible(view) && !this.feed.isStalled(view)) }
 
   flushDeferredReplies(webview: vscode.Webview): Promise<void> {
     return this.invokes.flush(webview)
