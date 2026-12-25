@@ -23,7 +23,7 @@ import { displayRows, type DisplayRows } from './display-rows'
 import { shortAbove } from './fill-viewport'
 import { historyLoad } from './history-load'
 import { HistoryLoadState } from './HistoryLoadState'
-import { useHistoryProjection, useShownFolds } from './history-projection'
+import { useHistoryProjection } from './history-projection'
 import { useHistoryWindow } from './history-window'
 import { ImageProgress } from './ImageProgress'
 import { ChatRowCache } from './prepare-chat-window'
@@ -123,7 +123,6 @@ export function JsonlViewer(): JSX.Element {
   )
   rows.projected.current = timeline.cap
   const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, timeline.rows, timeline.cap, atBottom)
-  useShownFolds(timeline.folds)
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   const load = historyLoad(bridge, currentTabId, setReplayingTab)

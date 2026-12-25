@@ -17,8 +17,8 @@ let nextId = 1
 // KaminIDE integration: notifications go to the IDE's SHARED notification UI
 // (vscode.window.show*Message via the `show-notification` bridge channel), NOT a
 // Bridge-owned toast overlay. `showToast` forwards there when the bridge is
-// present; the local `toasts` signal + ToastContainer stay only as the standalone
-// dashboard fallback (unused in KaminIDE — ToastContainer is not mounted there).
+// present. The browser workspace has no IDE: it shows `toasts` itself
+// (WorkspaceShell).
 export function showToast(opts: Omit<Toast, 'id'>): string {
   const duration = opts.type === 'error' ? 0 : opts.duration ?? 5000
   const bridge = (window as { kaminBridge?: { showNotification?: (severity: string, message: string, durationMs?: number) => void } }).kaminBridge

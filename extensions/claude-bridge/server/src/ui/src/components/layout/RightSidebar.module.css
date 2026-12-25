@@ -133,17 +133,6 @@
   text-overflow: ellipsis;
 }
 
-.costBadge {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent-green);
-  background: var(--accent-green-bg);
-  border-radius: var(--radius-full);
-  padding: 1px 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .userMeta {
   display: flex;
   align-items: center;

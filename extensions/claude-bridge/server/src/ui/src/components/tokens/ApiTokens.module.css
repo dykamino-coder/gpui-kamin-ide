@@ -121,24 +121,6 @@
   color: var(--text-muted);
   font-size: 12px;
 }
-.cacheSelect {
-  font-size: 11px;
-  padding: 2px 6px;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  appearance: auto;
-}
-.pluginBadge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  background: var(--accent-blue-bg, rgba(59, 130, 246, 0.1));
-  color: var(--accent-blue);
-}
 
 /* Buttons in table */
 .copyBtn {
@@ -164,25 +146,6 @@
   display: flex;
   align-items: center;
   gap: 4px;
-}
-.scriptBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: var(--transition-fast);
-}
-.scriptBtn:hover {
-  color: var(--accent-green, #22c55e);
-  border-color: var(--accent-green, #22c55e);
 }
 .deleteBtn {
   composes: copyBtn;
