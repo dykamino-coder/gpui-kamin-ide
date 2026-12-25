@@ -425,8 +425,12 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   await call(client.hooks.setPluginApproval('p@m', ['h1']), 'hooks:set-plugin-approval', ['p@m', ['h1']], { ok: true })
   await call(client.hooks.setPluginApproval(review, []), 'hooks:set-plugin-approval', ['p@m', [], { hooks: ['h1'], approved: ['h0'] }], { ok: false })
 
+  await call(client.sources.list('claude'), 'sources:list', ['claude'], { source: 'claude', items: [], unreadable: [] })
+  await call(client.sources.take('claude', ['skill/a']), 'sources:take', ['claude', ['skill/a']], { brought: ['skill/a'], failed: [] })
+
   const seen: unknown[] = []
   const stops = [
+    client.sources.onProgress((progress) => seen.push(['source', progress.done, progress.name])),
     client.mcp.onServersChanged((servers) => seen.push(['servers', servers.length])),
     client.mcp.onActivity((tab, activity) => seen.push(['activity', tab, activity.toolName, activity.status,
       activity.status === 'failed' ? activity.result : undefined])),
@@ -436,6 +440,7 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
       seen.push(['approval', pending.pluginId, pending.hooks.length]),
     ),
   ]
+  socket.push(event('sources:progress', { source: 'claude', done: 0, total: 1, name: 'a' }))
   socket.push(event('mcp-servers-changed', [server]))
   const callInfo = { requestId: 'r1', toolName: 'Bash', input: {} }
   socket.push(event('mcp-activity', 'tab-1', { ...callInfo, timestamp: 1, status: 'pending' }))
@@ -446,6 +451,7 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   for (const stop of stops) stop()
   socket.push(event('mcp-servers-changed', []))
   assert.deepEqual(seen, [
+    ['source', 0, 'a'],
     ['servers', 1],
     ['activity', 'tab-1', 'Bash', 'pending', undefined],
     ['activity', 'tab-1', 'Bash', 'failed', 'timed out'],

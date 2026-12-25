@@ -30,7 +30,7 @@ async function settings(projectPath: string, file: string): Promise<Record<strin
 
 /** One text per declaration, however its file orders the fields: rewriting the
  *  file without a change does not ask again. */
-function ordered(value: unknown): unknown {
+export function ordered(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(ordered)
   if (!value || typeof value !== 'object') return value
   const fields = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))

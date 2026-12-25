@@ -1136,6 +1136,17 @@
     }
   },
   {
+    "id": "api:listSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:list"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
     "id": "api:listTabs",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1812,6 +1823,17 @@
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:onSourceProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:sources:progress"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
     }
   },
   {
@@ -2948,6 +2970,17 @@
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:takeFromSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:take"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
     }
   },
   {

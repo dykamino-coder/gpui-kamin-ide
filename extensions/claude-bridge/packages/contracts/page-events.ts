@@ -70,6 +70,7 @@ export const EVENT = {
   onPluginHooksReviewed: 'plugin-hooks:reviewed',
   onPluginCompatibilityChanged: 'plugins:compatibility-changed',
   onPluginsBrowseProgress: 'plugins:browse-progress',
+  onSourceProgress: 'sources:progress',
   onMarketplaceUpdated: 'marketplaces:updated',
   onMonitorError: 'monitor:error',
   onMonitorOutput: 'monitor:output',
