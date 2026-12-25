@@ -4,7 +4,7 @@ import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const protectedNames = ['.claude', '.kamin-bridge', '.codex', '.antigravity']
+const protectedNames = ['.claude', '.kbridge', '.kamin-bridge', '.codex', '.antigravity']
 
 /** Metadata only: never open files or follow directory symlinks/junctions. */
 export function snapshotHome(home) {
