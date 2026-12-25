@@ -12,7 +12,8 @@ const holder = vi.hoisted(() => ({ host: null as unknown }))
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ host: async () => holder.host }) }))
 
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { CodexHost, CodexHostRegistry } from '../codex/codex-host'
+import { CodexHost } from '../codex/codex-host'
+import { CodexHostRegistry } from '../codex/codex-host-registry'
 import { JsonRpcTimeoutError } from '../codex/jsonrpc'
 import { FakeCodexProcess } from '../codex/fixtures/fake-process'
 import { CodexEventNormalizer } from '../codex/normalize'
