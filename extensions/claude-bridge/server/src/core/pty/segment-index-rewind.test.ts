@@ -8,6 +8,7 @@ import { JsonlWatcher } from './jsonl-watcher'
 import { partsOf } from './jsonl-watcher.test-support'
 import type { SegmentIndex } from './segment-index'
 import { SegmentIndexBuilder } from './segment-index-builder'
+import { readChatPage } from './jsonl-page'
 import { segmentRange } from './transcript-reader'
 
 const FIXTURES = new URL('../../../../packages/client/test/fixtures/claude-rewind/', import.meta.url)
@@ -80,6 +81,42 @@ it('gives the same index after a stop and a resume at any line', () => {
     const whole = indexed(text)
     for (let cut = 0; cut < lines(text).length; cut++) expect(indexed(text, cut), `${name} at ${cut}`).toEqual(whole)
   }
+})
+
+it('reads nothing the chat left when it asks for older messages', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rewind-page-'))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'chat.jsonl')
+  for (const name of ['before', 'again', 'then-compact', 'rewind-compact']) {
+    const text = recorded(name)
+    writeFileSync(file, text)
+    const [[from, to]] = indexed(text).left as [[number, number]]
+    const pos = (page: { records: JsonlEntry[] }) => page.records.map((row) => (row as { _pos?: number })._pos!)
+    const all = pos(await readChatPage(file, Infinity))
+    const shown = all.filter((at) => at < from || at >= to)
+    expect(shown.length, name).toBeLessThan(all.length)
+    expect(pos(await readChatPage(file, Infinity, 0, { left: [[from, to]] })), name).toEqual(shown)
+  }
+})
+
+it('passes over what the chat left without reading it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rewind-page-'))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'chat.jsonl')
+  const said = (uuid: string, size = 1): string =>
+    JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: 'x'.repeat(size) } }) + '\n'
+  const first = said('first')
+  const gone = said('gone', 100_000).repeat(50)
+  writeFileSync(file, first + gone + said('last'))
+  const from = Buffer.byteLength(first)
+  const to = from + Buffer.byteLength(gone)
+  const asked = await readChatPage(file, to, 0, { left: [[from, to]] })
+  expect(asked.records.map((row) => row.uuid)).toEqual(['first'])
+  expect(asked.bytesRead).toBe(from)
+  // Back to the first message of the chat: nothing older is left to ask for.
+  const start = await readChatPage(file, Infinity, 0, { left: [[0, to]] })
+  expect(start.records.map((row) => row.uuid)).toEqual(['last'])
+  expect(start.nextPos).toBe(0)
 })
 
 it('announces a rewind that arrives while the chat is open', async () => {

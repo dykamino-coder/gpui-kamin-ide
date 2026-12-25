@@ -241,6 +241,7 @@ export class JsonlWatcher {
   async segmentRange(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null> {
     return segmentRange(this.at.filePath, this.index.published, fromTs, toTs)
   }
+  leftRanges = () => this.index.published?.left
 
   /** Reads this transcript after the watcher is gone, without holding it. */
   detachedReader(): TranscriptReader {
