@@ -50,9 +50,12 @@ it('listens once to a socket for every hook that waits on it, and stops with the
   stops[0]!()
   ws.emit('close')
   expect(lost.map((one) => one.mock.calls.length)).toEqual([0, 1, 1])
-  stops[1]!()
-  stops[1]!()
+  expect([ws.listenerCount('close'), ws.listenerCount('error')]).toEqual([0, 0])
+
+  const again = [vi.fn(), vi.fn()].map((one) => onClientLoss(ws as never, one))
+  stops[1]!() // of the loss before: it stops nothing new
+  again[0]!()
   expect(ws.listenerCount('close')).toBe(1)
-  stops[2]!()
+  again[1]!()
   expect([ws.listenerCount('close'), ws.listenerCount('error')]).toEqual([0, 0])
 })

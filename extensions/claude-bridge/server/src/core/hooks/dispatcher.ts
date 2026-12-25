@@ -179,8 +179,8 @@ async function dispatchLocal(
         durationMs: Date.now() - start,
       })
     }, timeoutMs)
-    pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start })
     const stopWatching = onClientLoss(ws, disconnected)
+    pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start })
     sendFrameNow(
       ws,
       {
