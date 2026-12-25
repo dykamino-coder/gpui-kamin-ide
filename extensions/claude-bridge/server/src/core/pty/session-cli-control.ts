@@ -46,6 +46,8 @@ export class SessionCliControl {
   private turnId: string | null = null
   private readonly stop: TurnInterrupt
   private modReady = false
+  /** The mod's last word on the composer: a dialog is open. It reports a change only. */
+  private modDialog = false
   private readonly line = new SubmittedLine()
   private readonly dialog: CliDialog
   private submissions?: CliSubmissions
@@ -140,7 +142,7 @@ export class SessionCliControl {
         const inTurn = state === 'turn' || state === 'compacting'
         if (inTurn && this.turnId === null) return
         this.compacting = state === 'compacting'
-        const next = state === 'dialog' ? 'blocked' : state === 'ready' ? 'idle' : 'working'
+        const next = (this.modDialog = state === 'dialog') ? 'blocked' : state === 'ready' ? 'idle' : 'working'
         if (inTurn) this.line.turnStarted()
         if (this.osc !== next) this.dialog.changed()
         this.osc = next
@@ -168,17 +170,17 @@ export class SessionCliControl {
         if (changed && turnId !== null) this.line.turnStarted()
         if (changed || becameReady) {
           this.turns.turn(turnId, this.osc)
-          // A terminal blocked report from the previous turn cannot survive a boundary.
+          // A blocked report of the previous turn cannot survive a boundary, a panel that is still open does.
           if (changed && this.osc === 'blocked') {
             this.dialog.changed()
-            this.osc = undefined
+            if (!this.modDialog) this.osc = undefined
           }
           this.snapshot()
         }
       }
       mod.onUnavailable = (since) => {
         if (!ownsTerminal()) return
-        this.modReady = false
+        this.modReady = this.modDialog = false
         onCapabilitiesChanged?.()
         this.turnId = null
         this.turns.reset()
@@ -209,7 +211,7 @@ export class SessionCliControl {
     if (state === 'working') this.line.turnStarted()
     this.turns.status(state, this.turnId)
     if (state === 'idle' || state === 'done' || state === 'error') this.line.awaitsPrompt = false
-    this.osc = state === 'clear' ? undefined : state
+    this.osc = state === 'clear' ? undefined : this.modDialog && state !== 'working' ? 'blocked' : state
     this.snapshot()
   }
 
@@ -356,7 +358,6 @@ export class SessionCliControl {
     return this.submissions ? this.submissions.action(id, action) : notWaiting()
   }
 
-  /** Newly appended transcript records of this session's CLI. */
   transcript(entries: readonly JsonlEntry[]): void {
     this.submissions?.transcript(entries)
   }
@@ -366,7 +367,6 @@ export class SessionCliControl {
     return this.submissions?.handoff() ?? []
   }
 
-  /** Engine switch: see CliSubmissions.retire. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
     this.link?.close()
     const carried = this.submissions?.retire() ?? { moved: [], returned: [] }
