@@ -6,7 +6,7 @@ import { firstScreenShown } from '../../lib/first-screen'
 import { activeSegmentIdx, activeSegmentTsByTab, compactSegments } from '../../signals/compact-segments'
 import { compactingTabs } from '../../signals/compaction'
 import { generatingImages } from '../../signals/image-generation'
-import { archivedRange, getJsonlGeneration, getJsonlStructureVersion, jsonlEntriesByTab } from '../../signals/jsonl'
+import { archivedRange, getJsonlGeneration, getJsonlStructureVersion, getJsonlEntries } from '../../signals/jsonl'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
@@ -56,7 +56,7 @@ export function JsonlViewer(): JSX.Element {
   // inputs stay the same keeps the closures of an old render. So no closure of
   // this component may use a list of rows: it would hold the whole history the
   // reader once scrolled through (INC-2026-0177).
-  const currentEntries = currentTabId ? (jsonlEntriesByTab.value.get(currentTabId) ?? []) : []
+  const currentEntries = currentTabId ? getJsonlEntries(currentTabId) : []
   const held = currentEntries.length
   const segment = currentTabId ? archivedRange(currentTabId) : null
   const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0

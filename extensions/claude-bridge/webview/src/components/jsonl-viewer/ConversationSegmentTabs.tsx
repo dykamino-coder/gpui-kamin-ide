@@ -5,7 +5,7 @@ import { archivedViewTs } from '../../signals/jsonl'
 import { activeTabId } from '../../signals/tabs'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { clearTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
-import { jsonlEntriesByTab } from '../../signals/jsonl'
+import { getJsonlEntries } from '../../signals/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { openDisplaySegment, retrySegmentNav } from '../../lib/open-segment'
 import { segmentNavByTab } from '../../signals/segment-nav'
@@ -40,7 +40,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   }, [selected?.key, replaying, tabId, segs.length])
   if (!tabId || replaying) return null
   const nav = segmentNavByTab.value.get(tabId)
-  const stalled = tabLoadFailures.value.get(tabId) === STALLED_REASON && !!jsonlEntriesByTab.value.get(tabId)?.length
+  const stalled = tabLoadFailures.value.get(tabId) === STALLED_REASON && !!getJsonlEntries(tabId).length
   if (stalled || nav?.status === 'failed') {
     return (
       <div class={styles.failure} role="alert">

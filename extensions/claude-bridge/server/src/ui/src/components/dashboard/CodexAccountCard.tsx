@@ -11,6 +11,7 @@ import {
   type CodexErrorInfo,
 } from './codex-account-model'
 import styles from './CodexAccountCard.module.css'
+import { pollWhileShown } from '../../services/shown-poll'
 
 function actionError(error: unknown): CodexErrorInfo {
   return error instanceof EngineAccountApiError
@@ -81,8 +82,7 @@ export function useDeviceAccount(
   const polling = shouldPollCodexAccount(status)
   useEffect(() => {
     if (!active || (!polling && !status?.loggedIn)) return
-    const timer = setInterval(() => void refresh(), polling ? CODEX_POLL_INTERVAL_MS : 60_000)
-    return () => clearInterval(timer)
+    return pollWhileShown(() => refresh(), polling ? CODEX_POLL_INTERVAL_MS : 60_000)
   }, [active, polling, status?.loggedIn, engine.id])
 
   const run = async (action: () => Promise<unknown>, after?: (result: unknown) => void) => {

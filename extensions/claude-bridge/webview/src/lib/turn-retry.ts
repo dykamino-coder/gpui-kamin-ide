@@ -1,7 +1,7 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { turnRetry, type TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
-import { jsonlEntriesByTab } from '../signals/jsonl'
+import { getJsonlEntries } from '../signals/jsonl'
 import { submissions } from '../signals/submissions'
 import { showToast } from '../signals/toasts'
 import type { JsonlEntryData } from '../types/jsonl'
@@ -19,7 +19,7 @@ function sentSince(tabId: string, notice: JsonlEntryData): boolean {
 /** The user wrote after this notice (Retry included): it asks for nothing more. */
 export function chatMovedOn(tabId: string | null, notice: JsonlEntryData): boolean {
   if (!tabId || !notice.uuid) return false
-  const rows = jsonlEntriesByTab.value.get(tabId) ?? []
+  const rows = getJsonlEntries(tabId)
   for (let i = rows.length - 1; i >= 0 && rows[i]!.uuid !== notice.uuid; i--)
     if (conversationRecordKind(rows[i]!) === 'human') return true
   return sentSince(tabId, notice)
@@ -28,7 +28,7 @@ export function chatMovedOn(tabId: string | null, notice: JsonlEntryData): boole
 /** The message Retry of this notice sends, while the chat has not moved on. */
 export function offeredRetry(tabId: string | null, notice: JsonlEntryData): TurnRetry | null {
   if (!tabId || !notice.retry || sentSince(tabId, notice)) return null
-  return turnRetry(notice, jsonlEntriesByTab.value.get(tabId) ?? [])
+  return turnRetry(notice, getJsonlEntries(tabId))
 }
 
 /** Sends it as the composer sends a message: a new submission with its own receipt. */

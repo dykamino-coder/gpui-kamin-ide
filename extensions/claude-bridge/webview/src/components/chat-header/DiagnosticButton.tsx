@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { showToast } from '../../signals/toasts'
 import { useBridge } from '../../hooks/useBridge'
 import { compactSegmentsFor, segmentIndexFor } from '../../signals/compact-segments'
-import { collectSessionDiag, jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
+import { collectSessionDiag, getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { getRenderModel } from '../jsonl-viewer/derived-cache'
 import { getChatWindowDiag } from '../jsonl-viewer/chat-window-diag'
 
@@ -27,7 +27,7 @@ interface DiagnosticButtonProps {
  *  imports jsonl; pulling it into jsonl would close a module cycle. */
 function collectRenderDiag(tabId: string): unknown {
   try {
-    const entries = jsonlEntriesByTab.value.get(tabId) ?? []
+    const entries = getJsonlEntries(tabId)
     const segs = compactSegmentsFor(tabId)
     const idx = segmentIndexFor(tabId, segs)
     const model = getRenderModel(tabId, entries, segs, idx, getJsonlStructureVersion(tabId))

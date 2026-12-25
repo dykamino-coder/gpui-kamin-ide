@@ -11,6 +11,7 @@ import { api } from '../services/api-client'
 import { callJson } from '../services/http'
 import type { UserSummary } from '../services/api-client'
 import { engineFilter, engineParam } from './engine'
+import { pollWhileShown } from '../services/shown-poll'
 
 export type StatsRange = 'all' | '30d' | '7d'
 
@@ -163,9 +164,8 @@ export async function fetchCard(subject: string, range: StatsRange): Promise<Car
 
 // Single poller shared by all mounted consumers; paused while the tab is hidden.
 let subscribers = 0
-let timer: ReturnType<typeof setInterval> | null = null
+let stopPoll: (() => void) | null = null
 const tick = () => {
-  if (typeof document !== 'undefined' && document.hidden) return
   void refreshUsers()
   if (cardsWanted > 0) void refreshCards()
 }
@@ -200,15 +200,15 @@ export function subscribeUserStats(opts: { cards?: boolean } = {}): () => void {
       if (cardsWanted > 0) void refreshCards()
     })
   }
-  if (!timer) timer = setInterval(tick, 15_000)
+  stopPoll ??= pollWhileShown(tick, 15_000)
   void refreshUsers()
   if (opts.cards && !cards.value) void refreshCards()
   return () => {
     subscribers--
     if (opts.cards) cardsWanted--
-    if (subscribers === 0 && timer) {
-      clearInterval(timer)
-      timer = null
+    if (subscribers === 0 && stopPoll) {
+      stopPoll()
+      stopPoll = null
       stopEngineWatch?.()
       stopEngineWatch = null
     }

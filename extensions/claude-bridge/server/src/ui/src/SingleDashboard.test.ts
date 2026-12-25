@@ -26,6 +26,8 @@ import { SingleDashboard } from './SingleDashboard'
 it('asks only for the server state and the sessions, every 5 seconds', async () => {
   vi.useFakeTimers()
   const asked: string[] = []
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  vi.stubGlobal('document', page)
   vi.stubGlobal('sessionStorage', { getItem: () => null })
   vi.stubGlobal(
     'fetch',

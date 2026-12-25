@@ -1,9 +1,9 @@
 // The rows each tab holds, and which transcript rows those are. Shared by the
 // transcript writers and the queue reader without importing one another.
-import { signal } from '@preact/signals'
+import { computed, signal, type ReadonlySignal } from '@preact/signals'
 import { replayKeys } from '@kamin/bridge-client/transcript'
 import type { JsonlEntryData } from '../types/jsonl'
-import { bumpStructureVersion } from './jsonl-structure'
+import { bumpStructureVersion, getJsonlStructureVersion } from './jsonl-structure'
 
 export const jsonlEntriesByTab = signal<Map<string, JsonlEntryData[]>>(new Map())
 
@@ -16,8 +16,37 @@ if (typeof window !== 'undefined') {
   })
 }
 
-const NO_ROWS: readonly JsonlEntryData[] = []
+const NO_ROWS: JsonlEntryData[] = []
 export const heldRows = (tabId: string): readonly JsonlEntryData[] => jsonlEntriesByTab.peek().get(tabId) ?? NO_ROWS
+
+// Which rows a tab shows, as a number: a signal keeps its last value, and the
+// rows themselves would stay in memory after the tab let them go.
+const rowNumbers = new WeakMap<JsonlEntryData[], number>()
+let lastRowNumber = 0
+const shownRows = new Map<string, ReadonlySignal<string>>()
+
+/** The rows of one tab. The reader is told when these change, not when another
+ *  chat gets a row, as a reader of `jsonlEntriesByTab` is. */
+export function getJsonlEntries(tabId: string): JsonlEntryData[] {
+  let shown = shownRows.get(tabId)
+  if (!shown) {
+    shown = computed(() => {
+      const rows = jsonlEntriesByTab.value.get(tabId)
+      if (!rows) return ''
+      let number = rowNumbers.get(rows)
+      if (!number) rowNumbers.set(rows, (number = ++lastRowNumber))
+      return `${number}:${getJsonlStructureVersion(tabId)}`
+    })
+    shownRows.set(tabId, shown)
+  }
+  void shown.value
+  return jsonlEntriesByTab.peek().get(tabId) ?? NO_ROWS
+}
+
+/** The tab closed. */
+export function forgetShownRows(tabId: string): void {
+  shownRows.delete(tabId)
+}
 
 // INVARIANT: a tab's seen set holds exactly the uuids its store holds (including
 // every uuid folded into a merged assistant bubble). Every path that removes

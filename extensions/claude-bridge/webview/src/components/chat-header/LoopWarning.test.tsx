@@ -28,11 +28,7 @@ vi.mock('preact/hooks', () => ({
   },
 }))
 vi.mock('../../signals/loop-observation', () => ({
-  loopObservations: {
-    get value() {
-      return fixture.observations
-    },
-  },
+  loopObservation: (tabId: string) => fixture.observations.get(tabId) ?? { current: null },
 }))
 vi.mock('../../signals/agents', () => ({
   tabJsonlLive: {
