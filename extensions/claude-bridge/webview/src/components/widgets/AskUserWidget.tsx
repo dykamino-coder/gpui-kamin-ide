@@ -9,6 +9,7 @@ import { WidgetActions } from './WidgetActions'
 import { AskUserOptions } from './AskUserOptions'
 import { AskUserTextInput } from './AskUserTextInput'
 import { PlanToggle } from './PlanToggle'
+import { SectionTabs } from '../customize/shared/SectionTabs'
 import styles from './AskUserWidget.module.css'
 
 interface MultiQuestion {
@@ -115,23 +116,14 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
         {isMulti && (
-          <div style="display:flex;gap:4px;border-bottom:1px solid var(--bg-surface);margin-bottom:10px;overflow-x:auto">
-            {items.map((q, i) => {
-              const a = answers.value[i]!
-              const done = !!a.text.trim() || optionDone(q, a)
-              const active = i === activeTab.value
-              const label = q.header || `Q${i + 1}`
-              return (
-                <button
-                  key={i}
-                  onClick={() => { activeTab.value = i }}
-                  style={`padding:6px 10px;background:${active ? 'var(--bg-surface)' : 'transparent'};border:none;border-bottom:2px solid ${active ? 'var(--accent-purple)' : 'transparent'};color:${active ? 'var(--text-primary)' : done ? 'var(--accent-green)' : 'var(--text-muted-2)'};font-size:var(--fs-sm);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px`}
-                >
-                  {done && <i class="fas fa-check" style="font-size:10px;color:var(--accent-green)" />}
-                  {label}
-                </button>
-              )
-            })}
+          <div class={styles.questions}>
+            <SectionTabs label="Questions" active={String(activeTab.value)} onSelect={(id) => { activeTab.value = Number(id) }}
+              tabs={items.map((q, i) => {
+                const a = answers.value[i]!
+                const done = !!a.text.trim() || optionDone(q, a)
+                return { id: String(i), label: q.header || `Q${i + 1}`, icon: done ? 'fa-check' : undefined }
+              })}
+            />
           </div>
         )}
 

@@ -1,0 +1,52 @@
+.line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.value,
+.open {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.value:hover,
+.open:hover {
+  color: var(--text-primary);
+}
+
+.value i {
+  flex: none;
+  width: 18px;
+  text-align: left;
+}
+
+.head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.tail {
+  flex: none;
+  white-space: pre;
+}
+
+.open {
+  flex: none;
+  padding: 0 4px;
+}

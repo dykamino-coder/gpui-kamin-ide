@@ -11,7 +11,7 @@ import { cacheParent } from '../plugins/cache-paths'
 import { pluginDependencies } from '../plugins/dependencies'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
-import { collectPluginHooks } from '../sync/plugin-hooks'
+import { collectPluginHooks } from '../plugins/hook-declarations'
 import { assertValidName } from '../validators'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 import { copyTree } from './tree'
@@ -103,7 +103,7 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
     ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
   ]
-  const hooks = Object.keys(await collectPluginHooks(rows[0]!.installPath, manifest))
+  const hooks = Object.keys(collectPluginHooks(rows[0]!.installPath, manifest))
   const [here, there] = [own[0]?.version, rows[0]!.version]
   return {
     kind: 'plugin', id, name, needs: wanted, ...(hooks.length ? { hooks } : {}),
