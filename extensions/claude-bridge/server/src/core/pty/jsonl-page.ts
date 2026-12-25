@@ -1,10 +1,13 @@
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import fsp from 'fs/promises'
+import { isChatStoredEntry } from '@kamin/bridge-client/transcript'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { Tagged } from './jsonl-replay'
 
 export const HISTORY_PAGE_BYTES = 512 * 1024
 export const HISTORY_PAGE_RECORDS = 200
+/** How far one request may read past records the chat has no use for. */
+export const HISTORY_SKIP_BYTES = 32 * 1024 * 1024
 
 /** Read backwards by authoritative byte position. A page never parses the
  * prefix of a transcript. `nextPos` also advances over malformed/bookkeeping
@@ -77,4 +80,25 @@ export async function readHistoryPage(
   } finally {
     await fh.close()
   }
+}
+
+/** The page a chat asks for: only the records it keeps. The CLI's own records can
+ *  lie between two messages by the thousand (90 MB of copied requests once), and a
+ *  page without a message looks like the start of the chat until the next comes. */
+export async function readChatPage(
+  file: string,
+  beforePos: number,
+  lower = 0,
+  wanted: () => boolean = () => true,
+): ReturnType<typeof readHistoryPage> {
+  let page = await readHistoryPage(file, beforePos, lower)
+  const { endPos } = page
+  let { bytesRead } = page
+  let records = page.records.filter(isChatStoredEntry)
+  while (!records.length && page.nextPos > lower && bytesRead < HISTORY_SKIP_BYTES && wanted()) {
+    page = await readHistoryPage(file, page.nextPos, lower)
+    bytesRead += page.bytesRead
+    records = page.records.filter(isChatStoredEntry)
+  }
+  return { records, nextPos: page.nextPos, bytesRead, endPos }
 }

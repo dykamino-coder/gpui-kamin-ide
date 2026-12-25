@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HISTORY_PAGE_BYTES, HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
+import {
+  HISTORY_PAGE_BYTES,
+  HISTORY_PAGE_RECORDS,
+  HISTORY_SKIP_BYTES,
+  readChatPage,
+  readHistoryPage,
+} from './jsonl-page'
 import { SegmentIndexBuilder } from './segment-index-builder'
 
 const dirs: string[] = []
@@ -180,4 +186,49 @@ it('uses byte cursors across blank, malformed and non-ASCII rows with a partial 
   expect(previous.records).toMatchObject([{ uuid: '🚀', _pos: 1 }])
   expect((await readHistoryPage(file, previous.nextPos)).nextPos).toBe(0)
   expect((await readHistoryPage(file, 0)).records).toEqual([])
+})
+
+describe('the page of a chat', () => {
+  const blob = line({ type: 'api-request-blob', hash: 'h', message: 'x'.repeat(30_000) })
+  const said = (uuid: string) => line({ type: 'user', uuid, message: { role: 'user', content: uuid } })
+
+  it('goes on past the records a chat has no use for until there is a message', async () => {
+    const file = await fixture()
+    await writeFile(file, said('first') + blob.repeat(300) + said('last'))
+    const newest = await readChatPage(file, Infinity)
+    expect(newest.records.map((r) => r.uuid)).toEqual(['last'])
+    const older = await readChatPage(file, newest.nextPos)
+    expect(older.records.map((r) => r.uuid)).toEqual(['first'])
+    expect(older.nextPos).toBe(0)
+  })
+
+  it('leaves such records out of a page that has messages', async () => {
+    const file = await fixture()
+    await writeFile(
+      file,
+      said('a') + line({ type: 'cost-state' }) + line({ type: 'mode', mode: 'default' }) + said('b'),
+    )
+    expect((await readChatPage(file, Infinity)).records.map((r) => r.uuid ?? r.type)).toEqual(['a', 'mode', 'b'])
+  })
+
+  it('reads a bounded part of the file for one request and stops when nobody waits', async () => {
+    const file = await fixture()
+    await writeFile(file, said('first') + blob.repeat(Math.ceil((HISTORY_SKIP_BYTES * 1.5) / blob.length)))
+    const page = await readChatPage(file, Infinity)
+    expect(page.records).toEqual([])
+    expect(page.bytesRead).toBeGreaterThanOrEqual(HISTORY_SKIP_BYTES)
+    expect(page.bytesRead).toBeLessThan(HISTORY_SKIP_BYTES + 2 * HISTORY_PAGE_BYTES)
+    // The cursor goes on from there: the next request finds the message.
+    expect((await readChatPage(file, page.nextPos)).records.map((r) => r.uuid)).toEqual(['first'])
+    expect((await readChatPage(file, Infinity, 0, () => false)).bytesRead).toBeLessThan(2 * HISTORY_PAGE_BYTES)
+  })
+
+  it('does not look below the lower end of its range', async () => {
+    const file = await fixture()
+    const below = said('of another part')
+    await writeFile(file, below + blob.repeat(40))
+    const page = await readChatPage(file, Infinity, Buffer.byteLength(below))
+    expect(page.records).toEqual([])
+    expect(page.nextPos).toBe(Buffer.byteLength(below))
+  })
 })
