@@ -23,6 +23,7 @@ vi.mock('kaminide', () => ({
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: {} }))
 vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({ ConnectionManager: {} }))
+import type { SessionPairs } from './session-pairs'
 import { SessionsBridge } from './sessions-bridge'
 
 function fixture() {
@@ -48,9 +49,8 @@ function fixture() {
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn())
   const priv = bridge as unknown as {
     onActive: (s: unknown, r?: boolean, u?: boolean) => void
-    warmRestore: () => void
-    tabToKamin: Map<string, string>
-    kaminToTab: Map<string, string>
+    warm: { restore: () => void }
+    pairs: SessionPairs
   }
   return { bridge, tm, live, priv }
 }
@@ -59,27 +59,27 @@ it('a background alias cannot take a chat, and selecting it reveals the existing
   const f = fixture()
   const other = { ...session, id: 'other' }
   f.priv.onActive(other, true)
-  f.priv.warmRestore()
-  expect(f.priv.tabToKamin.get('tab-1')).toBe(other.id)
-  expect(f.priv.kaminToTab.has(session.id)).toBe(false)
+  f.priv.warm.restore()
+  expect(f.priv.pairs.sessions.get('tab-1')).toBe(other.id)
+  expect(f.priv.pairs.tabs.has(session.id)).toBe(false)
 
   f.priv.onActive(session, true)
   expect(f.tm.attachDormant).toHaveBeenCalledWith('tab-1', true)
   expect(f.tm.switchTab).toHaveBeenCalledWith('tab-1')
-  expect(f.priv.tabToKamin.get('tab-1')).toBe(session.id)
-  expect(f.priv.kaminToTab.has(other.id)).toBe(false)
+  expect(f.priv.pairs.sessions.get('tab-1')).toBe(session.id)
+  expect(f.priv.pairs.tabs.has(other.id)).toBe(false)
   f.bridge.noteTabClosed('tab-1')
-  expect(f.priv.kaminToTab.size).toBe(0)
+  expect(f.priv.pairs.tabs.size).toBe(0)
 })
 
 describe('closed tabs stay closed', () => {
   it('warm pool and config re-activation skip a closed session until the user opens it', () => {
     const f = fixture()
-    f.priv.warmRestore()
+    f.priv.warm.restore()
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(1)
     f.live.delete('tab-1')
     f.bridge.noteTabClosed('tab-1')
-    f.priv.warmRestore() // runs again after set-config
+    f.priv.warm.restore() // runs again after set-config
     f.priv.onActive(session) // set-config re-activation
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(1)
     f.priv.onActive(session, true) // the user opens that session

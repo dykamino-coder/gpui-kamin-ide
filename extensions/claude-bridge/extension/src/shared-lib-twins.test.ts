@@ -57,7 +57,7 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // A reopened chat runs on its remembered model and effort, read one way.
   { what: 'a remembered model or effort read beside the session record',
     pattern: /\bbridge(Model|Effort)\b|\?\s*\{\s*(model|effort):\s*tab\.(model|effort)\s*\}/,
-    owners: ['extension/src/sessions-bridge.ts'] },
+    owners: ['extension/src/sessions-bridge.ts', 'extension/src/native-session-record.ts'] },
   // Disconnect resets every session's receipts in the library, on both hosts.
   { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
     owners: ['packages/host/bridge-host.ts', 'packages/host/main/ipc/sessions.ts', 'packages/host/main/native-submissions.ts',
