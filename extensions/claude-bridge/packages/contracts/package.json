@@ -110,6 +110,7 @@
     "./transcript-roles": "./transcript-roles.ts",
     "./tls-trust": "./tls-trust.ts",
     "./transport-failure": "./transport-failure.ts",
+    "./turn-retry": "./turn-retry.ts",
     "./types": "./types.ts",
     "./voice": "./voice.ts",
     "./workspace-draft": "./workspace-draft.ts",

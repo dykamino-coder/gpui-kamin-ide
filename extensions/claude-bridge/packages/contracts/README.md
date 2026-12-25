@@ -37,7 +37,7 @@ Files that are not listed are internal.
 | About | Entries |
 |---|---|
 | Chat journal: rows, parts, roles, history | `attachment-formats`, `conversation-messages`, `conversation-records`, `history-range`, `jsonl-types`, `message-parts`, `streaming-delta`, `task-history-index`, `task-notification`, `transcript-roles` |
-| Agents, their tasks and todo lists | `agent-events`, `agent-info`, `collaboration`, `plan-approval`, `todo-view`, `todos` |
+| Agents, their tasks and todo lists | `agent-events`, `agent-info`, `collaboration`, `plan-approval`, `todo-view`, `todos`, `turn-retry` |
 | Engines: what each can do, and its models | `agent-preferences`, `claude-models`, `component-limits`, `engine-account`, `engine-account-snapshot`, `engine-capabilities`, `engine-icons`, `engine-switch-timing`, `engine-types`, `model-id`, `plugin-compatibility`, `types` |
 | Usage, prices and cost | `anthropic-pricing`, `auto-compact`, `context-occupancy`, `conversation-cost`, `cost-window`, `engine-accounting`, `engine-cost-projection`, `engine-observations`, `engine-pricing`, `engine-spend`, `gemini-pricing`, `legacy-usage`, `openai-pricing`, `plan-usage`, `session-usage`, `statusline` |
 | Frames between client and server | `client-frame-reader`, `client-frames`, `client-frames-transfer`, `http-routes`, `mcp-protocol`, `server-unreachable`, `session-create-message`, `tls-trust`, `transport-failure`, `wire-versions` |
