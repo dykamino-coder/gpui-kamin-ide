@@ -47,6 +47,42 @@ it('a question nobody answered says so, and the answer of another one does not s
   expect(results.get('n')?.answeredLater).toBe(true)
 })
 
+const later = (rows: ChatRow[], ...ids: string[]) => {
+  const results = buildToolResultMap(rows)
+  return ids.map(id => results.get(id)?.answeredLater === true)
+}
+const ask = (id: string, input: unknown = question) => [call(id, 'mcp__bridge__AskUserQuestion', input), result(id, INTERRUPTED)]
+const propose = (id: string, input: unknown = {}) => [call(id, 'ExitPlanMode', input), result(id, INTERRUPTED)]
+const approved = (text: string) => prompt(planAnswerMessage(text, 'I approve the plan. Carry it out.'))
+
+it('a call that does not say what it asks takes only an answer that quotes no other call', () => {
+  // Claude Code 2.1.336 leaves the plan out of some calls; 2.1.354 writes it.
+  expect(later([...propose('empty'), ...propose('p', plan), approved(plan.plan)], 'empty', 'p')).toEqual([false, true])
+  expect(later([...propose('empty'), ...propose('p', plan), approved(plan.plan), approved('# Other')], 'empty', 'p')).toEqual([true, true])
+  expect(later([...ask('blank', {}), ...ask('q'), prompt(questionAnswerMessage(['Which color?'], 'Blue'))], 'blank', 'q')).toEqual([false, true])
+  expect(later([approved('# Other'), ...propose('after')], 'after')).toEqual([false])
+})
+
+it('one answer settles one call: the last one before it that asked the same and failed', () => {
+  const answer = prompt(questionAnswerMessage(['Which color?'], 'Blue'))
+  expect(later([...ask('one'), answer, ...ask('two')], 'one', 'two')).toEqual([true, false])
+  expect(later([...ask('one'), ...ask('two'), answer], 'one', 'two')).toEqual([false, true])
+  expect(later([...ask('one'), answer, ...ask('two'), answer], 'one', 'two')).toEqual([true, true])
+  expect(later([...ask('one'), call('two', 'mcp__bridge__AskUserQuestion', question), result('two', 'Red', false), answer], 'one', 'two')).toEqual([true, false])
+  // A compaction writes the last calls and messages once more.
+  expect(later([...ask('one'), ...ask('two'), answer, ...ask('two'), answer], 'one', 'two')).toEqual([false, true])
+})
+
+it('older rows that hold the quoted call take the answer back from one that says nothing', () => {
+  const tail = [...propose('empty'), approved(plan.plan)]
+  const older = propose('p', plan)
+  const models = new RenderModels((_tab, since) => (since === 1 ? older.length : 0))
+  expect(models.results.get('t', tail, 1).map?.get('empty')?.answeredLater).toBe(true)
+  const { map } = models.results.get('t', [...older, ...tail], 2)
+  expect(map?.get('p')?.answeredLater).toBe(true)
+  expect(map?.get('empty')).toMatchObject({ content: 'Not answered before the chat stopped.', isError: true })
+})
+
 it('the answer settles the question when it arrives, and when older rows come in front', () => {
   const asked = [call('q', 'mcp__bridge__AskUserQuestion', question), result('q', INTERRUPTED)]
   const answer = prompt(questionAnswerMessage(['Which color?'], 'Blue'))
