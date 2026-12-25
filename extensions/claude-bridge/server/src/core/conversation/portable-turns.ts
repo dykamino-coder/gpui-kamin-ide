@@ -63,9 +63,13 @@ export function portableTurns(
 ): PortableTurn[] {
   const callId = options.callId ?? ((id: string) => id)
   const results = new Set<string>()
-  for (const { entry } of items)
-    if (isTurnEntry(entry) && Array.isArray(entry.message?.content))
+  const prompts = new Set<string>()
+  for (const { entry } of items) {
+    if (!isTurnEntry(entry)) continue
+    if (entry.type === 'user' && !entry.attachment) prompts.add(entry.uuid)
+    if (Array.isArray(entry.message?.content))
       for (const b of entry.message.content) if (b.type === 'tool_result') results.add(b.tool_use_id)
+  }
   const answered = new Set<string>()
   const asText = new Map<string, string>()
   const out: PortableTurn[] = []
@@ -87,6 +91,8 @@ export function portableTurns(
       continue
     }
     if (!isTurnEntry(entry) || entry.isMeta || entry.isCompactSummary) continue
+    // Said to a turn that was stopped, then given again as a prompt of its own.
+    if (prompts.has(String(entry.attachment?.source_uuid))) continue
     const content = entry.message?.content
     if (content === undefined) continue
     let k = 0
