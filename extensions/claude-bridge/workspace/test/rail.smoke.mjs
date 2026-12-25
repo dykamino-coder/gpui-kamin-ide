@@ -46,6 +46,12 @@ test('the rail folds the older parts of a long conversation into groups', { time
     await page.evaluate(value => { document.documentElement.dataset.theme = value }, own)
   }
 
+  /** How far the marks fade at the top and at the bottom of the rail. */
+  const fades = () => rail.evaluate(async nav => {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    return ['--rail-above', '--rail-below'].map(name => parseFloat(getComputedStyle(nav).getPropertyValue(name)))
+  })
+
   await show(15)
   send({ type: 'jsonl:entries', entries: [
     { type: 'user', uuid: 'question', _pos: 100, timestamp: stamp(700), message: { role: 'user', content: 'Which tests cover the rail?' } },
@@ -56,6 +62,7 @@ test('the rail folds the older parts of a long conversation into groups', { time
   await marks.nth(14).waitFor()
   assert.equal(await heads.count(), 0)
   await shots('15')
+  assert.deepEqual(await fades(), [0, 0], 'a rail that fits does not fade')
 
   for (const [parts, groups] of [[40, 3], [100, 9], [600, 59]]) {
     await show(parts)
@@ -91,6 +98,12 @@ test('the rail folds the older parts of a long conversation into groups', { time
   assert.ok(size.content > size.view, 'a rail with 59 groups scrolls')
   const heights = await rail.locator('button').evaluateAll(all => [...new Set(all.map(button => button.getBoundingClientRect().height))])
   assert.deepEqual(heights.sort((a, b) => a - b), [8, 12], 'no mark is squeezed')
+
+  for (const [place, expected] of [[0, [0, 24]], [0.5, [24, 24]], [1, [24, 0]]]) {
+    await rail.evaluate((nav, part) => { nav.scrollTop = (nav.scrollHeight - nav.clientHeight) * part }, place)
+    assert.deepEqual(await fades(), expected, 'only an edge with more marks behind it fades')
+    if (place === 0.5) await shots('600-middle')
+  }
 
   await page.setViewportSize({ width: 390, height: 700 })
   await page.waitForTimeout(400)

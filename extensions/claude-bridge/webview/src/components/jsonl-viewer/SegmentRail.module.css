@@ -5,8 +5,42 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   z-index: 5;
+  /* An edge fades while there are more marks behind it. A rail that does not
+     scroll has no scroll timeline, so both lengths stay 0 and nothing fades. */
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--rail-above),
+    #000 calc(100% - var(--rail-below)),
+    transparent
+  );
+  animation: rail-edges linear;
+  animation-timeline: scroll(self);
 }
-.rail button {
+@property --rail-above {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --rail-below {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes rail-edges {
+  0% {
+    --rail-above: 0px;
+    --rail-below: 24px;
+  }
+  10%,
+  90% {
+    --rail-above: 24px;
+    --rail-below: 24px;
+  }
+  100% {
+    --rail-above: 24px;
+    --rail-below: 0px;
+  }
+}.rail button {
   display: flex;
   align-items: center;
   width: 25px;
