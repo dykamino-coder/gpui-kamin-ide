@@ -1,7 +1,8 @@
 // Written by hand: a generated file lists the fields in a random order, and the
 // program must come out byte for byte the same from the same source.
 #pragma code_page(65001)
-1 ICON "../shell/assets/app/kaminide.ico"
+1 ICON "../shell/assets/app/kaminide-runner.ico"
+1 24 "jobrun.manifest"
 1 VERSIONINFO
 FILEVERSION 1,0,0,0
 PRODUCTVERSION 1,0,0,0
@@ -13,9 +14,12 @@ FILETYPE 1
   {
     BLOCK "040904b0"
     {
+      VALUE "Comments", "Runs one command of the KaminIDE agent and ends it with all its processes. https://github.com/dykamino-coder/gpui-kamin-ide"
       VALUE "CompanyName", "KaminIDE"
       VALUE "FileDescription", "KaminIDE command runner"
       VALUE "FileVersion", "1.0.0"
+      VALUE "InternalName", "kamin-jobrun"
+      VALUE "LegalCopyright", "KaminIDE"
       VALUE "OriginalFilename", "kamin-jobrun.exe"
       VALUE "ProductName", "KaminIDE"
       VALUE "ProductVersion", "1.0.0"

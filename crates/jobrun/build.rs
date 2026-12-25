@@ -13,7 +13,8 @@ fn main() {
     {
         println!("cargo:rerun-if-changed=build.rs");
         println!("cargo:rerun-if-changed=jobrun.rc");
-        println!("cargo:rerun-if-changed=../shell/assets/app/kaminide.ico");
+        println!("cargo:rerun-if-changed=jobrun.manifest");
+        println!("cargo:rerun-if-changed=../shell/assets/app/kaminide-runner.ico");
         // No time of the build in the file: the same source gives the same file.
         println!("cargo:rustc-link-arg-bins=/Brepro");
         let version = env!("CARGO_PKG_VERSION");

@@ -11,7 +11,7 @@
 fn main() {
     #[cfg(windows)]
     {
-        let icon = "../shell/assets/app/kaminide.ico";
+        let icon = "../shell/assets/app/kaminide-search.ico";
         println!("cargo:rerun-if-changed=build.rs");
         println!("cargo:rerun-if-changed={icon}");
         let mut res = winres::WindowsResource::new();
@@ -19,6 +19,11 @@ fn main() {
         res.set("FileDescription", "KaminIDE file search");
         res.set("ProductName", "KaminIDE");
         res.set("CompanyName", "KaminIDE");
+        res.set("LegalCopyright", "KaminIDE");
+        res.set(
+            "Comments",
+            "https://github.com/dykamino-coder/gpui-kamin-ide",
+        );
         res.set("OriginalFilename", "kamin-search.exe");
         res.compile().expect("Windows resources");
     }
