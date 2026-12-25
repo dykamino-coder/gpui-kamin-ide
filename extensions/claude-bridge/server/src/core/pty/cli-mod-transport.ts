@@ -363,8 +363,7 @@ export class CliModTransport {
     return true
   }
 
-  /** Withdraw only commands that provably have not delivered text. An arm
-   * carries no text even when claimed; its callback has not run until ack. */
+  /** Takes back a command that has delivered no text: an unclaimed one, or an arm without its ack. */
   withdrawSubmission(submissionId: string): boolean {
     for (const [id, pending] of this.pending) {
       const command = pending.command

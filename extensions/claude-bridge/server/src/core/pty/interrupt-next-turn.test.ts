@@ -32,7 +32,7 @@ function chat(steersQueue = true) {
     pty: { write() {}, onData: () => ({ dispose() {} }) },
     ws: { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) },
   } as unknown as PtySession
-  const steer = vi.fn((_text: string) => true)
+  const steer = vi.fn<(text: string) => boolean>(() => true)
   const mod = {
     holdsWhileBusy: true,
     steersQueue,
