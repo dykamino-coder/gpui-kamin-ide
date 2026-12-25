@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap');
+@import './fonts.css';
 @import './variables.css';
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
