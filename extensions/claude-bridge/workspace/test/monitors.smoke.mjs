@@ -105,7 +105,7 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
     assert.deepEqual(await list(replica), await list(page))
     for (const [owner, cwd] of [[first, fixture.root], [other, otherRoot]]) {
       assert.deepEqual(owner.trace, { pid: owner.trace.pid, cwd, plugin,
-        data: path.join(fixture.root, 'home', '.claude', 'plugins', 'data', 'fixture-local'), project: cwd,
+        data: path.join(fixture.root, 'home', '.kbridge', 'plugins', 'data', 'fixture-local'), project: cwd,
         pathFirst: path.join(plugin, 'bin') })
       assert.ok(Number.isInteger(owner.trace.pid) && owner.trace.pid > 0)
       assert.deepEqual(owner.monitor, { id: `${owner.tab.id}/fixture@local/watch`, tabId: owner.tab.id,
