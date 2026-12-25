@@ -230,6 +230,8 @@ const PROTOCOL = [
   'AGENT_ENGINES',
   'AgentEngine',
   'AgentEngineInfo',
+  'EngineModelInfo',
+  'LEGACY_ENGINE',
   'AgentSetDefaultEngineFrame',
   'ChatPermissionPolicy',
   'ClientMessage',
@@ -388,6 +390,10 @@ it('exports the portable composer contract from ./composer', () => {
     'clipboardImageName', 'isUploadPath', 'isFolderUploadPath', 'isUploadedImage', 'canRestorePreview', 'ShownMessage',
     'wholeDraft', 'DraftStatus', 'WorkspaceDraftCalls', 'WorkspaceDraftClient', 'connectWorkspaceDrafts',
     'DraftTransport', 'DraftEvents', 'WorkspaceDrafts',
+    'CLAUDE_MODELS', 'DEFAULT_MODEL_ID', 'isPreviousClaudeModel', 'previousClaudeFamily',
+    'modelOption', 'modelOptions', 'modelsOf', 'pickedModel', 'planModelSelection', 'selectedOption', 'ModelOption', 'ModelSelection',
+    'AUTO_EFFORT', 'EFFORT_OPTIONS', 'effortMenuOptions', 'effortShown', 'levelOption', 'reportedEffortOptions', 'variantEffortOf',
+    'EffortOption',
   ].sort())
 })
 

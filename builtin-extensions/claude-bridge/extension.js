@@ -52401,6 +52401,36 @@ function serializeSubmissionFrame(value2, peer = 1) {
   return encodeSubmissionFrame(value2, peer).json;
 }
 
+// ../packages/client/session/engine-description.ts
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+function isAgentEngine(value2) {
+  return typeof value2 === "string" && ENGINE_ID.test(value2);
+}
+var LEGACY_ENGINE = "claude";
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries3, engine, position3) {
+  if (!entries3) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries3.length - 1; i >= 0; i--) {
+    const entry = entries3[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position3?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
+}
+
 // ../packages/host/upload-image.ts
 var import_node_crypto3 = require("node:crypto");
 var import_promises3 = __toESM(require("node:fs/promises"), 1);
@@ -53950,12 +53980,6 @@ function appendStreamingText(frame, delta) {
   else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
   else return false;
   return true;
-}
-
-// ../packages/client/session/engine-description.ts
-var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
-function isAgentEngine(value2) {
-  return typeof value2 === "string" && ENGINE_ID.test(value2);
 }
 
 // ../packages/client/session/start.ts
@@ -57643,7 +57667,6 @@ function undescribedEngine(id) {
     slashCommands: []
   };
 }
-var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
   {
     hasConsole: true,
@@ -58190,29 +58213,6 @@ function capabilitiesOf(engine) {
 
 // ../packages/client/host/tab-parts.ts
 init_page_events();
-
-// ../packages/client/session/model-label.ts
-function historyModel(entries3, engine, position3) {
-  if (!entries3) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries3.length - 1; i >= 0; i--) {
-    const entry = entries3[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position3?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid) continue;
-    result = !foreign && valid ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
-  }
-  return result;
-}
 
 // ../packages/client/session/tab-engine.ts
 var TabEngine = class {

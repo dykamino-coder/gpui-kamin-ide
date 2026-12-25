@@ -8,14 +8,8 @@ import { MenuKeys } from './MenuKeys'
 import { EngineRow } from './EngineRow'
 import { submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
-import { currentEffort, currentModel, modelMenuRequest } from '../../signals/ui'
+import { currentEffort, currentModel, modelMenuRequest, pickedEffortByTab, pickedEffortFor } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
-import {
-  effortMenuOptions,
-  effortShown,
-  pickedEffortByTab,
-  pickedEffortFor,
-} from './effort-state'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { getJsonlEntries } from '../../signals/jsonl'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
@@ -39,16 +33,16 @@ import {
 } from '../../signals/agent'
 import {
   DEFAULT_MODEL_ID,
-  entryOf,
-  historyModel,
+  effortMenuOptions,
+  effortShown,
   modelOptions,
   modelsOf,
   pickedModel,
   planModelSelection,
   selectedOption,
-  type ModelEngine,
-} from '../../lib/model-options'
-import { LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
+} from '@kamin/bridge-client/composer'
+import { entryOf, historyModel } from '@kamin/bridge-client/transcript'
+import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 
 /** The submenu keys of the settings rows (engine rows use the engine id). */
 const EFFORT_ROW = 'effort-level'
@@ -65,14 +59,14 @@ export function ModelDropdown(): JSX.Element {
   const bridge = useBridge()
   const tabId = activeTabId.value
   const activeTab = tabId ? tabs.value.find(t => t.id === tabId) : undefined
-  const tabEngine: ModelEngine | null = activeTab ? (activeTab.engine ?? LEGACY_ENGINE) : null
+  const tabEngine: AgentEngine | null = activeTab ? (activeTab.engine ?? LEGACY_ENGINE) : null
   const shownEngine = tabEngine ?? LEGACY_ENGINE
   const engines = offeredEngines.value
   const catalogs = engineCatalogs.value
-  const models = (engine: ModelEngine) => modelsOf(engine, catalogs[engine]?.models)
+  const models = (engine: AgentEngine) => modelsOf(engine, catalogs[engine]?.models)
   // An engine the server cannot run (signed out, not installed) stays visible but inert, with the reason;
   // null = it runs (or the server has not said yet).
-  const blocked = (engine: ModelEngine): string | null => engineBlock(engine, engineAuth.value, catalogs[engine])
+  const blocked = (engine: AgentEngine): string | null => engineBlock(engine, engineAuth.value, catalogs[engine])
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
   const running = tabId ? engineSwitchByTab.value.get(tabId) : undefined // a switch shows its pick and step at once
 
@@ -92,14 +86,14 @@ export function ModelDropdown(): JSX.Element {
   const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined
   const effortEntry = currentEntry ?? shownModels.find(m => m.isDefault)
-  const effortCurrent = effortShown(activeTab, pickedEffortFor(tabId), effortEntry)
+  const effortCurrent = effortShown(shownEngineInfo, activeTab, pickedEffortFor(tabId), effortEntry)
   const effortOptions = effortMenuOptions(effortEntry, shownEngineInfo, effortCurrent)
   const showEffort = effortOptions.length > 0
 
   const lost = orphanedCatalogs(tabs.value)
   const tabConnected = activeTab?.status === 'connected'
   const listsEngines = serverListsEngines.value
-  function ask(id: ModelEngine, preferences: boolean): boolean {
+  function ask(id: AgentEngine, preferences: boolean): boolean {
     if (!tabId || catalogsLoading.peek().has(id)) return false
     const request = catalogRequest(id)
     if (!request) return false
@@ -136,7 +130,7 @@ export function ModelDropdown(): JSX.Element {
   const menuRequest = modelMenuRequest.value
   useEffect(() => { if (menuRequest) { modelMenuRequest.value = null; if (!open) toggle() } }, [menuRequest])
 
-  function handleSelect(value: string, engine: ModelEngine): void {
+  function handleSelect(value: string, engine: AgentEngine): void {
     if (blocked(engine)) return close()
     const entry = entryOf(value, models(engine))
     // The chat's level goes with it when the new model has it.
@@ -179,7 +173,7 @@ export function ModelDropdown(): JSX.Element {
     return reason
   }
 
-  function handleMainAgent(engine: ModelEngine): void {
+  function handleMainAgent(engine: AgentEngine): void {
     close()
     if (blocked(engine)) return
     defaultEngine.value = engine
