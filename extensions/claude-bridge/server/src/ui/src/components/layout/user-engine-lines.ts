@@ -4,8 +4,9 @@
 // of a model with no published price stay tokens — never a guessed or another
 // provider's rate. What an amount means lives in the tooltip.
 
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { EngineSpend, UserSummary } from '../../services/api-client'
-import { formatCost, formatTokens } from '../../utils/formatters'
+import { formatCost } from '../../utils/formatters'
 import { engineLabel } from '../../signals/engines'
 
 export interface CostLine {
@@ -26,7 +27,7 @@ export function spendNote(engine: string, c: EngineSpend): string {
   if (table > 0 || (c.usd === 0 && c.unpricedTokens === 0)) notes.push(`${name} ${formatCost(table)}: ${c.note}.`)
   if (c.estimatedModelTokens)
     notes.push(
-      `${name}: ${formatTokens(c.estimatedModelTokens)} tokens named no model and are priced as the nearest response (estimate).`,
+      `${name}: ${compactNumber(c.estimatedModelTokens)} tokens named no model and are priced as the nearest response (estimate).`,
     )
   if (c.unpricedTokens > 0)
     notes.push(`${name}: no published API price for ${c.unpricedModels.join(', ')}: shown as tokens.`)
@@ -59,7 +60,7 @@ export function costLines(u: UserSummary): CostLine[] {
     if (c.usd <= 0 && c.unpricedTokens <= 0) continue
     const parts: string[] = []
     if (c.usd > 0) parts.push(formatCost(c.usd))
-    if (c.unpricedTokens > 0) parts.push(`${formatTokens(c.unpricedTokens)} tok`)
+    if (c.unpricedTokens > 0) parts.push(`${compactNumber(c.unpricedTokens)} tok`)
     lines.push({ engine, text: parts.join(' + '), tooltip: spendNote(engine, c) })
   }
   return lines

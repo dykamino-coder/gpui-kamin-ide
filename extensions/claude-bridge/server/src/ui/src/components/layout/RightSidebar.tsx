@@ -1,8 +1,9 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { selectTokenId } from '../../signals/ui'
 import { ask, tell } from '../../signals/ask'
-import { formatTokens, messageOf } from '../../utils/formatters'
+import { messageOf } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
@@ -79,13 +80,13 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
           {period !== undefined ? (
             <span class={styles.userMetaItem} title={`${SORT_LABELS[mode]}: ${period.toLocaleString()}`}>
               <i class="fa-solid fa-coins" />
-              {formatTokens(period)}
+              {compactNumber(period)}
             </span>
           ) : (
             total > 0 && (
               <span class={styles.userMetaItem} title={engineTokensTooltip(u, total)}>
                 <i class="fa-solid fa-coins" />
-                {formatTokens(total)}
+                {compactNumber(total)}
               </span>
             )
           )}
@@ -96,7 +97,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
               style={{ color: 'var(--accent-purple)' }}
             >
               <i class="fa-solid fa-layer-group" />
-              {formatTokens(u.contextTokens)}
+              {compactNumber(u.contextTokens)}
             </span>
           )}
           {costLines(u).map((line) => (

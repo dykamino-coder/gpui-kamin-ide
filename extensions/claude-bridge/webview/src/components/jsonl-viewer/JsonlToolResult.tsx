@@ -1,11 +1,6 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
-
-function formatTokens(n: number): string {
-  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M'
-  if (n >= 1000) return (n / 1000).toFixed(1) + 'K'
-  return String(n)
-}
 
 interface JsonlToolResultProps {
   toolUseId?: string
@@ -28,7 +23,7 @@ export function JsonlToolResult({ content, isError, fullLen, initiallyExpanded =
         </span>
         {' '}Result{' '}
         <span style={`color:${isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
-          {formatTokens(fullLen ?? content.length)} chars
+          {compactNumber(fullLen ?? content.length)} chars
         </span>
       </div>
       <div class="result-body" style={isError ? 'color:var(--accent-red)' : undefined}>

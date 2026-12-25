@@ -3,11 +3,11 @@
 // local day. Amounts are the server's (/api/dashboard/costs): an engine's own
 // reported figure where it sent one (agy), else its registry price table.
 
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api } from '../../services/api-client'
 import { createAnswer } from '../../utils/answer'
-import { formatTokens } from '../../utils/formatters'
 import { dashboardEngines } from '../../signals/engines'
 import { spendNote } from '../layout/user-engine-lines'
 import { LoadFailed } from '../shared'
@@ -120,7 +120,7 @@ export function SpendChart() {
               </div>
               <div class={styles.caption}>{c.caption}</div>
               {c.spend.unpricedTokens > 0 && (
-                <div class={styles.caption}>+ {formatTokens(c.spend.unpricedTokens)} tokens without a price</div>
+                <div class={styles.caption}>+ {compactNumber(c.spend.unpricedTokens)} tokens without a price</div>
               )}
             </div>
           )

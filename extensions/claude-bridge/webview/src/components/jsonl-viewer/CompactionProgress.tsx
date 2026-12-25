@@ -1,8 +1,8 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { useEffect, useState } from 'preact/hooks'
 import type { RunningCompaction } from '@kamin/bridge-client/transcript'
 import { compactingTabs } from '../../signals/compaction'
 import { formatElapsed } from './compaction-time'
-import { formatTokens } from './utils'
 import styles from './CompactionProgress.module.css'
 
 /** A running compaction, in the place where its result will stand. */
@@ -26,7 +26,7 @@ function Running({ started, tokens }: RunningCompaction) {
       </div>
       {/* Not announced every second. */}
       <span class={styles.time} aria-hidden="true" title={tokens ? 'Time and the length of the summary so far' : undefined}>
-        {formatElapsed(now - started)}{tokens ? ` · ${formatTokens(tokens)} tokens` : ''}
+        {formatElapsed(now - started)}{tokens ? ` · ${compactNumber(tokens)} tokens` : ''}
       </span>
       <span class={styles.track} aria-hidden="true" />
     </div>

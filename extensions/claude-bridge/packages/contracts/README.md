@@ -48,7 +48,7 @@ Files that are not listed are internal.
 | Bringing things from other programs | `extension-source` |
 | Plugins | `plugin-contents`, `plugin-manifest` |
 | Dashboard | `chat-disk`, `dashboard-engines`, `dashboard-wire` |
-| Files, logs and small parts | `bridge-log`, `circular-buffer`, `download-mirror`, `folder-transfer`, `monitor-log`, `voice` |
+| Files, logs and small parts | `bridge-log`, `circular-buffer`, `download-mirror`, `folder-transfer`, `monitor-log`, `number-format`, `voice` |
 
 ## Changing one
 
