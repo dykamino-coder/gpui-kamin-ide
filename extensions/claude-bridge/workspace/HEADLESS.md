@@ -89,6 +89,14 @@ a browser.
 - **Node** `^22.19.0 || ^24 || ^26`, Linux in production. Agent tools run with
   the process's permissions; isolate the workspace in its own container.
 
+### Extensions
+
+Plugins, skills, agents, commands and connectors are installed on this host with
+`client.extensions` of the browser client, and lie in `.kbridge` in the home of
+its user: keep that folder on a persistent volume. The host sends them to the
+Bridge server, which gives them to every engine. Hooks of a plugin wait for an
+approval; its connectors start at once with the rights of this process.
+
 ### HTTP and WebSocket surface
 
 | Route | Purpose |
