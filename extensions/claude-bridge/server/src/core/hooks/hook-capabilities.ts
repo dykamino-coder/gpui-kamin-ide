@@ -30,7 +30,6 @@ const profiles = {
   claude: {
     source: 'Claude Code 2.1.336 hook schema / hooks reference',
     relay: false,
-    nativeAsync: true,
     nativePrompt: true,
     input: 'native JSON stdin/HTTP body (unchanged)',
     output: 'native stdout/stderr/exit code or HTTP body',
@@ -38,7 +37,6 @@ const profiles = {
   codex: {
     source: 'Codex 0.177.3 HookEventName; Bridge MCP tool boundary',
     relay: true,
-    nativeAsync: false,
     nativePrompt: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
     output: 'allow/block/error; updatedInput, output replacement and context applied; ask shown on the chat card',
@@ -46,12 +44,16 @@ const profiles = {
   antigravity: {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',
     relay: true,
-    nativeAsync: false,
     nativePrompt: false,
     input: 'conversationId→session_id; toolCall.{id,name,args}→tool_use_id,tool_name,tool_input; lastUserInput→prompt',
     output: 'decision/reason; updatedInput; injectSteps; overwriteResult; terminationBehavior',
   },
 } satisfies Record<AgentEngineId, unknown>
+/** Claude Code starts such a command and goes on: its answer cannot allow, deny or change anything. */
+export function runsInBackground(handler: HookHandler): boolean {
+  return handler.type === 'command' && (handler.async === true || handler.asyncRewake === true)
+}
+
 const nativeNames: Partial<Record<AgentEngineId, Partial<Record<HookEvent, string>>>> = {
   // Present in the installed CLI schema, but not connected to Bridge's
   // app-server transport. Keep this distinct from execution support.
@@ -119,13 +121,7 @@ function incompatibility(
   const askedByCli = profiles[engine].nativePrompt && handler.type === 'prompt' && PROMPT_HOOK_EVENTS.has(event)
   if (clientRelay) {
     if (handler.type !== 'command' && !askedByCli)
-      return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
-    if (
-      handler.type === 'command' &&
-      (handler.async || handler.asyncRewake) &&
-      !(mode === 'native' && profiles[engine].nativeAsync)
-    )
-      return 'this relay supports synchronous commands only'
+      return `${handler.type} handlers require an unavailable native executor; use a client command`
     if (handler.type === 'command' && handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
     // Only an older client sends project hooks nobody was asked about.
@@ -191,17 +187,15 @@ export function selectEngineHooks(
             ? 'unknown hook event'
             : (malformedHandler(candidate) ?? incompatibility(engine, event, handler, source)))
         if (reason) {
+          const guards = event === 'PreToolUse' && !runsInBackground(handler)
           notices.push({
             event,
             source,
             matcher: group.matcher,
             handler,
-            reason:
-              event === 'PreToolUse'
-                ? `${reason}; matching tools remain blocked until this policy is repaired`
-                : reason,
+            reason: guards ? `${reason}; matching tools remain blocked until this policy is repaired` : reason,
           })
-          if (event === 'PreToolUse') {
+          if (guards) {
             // A broken protective declaration cannot authorize the tool. This
             // metadata is server-owned and cannot be supplied in synced JSON.
             const guard: HookHandler = { type: 'command', command: '', host: 'server' }

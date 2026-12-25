@@ -53,5 +53,5 @@ export {
   type ConversationRecord, type ConversationRecordKind,
 } from './session/conversation-records.js'
 export { isSubagentRecord, PEER_PREFIX, isPeerEnvelope, isPeerMessage, isServiceEnvelope, isMainChatUserEntry, userText, type TranscriptUserRow } from './session/transcript-roles.js'
-export { TASK_STATUSES, TASK_STATUS_WORD, isTaskStatus, isKnownTaskStatus, parseMcpTaskNotification, taskNotificationContent, type TaskStatus, type KnownTaskStatus } from './session/task-notification.js'
+export { TASK_STATUSES, TASK_STATUS_WORD, isTaskStatus, isKnownTaskStatus, parseHookWake, parseMcpTaskNotification, parseTaskNotification, taskNotificationContent, taskNotificationText, type TaskNotification, type TaskStatus, type KnownTaskStatus } from './session/task-notification.js'
 export { FileReceiptIndex, replayKeys, rowKey } from './session/replay-keys.js'

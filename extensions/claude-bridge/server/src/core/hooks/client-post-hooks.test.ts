@@ -28,7 +28,10 @@ function register(own: PtySession, mark: string | undefined, extra: Record<strin
     own.id,
     {
       PostToolUse: [
-        { matcher: 'Bash', hooks: [command('mask'), command('later', { async: true })] },
+        {
+          matcher: 'Bash',
+          hooks: [command('mask'), command('later', { async: true }), command('wake', { asyncRewake: true })],
+        },
         { matcher: 'Write', hooks: [command('other-tool')] },
       ],
       PostToolUseFailure: [{ matcher: 'mcp__user-tools__Bash', hooks: [command('on-failure', extra)] }],
@@ -47,7 +50,7 @@ describe.each(Object.entries(ENGINES))('%s', (engine, mark) => {
     const own = session(engine as keyof typeof ENGINES)
     const { id } = register(own, mark)
     const offer = hookOffer(own, 'call', 'Bash', { command: 'ls' })
-    // Post hooks of this tool only; not the async one, not PreToolUse.
+    // Post hooks of this tool only; not the background ones, not PreToolUse.
     expect(offer.postHooks?.map((hook) => hook.command)).toEqual(['mask', 'on-failure'])
     expect(offer.postHooks?.[0]).toMatchObject({
       event: 'PostToolUse',

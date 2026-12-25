@@ -7,7 +7,7 @@ import type { PtySession } from '../types/pty'
 import { isRecord } from '../utils/is-record'
 import { hookSessionId } from './hook-context'
 import { listSession, registeredBy } from './registry'
-import { dispatchHook } from './dispatcher'
+import { callHook } from './background-hooks'
 import { flushHookNotices, queueHookExecutionNotice } from './hook-notices'
 import { matcherAccepts } from './tool-names'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
@@ -31,7 +31,7 @@ export async function runBridgeHook(
   payload: HookInputPayload,
 ): Promise<HookExecutionResult> {
   try {
-    return await dispatchHook(session.id, hook.id, payload, () => session.ws, session.tokenId, { cwd: session.cwd })
+    return await callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, { cwd: session.cwd })
   } catch (error) {
     return { stdout: '', stderr: String(error), exitCode: -1, outcome: 'error', durationMs: 0 }
   }

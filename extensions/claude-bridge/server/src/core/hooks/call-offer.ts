@@ -6,6 +6,7 @@ import type { PostHookCall } from '@kamin/bridge-contracts/hook-decision'
 import type { PtySession } from '../types/pty'
 import { confirmedOffer } from './asked-calls'
 import { basePayload } from './bridge-hook-run'
+import { runsInBackground } from './hook-capabilities'
 import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, onlyEngine, registeredBy } from './registry'
@@ -29,7 +30,8 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
   for (const hook of listSession(session.id)) {
     const handler = hook.handler
     if (!POST_EVENTS.has(hook.event) || !registeredBy(session, hook) || hook.blockedReason || hook.retired) continue
-    if (handler.type !== 'command' || hook.effectiveHost !== 'local' || handler.async) continue
+    if (handler.type !== 'command' || hook.effectiveHost !== 'local') continue
+    if (runsInBackground(handler)) continue
     const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
     if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
     // A once hook goes to the client only while no other run has it (client-post-hooks claimOnce).

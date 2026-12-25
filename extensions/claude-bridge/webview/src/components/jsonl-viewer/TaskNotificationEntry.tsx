@@ -1,23 +1,24 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
-import { isKnownTaskStatus } from '@kamin/bridge-contracts/task-notification'
-import { parseTaskNotification } from './task-notification'
+import { isKnownTaskStatus, parseHookWake, parseTaskNotification } from '@kamin/bridge-contracts/task-notification'
 import { CollapsibleBlock } from './CollapsibleBlock'
 import { JsonlToolResult } from './JsonlToolResult'
 
 export function TaskNotificationEntry({ text }: { text: string }): JSX.Element {
   const [open, setOpen] = useState(false)
   const task = parseTaskNotification(text)
-  if (!task) return <div class="task-notification"><CollapsibleBlock label="task-notification" content={text} color="var(--text-secondary)" /></div>
+  const wake = parseHookWake(text)
+  if (!task && !wake) return <div class="task-notification"><CollapsibleBlock label="task-notification" content={text} color="var(--text-secondary)" /></div>
   return (
     <div class="task-notification">
       <button class="task-notification-header" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <i class="fas fa-list-check" aria-hidden="true" />
-        <span class="task-notification-summary">{task.tool || 'Task'}</span>
-        <span class={`task-notification-status${isKnownTaskStatus(task.status) ? ` ${task.status}` : ''}`}>{task.status}</span>
+        <i class={`fas ${task ? 'fa-list-check' : 'fa-bolt'}`} aria-hidden="true" />
+        <span class="task-notification-summary">{task ? task.tool || 'Task' : wake!.summary}</span>
+        {task && <span class={`task-notification-status${isKnownTaskStatus(task.status) ? ` ${task.status}` : ''}`}>{task.status}</span>}
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
       </button>
-      {open && <div class="task-notification-details">
+      {open && !task && <div class="task-notification-details"><p style="white-space:pre-wrap;overflow-wrap:anywhere">{wake!.text}</p></div>}
+      {open && task && <div class="task-notification-details">
         <p>{task.summary}</p>
         <code>{task.taskId}</code>
         {task.result !== undefined && <JsonlToolResult content={task.result} isError={task.status === 'failed'} initiallyExpanded />}

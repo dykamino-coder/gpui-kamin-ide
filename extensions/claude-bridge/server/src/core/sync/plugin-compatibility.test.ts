@@ -80,7 +80,8 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
   // A synced change reaches the open chats of every engine.
   const hook = (summary: string) => kit!.hooks.find((entry) => entry.summary === summary)!.engines
   expect(hook('node mask.mjs').claude).toEqual({ runs: true })
-  expect(hook('node later.mjs').claude).toEqual({ runs: true })
+  // A background hook runs on every engine too.
+  expect(hook('node later.mjs')).toEqual(hook('node done.mjs'))
   expect(hook('node done.mjs')).toEqual({
     claude: { runs: true },
     codex: { runs: true },

@@ -2,7 +2,8 @@
 import type { PtySession } from '../types/pty'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { listSession, registeredBy, removeSessionHooks } from './registry'
-import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
+import { callHook } from './background-hooks'
+import { cancelSessionLocalExecs } from './dispatcher'
 import { flushHookNotices, queueSessionEndItem } from './hook-notices'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
@@ -192,7 +193,7 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
     ...closing.native.values(),
     ...hooks.map(async (hook) => {
       try {
-        const result = await dispatchHook(
+        const result = await callHook(
           session.id,
           hook.id,
           {
