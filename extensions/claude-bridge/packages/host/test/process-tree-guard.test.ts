@@ -90,7 +90,7 @@ describe('stopping a process tree', () => {
     'src/kamin-host/exthost-bridge/parent.ts',
     'extensions/claude-bridge/packages/host/pty-sessions.ts',
     'extensions/claude-bridge/workspace/test/fixtures/runtime-process.ts',
-    'extensions/claude-bridge/workspace/test/headless.test.ts',
+    'extensions/claude-bridge/workspace/test/fixtures/headless-sandbox.ts',
     'extensions/claude-bridge/workspace/test/session-restart.test.ts',
     'extensions/claude-bridge/workspace/test/terminal-fixture.ts',
   ])('%s stops its trees through the shared mechanism', (file) => {
