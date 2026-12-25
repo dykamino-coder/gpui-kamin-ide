@@ -23,6 +23,7 @@ const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as con
 export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
   readonly storesPrompts = true
+  readonly steersQueue = true
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
