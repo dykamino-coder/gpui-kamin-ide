@@ -2,8 +2,9 @@
 // module alone opens the folders of other programs, and only when it is asked.
 import fs from 'node:fs'
 import type { SourceId, SourceInfo, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
-import { claudeHome } from '../bridge-home'
+import { claudeHome, codexHome } from '../bridge-home'
 import { claudeFolders, findInClaude } from './claude'
+import { codexFolders, findInCodex } from './codex'
 import { explain } from './failure'
 import type { Context, Found } from './found'
 import { changeLedger, fingerprinter, readLedger, type Ledger, type Taken } from './ledger'
@@ -12,14 +13,24 @@ import { sourcePaths, type SourceFolder } from './moved-paths'
 import { clearIncoming } from './tree'
 
 interface Source extends Omit<SourceInfo, 'id'> {
+  /** Bridge worked with its things before it had a folder of its own. */
+  used?: true
+
   isHere(): boolean
   folders(): SourceFolder[]
-  find(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }>
+  find(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable']; stays?: string[] }>
 }
 
 const SOURCES: Record<SourceId, Source> = {
-  claude: { name: 'Claude Code', folder: '~/.claude', isHere: () => fs.existsSync(claudeHome().root), folders: claudeFolders, find: findInClaude },
+  claude: { name: 'Claude Code', folder: '~/.claude', used: true, isHere: () => fs.existsSync(claudeHome().root), folders: claudeFolders, find: findInClaude },
+  codex: {
+    // In the image of Bridge this folder is its own, with the account of the server in it.
+    name: 'Codex', folder: '~/.codex', isHere: () => process.env.BRIDGE_CONTAINER !== '1' && fs.existsSync(codexHome().root),
+    folders: codexFolders, find: findInCodex,
+  },
 }
+
+export const usedBefore = (source: SourceId): boolean => SOURCES[source].used === true
 
 export const foundSources = (): SourceInfo[] => Object.entries(SOURCES)
   .filter(([, source]) => source.isHere()).map(([id, { name, folder }]) => ({ id: id as SourceId, name, folder }))
@@ -41,30 +52,30 @@ const keyOf = (kind: SourceItemKind, id: string): string => `${kind}/${id}`
 async function look(source: SourceId, ledger: Ledger, keep: boolean) {
   const { find, folders } = SOURCES[source]
   const context: Context = { mark: fingerprinter(keep), taken: ledger.taken, paths: sourcePaths(folders()) }
-  const { found, unreadable } = await find(context)
-  return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), unreadable }
+  const { found, ...rest } = await find(context)
+  return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), ...rest }
 }
 
 const takenOf = ({ kind, id, was }: Found, { taken }: Ledger): Taken | undefined => taken[keyOf(kind, was ?? id)]
 
 function shown(found: Found, ledger: Ledger): SourceItem {
-  const { id, kind, theirs: _theirs, ours: _ours, was: _was, take: _take, needs, ...rest } = found
+  const { id, kind, theirs: _theirs, ours: _ours, was: _was, take: _take, needs, notes, ...rest } = found
   const key = keyOf(kind, id)
   const { error, detail } = ledger.failed[key] ?? {}
   return {
     ...rest, kind, key, state: stateOf(found, takenOf(found, ledger)),
-    ...(needs?.length ? { needs } : {}), ...(error ? { error } : {}), ...(detail ? { detail } : {}),
+    ...(needs?.length ? { needs } : {}), ...(notes?.length ? { notes } : {}), ...(error ? { error } : {}), ...(detail ? { detail } : {}),
   }
 }
 
 export async function listSource(source: SourceId): Promise<SourceList> {
   const ledger = readLedger(source)
-  const { found, unreadable } = await look(source, ledger, false)
+  const { found, unreadable, stays } = await look(source, ledger, false)
   const items = found.map((item) => shown(item, ledger))
   const listed = new Set(items.map(({ key }) => key))
   const gone = Object.entries(ledger.failed).filter(([key]) => !listed.has(key)).map(([key, failure]): SourceItem =>
     ({ key, kind: key.slice(0, key.indexOf('/')) as SourceItemKind, state: 'gone', ...failure }))
-  return { source, items: [...items, ...gone], unreadable }
+  return { source, items: [...items, ...gone], unreadable, ...(stays?.length ? { stays } : {}) }
 }
 
 /** Brings the chosen things, each on its own: one that fails does not stop the others. */

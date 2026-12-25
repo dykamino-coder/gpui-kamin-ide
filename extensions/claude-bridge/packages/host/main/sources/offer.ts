@@ -2,7 +2,7 @@
 // is answered or put off, no start reads the folder of another program again.
 import type { SourceId, SourceOffer } from '@kamin/bridge-contracts/extension-source'
 import { changeLedger, readLedger } from './ledger'
-import { listSource } from './transfer'
+import { listSource, usedBefore } from './transfer'
 
 async function toChoose(source: SourceId): Promise<SourceOffer> {
   const list = await listSource(source)
@@ -12,12 +12,12 @@ async function toChoose(source: SourceId): Promise<SourceOffer> {
 /** `firstUse`: this program started without anything of an earlier use. */
 export async function offerFrom(source: SourceId, firstUse = false): Promise<SourceOffer> {
   const { offered, left, fresh } = readLedger(source)
-  const first = fresh || firstUse && !offered ? { fresh: true } : {}
+  const first = fresh || !usedBefore(source) || firstUse && !offered ? { fresh: true } : {}
   if (offered) return { left, ...first }
   const offer = await toChoose(source)
   if (offer.left) {
     // The next start will see this use.
-    if (first.fresh && !fresh) changeLedger(source, (ledger) => { ledger.fresh = true })
+    if (firstUse && !fresh) changeLedger(source, (ledger) => { ledger.fresh = true })
     return { ...offer, ...first }
   }
   // Nothing there. What could not be read is looked at again.
