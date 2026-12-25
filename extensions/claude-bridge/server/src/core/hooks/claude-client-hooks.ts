@@ -6,11 +6,11 @@
 // later take the same path. The folder belongs to Bridge (SESSIONS_BASE), never
 // to the project; Bridge's own hooks and those of the server's disk stay in
 // --settings (session-settings.ts).
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import type { PtySession } from '../types/pty'
+import { replaceFile } from '../utils/replace-file'
 import { queueConfigurationNotice } from './hook-notices'
 import { rewriteClientHooksForCli } from './proxy-rewriter'
 import { removeSessionHooks } from './registry'
@@ -21,14 +21,7 @@ const settingsFile = (settingsDir: string) => path.join(settingsDir, '.claude', 
 
 /** Whole or not at all: a CLI of this chat may be reading the file. */
 export function writeChatSettings(settingsDir: string, settings: Record<string, unknown>): void {
-  const file = settingsFile(settingsDir)
-  const next = `${file}.${randomUUID()}.tmp`
-  try {
-    fs.writeFileSync(next, JSON.stringify(settings, null, 2))
-    fs.renameSync(next, file)
-  } finally {
-    fs.rmSync(next, { force: true })
-  }
+  replaceFile(settingsFile(settingsDir), JSON.stringify(settings, null, 2))
 }
 
 /** For a CLI about to start. Its records are its own: an instance of this chat

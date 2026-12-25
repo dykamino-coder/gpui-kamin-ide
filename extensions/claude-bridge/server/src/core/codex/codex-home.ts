@@ -13,10 +13,10 @@
 // catalog.json there and never reads or writes auth.json.
 // ============================================================================
 
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { replaceFile } from '../utils/replace-file'
 import { engineNetworkEnvironment } from '../network/environment'
 import { codexUserConfig, renderToml } from './config-toml'
 import { CODEX_HOME_LOCK_FILE } from './codex-home-lock'
@@ -82,17 +82,6 @@ export function assertBridgeOwnedHome(
   }
 }
 
-function writeAtomic(file: string, content: string): void {
-  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
-  fs.writeFileSync(tmp, content, { mode: 0o600 })
-  try {
-    fs.renameSync(tmp, file)
-  } catch (error) {
-    fs.rmSync(tmp, { force: true })
-    throw error
-  }
-}
-
 export interface PreparedCodexHome {
   home: string
   configPath: string
@@ -110,8 +99,8 @@ export function prepareCodexHome(home: string, catalog: ModelCatalog): PreparedC
   if (process.platform !== 'win32') fs.chmodSync(home, 0o700)
   const catalogPath = path.join(home, 'catalog.json')
   const configPath = path.join(home, 'config.toml')
-  writeAtomic(catalogPath, JSON.stringify(catalog))
-  writeAtomic(configPath, renderToml(codexUserConfig({ catalogPath })))
+  replaceFile(catalogPath, JSON.stringify(catalog))
+  replaceFile(configPath, renderToml(codexUserConfig({ catalogPath })))
   // A pilot catalog of earlier versions; subagents now follow the one catalog.
   fs.rmSync(path.join(home, 'astra-agents.json'), { force: true })
   return { home, configPath, catalogPath }

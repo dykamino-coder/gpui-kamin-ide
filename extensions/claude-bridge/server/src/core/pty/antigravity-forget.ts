@@ -19,6 +19,7 @@ import path from 'node:path'
 import { getDataDir } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
 import { rewriteJsonLines } from './conversation-traces'
+import { replaceFile } from '../utils/replace-file'
 
 interface Pending {
   appDir: string
@@ -141,7 +142,5 @@ function writeQueue(queue: Pending[]): void {
     return
   }
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${String(process.pid)}.tmp`
-  fs.writeFileSync(temporary, JSON.stringify(queue), { mode: 0o600 })
-  fs.renameSync(temporary, file)
+  replaceFile(file, JSON.stringify(queue))
 }
