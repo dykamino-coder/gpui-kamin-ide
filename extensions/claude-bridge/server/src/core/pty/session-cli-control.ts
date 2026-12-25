@@ -123,6 +123,7 @@ export class SessionCliControl {
         () => this.interrupt(),
         () => this.dialog.epoch(),
         () => this.justInterrupted(),
+        () => this.stop.pending(),
       )
     if (mod) {
       // A replaced PTY can exit after its successor has taken over the same socket.
@@ -156,6 +157,7 @@ export class SessionCliControl {
         () => this.interrupt(),
         () => this.dialog.epoch(),
         () => this.justInterrupted(),
+        () => this.stop.pending(),
       )
       mod.onTurn = (turnId) => {
         if (!ownsTerminal()) return

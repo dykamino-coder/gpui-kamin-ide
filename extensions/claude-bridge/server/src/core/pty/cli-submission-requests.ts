@@ -12,6 +12,8 @@ export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the tu
 export interface TurnControl {
   abort(): boolean
   justInterrupted(): boolean
+  /** The interrupted work still runs. */
+  interrupting(): boolean
 }
 
 /** Runs a client's action; a reason when it cannot. */

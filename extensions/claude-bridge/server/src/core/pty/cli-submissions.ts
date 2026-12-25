@@ -43,8 +43,9 @@ export class CliSubmissions {
     abort: () => boolean,
     dialogEpoch: () => string | undefined = () => undefined,
     justInterrupted: () => boolean = () => false,
+    interrupting: () => boolean = () => false,
   ) {
-    this.turn = { abort, justInterrupted }
+    this.turn = { abort, justInterrupted, interrupting }
     this.queue = new SubmissionQueue(session, mod, busy, dialogEpoch, () => this.changed())
     this.holds = new SubmissionHolds(this.queue)
     this.alarm = new SubmissionAlarm(this.queue, this.holds)
@@ -224,6 +225,9 @@ export class CliSubmissions {
     const queued = [...queue.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]
     if (!item) return
+    // The CLI may run a message it already held after the interruption: the one
+    // that asked for it goes into that turn, like any other.
+    if (item.interrupt && !this.turn.interrupting()) item.interrupt = undefined
     if (!item.steer && this.busy() && mayCutIn(item) && cutInByDefault() && queue.offers(item, 'push'))
       item.steer = true
     // A CLI that never showed its first prompt holds nothing for good (launch-phase.ts).
