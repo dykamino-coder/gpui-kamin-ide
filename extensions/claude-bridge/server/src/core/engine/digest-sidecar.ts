@@ -6,7 +6,8 @@ import { LongWork } from '../utils/long-work'
 import { DIGEST_STRIDE, freshDigest, type Digest, type Rec } from './digest-records'
 import { TurnDigest } from './turn-digest'
 
-const VERSION = 2
+/** 3: what was said to a running turn is a request too. */
+const VERSION = 3
 
 /** Work done, for tests and the bench. */
 export const digestStats = { builds: 0, resumes: 0, bytesParsed: 0, recordsWritten: 0 }

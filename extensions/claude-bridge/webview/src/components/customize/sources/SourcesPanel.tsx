@@ -1,8 +1,8 @@
 import type { JSX } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import type { SourceInfo } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
-import { onPageShown } from '../../../lib/page-shown'
+import { useShownRead } from '../../../lib/page-shown'
 import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { ListSkeleton } from '../../ui/ListSkeleton'
@@ -20,11 +20,7 @@ function SourcePage({ from }: { from: SourceInfo }): JSX.Element {
   const busy = loading || !!view.progress
 
   // KaminIDE keeps the page alive while it is not shown: only a shown one reads the folder.
-  useEffect(() => {
-    const read = () => { void load() }
-    if (!document.hidden) read()
-    return onPageShown(read)
-  }, [load])
+  useShownRead(load, [load])
 
   return (
     <>
@@ -60,10 +56,7 @@ export function SourcesPanel(): JSX.Element {
       (failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)),
     )
   }
-  useEffect(() => {
-    if (!document.hidden) look()
-    return onPageShown(look)
-  }, [bridge])
+  useShownRead(look, [bridge])
 
   const from = found?.find(({ id }) => id === chosen) ?? found?.[0]
   return (

@@ -16,6 +16,7 @@ export function testHome() {
     fs.mkdirSync(root)
     vi.spyOn(os, 'homedir').mockReturnValue(root)
     vi.stubEnv('KBRIDGE_HOME', '')
+    vi.stubEnv('CODEX_HOME', '')
   })
   afterEach(() => {
     vi.unstubAllEnvs()

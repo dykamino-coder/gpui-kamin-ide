@@ -71,7 +71,7 @@ export const stateName = ({ state }: SourceItem): string => STATES[state]
 
 /** What the person should know before choosing it. */
 export function notesOf(item: SourceItem, needs: string[] | undefined, from: SourceInfo): string[] {
-  const { state, change, off, leadsBack, signInAgain } = item
+  const { state, change, off, leadsBack, signInAgain, notes } = item
   if (state === 'same') return []
   return [
     ...(change ? [change] : []),
@@ -81,6 +81,7 @@ export function notesOf(item: SourceItem, needs: string[] | undefined, from: Sou
     ...(needs ? [`Comes along: needed by ${needs.join(', ')}`] : []),
     ...(off ? [`Turned off in ${from.name}`] : []),
     ...(signInAgain ? ['You will have to sign in again'] : []),
+    ...(notes ?? []),
     ...(leadsBack ? [`Will still use files in ${from.folder}`] : []),
   ]
 }

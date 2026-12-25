@@ -1,5 +1,5 @@
 /** Another program, whose things a person can bring into Bridge. */
-export type SourceId = 'claude'
+export type SourceId = 'claude' | 'codex'
 
 /** One found on this computer. */
 export interface SourceInfo {
@@ -42,6 +42,8 @@ export interface SourceItem {
   off?: boolean
   /** The other program's sign-in is not brought: the person signs in again. */
   signInAgain?: boolean
+  /** What else is different in Bridge: which engine does without it, what it comes without. */
+  notes?: string[]
   /** Why its last transfer failed; `detail`: in the words of the system. */
   error?: string
   detail?: string
@@ -52,6 +54,8 @@ export interface SourceList {
   items: SourceItem[]
   /** Files that could not be read: what is in them is not in the list. */
   unreadable: Array<{ file: string; error: string }>
+  /** What the person has there that Bridge has no place for. */
+  stays?: string[]
 }
 
 /** What to ask a person at a start. */

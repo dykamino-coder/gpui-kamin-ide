@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { SourceInfo } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
-import { onPageShown } from '../../../lib/page-shown'
+import { useShownRead } from '../../../lib/page-shown'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { SourceOfferDialog, type SourceQuestion } from './SourceOfferModal'
@@ -44,11 +44,7 @@ export function SourceLeftNotice(): JSX.Element {
   const bridge = useBridge()
   const [found, setFound] = useState<SourceInfo[]>([])
 
-  useEffect(() => {
-    const read = () => { void bridge.getSources().then(setFound, () => { /* nothing to say */ }) }
-    if (!document.hidden) read()
-    return onPageShown(read)
-  }, [bridge])
+  useShownRead(() => bridge.getSources().then(setFound, () => { /* nothing to say */ }), [bridge])
 
   return <>{found.map(from => <LeftIn key={from.id} from={from} />)}</>
 }

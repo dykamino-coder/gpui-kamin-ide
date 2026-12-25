@@ -41,10 +41,11 @@ const FOOTERS: Record<string, string> = {
 }
 const screenOf = (mode: string) => ['', ' ▐▛███▜▌   Claude Code v2.1.336', '', RULE, '❯ ', RULE, FOOTERS[mode]!]
 
-/** The CLI's Shift+Tab steps through `cycle`; it repaints only its footer row. */
-function fakeCli(cycle: readonly string[], start = cycle[0]!) {
+/** The CLI's Shift+Tab steps through `cycle`; it repaints only its footer row,
+ *  and leaves it out of a console of less than 17 rows. */
+function fakeCli(cycle: readonly string[], start = cycle[0]!, rows = 30) {
   const screen = new TerminalInputScreen(claudeInputGrammar)
-  screen.resize(100, 30)
+  screen.resize(100, rows)
   let mode = start
   const keys: string[] = []
   const pty = {
@@ -52,18 +53,31 @@ function fakeCli(cycle: readonly string[], start = cycle[0]!) {
       keys.push(data)
       if (data !== '\x1b[Z') return
       mode = mode === 'dontAsk' ? 'default' : cycle[(cycle.indexOf(mode) + 1) % cycle.length]!
-      setTimeout(() => screen.output(`\x1b[7;1H\x1b[2K${FOOTERS[mode]}`), 1)
+      setTimeout(() => screen.output(`\x1b[7;1H\x1b[2K${footer()}`), 1)
     },
-    onExit: () => undefined,
+    cols: 100,
+    rows,
+    resize(cols: number, height: number) {
+      Object.assign(pty, { cols, rows: height })
+      sizes.push(height)
+      setTimeout(() => {
+        screen.resize(cols, height)
+        paint()
+      }, 1)
+    },
+    onExit: () => ({ dispose: () => undefined }),
   }
-  screen.output('\x1b[2J\x1b[H' + screenOf(start).join('\r\n'))
-  return { screen, pty, keys, mode: () => mode }
+  const sizes: number[] = []
+  const footer = () => (pty.rows < 17 ? '' : FOOTERS[mode]!)
+  const paint = () => screen.output('\x1b[2J\x1b[H' + [...screenOf(mode).slice(0, -1), footer()].join('\r\n'))
+  paint()
+  return { screen, pty, keys, sizes, mode: () => mode }
 }
 
-async function chat(args: string[], cycle: readonly string[], start?: string) {
+async function chat(args: string[], cycle: readonly string[], start?: string, rows?: number) {
   const session = { id: 's', engine: 'claude', tokenId: 't', cliConversationId: 'conv-1', launchConfig: {} } as any
   noteLaunchedClaudeMode(session as PtySession, args)
-  const cli = fakeCli(cycle, start)
+  const cli = fakeCli(cycle, start, rows)
   attachClaudeModeControl(session, cli.screen, cli.pty)
   await new Promise<void>((resolve) => cli.screen.flush(resolve))
   return { session: session as PtySession, cli }
@@ -104,6 +118,25 @@ describe('Claude permission mode in the running CLI', () => {
       expect(h.sent.at(-1)).toMatchObject({ type: 'session:claude-permissions', selected: to })
     },
   )
+
+  it('switches in a console too low to show the mode, and gives it its height back', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS, 'bypassPermissions', 11)
+    expect(await changeClaudeModeInPlace(session, 'default')).toBe(true)
+    expect(cli.mode()).toBe('default')
+    expect(cli.keys).toEqual(Array(2).fill('\x1b[Z'))
+    expect(cli.sizes).toEqual([24, 11])
+  })
+
+  it('steps from the mode the CLI has now, not from what a low console showed before', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS, 'default')
+    cli.pty.resize(100, 11)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    cli.pty.write('\x1b[Z') // the person, in the Console: the mode is Accept edits now
+    cli.keys.length = 0
+    expect(await changeClaudeModeInPlace(session, 'acceptEdits')).toBe(true)
+    expect(cli.mode()).toBe('acceptEdits')
+    expect(cli.keys).toEqual([])
+  })
 
   it('an approved plan entered in place returns to the mode the person left, not a step on the way', async () => {
     const { session } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)

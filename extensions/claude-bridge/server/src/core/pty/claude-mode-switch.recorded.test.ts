@@ -54,7 +54,10 @@ function recordedCli(recording: Recording) {
       // The answer comes from the PTY later, as its own chunks.
       setTimeout(play, 1)
     },
-    onExit: () => undefined,
+    cols: 100,
+    rows: 40,
+    resize: () => undefined,
+    onExit: () => ({ dispose: () => undefined }),
   }
   play()
   const settled = () => new Promise<void>((resolve) => setTimeout(() => screen.flush(resolve), 5))

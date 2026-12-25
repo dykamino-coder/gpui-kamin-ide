@@ -64,6 +64,10 @@ replayed rows and split replies. Keep one counter per conversation, save
 `ConversationMessageCounter.resume(keys)`. For one array use
 `countConversationMessages(entries)`.
 
+Claude Code stores a message given to a running turn as an attachment row.
+`asUserRecord` reads it as the user row it stands for, words and pictures alike.
+Ask `conversationRecordKind` first: agents, channels and tasks use the same row.
+
 `onReply` and `ask()` follow the main agent. A top-level `agentId`,
 `subagentId` or `isSidechain` marks a child record. Its transcript remains
 available through history. A nested tool result naming a child does not

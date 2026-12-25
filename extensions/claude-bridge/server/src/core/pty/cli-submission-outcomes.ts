@@ -57,7 +57,7 @@ function acceptOnce(queue: SubmissionQueue, item: Submission, terminal: boolean,
   else if (terminal) {
     item.state = 'fallback'
     item.committed = true
-    queue.landed(item)
+    queue.letGo(item)
     queue.emit(item)
   }
 }
@@ -85,7 +85,7 @@ function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: In
         item.rejected = 'rejected' in outcome || undefined
         item.warning = 'warning' in outcome ? outcome.warning : undefined
       }
-      queue.landed(item)
+      queue.letGo(item)
       queue.stopAwaiting(item)
       queue.emit(item)
       // Finish removing the command's receipt before another command can own it.
@@ -100,6 +100,6 @@ function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: In
   )
   if (settled) return
   if (!sessionStartCommand(item.userText, queue.session)) item.committed = true
-  queue.landed(item)
+  queue.letGo(item)
   queue.emit(item)
 }

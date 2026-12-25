@@ -39,6 +39,7 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     review: {
       ids: ['api:hooksListPendingPluginApprovals', 'invoke:hooks:list-pending-plugin-approvals',
         'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval',
+        'api:hooksPluginApprovalUpload', 'invoke:hooks:plugin-approval-upload',
         'api:onPluginHooksReviewed', 'event:plugin-hooks:reviewed', 'api:pluginCompatibility', 'invoke:plugins:compatibility',
         'api:onPluginCompatibilityChanged', 'event:plugins:compatibility-changed'],
       assertion: 'The pending installed plugin and the opened project leave the review queue after their exact handler hashes are accepted; the kept compatibility report and the page are told about the plugin',
@@ -114,6 +115,7 @@ test('workspace hooks retain settings, execute locally and report rejected clear
       window.kaminBridge.onPluginHooksReviewed(id => window.reviewed.push(id))
     })
     assert.equal((await call('hooksSetPluginApproval', pluginId, [hash])).ok, true)
+    assert.equal((await call('hooksPluginApprovalUpload', pluginId)).ok, true)
     await page.waitForFunction(id => window.reviewed.includes(id), pluginId)
     await page.waitForFunction(() => window.compatibilityChanged > 0)
     // The upload of the review publishes the project too: its own hooks join
