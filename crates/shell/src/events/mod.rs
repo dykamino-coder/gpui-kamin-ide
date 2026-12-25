@@ -29,9 +29,7 @@ pub enum ShellEvent {
     WebMenuCmd(String, i32),
     WsConnected,
     WsDisconnected,
-    /// Любое host-событие: (channel, payload) — маршрутизация в сторы на UI-стороне
-    /// (поля читаются со следующей фазой сторов).
-    #[allow(dead_code)]
+    /// Любое host-событие: (channel, payload) — маршрутизация в сторы на UI-стороне.
     HostEvent(String, Value),
     /// Ответ kamin:sessions:list / kamin:sessions:changed.
     Sessions(Value),

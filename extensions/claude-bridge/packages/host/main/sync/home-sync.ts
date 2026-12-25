@@ -14,7 +14,7 @@ export const HOME_SYNC_CATEGORIES = [
   { id: 'commands', label: 'Commands' },
   { id: 'rules', label: 'Rules' },
   { id: 'instructions', label: 'CLAUDE.md and AGENTS.md' },
-  { id: 'settings', label: "settings.json (hooks, status line) and the project's .claude.json" },
+  { id: 'settings', label: "Hooks, status line and the project's settings" },
   { id: 'plugins', label: 'Plugins and their hooks' },
 ] as const
 

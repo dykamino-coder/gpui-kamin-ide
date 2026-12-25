@@ -33,8 +33,9 @@ export function explainHomeSyncOnce(base: string): void {
   if (settings.noticeShown || !bound) return
   saveHomeSyncSettings({ ...settings, noticeShown: true })
   const categories = HOME_SYNC_CATEGORIES.map(category => category.label).join(', ')
-  const text = `Bridge uploads your ~/.kbridge folder and each chat's project .claude folder to ${serverHost(base)}`
-    + ` when a chat connects: ${categories}. Turn it off or choose what is sent in Customize → Synced data.`
+  const text = `When a chat connects, Bridge sends to ${serverHost(base)} from your ~/.kbridge folder and from the project: ${categories}.`
+    + ' Keys and sign-ins of Bridge stay on this computer.'
+    + ` Turn it off or choose what is sent in Customize → Synced data.`
   void notices()
     .then(window => window.showInformationMessage(text))
     .catch(error => console.warn('[sync] The upload notice could not be shown', String(error)))
