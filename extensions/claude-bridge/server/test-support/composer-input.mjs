@@ -1,9 +1,20 @@
-// Decode one key at a time so CSI markers can span PTY reads. A bracketed
+/** How the composer shows its text: agy 1.5.30 counts the lines of a longer one.
+ *  FAKE: the placeholder of a long single line; how agy shows that is not known. */
+export function composerText(line) {
+  if (line.includes('\n')) return `[Pasted text #1 +${line.split('\n').length} lines]`
+  return line.length > 80 ? '[Pasted text #1]' : line
+}
+
+// Decode one key at a time so CSI markers can span PTY reads and Alt+M can share one with other keys. A bracketed
 // paste is one edit, including internal line breaks, and never presses Enter.
 export function composerInput() {
   let escape = ''
   let paste = null
   return (char, line, cursor) => {
+    if (escape === '\x1b' && char === 'm' && paste === null) {
+      escape = ''
+      return '\x1bm'
+    }
     if (escape === '\x1b' && char !== '[' && char !== 'O') escape = ''
     if (escape) {
       escape += char
@@ -17,7 +28,7 @@ export function composerInput() {
         return {
           line: line.slice(0, cursor) + text + line.slice(cursor),
           cursor: cursor + text.length,
-          echo: text.includes('\n') || text.length > 80 ? '[Pasted text]' : text,
+          echo: composerText(text),
         }
       }
       if (paste !== null) return

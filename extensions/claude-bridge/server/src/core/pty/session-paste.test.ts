@@ -79,13 +79,30 @@ it.each([20, 60])('never writes into a new native picker after %i ms', (delay) =
   expect(t.result).toHaveBeenCalledExactlyOnceWith(false)
 })
 
-it('does not confirm an empty redraw as delivery at the deadline', () => {
+it.each([
+  ['an empty composer', 'composer'],
+  ['an incomplete frame', 'unknown'],
+] as const)('waits for the text behind %s, however late it is shown', (_, kind) => {
   const t = terminal()
   vi.advanceTimersByTime(60)
-  t.paint('')
-  vi.advanceTimersByTime(5000)
-  expect(t.enter()).toHaveLength(0)
-  expect(t.result).toHaveBeenCalledExactlyOnceWith(false)
+  t.paint('', kind)
+  vi.advanceTimersByTime(60_000)
+  // Neither Enter nor another Ctrl+U, and the sender hears no outcome.
+  expect(t.write.mock.calls).toEqual([['\x15'], ['\x1b[200~hello\x1b[201~']])
+  expect(t.result).not.toHaveBeenCalled()
+  t.paint('hello')
+  vi.advanceTimersByTime(81)
+  expect(t.enter()).toHaveLength(1)
+  expect(t.result).toHaveBeenCalledOnce()
+  expect(t.result.mock.calls[0]?.[0]).toBe(true)
+})
+
+it('takes the same text as the one the composer showed before', () => {
+  const t = terminal('hello', 'hello')
+  vi.advanceTimersByTime(60)
+  t.paint('hello')
+  vi.advanceTimersByTime(81)
+  expect(t.enter()).toHaveLength(1)
 })
 
 it.each([

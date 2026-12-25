@@ -1,8 +1,7 @@
-import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
 import { TaskHistoryIndex } from '@kamin/bridge-contracts/task-history-index'
-import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
+import { AgentHistoryIndex, BranchSegments } from '@kamin/bridge-client/transcript'
 import type { ChildAgentIndex } from './child-agent-index'
-import { isPromptEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
+import { isPromptEntry, type SegmentIndex } from './segment-index'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export type { SegmentIndex } from './segment-index'
@@ -13,20 +12,20 @@ export type { SegmentIndex } from './segment-index'
 export class SegmentIndexBuilder {
   private agents = new AgentHistoryIndex()
   private tasks = new TaskHistoryIndex()
-  private boundaries: SegmentBoundary[] = []
-  private counts: number[] = []
-  private current = 0
-  private messages = new ConversationMessageCounter()
+  private branch = new BranchSegments()
+  /** By segment position: the prompt of the turn its boundary cut. */
+  private turnStarts = new Map<number, string>()
+  /** Rows read without a file position (the whole transcript in memory). */
+  private rows = 0
   private prompt: string | undefined
 
   constructor(private readonly children?: ChildAgentIndex) {}
 
   clone(): SegmentIndexBuilder {
     const copy = new SegmentIndexBuilder(this.children)
-    copy.boundaries = [...this.boundaries]
-    copy.counts = [...this.counts]
-    copy.current = this.current
-    copy.messages = this.messages.clone()
+    copy.branch = BranchSegments.resume(this.branch.checkpoint())
+    copy.turnStarts = new Map(this.turnStarts)
+    copy.rows = this.rows
     copy.prompt = this.prompt
     copy.agents = this.agents.clone()
     copy.tasks = this.tasks.clone()
@@ -35,20 +34,16 @@ export class SegmentIndexBuilder {
 
   checkpoint() {
     return {
-      counts: this.counts,
-      boundaries: this.boundaries,
-      current: this.current,
-      messages: this.messages.checkpoint(),
+      branch: this.branch.checkpoint(),
+      turnStarts: [...this.turnStarts],
       prompt: this.prompt,
     }
   }
 
   static resume(saved: ReturnType<SegmentIndexBuilder['checkpoint']>, children?: ChildAgentIndex) {
     const builder = new SegmentIndexBuilder(children)
-    builder.counts = saved.counts
-    builder.boundaries = saved.boundaries
-    builder.current = saved.current
-    builder.messages = ConversationMessageCounter.resume(saved.messages)
+    builder.branch = BranchSegments.resume(saved.branch)
+    builder.turnStarts = new Map(saved.turnStarts)
     builder.prompt = saved.prompt
     return builder
   }
@@ -77,23 +72,12 @@ export class SegmentIndexBuilder {
         if (this.agents.addTracked(e)) onAgentChange()
       } else this.agents.add(e)
     }
+    const at = pos ?? this.rows++
+    this.branch.add(e, at, end)
+    // A ts-less divider splits nothing: the next segment folds into this slot.
     if (e.type === 'system' && (e as { subtype?: string }).subtype === 'compact_boundary') {
-      const ts = String(e.timestamp ?? '')
-      if (ts) {
-        this.counts.push(this.current)
-        this.boundaries.push({
-          ts,
-          ...(pos === undefined ? {} : { pos }),
-          ...(this.prompt ? { turnStart: this.prompt } : {}),
-        })
-        this.current = 0
-        this.messages = new ConversationMessageCounter()
-      }
-      // ts-less divider: no split — the next segment folds into this slot.
-      return
-    }
-    if (isPromptEntry(e) && e.timestamp) this.prompt = String(e.timestamp)
-    this.current += this.messages.add(e)
+      if (this.prompt) this.turnStarts.set(at, this.prompt)
+    } else if (isPromptEntry(e) && e.timestamp) this.prompt = String(e.timestamp)
   }
 
   /** `childAgents` goes out whole when it changed, or when the main spawns it
@@ -102,9 +86,14 @@ export class SegmentIndexBuilder {
     const agentRows = publish ? this.agents.snapshot() : undefined
     const lists = publish ? this.tasks.snapshot() : undefined
     const childAgents = publish ? this.children?.take(this.agents.links(), !!agentRows) : undefined
+    const { segments, left } = this.branch
     return {
-      boundaries: [...this.boundaries],
-      counts: [...this.counts, this.current],
+      boundaries: segments.slice(1).map(({ at, ts }) => {
+        const turnStart = this.turnStarts.get(at)
+        return { ts: ts!, ...(this.rows === 0 && { pos: at }), ...(turnStart && { turnStart }) }
+      }),
+      counts: segments.map((segment) => segment.count),
+      ...(left.length && { left: [...left] }),
       ...(agentRows && { agentRows }),
       ...(lists && { lists }),
       ...(childAgents && { childAgents }),

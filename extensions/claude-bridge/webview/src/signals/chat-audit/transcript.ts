@@ -24,7 +24,7 @@ export class TranscriptBuilder {
   private t = Date.UTC(2026, 0, 1, 9, 0, 0)
   private seq = 0
   /** Tip of the main chain (the parent of the next chain record). */
-  parent: string | undefined
+  parent: string | null | undefined
 
   constructor(private readonly tag = 's') {}
 
@@ -41,7 +41,7 @@ export class TranscriptBuilder {
 
   private chain(r: Rec): Rec {
     r.uuid = this.id('u')
-    r.parentUuid = this.parent
+    r.parentUuid = this.parent ?? null
     this.parent = r.uuid
     return this.push(r)
   }
@@ -108,7 +108,7 @@ export class TranscriptBuilder {
   }
 
   /** A rewind: continue the chain from an earlier record, abandoning the rest. */
-  rewindTo(uuid: string): void { this.parent = uuid }
+  rewindTo(uuid: string | null): void { this.parent = uuid }
 }
 
 /** A plain conversation of `turns` user/assistant pairs. */

@@ -96,10 +96,16 @@ export class SessionInput {
     if (this.promptReady && !this.active) this.prepareNow()
   }
 
+  /** Takes a message back whose Enter was not pressed. */
+  withdraw(submission: InputSubmission): boolean {
+    if (this.active instanceof InputTransaction && this.active.withdraw(submission)) return true
+    const at = this.queue.indexOf(submission)
+    return at >= 0 && !!this.queue.splice(at, 1)
+  }
+
   // ─── Typed keys ───
 
-  /** The reason keys would be refused now, before anything sees them: only held
-   *  keys take budget. */
+  /** Why keys would be refused now, before anything sees them: only held keys take budget. */
   refusal(data: string): string | undefined {
     const configured = holdConfiguredInput(this.session, data, this.composer.panelOpen)
     if (configured) return configured.refusal
@@ -146,9 +152,8 @@ export class SessionInput {
     this.preparation.set(null)
     this.composer.surface = undefined
     if (active instanceof PreparationRun) active.end()
-    else active?.cancel()
     this.maintenance.clear()
-    if (active instanceof InputTransaction) active.report(false)
+    if (active instanceof InputTransaction) active.abandon()
     this.dropHeld()
   }
 
@@ -213,15 +218,13 @@ export class SessionInput {
     if (!this.active) this.maintenance.schedule('queue-drained')
   }
 
-  /** Ctrl+C drops what is held. True when a preparation keeps the CLI's screen
-   *  until it has put the prompt back: the key does not reach the CLI then. */
+  /** Ctrl+C drops what is held. True: a preparation keeps the key until it has put the prompt back. */
   private interrupt(): boolean {
     this.dropHeld()
     const { active } = this
     if (active instanceof PreparationRun && active.interrupt()) return true
-    active?.cancel()
-    // Enter may have reached the CLI just before; then this says nothing.
-    if (active instanceof InputTransaction) active.report(false)
+    if (active instanceof InputTransaction) active.abandon()
+    else active?.cancel()
     this.active = null
     return false
   }

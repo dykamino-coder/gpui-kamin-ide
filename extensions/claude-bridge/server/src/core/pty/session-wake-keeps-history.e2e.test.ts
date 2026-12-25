@@ -3,8 +3,10 @@
 // has no copy on disk and showed an empty chat after its next page load.
 import './session-switch-fixture.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
+import { idles } from '../../../test-support/idle-chat'
 import { Client, text } from '../../../test-support/session-client'
 import { afterEach, expect, it, vi } from 'vitest'
+import { getSession } from './session-core'
 import { createChat, port, say } from './session-codex-fixture.test-support'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -41,13 +43,14 @@ async function wakes(client: Client): Promise<void> {
 it.each(['claude', 'codex', 'antigravity'])(
   'a %s chat that fell asleep keeps its messages when it wakes',
   async (engine) => {
-    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '0.02')
+    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '15')
     const client = await Client.open(port)
-    await createChat(client, { engine, history: { mode: 'paged' } })
+    const { sessionId } = await createChat(client, { engine, history: { mode: 'paged' } })
     await say(client, 'remember the harbour', 'first')
     await client.entry((e) => e.type === 'assistant', 30_000)
-    await asleep(client)
-    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '15')
+    // Idle by the clock only once the answer is here: a short limit instead let
+    // a loaded machine put the chat to sleep before it had read the answer.
+    await idles(getSession(sessionId)!, 20, () => client.frames.some((f) => f.hibernation === 'asleep'))
     await wakes(client)
     await endTestSessions()
     client.close()

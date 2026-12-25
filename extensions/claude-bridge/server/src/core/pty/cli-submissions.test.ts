@@ -27,6 +27,10 @@ vi.mock('./session-input-coordinator', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => input,
   submitCoordinatedText: deliver,
+  submitWithdrawableText: (session: unknown, { text, written }: { text: string; written: unknown }) => {
+    deliver(session, text, written)
+    return () => false
+  },
 }))
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
 

@@ -76,9 +76,8 @@ it.each(ENGINES)(
         .split('\n')
         .filter(Boolean)
         .map((line) => JSON.parse(line) as Row)
-    // Antigravity's queue sends a third message only after the row of the second one
-    // was seen, and with no client attached rows are not read: it goes out on return.
-    const unattended = ['harbour', 'lighthouse', 'pier', 'beacon'].slice(0, engine === 'antigravity' ? 2 : 4)
+    const unattended = ['harbour', 'lighthouse', 'pier', 'beacon']
+
     for (const word of unattended) ask(before, engine, word)
     await vi.waitFor(() => expect(submissionReceiptIds(session)).toEqual(expect.arrayContaining(unattended)), 20_000)
 

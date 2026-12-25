@@ -3,7 +3,7 @@
 import type { SkillsReloadContext } from '../sync/skills-reload-telemetry'
 import type { PtySession } from '../types/pty'
 import type { PrepareSubmission } from './cli-submission-state'
-import type { SubmissionWritten } from './input-transaction'
+import type { InputSubmission, SubmissionWritten } from './input-transaction'
 import { closePrompt, nextPrompt } from './prompt-wait'
 import { clearConfiguredInput, holdConfiguredInput } from './session-configured-input'
 import { SessionInput } from './session-input'
@@ -70,8 +70,18 @@ export function submitCoordinatedText(
   guard?: () => boolean,
   submitKey?: string,
 ): void {
-  if (session.state !== 'running') return written?.(false)
-  inputOf(session).submit({ text, written, prepare, guard, submitKey })
+  submitWithdrawableText(session, { text, written, prepare, guard, submitKey })
+}
+
+/** The returned function takes the text back as long as Enter was not pressed. */
+export function submitWithdrawableText(session: PtySession, submission: InputSubmission): () => boolean {
+  if (session.state !== 'running') {
+    submission.written?.(false)
+    return () => false
+  }
+  const input = inputOf(session)
+  input.submit(submission)
+  return () => input.withdraw(submission)
 }
 
 /**

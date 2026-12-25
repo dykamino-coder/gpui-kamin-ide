@@ -14,6 +14,8 @@ export interface HistoryCursor {
 export interface SegmentIndex {
   boundaries: { ts: string; turnStart?: string }[]
   counts: number[]
+  /** Byte ranges of the file the chat left with /rewind, compactions included. */
+  left?: [number, number][]
 }
 
 import type { JsonlEntry } from './transcript-model.js'

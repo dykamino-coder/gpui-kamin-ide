@@ -1,6 +1,6 @@
 import { nextPrompt, acceptsInput } from './prompt-wait'
 import type { EngineDriver, SettingsChange, SettingsOutcome } from './engine-driver'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork } from './session-work'
 import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
 
@@ -19,8 +19,7 @@ const desired = new WeakMap<PtySession, Desired>()
 /** A pick of this session still waits for the current work to end. */
 export const settingsPending = (session: PtySession): boolean => desired.has(session)
 
-const working = (session: PtySession) =>
-  (session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()) != null
+const working = (session: PtySession) => sessionWork(session) != null
 
 /** One last desired value, never a queue of model restarts. The owner check
  * cancels a pick when the socket/session that accepted it no longer owns it. */

@@ -18,6 +18,8 @@ import { systemEntryDraws } from './entry-draws'
 export interface CompactSegmentRange {
   from: number
   to: number
+  /** Rows inside the range that the chat left with /rewind. */
+  left?: ReadonlySet<string>
 }
 
 /** Report each unknown CLI entry type once while keeping it out of render slots. */

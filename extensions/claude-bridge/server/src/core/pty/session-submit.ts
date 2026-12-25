@@ -203,10 +203,14 @@ function submitExpanded(
   if (session.conversation && !command && peekTurnContext(session.conversation)) {
     // A multi-line paste needs the CLI's prompt up (see whenPromptReady).
     if (!session.agentInput && !sessionCliControl(session) && !getSessionInputSnapshot(session).promptReady) {
-      const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS).then(() => {
-        deliveryGates.delete(session)
-        deliverText(session, text, submissionId, prepare, deliveryText)
-      })
+      const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS)
+        .then(() => {
+          deliveryGates.delete(session)
+          deliverText(session, text, submissionId, prepare, deliveryText)
+        })
+        .catch((error: Error) => {
+          if (submissionId) returnToSender(session, submissionId, text, error.message)
+        })
       deliveryGates.set(session, ready)
       return
     }

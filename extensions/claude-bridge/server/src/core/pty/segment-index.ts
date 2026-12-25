@@ -14,6 +14,8 @@ export interface SegmentIndex {
    *  the timestamp of the last prompt before the boundary, so a turn the
    *  compaction cut is timed from its prompt in the next segment too. */
   boundaries: SegmentBoundary[]
+  /** Byte ranges of the file the chat left with /rewind, compactions included. */
+  left?: [number, number][]
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript. */
   lists?: TaskHistory

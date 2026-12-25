@@ -56,6 +56,7 @@ mod output_log;
 mod overlay;
 mod probe;
 mod root;
+mod shutdown;
 mod slot_toggle;
 mod startup;
 mod state;
@@ -233,9 +234,5 @@ fn main() {
         .detach();
     });
 
-    // Окно закрыто: доносим layout и HTML перед завершением.
-    // Затем гасим CEF, чтобы дочерние процессы не пережили выход.
-    crate::layout_store::flush_now();
-    host::webview_html::shutdown();
-    web::shutdown();
+    shutdown::run();
 }

@@ -11,7 +11,8 @@ socket through a small transport port.
 history rules every host and view shares: the display order of transcript rows
 (`order-entries`, by file position, one time scale and parent), the active branch after rewinds
 (`activeBranchIds` returns a UUID set or `null` when the segment cannot be
-filtered), human prompts (`isMainChatUserEntry`), task notices
+filtered; `BranchSegments` finds the compactions a chat stands on and the parts
+of its file a rewind left), human prompts (`isMainChatUserEntry`), task notices
 (`parseMcpTaskNotification`), the live rows kept while a view reads an archive (`pending-history`), the transition a view
 is in between segments (`range-transitions`), the open question cards a host
 keeps for every page (`question-ledger`) and the bounded index of transcript
