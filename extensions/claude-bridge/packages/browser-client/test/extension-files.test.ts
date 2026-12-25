@@ -48,6 +48,10 @@ test('files of a program need no File, also empty ones', async () => {
   const { files, requests, send } = host()
   await sendExtension({ name: 'mine', files: [{ path: 'SKILL.md', data: 'Do' }, { path: 'empty', data: new Uint8Array() }] }, send)
   assert.deepEqual([[...files], requests[0]], [[['SKILL.md', 'Do'], ['empty', '']], { op: 'begin', name: 'mine' }])
+  // A generator gives its files only once.
+  const once = host()
+  await sendExtension({ files: (function* () { yield { path: 'SKILL.md', data: 'Once' } })() }, once.send)
+  assert.deepEqual([...once.files], [['SKILL.md', 'Once']])
   await assert.rejects(sendExtension({ files: [{ path: '.git/config', data: 'x' }] }, send), /no files to install/)
 })
 

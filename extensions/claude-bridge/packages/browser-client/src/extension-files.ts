@@ -13,7 +13,7 @@ export type ExtensionFiles =
   | { files: Iterable<File | ExtensionFile>; name?: string }
   | { zip: Blob; name?: string }
 
-/** How much of 	otal has arrived at the host. */
+/** How much of `total` has arrived at the host. */
 export interface InstallProgress { done: number; total: number }
 
 /** What the host would leave out of a plugin, and what systems add on their own. */
@@ -54,8 +54,9 @@ function base64(bytes: Uint8Array): string {
 export async function sendExtension(
   source: ExtensionFiles, send: (request: FolderRequest) => Promise<string>, onProgress?: (progress: InstallProgress) => void,
 ): Promise<string> {
-  const picked = 'files' in source && [...source.files].some((file) => !('data' in file) && file.webkitRelativePath)
-  const members = ('zip' in source ? await fromZip(source.zip) : [...source.files].map(fromFile))
+  const given = 'files' in source ? [...source.files] : []
+  const picked = given.some((file) => !('data' in file) && file.webkitRelativePath)
+  const members = ('zip' in source ? await fromZip(source.zip) : given.map(fromFile))
     .filter(({ path }) => !path.some((part) => SKIPPED.has(part)))
   if (!members.length) throw new Error('There are no files to install.')
   const archive = 'zip' in source && source.zip instanceof File ? source.zip.name.replace(/\.zip$/i, '') : ''
