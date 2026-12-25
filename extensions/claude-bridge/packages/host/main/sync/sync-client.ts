@@ -5,6 +5,7 @@
 import fs from 'fs'
 import path from 'path'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
+import { switchedOff } from '../components/switched-off'
 import { sharesUserPlugins } from '../plugins/enabled'
 import { userSettingsText } from '../hooks/user-hooks'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
@@ -52,9 +53,12 @@ export async function readEntrypointMd(
   componentSources: Record<string, string> = {},
   prefix = kind + '/',
   budget: ResourceBudget = createResourceBudget(),
+  off: ReadonlySet<string> = new Set(),
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {}
   await walkComponentTree(baseDir, kind === 'commands', async (entry, full) => {
+    const place = path.relative(baseDir, full).split(path.sep).join('/').replace(/\.md$/i, '')
+    if (off.has(`${kind.slice(0, -1)}/${place}`)) return
     // Skill installers and dotfile managers link a component into place, as
     // the native CLI allows. A linked folder of commands is not entered: its
     // links could lead back here.
@@ -134,13 +138,14 @@ async function personalInstructions(folder: string): Promise<string | undefined>
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   const home = bridgeHome()
   const componentSources: Record<string, string> = {}
+  const off = switchedOff()
 
   // User skills and plugin skills share one body, hence one resource budget.
-  const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget)
+  const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget, off)
   const [skills, agents, commands, plugins, claudeMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
-    readEntrypointMd(home.agents, 'agents'),
-    readEntrypointMd(home.commands, 'commands', componentSources),
+    readEntrypointMd(home.agents, 'agents', undefined, undefined, undefined, off),
+    readEntrypointMd(home.commands, 'commands', componentSources, undefined, undefined, off),
     buildPluginSnapshots(undefined, budget, localSkills),
     personalInstructions(home.root),
     scopedToolHookPlugins(),

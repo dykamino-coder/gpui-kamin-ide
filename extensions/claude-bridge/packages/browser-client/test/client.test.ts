@@ -435,6 +435,11 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   assert.deepEqual(await call(client.extensions.list(), 'extensions:list', [], extensions), extensions)
   await call(client.extensions.list({ cwd: '/workspace/site' }), 'extensions:list', [{ cwd: '/workspace/site' }], extensions)
   await call(client.extensions.check({ id: 'connector/a' }), 'extensions:check', [{ id: 'connector/a' }], extensions)
+  const change = { item: null, server: { state: 'accepted' }, version: 'v2' }
+  const skill = { skill: { name: 'a', text: 'Do' } }
+  assert.deepEqual(await call(client.extensions.install(skill), 'extensions:install', [skill], change), change)
+  for (const operation of ['update', 'enable', 'disable', 'remove'] as const)
+    await call(client.extensions[operation]('skill/a'), `extensions:${operation}`, ['skill/a'], change)
   const onOldHost = client.extensions.list()
   const { id, generation } = socket.sent.filter((sent) => sent.kind === 'invoke').at(-1)
   socket.push({ kind: 'invoke-reply', id, generation, ok: false, errorCode: 'UNSUPPORTED_CHANNEL', error: 'Unsupported workspace invoke: extensions:list' })

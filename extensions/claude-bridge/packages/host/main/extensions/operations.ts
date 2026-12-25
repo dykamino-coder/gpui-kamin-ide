@@ -3,13 +3,14 @@
 // the extension is afterwards and whether the server took it.
 import type { ExtensionChange, ExtensionDelivery, ExtensionKind, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
 import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/types'
+import { switchComponent } from '../components/switched-off'
 import type { McpServerManager } from '../mcp/manager'
 import { isOwnConnector } from '../mcp/own-connectors'
 import { installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin, updatePlugin } from '../plugins/operations'
 import { homeSyncSettings, type HomeSyncCategory } from '../sync/home-sync'
 import { extensionsTouched } from './changes'
 import { connectorItems } from './connector-items'
-import { removeComponent, writeComponent, type ComponentKind } from './own-components'
+import { hasComponent, removeComponent, writeComponent, type ComponentKind } from './own-components'
 import type { Extensions } from './service'
 
 type Connectors = Pick<McpServerManager, 'getServers' | 'addServer' | 'updateServer' | 'removeServer' | 'toggleServer' | 'testServer'>
@@ -78,8 +79,13 @@ export class ExtensionOperations {
         return change
       }
       const [kind, place] = ownPlace(id)
-      if (isComponent(kind)) removeComponent(kind, place)
-      else this.sources.connectors.removeServer(this.connector(id))
+      if (isComponent(kind)) {
+        removeComponent(kind, place)
+        switchComponent(id, true)
+      } else {
+        const server = this.connector(id)
+        if (server) this.sources.connectors.removeServer(server)
+      }
       return this.done(kind, id)
     })
   }
@@ -91,17 +97,25 @@ export class ExtensionOperations {
         await switchPlugin(plugin, on)
         return this.pluginChanged(plugin)
       }
-      // A connector has a switch wherever it came from.
-      await this.sources.connectors.toggleServer(this.connector(id), on)
-      return this.done('connector', id)
+      // A connector has a switch of its own wherever it came from.
+      if (/^(?:project\/|plugin\/[^/]+\/)?connector\//.test(id)) {
+        const server = this.connector(id)
+        if (!server) throw missing(id)
+        await this.sources.connectors.toggleServer(server, on)
+        return this.done('connector', id)
+      }
+      const [kind, place] = ownPlace(id)
+      if (isComponent(kind)) {
+        if (!hasComponent(kind, place)) throw missing(id)
+        switchComponent(id, on)
+      }
+      return this.done(kind, id)
     })
   }
 
   /** The manager's id of the connector with this id in the list. */
-  private connector(id: string): string {
-    const found = connectorItems(this.sources.connectors.getServers(), this.sources.folder()).find(({ item }) => item.id === id)
-    if (!found) throw new Error(`There is no extension ${id}.`)
-    return found.server
+  private connector(id: string): string | undefined {
+    return connectorItems(this.sources.connectors.getServers(), this.sources.folder()).find(({ item }) => item.id === id)?.server
   }
 
   /** Saves the person's own connector and waits for its first start. */
@@ -152,6 +166,8 @@ export class ExtensionOperations {
   }
 }
 
+const missing = (id: string) => new Error(`There is no extension ${id}.`)
+
 /** `plugin/<name>@<marketplace>` itself, not what it brought. */
 const pluginOf = (id: string): string | undefined => /^plugin\/([^/]+)$/.exec(id)?.[1]
 
@@ -160,6 +176,6 @@ function ownPlace(id: string): [ExtensionKind, string] {
   const [, kind, place] = /^(skill|agent|command|connector)\/(.+)$/.exec(id) ?? []
   if (kind && place) return [kind as ExtensionKind, place]
   if (id.startsWith('plugin/')) throw new Error('It is a part of a plugin. Remove or turn off the plugin.')
-  if (id.startsWith('project/')) throw new Error('It is one of the project\'s files. Delete it there.')
-  throw new Error(`There is no extension ${id}.`)
+  if (id.startsWith('project/')) throw new Error('It is one of the files of the project. Change it there.')
+  throw missing(id)
 }

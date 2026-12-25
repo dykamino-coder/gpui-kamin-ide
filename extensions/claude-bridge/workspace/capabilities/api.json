@@ -3037,6 +3037,61 @@
     }
   },
   {
+    "id": "api:installExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:install"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:updateExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:update"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:enableExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:enable"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:disableExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:disable"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:removeExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:remove"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
     "id": "api:getSources",
     "status": "supported-in-browser-host",
     "provider": "routes",

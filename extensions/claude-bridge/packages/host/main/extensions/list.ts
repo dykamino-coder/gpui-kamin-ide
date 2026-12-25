@@ -7,6 +7,7 @@ import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { scanAgents } from '../components/agents'
 import { scanSkillRows } from '../components/skills'
+import { switchedOff } from '../components/switched-off'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { requirePluginList } from '../plugins/installed'
 import { listPendingHookApprovals } from '../sync/hook-approvals'
@@ -25,11 +26,13 @@ function originOf(kind: ExtensionKind, place: string, source: string, running: r
 
 async function skillItems(cwd: string | null, running: readonly InstalledPlugin[]): Promise<ExtensionItem[]> {
   const rows = await scanSkillRows(cwd, { projectClaudeDir: cwd ? projectClaudeDir(cwd) : null, userDir: bridgeHome().root })
+  const off = switchedOff()
   return rows.map(({ kind, place, item }) => {
     // A plugin that is one skill keeps it in its own folder, named by the version.
     const alone = running.some((plugin) => path.relative(plugin.installPath, path.dirname(item.path)) === '')
+    const origin = originOf(kind, alone ? item.name : place, item.source, running)
     return {
-      ...originOf(kind, alone ? item.name : place, item.source, running), kind, name: item.name, enabled: true,
+      ...origin, kind, name: item.name, enabled: !off.has(origin.id),
       ...(item.description ? { description: item.description } : {}), ...(item.version ? { version: item.version } : {}),
       ...notReported(), problems: [],
     }
@@ -37,10 +40,11 @@ async function skillItems(cwd: string | null, running: readonly InstalledPlugin[
 }
 
 async function agentItems(cwd: string | null, running: readonly InstalledPlugin[], server: ServerReport): Promise<ExtensionItem[]> {
+  const off = switchedOff()
   return (await scanAgents(cwd, cwd ? [cwd] : [])).map(({ name, description, path: file, source }) => {
     const origin = originOf('agent', path.basename(file).replace(/\.md$/i, ''), source, running)
     return {
-      ...origin, kind: 'agent', name, enabled: true, ...(description ? { description } : {}),
+      ...origin, kind: 'agent', name, enabled: !off.has(origin.id), ...(description ? { description } : {}),
       ...(origin.from.startsWith('plugin:')
         ? agentEngines(reportedPlugin(server, origin.from.slice('plugin:'.length), true), name) : notReported()),
       problems: [],

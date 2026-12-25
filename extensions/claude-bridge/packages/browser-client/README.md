@@ -79,6 +79,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
 | `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
 | `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
+| `extensions.install(source)`, `extensions.update(id)`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -225,7 +226,16 @@ embedding deployment decides what persists by what it mounts.
   says why. So far the server reports only on plugins with hooks or agents.
   `check({ id? })` reads the files, connectors and server report anew
   first. `onChanged` tells the new version after the first `list()`; a file
-  edited by hand sends no event. A host without this list rejects with
+  edited by hand sends no event.
+  `install` takes `{ marketplace, name }`, `{ connector }`, `{ skill }`,
+  `{ agent }` or `{ command }`, the last three as `{ name, text }`. Changes run
+  one after another and answer with the extension as it is then. `server` says
+  whether the Bridge server took it: `accepted`, `failed` with the reason,
+  `off` when the user does not send this kind, `not-needed` for a connector.
+  Open chats get it when they are idle. A skill, agent or command that is off
+  keeps its files and is left out of the upload. Parts of a plugin and files of
+  a project cannot be changed here, except the switch of a connector.
+  A host without this list rejects with
   "The workspace host is older than this client".
 - **Skills**: `list()` returns project, user and plugin skills.
   `create(name, content)` writes `<project>/.claude/skills/<slug>/SKILL.md`

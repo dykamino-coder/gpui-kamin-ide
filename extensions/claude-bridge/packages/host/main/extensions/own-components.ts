@@ -54,12 +54,18 @@ export function writeComponent(kind: ComponentKind, { name, text }: ExtensionTex
   return place.join('/')
 }
 
-/** `place`: as the id of the item has it. */
-export function removeComponent(kind: ComponentKind, place: string): void {
+/** Its folder or file. `place`: as the id of the item has it. */
+function pathOf(kind: ComponentKind, place: string): string {
   const parts = place.split('/')
-  const target = path.join(folderOf(kind), ...parts) + (kind === 'skill' ? '' : '.md')
-  const inside = parts.every((part) => part && part !== '.' && part !== '..' && !/[\\:\0]/.test(part))
-  if (!inside || !fs.lstatSync(target, { throwIfNoEntry: false })) throw new Error(`There is no extension ${kind}/${place}.`)
+  if (!parts.every((part) => part && part !== '.' && part !== '..' && !/[\\:\0]/.test(part))) throw new Error(`There is no extension ${kind}/${place}.`)
+  return path.join(folderOf(kind), ...parts) + (kind === 'skill' ? '' : '.md')
+}
+
+export const hasComponent = (kind: ComponentKind, place: string): boolean => fs.existsSync(pathOf(kind, place))
+
+/** One that is not there is removed already. */
+export function removeComponent(kind: ComponentKind, place: string): void {
+  const target = pathOf(kind, place)
   refuseLinkedAncestors(path.dirname(target))
   fs.rmSync(target, { recursive: true, force: true })
 }
