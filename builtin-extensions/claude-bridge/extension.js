@@ -2742,169 +2742,6 @@ var init_host_compat = __esm({
   }
 });
 
-// ../packages/contracts/plan-approval.ts
-var PLAN_APPROVED, PLAN_REJECTED, PLAN_TOOL, approvedPlanMessage;
-var init_plan_approval = __esm({
-  "../packages/contracts/plan-approval.ts"() {
-    "use strict";
-    PLAN_APPROVED = "Approved";
-    PLAN_REJECTED = "Rejected";
-    PLAN_TOOL = "ExitPlanMode";
-    approvedPlanMessage = (plan, ready) => `You proposed this plan:
-${plan}
-
-I approve the plan. ${ready ? "Carry it out." : "Request the approval again."}`;
-  }
-});
-
-// ../packages/host/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-  return { dispose: () => {
-    if (handler === fn) handler = null;
-  } };
-}
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "../packages/host/session-activation.ts"() {
-    "use strict";
-    handler = null;
-  }
-});
-
-// ../packages/host/main/notifications/owned-notices.ts
-function configureOwnedNotices(host) {
-  ownedHost = host;
-}
-function getOwnedNoticeHost() {
-  return ownedHost;
-}
-function tabNoticeOwner(tabId) {
-  return `tab/${segment(tabId)}`;
-}
-function tabConditionOwner(tabId, ...kind) {
-  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
-}
-function closeOwnedNotices(owner2) {
-  ownedHost?.close(owner2);
-}
-var ownedHost, segment;
-var init_owned_notices = __esm({
-  "../packages/host/main/notifications/owned-notices.ts"() {
-    "use strict";
-    ownedHost = null;
-    segment = (value2) => encodeURIComponent(value2) || "_";
-  }
-});
-
-// ../packages/contracts/attention.ts
-function attentionFor(occurrence) {
-  switch (occurrence.kind) {
-    case "question":
-    case "approval":
-      return "decision";
-    // The person stopped it: nothing to tell them.
-    case "turn-end":
-      return occurrence.status === "interrupted" ? null : "turn-ended";
-    case "session-lost":
-    case "connection-lost":
-      return "connection-lost";
-    case "background-task":
-      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
-    case "tool-call":
-      return null;
-  }
-}
-var init_attention = __esm({
-  "../packages/contracts/attention.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/host/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text7, ...items2) {
-  if (severity === "error") return humanWindow.showErrorMessage(text7, ...items2);
-  if (severity === "warning") return humanWindow.showWarningMessage(text7, ...items2);
-  return humanWindow.showInformationMessage(text7, ...items2);
-}
-function showTimedNotice(severity, text7, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text7, { severity, durationMs });
-    return;
-  }
-  void showPlain(severity, text7);
-}
-function showOwnedNotice(owner2, severity, text7, items2 = [], durationMs) {
-  const host = getOwnedNoticeHost();
-  if (!host) return Promise.resolve(showPlain(severity, text7, ...items2));
-  const waits = items2.length > 0 && !durationMs;
-  const notify = waits ? invokeHumanWait() : null;
-  notify?.(true);
-  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
-  return host.show(text7, options, ...items2).finally(() => notify?.(false));
-}
-function toastOwner(opts) {
-  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
-  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
-  const text7 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  const owner2 = toastOwner(opts);
-  let shown2;
-  if (opts.kind === "question") {
-    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text7, ["Open"]) : humanWindow.showInformationMessage(text7, "Open");
-  } else {
-    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text7, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text7, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text7, "Open");
-  }
-  liveToasts.set(owner2, opts);
-  const settled = () => {
-    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
-  };
-  void Promise.resolve(shown2).then((picked) => {
-    settled();
-    if (picked !== "Open") return;
-    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-  }, settled);
-  return true;
-}
-function closeToastsMatching(predicate) {
-  for (const [owner2, opts] of [...liveToasts]) {
-    if (!predicate(opts)) continue;
-    liveToasts.delete(owner2);
-    closeOwnedNotices(owner2);
-  }
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
-var init_toast_window = __esm({
-  "../packages/host/main/notifications/toast-window.ts"() {
-    "use strict";
-    init_human_interaction();
-    init_human_window();
-    init_session_activation();
-    init_owned_notices();
-    init_attention();
-    init_owned_notices();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
-    liveToasts = /* @__PURE__ */ new Map();
-  }
-});
-
 // ../packages/submission-contract/bridge-context.ts
 function withoutBridgeContext(text7) {
   const start = text7.indexOf(OPEN);
@@ -3663,6 +3500,639 @@ var init_streaming_delta = __esm({
   }
 });
 
+// ../packages/client/session/agent-retention.ts
+function compareAgentRows(a, b) {
+  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
+  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
+  return 0;
+}
+function agentReplayFloor(rows2, limit) {
+  return rows2.length >= limit ? rows2[0]?._pos ?? -Infinity : -Infinity;
+}
+var AGENT_RETENTION;
+var init_agent_retention = __esm({
+  "../packages/client/session/agent-retention.ts"() {
+    "use strict";
+    AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+  }
+});
+
+// ../packages/client/session/mcp-tool-name.ts
+function stripMcpPrefix(raw) {
+  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
+  return m ? m[1] : raw;
+}
+var init_mcp_tool_name = __esm({
+  "../packages/client/session/mcp-tool-name.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries3, engine, position3) {
+  if (!entries3) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries3.length - 1; i >= 0; i--) {
+    const entry = entries3[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position3?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
+}
+var init_model_label = __esm({
+  "../packages/client/session/model-label.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/compaction-progress.ts
+function endsCompaction(row) {
+  return row.type === "system" && row.subtype === "compact_boundary" || row.isCompactSummary === true;
+}
+var init_compaction_progress = __esm({
+  "../packages/client/session/compaction-progress.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/late-answer.ts
+var ASKED, ANSWER, PLAN, questionAnswerMessage, planAnswerMessage;
+var init_late_answer = __esm({
+  "../packages/client/session/late-answer.ts"() {
+    "use strict";
+    ASKED = "You asked: ";
+    ANSWER = "\nMy answer: ";
+    PLAN = "You proposed this plan:\n";
+    questionAnswerMessage = (questions, answer) => `${questions.map((question) => ASKED + question).join("\n")}${ANSWER}${answer}`;
+    planAnswerMessage = (plan, decision) => `${PLAN}${plan}
+
+${decision}`;
+  }
+});
+
+// ../packages/client/session/question-ledger.ts
+function uniqueQuestionOwner(candidates, owns) {
+  let owner2;
+  for (const candidate of candidates) {
+    if (!owns(candidate)) continue;
+    if (owner2 !== void 0) return void 0;
+    owner2 = candidate;
+  }
+  return owner2;
+}
+function questionKey(channel, tabId, requestId) {
+  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
+}
+var QUESTIONS, ANSWERS, RECEIPTS, UNDELIVERED, QUESTION_CHANNELS, QuestionLedger;
+var init_question_ledger = __esm({
+  "../packages/client/session/question-ledger.ts"() {
+    "use strict";
+    QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
+    ANSWERS = {
+      "permission-response": { question: "permission-request", tabArg: 2 },
+      "elicitation-response": { question: "elicitation-request", tabArg: 3 },
+      "ask-user-response": { question: "ask-user-question", tabArg: 2 }
+    };
+    RECEIPTS = {
+      "permission-resolved": "permission-request",
+      "elicitation-resolved": "elicitation-request",
+      "ask-user-resolved": "ask-user-question"
+    };
+    UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
+    QUESTION_CHANNELS = QUESTIONS;
+    QuestionLedger = class {
+      /** `resolved`: a card left the ledger (its receipt, its tab closed). */
+      constructor(resolved2 = () => {
+      }) {
+        this.resolved = resolved2;
+      }
+      resolved;
+      questions = /* @__PURE__ */ new Map();
+      /** Every host→page event passes here. */
+      observe(channel, args) {
+        if (QUESTIONS.has(channel)) {
+          const global2 = channel === "mcp-elicitation-request";
+          const request2 = global2 ? args[0] : args[1];
+          const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
+          if (request2 && typeof request2.requestId === "string")
+            this.questions.set(
+              questionKey(channel, tabId, request2.requestId),
+              { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
+            );
+        }
+        const data = args[1];
+        const tab = typeof args[0] === "string" ? args[0] : null;
+        if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
+        const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
+        if (reopens && typeof data?.requestId === "string") {
+          const question = this.questions.get(questionKey(reopens, tab, data.requestId));
+          if (question) question.answered = false;
+        }
+        if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
+          this.resolve(questionKey("permission-request", args[0], data.requestId));
+        if (channel === "tab:closed") this.forgetTab(args[0]);
+        if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
+      }
+      /** A page answered. The first answer to a pending question goes to its
+       *  recipient and keeps the card out of later replays until the receipt; a
+       *  repeated answer, from this page or another, returns false. Without a tab
+       *  (an older client) the answer belongs to the one question of that id.
+       *  Channels that answer nothing return true. */
+      answer(channel, args) {
+        if (ANSWERS[channel]) {
+          const { question, tabArg } = ANSWERS[channel];
+          return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
+        }
+        if (channel.startsWith("mcp-elicitation-response:"))
+          return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
+        return true;
+      }
+      /** The cards still waiting for an answer, oldest first. */
+      open() {
+        return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
+      }
+      /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
+      unsettled(tabId) {
+        return [...this.questions.values()].filter((question) => question.tabId === tabId).map((question) => question.frame);
+      }
+      forgetTab(tabId) {
+        for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
+      }
+      // Disconnecting chats leaves global prompts owned by live MCP servers.
+      forgetSessions() {
+        for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
+      }
+      mark(kind, tabId, requestId) {
+        if (typeof requestId !== "string") return false;
+        const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
+        if (!question || question.answered) return false;
+        question.answered = true;
+        return true;
+      }
+      resolve(key2) {
+        const question = this.questions.get(key2);
+        if (!question) return;
+        this.questions.delete(key2);
+        this.resolved(question.requestId, question.tabId, question.kind);
+      }
+    };
+  }
+});
+
+// ../packages/client/session/transcript-claims.ts
+function trimClaims(sizes2, discard2) {
+  if (sizes2.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
+  const order = sizes2.map((_, i) => i).sort((a, b) => sizes2[a] - sizes2[b]);
+  let remaining = MAX_CLAIM_ROWS;
+  for (const [i, index] of order.entries()) {
+    const size = sizes2[index];
+    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
+    if (keep < size) discard2(index, size - keep);
+    remaining -= keep;
+  }
+}
+function boundClaims(groups) {
+  const recent = groups.slice(-MAX_CLAIM_TABS);
+  trimClaims(recent.map(([, rows2]) => rows2.length), (index, count) => {
+    const [tab, rows2] = recent[index];
+    recent[index] = [tab, rows2.slice(count)];
+  });
+  return recent;
+}
+var MAX_CLAIM_TABS, MAX_CLAIM_ROWS, TranscriptClaims;
+var init_transcript_claims = __esm({
+  "../packages/client/session/transcript-claims.ts"() {
+    "use strict";
+    init_submission_contract();
+    MAX_CLAIM_TABS = 500;
+    MAX_CLAIM_ROWS = 1e4;
+    TranscriptClaims = class extends Map {
+      remember(tab, matches2) {
+        this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
+      }
+      rememberIdentities(tab, identities) {
+        const rows2 = this.get(tab) ?? /* @__PURE__ */ new Set();
+        for (const id of identities) if (id) rows2.add(id);
+        if (rows2.size) this.set(tab, rows2);
+      }
+      // Native tabs are restored individually, interleaved with new submissions.
+      set(tab, rows2) {
+        this.delete(tab);
+        super.set(tab, rows2);
+        if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
+        const groups = [...this.values()];
+        trimClaims(groups.map((group) => group.size), (index, count) => {
+          const group = groups[index];
+          for (const key2 of group) {
+            group.delete(key2);
+            if (--count === 0) break;
+          }
+        });
+        return this;
+      }
+      snapshot() {
+        return Array.from(this, ([id, rows2]) => [id, [...rows2]]);
+      }
+    };
+  }
+});
+
+// ../packages/client/session/chat-stored-entries.ts
+function isChatStoredEntry(entry) {
+  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+}
+var CHAT_STORED_ENTRY_TYPES;
+var init_chat_stored_entries = __esm({
+  "../packages/client/session/chat-stored-entries.ts"() {
+    "use strict";
+    CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
+      "user",
+      "assistant",
+      "system",
+      "attachment",
+      "mode",
+      "permission-mode",
+      "queue-operation"
+    ]);
+  }
+});
+
+// ../packages/client/session/tools-projection.ts
+function hasMarker(content) {
+  if (typeof content === "string") return MARKERS.test(content);
+  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
+}
+function assistant(entry, content, agentsOnly = false) {
+  const calls3 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
+  if (!calls3.length) return void 0;
+  const slim = calls3.map((b) => {
+    const tool2 = stripMcpPrefix(String(b.name ?? ""));
+    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
+    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
+      const { name, description, team_name, subagent_type } = b.input;
+      return { ...b, input: { name, description, team_name, subagent_type } };
+    }
+    return b;
+  });
+  return { ...entry, message: { ...entry.message, content: slim } };
+}
+function user(entry, content) {
+  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
+  if (!Array.isArray(content)) return void 0;
+  const kept2 = [];
+  for (const b of content) {
+    if (b?.type === "tool_result") {
+      const { content: result2, ...rest } = b;
+      if (!hasMarker(result2)) kept2.push(rest);
+      else if (Array.isArray(result2)) {
+        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
+        kept2.push({ ...rest, content: content2 });
+      } else kept2.push(b);
+    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
+  }
+  if (!kept2.length) return void 0;
+  const result = entry.toolUseResult;
+  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
+  const { toolUseResult: _drop, ...base } = entry;
+  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
+}
+function needsReplayPage(records2) {
+  return records2.some((raw) => {
+    const entry = raw;
+    const content = entry?.message?.content;
+    if (entry?.type !== "assistant") return !!messageFilePrompt(raw);
+    return Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
+  });
+}
+function projectForTools(entries3) {
+  const out = [];
+  for (const raw of entries3) {
+    const entry = raw;
+    const content = entry?.message?.content;
+    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
+    if (kept2) out.push(kept2);
+  }
+  return out;
+}
+var AGENT_TOOLS, INPUT_TOOLS, MARKERS;
+var init_tools_projection = __esm({
+  "../packages/client/session/tools-projection.ts"() {
+    "use strict";
+    init_submission_contract();
+    init_mcp_tool_name();
+    AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
+    INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
+    MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
+  }
+});
+
+// ../packages/client/session/resume-not-found.ts
+var RESUME_NOT_FOUND;
+var init_resume_not_found = __esm({
+  "../packages/client/session/resume-not-found.ts"() {
+    "use strict";
+    RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
+  }
+});
+
+// ../packages/client/session/jsonl-cache-order.ts
+function cachePosition(e) {
+  if (typeof e._pos === "number") return e._pos;
+  if (typeof e._ord === "number") return e._ord;
+  return void 0;
+}
+function cacheFileOrderRanks(entries3) {
+  const ranks = new Float64Array(entries3.length);
+  let maxTagged = -1;
+  for (const e of entries3) {
+    const t = cachePosition(e);
+    if (t !== void 0 && t > maxTagged) maxTagged = t;
+  }
+  for (let i = 0; i < entries3.length; i++) {
+    const t = cachePosition(entries3[i]);
+    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
+  }
+  return ranks;
+}
+function cacheFileOrder(entries3) {
+  const ranks = cacheFileOrderRanks(entries3);
+  const idx = Array.from({ length: entries3.length }, (_, i) => i);
+  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
+  return idx;
+}
+function cacheReorderIfNeeded(entries3) {
+  return inCacheFileOrder(entries3) ? void 0 : cacheFileOrder(entries3);
+}
+function inCacheFileOrder(entries3) {
+  let prior = -Infinity;
+  for (const row of entries3) {
+    const rank = cachePosition(row) ?? Infinity;
+    if (rank < prior) return false;
+    prior = rank;
+  }
+  return true;
+}
+var init_jsonl_cache_order = __esm({
+  "../packages/client/session/jsonl-cache-order.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/recent-tool-usage.ts
+function recentToolUsage(entries3, name, limit, order = cacheReorderIfNeeded(entries3) ?? null) {
+  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
+  const selected = /* @__PURE__ */ new Set();
+  const ids = /* @__PURE__ */ new Set();
+  let start = entries3.length;
+  for (let i = entries3.length - 1; i >= 0 && selected.size < limit; i--) {
+    const row = entries3[order?.[i] ?? i];
+    if (row.type !== "assistant") continue;
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
+      const block = content[j];
+      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
+      if (block.id && ids.has(block.id)) continue;
+      if (block.id) ids.add(block.id);
+      selected.add(block);
+      start = i;
+    }
+  }
+  const out = [];
+  for (let i = start; i < entries3.length; i++) {
+    const row = entries3[order?.[i] ?? i];
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
+    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
+  }
+  return out;
+}
+var init_recent_tool_usage = __esm({
+  "../packages/client/session/recent-tool-usage.ts"() {
+    "use strict";
+    init_mcp_tool_name();
+    init_jsonl_cache_order();
+  }
+});
+
+// ../packages/client/session/todo-list.ts
+function parseTodos(input) {
+  if (!Array.isArray(input)) return "todos must be an array";
+  const seen = /* @__PURE__ */ new Set();
+  const items2 = [];
+  for (const [index, value2] of input.entries()) {
+    if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || typeof value2.content !== "string" || !TODO_STATUSES.includes(value2.status) || value2.activeForm !== void 0 && typeof value2.activeForm !== "string") {
+      return `Invalid todos[${index}]: expected content, status (${TODO_STATUSES.join(", ")}) and optional activeForm`;
+    }
+    const { taskId } = value2;
+    if (taskId !== void 0) {
+      if (typeof taskId !== "string" || !TODO_ID.test(taskId) || seen.has(taskId))
+        return `Invalid todos[${index}].taskId: expected a unique ID of 1\u2013128 letters, digits, dots, underscores or hyphens`;
+      seen.add(taskId);
+    }
+    items2.push({
+      ...taskId === void 0 ? {} : { taskId },
+      content: value2.content,
+      status: value2.status,
+      activeForm: value2.activeForm
+    });
+  }
+  return items2;
+}
+var TODO_STATUSES, TODO_ID;
+var init_todo_list = __esm({
+  "../packages/client/session/todo-list.ts"() {
+    "use strict";
+    TODO_STATUSES = ["pending", "in_progress", "completed"];
+    TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
+  }
+});
+
+// ../packages/client/transcript.ts
+var init_transcript = __esm({
+  "../packages/client/transcript.ts"() {
+    "use strict";
+    init_late_answer();
+    init_question_ledger();
+    init_transcript_claims();
+    init_tools_projection();
+    init_todo_list();
+  }
+});
+
+// ../packages/contracts/plan-approval.ts
+var PLAN_APPROVED, PLAN_REJECTED, PLAN_TOOL, approvedPlanMessage;
+var init_plan_approval = __esm({
+  "../packages/contracts/plan-approval.ts"() {
+    "use strict";
+    init_transcript();
+    PLAN_APPROVED = "Approved";
+    PLAN_REJECTED = "Rejected";
+    PLAN_TOOL = "ExitPlanMode";
+    approvedPlanMessage = (plan, ready) => planAnswerMessage(plan, `I approve the plan. ${ready ? "Carry it out." : "Request the approval again."}`);
+  }
+});
+
+// ../packages/host/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+  return { dispose: () => {
+    if (handler === fn) handler = null;
+  } };
+}
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
+  return true;
+}
+var handler;
+var init_session_activation = __esm({
+  "../packages/host/session-activation.ts"() {
+    "use strict";
+    handler = null;
+  }
+});
+
+// ../packages/host/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
+}
+function getOwnedNoticeHost() {
+  return ownedHost;
+}
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
+}
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+}
+function closeOwnedNotices(owner2) {
+  ownedHost?.close(owner2);
+}
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "../packages/host/main/notifications/owned-notices.ts"() {
+    "use strict";
+    ownedHost = null;
+    segment = (value2) => encodeURIComponent(value2) || "_";
+  }
+});
+
+// ../packages/contracts/attention.ts
+function attentionFor(occurrence) {
+  switch (occurrence.kind) {
+    case "question":
+    case "approval":
+      return "decision";
+    // The person stopped it: nothing to tell them.
+    case "turn-end":
+      return occurrence.status === "interrupted" ? null : "turn-ended";
+    case "session-lost":
+    case "connection-lost":
+      return "connection-lost";
+    case "background-task":
+      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
+    case "tool-call":
+      return null;
+  }
+}
+var init_attention = __esm({
+  "../packages/contracts/attention.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/host/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
+}
+function configureTransientNotice(fn) {
+  transientNotice = fn;
+}
+function showPlain(severity, text7, ...items2) {
+  if (severity === "error") return humanWindow.showErrorMessage(text7, ...items2);
+  if (severity === "warning") return humanWindow.showWarningMessage(text7, ...items2);
+  return humanWindow.showInformationMessage(text7, ...items2);
+}
+function showTimedNotice(severity, text7, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text7, { severity, durationMs });
+    return;
+  }
+  void showPlain(severity, text7);
+}
+function showOwnedNotice(owner2, severity, text7, items2 = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text7, ...items2));
+  const waits = items2.length > 0 && !durationMs;
+  const notify = waits ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
+  return host.show(text7, options, ...items2).finally(() => notify?.(false));
+}
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
+}
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
+  const text7 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner2 = toastOwner(opts);
+  let shown2;
+  if (opts.kind === "question") {
+    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text7, ["Open"]) : humanWindow.showInformationMessage(text7, "Open");
+  } else {
+    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text7, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text7, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text7, "Open");
+  }
+  liveToasts.set(owner2, opts);
+  const settled = () => {
+    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
+  };
+  void Promise.resolve(shown2).then((picked) => {
+    settled();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled);
+  return true;
+}
+function closeToastsMatching(predicate) {
+  for (const [owner2, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner2);
+    closeOwnedNotices(owner2);
+  }
+}
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "../packages/host/main/notifications/toast-window.ts"() {
+    "use strict";
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_attention();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
+  }
+});
+
 // ../packages/client/transport/wire-versions.ts
 function peerWire(value2) {
   if (value2 === void 0 || value2 === null) return 1;
@@ -3717,86 +4187,6 @@ var init_wire_versions = __esm({
       page: 1
     };
     WIRE_HEADER = "X-Bridge-Wire";
-  }
-});
-
-// ../packages/client/session/agent-retention.ts
-function compareAgentRows(a, b) {
-  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
-  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
-  return 0;
-}
-function agentReplayFloor(rows2, limit) {
-  return rows2.length >= limit ? rows2[0]?._pos ?? -Infinity : -Infinity;
-}
-var AGENT_RETENTION;
-var init_agent_retention = __esm({
-  "../packages/client/session/agent-retention.ts"() {
-    "use strict";
-    AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
-  }
-});
-
-// ../packages/client/session/chat-stored-entries.ts
-function isChatStoredEntry(entry) {
-  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
-var CHAT_STORED_ENTRY_TYPES;
-var init_chat_stored_entries = __esm({
-  "../packages/client/session/chat-stored-entries.ts"() {
-    "use strict";
-    CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
-      "user",
-      "assistant",
-      "system",
-      "attachment",
-      "mode",
-      "permission-mode",
-      "queue-operation"
-    ]);
-  }
-});
-
-// ../packages/client/session/jsonl-cache-order.ts
-function cachePosition(e) {
-  if (typeof e._pos === "number") return e._pos;
-  if (typeof e._ord === "number") return e._ord;
-  return void 0;
-}
-function cacheFileOrderRanks(entries3) {
-  const ranks = new Float64Array(entries3.length);
-  let maxTagged = -1;
-  for (const e of entries3) {
-    const t = cachePosition(e);
-    if (t !== void 0 && t > maxTagged) maxTagged = t;
-  }
-  for (let i = 0; i < entries3.length; i++) {
-    const t = cachePosition(entries3[i]);
-    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
-  }
-  return ranks;
-}
-function cacheFileOrder(entries3) {
-  const ranks = cacheFileOrderRanks(entries3);
-  const idx = Array.from({ length: entries3.length }, (_, i) => i);
-  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
-  return idx;
-}
-function cacheReorderIfNeeded(entries3) {
-  return inCacheFileOrder(entries3) ? void 0 : cacheFileOrder(entries3);
-}
-function inCacheFileOrder(entries3) {
-  let prior = -Infinity;
-  for (const row of entries3) {
-    const rank = cachePosition(row) ?? Infinity;
-    if (rank < prior) return false;
-    prior = rank;
-  }
-  return true;
-}
-var init_jsonl_cache_order = __esm({
-  "../packages/client/session/jsonl-cache-order.ts"() {
-    "use strict";
   }
 });
 
@@ -3900,16 +4290,6 @@ function tabEventPublisher(target, tabId) {
 }
 var init_page_events = __esm({
   "../packages/contracts/page-events.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/client/session/compaction-progress.ts
-function endsCompaction(row) {
-  return row.type === "system" && row.subtype === "compact_boundary" || row.isCompactSummary === true;
-}
-var init_compaction_progress = __esm({
-  "../packages/client/session/compaction-progress.ts"() {
     "use strict";
   }
 });
@@ -4493,161 +4873,6 @@ var init_transcript_export = __esm({
   }
 });
 
-// ../packages/client/session/model-label.ts
-function historyModel(entries3, engine, position3) {
-  if (!entries3) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries3.length - 1; i >= 0; i--) {
-    const entry = entries3[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position3?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid) continue;
-    result = !foreign && valid ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
-  }
-  return result;
-}
-var init_model_label = __esm({
-  "../packages/client/session/model-label.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/client/session/resume-not-found.ts
-var RESUME_NOT_FOUND;
-var init_resume_not_found = __esm({
-  "../packages/client/session/resume-not-found.ts"() {
-    "use strict";
-    RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
-  }
-});
-
-// ../packages/client/session/mcp-tool-name.ts
-function stripMcpPrefix(raw) {
-  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
-  return m ? m[1] : raw;
-}
-var init_mcp_tool_name = __esm({
-  "../packages/client/session/mcp-tool-name.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/client/session/recent-tool-usage.ts
-function recentToolUsage(entries3, name, limit, order = cacheReorderIfNeeded(entries3) ?? null) {
-  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
-  const selected = /* @__PURE__ */ new Set();
-  const ids = /* @__PURE__ */ new Set();
-  let start = entries3.length;
-  for (let i = entries3.length - 1; i >= 0 && selected.size < limit; i--) {
-    const row = entries3[order?.[i] ?? i];
-    if (row.type !== "assistant") continue;
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
-      const block = content[j];
-      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
-      if (block.id && ids.has(block.id)) continue;
-      if (block.id) ids.add(block.id);
-      selected.add(block);
-      start = i;
-    }
-  }
-  const out = [];
-  for (let i = start; i < entries3.length; i++) {
-    const row = entries3[order?.[i] ?? i];
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
-    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
-  }
-  return out;
-}
-var init_recent_tool_usage = __esm({
-  "../packages/client/session/recent-tool-usage.ts"() {
-    "use strict";
-    init_mcp_tool_name();
-    init_jsonl_cache_order();
-  }
-});
-
-// ../packages/client/session/tools-projection.ts
-function hasMarker(content) {
-  if (typeof content === "string") return MARKERS.test(content);
-  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
-}
-function assistant(entry, content, agentsOnly = false) {
-  const calls3 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
-  if (!calls3.length) return void 0;
-  const slim = calls3.map((b) => {
-    const tool2 = stripMcpPrefix(String(b.name ?? ""));
-    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
-    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
-      const { name, description, team_name, subagent_type } = b.input;
-      return { ...b, input: { name, description, team_name, subagent_type } };
-    }
-    return b;
-  });
-  return { ...entry, message: { ...entry.message, content: slim } };
-}
-function user(entry, content) {
-  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
-  if (!Array.isArray(content)) return void 0;
-  const kept2 = [];
-  for (const b of content) {
-    if (b?.type === "tool_result") {
-      const { content: result2, ...rest } = b;
-      if (!hasMarker(result2)) kept2.push(rest);
-      else if (Array.isArray(result2)) {
-        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
-        kept2.push({ ...rest, content: content2 });
-      } else kept2.push(b);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
-  }
-  if (!kept2.length) return void 0;
-  const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
-  const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
-}
-function needsReplayPage(records2) {
-  return records2.some((raw) => {
-    const entry = raw;
-    const content = entry?.message?.content;
-    if (entry?.type !== "assistant") return !!messageFilePrompt(raw);
-    return Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
-  });
-}
-function projectForTools(entries3) {
-  const out = [];
-  for (const raw of entries3) {
-    const entry = raw;
-    const content = entry?.message?.content;
-    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept2) out.push(kept2);
-  }
-  return out;
-}
-var AGENT_TOOLS, INPUT_TOOLS, MARKERS;
-var init_tools_projection = __esm({
-  "../packages/client/session/tools-projection.ts"() {
-    "use strict";
-    init_submission_contract();
-    init_mcp_tool_name();
-    AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
-    INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
-    MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
-  }
-});
-
 // ../packages/host/main/mcp/tools/question-cards.ts
 function openQuestionCards(win, of) {
   window4 = win;
@@ -4994,8 +5219,7 @@ function normalizeQuestions(input) {
   return questions;
 }
 function questionMessage(questions, answer) {
-  return answer ? `${questions.map((q) => `You asked: ${q.question}`).join("\n")}
-My answer: ${answer}` : null;
+  return answer ? questionAnswerMessage(questions.map((q) => q.question), answer) : null;
 }
 function reopenQuestion(tabId, { requestId, ...card }) {
   const message = (answer) => card.isPlanApproval ? planMessage(tabId, card.plan ?? "", answer) : questionMessage(card.questions ?? [{ question: card.question }], answer);
@@ -5033,10 +5257,7 @@ async function enterPlanMode(_input, context3) {
 }
 function planMessage(tabId, plan, answer) {
   if (!answer || answer === PLAN_REJECTED) return null;
-  if (answer !== PLAN_APPROVED) return `You proposed this plan:
-${plan}
-
-I do not approve it yet: ${answer}`;
+  if (answer !== PLAN_APPROVED) return planAnswerMessage(plan, `I do not approve it yet: ${answer}`);
   return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true);
 }
 async function exitPlanMode(input, context3) {
@@ -5076,6 +5297,7 @@ var init_ui_tools = __esm({
     init_tool_result();
     init_question_cards();
     init_plan_approval();
+    init_transcript();
     mainWindow = null;
     STOPPED = "The question was withdrawn before the user answered it.";
   }
@@ -18993,217 +19215,6 @@ var init_plugin_lsp = __esm({
       }
     };
     pluginLspManager = new PluginLspManager();
-  }
-});
-
-// ../packages/client/session/question-ledger.ts
-function uniqueQuestionOwner(candidates, owns) {
-  let owner2;
-  for (const candidate of candidates) {
-    if (!owns(candidate)) continue;
-    if (owner2 !== void 0) return void 0;
-    owner2 = candidate;
-  }
-  return owner2;
-}
-function questionKey(channel, tabId, requestId) {
-  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
-}
-var QUESTIONS, ANSWERS, RECEIPTS2, UNDELIVERED, QUESTION_CHANNELS, QuestionLedger;
-var init_question_ledger = __esm({
-  "../packages/client/session/question-ledger.ts"() {
-    "use strict";
-    QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
-    ANSWERS = {
-      "permission-response": { question: "permission-request", tabArg: 2 },
-      "elicitation-response": { question: "elicitation-request", tabArg: 3 },
-      "ask-user-response": { question: "ask-user-question", tabArg: 2 }
-    };
-    RECEIPTS2 = {
-      "permission-resolved": "permission-request",
-      "elicitation-resolved": "elicitation-request",
-      "ask-user-resolved": "ask-user-question"
-    };
-    UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
-    QUESTION_CHANNELS = QUESTIONS;
-    QuestionLedger = class {
-      /** `resolved`: a card left the ledger (its receipt, its tab closed). */
-      constructor(resolved2 = () => {
-      }) {
-        this.resolved = resolved2;
-      }
-      resolved;
-      questions = /* @__PURE__ */ new Map();
-      /** Every host→page event passes here. */
-      observe(channel, args) {
-        if (QUESTIONS.has(channel)) {
-          const global2 = channel === "mcp-elicitation-request";
-          const request2 = global2 ? args[0] : args[1];
-          const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
-          if (request2 && typeof request2.requestId === "string")
-            this.questions.set(
-              questionKey(channel, tabId, request2.requestId),
-              { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
-            );
-        }
-        const data = args[1];
-        const tab = typeof args[0] === "string" ? args[0] : null;
-        if (RECEIPTS2[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS2[channel], tab, data.requestId));
-        const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
-        if (reopens && typeof data?.requestId === "string") {
-          const question = this.questions.get(questionKey(reopens, tab, data.requestId));
-          if (question) question.answered = false;
-        }
-        if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
-          this.resolve(questionKey("permission-request", args[0], data.requestId));
-        if (channel === "tab:closed") this.forgetTab(args[0]);
-        if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
-      }
-      /** A page answered. The first answer to a pending question goes to its
-       *  recipient and keeps the card out of later replays until the receipt; a
-       *  repeated answer, from this page or another, returns false. Without a tab
-       *  (an older client) the answer belongs to the one question of that id.
-       *  Channels that answer nothing return true. */
-      answer(channel, args) {
-        if (ANSWERS[channel]) {
-          const { question, tabArg } = ANSWERS[channel];
-          return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
-        }
-        if (channel.startsWith("mcp-elicitation-response:"))
-          return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
-        return true;
-      }
-      /** The cards still waiting for an answer, oldest first. */
-      open() {
-        return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
-      }
-      /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
-      unsettled(tabId) {
-        return [...this.questions.values()].filter((question) => question.tabId === tabId).map((question) => question.frame);
-      }
-      forgetTab(tabId) {
-        for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
-      }
-      // Disconnecting chats leaves global prompts owned by live MCP servers.
-      forgetSessions() {
-        for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
-      }
-      mark(kind, tabId, requestId) {
-        if (typeof requestId !== "string") return false;
-        const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
-        if (!question || question.answered) return false;
-        question.answered = true;
-        return true;
-      }
-      resolve(key2) {
-        const question = this.questions.get(key2);
-        if (!question) return;
-        this.questions.delete(key2);
-        this.resolved(question.requestId, question.tabId, question.kind);
-      }
-    };
-  }
-});
-
-// ../packages/client/session/transcript-claims.ts
-function trimClaims(sizes2, discard2) {
-  if (sizes2.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
-  const order = sizes2.map((_, i) => i).sort((a, b) => sizes2[a] - sizes2[b]);
-  let remaining = MAX_CLAIM_ROWS;
-  for (const [i, index] of order.entries()) {
-    const size = sizes2[index];
-    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
-    if (keep < size) discard2(index, size - keep);
-    remaining -= keep;
-  }
-}
-function boundClaims(groups) {
-  const recent = groups.slice(-MAX_CLAIM_TABS);
-  trimClaims(recent.map(([, rows2]) => rows2.length), (index, count) => {
-    const [tab, rows2] = recent[index];
-    recent[index] = [tab, rows2.slice(count)];
-  });
-  return recent;
-}
-var MAX_CLAIM_TABS, MAX_CLAIM_ROWS, TranscriptClaims;
-var init_transcript_claims = __esm({
-  "../packages/client/session/transcript-claims.ts"() {
-    "use strict";
-    init_submission_contract();
-    MAX_CLAIM_TABS = 500;
-    MAX_CLAIM_ROWS = 1e4;
-    TranscriptClaims = class extends Map {
-      remember(tab, matches2) {
-        this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
-      }
-      rememberIdentities(tab, identities) {
-        const rows2 = this.get(tab) ?? /* @__PURE__ */ new Set();
-        for (const id of identities) if (id) rows2.add(id);
-        if (rows2.size) this.set(tab, rows2);
-      }
-      // Native tabs are restored individually, interleaved with new submissions.
-      set(tab, rows2) {
-        this.delete(tab);
-        super.set(tab, rows2);
-        if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
-        const groups = [...this.values()];
-        trimClaims(groups.map((group) => group.size), (index, count) => {
-          const group = groups[index];
-          for (const key2 of group) {
-            group.delete(key2);
-            if (--count === 0) break;
-          }
-        });
-        return this;
-      }
-      snapshot() {
-        return Array.from(this, ([id, rows2]) => [id, [...rows2]]);
-      }
-    };
-  }
-});
-
-// ../packages/client/session/todo-list.ts
-function parseTodos(input) {
-  if (!Array.isArray(input)) return "todos must be an array";
-  const seen = /* @__PURE__ */ new Set();
-  const items2 = [];
-  for (const [index, value2] of input.entries()) {
-    if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || typeof value2.content !== "string" || !TODO_STATUSES.includes(value2.status) || value2.activeForm !== void 0 && typeof value2.activeForm !== "string") {
-      return `Invalid todos[${index}]: expected content, status (${TODO_STATUSES.join(", ")}) and optional activeForm`;
-    }
-    const { taskId } = value2;
-    if (taskId !== void 0) {
-      if (typeof taskId !== "string" || !TODO_ID.test(taskId) || seen.has(taskId))
-        return `Invalid todos[${index}].taskId: expected a unique ID of 1\u2013128 letters, digits, dots, underscores or hyphens`;
-      seen.add(taskId);
-    }
-    items2.push({
-      ...taskId === void 0 ? {} : { taskId },
-      content: value2.content,
-      status: value2.status,
-      activeForm: value2.activeForm
-    });
-  }
-  return items2;
-}
-var TODO_STATUSES, TODO_ID;
-var init_todo_list = __esm({
-  "../packages/client/session/todo-list.ts"() {
-    "use strict";
-    TODO_STATUSES = ["pending", "in_progress", "completed"];
-    TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
-  }
-});
-
-// ../packages/client/transcript.ts
-var init_transcript = __esm({
-  "../packages/client/transcript.ts"() {
-    "use strict";
-    init_question_ledger();
-    init_transcript_claims();
-    init_tools_projection();
-    init_todo_list();
   }
 });
 
@@ -54893,7 +54904,7 @@ var TabMcpCalls = class {
 // ../packages/client/host/left-questions.ts
 init_plan_approval();
 var CHAT_LIMIT = 200;
-var RECEIPTS = /* @__PURE__ */ new Set(["ask-user-resolved", "elicitation-resolved"]);
+var RECEIPTS2 = /* @__PURE__ */ new Set(["ask-user-resolved", "elicitation-resolved"]);
 function leftQuestion(channel, card) {
   const { requestId, toolName } = card ?? {};
   if (typeof requestId !== "string") return;
@@ -54930,7 +54941,7 @@ var LeftQuestions = class {
   }
   /** Every host→page event passes here: a receipt says that the question was answered. */
   observe(channel, args) {
-    if (!RECEIPTS.has(channel)) return;
+    if (!RECEIPTS2.has(channel)) return;
     const { requestId } = args[1] ?? {};
     for (const [chat, questions] of this.chats) {
       const rest = questions.filter(({ card }) => card.requestId !== requestId);

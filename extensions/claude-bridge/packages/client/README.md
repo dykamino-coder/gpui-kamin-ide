@@ -393,6 +393,9 @@ function agentCards(records: readonly JsonlEntry[]) {
 page draws exactly these. The records of one message become one row, calls in a row one burst,
 rows only the model reads are left out, and the steps of each turn fold into one row that knows
 how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
+A call that ended without a result says why in words for the person (`ToolResult.unfinished`).
+A question or a plan answered after its call had ended is `answeredLater`: its answer is a later message,
+so draw no result for it.
 
 ```ts
 import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'
