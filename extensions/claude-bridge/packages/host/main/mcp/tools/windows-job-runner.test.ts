@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { findWindowsJobRunner, windowsJobRunner, type RunnerProbe } from './windows-job-runner'
 
-vi.mock('node:child_process', () => ({ spawnSync: vi.fn(() => ({ status: 1 })) }))
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn(() => ({ status: 1 })), execFile: vi.fn() }))
 
 const hostDir = join('install', 'runtime')
 const shipped = join(hostDir, '..', 'kamin-jobrun.exe')
@@ -17,6 +17,22 @@ const probe = (over: Partial<RunnerProbe>): RunnerProbe => ({
 })
 
 describe('Windows job runner lookup', () => {
+  it.runIf(process.platform === 'win32')('is tried without holding the host, once', async () => {
+    vi.resetModules()
+    const { prepareWindowsJobRunner, windowsJobRunner } = await import('./windows-job-runner')
+    vi.stubEnv('KAMIN_JOBRUN_EXE', process.execPath)
+    vi.mocked(execFile).mockImplementation(((_file: string, _args: string[], _options: object, done: (error: Error | null) => void) => { setImmediate(done, null) }) as never)
+    try {
+      await prepareWindowsJobRunner()
+      expect(windowsJobRunner()).toBe(process.execPath)
+      await prepareWindowsJobRunner()
+      expect(execFile).toHaveBeenCalledOnce()
+      expect(spawnSync).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('never retries an unavailable job probe during the host lifetime', () => {
     vi.stubEnv('KAMIN_JOBRUN_EXE', process.execPath)
     try {
