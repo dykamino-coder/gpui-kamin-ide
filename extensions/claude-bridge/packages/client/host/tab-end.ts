@@ -2,6 +2,7 @@
 // chat, and an error the server ends it with.
 import { writeFrame } from '../transport/frames.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
+import type { SentRecord } from '../session/sent-record.js'
 import { waitForSessionClosed } from './session-close.js'
 import type { TabSocket } from './session-tab-ports.js'
 import type { TabSession } from './tab-session.js'
@@ -29,8 +30,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, opts: Dis
       waitingForClose = true
       waitForSessionClosed(link.release()!, (msg, send) => tab.tools.hook(msg, send),
         (msg) => {
-          const entry = msg as { type?: string; entries?: { _pos?: number; uuid?: string }[] }
-          if (entry.type === 'jsonl:entries' && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead)
+          if (msg.type === 'jsonl:entries' && msg.entries && mirrorHead) void mirror?.append(msg.entries as SentRecord[], mirrorHead)
         }, () => { void mirror?.close() }, core.handoffWait?.sessionId)
     }
   }
