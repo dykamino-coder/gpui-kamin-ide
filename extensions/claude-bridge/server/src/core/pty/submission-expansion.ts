@@ -47,5 +47,9 @@ export function expandForDelivery(
     deliveryGates.set(session, pending)
     return
   }
-  deliver(invocation)
+  try {
+    deliver(invocation)
+  } catch (error) {
+    reject(error)
+  }
 }

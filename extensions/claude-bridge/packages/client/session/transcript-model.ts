@@ -78,7 +78,7 @@ export interface CompactMetadata {
   durationMs?: number
   preCompactDiscoveredTools?: string[]
   preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string }
-  preservedMessages?: number
+  preservedMessages?: number | { anchorUuid?: string; uuids?: string[] }
   cumulativeDroppedTokens?: number
 }
 

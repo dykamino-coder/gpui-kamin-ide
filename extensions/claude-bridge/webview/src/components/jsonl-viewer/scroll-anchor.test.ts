@@ -20,7 +20,7 @@ vi.mock('../../signals/scroll-memory', () => {
 import { useChatScrollPin } from './useChatScrollPin'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId } from '../../signals/tabs'
-import { anchorWindowCap, rowKey } from './scroll-anchor'
+import { anchorWindowCap, restoreAnchor, rowKey } from './scroll-anchor'
 
 afterEach(() => { harness.effects = []; harness.refs = []; harness.deps = []; vi.unstubAllGlobals() })
 
@@ -67,9 +67,10 @@ it('returning to a long chat puts the row the reader was on back in place, not t
   // The reader scrolls up to row 12, 30px into it.
   container.querySelectorAll.mockClear()
   host.scrollTop = 1230; harness.scroll()
-  const anchor = { key: 'row-12', offset: -30 }
+  const below = [13, 14, 15].map((i) => ({ key: `row-${i}`, offset: (i - 12) * 100 - 30 }))
+  const anchor = { key: 'row-12', offset: -30, below }
   expect(container.querySelectorAll).toHaveBeenCalledTimes(1)
-  expect(read).toHaveBeenCalledWith({ anchor, index: 12, historyEnd: 'end' }, false)
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ anchor, index: 12, historyEnd: 'end' }), false)
   // An index is local to a render, so only the stable key and offset can survive replay.
   expect(tabScrollMemory.get('a')).toEqual({ scrollTop: 1230, atBottom: false, anchor })
   render('b')
@@ -87,4 +88,15 @@ it('the window drawn on return reaches back to the anchored row', () => {
   // A folded turn's row and a tool burst are found by the first row they hold.
   expect(anchorWindowCap(entries, 'steps-u700', 150)).toBe(anchorWindowCap(entries, 'u700', 150))
   expect(anchorWindowCap(entries, 'steps-tool-group-u700', 150)).toBe(anchorWindowCap(entries, 'u700', 150))
+})
+
+it('keeps the place by the row below when an older page renames the folded turn at the top', () => {
+  const drawn = [['steps-older', 0], ['answer', 420]] as const
+  const rows = { querySelectorAll: () => drawn.map(([key, top]) => ({
+    getAttribute: () => key, getBoundingClientRect: () => ({ top, bottom: top + 100 }),
+  })) }
+  const host = { scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) }
+  expect(restoreAnchor(host, rows, { key: 'steps-first', offset: 12, below: [{ key: 'answer', offset: 54 }] })).toBe(true)
+  expect(host.scrollTop).toBe(366)
+  expect(restoreAnchor(host, rows, { key: 'steps-first', offset: 12 }), 'nothing of it is drawn').toBe(false)
 })

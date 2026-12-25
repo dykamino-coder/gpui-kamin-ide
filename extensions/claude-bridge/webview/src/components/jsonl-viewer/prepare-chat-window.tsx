@@ -5,12 +5,15 @@ import { liveContent } from './live-turn'
 import { isSettledProse, PreparedJsonlRow, prepareJsonlRow } from './JsonlEntry'
 import { isApiErrorEntry } from './prepare-jsonl-entries'
 import { selectDrawableWindow } from './render-window'
+import { RunKeys } from './run-keys'
 
-export type ChatRowCache = Map<string, {
+export class ChatRowCache extends Map<string, {
   entry: JsonlEntryData
   draw: ReturnType<typeof prepareJsonlRow>
   ver: string | null
-}>
+}> {
+  readonly runs = new RunKeys()
+}
 
 /** Cache only rows visited by this window. Older page fusion can replace a row without changing its UUID. */
 export function prepareChatWindow(

@@ -26,6 +26,7 @@ vi.mock('./JsonlEntry', async () => {
   }
 })
 
+import { dropSegmentIndex, setSegmentIndex } from '../../signals/all-segments'
 import { getAgentColor } from '../../utils/agent-color'
 import { ArchivePages } from './ArchivePages'
 import { nextPortion } from './drawn-rows'
@@ -73,6 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root))
   vi.unstubAllGlobals()
+  dropSegmentIndex(TAB)
 })
 
 it('draws a page over several frames and gives it its height once, with the last row', () => {
@@ -101,6 +103,17 @@ it('draws no row of the shown pages again when an older page arrives', () => {
   drawAll(4000)
   expect(drawnRows.filter((uuid) => uuid.startsWith('5000-'))).toEqual([])
   expect(drawnRows).toHaveLength(ROWS)
+})
+
+it('does not show what the chat left with /rewind, also when that happens later', () => {
+  const shown = () => pageAt(5000).querySelectorAll('[data-row-key]').length
+  setSegmentIndex(TAB, { boundaries: [], counts: [1], left: [[4000, 4050]] })
+  read(5000, 4000)
+  drawAll(5000)
+  expect(shown()).toBe(ROWS - 50)
+  act(() => setSegmentIndex(TAB, { boundaries: [], counts: [1], left: [[4000, 4150]] }))
+  drawAll(5000)
+  expect(shown()).toBe(ROWS - 150)
 })
 
 it('sizes the next portion by the time the last one took', () => {

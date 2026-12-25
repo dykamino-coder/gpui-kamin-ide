@@ -13,8 +13,9 @@ vi.mock('../../signals/scroll-memory', () => {
 })
 import { useChatScrollPin } from './useChatScrollPin'
 import { chatAtBottom } from '../../signals/ui'
+import { tabScrollMemory } from '../../signals/scroll-memory'
 
-afterEach(() => { harness.effects = []; harness.on = {}; vi.unstubAllGlobals() })
+afterEach(() => { harness.effects = []; harness.on = {}; tabScrollMemory.clear(); vi.unstubAllGlobals() })
 const WINDOW = { addEventListener() {}, removeEventListener() {} }
 function listen(name: string, callback: (e?: any) => void): void {
   harness.on[name] = callback
@@ -148,7 +149,7 @@ it('preserves the browser anchor when prepended content has estimated offscreen 
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return frames.length })
   for (const effect of harness.effects) effect()
   for (let n = 0; n < 10 && frames.length; n++) frames.shift()!()
-  host.scrollTop = 900; harness.scroll()
+  host.scrollTop = 1200; harness.scroll()
   host.scrollTop = 250; harness.scroll()
   expect(loadOlder).toHaveBeenCalledOnce()
   // Chromium already preserved the visible row. Total scrollHeight also

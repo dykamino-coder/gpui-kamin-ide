@@ -16,6 +16,12 @@ export function viewportUnfilled(scrollHeight: number, clientHeight: number, nea
   return scrollHeight - clientHeight <= nearTopPx
 }
 
+/** Fewer than two screens are drawn above the reader. A page of history can fold
+ *  into a few lines, so the next one is asked for until this much is there. */
+export function shortAbove(scrollTop: number, clientHeight: number): boolean {
+  return clientHeight > 0 && scrollTop < 2 * clientHeight
+}
+
 /** What an older page that added no rows means. `unavailable`: the host could
  *  not serve it (offline and not held locally, or unreadable) — ask again
  *  later, the history has not ended. Otherwise a cursor that moved back keeps

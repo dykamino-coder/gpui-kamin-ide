@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import { removeTabValue } from './tab-value'
 import type { ChildAgentRecord } from './agent-tree-types'
 import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
+import type { BranchSegments } from '@kamin/bridge-client/transcript'
 
 // The FULL compact-segment index for a tab, read from the disk mirror (the
 // complete transcript) — every segment INCLUDING ones the renderer trimmed out
@@ -16,6 +17,8 @@ import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 export interface SegmentIndex {
   boundaries: { ts: string; turnStart?: string }[]
   counts: number[]
+  /** Byte ranges of the file the chat left with /rewind, compactions included. */
+  left?: [number, number][]
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript; a page holds only its newest rows. */
   lists?: TaskHistory
@@ -59,6 +62,8 @@ export interface CompactSegment {
    *  rows are protocol noise. Used by the segment-tab pill so the
    *  badge matches what the user sees.*/
   visibleCount: number
+  /** Rows inside this segment that the chat left with /rewind. */
+  left?: ReadonlySet<string>
 }
 
 // Keep indices and counts only. Holding the original boundary entries here
@@ -67,6 +72,12 @@ interface SegCacheEntry {
   version: number
   length: number
   segs: CompactSegment[]
+  /** What the rows say; appended rows extend it. */
+  branch: BranchSegments
+  /** The answer the last row is a part of. */
+  answer: string | undefined
+  /** The server's ranges these segments were cut with. */
+  left: [number, number][] | undefined
 }
 export const segCache = new Map<string, SegCacheEntry>()
 

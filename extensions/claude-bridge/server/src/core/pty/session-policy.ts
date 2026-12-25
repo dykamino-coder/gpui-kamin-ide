@@ -6,17 +6,12 @@ import { registeredTimers } from '../utils/registered-timers'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { onCommandsChanged } from './commands-change'
 import { sessions } from './session-core'
+import { policyListeners as listeners, sessionPolicyChanged } from './session-use'
 
-const listeners = new Map<string, Set<() => void>>()
 let unsubscribe: (() => void)[] = []
 runtimeCounter('sessionPolicySessions', () => listeners.size)
 runtimeCounter('sessionPolicyObservers', () => [...listeners.values()].reduce((sum, members) => sum + members.size, 0))
 runtimeCounter('sessionPolicySharedListeners', () => unsubscribe.length)
-
-export function sessionPolicyChanged(sessionId: string): void {
-  const members = listeners.get(sessionId)
-  if (members) for (const listener of members) listener()
-}
 
 function changed(event: BridgeEvent): void {
   const data = event.data as { sessionId?: string; parentSessionId?: string }
