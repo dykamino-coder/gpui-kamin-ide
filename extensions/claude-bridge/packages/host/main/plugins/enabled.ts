@@ -1,60 +1,39 @@
 // Which plugins are installed and on, for every feature that comes from one.
 import fs from 'fs'
 import path from 'path'
-import { claudeHome } from '../bridge-home'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
-import { installedPluginsFile } from './installed'
+import type { ExtensionSource } from '@kamin/bridge-contracts/extension-source'
+import { installedPluginRows, pluginHomes, pluginSwitches, type InstalledRow } from './installed'
+import { readPluginJson } from './json-file'
 import { splitPluginId } from './plugin-id'
 import { PluginScan } from './scan'
 
-/** Load `~/.claude/settings.json:enabledPlugins` → Map<"name@marketplace", bool>.
- *  Missing entry defaults to enabled. Explicit `false` means user has
- *  toggled the plugin off — its commands/agents/skills must not show up. */
-async function loadEnabledPluginsMap(settingsPath = claudeHome().settings): Promise<Map<string, boolean>> {
-  const out = new Map<string, boolean>()
-  let raw: string
-  try { raw = await fs.promises.readFile(settingsPath, 'utf-8') } catch { return out }
-  try {
-    const data = JSON.parse(raw)
-    const ep = data?.enabledPlugins
-    if (ep && typeof ep === 'object') {
-      for (const [k, v] of Object.entries(ep)) {
-        if (typeof v === 'boolean') out.set(k, v)
-      }
-    }
-  } catch { /* malformed */ }
+/** The install a chat in `cwd` uses: this folder's own, else the person's. */
+function installFor(rows: readonly InstalledRow[], cwd: string | undefined): InstalledRow | undefined {
+  for (const { source } of pluginHomes()) {
+    const own = rows.filter(row => row.source === source && row.installPath)
+    const found = own.find(row => cwd && typeof row.projectPath === 'string' && path.relative(cwd, row.projectPath) === '')
+      ?? own.find(row => !row.projectPath && (!row.scope || row.scope === 'user' || row.scope === 'managed'))
+    if (found) return found
+  }
+  return undefined
+}
+
+/** Where each plugin is, switched off or not. */
+export function installedPluginPaths(workspace?: { cwd?: string }): Map<string, { installPath: string; source: ExtensionSource }> {
+  const out = new Map<string, { installPath: string; source: ExtensionSource }>()
+  for (const [key, rows] of Object.entries(installedPluginRows())) {
+    const row = workspace ? installFor(rows, workspace.cwd) : rows[0]
+    if (typeof row?.installPath === 'string') out.set(key, { installPath: row.installPath, source: row.source })
+  }
   return out
 }
 
-/** Raw map loader — exported for callers that need the unfiltered set
- *  (e.g. `plugins:list-installed`, which shows disabled plugins too). */
-export async function loadInstalledPluginsMap(workspace?: { cwd?: string }): Promise<Map<string, { installPath: string }>> {
-  const out = new Map<string, { installPath: string }>()
-  let raw: string
-  try { raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8') } catch { return out }
-  try {
-    const data = JSON.parse(raw)
-    if (data?.version !== 2 || !data?.plugins) return out
-    for (const [key, entries] of Object.entries(data.plugins)) {
-      if (!Array.isArray(entries)) continue
-      let installed = entries[0]
-      if (workspace) {
-        const projectInstall = entries.find(entry => entry?.installPath && workspace.cwd
-          && typeof entry.projectPath === 'string' && path.relative(workspace.cwd, entry.projectPath) === '')
-        installed = projectInstall ?? entries.find(entry => entry?.installPath && !entry.projectPath
-          && (!entry.scope || entry.scope === 'user' || entry.scope === 'managed'))
-      }
-      if (typeof installed?.installPath === 'string') out.set(key, { installPath: installed.installPath })
-    }
-  } catch { /* malformed */ }
-  return out
-}
-
-/** A plugin entry from `~/.claude/plugins/installed_plugins.json` that is
- *  both installed (cache directory present) and enabled by the user's
- *  `~/.claude/settings.json:enabledPlugins` toggle. */
+/** A plugin that is both installed (its folder is there) and switched on. */
 export interface InstalledPlugin {
+  /** Whose folder it comes from. */
+  source: ExtensionSource
   /** Plugin name as used in marketplace (no `@marketplace` suffix). */
   name: string
   /** Marketplace name (the suffix after `@` in the installed_plugins key). */
@@ -91,15 +70,17 @@ export function assertUniqueEnabledPluginNames(pluginIds: Iterable<string>): voi
 
 /** Legacy settings may already contain two enabled `name@marketplace` keys.
  * Keep the runtime safe and deterministic: an explicit `true` beats an
- * implicit default-enabled entry, then the lexicographically smaller id wins.
+ * implicit default-enabled entry, then Bridge's own plugin beats another's, and
+ * the lexicographically smaller id wins.
  * New mutations are rejected by assertUniqueEnabledPluginNames instead. */
 export function selectPluginNamespaceWinners(
   plugins: readonly InstalledPlugin[],
   explicitlyEnabledKeys: ReadonlySet<string>,
 ): InstalledPlugin[] {
+  const order = pluginHomes().map(home => home.source)
   const ranked = [...plugins].sort((a, b) => {
     const explicitDelta = Number(explicitlyEnabledKeys.has(b.key)) - Number(explicitlyEnabledKeys.has(a.key))
-    return explicitDelta || a.key.localeCompare(b.key)
+    return explicitDelta || order.indexOf(a.source) - order.indexOf(b.source) || a.key.localeCompare(b.key)
   })
   const claimed = new Set<string>()
   const winners: InstalledPlugin[] = []
@@ -111,9 +92,8 @@ export function selectPluginNamespaceWinners(
   return winners.sort((a, b) => a.key.localeCompare(b.key))
 }
 
-/** List plugins that are BOTH installed (present in `installed_plugins.json`
- *  v2 with a valid `installPath` on disk) AND enabled (not explicitly set to
- *  `false` in `~/.claude/settings.json:enabledPlugins`).
+/** List plugins that are BOTH installed (listed in one of the plugin folders
+ *  with a valid `installPath` on disk) AND enabled (not switched off).
  *
  *  Single source of truth for every plugin-sourced feature: MCP servers, LSP
  *  servers, skills, agents, commands. Do NOT scan `marketplaces/` subfolders
@@ -121,15 +101,13 @@ export function selectPluginNamespaceWinners(
  *  marketplaces/external_plugins/ vs marketplaces/plugins/mcp/), and this
  *  helper normalises over all of them by trusting `installPath`. */
 export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, catalog?: PluginCatalog | PluginScan): Promise<InstalledPlugin[]> {
-  const [installedMap, enabled] = await Promise.all([
-    loadInstalledPluginsMap(workspace),
-    loadEnabledPluginsMap(),
-  ])
-
+  const installedMap = installedPluginPaths(workspace)
+  const enabled = pluginSwitches()
   if (workspace?.cwd) {
     for (const file of ['settings.json', 'settings.local.json']) {
-      const overrides = await loadEnabledPluginsMap(path.join(workspace.cwd, '.claude', file))
-      for (const [id, value] of overrides) {
+      const overrides = readPluginJson(path.join(workspace.cwd, '.claude', file))?.enabledPlugins
+      for (const [id, value] of Object.entries(overrides ?? {})) {
+        if (typeof value !== 'boolean') continue
         if (value === false || !enabled.has(id)) enabled.set(id, value)
       }
     }
@@ -151,7 +129,7 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
       signal?.throwIfAborted()
       if (manifest.defaultEnabled === false) continue
     }
-    out.push({ name, marketplace, key, installPath: entry.installPath })
+    out.push({ name, marketplace, key, installPath: entry.installPath, source: entry.source })
   }
   const explicitlyEnabled = new Set(
     [...enabled].filter(([, value]) => value === true).map(([key]) => key),
@@ -189,10 +167,8 @@ export async function listEnabledPluginBinDirs(): Promise<string[]> {
 let binDirsCache: { key: string; dirs: string[] } | null = null
 
 function pluginStateKey(): string {
-  return [
-    claudeHome().settings,
-    installedPluginsFile(),
-  ]
+  return pluginHomes()
+    .flatMap(({ files }) => [files.settings, files.installedPlugins])
     .map(file => {
       try {
         const s = fs.statSync(file)

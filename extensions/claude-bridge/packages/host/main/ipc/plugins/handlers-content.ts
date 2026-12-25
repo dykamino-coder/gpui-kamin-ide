@@ -7,7 +7,7 @@ import fs from 'fs'
 import { setImmediate as nextTurn } from 'timers/promises'
 import { claudeHome } from '../../bridge-home'
 import { countPluginContents, listPluginContents } from './content-scan'
-import { installedPluginRows } from '../../plugins/installed'
+import { installedPluginRows, pluginSwitches } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
 import { readPluginJson } from '../../plugins/json-file'
 
@@ -18,13 +18,7 @@ export function registerContentHandlers(): void {
   })
 
   ipcMain.handle('plugins:list-installed', async () => {
-    const enabledMap = new Map<string, boolean>()
-    const ep = readPluginJson(claudeHome().settings)?.enabledPlugins
-    if (ep && typeof ep === 'object') {
-      for (const [k, v] of Object.entries(ep)) {
-        if (typeof v === 'boolean') enabledMap.set(k, v)
-      }
-    }
+    const enabledMap = pluginSwitches()
     try {
       const plugins = installedPluginRows()
       const installedKeys = new Set(Object.keys(plugins))
@@ -92,6 +86,8 @@ export function registerContentHandlers(): void {
         rows.push({
           name,
           marketplace: marketplace || '',
+          source: entry?.source,
+          alsoIn: [...new Set(entries.map(row => row.source))].filter(source => source !== entry?.source),
           enabled: enabledMap.get(key) !== false,
           version: entry?.version || 'unknown',
           scope: entry?.scope || 'user',

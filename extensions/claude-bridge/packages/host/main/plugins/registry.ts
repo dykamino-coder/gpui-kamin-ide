@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { claudeHome } from '../bridge-home'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
-import { installedPluginsFile } from './installed'
 import { pluginStateChanged } from './plugin-state'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
@@ -54,7 +53,7 @@ function settings(settingsFile: string) {
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
   readonly catalog = new PluginCatalog()
-  private readonly installed = installedPluginsFile()
+  private readonly installed = claudeHome().installedPlugins
   private readonly settingsFile = claudeHome().settings
   private readonly before = revision(this.installed)
   private readonly initial = readJsonObject(this.installed)

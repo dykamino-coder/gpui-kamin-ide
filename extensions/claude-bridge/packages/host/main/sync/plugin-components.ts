@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { claudeHome } from '../bridge-home'
+import { savedPluginOptions } from '../plugins/installed'
 import { substituteUserConfig } from '../plugins/options'
 import { readText, safeResolve, walkFiles } from './plugin-files'
 
@@ -34,14 +34,7 @@ export function mergeNonSensitivePluginOptions(
 }
 
 export function loadNonSensitiveOptions(pluginId: string, manifest: Record<string, any>): Record<string, unknown> {
-  let savedOptions: unknown = null
-  try {
-    const settings = JSON.parse(fs.readFileSync(claudeHome().settings, 'utf-8'))
-    savedOptions = settings?.pluginConfigs?.[pluginId]?.options
-  } catch {
-    /* no saved values */
-  }
-  return mergeNonSensitivePluginOptions(manifest, savedOptions)
+  return mergeNonSensitivePluginOptions(manifest, savedPluginOptions(pluginId).options)
 }
 
 function substituteContent(

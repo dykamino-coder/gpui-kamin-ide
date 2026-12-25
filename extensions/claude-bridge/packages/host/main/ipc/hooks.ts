@@ -12,7 +12,7 @@ import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
-import { installedPluginsFile } from '../plugins/installed'
+import { installedPluginRows, pluginSwitches } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
@@ -69,17 +69,13 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
 
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
-    const parsed = readJsonObject(installedPluginsFile())
-    let enabledMap: Record<string, boolean> = {}
-    try {
-      enabledMap = readJsonObject(userSettings()).enabledPlugins ?? {}
-    } catch { /* default to the manifest */ }
+    const enabledMap = pluginSwitches()
     const out: Array<{ pluginId: string; installPath: string }> = []
-    for (const [key, entries] of Object.entries(parsed.plugins ?? {})) {
-      if (enabledMap[key] === false) continue
-      const entry = Array.isArray(entries) ? entries[0] : null
+    for (const [key, entries] of Object.entries(installedPluginRows())) {
+      if (enabledMap.get(key) === false) continue
+      const entry = entries[0]
       if (!entry?.installPath) continue
-      if (!Object.prototype.hasOwnProperty.call(enabledMap, key)) {
+      if (!enabledMap.has(key)) {
         const at = key.lastIndexOf('@')
         const name = at > 0 ? key.slice(0, at) : key
         const marketplace = at > 0 ? key.slice(at + 1) : ''

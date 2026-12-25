@@ -4,8 +4,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { claudeHome } from '../../bridge-home'
 import { readJsonObject, writeJsonAtomic } from '../../json-settings'
-import { installedPluginDir } from '../../plugins/installed'
-import { readPluginJson } from '../../plugins/json-file'
+import { installedPluginDir, savedPluginOptions } from '../../plugins/installed'
 import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
@@ -43,9 +42,6 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1))
     const schema = (manifest?.userConfig && typeof manifest.userConfig === 'object') ? manifest.userConfig : {}
 
-    const nonSensitive: Record<string, unknown> = {}
-    const opts = readPluginJson(claudeHome().settings)?.pluginConfigs?.[pluginId]?.options
-    if (opts && typeof opts === 'object') Object.assign(nonSensitive, opts)
     const sensitiveKeys: string[] = []
     for (const [k, s] of Object.entries(schema)) {
       if (s && typeof s === 'object' && (s as any).sensitive === true && !sensitiveKeys.includes(k)) {
@@ -53,7 +49,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       }
     }
 
-    const values: Record<string, unknown> = { ...nonSensitive }
+    const values = { ...savedPluginOptions(pluginId).options }
     for (const k of sensitiveKeys) {
       if (k in values) delete values[k]
     }

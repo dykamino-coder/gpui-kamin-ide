@@ -3,14 +3,14 @@
 import os from 'os'
 import path from 'path'
 
-function filesOf(root: string) {
+function filesOf(root: string, credentials: string) {
   const plugins = path.join(root, 'plugins')
   return {
     root,
     /** Which plugins are on and their options; the person's hooks and permissions. */
     settings: path.join(root, 'settings.json'),
     /** Secret plugin options and connector sign-ins. */
-    credentials: path.join(root, '.credentials.json'),
+    credentials: path.join(root, credentials),
     skills: path.join(root, 'skills'),
     commands: path.join(root, 'commands'),
     agents: path.join(root, 'agents'),
@@ -28,6 +28,9 @@ function filesOf(root: string) {
 
 /** Claude Code's own files. Its connectors lie beside its folder. */
 export const claudeHome = (home = os.homedir()) => ({
-  ...filesOf(path.join(home, '.claude')),
+  ...filesOf(path.join(home, '.claude'), '.credentials.json'),
   connectors: path.join(home, '.claude.json'),
 })
+
+/** Bridge's own files. */
+export const bridgeHome = () => filesOf(process.env.KBRIDGE_HOME || path.join(os.homedir(), '.kbridge'), 'credentials.json')
