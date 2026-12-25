@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process'
 import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
+import { onClientLoss } from './client-loss'
 import { getHook, hookEngine } from './registry'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
 import { debugLog, warnLog } from '../logging'
@@ -160,8 +161,7 @@ async function dispatchLocal(
     const finish = (result: HookExecutionResult) => {
       if (!pendingLocalExecs.delete(requestId)) return
       clearTimeout(timer)
-      ws.off('close', disconnected)
-      ws.off('error', disconnected)
+      stopWatching()
       resolve(result)
     }
     const disconnected = () => {
@@ -180,8 +180,7 @@ async function dispatchLocal(
       })
     }, timeoutMs)
     pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start })
-    ws.once('close', disconnected)
-    ws.once('error', disconnected)
+    const stopWatching = onClientLoss(ws, disconnected)
     sendFrameNow(
       ws,
       {
