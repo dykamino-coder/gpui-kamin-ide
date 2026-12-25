@@ -1,79 +1,43 @@
-// Persist admission and settlement before HTTP replies and WebSocket acknowledgements.
-import { promises as fs } from 'node:fs'
-import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+// The durable store of command tasks. Admission and settlement are persisted
+// before HTTP replies and WebSocket acknowledgements. Every operation runs
+// alone, in the order it was asked for.
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
-import { McpTaskIssuedIndex } from './mcp-task-issued-index'
-import { awaitBoth, openTaskDirectory, prepareTask, taskFiles, temporaryName, unlinkIfPresent } from './mcp-task-files'
-import { taskResult } from './mcp-task-result'
-import { errorLog } from '../logging'
-import { commandRow, taskDeadline, taskPending, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
-import { registeredTimers } from '../utils/registered-timers'
+import { TaskBodies } from './mcp-task-bodies'
+import { TaskDelivery } from './mcp-task-delivery'
+import { TaskLedger } from './mcp-task-ledger'
+import { TaskMaintenance } from './mcp-task-maintenance'
+import { TaskMarkers } from './mcp-task-markers'
+import { commandRow, newTask, taskDeadline, taskPending, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
+import { TaskRecovery } from './mcp-task-recovery'
+import { TaskRetention } from './mcp-task-retention'
 
-const { setTimeout } = registeredTimers('core.pty.mcp-task-store')
 export { taskDeadline, taskPending, taskView, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
 export class McpTaskStore {
-  private records = new Map<string, TaskRecord>()
-  private sizes = new Map<string, number>()
-  private owners = new Map<string, Set<string>>()
-  private issued = new McpTaskIssuedIndex()
-  private activeOwners = new Map<string, number>()
-  private activeCount = 0
-  private bytes = 0
-  private inlineCounts = new Map<string, number>()
-  private nextExpiry = Infinity
   private tail: Promise<unknown> = Promise.resolve()
   private queued = 0
-  private loaded = false
-  private unreadable = new Set<string>()
-  private reservationOwners = new Map<string, string>()
-  private settledReservations = new Set<string>()
-  private pendingDeletion = new Set<string>()
-  private retiring = new Map<string, TaskRecord>()
-  private pendingPublication = new Set<string>()
-  // Maintenance never runs in the request serialization tail. In particular a
-  // stuck repair for one owner cannot hold another owner's reads hostage.
-  private maintenance = new Map<string, () => Promise<void>>()
-  private maintaining = false
-  private scheduleMaintenance(key: string, work: () => Promise<void>): void {
-    this.maintenance.set(key, work)
-    if (this.maintaining) return
-    this.maintaining = true
-    const timer = setTimeout(async () => {
-      await this.maintain()
-    }, 100)
-    timer.unref()
-  }
-  private async maintain(): Promise<void> {
-    for (const [key, work] of this.maintenance) {
-      try {
-        await work()
-        if (this.maintenance.get(key) === work) this.maintenance.delete(key)
-      } catch (error) {
-        errorLog('Task metadata maintenance failed; will retry', { key, error: String(error) })
-      }
-    }
-    this.maintaining = false
-    const next = this.maintenance.entries().next().value
-    if (next) this.scheduleMaintenance(next[0], next[1])
-  }
-  private inlineOwners = new Map<string, string>()
-  /** Full records kept only in memory: a foreground command that settles
-   *  within the grace window never touches the disk. `persist` writes one when
-   *  it becomes a background task. */
-  private memory = new Map<string, TaskRecord>()
-  /** Waiters for a record leaving `working`, woken right after the record is saved. */
-  private settledWaiters = new Map<string, Set<() => void>>()
+  private ledger = new TaskLedger()
+  private markers: TaskMarkers
+  private bodies: TaskBodies
+  private retention: TaskRetention
+  private recovery: TaskRecovery
+  private delivery: TaskDelivery
   constructor(
-    private directory: string,
+    directory: string,
     private now = Date.now,
-  ) {}
+  ) {
+    const maintenance = new TaskMaintenance()
+    const markers = (this.markers = new TaskMarkers(directory, maintenance))
+    this.bodies = new TaskBodies(directory, now, this.ledger, markers)
+    this.retention = new TaskRetention(now, this.ledger, this.bodies)
+    this.recovery = new TaskRecovery(directory, now, this.ledger, markers, this.bodies, maintenance)
+    this.delivery = new TaskDelivery(now, this.bodies, markers)
+  }
   private run<T>(work: () => Promise<T>): Promise<T> {
     if (this.queued >= TASK_LIMITS.queued) return Promise.reject(new TaskPersistenceQueueError())
     this.queued++
     const result = this.tail.then(async () => {
-      await this.load()
-      await this.expire()
+      await this.recovery.load()
+      await this.retention.expire()
       return work()
     })
     // Never keep the last caller's payload alive through the queue.
@@ -82,528 +46,6 @@ export class McpTaskStore {
     }
     this.tail = result.then(release, release)
     return result
-  }
-  private async load(): Promise<void> {
-    if (!this.loaded) {
-      for (const name of await openTaskDirectory(this.directory)) {
-        if (/^[a-f0-9-]{36}\.json$/.test(name)) this.unreadable.add(name)
-        const owner = /^([a-f0-9-]{36})\.([a-f0-9]{64})\.(owner|settled)$/.exec(name)
-        if (owner) {
-          this.reservationOwners.set(owner[1]!, owner[2]!)
-          if (owner[3] === 'settled') this.settledReservations.add(owner[1]!)
-        }
-      }
-      this.loaded = true
-      for (const id of this.reservationOwners.keys()) {
-        if (this.unreadable.has(`${id}.json`)) continue
-        this.scheduleMaintenance(id, () => this.removeOwner(id))
-      }
-    }
-    if (!this.unreadable.size) return
-    const recoveredOwners = new Set<string>()
-    const recoveredIssued: [string, string][] = []
-    const limit = TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192
-    for await (const row of taskFiles(this.directory, this.unreadable, limit)) {
-      const { name, file } = row
-      if ('error' in row) {
-        const { error } = row
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-          this.unreadable.delete(name)
-          continue
-        }
-        // Unreadable is not corrupt. Retain the original name and retry on the
-        // next operation, without preventing healthy neighbours from running.
-        errorLog('Task record read failed; will retry', { file, error: String(error) })
-        continue
-      }
-      const { size, text } = row
-      let task: TaskRecord
-      try {
-        if (size > limit) throw new Error('Task storage byte capacity exceeded')
-        task = JSON.parse(text) as TaskRecord
-        if (
-          !task ||
-          task.taskId + '.json' !== name ||
-          typeof task.owner !== 'string' ||
-          typeof task.toolName !== 'string' ||
-          !task.input ||
-          typeof task.input !== 'object' ||
-          Array.isArray(task.input) ||
-          !Number.isFinite(Date.parse(task.createdAt)) ||
-          !Number.isFinite(task.ttlMs) ||
-          task.ttlMs <= 0 ||
-          task.ttlMs > TASK_LIMITS.ttlMs ||
-          (task.executionDeadlineMs !== undefined &&
-            (!Number.isFinite(task.executionDeadlineMs) ||
-              task.executionDeadlineMs > Date.parse(task.createdAt) + task.ttlMs ||
-              task.executionDeadlineMs < Date.parse(task.createdAt))) ||
-          !['working', 'indeterminate', 'completed', 'failed', 'cancelled'].includes(task.status)
-        )
-          throw new Error('Invalid task record')
-      } catch (error) {
-        errorLog('Task record unavailable; isolating from delivery', { file, error: String(error) })
-        try {
-          await fs.rename(file, file + '.invalid')
-          this.unreadable.delete(name)
-          await this.removeOwner(name.slice(0, -5))
-        } catch (quarantineError) {
-          errorLog('Task record quarantine failed; retained for retry after restart', {
-            file,
-            error: String(quarantineError),
-          })
-        }
-        continue
-      }
-      if (task.legacySending) {
-        // Stopped between recording a legacy delivery and its send: whether
-        // the host received the command is unknowable and it cannot be
-        // replayed, so the outcome is unresolved now, not at the deadline.
-        delete task.legacySending
-        if (task.status === 'working') task.status = 'indeterminate'
-      }
-      if (task.status !== 'working' && this.now() >= Date.parse(task.lastUpdatedAt) + task.ttlMs) {
-        this.retiring.set(task.taskId, this.metadata(task))
-        this.pendingDeletion.add(task.taskId)
-        this.unreadable.delete(name)
-        continue
-      }
-      try {
-        // Re-admit live work, but never make a readable result depend on an
-        // auxiliary metadata write (including upgrades from legacy JSON).
-        if (task.status === 'working') {
-          if (
-            this.activeCount + this.inlineOwners.size >= TASK_LIMITS.active ||
-            (this.activeOwners.get(task.owner) ?? 0) + (this.inlineCounts.get(task.owner) ?? 0) >=
-              TASK_LIMITS.activePerOwner
-          )
-            throw new TaskAdmissionError('active_owner')
-        }
-        this.index(task, size, false)
-        if (!taskPending(task) && task.resultIssuedAt) recoveredIssued.push([task.taskId, task.resultIssuedAt])
-        recoveredOwners.add(task.owner)
-        this.unreadable.delete(name)
-        const id = task.taskId
-        if (!this.reservationOwners.has(id) || (task.status !== 'working' && !this.settledReservations.has(id))) {
-          this.scheduleMaintenance(id, async () => {
-            const current = this.records.get(id)
-            if (current) await this.repairReservation(current)
-          })
-        }
-      } catch (error) {
-        errorLog('Task recovery admission deferred; will retry', { file, error: String(error) })
-      }
-    }
-    this.issued.restore(recoveredIssued)
-    // Directory enumeration is unrelated to admission order. Rebuild the owner
-    // order only when recovering records, never on the ordinary admission path.
-    for (const owner of recoveredOwners) {
-      const ids = [...this.owners.get(owner)!]
-      ids.sort((a, b) => this.records.get(a)!.createdAt.localeCompare(this.records.get(b)!.createdAt))
-      this.owners.set(owner, new Set(ids))
-    }
-  }
-  private async expire(): Promise<void> {
-    if (this.now() >= this.nextExpiry) {
-      this.nextExpiry = Infinity
-      for (const [id, task] of this.records) {
-        if (task.status === 'working') continue
-        const expires = Date.parse(task.lastUpdatedAt) + task.ttlMs
-        if (this.now() < expires) {
-          this.nextExpiry = Math.min(this.nextExpiry, expires)
-          continue
-        }
-        this.memory.delete(id)
-        this.retiring.set(id, task)
-        this.unindex(id)
-        this.wake(id)
-        this.pendingDeletion.add(id)
-      }
-    }
-    for (const id of this.pendingDeletion) {
-      try {
-        await this.remove(id)
-        this.pendingDeletion.delete(id)
-      } catch (error) {
-        errorLog('Task expiry failed; will retry', { taskId: id, error: String(error) })
-      }
-    }
-  }
-  private async remove(id: string): Promise<void> {
-    const task = this.records.get(id) ?? this.retiring.get(id)
-    // Eviction releases payload capacity, not the executor's right to obtain
-    // its lost ACK. Keep a small durable proof until the executor confirms it.
-    if (task?.delivery && !taskPending(task) && !task.delivery.outcomeAcknowledged) {
-      await this.syncMarker(this.receiptPath(task.owner, id, task.delivery.executorId), 'a')
-    }
-    if (!this.memory.delete(id)) await unlinkIfPresent(path.join(this.directory, `${id}.json`))
-    this.unindex(id)
-    this.retiring.delete(id)
-    this.wake(id)
-    try {
-      await this.removeOwner(id)
-      // Failed admission has no index entry. Persist its rollback before returning.
-      if (!task) await this.syncDirectory()
-    } catch (error) {
-      this.pendingDeletion.add(id)
-      errorLog('Removed task reservation cleanup failed; will retry', { taskId: id, error: String(error) })
-      throw error
-    }
-  }
-  private receiptPath(owner: string, id: string, executorId: string): string {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid task receipt identity')
-    const hash = createHash('sha256')
-      .update(JSON.stringify([owner, executorId]))
-      .digest('hex')
-    return path.join(this.directory, `${id}.${hash}.receipt`)
-  }
-  acknowledgesRetired(owner: string, id: string, executorId: string): Promise<boolean> {
-    return this.run(async () => {
-      try {
-        await fs.stat(this.receiptPath(owner, id, executorId))
-        return true
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-        throw error
-      }
-    })
-  }
-  acknowledgeOutcome(owner: string, id: string, executorId: string): Promise<boolean> {
-    return this.run(async () => {
-      const previous = await this.current(owner, id)
-      if (previous) {
-        if (previous.owner !== owner || taskPending(previous) || previous.delivery?.executorId !== executorId)
-          return false
-        if (!previous.delivery.outcomeAcknowledged) {
-          const task = await this.read(previous)
-          task.delivery!.outcomeAcknowledged = true
-          await this.store(task)
-        }
-      }
-      // Also remove a proof left by a failed payload deletion. ENOENT makes a
-      // repeated confirmation safe when the final receipt ACK itself was lost.
-      const removed = await unlinkIfPresent(this.receiptPath(owner, id, executorId))
-      // A fresh durable update already flushed the directory. A retry may
-      // still owe a flush for a previous unlink, even if the proof is gone.
-      if (removed || !previous || previous.delivery?.outcomeAcknowledged || this.memory.has(id))
-        await this.syncDirectory()
-      return true
-    })
-  }
-  /** Check and send in the settlement tail: an old snapshot must never offer
-   * execution after the final ACK has allowed the host to forget its receipt. */
-  offer(owner: string, id: string, executorId: string, send: (task: TaskRecord) => void): Promise<void> {
-    return this.run(async () => {
-      const previous = await this.current(owner, id)
-      if (
-        !previous ||
-        previous.owner !== owner ||
-        !taskPending(previous) ||
-        (previous.delivered && !previous.delivery) ||
-        (previous.delivery && previous.delivery.executorId !== executorId)
-      )
-        return
-      let task = previous
-      if (!previous.delivery) {
-        task = { ...previous, delivered: true, delivery: { executorId } }
-        await this.store(task)
-      }
-      send(structuredClone(task))
-    })
-  }
-  /** Legacy hosts accept server-owned Tasks, but cannot deduplicate replays. */
-  offerLegacy(owner: string, id: string, send: (task: TaskRecord) => boolean): Promise<void> {
-    return this.run(async () => {
-      const previous = await this.current(owner, id)
-      if (!previous || previous.owner !== owner || !taskPending(previous) || previous.delivered) return
-      // A legacy host cannot deduplicate a replay, so the command is recorded
-      // as delivered before the send. The marker tells a restart that the
-      // process stopped around the send, where only the host knows the outcome.
-      const sending = { ...previous, delivered: true, legacySending: true }
-      await this.store(sending)
-      const sent = send(structuredClone(sending))
-      const { legacySending: _sending, ...task } = sending
-      await this.store(sent ? task : { ...task, delivered: false })
-    })
-  }
-  private metadata(task: TaskRecord): TaskRecord {
-    const { result, ...metadata } = task
-    if (!result) return metadata
-    const summary = { isError: result.isError, exitCode: result.exitCode }
-    return { ...metadata, result: result.cancelled === true ? { ...summary, cancelled: true } : summary }
-  }
-  // Rename succeeded but the directory flush failed. Retain only metadata
-  // until this task is accessed again. Never replay or overwrite its outcome.
-  private unconfirmed = new Map<string, { task: TaskRecord; size: number }>()
-  private async current(owner: string, id: string) {
-    const pending = this.unconfirmed.get(id)
-    if (pending && pending.task.owner === owner) {
-      await this.syncDirectory()
-      this.index(pending.task, pending.size)
-      this.unconfirmed.delete(id)
-      await this.repairReservation(pending.task)
-    }
-    return this.records.get(id)
-  }
-  private async read(task: TaskRecord): Promise<TaskRecord> {
-    const held = this.memory.get(task.taskId)
-    if (held) return structuredClone(held)
-    if (!task.result) return structuredClone(task)
-    return JSON.parse(await fs.readFile(path.join(this.directory, `${task.taskId}.json`), 'utf8')) as TaskRecord
-  }
-  private cost(task: TaskRecord, size: number): number {
-    // Input is released on settlement, but the full original command is retained.
-    const maximumRecord = TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192
-    return taskPending(task) ? Math.max(size, maximumRecord) : size + (task.resultIssuedAt ? 0 : 128)
-  }
-  private accountedBytes(): number {
-    return this.bytes
-  }
-  /** Retention counts are cleanup targets, not admission limits. Only outcomes
-   * delivered to a client can be evicted; internal reads and executor
-   * acknowledgements do not grant that permission. */
-  private async reclaimIssued(incoming: TaskRecord): Promise<void> {
-    const reservation = this.cost(incoming, Buffer.byteLength(JSON.stringify(incoming)))
-    const globalPressure = () =>
-      this.records.size >= TASK_LIMITS.retained || this.bytes + reservation > TASK_LIMITS.bytes
-    const ownerPressure = () => (this.owners.get(incoming.owner)?.size ?? 0) >= TASK_LIMITS.perOwner
-    if (!globalPressure() && !ownerPressure()) return
-    const evict = async (id: string) => {
-      try {
-        await this.remove(id)
-      } catch (error) {
-        errorLog('Issued task eviction failed; retained for retry', { taskId: id, error: String(error) })
-      }
-    }
-    // Owner pressure visits only that owner's records; global pressure uses a
-    // separate issuance index, including bodies belonging to other owners.
-    if (ownerPressure())
-      for (const id of this.owners.get(incoming.owner) ?? []) {
-        if (!ownerPressure()) break
-        if (this.issued.has(id)) await evict(id)
-      }
-    if (globalPressure())
-      for (const id of this.issued.keys()) {
-        if (!globalPressure()) break
-        await evict(id)
-      }
-  }
-  /** Called by the HTTP consumer boundary, never by response enqueueing. */
-  issue(owner: string, id: string, releaseResult = false): Promise<void> {
-    return this.run(async () => {
-      const previous = await this.current(owner, id)
-      if (!previous || previous.owner !== owner || taskPending(previous)) return
-      if (previous.resultIssuedAt && !releaseResult) return
-      const task = releaseResult ? { ...previous } : await this.read(previous)
-      task.resultIssuedAt ??= new Date(this.now()).toISOString()
-      delete task.resultFetchedAt
-      await this.store(task)
-    })
-  }
-  private checkActive(owner: string): void {
-    // Owner reservations survive payload read failures. Legacy unknown owners
-    // reserve global capacity; their later recovery must pass admission again.
-    const unknownRecords = [...this.unreadable].filter((name) => !this.settledReservations.has(name.slice(0, -5)))
-    const unknown = unknownRecords.length
-    const ownerHash = this.ownerHash(owner)
-    const unknownOwner = unknownRecords.filter(
-      (name) => this.reservationOwners.get(name.slice(0, -5)) === ownerHash,
-    ).length
-    if (this.activeCount + this.inlineOwners.size + unknown >= TASK_LIMITS.active)
-      throw new TaskAdmissionError('active_global')
-    if (
-      (this.activeOwners.get(owner) ?? 0) + (this.inlineCounts.get(owner) ?? 0) + unknownOwner >=
-      TASK_LIMITS.activePerOwner
-    )
-      throw new TaskAdmissionError('active_owner')
-  }
-  // Ordinary SSE calls cannot bypass working limits when durable retention is full.
-  // Their leases are process-local, just like the existing ordinary request path.
-  acquireInline(owner: string): Promise<() => void> {
-    return this.run(async () => {
-      this.checkActive(owner)
-      const id = randomUUID()
-      this.inlineOwners.set(id, owner)
-      this.inlineCounts.set(owner, (this.inlineCounts.get(owner) ?? 0) + 1)
-      return () => {
-        if (this.inlineOwners.delete(id)) {
-          const count = this.inlineCounts.get(owner)! - 1
-          if (count) this.inlineCounts.set(owner, count)
-          else this.inlineCounts.delete(owner)
-        }
-      }
-    })
-  }
-  /** Byte size of `task`, checked against the retained-bytes limit. */
-  private admit(task: TaskRecord, text: string): number {
-    const size = Buffer.byteLength(text)
-    const previous = this.records.get(task.taskId)
-    const previousCost = previous ? this.cost(previous, this.sizes.get(task.taskId)!) : 0
-    if (this.accountedBytes() - previousCost + this.cost(task, size) > TASK_LIMITS.bytes)
-      throw new TaskAdmissionError('retained_bytes')
-    return size
-  }
-  private index(task: TaskRecord, size: number, indexIssued = true): void {
-    const issued = !taskPending(task) && task.resultIssuedAt
-    this.unindex(task.taskId, this.records.get(task.taskId)?.owner === task.owner, !!issued)
-    this.records.set(task.taskId, this.metadata(task))
-    this.sizes.set(task.taskId, size)
-    let owner = this.owners.get(task.owner)
-    if (!owner) this.owners.set(task.owner, (owner = new Set()))
-    owner.add(task.taskId)
-    this.bytes += this.cost(task, size)
-    if (issued && indexIssued) this.issued.set(task.taskId, issued)
-    if (task.status === 'working') {
-      this.activeCount++
-      this.activeOwners.set(task.owner, (this.activeOwners.get(task.owner) ?? 0) + 1)
-    } else this.nextExpiry = Math.min(this.nextExpiry, Date.parse(task.lastUpdatedAt) + task.ttlMs)
-    if (task.status !== 'working') this.wake(task.taskId)
-  }
-  private unindex(id: string, preserveOwner = false, preserveIssued = false): void {
-    const task = this.records.get(id)
-    if (!task) return
-    this.bytes -= this.cost(task, this.sizes.get(id)!)
-    if (task.status === 'working') {
-      this.activeCount--
-      const count = this.activeOwners.get(task.owner)! - 1
-      if (count) this.activeOwners.set(task.owner, count)
-      else this.activeOwners.delete(task.owner)
-    }
-    if (!preserveOwner) {
-      this.unconfirmed.delete(id)
-      const owner = this.owners.get(task.owner)!
-      owner.delete(id)
-      if (!owner.size) this.owners.delete(task.owner)
-    }
-    this.records.delete(id)
-    this.sizes.delete(id)
-    if (!preserveIssued) this.issued.delete(id)
-  }
-  /** Keeps a record that is not on disk in memory; any other goes to disk. */
-  private async store(task: TaskRecord): Promise<void> {
-    if (this.memory.has(task.taskId)) this.hold(task)
-    else await this.save(task)
-  }
-  private hold(task: TaskRecord): void {
-    const size = this.admit(task, JSON.stringify(task))
-    this.memory.set(task.taskId, task)
-    this.index(task, size)
-  }
-  private async save(task: TaskRecord): Promise<void> {
-    const text = JSON.stringify(task)
-    const size = this.admit(task, text)
-    const file = path.join(this.directory, `${task.taskId}.json`)
-    const temporary = temporaryName(file)
-    const newReservation = !this.reservationOwners.has(task.taskId)
-    let published = false
-    try {
-      await prepareTask(temporary, text, this.reserveOwner(task))
-      await fs.rename(temporary, file)
-      published = true
-      // POSIX rename durability needs the directory entry flushed as well.
-      await this.syncDirectory()
-    } catch (error) {
-      if (published) {
-        // A rejected first admission must not reappear on restart. Never remove an existing record.
-        const previous = this.records.get(task.taskId)
-        if (!previous) await this.remove(task.taskId).catch(() => this.pendingDeletion.add(task.taskId))
-        else if (taskPending(previous) && !taskPending(task))
-          this.unconfirmed.set(task.taskId, { task: this.metadata(task), size })
-      } else {
-        try {
-          await unlinkIfPresent(temporary)
-        } finally {
-          if (newReservation) await this.removeOwner(task.taskId)
-        }
-      }
-      throw error
-    }
-    // The result is readable even if auxiliary metadata fails. The caller does
-    // not acknowledge settlement until the durable capacity release succeeds.
-    this.index(task, size)
-    if (task.status !== 'working') await this.repairReservation(task)
-  }
-  private ownerHash(owner: string): string {
-    return createHash('sha256').update(owner).digest('hex')
-  }
-  private async reserveOwner(task: TaskRecord): Promise<void> {
-    const hash = this.ownerHash(task.owner)
-    const known = this.reservationOwners.get(task.taskId)
-    if (known) {
-      if (known !== hash) throw new Error('Task owner reservation mismatch')
-      return
-    }
-    const file = path.join(this.directory, `${task.taskId}.${hash}.owner`)
-    try {
-      await this.syncMarker(file, 'w')
-    } catch (error) {
-      // The path is known before the in-memory reservation exists.
-      await unlinkIfPresent(file).catch((cleanupError) => {
-        errorLog('Task reservation rollback failed', { file, error: String(cleanupError) })
-        this.scheduleMaintenance(file, async () => {
-          await unlinkIfPresent(file)
-        })
-      })
-      throw error
-    }
-    this.reservationOwners.set(task.taskId, hash)
-  }
-  // Empty markers have no pending payload writes once open completes.
-  private async syncMarker(file: string, flags: 'a' | 'w'): Promise<void> {
-    const handle = await fs.open(file, flags, 0o600)
-    try {
-      await awaitBoth(handle.sync(), this.syncDirectory())
-    } finally {
-      await handle.close()
-    }
-  }
-  private async syncDirectory(): Promise<void> {
-    if (process.platform !== 'win32') {
-      const directory = await fs.open(this.directory, 'r')
-      try {
-        await directory.sync()
-      } finally {
-        await directory.close()
-      }
-    }
-  }
-  private async repairReservation(task: TaskRecord): Promise<void> {
-    await this.reserveOwner(task)
-    if (task.status === 'working' || this.settledReservations.has(task.taskId)) return
-    const prefix = path.join(this.directory, `${task.taskId}.${this.ownerHash(task.owner)}`)
-    try {
-      await fs.rename(prefix + '.owner', prefix + '.settled')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      // A previous rename may have succeeded before directory sync failed.
-      await fs.stat(prefix + '.settled')
-    }
-    await this.syncDirectory()
-    this.settledReservations.add(task.taskId)
-  }
-  private async removeOwner(id: string): Promise<void> {
-    const hash = this.reservationOwners.get(id)
-    if (!hash) return
-    for (const suffix of ['owner', 'settled'])
-      await unlinkIfPresent(path.join(this.directory, `${id}.${hash}.${suffix}`))
-    this.reservationOwners.delete(id)
-    this.settledReservations.delete(id)
-  }
-  private wake(id: string): void {
-    const waiters = this.settledWaiters.get(id)
-    if (!waiters) return
-    this.settledWaiters.delete(id)
-    for (const wake of waiters) wake()
-  }
-  /** Calls `wake` once when the task is saved in a terminal state; returns the
-   *  unsubscribe. Callers re-read the record afterwards, so a spurious wake is safe. */
-  onSettled(id: string, wake: () => void): () => void {
-    let waiters = this.settledWaiters.get(id)
-    if (!waiters) this.settledWaiters.set(id, (waiters = new Set()))
-    waiters.add(wake)
-    return () => {
-      waiters!.delete(wake)
-      if (waiters!.size === 0 && this.settledWaiters.get(id) === waiters) this.settledWaiters.delete(id)
-    }
   }
   /** Admits a task. A non-durable one lives in memory until `persist`; a
    *  server restart forgets it, as it forgets an ordinary inline call. */
@@ -616,48 +58,34 @@ export class McpTaskStore {
     return this.run(async () => {
       const inputBytes = Buffer.byteLength(JSON.stringify(input))
       if (inputBytes > TASK_LIMITS.inputBytes) throw new TaskAdmissionError('input_bytes')
-      this.checkActive(owner)
-      const timestamp = new Date(this.now()).toISOString()
-      const task: TaskRecord = {
-        taskId: randomUUID(),
-        owner,
-        toolName,
-        input,
-        status: 'working',
-        createdAt: timestamp,
-        lastUpdatedAt: timestamp,
-        ttlMs: TASK_LIMITS.ttlMs,
-        pollIntervalMs: 2000,
-        background: input.run_in_background === true,
-        command: typeof input.command === 'string' ? input.command.slice(0, 512) : toolName,
-        description: typeof input.description === 'string' ? input.description.slice(0, 1024) : undefined,
-        executionDeadlineMs:
-          this.now() + (input.run_in_background === true ? TASK_LIMITS.backgroundExecutionMs : TASK_LIMITS.executionMs),
-      }
-      await this.reclaimIssued(task)
-      if (options.durable === false) this.hold(task)
-      else await this.save(task)
+      this.ledger.checkActive(owner, this.recovery.heldBy(owner))
+      const task = newTask(owner, toolName, input, this.now())
+      await this.retention.makeRoom(task)
+      if (options.durable === false) this.bodies.hold(task)
+      else await this.bodies.save(task)
       return structuredClone(task)
+    })
+  }
+  // Ordinary SSE calls cannot bypass working limits when durable retention is full.
+  // Their leases are process-local, just like the existing ordinary request path.
+  acquireInline(owner: string): Promise<() => void> {
+    return this.run(async () => {
+      this.ledger.checkActive(owner, this.recovery.heldBy(owner))
+      return this.ledger.holdInline(owner)
     })
   }
   /** Writes an in-memory task to disk after applying `change`, so it survives a
    *  server restart from then on. A task already on disk is just updated. */
   persist(owner: string, id: string, change: (task: TaskRecord) => void): Promise<TaskRecord | undefined> {
     return this.run(async () => {
-      const held = this.memory.get(id)
-      if (!held || held.owner !== owner) return this.change(owner, id, change)
+      const held = this.bodies.held(id)
+      if (!held || held.owner !== owner) return this.bodies.change(owner, id, change)
       const task = structuredClone(held)
       if (task.status === 'working') {
         change(task)
         task.lastUpdatedAt = new Date(this.now()).toISOString()
       }
-      this.memory.delete(id)
-      try {
-        await this.save(task)
-      } catch (error) {
-        this.memory.set(id, held)
-        throw error
-      }
+      await this.bodies.moveToDisk(held, task)
       return structuredClone(task)
     })
   }
@@ -665,17 +93,23 @@ export class McpTaskStore {
    *  inline; its metadata stays listed until the record expires. */
   release(owner: string, id: string): Promise<void> {
     return this.run(async () => {
-      const held = this.memory.get(id)
-      if (held?.owner === owner && held.status !== 'working') this.memory.set(id, this.metadata(held))
+      const held = this.bodies.held(id)
+      if (held?.owner === owner && held.status !== 'working') this.bodies.dropResult(held)
     })
   }
   /** Whether the task's record is on disk (false for an in-memory or unknown task). */
   isDurable(id: string): boolean {
-    return this.records.has(id) && !this.memory.has(id)
+    return this.ledger.records.has(id) && !this.bodies.held(id)
+  }
+  onSettled(id: string, wake: () => void): () => void {
+    return this.ledger.onSettled(id, wake)
+  }
+  update(owner: string, id: string, change: (task: TaskRecord) => void | false): Promise<TaskRecord | undefined> {
+    return this.run(() => this.bodies.change(owner, id, change))
   }
   private async readOwned(owner: string, id: string): Promise<TaskRecord | undefined> {
-    const task = await this.current(owner, id)
-    return task?.owner === owner ? this.read(task) : undefined
+    const task = await this.bodies.current(owner, id)
+    return task?.owner === owner ? this.bodies.read(task) : undefined
   }
   get(owner: string, id: string): Promise<TaskRecord | undefined> {
     return this.run(() => this.readOwned(owner, id))
@@ -696,7 +130,7 @@ export class McpTaskStore {
   // second check only needs liveness, even for a multi-megabyte command.
   permissionSnapshot(owner: string, id: string, includeInput: boolean) {
     return this.run(async () => {
-      const task = await this.current(owner, id)
+      const task = await this.bodies.current(owner, id)
       if (
         task?.owner !== owner ||
         task.status !== 'working' ||
@@ -709,27 +143,29 @@ export class McpTaskStore {
     })
   }
   hasWorkingOwner(owner: string): boolean {
-    return (this.activeOwners.get(owner) ?? 0) > 0
+    return this.ledger.isActive(owner)
   }
   workingIds(owner: string, ids: readonly string[]): Promise<Set<string>> {
     return this.run(async () => {
       const active = new Set<string>()
       for (const id of ids) {
-        const task = this.records.get(id)
+        const task = this.ledger.records.get(id)
         if (task?.owner === owner && taskPending(task)) active.add(id)
       }
       return active
     })
   }
   working(): Promise<TaskRecord[]> {
-    return this.run(async () => [...this.records.values()].filter(taskPending).map((task) => structuredClone(task)))
+    return this.run(async () =>
+      [...this.ledger.records.values()].filter(taskPending).map((task) => structuredClone(task)),
+    )
   }
   // Project metadata without copying retained result bodies on every UI poll.
   commands(owner: string) {
     return this.run(async () => {
       const rows: ReturnType<typeof commandRow>[] = []
-      for (const id of this.owners.get(owner) ?? []) {
-        const task = this.records.get(id)
+      for (const id of this.ledger.owned(owner)) {
+        const task = this.ledger.records.get(id)
         if (task?.owner === owner && !task.hiddenFromCommands) rows.push(commandRow(task))
       }
       return rows
@@ -737,68 +173,29 @@ export class McpTaskStore {
   }
   clearCommands(owner: string): Promise<void> {
     return this.run(async () => {
-      for (const task of this.records.values()) {
+      for (const task of this.ledger.records.values()) {
         if (task.owner !== owner || taskPending(task) || task.hiddenFromCommands) continue
-        await this.store({
-          ...(await this.read(task)),
-          hiddenFromCommands: true,
-        })
+        await this.bodies.store({ ...(await this.bodies.read(task)), hiddenFromCommands: true })
       }
     })
   }
-  update(owner: string, id: string, change: (task: TaskRecord) => void | false): Promise<TaskRecord | undefined> {
-    return this.run(() => this.change(owner, id, change))
+  offer(owner: string, id: string, executorId: string, send: (task: TaskRecord) => void): Promise<void> {
+    return this.run(() => this.delivery.offer(owner, id, executorId, send))
   }
-  private async change(
-    owner: string,
-    id: string,
-    change: (task: TaskRecord) => void | false,
-  ): Promise<TaskRecord | undefined> {
-    const previous = await this.current(owner, id)
-    if (!previous || previous.owner !== owner) return undefined
-    if (!taskPending(previous)) return this.read(previous)
-    const task = structuredClone(this.memory.get(id) ?? previous)
-    if (change(task) === false) return undefined
-    // Every terminal path releases input, including execution deadlines.
-    if (task.status !== 'working' && typeof previous.input.command === 'string') task.command = previous.input.command
-    task.lastUpdatedAt = new Date(this.now()).toISOString()
-    await this.store(task)
-    return structuredClone(task)
+  offerLegacy(owner: string, id: string, send: (task: TaskRecord) => boolean): Promise<void> {
+    return this.run(() => this.delivery.offerLegacy(owner, id, send))
   }
-  settle(
-    owner: string,
-    id: string,
-    result: unknown,
-    denied?: string,
-    executorId?: string,
-    publish?: (task: TaskRecord) => void,
-  ): Promise<TaskRecord | undefined> {
-    return this.run(async () => {
-      const previous = await this.current(owner, id)
-      if (!previous || previous.owner !== owner || (previous.delivery && previous.delivery.executorId !== executorId))
-        return undefined
-      if (taskPending(previous)) this.pendingPublication.add(id)
-      if (!taskPending(previous) && !this.memory.has(id)) {
-        // Retry the durability boundary even when JSON was published by an
-        // earlier attempt. An ACK can never precede this marker's sync.
-        await this.repairReservation(previous)
-      }
-      const settled = await this.change(owner, id, (task) => {
-        if (denied) {
-          task.status = 'failed'
-          task.error = { code: -32000, message: denied.slice(0, 1024) }
-          task.input = {}
-          return
-        }
-        task.result = taskResult(result, TASK_LIMITS.resultBytes)
-        task.status = task.cancelRequested && task.result.cancelled === true ? 'cancelled' : 'completed'
-        task.input = {}
-      })
-      if (settled && this.pendingPublication.has(id)) {
-        publish?.(settled)
-        this.pendingPublication.delete(id)
-      }
-      return settled
-    })
+  settle(...outcome: Parameters<TaskDelivery['settle']>): Promise<TaskRecord | undefined> {
+    return this.run(() => this.delivery.settle(...outcome))
+  }
+  /** Called by the HTTP consumer boundary, never by response enqueueing. */
+  issue(owner: string, id: string, releaseResult = false): Promise<void> {
+    return this.run(() => this.delivery.issue(owner, id, releaseResult))
+  }
+  acknowledgeOutcome(owner: string, id: string, executorId: string): Promise<boolean> {
+    return this.run(() => this.delivery.acknowledgeOutcome(owner, id, executorId))
+  }
+  acknowledgesRetired(owner: string, id: string, executorId: string): Promise<boolean> {
+    return this.run(() => this.markers.hasReceipt(owner, id, executorId))
   }
 }

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
 import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
+import { partsOf } from './mcp-task-store.test-support'
 import { writeTaskHistory } from '../../../test-support/task-history'
 
 let directory: string
@@ -69,7 +70,7 @@ it('recovers 5,000 randomly dated issued results with bounded comparisons and no
     String.prototype.localeCompare = compare
   }
   expect(comparisons).toBeLessThan(count * Math.ceil(Math.log2(count)) * 4)
-  const issued = (store as unknown as { issued: { keys(): IterableIterator<string> } }).issued
+  const issued = partsOf(store).ledger.issued
   expect([...issued.keys()]).toEqual(tasks.map((task) => task.taskId))
   // A backwards clock may insert in the middle; no iterator over the retained
   // index is allowed just to insert one record (the reviewed Map spread did so).
@@ -106,7 +107,7 @@ it.each(
   }
   // Count actual iterator visits, rather than wall time on the shared machine.
   let visits = 0
-  const records = (store as unknown as { records: Map<string, unknown> }).records
+  const records = partsOf(store).ledger.records as Map<string, unknown>
   const values = records.values.bind(records)
   const keys = records.keys.bind(records)
   vi.spyOn(records, 'values').mockImplementation(function* () {
@@ -133,7 +134,7 @@ it.each(
   visits = 0
   if (pressure === 'owner-count') TASK_LIMITS.perOwner = count
   if (pressure === 'global-count') TASK_LIMITS.retained = 2 * count + 1
-  if (pressure === 'bytes') TASK_LIMITS.bytes = (store as unknown as { bytes: number }).bytes + 1
+  if (pressure === 'bytes') TASK_LIMITS.bytes = partsOf(store).ledger.bytes + 1
   const admission = store.create('owner', 'Bash', {}, { durable: false })
   if (pressure === 'bytes') await expect(admission).rejects.toThrow()
   else await admission
@@ -158,8 +159,7 @@ it.each(
     if (restart) store = new McpTaskStore(directory, () => clock)
     await store.get(unread.owner, unread.taskId) // load the recovered index
     if (pressure === 'bytes')
-      TASK_LIMITS.bytes =
-        (store as unknown as { bytes: number }).bytes + TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8191
+      TASK_LIMITS.bytes = partsOf(store).ledger.bytes + TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8191
     if (pressure === 'global-count') TASK_LIMITS.retained = 3
     if (pressure === 'owner-count') TASK_LIMITS.perOwner = 1
     const owner = pressure === 'owner-count' ? first.owner : 'new-conversation'
