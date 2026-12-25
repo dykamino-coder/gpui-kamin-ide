@@ -25,7 +25,7 @@ import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } 
 import { pendingNativeDelivery } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { deferSessionPublication } from './session-publication'
-import { parseOscSessionTitle } from './session-title'
+import { terminalTitle } from './title-author'
 import { publishSessionTitle } from './session-title-publication'
 export { publishSessionTitle } from './session-title-publication'
 import { registeredTimers } from '../utils/registered-timers'
@@ -577,7 +577,7 @@ export function attachOutputDebounce(session: PtySession): void {
             isWorking,
           })
 
-        const parsedTitle = parseOscSessionTitle(rawOscTitle)
+        const parsedTitle = terminalTitle(session, rawOscTitle)
         if (parsedTitle) {
           publishSessionTitle(session, parsedTitle, 'osc')
         }
