@@ -8,8 +8,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Hono } from 'hono'
 import { debugLog } from '../logging'
-import { withUserSyncLock } from './lock'
-import { createSyncRoutes, requireOwnedToken } from './routes'
+import { withSyncSnapshotLock } from './lock'
+import { requireOwnedToken } from './access'
+import { createSyncRoutes } from './routes'
 import { registerDownloadMirrorRoute } from './download-mirrors'
 import { registerCompatibilityRoute } from './plugin-compatibility'
 import { recordSyncOff, resolveSyncBase } from './storage'
@@ -44,7 +45,7 @@ export function createSyncApi(): Hono {
     const authError = await requireOwnedToken(c)
     if (authError) return authError
     const hash = c.req.param('tokenId')
-    const removed = await withUserSyncLock(hash, async () => {
+    const removed = await withSyncSnapshotLock(hash, async () => {
       const count = removeSyncSnapshots(hash)
       // Missing snapshots of this token now mean the owner's choice (storage.ts).
       recordSyncOff(hash)

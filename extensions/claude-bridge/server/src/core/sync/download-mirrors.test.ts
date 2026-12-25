@@ -6,7 +6,7 @@ import { primeSettingsCache } from '../config/settings'
 import { registerDownloadMirrorRoute } from './download-mirrors'
 
 const { requireOwnedToken, getDb } = vi.hoisted(() => ({ requireOwnedToken: vi.fn(), getDb: vi.fn() }))
-vi.mock('./routes', () => ({ requireOwnedToken }))
+vi.mock('./access', () => ({ requireOwnedToken }))
 vi.mock('../stats/database/lifecycle', () => ({ getDb }))
 
 it('persists admin changes in DuckDB and gives the owner only the current mirror without caching', async () => {

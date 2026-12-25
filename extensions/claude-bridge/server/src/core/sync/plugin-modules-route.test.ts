@@ -16,7 +16,9 @@ vi.mock('../auth/tokens', () => ({
 vi.mock('../pty/session-core', () => ({ getAllSessions: () => [] }))
 vi.mock('../pty/session-settings', () => ({ refreshSessionSkills: vi.fn() }))
 
-import { createSyncRoutes, getUserSyncDir, tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createSyncRoutes } from './routes'
+import { getUserSyncDir } from './storage'
 
 afterEach(() => {
   fs.rmSync(process.env.BRIDGE_SYNC_BASE!, { recursive: true, force: true })

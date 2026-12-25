@@ -16,17 +16,11 @@ async function* files(dir: string, prefix = ''): AsyncGenerator<[string, string]
   }
 }
 
-/** Only status requests need the full contents of the previous snapshot. */
-export async function readFileMap(baseDir: string): Promise<Record<string, string>> {
-  const result: Record<string, string> = Object.create(null)
-  for await (const [relative, file] of files(baseDir)) {
-    try {
-      result[relative] = await fsp.readFile(file, 'utf-8')
-    } catch {
-      // Status has always omitted unreadable files.
-    }
-  }
-  return result
+export async function countFiles(baseDir: string): Promise<number> {
+  let count = 0
+  const walk = files(baseDir)
+  while (!(await walk.next()).done) count++
+  return count
 }
 
 /** Compare one file at a time and stop on the first difference. Only open

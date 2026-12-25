@@ -86,7 +86,7 @@ import { initSchema } from '../stats/database/schema'
 import { startRollupBuild } from '../stats/database/rollup'
 import { contracts, createSpecification, registeredContracts, openApiPath, contractMiddleware } from '../api/registry'
 import { resolveToken } from '../auth/tokens'
-import { tokenHash } from '../sync/routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { generateSyntheticStats } from '../stats/database/synthetic-stats'
 
 let instance: DuckDBInstance

@@ -24,7 +24,7 @@ import type { HookHandler, HookMatcher, HookSource } from '../hooks/types'
 import { antigravityAgentReport } from '../pty/antigravity-agent'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import { parseUserFrontmatter } from '../user-frontmatter'
-import { requireOwnedToken } from './routes'
+import { requireOwnedToken } from './access'
 
 /** Fields Claude ignores in a plugin's agent (code.claude.com, plugin components). */
 const CLAUDE_PLUGIN_IGNORED = ['permissionMode', 'hooks', 'mcpServers', 'initialPrompt']

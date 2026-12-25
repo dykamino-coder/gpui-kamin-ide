@@ -23,7 +23,8 @@ vi.mock('../pty/session-core', () => ({ getAllSessions: () => fixture.sessions }
 vi.mock('../pty/session-settings', () => ({ refreshSessionSkills: fixture.refresh }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 
-import { createSyncRoutes, tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createSyncRoutes } from './routes'
 import { recordSkillsSnapshot } from './skills-reload-telemetry'
 import {
   clearSessionInputState,
@@ -33,7 +34,6 @@ import {
 } from '../pty/session-input-coordinator'
 import fs from 'node:fs'
 import path from 'node:path'
-
 let app: ReturnType<typeof createSyncRoutes>
 let sequence = 0
 let owner: string
