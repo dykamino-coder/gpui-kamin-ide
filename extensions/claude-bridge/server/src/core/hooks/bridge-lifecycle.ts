@@ -6,7 +6,7 @@
 import { isRecord as record } from '../utils/is-record'
 import type { PtySession } from '../types/pty'
 import { typedPrompt } from './hook-context'
-import { takeWake } from './background-hooks'
+import { takeWake } from './hook-wake'
 import {
   basePayload,
   bridgeHooks,

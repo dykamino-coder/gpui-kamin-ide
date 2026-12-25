@@ -1,7 +1,6 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
-import { isKnownTaskStatus } from '@kamin/bridge-contracts/task-notification'
-import { parseHookWake, parseTaskNotification } from './task-notification'
+import { isKnownTaskStatus, parseHookWake, parseTaskNotification } from '@kamin/bridge-contracts/task-notification'
 import { CollapsibleBlock } from './CollapsibleBlock'
 import { JsonlToolResult } from './JsonlToolResult'
 

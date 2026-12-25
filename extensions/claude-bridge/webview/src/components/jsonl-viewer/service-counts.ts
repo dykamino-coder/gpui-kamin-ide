@@ -1,7 +1,7 @@
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { members } from './turn-step-rows'
-import { parseTaskNotification, taskNotificationText } from './task-notification'
+import { parseTaskNotification, taskNotificationText } from '@kamin/bridge-contracts/task-notification'
 
 /** Service summaries share the same provenance classifier as conversation counts. */
 export function serviceCounts(rows: readonly JsonlEntryData[]) {

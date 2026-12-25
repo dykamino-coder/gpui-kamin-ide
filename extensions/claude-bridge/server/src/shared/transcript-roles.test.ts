@@ -7,7 +7,7 @@ import {
   PEER_PREFIX,
 } from '@kamin/bridge-contracts/transcript-roles'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
-import { wakeText } from '../core/hooks/background-hooks'
+import { wakeText } from '../core/hooks/hook-wake'
 import { deriveTitleFromEntries } from '../core/pty/session-rename'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { extractTranscriptTitle, acceptSessionTitle, carrySessionTitle } from '../core/pty/session-title'

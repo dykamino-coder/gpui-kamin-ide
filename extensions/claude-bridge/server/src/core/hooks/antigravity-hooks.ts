@@ -1,4 +1,5 @@
-import { callHook, takeWake } from './background-hooks'
+import { callHook } from './background-hooks'
+import { takeWake } from './hook-wake'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'

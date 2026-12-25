@@ -7,13 +7,13 @@ import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { codexSubagentHooks } from './codex-subagent-hooks'
-import * as background from './background-hooks'
+import * as wake from './hook-wake'
 import type { HookSettings } from './types'
 
 const state = vi.hoisted(() => ({ dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
 
-const takeWake = vi.spyOn(background, 'takeWake')
+const takeWake = vi.spyOn(wake, 'takeWake')
 const ok = { stdout: '', stderr: '', exitCode: 0, outcome: 'success' as const, durationMs: 1 }
 const session = { id: 'lifecycle', cwd: '/work', tokenId: 'token' } as unknown as PtySession
 const command = (name: string) => ({ type: 'command' as const, command: name })

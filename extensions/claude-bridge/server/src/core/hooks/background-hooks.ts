@@ -8,11 +8,11 @@
 // CLI starts itself goes to the dispatcher (cli-webhook.ts): the CLI waits for it.
 import { noteForModel, pendingModelNotes, tellModel } from '../pty/model-notes'
 import { getSession } from '../pty/session-registry'
-import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
 import { isRecord } from '../utils/is-record'
 import { dispatchHook } from './dispatcher'
 import { runsInBackground } from './hook-capabilities'
+import { wakeText } from './hook-wake'
 import { openClientWs } from './reattach-wait'
 import { getHook } from './registry'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
@@ -37,22 +37,12 @@ export async function callHook(...call: Parameters<typeof dispatchHook>): Promis
   return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
 }
 
-/** The chats whose running or next turn a hook asked for. */
-const woken = new WeakSet<PtySession>()
-
-/** Whether the turn that ends was asked for by a hook: its Stop hooks are told
- *  so (`stop_hook_active`), or one that always asks would never let the chat rest. */
-export function takeWake(session: PtySession): boolean {
-  return woken.delete(session)
-}
-
 async function deliver(hook: RegisteredHook, payload: HookInputPayload, result: HookExecutionResult): Promise<void> {
   const session = getSession(hook.sessionId)
   if (!session || session.teardown || hook.handler.type !== 'command') return
   const name = payload.tool_name ? `${hook.event}:${String(payload.tool_name)}` : hook.event
   if (hook.handler.asyncRewake) {
     if (result.exitCode !== 2) return
-    woken.add(session)
     // Loaded here: the way to the chat's input imports the hooks.
     const { submitText } = await import('../pty/session-calls')
     submitText(session.id, wakeText(name, result.stderr.trim() || result.stdout.trim()))
@@ -67,18 +57,6 @@ async function deliver(hook: RegisteredHook, payload: HookInputPayload, result: 
       tellModel(session.id, line)
     else noteForModel(session.id, 'Bridge note: more output of background hooks before this message was left out.')
   }
-}
-
-/** The CLI's own message for it, so the chat draws it the same on every engine. */
-export function wakeText(name: string, text: string): string {
-  return [
-    '<task-notification>',
-    '<summary>Stop hook feedback</summary>',
-    '</task-notification>',
-    '<system-reminder>',
-    `Stop hook blocking error from command "${name}": ${text}`,
-    '</system-reminder>',
-  ].join('\n')
 }
 
 /** What a hook's JSON adds for the model: the whole output, or a line of it. */

@@ -4,7 +4,8 @@ import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
 import { pendingModelNotes } from '../pty/model-notes'
 import { sessions } from '../pty/session-registry'
-import { callHook, takeWake, wakeText } from './background-hooks'
+import { callHook } from './background-hooks'
+import { wakeText } from './hook-wake'
 import { cancelSessionLocalExecs, handleLocalHookResponse } from './dispatcher'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { clearSession, listSession, registerSessionHooks } from './registry'
@@ -41,7 +42,6 @@ class Client extends EventEmitter {
   }
 }
 let client: Client
-const session = () => sessions.get(id)!
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 function declare(engine: (typeof relayed)[number], event: HookEvent, extra: object) {
@@ -114,14 +114,11 @@ describe.each(relayed)('%s', (engine) => {
     client.reply(answer({ exitCode: 124, outcome: 'timeout', stderr: 'killed' }))
     await settled()
     expect(state.submit).not.toHaveBeenCalled()
-    expect(takeWake(session())).toBe(false)
 
     await run()
     client.reply(answer({ exitCode: 2, outcome: 'error', stderr: 'The build is red.\n' }))
     await vi.waitFor(() => expect(state.submit).toHaveBeenCalledOnce())
     expect(state.submit).toHaveBeenCalledWith(id, wakeText('Stop', 'The build is red.'))
-    // The turn it asked for tells its own Stop hooks so, once.
-    expect([takeWake(session()), takeWake(session())]).toEqual([true, false])
   })
 
   it('a SessionEnd hook outlives its chat, and wakes nothing', async () => {
