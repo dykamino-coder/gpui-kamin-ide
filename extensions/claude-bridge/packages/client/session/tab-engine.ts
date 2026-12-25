@@ -165,6 +165,11 @@ export class TabEngine implements StartFields {
   noteSessionInfo(effort: string | null | undefined, model: string | null | undefined, frame: { type: string }): void {
     // Снимок для claude-bridge.getSessionInfo (тест-команды).
     if (effort) this.lastEffort = effort
+    else if (effort === null) {
+      // The model runs without a level: a reconnect must not ask for the old one.
+      this.lastEffort = null
+      this.host.config = { ...this.host.config, effort: undefined }
+    }
     // The server queues changes at its CLI startup gate. Send before
     // notifyAuthenticated drains the user's first message into that gate.
     if (this.unsentEffort && (frame.type === 'session:created' || frame.type === 'session:started')) {

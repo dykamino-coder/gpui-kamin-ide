@@ -6,7 +6,8 @@ interface Settings {
   effort?: string
 }
 
-/** What a session says it runs with; null: without one. */
+/** What a session says it runs with. An effort of null means the model runs
+ *  without a level, so the previous one goes; a null model is not known yet. */
 interface Report {
   engine?: AgentEngine | undefined
   model?: string | null | undefined
@@ -21,6 +22,6 @@ export function sessionSettings(current: Settings, report: Report): Settings {
   return {
     engine,
     model: report.model ?? (changed ? undefined : current.model),
-    effort: report.effort ?? (changed ? undefined : current.effort),
+    effort: report.effort === null ? undefined : (report.effort ?? (changed ? undefined : current.effort)),
   }
 }
