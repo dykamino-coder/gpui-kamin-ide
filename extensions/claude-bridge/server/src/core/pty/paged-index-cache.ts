@@ -27,7 +27,7 @@ type Snapshot = {
   version: string
   stamp: Stamp
   digest: string
-  titles: Partial<Record<'custom' | 'ai' | 'prompt', Span>>
+  titles: Partial<Record<'custom' | 'ai' | 'prompt' | 'refused', Span>>
   agents: Span[]
   tasks: ReturnType<SegmentIndexBuilder['taskCheckpoint']>
   segments: ReturnType<SegmentIndexBuilder['checkpoint']>
@@ -56,12 +56,13 @@ export class PagedIndexCache {
     private readonly publisher: ConversationCostPublisher,
     private readonly store: PagedIndexStore,
     private readonly version: string,
-    private readonly title: (entry: JsonlEntry) => void,
+    /** `refused`: the record's name is not the chat's (title-author.ts). */
+    private readonly title: (entry: JsonlEntry, refused?: boolean) => void,
   ) {}
 
   noteTitle(source: string, start: number, end: number): void {
     if (source === 'prompt') this.titles.prompt ??= [start, end]
-    if (source === 'ai' || source === 'custom') this.titles[source] = [start, end]
+    if (source === 'ai' || source === 'custom' || source === 'refused') this.titles[source] = [start, end]
   }
 
   noteAgent(start: number, end: number): void {
@@ -125,7 +126,8 @@ export class PagedIndexCache {
       }
       const titleSpan = saved.titles.custom ?? saved.titles.ai ?? saved.titles.prompt
       let title: JsonlEntry | undefined
-      if (titleSpan || saved.agents.length || saved.tasks.spans.length) {
+      let refused: JsonlEntry | undefined
+      if (titleSpan || saved.titles.refused || saved.agents.length || saved.tasks.spans.length) {
         // Keep one descriptor for sparse reads. Bound both the batch size and
         // total bytes, and feed lifecycle events in their original order.
         const fd = await open(file, 'r')
@@ -149,6 +151,7 @@ export class PagedIndexCache {
           const calls = new Set(saved.tasks.calls)
           await replay(saved.tasks.spans, (entry, span) => builder.replayTask(entry, span, calls))
           if (titleSpan) title = await read(fd, titleSpan)
+          if (saved.titles.refused) refused = await read(fd, saved.titles.refused)
         } finally {
           await fd.close()
         }
@@ -164,12 +167,11 @@ export class PagedIndexCache {
       this.titles = saved.titles
       this.base = end
       // The counters above are committed. A notification failure cannot rewind them.
-      if (title) {
-        try {
-          this.title(title)
-        } catch {
-          // A disconnected client will read its title at the next attach.
-        }
+      try {
+        if (refused) this.title(refused, true)
+        if (title) this.title(title)
+      } catch {
+        // A disconnected client will read its title at the next attach.
       }
       return { builder, end }
     } catch {

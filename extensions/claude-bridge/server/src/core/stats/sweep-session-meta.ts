@@ -4,7 +4,9 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import type { CostState } from '@kamin/bridge-contracts/engine-cost-projection'
 import { warnLog } from '../logging'
+import type { TranscriptUserRow } from '@kamin/bridge-contracts/transcript-roles'
 import { isIdeCachedTitle } from '../pty/session-title'
+import { titleAskerAfter } from '../pty/title-author'
 
 /** Enough of a first message to name a chat by. */
 const FALLBACK_TITLE_CHARS = 60
@@ -36,7 +38,7 @@ function snapshotsOf(stored: string | null): number[] {
   }
 }
 
-interface TitleRecord {
+interface TitleRecord extends Omit<TranscriptUserRow, 'type'> {
   type?: unknown
   aiTitle?: unknown
   customTitle?: unknown
@@ -81,13 +83,15 @@ export class SessionMeta {
    *  gave wins over a generated one, and that over the first message. */
   takeTitle(record: TitleRecord): boolean {
     const { type, aiTitle, customTitle } = record
+    this.state.titleAsker = titleAskerAfter(this.state.titleAsker, record as TranscriptUserRow)
     if (type === 'custom-title' && typeof customTitle === 'string' && customTitle) {
       this.rename(customTitle)
       this.state.titleSource = 'custom'
       return true
     }
     if (type !== 'ai-title' || typeof aiTitle !== 'string' || !aiTitle) return false
-    if (this.state.titleSource !== 'custom' && !isIdeCachedTitle(record)) {
+    const named = this.state.titleSource === 'custom' || this.state.titleAsker === 'other'
+    if (!named && !isIdeCachedTitle(record)) {
       this.rename(aiTitle)
       this.state.titleSource = 'ai'
     }
