@@ -81,12 +81,14 @@ export interface ExternalMcpServerConfig {
   /** Working directory for stdio spawn (mirrors CLI's `workingDirectory`). */
   workingDirectory?: string
   enabled: boolean
-  /** True if this server was auto-discovered from local Claude settings */
+  /** Found in a file: the person's own, a plugin's or a project's. */
   autoDiscovered?: boolean
   /** Source path of the .mcp.json file (for auto-discovered servers) */
   sourcePath?: string
-  /** Where this server config came from */
-  sourceType?: 'plugin' | 'claude-config' | 'project'
+  /** Where this server config came from; `user`: the person's own. */
+  sourceType?: 'plugin' | 'user' | 'project'
+  /** Its file says `disabled`: it is off until the person turns it on. */
+  offInFile?: boolean
   /** Folder of the project the server belongs to: only the chats inside it see the server. */
   projectRoot?: string
   /** A server that came with the project's files: it starts only once the person agreed. */

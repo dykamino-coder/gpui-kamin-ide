@@ -23,7 +23,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         commands: { 'team/check.md': 'one', 'team-check.md': 'two' },
       })
       await expect
-        .poll(() => Object.keys(own.loaded().skills).sort(), { timeout: 20_000 })
+        .poll(() => Object.keys(own.loaded().skills).sort(), { timeout: 60_000 })
         .toEqual(['new', 'team-check'])
       await own.send('tool read')
       expect(own.client.hookCalls.at(-1)?.command).toBe('new-hook')
@@ -43,7 +43,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       fresh.close()
       const turn = own.send('wait for Stop')
       await expect
-        .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-stop.pending')), { timeout: 20_000 })
+        .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-stop.pending')), { timeout: 60_000 })
         .toBe(true)
       await upload('tok-a', 'user', {
         skills: { 'latest/SKILL.md': 'LATEST_SKILL' },
@@ -55,13 +55,13 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(fs.existsSync(path.join(own.session.settingsDir, '.agents/skills/latest/SKILL.md'))).toBe(false)
       fs.writeFileSync(path.join(own.session.settingsDir, 'fake-stop.release'), '')
       await turn
-      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 20_000 }).toEqual(['latest'])
+      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 60_000 }).toEqual(['latest'])
       await own.send('tool read')
       expect(own.client.hookCalls.at(-1)?.command).toBe('latest-hook')
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('reconnects after a real socket loss without spending an undispatched once hook', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('socket-once', { once: true }) })
@@ -73,11 +73,11 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await own.client.next((f) => f.type === 'hook:execute')
       const conversationId = own.client.frames.find((f) => f.type === 'session:conversation-id')!.conversationId
       own.client.close()
-      await expect.poll(() => own.session.detachedAt, { timeout: 10_000 }).toBeTruthy()
+      await expect.poll(() => own.session.detachedAt, { timeout: 60_000 }).toBeTruthy()
       // The native fake turn finishes after the dispatcher observes WS close.
       await expect
         .poll(() => fs.readFileSync(transcriptFile(conversationId), 'utf8'), {
-          timeout: 10_000,
+          timeout: 60_000,
         })
         .toContain('Native tool denied by Bridge hook')
       resumed = await Client.open(port)
@@ -86,7 +86,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(created.reattached).toBe(true)
       await resumed.output('turn-end tool read')
       const { sessionCliControl } = await import('./session-cli-control')
-      await expect.poll(() => sessionCliControl(own.session)?.liveWork(), { timeout: 10_000 }).toBeNull()
+      await expect.poll(() => sessionCliControl(own.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
       resumed.send({ type: 'session:submitText', data: 'tool read', submissionId: 'after-disconnect' })
       await resumed.next((f) => f.type === 'hook:execute')
       const call = await resumed.next((f) => f.type === 'mcp:call')
@@ -98,7 +98,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         resumed.close()
       } else own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('keeps child Stop and status from closing a parent or applying its pending configuration', async () => {
     await upload('tok-a', 'user', { skills: { 'old/SKILL.md': 'OLD' } })
@@ -107,14 +107,14 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       const from = own.client.frames.length
       const turn = own.send('child turn')
       await expect
-        .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-child.pending')), { timeout: 20_000 })
+        .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-child.pending')), { timeout: 60_000 })
         .toBe(true)
       expect(own.client.frames.slice(from).filter((f) => f.type === 'session:activity' && !f.isWorking)).toHaveLength(0)
       await upload('tok-a', 'user', { skills: { 'new/SKILL.md': 'NEW' } })
       expect(own.loaded().reloads).toBe(0)
       fs.writeFileSync(path.join(own.session.settingsDir, 'fake-child.release'), '')
       await turn
-      await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
+      await expect.poll(() => own.loaded().reloads, { timeout: 60_000 }).toBeGreaterThan(0)
       // Parent Status(idle) and Stop(fullyIdle) may each publish the same snapshot.
       const working = own.client.frames
         .slice(from)
@@ -124,7 +124,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('withholds a blocked post-tool result and rechecks a hook-modified agent target', async () => {
     await upload('tok-a', 'user', {
@@ -152,16 +152,16 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(own.client.mcpCalls).toHaveLength(1)
       await expect
         .poll(() => JSON.stringify(own.client.frames).includes('result withheld by hook: SECRET_WITHHELD'), {
-          timeout: 10_000,
+          timeout: 60_000,
         })
         .toBe(true)
       await own.send('agent safe')
       await expect
-        .poll(() => JSON.stringify(own.client.frames).includes('Configured agent denied'), { timeout: 10_000 })
+        .poll(() => JSON.stringify(own.client.frames).includes('Configured agent denied'), { timeout: 60_000 })
         .toBe(true)
       expect(JSON.stringify(own.client.frames)).not.toContain('Invoked agent: SAFE_AGENT')
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 })

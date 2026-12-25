@@ -99,8 +99,7 @@ export const app = {
 
 // Minimal `safeStorage` — only reached in the oauth-store legacy migration
 // path, gated on isEncryptionAvailable(). Reporting false skips the encrypted
-// legacy blob (current tokens live plaintext in ~/.claude/.credentials.json,
-// same as the CLI), so encrypt/decrypt are never actually called.
+// legacy blob (current tokens live in Bridge's credentials.json, 0600), so encrypt/decrypt are never actually called.
 export const safeStorage = {
   isEncryptionAvailable(): boolean { return false },
   encryptString(s: string): Buffer { return Buffer.from(s, "utf8") },

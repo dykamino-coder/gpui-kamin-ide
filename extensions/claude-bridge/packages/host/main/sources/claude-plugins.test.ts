@@ -26,12 +26,12 @@ const market = () => {
 
 it('lists plugins with what they do not work without, and hides the password of a marketplace', async () => {
   market()
-  installed({ 'lint@shop': '1.2.0', 'base@shop': '1.0.0' }, { 'lint@shop': { description: 'Checks the text', dependencies: ['base', 'absent'] } })
+  installed({ 'lint@shop': '1.2.0', 'base@shop': '1.0.0' }, { 'lint@shop': { description: 'Checks the text', dependencies: ['base', 'absent'], hooks: { Stop: [{ hooks: [] }] } } })
   put('.claude/settings.json', { enabledPlugins: { 'base@shop': false } })
   const { items } = await listSource('claude')
   expect(items).toEqual([
     { kind: 'marketplace', key: 'marketplace/shop', name: 'shop', state: 'new', description: 'https://me:***@example.test/shop.git' },
-    { kind: 'plugin', key: 'plugin/lint@shop', name: 'lint', state: 'new', off: undefined, description: 'shop · 1.2.0 · Checks the text', needs: ['marketplace/shop', 'plugin/base@shop'] },
+    { kind: 'plugin', key: 'plugin/lint@shop', name: 'lint', state: 'new', off: undefined, description: 'shop · 1.2.0 · Checks the text', needs: ['marketplace/shop', 'plugin/base@shop'], hooks: ['Stop'] },
     { kind: 'plugin', key: 'plugin/base@shop', name: 'base', state: 'new', off: true, description: 'shop · 1.0.0', needs: ['marketplace/shop'] },
   ])
 })

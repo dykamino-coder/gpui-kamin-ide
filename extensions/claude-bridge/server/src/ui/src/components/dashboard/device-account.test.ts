@@ -5,6 +5,7 @@ vi.mock('preact/compat', () => ({
   useRef: (value: unknown) => ({ current: value }),
   useEffect: vi.fn(),
 }))
+import { asked } from '../../signals/ask'
 import { useDeviceAccount } from './CodexAccountCard'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -19,13 +20,13 @@ it('uses only the selected device-code engine API for status, login, cancel and 
   )
   vi.stubGlobal('fetch', fetch)
   vi.stubGlobal('localStorage', { getItem: () => null })
-  vi.stubGlobal('confirm', () => true)
   const account = useDeviceAccount(true, { id: 'fixture-device', displayName: 'Fixture' })
   await account.refresh(true)
   await account.signIn()
   await account.cancel()
-  account.signOut()
-  await vi.waitFor(() => expect(fetch.mock.calls.some(([path]) => path.endsWith('/logout'))).toBe(true))
+  const signedOut = account.signOut()
+  asked.value!.answer(true)
+  await signedOut
   // The dashboard client calls its own origin; the paths are what it asks for.
   const paths = fetch.mock.calls.map(([path]) => path.replace(/^https?:\/\/[^/]+/, ''))
   expect(paths).toContain('/api/engines/fixture-device/account/status?force=true')

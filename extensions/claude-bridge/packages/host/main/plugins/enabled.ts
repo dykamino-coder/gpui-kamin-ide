@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
-import { bridgeHome } from '../bridge-home'
+import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { installedPluginRows, pluginSwitches, type InstalledRow } from './installed'
 import { readPluginJson } from './json-file'
 import { splitPluginId } from './plugin-id'
@@ -95,9 +95,10 @@ export function selectPluginNamespaceWinners(
 export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, catalog?: PluginCatalog | PluginScan): Promise<InstalledPlugin[]> {
   const installedMap = installedPluginPaths(workspace)
   const enabled = pluginSwitches()
-  if (workspace?.cwd) {
+  const project = workspace?.cwd ? projectClaudeDir(workspace.cwd) : null
+  if (project) {
     for (const file of ['settings.json', 'settings.local.json']) {
-      const overrides = readPluginJson(path.join(workspace.cwd, '.claude', file))?.enabledPlugins
+      const overrides = readPluginJson(path.join(project, file))?.enabledPlugins
       for (const [id, value] of Object.entries(overrides ?? {})) {
         if (typeof value !== 'boolean') continue
         if (value === false || !enabled.has(id)) enabled.set(id, value)

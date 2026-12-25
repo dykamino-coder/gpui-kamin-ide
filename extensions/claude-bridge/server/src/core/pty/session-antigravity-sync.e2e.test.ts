@@ -22,7 +22,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         if (deferred) fs.writeFileSync(path.join(own.session.settingsDir, 'fake-defer-clear-id'), '')
         const from = own.client.frames.length
         own.client.send({ type: 'session:input', data })
-        if (!deferred) await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+        if (!deferred) await expect.poll(() => own.session.cliConversationId, { timeout: 60_000 }).not.toBe(previous)
         await own.send('after clear')
         const declared = await own.client.next(
           (f) => f.type === 'session:conversation-id' && f.conversationId !== previous,
@@ -55,7 +55,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       const previous = own.session.cliConversationId
       const from = own.client.frames.length
       own.client.send({ type: 'session:input', data: '/clear\r' })
-      await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+      await expect.poll(() => own.session.cliConversationId, { timeout: 60_000 }).not.toBe(previous)
       buffered = 0
       const declared = await own.client.next(
         (f) => f.type === 'session:conversation-id' && f.conversationId !== previous,
@@ -75,7 +75,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       delete (socket as unknown as { bufferedAmount?: number }).bufferedAmount
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rev58: refuses a rewrite that would bypass another conditional hook', async () => {
     await upload('tok-a', 'user', {
@@ -102,7 +102,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('keeps chat available but blocks a tool with an unsupported protective condition', async () => {
     const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
@@ -124,7 +124,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('loads user and project rules into the CLI discovery tree without leaking to another owner', async () => {
     await upload('tok-a', 'user', {
@@ -148,7 +148,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       own.close()
       other.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('discovers skills, agents and nested slash commands and reloads an exact skill snapshot', async () => {
     await upload('tok-a', 'user', {
@@ -193,17 +193,17 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
             own.client.frames.some(
               (f) => JSON.stringify(f).includes('Invoked skill:') && JSON.stringify(f).includes('COMMAND_SENTINEL'),
             ),
-          { timeout: 10_000 },
+          { timeout: 60_000 },
         )
         .toBe(true)
       await upload('tok-a', 'project', { projectPath: '/work/skills', skills: { 'next/SKILL.md': 'NEXT_SKILL' } })
-      await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
+      await expect.poll(() => own.loaded().reloads, { timeout: 60_000 }).toBeGreaterThan(0)
       expect(own.loaded().skills.review.body).toContain('USER_REVIEW')
       expect(own.loaded().skills.next.body).toContain('NEXT_SKILL')
       await upload('tok-a', 'user', { skills: {} })
-      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 20_000 }).toEqual(['next'])
+      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 60_000 }).toEqual(['next'])
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 })

@@ -22,6 +22,18 @@ it('tells about a new connection once it is on the disk', () => {
   expect(seen).toEqual([[second, first, second]])
 })
 
+it('knows a first use from a later start with a connection or with chats', () => {
+  const store = new ConfigStore(root)
+  store.useStarted(first)
+  expect(store.firstUse).toBe(true) // it stays so while this program runs
+  expect(new ConfigStore(root).firstUse).toBe(false)
+  const file = path.join(root, 'open-claude-bridge-config.json')
+  fs.writeFileSync(file, JSON.stringify({ savedSessionsByToken: { a: [] } }))
+  expect(new ConfigStore(root, false).firstUse).toBe(true)
+  fs.writeFileSync(file, JSON.stringify({ savedSessionsByToken: { a: [{ conversationId: 'c' }] } }))
+  expect(new ConfigStore(root, false).firstUse).toBe(false)
+})
+
 it('refuses a connection that could not be saved and goes on with the old one', () => {
   const store = new ConfigStore(root)
   store.set(first)

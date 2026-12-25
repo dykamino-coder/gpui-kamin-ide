@@ -204,7 +204,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
                   <span class={styles.keyName}>
                     {key}
                     {s.required && <span class={styles.required}>*</span>}
-                    {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in .credentials.json" style="margin-left:6px;font-size:10px;opacity:0.6" />}
+                    {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" style="margin-left:6px;font-size:10px;opacity:0.6" />}
                   </span>
                   {s.description && s.type !== 'boolean' && <span class={styles.desc}>{s.description}</span>}
                 </label>

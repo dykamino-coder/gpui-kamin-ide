@@ -73,8 +73,12 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
   }
 
   async function handleRemove(): Promise<void> {
-    try { await bridge.removeMcpServer(serverId) } catch { /* honest no-op if unimplemented */ }
-    onRemoved()
+    try {
+      await bridge.removeMcpServer(serverId)
+      onRemoved()
+    } catch (err) {
+      showToast({ type: 'error', title: serverName, message: err instanceof Error ? err.message : String(err) })
+    }
   }
 
   return (
@@ -97,7 +101,7 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
           {authLabel}
         </button>
       )}
-      {(!autoDiscovered || sourceType === 'claude-config') && (
+      {(!autoDiscovered || sourceType === 'user') && (
         <button class={styles.danger} onClick={handleRemove}>Remove</button>
       )}
     </div>

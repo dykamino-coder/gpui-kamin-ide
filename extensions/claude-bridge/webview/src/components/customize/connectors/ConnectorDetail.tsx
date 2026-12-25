@@ -72,10 +72,10 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           </span>
         </div>
 
-        {sAny.sourceType === 'claude-config' && (
+        {sAny.sourceType === 'user' && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.claude.json</span>
-            <span>User MCP config</span>
+            <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.kbridge/mcp.json</span>
+            <span>Yours, for every chat</span>
           </div>
         )}
         {sAny.sourceType === 'plugin' && (

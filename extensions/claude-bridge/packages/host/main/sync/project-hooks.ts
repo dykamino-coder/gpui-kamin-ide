@@ -3,6 +3,7 @@
 // and they run on this machine, so they are published only once allowed.
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { projectClaudeDir } from '../bridge-home'
 import { filterApprovedHooks, type HookSettings } from './plugin-hooks'
 
 const OWNER = 'project:'
@@ -19,8 +20,10 @@ export function projectOfOwner(owner: string): string | null {
 }
 
 async function settings(projectPath: string, file: string): Promise<Record<string, unknown>> {
+  const dir = projectClaudeDir(projectPath)
+  if (!dir) return {}
   try {
-    const text = await fs.readFile(path.join(projectPath, '.claude', file), 'utf-8')
+    const text = await fs.readFile(path.join(dir, file), 'utf-8')
     const parsed = JSON.parse(text.replace(/^\uFEFF/, ''))
     return parsed && typeof parsed === 'object' ? parsed : {}
   } catch {

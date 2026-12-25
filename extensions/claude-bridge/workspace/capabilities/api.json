@@ -2972,6 +2972,50 @@
     }
   },
   {
+    "id": "api:leaveInSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:leave"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:getSourceOffer",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:offer"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:putOffSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:put-off"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:getSources",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:found"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
     "id": "api:takeFromSource",
     "status": "supported-in-browser-host",
     "provider": "routes",

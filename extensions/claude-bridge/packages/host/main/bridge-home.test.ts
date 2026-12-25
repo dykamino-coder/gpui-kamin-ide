@@ -11,8 +11,13 @@ function sources(dir: string): string[] {
     .map((entry) => path.join(entry.parentPath, entry.name))
 }
 
+/** The same from the folder of a project, which may be the home folder. */
+const BUILT_IN_PROJECT = /(?:cwd|[pP]rojectPath|folder|\bat)\s*,\s*['`]\.claude['`]/
+
 it('is the only module that builds a path to the files of Claude Code', () => {
   const root = import.meta.dirname
   const found = sources(root).filter((file) => BUILT.test(fs.readFileSync(file, 'utf-8')))
   expect(found.map((file) => path.relative(root, file))).toEqual(['bridge-home.ts'])
+  const inProjects = sources(root).filter((file) => BUILT_IN_PROJECT.test(fs.readFileSync(file, 'utf-8')))
+  expect(inProjects.map((file) => path.relative(root, file))).toEqual(['bridge-home.ts'])
 })
