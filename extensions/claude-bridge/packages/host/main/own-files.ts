@@ -1,5 +1,5 @@
-// The JSON files Bridge keeps for itself in its own folder. One that cannot be
-// read is set aside and the person is told what to do again (SettingsFile).
+// The JSON files Bridge keeps for itself in its own folder. Of one that cannot
+// be read the person is told, and a change keeps it aside (SettingsFile).
 import path from 'path'
 import { bridgeHome } from './bridge-home'
 import { SettingsFile } from './settings-file'
@@ -21,7 +21,7 @@ function ownFile(name: OwnFile): SettingsFile {
   return kept
 }
 
-/** Empty when there is none yet, or when it was set aside. */
+/** Empty when there is none yet, or when it cannot be read. */
 export function readOwn(name: OwnFile): Record<string, any> {
   const stored = ownFile(name).read()
   return stored === undefined || stored === 'unreadable' ? {} : stored
