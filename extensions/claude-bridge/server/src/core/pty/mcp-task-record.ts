@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
 
 /** Who stopped a task. It is reported to the CLI so a cancelled notice names its cause. */
@@ -153,4 +154,34 @@ export function personWaitMs({ person }: Pick<TaskRecord, 'person'>, now = Date.
 }
 export function taskDeadline(task: TaskRecord, now = Date.now()): number {
   return (task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs) + personWaitMs(task, now)
+}
+/** What a task keeps in memory once its result is stored: everything but the result's body. */
+export function taskMetadata(task: TaskRecord): TaskRecord {
+  const { result, ...metadata } = task
+  if (!result) return metadata
+  const summary = { isError: result.isError, exitCode: result.exitCode }
+  return { ...metadata, result: result.cancelled === true ? { ...summary, cancelled: true } : summary }
+}
+/** The largest a stored record can get. */
+export function recordLimit(): number {
+  return TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192
+}
+export function newTask(owner: string, toolName: string, input: Record<string, unknown>, now: number): TaskRecord {
+  const timestamp = new Date(now).toISOString()
+  return {
+    taskId: randomUUID(),
+    owner,
+    toolName,
+    input,
+    status: 'working',
+    createdAt: timestamp,
+    lastUpdatedAt: timestamp,
+    ttlMs: TASK_LIMITS.ttlMs,
+    pollIntervalMs: 2000,
+    background: input.run_in_background === true,
+    command: typeof input.command === 'string' ? input.command.slice(0, 512) : toolName,
+    description: typeof input.description === 'string' ? input.description.slice(0, 1024) : undefined,
+    executionDeadlineMs:
+      now + (input.run_in_background === true ? TASK_LIMITS.backgroundExecutionMs : TASK_LIMITS.executionMs),
+  }
 }
