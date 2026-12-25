@@ -17,12 +17,6 @@ import { steps } from './antigravity-import-steps'
 import { MIGRATION, repairJournal } from './antigravity-journal-repair'
 import { bytes, message, number } from './antigravity-protobuf'
 
-/** Documented Bridge idempotency and migration receipt tables co-located in SQLite. */
-export const ANTIGRAVITY_BRIDGE_RECEIPT_TABLES: ReadonlySet<string> = new Set([
-  'bridge_imports',
-  'bridge_import_migrations',
-])
-
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 
 function trajectoryMetadataBlob(createdAtMs: number, cwd?: string): Buffer {

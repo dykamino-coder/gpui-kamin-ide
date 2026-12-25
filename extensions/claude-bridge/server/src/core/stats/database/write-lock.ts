@@ -69,22 +69,14 @@ interface Job {
   interrupted?: boolean
 }
 
-const limits = {
-  maxPending: Number(process.env.OCB_STATS_WRITE_MAX_PENDING) || 512,
-  waitTimeoutMs: Number(process.env.OCB_STATS_WRITE_WAIT_MS) || 120_000,
-  headTimeoutMs: Number(process.env.OCB_STATS_WRITE_HEAD_MS) || 120_000,
-}
+const maxPending = (): number => Number(process.env.OCB_STATS_WRITE_MAX_PENDING) || 512
+const waitMs = (): number => Number(process.env.OCB_STATS_WRITE_WAIT_MS) || 120_000
+const headMs = (): number => Number(process.env.OCB_STATS_WRITE_HEAD_MS) || 120_000
 
 const owner = new AsyncLocalStorage<Job>()
 const queue: Job[] = []
 let head: Job | null = null
 let headWatch: ReturnType<typeof setInterval> | null = null
-
-/** Test/ops hook: adjust the queue limits. */
-/** @lintignore Used only through a dynamic import, which knip does not follow. */
-export function configureStatsWriteQueue(next: Partial<typeof limits>): void {
-  Object.assign(limits, next)
-}
 
 /** True inside a running write job (its calls need no new turn). */
 export function insideStatsWrite(): boolean {
@@ -108,8 +100,8 @@ export function trackWriteCall(conn: Interruptible): () => void {
 export function withStatsWrite<T>(fn: () => Promise<T>, opts: WriteOptions = {}): Promise<T> {
   if (insideStatsWrite()) return fn()
   if (opts.signal?.aborted) return Promise.reject(opts.signal.reason ?? new Error('aborted'))
-  if (queue.length + (head ? 1 : 0) >= limits.maxPending) {
-    return Promise.reject(new WriteQueueFullError(limits.maxPending))
+  if (queue.length + (head ? 1 : 0) >= maxPending()) {
+    return Promise.reject(new WriteQueueFullError(maxPending()))
   }
   return new Promise<T>((resolve, reject) => {
     const job: Job = {
@@ -120,7 +112,7 @@ export function withStatsWrite<T>(fn: () => Promise<T>, opts: WriteOptions = {})
       label: opts.label ?? 'write',
       signal: opts.signal,
     }
-    const wait = opts.waitTimeoutMs ?? limits.waitTimeoutMs
+    const wait = opts.waitTimeoutMs ?? waitMs()
     const drop = (err: unknown): void => {
       const i = queue.indexOf(job)
       if (i === -1) return // already running or done
@@ -176,7 +168,7 @@ function ensureWatch(): void {
       return
     }
     const age = Date.now() - (head.startedAt ?? Date.now())
-    if (age > limits.headTimeoutMs && !head.interrupted && head.activeConn) {
+    if (age > headMs() && !head.interrupted && head.activeConn) {
       // Ask DuckDB to cancel the running statement; the job then fails on its
       // own and only then releases the turn.
       head.interrupted = true
