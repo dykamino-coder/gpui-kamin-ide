@@ -66,3 +66,60 @@ it('why a message came back is said until the message is sent again', async () =
   expect(root.textContent).toBe('')
   unbind()
 })
+
+/** The message was refused after the person typed on: the host put it into the
+ *  draft before the typed text reached it. */
+async function refusedWhileTyping(id: string, reason?: string) {
+  let state = { revision: 1, value: { text: '', attachments: [] } }
+  f.invoke.mockImplementation(async (channel: string, _id: string, base: number, value: { text: string }) => {
+    if (channel !== 'workspace:draft:update') return state
+    const accepted = base === state.revision
+    if (accepted) state = { revision: base + 1, value: { text: value.text, attachments: [] } }
+    return { accepted, state }
+  })
+  const settled = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+  connectDrafts()
+  activeTabId.value = id
+  let input = ''
+  const unbind = bindOwnedDraft(id, value => { input = value.text })
+  act(() => render(<DraftNotice problemsOnly />, root))
+  await settled()
+  const refused = { text: 'the refused message', attachments: [] }
+  state = { revision: 2, value: refused }
+  act(() => writeDraft(draftOwner(id), { text: 'typed after', attachments: [] }))
+  act(() => f.listeners.get('workspace:draft:state')!(id, { ...state, returned: refused }))
+  if (reason) act(() => f.listeners.get('workspace:draft:notice')!(id, reason))
+  await settled()
+  const press = async (label: string) => {
+    act(() => [...root.querySelectorAll('button')].find(button => button.textContent === label)!.click())
+    await settled()
+  }
+  return { press, unbind, input: () => input, stored: () => state.value.text }
+}
+const OFFER = 'Your message was not sent: the refused message. What you typed after it stays in the input.'
+
+it('why a message was refused and the button that puts it back are in one notice', async () => {
+  const page = await refusedWhileTyping('reason-and-offer', 'Blocked by a hook.')
+  expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1)
+  expect(root.querySelector('[role="alert"] > span')!.textContent).toBe('Blocked by a hook.' + OFFER)
+  expect([...root.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Put it back in front', 'Discard it'])
+  await page.press('Put it back in front')
+  expect(page.input()).toBe('the refused message\ntyped after')
+  expect(page.stored()).toBe('the refused message\ntyped after')
+  expect(root.textContent).toBe('')
+  page.unbind()
+})
+
+it('discarding the refused message settles its reason too and keeps the typed text', async () => {
+  const page = await refusedWhileTyping('reason-and-discard', 'Blocked by a hook.')
+  await page.press('Discard it')
+  expect(page.stored()).toBe('typed after')
+  expect(root.textContent).toBe('')
+  page.unbind()
+})
+
+it('a refused message without a reason is offered as before', async () => {
+  const page = await refusedWhileTyping('offer-only')
+  expect(root.querySelector('[role="alert"] > span')!.textContent).toBe(OFFER)
+  page.unbind()
+})

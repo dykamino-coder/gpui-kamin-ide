@@ -67,16 +67,21 @@ export function connectDrafts(): void {
 const PREVIEW_CHARS = 80
 
 /** A refused message came back while this page held text typed after it. It is
- *  offered back; neither choice touches the typed text. */
-function ReturnedNotice({ id, message, files }: { id: string; message: string; files: number }) {
+ *  offered back; neither choice touches the typed text. Why it came back is said
+ *  in the same notice, and is settled with it. */
+function ReturnedNotice({ id, message, files, reason }: { id: string; message: string; files: number; reason?: string | undefined }) {
   const line = message.replace(/\s+/g, ' ').trim()
   const preview = line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line
   const attached = files ? ` (${files} attached file${files === 1 ? '' : 's'})` : ''
+  const settle = (putBack: boolean): void => {
+    client.settleReturned(id, putBack)
+    if (client.status(id) !== 'returned') setNotice(id, undefined)
+  }
   return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
     <span><i class="fas fa-rotate-left" aria-hidden="true" />
-      <span>Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
-    <button type="button" onClick={() => client.settleReturned(id, true)}>Put it back in front</button>
-    <button type="button" onClick={() => client.settleReturned(id, false)}>Discard it</button>
+      <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
+    <button type="button" onClick={() => settle(true)}>Put it back in front</button>
+    <button type="button" onClick={() => settle(false)}>Discard it</button>
   </div>
 }
 
@@ -87,11 +92,11 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const id = activeTabId.value
   if (!id) return null
   const notice = notices.value.get(id)
-  if (notice) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status"><span>{notice}</span>
-    <button type="button" onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
   const status = client.status(id)
   const returned = status === 'returned' ? client.returnedMessage(id) : undefined
-  if (returned) return <ReturnedNotice id={id} message={returned.text} files={returned.attachments.length} />
+  if (returned) return <ReturnedNotice id={id} message={returned.text} files={returned.attachments.length} reason={notice} />
+  if (notice) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status"><span>{notice}</span>
+    <button type="button" onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
   if (problemsOnly && status !== 'conflict' && status !== 'unsaved') return null
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',

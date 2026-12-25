@@ -39,6 +39,21 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
     if (busy) await frames.releaseAfter('"returned"')
     await waitReturned(page, text)
   }
+  // Typed on before the refusal came: one notice says why and puts it back.
+  frames.hold()
+  await input.fill('refuse-later')
+  await input.press('Enter')
+  await input.fill('typed after')
+  const late = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'refuse-later')
+  send({ type: 'session:submission', id: late.submissionId, state: 'cancelled',
+    rejected: true, text: late.data, warning: 'Hook refused', restore: { text: late.data, attachments: [] } })
+  await frames.releaseAfter('"returned"')
+  const offer = page.getByRole('alert').filter({ hasText: 'Hook refused' })
+  await offer.filter({ hasText: 'refuse-later' }).waitFor()
+  assert.equal(await input.inputValue(), 'typed after')
+  await offer.getByRole('button', { name: 'Put it back in front', exact: true }).click()
+  await waitReturned(page, 'refuse-later\ntyped after')
+  await offer.waitFor({ state: 'detached' })
   await input.fill('hello-early')
   await input.press('Enter')
   const submitted = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'hello-early')
