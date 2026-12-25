@@ -9,9 +9,13 @@
 import type { HandoffSource } from '../engine/handoff-source'
 import { engineDescriptor } from '../engine/engines'
 import type { DeliveryBudget } from './continuation'
+import { compactionSummary, formatCompaction, HiddenCompactions } from './compaction-notice'
 import { isTurnEntry } from './turn-entries'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import type { LogItem } from './log-read'
+
+/** Largest share of the window a summary of the left out part may take. */
+const SUMMARY_SHARE = 0.25
 
 export interface BoundedHistory {
   items: LogItem[]
@@ -33,6 +37,9 @@ export class HistoryWindow {
   private last: string | undefined
   private readonly omittedSwitches: string[] = []
   private tracked: AgentIdentity | null = null
+  /** The last compaction among the rows left out: it stands for them. */
+  private compaction = ''
+  private readonly hidden = new HiddenCompactions()
   private readonly capacity: number
 
   constructor(
@@ -52,7 +59,7 @@ export class HistoryWindow {
     this.costs.push(cost)
     this.cost += cost
     if (turn) {
-      this.turns++
+      if (!entry.isCompactSummary) this.turns++
       if (Array.isArray(entry.message?.content)) this.link(entry.message.content, at)
     }
     if (this.cost > this.capacity * 2) this.letGo()
@@ -82,6 +89,9 @@ export class HistoryWindow {
     const { entry } = this.items[index]!
     if (isSwitchEntry(entry)) {
       this.omittedSwitches.push(formatSwitchCompact(entry, this.tracked))
+    } else if (compactionSummary(entry)) {
+      const text = formatCompaction(entry, this.tracked)
+      this.compaction = this.budget!.estimate(text) <= this.capacity * SUMMARY_SHARE ? text : ''
     } else if (isTurnEntry(entry)) {
       this.omitted++
       if (entry.timestamp) {
@@ -89,10 +99,12 @@ export class HistoryWindow {
         this.last = entry.timestamp
       }
     }
+    this.hidden.read(entry, this.tracked)
     this.tracked = updateTrackedAgent(this.tracked, entry)
   }
 
-  private boundary(): string {
+  /** `compactions`: what is known of them; '' when a later summary is among the rows that are loaded. */
+  private boundary(compactions: string): string {
     const { source } = this
     const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
     const switchesNote = this.omittedSwitches.length ? ` Earlier switches: ${this.omittedSwitches.join('; ')}.` : ''
@@ -100,7 +112,8 @@ export class HistoryWindow {
       `[Bridge history boundary: ${this.turns - this.omitted} messages loaded verbatim; ${this.omitted} earlier messages ` +
       `(${this.first ?? 'date unavailable'} — ${this.last ?? 'date unavailable'}) are not loaded. They remain in conversation ${source.conversationId}. ` +
       `Read them with ${prefix}project_session_read (session_id: "${source.conversationId}", from_index: 0); ` +
-      `use ${prefix}project_session_outline to locate other ranges.${switchesNote} This is a history boundary, not a user request.]`
+      `use ${prefix}project_session_outline to locate other ranges.${switchesNote} This is a history boundary, not a user request.]` +
+      (compactions ? `\n\n${compactions}` : '')
     )
   }
 
@@ -115,11 +128,15 @@ export class HistoryWindow {
       edges[to - base + 1] = edges[to - base + 1]! - 1
     }
     let crossing = 0
+    const lastKept = items.findLastIndex(({ entry }) => compactionSummary(entry))
     for (let cut = 1; cut <= items.length; cut++) {
       this.omit(cut - 1)
       crossing += edges[cut]!
       if (crossing) continue
-      const earlier = this.boundary()
+      const compaction =
+        lastKept >= cut ? '' : [this.compaction, this.hidden.note(this.source)].filter(Boolean).join('\n\n')
+      if (this.cost + this.budget.estimate(compaction) > this.capacity && cut < items.length) continue
+      const earlier = this.boundary(compaction)
       if (this.cost + this.budget.estimate(earlier) <= this.capacity || cut === items.length)
         return { items: items.slice(cut), earlier }
     }
