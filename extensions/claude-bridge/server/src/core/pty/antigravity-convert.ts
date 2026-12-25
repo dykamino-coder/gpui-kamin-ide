@@ -13,20 +13,7 @@ import {
 } from './antigravity-declarations'
 import { antigravityName } from './antigravity-names'
 import { walk } from './antigravity-publication'
-
-function expandBraces(pattern: string, budget = { remaining: 256 }): string[] {
-  const match = /\{([^{}]+)\}/.exec(pattern)
-  if (!match) {
-    if (--budget.remaining < 0) throw new Error('Too many expanded rule globs; split the paths list')
-    return [pattern]
-  }
-  const choices = match[1]!.split(',')
-  if (choices.length < 2)
-    throw new Error(`Unsupported rule glob: ${pattern}. Replace braces with an explicit paths list.`)
-  return choices.flatMap((choice) =>
-    expandBraces(pattern.slice(0, match.index) + choice + pattern.slice(match.index + match[0].length), budget),
-  )
-}
+import { inWorkspace, rulePatterns } from './rule-files'
 
 /** An agent of the user or a plugin as it was uploaded, for a later conversion with other tools. */
 export interface AgentSource {
@@ -142,16 +129,10 @@ export function convertComponents(
     component((file) => {
       if (!file.endsWith('.md')) return
       const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
-      const paths = typeof meta.paths === 'string' ? [meta.paths] : Array.isArray(meta.paths) ? meta.paths : []
-      const patterns = paths
-        .filter((item): item is string => typeof item === 'string')
-        .flatMap((pattern) => expandBraces(pattern))
-        .map((item) => {
-          const normalized = item.replaceAll('\\', '/')
-          if (normalized.startsWith('/') || /^[a-z]:\//i.test(normalized)) return normalized
-          return `${cwd.replaceAll('\\', '/').replace(/\/$/, '')}/${normalized}`
-        })
-      const native = patterns.length ? { trigger: 'glob', globs: patterns.join(',') } : { trigger: 'always_on' }
+      const patterns = rulePatterns(meta)
+      const native = patterns.length
+        ? { trigger: 'glob', globs: patterns.map((pattern) => inWorkspace(pattern, cwd)).join(',') }
+        : { trigger: 'always_on' }
       if (Buffer.byteLength(body, 'utf8') > 24_000)
         throw new Error('Antigravity rules are limited to 24000 bytes per file; split the rule')
       writeDeclaration(file, declaration(native, body))

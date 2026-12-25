@@ -78,6 +78,9 @@ export interface EngineDriver {
   readonly inputGrammar?: TerminalInputGrammar
   /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
   toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
+  /** Names the model context a Bridge tool call came from. Another agent has
+   *  another one, and so has the same agent after a compaction. */
+  callContext?(params: unknown): string | undefined
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
