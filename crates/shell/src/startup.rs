@@ -4,6 +4,8 @@ use crate::{actions, assets, theme_sync};
 
 mod gpu;
 pub use gpu::run;
+#[cfg(windows)]
+pub use gpu::window_adapter_luid;
 
 // Шелл не зависит от HTML-движка: окружение читает собственный host запуска.
 #[allow(
