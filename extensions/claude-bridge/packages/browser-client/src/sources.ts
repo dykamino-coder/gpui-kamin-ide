@@ -4,13 +4,12 @@ import type { ChannelPort } from './connection'
 import type { Dispose } from './transport'
 
 export interface SourcesApi {
-  /** The programs found on that computer. */
   found(): Promise<SourceInfo[]>
-  /** Reads the folder of that program; nothing is brought. */
+  /** Reads the folder of that program. */
   list(source: SourceId): Promise<SourceList>
-  /** Brings the items with these keys, in place of Bridge's own; no others. */
+  /** Brings these items, in place of Bridge's own. */
   take(source: SourceId, keys: string[]): Promise<SourceTransfer>
-  /** Gives up items whose transfer failed: a chosen hook that is missing stops the tools until then. */
+  /** Gives up items that failed. */
   leave(source: SourceId, keys: string[]): Promise<void>
   onProgress(listener: (progress: SourceProgress) => void): Dispose
 }

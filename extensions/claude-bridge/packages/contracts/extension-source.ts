@@ -36,13 +36,13 @@ export interface SourceItem {
   hooks?: string[]
   /** Keys of the items it does not work without. */
   needs?: string[]
-  /** Something in it leads into the folder of the source, and goes on doing so after a transfer. */
+  /** After a transfer it still leads into the folder of the source. */
   leadsBack?: boolean
   /** Turned off in the source. */
   off?: boolean
   /** The other program's sign-in is not brought: the person signs in again. */
   signInAgain?: boolean
-  /** Why its last transfer failed, and the words of the system about it. */
+  /** Why its last transfer failed; `detail`: in the words of the system. */
   error?: string
   detail?: string
 }
@@ -60,7 +60,7 @@ export interface SourceOffer {
   left: number
   /** Not asked yet: what there is to choose from. */
   list?: SourceList
-  /** Bridge was not used on this computer before: it never worked with the things of that program. */
+  /** Bridge was not used here before. */
   fresh?: boolean
 }
 
