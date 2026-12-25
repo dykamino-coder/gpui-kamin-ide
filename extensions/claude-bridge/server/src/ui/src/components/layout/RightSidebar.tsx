@@ -5,7 +5,7 @@ import { formatTokens } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
-import { LoadFailed } from '../shared/LoadFailed'
+import { NoUsers } from './NoUsers'
 import {
   refreshUsers,
   statsBuilding,
@@ -250,18 +250,8 @@ export function RightSidebar() {
         </div>
       )}
 
-      {data.length === 0 && usersError.value ? (
-        <LoadFailed what="the users" retry={refreshUsers} />
-      ) : data.length === 0 && !usersLoaded.value ? null : data.length === 0 ? (
-        <div class={styles.placeholder}>
-          <div class={styles.placeholderIcon}>
-            <i class="fa-solid fa-user-clock" />
-          </div>
-          <div class={styles.placeholderTitle}>No users yet</div>
-          <div class={styles.placeholderText}>
-            Users will appear here as they connect and send requests through the bridge
-          </div>
-        </div>
+      {data.length === 0 ? (
+        <NoUsers />
       ) : (
         <div class={styles.list}>
           {shown.map((name) => (
