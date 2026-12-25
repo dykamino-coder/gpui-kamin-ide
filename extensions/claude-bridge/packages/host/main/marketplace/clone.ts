@@ -1,10 +1,10 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
+import { bridgeHome } from '../bridge-home'
 import { assertValidName, assertValidGitUrl } from '../validators'
 import { publishCheckout } from './checkout'
 import { applyAuthToUrl, displaySource, redactUrlsInText } from './url-auth'
-import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { runGit } from '../lib/git-async'
 
 export interface CloneInput {
@@ -23,17 +23,15 @@ export interface CloneResult {
 
 export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Promise<CloneResult> {
   assertValidName(name, 'marketplace name')
-  if (Object.hasOwn(readKnownMarketplaces(), name)) throw new Error('Marketplace already registered')
+  if (Object.hasOwn(knownMarketplaces(), name)) throw new Error('Marketplace already registered')
   if (typeof rawInput !== 'string') throw new Error('Invalid repository input')
   const input = rawInput.trim()
   if (!input) throw new Error('Repository is required')
 
-  // Claude Code stores three source shapes in known_marketplaces.json:
+  // The list has three source shapes, those of Claude Code:
   //   { source: 'git', url }        — arbitrary git URL
   //   { source: 'github', repo }    — shortform owner/repo, preferred when applicable
   //   { source: 'directory', path } — local filesystem
-  // We detect the user's input and emit the matching shape so Claude Code
-  // can pick the same marketplace up without translation.
   const SHORTFORM = /^([A-Za-z0-9][A-Za-z0-9_.-]*)\/([A-Za-z0-9][A-Za-z0-9_.-]*)$/
   let sourceBlock: { source: 'git'; url: string } | { source: 'github'; repo: string } | { source: 'directory'; path: string }
   let cloneUrl: string | null = null
@@ -52,15 +50,12 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
 
   const installLocation = sourceBlock.source === 'directory'
     ? localPath!
-    : path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', name)
+    : path.join(bridgeHome().marketplaces, name)
 
   // Token handling — only for HTTP(S) clone URLs. SSH / git:// / local
   // directories ignore it. When provided, we bake the token straight into
-  // the URL stored in known_marketplaces.json (plaintext), which is the
-  // same file Claude Code CLI reads — so CLI `git clone`/`pull` works out
-  // of the box too without any credential-helper setup. The file is
-  // user-only on POSIX (chmod 600-ish via git) and per-user ACL'd on
-  // Windows.
+  // the URL stored in known_marketplaces.json (plaintext). The file is
+  // user-only on POSIX (0600) and per-user ACL'd on Windows.
   const token = auth?.token?.trim() || ''
   const username = auth?.username?.trim() || 'oauth2'
   const hasToken = Boolean(token && cloneUrl && /^https?:\/\//i.test(cloneUrl))
@@ -70,55 +65,50 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
   }
   // github shortform already resolves `https://github.com/owner/repo.git`;
   // we keep the shortform in source but store the authed URL by flipping
-  // to a `git` source so CLI clone picks up the token. That's the only way
-  // to attach credentials to a github-shortform entry.
+  // to a `git` source: the only way to attach credentials to a github-shortform entry.
   if (hasToken && sourceBlock.source === 'github') {
     sourceBlock = { source: 'git', url: authedUrl! }
   }
 
-  if (cloneUrl) {
-    try {
-      await publishCheckout(installLocation, async temporary => {
-        await runGit(['clone', '--depth=1', '--', authedUrl!, temporary], { timeoutMs: 60_000 })
-      })
-    } catch (err: any) {
-      const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-      const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)
-      const stdoutRaw = typeof err?.stdout === 'string' ? err.stdout : ''
-      const stdout = redactUrlsInText(stdoutRaw).slice(0, 1000)
-      let hint = ''
-      if (/authentication failed|could not read (Username|Password)|fatal: unable to access/i.test(stderrRaw)) {
-        hint = hasToken
-          ? 'Token was rejected by the server. Check the token has read access and is not expired.'
-          : 'No credentials — provide a personal access token in the Token field, or configure Git Credential Manager.'
-      } else if (/terminal prompts disabled/i.test(stderrRaw)) {
-        hint = 'Server asked for credentials but none were supplied. Add a token in the form.'
-      }
-      const message = [
-        `git clone failed: ${err?.message || 'unknown error'}`,
-        hint && `Hint: ${hint}`,
-        stderr && `--- git stderr ---\n${stderr}`,
-        stdout && `--- git stdout ---\n${stdout}`,
-      ].filter(Boolean).join('\n')
-      throw new Error(redactUrlsInText(message))
-    }
-  }
-
-  const known = readKnownMarketplaces()
-  if (Object.hasOwn(known, name)) throw new Error('Marketplace already registered')
-  const now = new Date().toISOString()
-  known[name] = {
-    source: sourceBlock,
-    installLocation,
-    lastUpdated: now,
-  }
-  writeKnownMarketplaces(known)
-
+  if (cloneUrl) await checkOut(authedUrl!, installLocation, hasToken)
+  const lastUpdated = new Date().toISOString()
+  updateOwnMarketplaces(known => {
+    if (Object.hasOwn(known, name)) throw new Error('Marketplace already registered')
+    known[name] = { source: sourceBlock, installLocation, lastUpdated }
+  })
   return {
     name,
     source: displaySource(sourceBlock),
     installLocation,
-    lastUpdated: now,
+    lastUpdated,
     isAnthropicOfficial: name.includes('anthropic') || name === 'claude-plugins-official',
+  }
+}
+
+async function checkOut(url: string, target: string, hasToken: boolean): Promise<void> {
+  try {
+    await publishCheckout(target, async temporary => {
+      await runGit(['clone', '--depth=1', '--', url, temporary], { timeoutMs: 60_000 })
+    })
+  } catch (err: any) {
+    const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
+    const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)
+    const stdoutRaw = typeof err?.stdout === 'string' ? err.stdout : ''
+    const stdout = redactUrlsInText(stdoutRaw).slice(0, 1000)
+    let hint = ''
+    if (/authentication failed|could not read (Username|Password)|fatal: unable to access/i.test(stderrRaw)) {
+      hint = hasToken
+        ? 'Token was rejected by the server. Check the token has read access and is not expired.'
+        : 'No credentials — provide a personal access token in the Token field, or configure Git Credential Manager.'
+    } else if (/terminal prompts disabled/i.test(stderrRaw)) {
+      hint = 'Server asked for credentials but none were supplied. Add a token in the form.'
+    }
+    const message = [
+      `git clone failed: ${err?.message || 'unknown error'}`,
+      hint && `Hint: ${hint}`,
+      stderr && `--- git stderr ---\n${stderr}`,
+      stdout && `--- git stdout ---\n${stdout}`,
+    ].filter(Boolean).join('\n')
+    throw new Error(redactUrlsInText(message))
   }
 }

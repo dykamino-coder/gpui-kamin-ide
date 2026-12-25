@@ -2,7 +2,7 @@
 // (Sprint 2 / Stage C, C3). Owns:
 //   1. Legacy electron-store cache (gradual deprecation, kept for migration).
 //   2. The tool schemas of stdio connectors, kept between runs.
-// The connectors themselves live in `~/.claude.json`: ./claude-json.ts.
+// The connectors themselves live in `mcp.json`: ./own-connectors.ts.
 //
 // All functions are pure / class-free so the manager file shrinks and the
 // FS-touching code can be unit-tested in isolation.
@@ -14,8 +14,8 @@ import { bridgeStatePath } from '../bridge-state'
 
 /** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
  *  LEGACY persistence layer — current code clears it on every save and uses
- *  `~/.claude.json` as the source of truth, so it exists only for one-time
- *  migration of pre-`~/.claude.json` configs. */
+ *  `mcp.json` as the source of truth, so it exists only for a one-time
+ *  migration. */
 class McpLegacyStore {
   private data: { mcpServers: ExternalMcpServerConfig[] }
 

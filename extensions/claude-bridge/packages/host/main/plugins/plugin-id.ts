@@ -1,5 +1,5 @@
-import os from 'os'
 import path from 'path'
+import { bridgeHome } from '../bridge-home'
 
 /** `<name>@<marketplace>`, the key of a plugin in every list of the CLI. */
 export function splitPluginId(id: string): { name: string; marketplace: string } {
@@ -9,4 +9,4 @@ export function splitPluginId(id: string): { name: string; marketplace: string }
 
 /** The folder a plugin keeps its own data in (the CLI's `getPluginDataDir`). */
 export const pluginDataDir = (id: string): string =>
-  path.join(os.homedir(), '.claude', 'plugins', 'data', id.replace(/[^a-zA-Z0-9\-_]/g, '-'))
+  path.join(bridgeHome().pluginData, id.replace(/[^a-zA-Z0-9\-_]/g, '-'))

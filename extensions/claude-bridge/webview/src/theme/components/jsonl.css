@@ -480,19 +480,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 }
 
 /* ─── Viewer states ──────────────────────────── */
-.jsonl-searching {
-  display: flex; flex-direction: column; align-items: center;
-  justify-content: center; flex: 1; gap: var(--space-3); color: var(--text-disabled);
-}
-.jsonl-searching .spinner {
-  animation: spin 1s steps(10) infinite; font-size: var(--fs-2xl); /* ~10 fps */
-}
 @keyframes spin { to { transform: rotate(360deg); } }
-.jsonl-error {
-  display: flex; flex-direction: column; align-items: center;
-  justify-content: center; flex: 1; gap: var(--space-2); color: var(--accent-red);
-  font-size: var(--fs-md); text-align: center; padding: var(--space-5);
-}
 
 .tab-terminal {
   position: absolute;

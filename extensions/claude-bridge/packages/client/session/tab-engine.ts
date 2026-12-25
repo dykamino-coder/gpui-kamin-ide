@@ -3,6 +3,7 @@ import { historyModel } from './model-label.js'
 import { cachePosition } from './jsonl-cache-order.js'
 
 import type { AgentEngine, AgentEngineInfo } from './engine-description.js'
+import type { SentRecord } from './sent-record.js'
 import type { ConnectionConfig } from './tab-types.js'
 import type { TabPermissions } from './tab-permissions.js'
 import type { StartFields, TabPort } from './tab-ports.js'
@@ -20,8 +21,8 @@ export interface EngineHost {
   conversationId(): string | null
   engines(): readonly AgentEngineInfo[]
   basePrompt(): string | undefined
-  entries(): any[]
-  infoChanged(effort?: string, model?: string): void
+  entries(): SentRecord[]
+  infoChanged(effort?: string | null, model?: string | null): void
 }
 export class TabEngine implements StartFields {
   constructor(readonly host: EngineHost, config: ConnectionConfig) {
@@ -123,7 +124,7 @@ export class TabEngine implements StartFields {
     this.host.port.send({ type: 'agent:set-default-engine', engine })
   }
 
-  noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
+  noteSessionEngine(engine: AgentEngine | undefined, model: string | null | undefined): void {
     const requested = this.host.config.engine
     const sameEngine = !engine || !requested || engine === requested
     if (engine && engine !== this.engine) {
@@ -161,9 +162,14 @@ export class TabEngine implements StartFields {
     return this.lastModel ?? historyModel(this.host.entries(), this.getEngine(), cachePosition) ?? null
   }
 
-  noteSessionInfo(effort: string | undefined, model: string | undefined, frame: { type: string }): void {
+  noteSessionInfo(effort: string | null | undefined, model: string | null | undefined, frame: { type: string }): void {
     // Снимок для claude-bridge.getSessionInfo (тест-команды).
     if (effort) this.lastEffort = effort
+    else if (effort === null) {
+      // The model runs without a level: a reconnect must not ask for the old one.
+      this.lastEffort = null
+      this.host.config = { ...this.host.config, effort: undefined }
+    }
     // The server queues changes at its CLI startup gate. Send before
     // notifyAuthenticated drains the user's first message into that gate.
     if (this.unsentEffort && (frame.type === 'session:created' || frame.type === 'session:started')) {

@@ -1,9 +1,7 @@
 // Engine, question, title, identity and activity frames of a tab.
 import { TabActivity } from './tab-activity.js'
-import type { SessionActivityFrame } from '../session/session-activity-frame.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { SessionUsage } from '@kamin/bridge-contracts/types'
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
@@ -38,7 +36,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
     }
 
     case 'codex:auth': {
-      const { type: _type, sessionId: _sessionId, ...data } = msg as Extract<ServerMessage, { type: 'codex:auth' }>
+      const { type: _type, sessionId: _sessionId, ...data } = msg
       emitPageEvent(ctx.window.webContents, 'codex-auth', ctx.tabId, data)
       break
     }
@@ -52,21 +50,19 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
 
     case 'elicitation:request': {
-      const requestId = (msg as any).requestId as string
-      const toolName = (msg as any).toolName as string
-      const message = (msg as any).message as string
+      const { requestId, toolName, message } = msg
       if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break
       emitPageEvent(ctx.window.webContents, 'elicitation-request', ctx.tabId, {
         requestId, toolName, message,
-        requestedSchema: (msg as any).requestedSchema,
-        ...((msg as any).permission ? { permission: (msg as any).permission } : {}),
-        ...(typeof (msg as any).askedAt === 'number' ? { askedAt: (msg as any).askedAt } : {}),
+        requestedSchema: msg.requestedSchema,
+        ...(msg.permission ? { permission: msg.permission } : {}),
+        ...(typeof msg.askedAt === 'number' ? { askedAt: msg.askedAt } : {}),
       })
       break
     }
 
     case 'elicitation:resolved': {
-      const requestId = (msg as any).requestId
+      const requestId = msg.requestId
       if (typeof requestId === 'string') ctx.settleElicitation(requestId)
       break
     }
@@ -82,17 +78,17 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:agent-spawned':
       emitPageEvent(ctx.window.webContents, 'agent-spawned', ctx.tabId, {
-        parentSessionId: (msg as any).parentSessionId,
-        childSessionId: (msg as any).childSessionId,
-        agentName: (msg as any).agentName,
-        description: (msg as any).description,
+        parentSessionId: msg.parentSessionId,
+        childSessionId: msg.childSessionId,
+        agentName: msg.agentName,
+        description: msg.description,
       })
       break
 
     case 'session:usage': {
       // Live limits / context fill parsed server-side from the CLI status
       // line (session-statusline.ts). Forwarded as-is to the chat webview.
-      const usage = (msg as Extract<ServerMessage, { type: 'session:usage' }>).usage as SessionUsage | null | undefined
+      const usage = msg.usage as SessionUsage | null | undefined
       if (usage && typeof usage === 'object') {
         ctx.noteUsage(usage)
         emitPageEvent(ctx.window.webContents, 'session:usage', ctx.tabId, usage)
@@ -102,7 +98,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:cost': {
       // The conversation's cost over its whole journal (server conversation-cost-publisher.ts).
-      const cost = (msg as Extract<ServerMessage, { type: 'session:cost' }>).cost
+      const cost = msg.cost
       if (cost && typeof cost === 'object') {
         ctx.noteCost(cost)
         emitPageEvent(ctx.window.webContents, 'session:cost', ctx.tabId, cost)
@@ -112,7 +108,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:title': {
       // Empty: the session moved to another chat, which has no title yet.
-      const title = (msg as any).title as unknown
+      const title = msg.title
       if (typeof title === 'string') {
         emitPageEvent(ctx.window.webContents, 'session:title', ctx.tabId, title)
         ctx.notifySessionTitle(title)
@@ -121,7 +117,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
     }
 
     case 'session:conversation-id': {
-      const conversationId = (msg as any).conversationId as string
+      const conversationId = msg.conversationId
       if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
         ctx.notifyConversationId(conversationId, typeof msg.continues === 'string' ? msg.continues : undefined)
       }
@@ -133,7 +129,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
 
     case 'session:activity': {
-      const activity = (ctx.activity ??= new TabActivity()).read(msg as unknown as SessionActivityFrame)
+      const activity = (ctx.activity ??= new TabActivity()).read(msg)
       emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, activity)
       if (activity.hibernation || typeof msg.isWorking !== 'boolean') break
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven)

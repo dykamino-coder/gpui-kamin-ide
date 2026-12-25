@@ -22,7 +22,7 @@ export async function changeModel(page) {
     const b = window.kaminBridge
     const config = await b.getConfig()
     const whisperModel = config.whisperModel === 'medium' ? 'large' : 'medium'
-    b.setConfig({ ...config, whisperModel })
+    await b.setConfig({ ...config, whisperModel })
     return whisperModel
   })
   await poll(async () => await configuredModel(page) === model, { code: 'SETTING_WRITE' })

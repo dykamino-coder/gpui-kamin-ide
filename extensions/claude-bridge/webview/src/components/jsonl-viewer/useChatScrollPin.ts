@@ -230,10 +230,9 @@ export function useChatScrollPin(
       const id = tabRef.current
       if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
     }
-    const page = window as Window & { __scrollChatToBottom?: typeof jumpToEnd }
-    page.__scrollChatToBottom = jumpToEnd
+    window.__scrollChatToBottom = jumpToEnd
     return () => {
-      if (page.__scrollChatToBottom === jumpToEnd) delete page.__scrollChatToBottom
+      if (window.__scrollChatToBottom === jumpToEnd) delete window.__scrollChatToBottom
       h.removeEventListener('scroll', onScroll)
       detachInput()
       row.detach()

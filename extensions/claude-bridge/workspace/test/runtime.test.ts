@@ -91,8 +91,10 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal(runtimeOutput().includes('synthetic-workspace-token'), false, 'Runtime output must omit the credential')
   }
   assertCredentialPrivate()
-  await invoke('set-config', [{ token: 'forged', serverUrl: 'ws://attacker.invalid' }])
+  assert.equal((await invoke('set-config', [{ token: 'forged', serverUrl: 'ws://attacker.invalid', whisperModel: 'fixture' }])).ok, true)
   assertCredentialPrivate()
+  const kept = (await invoke('get-config')).result
+  assert.deepEqual([kept.whisperModel, kept.serverUrl.includes('attacker'), kept.token], ['fixture', false, '[workspace credential]'])
   assert.equal((await invoke('not:a:channel')).ok, false)
   assert.equal((await invoke('select-folder')).ok, false, 'missing browser services must reject explicitly')
   assert.equal((await invoke('bridge:server-fetch', ['http://attacker.invalid', '/api/tokens'])).ok, false)

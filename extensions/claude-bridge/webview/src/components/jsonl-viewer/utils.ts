@@ -1,3 +1,4 @@
+import { progressNotes } from '@kamin/bridge-client/transcript'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
@@ -78,42 +79,13 @@ export function isToolOnlyAssistantEntry(entry: JsonlEntryData): boolean {
   return hasTool
 }
 
-/** The CLI displays these updates even when the message also has prose. */
-export function isNarrationThinkingEntry(entry: JsonlEntryData): boolean {
-  return entry.type === 'assistant' && entry.thinkingDisplay === 'updates'
-}
-
-/** Claude records its display choice on the thinking part, not on the
- * following tool call. Use the source parts even when the store already
- * assembled them. The console labels a tool turn without prose with its
- * summary. Leave unmarked reasoning and the original transcript alone. */
+/** Claude's notes between tool calls as prose. */
 const narrationRow = stableCopy((e): JsonlEntryData => {
-  const content = e.message?.content
-  if (!Array.isArray(content) || !content.some(b => b.type === 'thinking' && b.thinking?.trim())) return e
-  // A tool call can land on another archive page, even across a compact.
-  // Claude repeats the final stop reason on the summary record itself.
-  const toolOnly = (e.message?.stop_reason === 'tool_use' || content.some(b => b.type === 'tool_use')) &&
-    !content.some(b => b.type === 'text' && b.text?.trim())
-  let copy: ContentBlock[] | undefined
-  let index = 0
-  for (const part of e.__assistantParts ?? [e]) {
-    const blocks = part.message?.content
-    if (!Array.isArray(blocks)) continue
-    const summary = toolOnly && part.thinkingDisplay === 'summarized'
-    const end = index + blocks.length
-    if (!summary && !isNarrationThinkingEntry(part)) {
-      index = end
-      continue
-    }
-    for (; index < end; index++) {
-      const block = content[index]
-      if (block?.type === 'thinking' && block.thinking?.trim()) {
-        copy ??= content.slice()
-        copy[index] = { type: 'text', text: block.thinking, progressSummary: summary }
-      }
-    }
-  }
-  return copy ? { ...e, message: { ...e.message!, content: copy } } : e
+  const notes = progressNotes(e)
+  if (!notes.length || !Array.isArray(e.message?.content)) return e
+  const content = e.message.content.slice()
+  for (const { index, text, summary } of notes) content[index] = { type: 'text', text, progressSummary: summary }
+  return { ...e, message: { ...e.message, content } }
 })
 
 export function surfaceNarrationThinking(entries: JsonlEntryData[]): JsonlEntryData[] {
@@ -175,8 +147,8 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
   if (!Array.isArray(content)) return []
   const names: string[] = []
   for (const b of content as ContentBlock[]) {
-    if (b.type === 'tool_use' && typeof (b as any).name === 'string') {
-      names.push((b as any).name)
+    if (b.type === 'tool_use' && typeof b.name === 'string') {
+      names.push(b.name)
     }
   }
   return names

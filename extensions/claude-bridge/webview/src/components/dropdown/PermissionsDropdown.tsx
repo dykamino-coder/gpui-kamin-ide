@@ -23,6 +23,7 @@ import {
   permissionOptions,
   permissionShortName,
   permissionTriggerLabel,
+  useTabPolicy,
 } from "./permission-state";
 
 type PermissionGroup = "console" | "bridge-tools";
@@ -34,15 +35,13 @@ export function PermissionsDropdown(): JSX.Element {
   const bridge = useBridge();
   const tab = tabs.value.find((t) => t.id === activeTabId.value);
   const info = engineInfo(tab?.engine);
-  const target = tab
-    ? JSON.stringify([tab.id, tab.engine, tab.sessionId])
-    : null;
+  const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null;
   const open = target !== null && openedFor === target;
   const native = info.modes === "session" ? tab?.claudePermissions : undefined;
-  const consolePolicy = consoleTabPermission(tab);
-  const toolsPolicy = bridgeToolsTabPermission(tab);
+  const consolePolicy = useTabPolicy(consoleTabPermission);
+  const toolsPolicy = useTabPolicy(bridgeToolsTabPermission);
   const toolsOption = permissionOptionFor(toolsPolicy);
-  const triggerIcon = permissionOptionFor(effectiveTabPermission(tab)).icon;
+  const triggerIcon = permissionOptionFor(useTabPolicy(effectiveTabPermission)).icon;
   const pendingPolicy = pendingTabPermission(tab);
   const triggerLabel = permissionTriggerLabel(
     consolePolicy,

@@ -24,7 +24,7 @@ export function endWithSession(queue: SubmissionQueue): void {
     else queue.unconfirm(item, 'Session ended before delivery was confirmed.')
   }
   queue.retired = true
-  queue.dispatching = undefined
+  queue.letGo()
   queue.awaiting = []
 }
 
@@ -39,7 +39,7 @@ export function freeze(queue: SubmissionQueue): string[] {
       item.state = 'cancelled'
     }
   }
-  queue.dispatching = undefined
+  queue.letGo()
   return safe
 }
 
@@ -66,10 +66,17 @@ export function carryAway(queue: SubmissionQueue): { moved: CarriedSubmission[];
 export function unconfirmHandedOver(queue: SubmissionQueue, submissionId?: string): void {
   for (const item of queue.items.values()) {
     if (submissionId !== undefined && item.id !== submissionId) continue
-    if (final(item) || (item.state !== 'native' && item.id !== queue.dispatching)) continue
+    if (final(item) || (item.state !== 'native' && !queue.onWay().includes(item))) continue
+    // The turn a text was steered into was interrupted: the CLI still holds the text
+    // and runs it next. Its row, or an idle CLI without one, settles it (submission-overdue.ts).
+    if (submissionId !== undefined && item.cutIn && queue.mod.steersQueue) {
+      item.acceptedAt ??= Date.now()
+      continue
+    }
     untrackTerminalCommand(queue.session, item.id)
     releasePrepared(item)
     queue.unconfirm(item, 'Delivery could not be confirmed. Check the transcript before resending.')
+    queue.letGo(item)
   }
-  if (submissionId === undefined || queue.dispatching === submissionId) queue.dispatching = undefined
+  if (submissionId === undefined) queue.letGo()
 }

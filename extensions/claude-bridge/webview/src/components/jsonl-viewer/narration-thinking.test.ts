@@ -20,7 +20,7 @@ function turn(msgId: string, narration: string, tool: string, display: string | 
     // apiBlockIndex 0: hidden reasoning, text stripped (signature removed by the server projection)
     base([{ type: 'thinking', thinking: '' }], shown),
     // apiBlockIndex 1: the narration the TUI prints
-    base([{ type: 'thinking', thinking: narration }], shown),
+    base([{ type: 'thinking', thinking: narration, ...(display ? { narration: true } : {}) }], shown),
     base([{ type: 'tool_use', id: `${msgId}-t`, name: tool, input: {} }]),
     {
       type: 'user', uuid: `u-${seq++}`,

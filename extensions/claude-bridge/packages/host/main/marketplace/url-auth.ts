@@ -1,11 +1,9 @@
 // Helpers for embedding and redacting HTTP credentials in marketplace URLs.
 //
 // Approach: when the user supplies a token in the Add Marketplace form, we
-// bake it straight into the URL and write that URL into
-// `~/.claude/plugins/known_marketplaces.json`. Claude Code CLI reads the
-// same file, so a `git clone` / `pull` from the CLI uses the same token
-// without any extra setup on the user's machine. That file is user-only
-// (chmod 600-ish on POSIX, per-user ACL on Windows) so plaintext there is
+// bake it straight into the URL and write that URL into Bridge's list of
+// marketplaces, in the format Claude Code uses. That file is user-only
+// (0600 on POSIX, per-user ACL on Windows) so plaintext there is
 // acceptable — same bar as `~/.git-credentials` with the `store` helper.
 //
 // We never print the baked-in URL to logs or the renderer without passing
@@ -29,7 +27,7 @@ export function applyAuthToUrl(url: string, auth: MarketplaceAuth): string {
 }
 
 /** Hide credentials in a URL for display / logging: `http://user:pass@host` →
- *  `http://user:***@host`. Mirrors CLI's redactUrlCredentials behaviour.
+ *  `http://user:***@host`. A name without a password may be the token itself.
  *
  *  Only for a string that IS a URL. Free text goes through `redactUrlsInText`:
  *  `new URL` happily reads `fatal: unable to access https://user:token@host` as
@@ -39,6 +37,7 @@ export function redactUrl(url: string): string {
   try {
     const u = new URL(url)
     if (u.password) u.password = '***'
+    else if (u.username && /^https?:$/.test(u.protocol)) u.username = '***'
     return u.toString()
   } catch {
     return redactUrlsInText(url)
@@ -49,11 +48,24 @@ export function redactUrl(url: string): string {
  *  message, a stderr dump, a log line. Purely textual on purpose: whole-string
  *  URL parsing cannot be trusted here, see `redactUrl`. */
 export function redactUrlsInText(text: string): string {
-  return text.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, '$1$2:***@')
+  return text.replace(/(https?:\/\/)(?:([^@\s/:]*:)[^@\s/]*|[^@\s/]+)@/gi, '$1$2***@')
 }
 
-/** The CLI keeps its authenticated origin on disk. Only the display URL
+/** Where the marketplace is cloned from; empty when it is not from Git. */
+export function sourceUrl(source: Record<string, unknown> = {}): string {
+  if (source.source === 'github' && typeof source.repo === 'string') return `https://github.com/${source.repo}.git`
+  return source.source !== 'directory' && typeof source.url === 'string' ? source.url : ''
+}
+
+/** The authenticated origin stays on disk. Only the display URL
  * crosses the renderer boundary. */
 export function displaySource(source: Record<string, unknown>): Record<string, unknown> {
   return typeof source.url === 'string' ? { ...source, url: redactUrl(source.url) } : source
+}
+
+/** Where a marketplace comes from, to read and to copy: `owner/repo`, a URL
+ *  without what signs in to it, or a folder. Empty when it is not known. */
+export function marketplaceAddress(source: Record<string, unknown> = {}): string {
+  const address = [source.repo, source.url, source.path].find(value => typeof value === 'string') as string | undefined
+  return (address ?? '').replace(/^(https?:\/\/)[^@\s/]*@/i, '$1').replace(/^(https?:\/\/[^?#]*)[?#].*$/i, '$1')
 }

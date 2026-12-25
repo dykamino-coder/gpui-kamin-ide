@@ -21,6 +21,37 @@ export class NativeModeControl {
     this.waiting?.()
   }
 
+  /** The mode of the next frame that names one, after a resize for example. */
+  async seen(signal: AbortSignal): Promise<void> {
+    await this.next(AbortSignal.any([signal, this.ended]), () => true)
+  }
+
+  /** Waits for a frame that `accepts`; `act` is what makes the CLI draw it. */
+  private next(life: AbortSignal, accepts: () => boolean, act?: () => void): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        this.waiting = undefined
+        life.removeEventListener('abort', abort)
+      }
+      const abort = () => {
+        cleanup()
+        reject(life.reason)
+      }
+      this.waiting = () => {
+        if (!accepts()) return
+        cleanup()
+        resolve()
+      }
+      life.addEventListener('abort', abort, { once: true })
+      try {
+        act?.()
+      } catch (error) {
+        cleanup()
+        reject(error)
+      }
+    })
+  }
+
   /** `presses`: the most Shift+Tab steps the target may take. */
   async change(target: string, signal: AbortSignal, presses = 3): Promise<void> {
     if (this.changing) throw new Error('Another native mode change is pending.')
@@ -32,29 +63,11 @@ export class NativeModeControl {
         if (attempt > 0 && this.mode === start) break
         life.throwIfAborted()
         const previous = this.mode
-        await new Promise<void>((resolve, reject) => {
-          const cleanup = () => {
-            this.waiting = undefined
-            life.removeEventListener('abort', abort)
-          }
-          const abort = () => {
-            cleanup()
-            reject(life.reason)
-          }
-          this.waiting = () => {
-            if (this.mode !== previous) {
-              cleanup()
-              resolve()
-            }
-          }
-          life.addEventListener('abort', abort, { once: true })
-          try {
-            this.write('\x1b[Z')
-          } catch (error) {
-            cleanup()
-            reject(error)
-          }
-        })
+        await this.next(
+          life,
+          () => this.mode !== previous,
+          () => this.write('\x1b[Z'),
+        )
       }
       if (this.mode !== target) throw new Error('The native CLI did not confirm the requested permission mode.')
     } finally {

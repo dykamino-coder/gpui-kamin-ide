@@ -37,7 +37,7 @@ export interface ElicitationRequest {
   requestId: string
   toolName: string
   message: string
-  requestedSchema?: Record<string, unknown>
+  requestedSchema?: Record<string, unknown> | undefined
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
   permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
@@ -81,12 +81,14 @@ export interface ExternalMcpServerConfig {
   /** Working directory for stdio spawn (mirrors CLI's `workingDirectory`). */
   workingDirectory?: string
   enabled: boolean
-  /** True if this server was auto-discovered from local Claude settings */
+  /** Found in a file: the person's own, a plugin's or a project's. */
   autoDiscovered?: boolean
   /** Source path of the .mcp.json file (for auto-discovered servers) */
   sourcePath?: string
-  /** Where this server config came from */
-  sourceType?: 'plugin' | 'claude-config' | 'project'
+  /** Where this server config came from; `user`: the person's own. */
+  sourceType?: 'plugin' | 'user' | 'project'
+  /** Its file says `disabled`: it is off until the person turns it on. */
+  offInFile?: boolean
   /** Folder of the project the server belongs to: only the chats inside it see the server. */
   projectRoot?: string
   /** A server that came with the project's files: it starts only once the person agreed. */
@@ -183,6 +185,8 @@ export interface McpRegistryEntry {
 export interface MarketplaceInfo {
   name: string
   source: { source: string; url?: string; repo?: string; path?: string }
+  /** `owner/repo`, a URL without credentials, or a folder. Not in the answer to addMarketplace. */
+  address?: string
   installLocation: string
   lastUpdated: string
   /** If false, skipped by background auto-refresh on app start. Missing ⇒ true. */

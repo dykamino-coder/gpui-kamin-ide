@@ -48,8 +48,8 @@ function marketplaceDir(name: string): string {
 }
 
 function writeKnown(entries: Record<string, unknown>): void {
-  const file = join(home, '.claude', 'plugins', 'known_marketplaces.json')
-  mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
+  const file = join(home, '.kbridge', 'plugins', 'known_marketplaces.json')
+  mkdirSync(join(home, '.kbridge', 'plugins'), { recursive: true })
   writeFileSync(file, JSON.stringify(entries, null, 2), 'utf-8')
 }
 
@@ -93,8 +93,8 @@ afterEach(() => {
 describe('INC-2026-0041: исход обновления маркетплейса доезжает до вызывающего', () => {
   it('песочница теста действительно подменяет домашний каталог', async () => {
     // Иначе весь файл тихо работал бы с настоящим `~/.claude` пользователя.
-    const { knownMarketplacesPath } = await import('./known-store')
-    expect(knownMarketplacesPath().startsWith(home)).toBe(true)
+    const { bridgeHome } = await import('../bridge-home')
+    expect(bridgeHome().knownMarketplaces.startsWith(home)).toBe(true)
   })
 
   it('отказ одного маркетплейса не выдаётся за общий успех, остальные продолжают', async () => {

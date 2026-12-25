@@ -1,48 +1,22 @@
 import type { JSX } from 'preact'
-import { useMemo, useRef } from 'preact/hooks'
+import { useRef } from 'preact/hooks'
 import styles from './ConfirmModal.module.css'
 import { useDialogFocus } from '../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
-/** Strip script/event-handler XSS vectors from HTML while keeping safe markup */
-function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<script[\s\S]*?>/gi, '')
-    .replace(/on\w+\s*=\s*"[^"]*"/gi, '')
-    .replace(/on\w+\s*=\s*'[^']*'/gi, '')
-    .replace(/on\w+\s*=\s*[^\s>]*/gi, '')
-    .replace(/javascript\s*:/gi, '')
-}
-
 interface ConfirmModalProps {
-  isOpen: boolean
   title: string
-  bodyHtml: string
+  text: string
   confirmLabel?: string
-  isDanger?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
 
-export function ConfirmModal({
-  isOpen,
-  title,
-  bodyHtml,
-  confirmLabel = 'Delete',
-  isDanger = true,
-  onConfirm,
-  onCancel,
-}: ConfirmModalProps): JSX.Element | null {
+export function ConfirmModal({ title, text, confirmLabel = 'Delete', onConfirm, onCancel }: ConfirmModalProps): JSX.Element {
   const confirmBtnRef = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
-  useEscapeLayer(isOpen, escapePriority.dialog, onCancel, () => dialog.current)
-
-  useDialogFocus(isOpen, dialog, confirmBtnRef)
-
-  const safeBodyHtml = useMemo(() => sanitizeHtml(bodyHtml), [bodyHtml])
-
-  if (!isOpen) return null
+  useEscapeLayer(true, escapePriority.dialog, onCancel, () => dialog.current)
+  useDialogFocus(true, dialog, confirmBtnRef)
 
   function handleOverlayClick(e: MouseEvent): void {
     if (e.target === e.currentTarget) onCancel()
@@ -52,17 +26,14 @@ export function ConfirmModal({
     <div class={styles.overlay} onClick={handleOverlayClick}>
       <div ref={dialog} class={styles.dialog} role="dialog" aria-modal="true" aria-label={title}>
         <h3 class={styles.title}>{title}</h3>
-        <p
-          class={styles.body}
-          dangerouslySetInnerHTML={{ __html: safeBodyHtml }}
-        />
+        <p class={styles.body}>{text}</p>
         <div class={styles.actions}>
           <button class={styles.cancelBtn} onClick={onCancel}>
             Cancel
           </button>
           <button
             ref={confirmBtnRef}
-            class={`${styles.confirmBtn} ${isDanger ? styles.danger : ''}`}
+            class={styles.confirmBtn}
             onClick={onConfirm}
           >
             {confirmLabel}

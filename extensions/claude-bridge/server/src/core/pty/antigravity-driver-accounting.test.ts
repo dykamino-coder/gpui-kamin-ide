@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
-describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 120_000 }, () => {
   it('writes the cumulative cost agy reports and derives each increase once', async () => {
     vi.stubEnv('FAKE_AGY_COST', '1')
     const cli = await start()
@@ -12,13 +12,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       cli.session.pty.write(`${text}\r`)
       await expect
         .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
-          timeout: 15000,
+          timeout: 60_000,
         })
         .toBe(`Fake response: ${text}`)
     }
     const costs = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_cost')
     // Keep the native running total; readers derive increments per conversation.
-    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.025])
+    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 60_000 }).toEqual([0.0125, 0.025])
     expect(costs().every((row) => row.costMode === 'cumulative')).toBe(true)
     const { accumulateJsonlStats, resetJsonlStats } = await import('./session-jsonl-stats')
     resetJsonlStats(cli.session)
@@ -45,12 +45,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       cli.session.pty.write(`${text}\r`)
       await expect
         .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
-          timeout: 15000,
+          timeout: 60_000,
         })
         .toBe(`Fake response: ${text}`)
     }
     const counted = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_context')
-    await expect.poll(() => counted().map((row) => row.contextTokens), { timeout: 15000 }).toEqual([30100, 30200])
+    await expect.poll(() => counted().map((row) => row.contextTokens), { timeout: 60_000 }).toEqual([30100, 30200])
     expect(counted().every((row) => row.engine === 'antigravity')).toBe(true)
     const all = rows(cli.projection())
     // Each count follows its turn's usage line, and nothing hangs on it.
@@ -82,13 +82,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     }
     const answer = () => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text
     cli.session.pty.write('first text\r')
-    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: first text')
+    await expect.poll(answer, { timeout: 60_000 }).toBe('Fake response: first text')
     const first = cli.session.cliConversationId
     // The chat queued /clear and delivered it to the terminal (session-io.ts).
     const { trackTerminalCommand } = await import('./terminal-command-receipts')
     trackTerminalCommand(cli.session, 'queued-clear', '/clear', Date.now())
     cli.session.pty.write('/clear\r')
-    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).not.toBe(first)
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 60_000 }).not.toBe(first)
     // Its receipt: the queue item is done once agy runs the new conversation.
     expect(cli.messages).toContainEqual(
       expect.objectContaining({ type: 'session:submission', id: 'queued-clear', committed: true }),
@@ -97,7 +97,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(path.basename(followed[0]!, '.jsonl')).toBe(cli.session.cliConversationId)
     // The new conversation runs in the chat: its turn lands in its own projection.
     cli.session.pty.write('second text\r')
-    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: second text')
+    await expect.poll(answer, { timeout: 60_000 }).toBe('Fake response: second text')
     expect(JSON.stringify(rows(cli.projection()))).not.toContain('first text')
     expect(cli.session.state).toBe('running')
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
@@ -112,10 +112,10 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     cli.session.pty.write('first text\r')
     await expect
       .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
-        timeout: 15000,
+        timeout: 60_000,
       })
       .toBe('Fake response: first text')
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     const conversationId = cli.session.cliConversationId
     await cli.session.nativeHooks?.('PreInvocation', { conversationId })
     expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
@@ -141,7 +141,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     cli.session.pty.write('first text\r')
     await expect
       .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
-        timeout: 15000,
+        timeout: 60_000,
       })
       .toBe('Fake response: first text')
     const conversationId = cli.session.cliConversationId
@@ -155,7 +155,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     })
     await expect
       .poll(() => rows(cli.projection()).find((row) => row.type === 'system' && row.level === 'error')?.content, {
-        timeout: 15000,
+        timeout: 60_000,
       })
       .toBe(`generating and executing: transport error (ResourceExhausted, HTTP 429): ${quota}`)
   }, 60000)

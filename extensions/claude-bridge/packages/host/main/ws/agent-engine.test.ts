@@ -380,7 +380,7 @@ describe('engine replies relayed to the webview', () => {
     const { ctx: c, sent } = ctx()
     const noop = () => undefined
     Object.assign(c, {
-      resetReconnectAttempt: noop, noteSessionCreated: noop, noteIdentityConfirmed: noop, setState: noop,
+      noteIdentityConfirmed: noop, setState: noop,
       setSettingsDir: noop, notifySessionInfo: noop, notifyAuthenticated: noop,
     })
     const engineNotice = 'Claude is not signed in on this Bridge server. This chat runs ChatGPT instead; sign Claude in from the Bridge dashboard.'

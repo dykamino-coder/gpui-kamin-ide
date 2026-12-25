@@ -1,9 +1,11 @@
 // IPC handlers: plugin source path resolution + cache sync + sub-clone pull.
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
+import fs from 'fs'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
+import { installedPluginDir } from '../../plugins/installed'
 import { PluginCatalog } from '../../plugins/catalog'
-import { readKnownMarketplaces } from '../../marketplace/known-store'
+import { knownMarketplaces } from '../../marketplace/known-store'
 import { declaredFiles } from '../../plugins/declared-files'
 import { resolvePluginSource } from '../../plugins/source'
 import { updatePluginSource, syncPluginCacheFromSubClone } from '../../plugins/sub-clone'
@@ -11,7 +13,11 @@ import { installPluginCache, reviewPublication } from './handlers-install'
 
 export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:get-source-path', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) =>
-    declaredFiles(name, marketplace, { download: false }).then(files => files.source, () => null))
+    declaredFiles(name, marketplace, { download: false }).then(files => files.source, error => {
+      const copy = installedPluginDir(`${name}@${marketplace}`)
+      if (copy && fs.existsSync(copy)) return copy
+      throw error
+    }))
 
   ipcMain.handle('plugins:sync-cache', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) => {
     const files = await declaredFiles(name, marketplace)
@@ -26,7 +32,7 @@ export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
       const catalog = new PluginCatalog()
       const base = catalog.root(marketplace)
       if (!base) return { ok: false, error: 'Marketplace not found' }
-      const plugin = catalog.entry(pluginName, marketplace)
+      const plugin = catalog.listed(pluginName, marketplace)
       if (!plugin) return { ok: false, error: 'Plugin no longer listed' }
       const result = await resolvePluginSource(plugin, marketplace, base)
       return result.dir ? { ok: true } : { ok: false, error: result.error ?? 'Source unavailable' }
@@ -39,9 +45,7 @@ export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
   // UI "Update" button on the plugin card invokes this. Returns:
   //   { ok, changed?, version?, error? }
   ipcMain.handle('plugins:refresh-plugin-source', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string) => {
-    let baseDir: string | undefined
-    try { baseDir = readKnownMarketplaces()[marketplace]?.installLocation }
-    catch { return { ok: false, error: 'known_marketplaces.json malformed' } }
+    const baseDir = knownMarketplaces()[marketplace]?.installLocation
     if (!baseDir) return { ok: false, error: 'Marketplace not found' }
     const update = await updatePluginSource(baseDir, marketplace, pluginName)
     if (!update.ok) return { ok: false, error: update.error || 'Download failed' }

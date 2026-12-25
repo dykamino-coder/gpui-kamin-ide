@@ -1,5 +1,6 @@
 // Transcript frames of a tab: entries, status, pages, agents, downloads and live streams.
 import { historyPage, historyStatus } from '../session/history.js'
+import type { SentRecord } from '../session/sent-record.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -10,7 +11,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // Live MITM-proxy assistant entry. Forward immediately to renderer
       // (no batching — latency matters for word-by-word render). Renderer
       // dedups by message.id.
-      const entry = (msg as any).entry
+      const entry = msg.entry
       if (entry) {
         // Background (warm-pool) tab: nobody renders its live stream — keep the
         // pipe free (the cached stub still replays on activation).
@@ -24,7 +25,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     case 'streaming:delta': {
       // Incremental text/thinking append between boundary snapshots (new stream
       // protocol). Forward immediately — same latency rationale as entry.
-      const d = msg as any
+      const d = msg
       // The client owns the live turn even with no renderer (or a muted tab).
       const muted = !!ctx.isRendererMuted?.()
       ctx.streams?.append(d, muted)
@@ -39,8 +40,8 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // Rate-limit (429) / overload (5xx) from the MITM proxy — the CLI is
       // retrying under the hood; surface it so the chat isn't silently stalled.
       emitPageEvent(ctx.window.webContents, 'streaming-status', ctx.tabId, {
-        code: (msg as any).code,
-        retryAfterMs: (msg as any).retryAfterMs,
+        code: msg.code,
+        retryAfterMs: msg.retryAfterMs,
       })
       break
     }
@@ -54,9 +55,9 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     }
 
     case 'jsonl:entries': {
-      const entries = (msg as any).entries as any[]
+      const entries = msg.entries as SentRecord[]
       // Cached for a renderer reload, within the limits of chat-history-memory.ts.
-      ctx.pushJsonlCache(entries, (msg as any).replay === true)
+      ctx.pushJsonlCache(entries, msg.replay === true)
       ctx.streams?.reconcile(entries)
       ctx.batcher.queueMain(entries)
       break
@@ -65,18 +66,18 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     case 'jsonl:status': {
       // What the frame says about the replay, read by the client library (it
       // knows how older servers announce a replay start).
-      const history = historyStatus(msg as Parameters<typeof historyStatus>[0])
+      const history = historyStatus(msg)
       const replayComplete = history.replayComplete
       const statusData = {
-        status: (msg as any).status,
-        filePath: (msg as any).filePath,
-        error: (msg as any).error,
-        compacted: (msg as any).compacted,
+        status: msg.status,
+        filePath: msg.filePath,
+        error: msg.error,
+        compacted: msg.compacted,
         ...(replayComplete === undefined ? {} : { replayComplete }),
         // Live byte-progress of the historical replay → the renderer's "loading
         // history … N%". Transient like `compacted`: NOT cached below, or a
         // renderer reload would replay a frozen bar at whatever % it last saw.
-        replayProgress: (msg as any).replayProgress,
+        replayProgress: msg.replayProgress,
       }
       // The transcript's identity, handed over at replay-complete. It is what
       // lets a local mirror prove, on the next launch, that its copy is still a
@@ -138,7 +139,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     case 'jsonl:segment-response': {
       // An older page extends the window upward; an archived segment goes to the
       // renderer's "view an old conversation" channel (@kamin/bridge-client).
-      const answer = historyPage(msg as Parameters<typeof historyPage>[0])
+      const answer = historyPage(msg)
       // A malformed page reaches no view; the view's request expires as a lost one does.
       if (answer.kind === 'invalid') console.warn(`[Bridge] ${answer.page.reason}`)
       else if (answer.kind === 'older') emitPageEvent(ctx.window.webContents, 'jsonl:older-page', ctx.tabId, answer.page)
@@ -147,14 +148,13 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     }
 
     case 'jsonl:subagent-entries': {
-      const agentName = (msg as any).agentName as string
-      const agentId = (msg as any).agentId as string | undefined
-      const subEntries = (msg as any).entries as any[]
+      const { agentName, agentId } = msg
+      const subEntries = msg.entries as SentRecord[]
       // One revision per WS frame. IPC may split or coalesce frames and
       // snapshots may slice off the first record, so retain it on each row.
       const revision = subEntries[0]?._agentRev
       if (typeof revision === 'string') {
-        for (let i = 1; i < subEntries.length; i++) subEntries[i]._agentRev = revision
+        for (let i = 1; i < subEntries.length; i++) subEntries[i]!._agentRev = revision
       }
       // Cache subagent entries by agentId (unique per file) to avoid
       // collisions when multiple agents have the same name (e.g. two bobs
@@ -166,22 +166,22 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     }
 
     case 'jsonl:download-response':
-      ctx.resolveDownload(msg as any)
+      ctx.resolveDownload(msg)
       break
 
     // Chunked transfer for a big transcript. One 36MB frame meant one huge
     // stringify on the server and one huge parse here, with nothing to report
     // in between — the UI could only spin. Chunks make the progress real.
     case 'jsonl:download-begin':
-      ctx.beginDownload(msg as any)
+      ctx.beginDownload(msg)
       break
 
     case 'jsonl:download-chunk':
-      ctx.appendDownloadChunk(msg as any)
+      ctx.appendDownloadChunk(msg)
       break
 
     case 'jsonl:download-end':
-      ctx.endDownload(msg as any)
+      ctx.endDownload(msg)
       break
 
     default:

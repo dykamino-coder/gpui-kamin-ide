@@ -1,3 +1,5 @@
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { asTurnEntry } from '../conversation/turn-entries'
 import { verifiedMessageText } from '../pty/message-file'
 import { blocks, parseEntry, type Entry } from './render'
 
@@ -18,8 +20,9 @@ export function possibleReceipt(line: string) {
 /** Resolve only a verified receipt from the authorized main transcript.
  * Raw reads, subagent logs and the byte positions used by cursors stay native. */
 export function projectEntry(line: string | null, roots?: readonly string[]): Entry | null {
-  const entry = parseEntry(line)
-  if (!entry || !roots?.length || (entry.type !== 'user' && entry.type !== 'attachment')) return entry
+  const row = parseEntry(line)
+  const entry = row && (asTurnEntry(row as unknown as JsonlEntry) as unknown as Entry)
+  if (!entry || !roots?.length || entry.type !== 'user') return entry
   const text = verifiedMessageText(entry, roots)
   if (text === undefined) return entry
   const rest = blocks(entry)?.filter((block) => block.type !== 'text')

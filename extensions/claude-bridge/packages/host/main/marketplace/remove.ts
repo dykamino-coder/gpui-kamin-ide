@@ -1,19 +1,19 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
-import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
+import { bridgeHome } from '../bridge-home'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { ownedCache } from '../plugins/cache-paths'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { readOwn, writeOwn } from '../own-files'
 import { assertValidName } from '../validators'
 
+/** Forgets a marketplace and uninstalls the plugins Bridge installed from it. */
 export function removeMarketplace(name: string): boolean {
   assertValidName(name, 'marketplace name')
-  const known = readKnownMarketplaces()
-  if (!Object.hasOwn(known, name)) return false
-  const entry = known[name]!
-  const root = path.join(os.homedir(), '.claude', 'plugins')
-  const installedFile = path.join(root, 'installed_plugins.json')
-  const data = readJsonObject(installedFile)
+  const known = knownMarketplaces()
+  const entry = known[name]
+  if (!entry) return false
+  const { plugins: root, marketplaces, pluginSources } = bridgeHome()
+  const data = readOwn('installedPlugins')
   const rows = data.plugins === undefined ? {} : data.plugins
   if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Invalid plugin registry')
   const keep = { ...rows }
@@ -39,18 +39,19 @@ export function removeMarketplace(name: string): boolean {
   for (const other of Object.values(known)) {
     if (other.installLocation) retain(other.installLocation)
   }
-  const clone = path.join(root, 'marketplaces', name)
+  const clone = path.join(marketplaces, name)
   if (['git', 'github'].includes(String(entry.source?.source)) && entry.installLocation === clone &&
-      [root, path.dirname(clone), clone].every(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
+      [root, marketplaces, clone].every(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
     candidates.add(clone)
   }
+  candidates.add(path.join(pluginSources, name))
 
   // Unregister first. Never remove a payload still referenced after a failed write.
   const changed = Object.keys(keep).length !== Object.keys(rows).length
-  if (changed) writeJsonAtomic(installedFile, { ...data, plugins: keep })
-  try { writeKnownMarketplaces(known) }
+  if (changed) writeOwn('installedPlugins', { ...data, plugins: keep })
+  try { updateOwnMarketplaces(own => { delete own[name] }) }
   catch (error) {
-    if (changed) writeJsonAtomic(installedFile, data)
+    if (changed) writeOwn('installedPlugins', data)
     throw error
   }
   for (const dir of candidates) {

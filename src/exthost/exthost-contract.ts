@@ -40,6 +40,8 @@ export interface StartOptions {
   /** `vscode.env.openExternal(uri)` — renderer opens the target in the OS default
    *  app (routes to the host shell-open); resolves the success flag. */
   openExternal: (target: string) => Promise<boolean>
+  /** The command `revealFileInOS`: shows the path in Explorer, rejects with the reason. */
+  revealPath: (path: string) => Promise<void>
   /** `vscode.env.clipboard.readText` — renderer reads the system clipboard. */
   readClipboard: () => Promise<string>
   /** `kaminide.window.readClipboardFiles` — paths of the files on the system clipboard. */

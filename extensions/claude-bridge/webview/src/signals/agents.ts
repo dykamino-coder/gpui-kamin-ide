@@ -1,7 +1,7 @@
 import { agentReplayFloor } from '@kamin/bridge-client/transcript'
 import { signal } from '@preact/signals'
 import { AGENT_RETENTION, boundAgentTranscript, boundAgentSlots } from './agent-retention'
-import { jsonlEntriesByTab } from './jsonl'
+import { getJsonlEntries } from './jsonl'
 
 import type { AgentInfo, AgentTreeState } from './agent-tree-types'
 export type { AgentInfo, AgentTreeState, TeamInfo } from './agent-tree-types'
@@ -198,7 +198,7 @@ function subagentBaseName(subagentId: string): string {
 export function agentEntriesWithLive(tabId: string | null, name: string, agentType?: string, agentId?: string, teamName?: string, toolUseId?: string): unknown[] {
   const canonical = agentEntries(tabId, name, agentType, agentId, toolUseId) as Array<{ message?: { id?: string } }>
   if (!tabId) return canonical
-  const store = (jsonlEntriesByTab.value.get(tabId) ?? []) as Array<{
+  const store = getJsonlEntries(tabId) as Array<{
     __streaming?: boolean; isSidechain?: boolean; subagentId?: string; message?: { id?: string }
   }>
   const targets = new Set([name, agentType].filter((v): v is string => !!v))

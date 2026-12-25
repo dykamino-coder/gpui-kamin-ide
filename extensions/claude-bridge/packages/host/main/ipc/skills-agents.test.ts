@@ -32,7 +32,7 @@ it('discovers the same canonical user, project and enabled plugin commands as th
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, text)
   }
-  put('.claude/commands/nested/user.md', '---\nname: User label\n---\nUSER')
+  put('.kbridge/commands/nested/user.md', '---\nname: User label\n---\nUSER')
   put('project/.claude/commands/nested/project.md', '---\nname: Project label\n---\nPROJECT')
   put('project/.claude/skills/folder/skill.md', '---\nname: actual-skill\n---\nSKILL')
   put('plugin/.claude-plugin/plugin.json', JSON.stringify({ name: 'package' }))
@@ -64,14 +64,14 @@ it('discovers the same canonical user, project and enabled plugin commands as th
 it('agents: an unreadable agents folder, agent file or plugin list fails the listing instead of hiding agents', async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agents-errors-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
-  fs.mkdirSync(path.join(root, '.claude', 'agents'), { recursive: true })
-  fs.writeFileSync(path.join(root, '.claude', 'agents', 'helper.md'), '---\nname: helper\ndescription: helps\n---\n')
+  fs.mkdirSync(path.join(root, '.kbridge', 'agents'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.kbridge', 'agents', 'helper.md'), '---\nname: helper\ndescription: helps\n---\n')
   registerSkillsAgentsIPC({ getUserCwd: () => '', getTabManager: () => null as any })
   const list = () => fixture.handlers.get('agents:list')!({})
   expect((await list()).map((agent: any) => agent.name)).toEqual(['helper'])
 
   const readdir = fs.promises.readdir
-  const denied = (target: unknown) => String(target).endsWith(path.join('.claude', 'agents'))
+  const denied = (target: unknown) => String(target).endsWith(path.join('.kbridge', 'agents'))
   const spy = vi.spyOn(fs.promises, 'readdir').mockImplementation(((target: any, options: any) => denied(target)
     ? Promise.reject(Object.assign(new Error('EACCES: agents folder'), { code: 'EACCES' })) : readdir(target, options)) as any)
   await expect(list()).rejects.toThrow(/EACCES/)
@@ -83,8 +83,8 @@ it('agents: an unreadable agents folder, agent file or plugin list fails the lis
   await expect(list()).rejects.toThrow(/EIO/)
   fileSpy.mockRestore()
 
-  fs.mkdirSync(path.join(root, '.claude', 'plugins'), { recursive: true })
-  fs.writeFileSync(path.join(root, '.claude', 'plugins', 'installed_plugins.json'), '{ broken')
+  fs.mkdirSync(path.join(root, '.kbridge', 'plugins'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.kbridge', 'plugins', 'installed_plugins.json'), '{ broken')
   await expect(list()).rejects.toThrow(/installed_plugins/)
 })
 
@@ -92,7 +92,7 @@ it('lists a skill whose folder is a link and passes over a link to nothing', asy
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-linked-skill-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   const installed = path.join(root, '.agents/skills/linked')
-  const skills = path.join(root, '.claude/skills')
+  const skills = path.join(root, '.kbridge/skills')
   fs.mkdirSync(installed, { recursive: true })
   fs.mkdirSync(skills, { recursive: true })
   fs.writeFileSync(path.join(installed, 'SKILL.md'), '---\nname: linked\n---\nSKILL')

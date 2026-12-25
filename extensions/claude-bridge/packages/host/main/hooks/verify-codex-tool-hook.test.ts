@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifyCodexToolHook } from './verify-codex-tool-hook'
-import { hashPluginHook,scopedToolHookPlugins } from '../sync/plugin-snapshot'
+import { hashPluginHook, scopedToolHookPlugins } from '../sync/plugin-hooks'
 import { executeHook, type HookExecuteRequest } from './executor'
 
 const profile = vi.hoisted(() => ({ home: '', enabled: true }))
@@ -35,8 +35,8 @@ beforeEach(async () => {
   profile.home = await fs.mkdtemp(path.join(os.tmpdir(), 'verified-hook-'))
   profile.enabled = true
   vi.spyOn(os, 'homedir').mockReturnValue(profile.home)
-  await fs.mkdir(path.join(profile.home, '.claude'))
-  settings = path.join(profile.home, '.claude', 'settings.json')
+  await fs.mkdir(path.join(profile.home, '.kbridge'))
+  settings = path.join(profile.home, '.kbridge', 'settings.json')
 })
 afterEach(async () => {
   vi.restoreAllMocks()

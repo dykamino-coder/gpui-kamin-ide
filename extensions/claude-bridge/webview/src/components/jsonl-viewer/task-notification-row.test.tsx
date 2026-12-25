@@ -29,6 +29,21 @@ it.each(['claude', 'codex', 'antigravity'])('%s renders task updates as compact 
   }
 })
 
+it.each(['claude', 'codex', 'antigravity'])('%s shows a hook that wakes the chat as a notice with its text', engine => {
+  const said = 'Stop hook blocking error from command "Stop": a < b fails'
+  const content = `<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n${said}\n</system-reminder>`
+  const entry = { type: 'user', uuid: `${engine}-wake`, message: { role: 'user', content } } as JsonlEntryData
+  expect(isPromptRow(entry)).toBe(false)
+  const root = document.createElement('div')
+  act(() => render(<div>{prepareJsonlRow({ entry })!()}</div>, root))
+  expect(root.querySelector('.user-message')).toBeNull()
+  expect(root.textContent).toContain('Stop hook feedback')
+  act(() => root.querySelector<HTMLButtonElement>('.task-notification-header')!.click())
+  expect(root.textContent).toContain(said)
+  expect(root.textContent).not.toContain('<summary>')
+  act(() => render(null, root))
+})
+
 it.each(['claude', 'codex', 'antigravity'])('%s keeps queued task envelopes out of user bubbles', engine => {
   const contents = [
     `MCP task ${id} (user-tools/PowerShell) failed.`,

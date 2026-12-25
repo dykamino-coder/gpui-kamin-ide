@@ -1,7 +1,5 @@
-import { readKnownMarketplaces, type KnownMarketplaces } from '../marketplace/known-store'
-import { readJsonObject } from '../json-settings'
-import { findMarketplaceFile } from './manifest-file'
-import { marketplaceEntries } from './source'
+import { knownMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
+import { readMarketplace, requireMarketplace } from './marketplace-file'
 
 type Entry = Record<string, any>
 interface Index {
@@ -11,11 +9,11 @@ interface Index {
 
 /** Owned by one registry operation. Never reuse after a marketplace edit. */
 export class PluginCatalog {
-  private known?: KnownMarketplaces
+  private known?: Record<string, MarketplaceEntry>
   private readonly indexes = new Map<string, Index>()
 
   root(market: string): string | undefined {
-    this.known ??= readKnownMarketplaces()
+    this.known ??= knownMarketplaces()
     const root = this.known[market]?.installLocation
     return typeof root === 'string' ? root : undefined
   }
@@ -23,18 +21,28 @@ export class PluginCatalog {
   private index(market: string): Index {
     const cached = this.indexes.get(market)
     if (cached) return cached
-    const root = this.root(market)
-    const file = root ? readJsonObject(findMarketplaceFile(root) ?? '') : {}
-    const entries = new Map<string, Entry>()
-    for (const row of marketplaceEntries(file)) entries.set(row.name, row)
-    const allow = file.allowCrossMarketplaceDependenciesOn
-    const index = { entries, allowed: new Set<string>(Array.isArray(allow) ? allow : []) }
+    const file = readMarketplace(this.root(market))
+    const allow = file?.allowCrossMarketplaceDependenciesOn
+    const index = {
+      entries: new Map<string, Entry>((file?.plugins ?? []).map(row => [row.name, row])),
+      allowed: new Set<string>(Array.isArray(allow) ? allow : []),
+    }
     this.indexes.set(market, index)
     return index
   }
 
+  /** What the marketplace adds to a plugin that is installed. A marketplace that
+   *  is gone or cannot be read adds nothing: the installed copy stands alone. */
   entry(name: string, market: string): Entry | undefined {
     return this.index(market).entries.get(name)
+  }
+
+  /** The plugin to take files of: a list that cannot be read is an error here. */
+  listed(name: string, market: string): Entry | undefined {
+    const entry = this.entry(name, market)
+    const root = entry ? undefined : this.root(market)
+    if (root) requireMarketplace(root)
+    return entry
   }
 
   allows(root: string, target: string): boolean {

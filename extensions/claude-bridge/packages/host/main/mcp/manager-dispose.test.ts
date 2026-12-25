@@ -16,7 +16,7 @@ vi.mock('./state-persistence', () => ({
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0 }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
-  discoverFromClaudeJsonAsync: vi.fn(async () => []),
+  discoverOwnConnectors: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
 vi.mock('./transports/stdio', async (importOriginal) => ({
@@ -24,7 +24,7 @@ vi.mock('./transports/stdio', async (importOriginal) => ({
   connectStdio: vi.fn(),
 }))
 
-import { discoverFromClaudeJsonAsync } from './discovery'
+import { discoverOwnConnectors } from './discovery'
 import { connectStdio } from './transports/stdio'
 
 function deferred<T>() {
@@ -86,7 +86,7 @@ describe('MCP manager final shutdown', () => {
   it('ignores discovery that finishes after disposal and cannot reinitialize', async () => {
     const discovery = deferred<ExternalMcpServerConfig[]>()
     const entered = deferred<void>()
-    vi.mocked(discoverFromClaudeJsonAsync).mockImplementationOnce(() => {
+    vi.mocked(discoverOwnConnectors).mockImplementationOnce(() => {
       entered.resolve()
       return discovery.promise
     })
@@ -104,7 +104,7 @@ describe('MCP manager final shutdown', () => {
   })
 
   it('tears down a transport acquired after disposal without publishing or reconnecting', async () => {
-    vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValueOnce([config])
+    vi.mocked(discoverOwnConnectors).mockResolvedValueOnce([config])
     const connecting = deferred<void>()
     const entered = deferred<TransportContext>()
     const end = vi.fn()
@@ -135,7 +135,7 @@ describe('MCP manager final shutdown', () => {
 
 it('keeps a permanent startup diagnosis and retries only on explicit Test or changed config', async () => {
   const installed = { ...config, autoDiscovered: true }
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([installed])
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([installed])
   vi.mocked(connectStdio).mockImplementation(async (context, id) => {
     context.servers.get(id)!.permanentFailure = 'MODULE_NOT_FOUND: missing fixture dependency'
     throw new Error('Process exited early (code=1)')
@@ -148,7 +148,7 @@ it('keeps a permanent startup diagnosis and retries only on explicit Test or cha
   expect(instance.getServers()[0]?.error).toContain('missing fixture dependency')
   expect((await instance.testServer(installed.id)).error).toContain('missing fixture dependency')
   expect(connectStdio).toHaveBeenCalledTimes(2)
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...installed, command: 'changed' }])
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([{ ...installed, command: 'changed' }])
   await instance.initAll()
   expect(connectStdio).toHaveBeenCalledTimes(3)
 })
@@ -157,7 +157,7 @@ it.each([false, true])('ignores a late handshake failure after disconnect (re-en
   const { instance } = manager()
   const started = deferred<void>()
   const finish = deferred<void>()
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...config, autoDiscovered: true }])
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([{ ...config, autoDiscovered: true }])
   vi.mocked(connectStdio).mockImplementationOnce(async () => {
     started.resolve()
     await finish.promise
@@ -193,7 +193,7 @@ it('tests the live peer without replacing it, even when the peer rejects a ping'
       console.log(JSON.stringify({ jsonrpc: '2.0', id, ...reply }))
     })
   `
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...config, autoDiscovered: true,
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([{ ...config, autoDiscovered: true,
     workingDirectory: os.tmpdir(), command: process.execPath, args: ['-e', script] }])
   const { instance } = manager()
   await instance.initAll()
@@ -217,7 +217,7 @@ it('reports the missing dependency from a real stdio process after an unchanged 
   vi.mocked(connectStdio).mockImplementation(transport.connectStdio)
   const fixture = { ...config, autoDiscovered: true, workingDirectory: os.tmpdir(),
     command: process.execPath, args: ['-e', "require('missing-synthetic-bridge-dependency')"] }
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([fixture])
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([fixture])
   const { instance } = manager()
   await instance.initAll()
   expect(instance.getServers()[0]?.error).toContain('missing-synthetic-bridge-dependency')
@@ -228,7 +228,7 @@ it('reports the missing dependency from a real stdio process after an unchanged 
 
 it('waits a minute after a stderr flood and recovers without a manual restart', async () => {
   vi.useFakeTimers()
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([{ ...config, autoDiscovered: true }])
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([{ ...config, autoDiscovered: true }])
   vi.mocked(connectStdio).mockImplementationOnce(async (context, id) => {
     context.onUnexpectedDisconnect?.(id, 'killed', 'stderr-flood')
     throw new Error('Circuit breaker')
@@ -247,7 +247,7 @@ it('waits a minute after a stderr flood and recovers without a manual restart', 
 it('exhausts ordinary exit retries with bounded backoff and leaves the server idle', async () => {
   vi.useFakeTimers()
   const fixture = { ...config, autoDiscovered: true }
-  vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValue([fixture])
+  vi.mocked(discoverOwnConnectors).mockResolvedValue([fixture])
   vi.mocked(connectStdio).mockImplementation(async (context, id) => {
     context.onUnexpectedDisconnect?.(id, 'process exited code=1')
     throw new Error('Process exited early (code=1)')

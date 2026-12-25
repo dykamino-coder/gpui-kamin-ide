@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 
-describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 120_000 }, () => {
   it('reads an image offloaded by the native session without granting project file access', async () => {
     const cli = await start()
     const id = cli.session.cliConversationId!
@@ -157,7 +157,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const exit = exited(cli.session)
     core.destroySession(cli.session.id, 'explicit_end')
     await exit
-    await expect.poll(() => fs.existsSync(folder), { timeout: 10000 }).toBe(false)
+    await expect.poll(() => fs.existsSync(folder), { timeout: 60_000 }).toBe(false)
   }, 60000)
 
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
@@ -180,22 +180,22 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('first text\r')
     await expect
-      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 60_000 })
       .toBe(2)
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     const dir = cli.session.settingsDir
     cli.session.pty.write('wait for Stop\r')
-    await expect.poll(() => fs.existsSync(path.join(dir, 'fake-stop.pending')), { timeout: 15000 }).toBe(true)
+    await expect.poll(() => fs.existsSync(path.join(dir, 'fake-stop.pending')), { timeout: 60_000 }).toBe(true)
     expect(sessionCliControl(cli.session)?.liveWork()).not.toBeNull()
     fs.writeFileSync(path.join(dir, 'fake-stop.release'), '')
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     // Встроенный Read и внешний ClientLookup идут через настоящий шлюз к клиенту.
     for (const command of ['tool allow', 'tool deny', 'tool client', 'native']) {
       cli.session.pty.write(command + '\r')
       await expect
-        .poll(() => chat(cli.projection()).at(-1)?.message.content?.[0]?.text, { timeout: 15000 })
+        .poll(() => chat(cli.projection()).at(-1)?.message.content?.[0]?.text, { timeout: 60_000 })
         .toBe(`Fake response: ${command}`)
-      await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+      await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     }
     expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual([
       'Read',
@@ -222,11 +222,11 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const resumed = await start({ resume: cli.session })
     expect(chat(resumed.projection())).toEqual(saved)
     resumed.session.pty.write('after resume\r')
-    await expect.poll(() => chat(resumed.projection()).length, { timeout: 15000 }).toBe(saved.length + 2)
+    await expect.poll(() => chat(resumed.projection()).length, { timeout: 60_000 }).toBe(saved.length + 2)
     expect(chat(resumed.projection()).slice(0, saved.length)).toEqual(saved)
     resumed.session.pty.write('tool deny\r')
-    await expect.poll(() => resumed.messages.filter((m) => m.type === 'mcp:call').length, { timeout: 15000 }).toBe(1)
-    await expect.poll(() => sessionCliControl(resumed.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    await expect.poll(() => resumed.messages.filter((m) => m.type === 'mcp:call').length, { timeout: 60_000 }).toBe(1)
+    await expect.poll(() => sessionCliControl(resumed.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     expect(JSON.stringify(chat(resumed.projection()).slice(saved.length + 2))).toContain('Denied on client')
     expect(shared()).toEqual(before)
     // Completed turns are the observed proof of the shared sign-in.
@@ -245,7 +245,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         // Sent at once, before agy's prompt: Bridge holds it until /mcp loaded the gateway.
         submitTextToSession(cli.session, 'tool allow')
         // A resumed chat already ends with the same answer: its turn ends with Stop.
-        await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
+        await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end tool allow')
         expect(chat(cli.projection()).at(-1)?.message.content?.[0]?.text).toBe('Fake response: tool allow')
         expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
         expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(

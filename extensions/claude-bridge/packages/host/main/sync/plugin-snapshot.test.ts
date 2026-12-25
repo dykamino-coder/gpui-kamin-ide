@@ -76,13 +76,13 @@ it('uses actual project enablement and the installation selected for that projec
     fs.mkdirSync(path.join(root!, 'rules'), { recursive: true })
     fs.writeFileSync(path.join(root!, 'rules/review.md'), body!)
   }
-  fs.mkdirSync(path.join(home, '.claude/plugins'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kbridge/plugins'), { recursive: true })
   fs.writeFileSync(
-    path.join(home, '.claude/settings.json'),
+    path.join(home, '.kbridge/settings.json'),
     JSON.stringify({ enabledPlugins: { 'review@local': true } }),
   )
   fs.writeFileSync(
-    path.join(home, '.claude/plugins/installed_plugins.json'),
+    path.join(home, '.kbridge/plugins/installed_plugins.json'),
     JSON.stringify({
       version: 2,
       plugins: {

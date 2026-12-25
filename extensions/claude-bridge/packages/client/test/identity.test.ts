@@ -62,15 +62,15 @@ it('a resume the server could not find holds the stored id until the user choose
 it('fast resumed exits park after the limit; a session that lived resets the count', () => {
   const { it: tab, advance } = identity('A')
   for (let i = 1; i < MAX_RESUME_FAILURES_BEFORE_FRESH; i++) {
-    tab.created()
+    tab.running()
     advance(100)
     expect(tab.exited()).toBe(false)
   }
-  tab.created()
+  tab.running()
   advance(RESUME_LOOP_ALIVE_MS)
   expect(tab.exited()).toBe(false) // lived: not a loop
   for (let i = 1; i <= MAX_RESUME_FAILURES_BEFORE_FRESH; i++) {
-    tab.created()
+    tab.running()
     advance(100)
     expect(tab.exited()).toBe(i === MAX_RESUME_FAILURES_BEFORE_FRESH)
   }

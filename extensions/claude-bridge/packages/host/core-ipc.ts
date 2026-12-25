@@ -1,6 +1,6 @@
 // Extra core IPC handlers + ConnectionManager lifecycle wiring for the VSIX
 // bridge. The bulk of the session/pty/mcp surface comes from the vendored
-// ipc/sessions.ts + ipc/config.ts + ipc/tabs.ts; this file fills the host-
+// ipc/session*.ts + ipc/config.ts + ipc/tabs.ts; this file fills the host-
 // native handlers (dialogs, fs probes, open-external) the Electron app put in
 // ipc/system.ts, and reproduces the slimmed setup-connection-callbacks (minus
 // the external-MCP-server manager, a later phase).
@@ -99,13 +99,10 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
     return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? randomUUID())
   })
 
-  const revealInOs = (_e: unknown, p: string): void => {
-    // `.catch` (not just try/catch) — executeCommand rejects ASYNC, and an
-    // unhandled rejection surfaces as a host "Extension crashed" toast.
-    void vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(p)).then(undefined, () => { /* ignore */ })
-  }
-  ipcMain.on("open-folder", revealInOs)
-  ipcMain.on("reveal-in-explorer", revealInOs)
+  // Rejects with the reason: the page shows it to the person who clicked.
+  ipcMain.handle("open-folder", async (_e: IpcMainInvokeEvent, p: string) => {
+    await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(p))
+  })
 
   ipcMain.handle("fs:path-exists", async (_e: IpcMainInvokeEvent, p: string) => {
     try { await fs.promises.access(p); return true } catch { return false }

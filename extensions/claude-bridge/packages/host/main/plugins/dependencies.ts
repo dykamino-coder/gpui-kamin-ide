@@ -7,7 +7,7 @@ import { pluginManifestObject, pluginManifestObjectAsync } from './manifest-file
 
 interface PluginDependency { id: string; version?: string }
 
-function pluginDependencies(manifest: any, marketplace: string): PluginDependency[] {
+export function pluginDependencies(manifest: any, marketplace: string): PluginDependency[] {
   if (!Array.isArray(manifest?.dependencies)) return []
   const out: PluginDependency[] = []
   const seen = new Set<string>()
@@ -121,7 +121,7 @@ export async function ensureDependencyClosure(data: PluginRegistry, pluginId: st
         if (!marketplaceRoot) {
           throw new Error(`Missing dependency ${depId} required by ${id}; marketplace is not configured`)
         }
-        const catalogEntry = data.catalog.entry(depName, depMarketplace)
+        const catalogEntry = data.catalog.listed(depName, depMarketplace)
         if (!catalogEntry?.name) {
           throw new Error(`Missing dependency ${depId} required by ${id}; plugin is not in the configured marketplace`)
         }

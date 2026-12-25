@@ -1,7 +1,7 @@
 {
   "bench/rollup-bench.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "src/cli-mod/hooks/protocol.d.ts": {
@@ -197,11 +197,6 @@
       "count": 2
     }
   },
-  "src/core/proxy/streaming-settings.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/pty/antigravity-driver-compact.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -368,11 +363,6 @@
     }
   },
   "src/core/pty/jsonl-lines.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/core/pty/jsonl-projection.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
@@ -817,11 +807,6 @@
   "src/core/sync/skills-reload-telemetry.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
-    }
-  },
-  "src/index.ts": {
-    "no-empty": {
-      "count": 1
     }
   },
   "test-support/session-client.ts": {

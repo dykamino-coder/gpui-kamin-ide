@@ -83,7 +83,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
 
     try {
       const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient } = await import('../mcp/oauth-flow')
-      const { findClaudeCodeEntryByServerUrl } = await import('../mcp/claude-code-import')
+      const { registrationFor } = await import('../mcp/oauth-store')
       const metadata = await discoverAuthorizationServerMetadata(server.oauth.authServerUrl)
       const callbackPort = server.oauth.callbackPort && server.oauth.callbackPort > 0
         ? server.oauth.callbackPort
@@ -94,22 +94,10 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       let clientSecret = server.oauth.clientSecret
 
       if ((!clientId || clientId.trim() === '') && server.url) {
-        const cached = findClaudeCodeEntryByServerUrl(server.url)
-        if (cached?.clientId) {
-          clientId = cached.clientId
-          clientSecret = cached.clientSecret
+        const registered = registrationFor(server.url)
+        if (registered) {
+          ({ clientId, clientSecret } = registered)
           mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
-          if (cached.accessToken) {
-            mcpServerManager.saveOAuthTokens(id, {
-              access_token: cached.accessToken,
-              refresh_token: cached.refreshToken,
-              expires_at: typeof cached.expiresAt === 'number' ? cached.expiresAt : undefined,
-              authServerUrl: server.oauth.authServerUrl,
-              lastRefreshAt: Date.now(),
-            })
-            await mcpServerManager.toggleServer(id, true)
-            return { ok: true }
-          }
         }
       }
 
@@ -136,7 +124,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
       }
       if (!clientId || clientId.trim() === '') {
-        return { ok: false, error: 'No clientId available — DCR failed and no Claude Code credentials were found to import. Run the server in Claude Code once, or paste clientId/clientSecret manually.' }
+        return { ok: false, error: 'This service accepts only programs it knows, and there is no client ID for it. Edit the connector and enter its client ID and secret.' }
       }
       const tokens = await authorize({
         metadata,

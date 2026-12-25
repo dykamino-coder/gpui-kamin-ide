@@ -5,8 +5,6 @@ import type { CompactSegment } from '../../signals/all-segments'
 import { getRenderModel } from './derived-cache'
 import { displayRows, type DisplayRows } from './display-rows'
 import { turnBoundaryContext } from './turn-boundary-context'
-import { foldHolding } from './turn-steps'
-import { setShownFolds } from '../../signals/turn-steps'
 
 // While reading, grow the fetch range with the live tail. Keep only keys
 // and indices, never the old entries or their rendered DOM.
@@ -15,11 +13,6 @@ interface ReadingStart {
   segment: string | null
   index: number
   key: string
-}
-
-/** Lets a jump to a row open the fold that holds it. */
-export function useShownFolds(folds: DisplayRows['folds']): void {
-  useLayoutEffect(() => setShownFolds((uuid) => foldHolding(folds, uuid)), [folds])
 }
 
 /** Each compact keeps its own chain and tool grouping. Prepend enough older
@@ -44,14 +37,12 @@ export function useHistoryProjection(
     const pages: { rows: JsonlEntryData[]; toTs: string }[] = []
     let count = live.rows.length
     let first = selected
-    const folds = new Map(live.folds)
     while (first > 0 && (count < cap || (through >= 0 && first > through))) {
       first--
       const model = getRenderModel(tab, entries, segs, first, version)
       const page = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: live.showSystemLines })
       pages.push({ rows: page.rows, toTs: segs[first]?.ts ?? '' })
       count += page.rows.length
-      for (const [key, fold] of page.folds) folds.set(key, fold)
     }
     const rows: JsonlEntryData[] = []
     const ends = new WeakMap<JsonlEntryData, string>()
@@ -77,7 +68,7 @@ export function useHistoryProjection(
     const segment = entries[segs[first]?.from ?? 0]
     const start =
       readingScope && key ? { scope: readingScope, segment: segment ? rowKey(segment) : null, index, key } : null
-    return { first, offset, ends, folds, rows: projected, start, cap: Math.max(cap, projected.length - index) }
+    return { first, offset, ends, rows: projected, start, cap: Math.max(cap, projected.length - index) }
   }, [tab, version, segs, selected, live, cap, readingScope])
   useLayoutEffect(() => {
     retained.current = prefix.start
@@ -89,7 +80,6 @@ export function useHistoryProjection(
   return {
     rows: prefix.rows,
     cap: prefix.cap,
-    folds: prefix.folds,
     earlier: prefix.first > 0,
     endOf: (row: JsonlEntryData) => prefix.ends.get(row) ?? lastEnd,
   }

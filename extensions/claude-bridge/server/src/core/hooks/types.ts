@@ -1,4 +1,5 @@
 import type { HookProcessResult } from '@kamin/bridge-host/hook-process'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { HookEvent } from '@kamin/bridge-contracts/hook-events'
 
 export {
@@ -70,6 +71,8 @@ export type HookHandler = BashCommandHook | PromptHook | AgentHook | HttpHookHan
 export interface HookMatcher {
   matcher?: string
   hooks: HookHandler[]
+  /** A plugin's group that is for these engines only (the host's hook-declarations.ts). */
+  engines?: AgentEngineId[]
 }
 
 /** settings.json:hooks shape — partial record, only events with hooks present. */
@@ -108,7 +111,7 @@ export type HookSource =
   // name programs and files of the client host, not of the container.
   | { kind: 'user'; client?: true }
   | { kind: 'project'; projectPath: string; client?: true; allowed?: true }
-  | { kind: 'plugin'; pluginId: string; manifestPath: string; client?: true }
+  | { kind: 'plugin'; pluginId: string; manifestPath: string; client?: true; engines?: AgentEngineId[] }
   | { kind: 'library'; templateId: string }
   | { kind: 'bridge' } // bridge-emit defaults
 

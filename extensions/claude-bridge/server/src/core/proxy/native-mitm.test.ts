@@ -712,6 +712,7 @@ it.each([
     for (const entry of [...snapshots, ...onEntryUpdate.mock.calls.map(([entry]) => entry)]) {
       expect(entry).toMatchObject({ __compaction: true, message: { content: [] } })
     }
+    expect(snapshots.at(-1).__compactionTokens).toBe(6) // 25 characters
   } else {
     expect(onDelta).toHaveBeenCalledWith(expect.objectContaining({ appendText: '<analysis> Let me analyze' }))
     expect(snapshots.some((entry) => entry.__compaction)).toBe(false)

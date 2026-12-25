@@ -4,14 +4,14 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { setImmediate as nextTurn } from 'timers/promises'
-import { marketplaceEntries, pluginSource, presentPluginDir } from '../../plugins/source'
+import { knownMarketplaces } from '../../marketplace/known-store'
+import { pluginSource, presentPluginDir } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
-import { readPluginJson } from '../../plugins/json-file'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { installedPluginRows } from '../../plugins/installed'
-import { findPluginManifest, findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
+import { findPluginManifest, hasPluginManifest } from '../../plugins/manifest-file'
+import { readMarketplace } from '../../plugins/marketplace-file'
 
 /** One plugin of a marketplace, from what the marketplace says about it and the
  *  files already here. Nothing is downloaded for a list: the official
@@ -21,7 +21,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
   const installPath = installed[key]?.[0]?.installPath
   const isCached = !!installPath && fs.existsSync(installPath)
   const source = pluginSource(p, baseDir)
-  const pluginDir = presentPluginDir(p, baseDir) ?? (isCached ? installPath : '')
+  const pluginDir = presentPluginDir(p, marketplace, baseDir) ?? (isCached ? installPath : '')
   const named = (author: any): string => author?.name || (typeof author === 'string' ? author : '')
   const row = {
     name: p.name, marketplace,
@@ -29,6 +29,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
     description: p.description || '',
     pluginPath: pluginDir,
     isInstalled: !!installed[key],
+    ...(isCached ? { installPath } : {}),
     isCached,
     isRemoteSource: source.kind === 'git',
   }
@@ -41,7 +42,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
       ...(typeof p.source === 'string' ? { declaredSourcePath: p.source } : {}),
     }
   }
-  const manifest = pluginDir ? readPluginJson(findPluginManifest(pluginDir)?.file) : null
+  const manifest = pluginDir ? findPluginManifest(pluginDir)?.manifest as any : null
   let keywords: string[] = Array.isArray(manifest?.keywords) ? manifest.keywords : []
   if (!keywords.length && Array.isArray(p.keywords)) keywords = p.keywords
   if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
@@ -64,9 +65,8 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
-    const knownFile = path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json')
     try {
-      const marketplace = readPluginJson(knownFile)?.[marketplaceName]
+      const marketplace = knownMarketplaces()[marketplaceName]
       if (!marketplace?.installLocation) return []
 
       const baseDir = marketplace.installLocation
@@ -77,11 +77,11 @@ export function registerBrowseHandlers(): void {
 
       const results: any[] = []
 
-      const mktData = readPluginJson(findMarketplaceFile(baseDir))
+      const mktData = readMarketplace(baseDir)
       if (mktData) {
         try {
-          if (Array.isArray(mktData.plugins)) {
-            const plugins = marketplaceEntries(mktData)
+          if (mktData.plugins.length) {
+            const { plugins } = mktData
             const total = plugins.length
             const progress = (done: number, current: string | null) =>
               emitPageEvent(event.sender, 'plugins:browse-progress', { marketplace: marketplaceName, done, total, current })
@@ -108,12 +108,11 @@ export function registerBrowseHandlers(): void {
       if (!fs.existsSync(scanDir)) return results
 
       function scanPluginDir(dir: string, pluginDirName: string) {
-        const manifestPath = findPluginManifest(dir)?.file ?? ''
+        const manifest = findPluginManifest(dir)?.manifest as any
         const commandsDir = path.join(dir, 'commands')
-        const hasManifest = fs.existsSync(manifestPath)
         const hasCommands = fs.existsSync(commandsDir) && fs.statSync(commandsDir).isDirectory()
 
-        if (!hasManifest && !hasCommands) return
+        if (!manifest && !hasCommands) return
 
         let name = pluginDirName
         let version = ''
@@ -121,24 +120,18 @@ export function registerBrowseHandlers(): void {
         let author = ''
         let keywords: string[] = []
 
-        if (hasManifest) {
-          const manifest = readPluginJson(manifestPath)
-          if (manifest) {
-            name = manifest.name || pluginDirName
-            version = manifest.version || ''
-            description = manifest.description || ''
-            author = manifest.author?.name || (typeof manifest.author === 'string' ? manifest.author : '')
-            keywords = Array.isArray(manifest.keywords) ? manifest.keywords : []
-          }
+        if (manifest) {
+          name = manifest.name || pluginDirName
+          version = manifest.version || ''
+          description = manifest.description || ''
+          author = manifest.author?.name || (typeof manifest.author === 'string' ? manifest.author : '')
+          keywords = Array.isArray(manifest.keywords) ? manifest.keywords : []
         }
 
         const key = `${name}@${marketplaceName}`
         const counts = countPluginContents(dir, { marketplaceRoot: baseDir })
-        let isCached = false
-        if (installedKeys.has(key)) {
-          const ie = installedPluginsMap[key]?.[0]
-          if (ie?.installPath && fs.existsSync(ie.installPath)) isCached = true
-        }
+        const installPath = installedPluginsMap[key]?.[0]?.installPath
+        const isCached = !!installPath && fs.existsSync(installPath)
         results.push({
           name,
           version,
@@ -148,6 +141,7 @@ export function registerBrowseHandlers(): void {
           keywords,
           pluginPath: dir,
           isInstalled: installedKeys.has(key),
+          ...(isCached ? { installPath } : {}),
           isCached,
           hasCommands,
           counts,
@@ -191,27 +185,19 @@ export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-nested-marketplace', async (_event: IpcMainInvokeEvent, pluginPath: string) => {
     try {
       if (!pluginPath || !fs.existsSync(pluginPath)) return []
-      const mktData = readPluginJson(findMarketplaceFile(pluginPath))
+      const mktData = readMarketplace(pluginPath)
       if (!mktData) return []
-      const nestedName: string = typeof mktData?.name === 'string' ? mktData.name : path.basename(pluginPath)
-      const plugins: any[] = Array.isArray(mktData?.plugins) ? mktData.plugins : []
+      const nestedName = typeof mktData.name === 'string' ? mktData.name : path.basename(pluginPath)
       const installed = installedPluginRows()
       const installedKeys = new Set(Object.keys(installed))
       const results: any[] = []
-      for (const p of plugins) {
+      for (const p of mktData.plugins) {
         await nextTurn()
-        const name: string = p.name || 'unknown'
-        // Resolve child directory. Supports the shapes we've observed in
-        // the wild: `source: "./plugins/foo"` (relative dir), `source:
-        // {source:'directory',path:'./foo'}`, or no source at all → look
-        // for `<pluginPath>/plugins/<name>` as a fallback.
-        let childDir: string | null = null
-        const src = p.source
-        if (typeof src === 'string') childDir = path.isAbsolute(src) ? src : path.join(pluginPath, src)
-        else if (src && typeof src === 'object' && src.source === 'directory' && typeof src.path === 'string') {
-          childDir = path.isAbsolute(src.path) ? src.path : path.join(pluginPath, src.path)
-        }
-        if (!childDir || !fs.existsSync(childDir)) {
+        const name: string = p.name
+        // A row without a source, or with one that is not here: `<pluginPath>/plugins/<name>`.
+        const source = p.source === undefined ? undefined : pluginSource(p, pluginPath)
+        let childDir = source?.kind === 'local' ? source.dir : null
+        if (!childDir) {
           const guess = path.join(pluginPath, 'plugins', name)
           if (fs.existsSync(guess)) childDir = guess
         }

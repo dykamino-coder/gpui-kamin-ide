@@ -4,8 +4,9 @@
 import path from 'path'
 import fs from 'fs'
 import { publishCheckout } from '../marketplace/checkout'
-import { readKnownMarketplaces } from '../marketplace/known-store'
-import { redactUrl, redactUrlsInText } from '../marketplace/url-auth'
+import { bridgeHome } from '../bridge-home'
+import { knownMarketplaces } from '../marketplace/known-store'
+import { redactUrl, redactUrlsInText, sourceUrl } from '../marketplace/url-auth'
 import { runGit } from '../lib/git-async'
 
 /** Result of `resolvePluginSource` — either a directory we can read from or
@@ -74,10 +75,12 @@ function gitSource(src: any): PluginSource {
 
 export function pluginSource(entry: any, baseDir: string): PluginSource {
   const src = entry?.source
-  if (typeof src === 'string') {
-    const dir = inside(baseDir, src)
+  // A folder of the marketplace: "./folder" for Claude, { source: 'local', path } for Codex.
+  const folder = typeof src === 'string' ? src : src?.source === 'local' ? text(src.path) : undefined
+  if (folder !== undefined) {
+    const dir = folder ? inside(baseDir, folder) : null
     return dir && fs.existsSync(dir) ? { kind: 'local', dir }
-      : { kind: 'unavailable', error: `Source path "${src}" not found inside marketplace` }
+      : { kind: 'unavailable', error: `Source path "${folder}" not found inside marketplace` }
   }
   if (src === undefined) return { kind: 'local', dir: baseDir }
   if (!src || typeof src !== 'object') return { kind: 'unavailable', error: 'The marketplace gives this plugin no readable source' }
@@ -89,14 +92,24 @@ export function pluginSource(entry: any, baseDir: string): PluginSource {
   return { kind: 'unavailable', error: `Bridge cannot download plugins of the source type "${text(src.source) || 'unknown'}"` }
 }
 
-const checkoutDir = (baseDir: string, name: string) => path.join(baseDir, 'plugins', name)
+/** Never inside the marketplace: that can be a folder of Claude Code or of the person. */
+const checkoutDir = (marketplace: string, name: string) => path.join(bridgeHome().pluginSources, marketplace, name)
+
+/** Files the marketplace ships itself for a plugin it takes from a repository. */
+function shippedDir(baseDir: string, name: string): string | null {
+  const dir = path.join(baseDir, 'plugins', name)
+  return fs.existsSync(dir) && !fs.existsSync(path.join(dir, '.git')) ? dir : null
+}
 
 /** The plugin's files if they are already on this machine. Never downloads. */
-export function presentPluginDir(entry: any, baseDir: string): string | null {
+export function presentPluginDir(entry: any, marketplaceName: string, baseDir: string): string | null {
   const source = pluginSource(entry, baseDir)
   if (source.kind === 'local') return source.dir
   if (source.kind !== 'git' || !validName(entry.name)) return null
-  const dir = path.join(checkoutDir(baseDir, entry.name), source.subdir ?? '')
+  const shipped = shippedDir(baseDir, entry.name)
+  if (shipped) return shipped
+  if (!validName(marketplaceName)) return null
+  const dir = path.join(checkoutDir(marketplaceName, entry.name), source.subdir ?? '')
   return fs.existsSync(dir) ? dir : null
 }
 
@@ -107,7 +120,7 @@ export function propagateMarketplaceAuth(pluginUrl: string, marketplaceName: str
   try {
     const plug = new URL(pluginUrl)
     if (plug.protocol !== 'http:' && plug.protocol !== 'https:') return pluginUrl
-    const mkt = new URL((readKnownMarketplaces()[marketplaceName] as any)?.source?.url || '')
+    const mkt = new URL(sourceUrl(knownMarketplaces()[marketplaceName]?.source))
     if (mkt.host !== plug.host) return pluginUrl
     if (!mkt.username && !mkt.password) return pluginUrl
     if (plug.username || plug.password) return pluginUrl // don't clobber explicit creds
@@ -165,10 +178,10 @@ export async function resolvePluginSource(entry: any, marketplaceName: string, b
   const source = pluginSource(entry, baseDir)
   if (source.kind === 'local') return { dir: source.dir }
   if (source.kind === 'unavailable') return { dir: null, error: source.error }
-  if (!validName(entry.name)) return { dir: null, error: 'Invalid plugin name' }
-  const root = checkoutDir(baseDir, entry.name)
-  // Files the marketplace ships itself under the same name.
-  if (fs.existsSync(root) && !fs.existsSync(path.join(root, '.git'))) return { dir: root }
+  if (!validName(entry.name) || !validName(marketplaceName)) return { dir: null, error: 'Invalid plugin name' }
+  const shipped = shippedDir(baseDir, entry.name)
+  if (shipped) return { dir: shipped }
+  const root = checkoutDir(marketplaceName, entry.name)
   try {
     const revision = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName))
     const dir = path.join(root, source.subdir ?? '')

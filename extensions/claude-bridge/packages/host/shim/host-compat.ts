@@ -70,20 +70,16 @@ export const ipcMain = new IpcMainShim()
 // Many handlers register on the singleton; lift the default 10-listener cap.
 ipcMain.setMaxListeners(0)
 
-// Shell helpers used by the vendored skills/plugins handlers. In an IDE the
-// right "open" for a text file is the editor itself; reveal maps to the same
-// host command core-ipc uses for `open-folder`.
+// Shell helpers used by the skills handlers. In an IDE the right "open" for a
+// text file is the editor itself; what it cannot show goes to its own program.
+// Both reject with the reason.
 export const shell = {
-  async openPath(p: string): Promise<string> {
-    try {
-      await vscode.window.showTextDocument(vscode.Uri.file(p))
-      return ''
-    } catch {
-      try { await vscode.env.openExternal(vscode.Uri.file(p)); return '' } catch (e) { return String(e) }
-    }
+  async openPath(p: string): Promise<void> {
+    try { await vscode.window.showTextDocument(vscode.Uri.file(p)) }
+    catch (error) { if (await vscode.env.openExternal(vscode.Uri.file(p)) === false) throw error }
   },
-  showItemInFolder(p: string): void {
-    void vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(p)).then(undefined, () => { /* ignore async reject */ })
+  async showItemInFolder(p: string): Promise<void> {
+    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(p))
   },
 }
 
@@ -99,8 +95,7 @@ export const app = {
 
 // Minimal `safeStorage` — only reached in the oauth-store legacy migration
 // path, gated on isEncryptionAvailable(). Reporting false skips the encrypted
-// legacy blob (current tokens live plaintext in ~/.claude/.credentials.json,
-// same as the CLI), so encrypt/decrypt are never actually called.
+// legacy blob (current tokens live in Bridge's credentials.json, 0600), so encrypt/decrypt are never actually called.
 export const safeStorage = {
   isEncryptionAvailable(): boolean { return false },
   encryptString(s: string): Buffer { return Buffer.from(s, "utf8") },

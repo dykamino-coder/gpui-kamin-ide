@@ -39,7 +39,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
     ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tab:list-snapshot', { revision: 1, tabs: [] }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []],
     ['get-editor-selection', null], ['bridge:server-version', null],
-    ['get-machine-id', 'browser-fixture-machine'], ['hooks:list-pending-plugin-approvals', []],
+    ['get-machine-id', 'browser-fixture-machine'], ['sources:found', []], ['hooks:list-pending-plugin-approvals', []],
     ['base-prompt:get', ''], ['base-prompt:set', true],
     ['bridge:server-fetch', { ok: false, status: 404, data: null }],
     ['notifications:get', {}], ['terminal:get-prefs', {}],
@@ -155,6 +155,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   assert.equal(await page.locator('#root').getAttribute('inert'), '')
   valid = true
   await signIn()
+  await page.getByRole('button', { name: 'More workspace actions' }).click()
   // Revoking the cookie can expose the old document's login before logout's
   // explicit reload completes. Inspect the fresh document, not that transient gate.
   await Promise.all([

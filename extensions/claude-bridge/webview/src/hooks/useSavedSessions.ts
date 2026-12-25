@@ -1,13 +1,18 @@
 import { useEffect, useCallback, useState } from 'preact/hooks'
-import type { SavedSession } from '@kamin/bridge-contracts/types'
+import type { KaminBridgeApi, SavedSession } from '@kamin/bridge-contracts/types'
 import { savedSessionsSignal } from '../signals/saved-sessions'
 import { showToast } from '../signals/toasts'
+
+interface DeleteBridge extends Pick<KaminBridgeApi, 'removeSavedSession'> {
+  /** An older host has no such call, or answers it with nothing. */
+  deleteSessionData?(conversationId: string): Promise<{ ok: boolean; error?: string } | undefined>
+}
 
 /** Deletes a conversation on the server first; the saved entry goes only once
  *  the server confirms (the host's library deletion also drops the server's
  *  statistics of it). A failed deletion (an engine could not drop its own
  *  copy) keeps the conversation: the entry comes back and the user is told. */
-export async function deleteConversation(bridge: any, conversationId: string, reload: () => Promise<void>): Promise<boolean> {
+export async function deleteConversation(bridge: DeleteBridge, conversationId: string, reload: () => Promise<void>): Promise<boolean> {
   let result: { ok: boolean; error?: string } | undefined
   try {
     result = bridge.deleteSessionData ? await bridge.deleteSessionData(conversationId) : { ok: true }
@@ -44,7 +49,7 @@ export function useSavedSessions(): UseSavedSessionsResult {
   const savedSessions = savedSessionsSignal.value
 
   const load = useCallback(async () => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (!bridge?.getSavedSessions) return
     try {
       const sessions = await bridge.getSavedSessions()
@@ -56,7 +61,7 @@ export function useSavedSessions(): UseSavedSessionsResult {
   }, [])
 
   const removeSaved = useCallback((conversationId: string) => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (!bridge) return
     // Optimistic update — drop from the signal immediately so the UI
     // reacts before the server answers.
@@ -67,7 +72,7 @@ export function useSavedSessions(): UseSavedSessionsResult {
   }, [load])
 
   const removeSavedBatch = useCallback((conversationIds: string[]) => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (!bridge) return
     const set = new Set(conversationIds)
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
@@ -82,7 +87,7 @@ export function useSavedSessions(): UseSavedSessionsResult {
   // savedSession mutation) refreshes the sidebar immediately, without
   // waiting for the next mount.
   useEffect(() => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     const off = bridge?.onSavedSessionsChanged?.(() => { void load() })
     return () => { if (typeof off === 'function') off() }
   }, [load])

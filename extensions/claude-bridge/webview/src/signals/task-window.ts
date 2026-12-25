@@ -1,7 +1,7 @@
 import { computed } from '@preact/signals'
 import { stripMcpPrefix } from '../lib/mcp-tool-name'
 import type { ContentBlock, JsonlEntryData } from '../types/jsonl'
-import { jsonlEntriesByTab } from './jsonl-store'
+import { getJsonlEntries } from './jsonl-store'
 import { getJsonlStructureVersion, unchangedPrefix } from './jsonl-structure'
 import { activeTabId } from './tabs'
 import { segmentIndexByTab } from './all-segments'
@@ -35,7 +35,7 @@ export function taskWindow<T>(kind: 'plan' | 'todos', build: (source: {
   let value: T | null = null
   return computed(() => {
     const tab = activeTabId.value
-    const entries = (tab ? jsonlEntriesByTab.value.get(tab) : undefined) ?? NONE
+    const entries = tab ? getJsonlEntries(tab) : NONE
     const past = tab ? segmentIndexByTab.value.get(tab)?.lists : undefined
     const older = (past?.rows ?? NONE) as readonly JsonlEntryData[]
     const length = older.length + entries.length

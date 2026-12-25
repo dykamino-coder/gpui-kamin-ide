@@ -33,9 +33,9 @@ export interface SynthAssistantEntry {
   }
   __streaming: boolean
   __streamingActiveBlock?: number
-  /** The CLI's compaction request (see compaction-request.ts): a status
-   *  marker for the client, never a chat answer. Content is always empty. */
+  /** A compaction's status (compaction-request.ts), always without content, and about how many tokens are written. */
   __compaction?: true
+  __compactionTokens?: number
 }
 
 export type SynthContentBlock =

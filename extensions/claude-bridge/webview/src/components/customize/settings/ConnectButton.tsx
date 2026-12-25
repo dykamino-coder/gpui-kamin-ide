@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
+import { showToast } from '../../../signals/toasts'
 import { serverFetch } from '../../../lib/server-fetch'
 import styles from './ConnectButton.module.css'
 
@@ -36,6 +37,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
   function saveConfig(tok?: string): void {
     const effective = tok || token
     void setConfigAndHandleTokenChange(bridge, { serverUrl, token: effective, whisperUrl: whisperUrl || undefined, whisperModel: whisperModel || undefined, whisperToken: whisperToken || undefined })
+      .catch((error: unknown) => showToast({ type: 'error', title: 'Settings not saved', message: error instanceof Error ? error.message : String(error) }))
   }
 
   async function handleTestConnect(): Promise<void> {

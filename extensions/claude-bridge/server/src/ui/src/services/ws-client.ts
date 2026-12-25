@@ -4,8 +4,6 @@ import { getSessionToken } from '../signals/auth'
 import * as wire from '@kamin/bridge-contracts/dashboard-wire'
 import { WIRE, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
-  serverHealth,
-  healthCheckedAt,
   serverStartedAt,
   isConnected,
   feedWireRefusal,
@@ -15,7 +13,7 @@ import {
   type PtySessionInfo,
 } from '../signals/server'
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
-import type { BridgeEvent, InitData, HealthCheck } from '../types'
+import type { BridgeEvent, InitData } from '../types'
 import { mergeRow, newRow, type SessionRow } from './session-rows'
 
 class DashboardWSClient {
@@ -173,22 +171,13 @@ class DashboardWSClient {
         const d = msg.data as InitData & {
           terminalSessions?: number
           ptySessions?: PtySessionInfo[]
-          healthCheckedAt?: number
         }
         serverStartedAt.value = d.stats?.startedAt ?? null
-        if (d.health) {
-          serverHealth.value = d.health
-          healthCheckedAt.value = d.healthCheckedAt ? new Date(d.healthCheckedAt) : new Date()
-        }
         if (typeof d.terminalSessions === 'number') terminalSessions.value = d.terminalSessions
         if (d.ptySessions) ptySessions.value = d.ptySessions
         this.onReconnect?.()
         break
       }
-      case 'health:updated':
-        serverHealth.value = msg.data as HealthCheck
-        healthCheckedAt.value = new Date()
-        break
       case 'codex:account-updated':
         codexAccountEventAt.value = Date.now()
         engineAccountsEventAt.value++

@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
 import { activeTabId } from '../../signals/tabs'
 import { tabWorking } from '../../signals/ui'
-import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
+import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { isMainChatUserEntry } from '../../lib/transcript-roles'
 import type { JsonlEntryData } from '../../types/jsonl'
 
@@ -49,7 +49,7 @@ export function ToolCounterToast(): JSX.Element | null {
   const stats = useComputed(() => {
     const tabId = activeTabId.value
     if (!tabId || !tabWorking.value.get(tabId)) return { pending: 0, done: 0, total: 0 }
-    const entries = jsonlEntriesByTab.value.get(tabId) ?? []
+    const entries = getJsonlEntries(tabId)
     const key = `${tabId}|${getJsonlStructureVersion(tabId)}`
     if (toastCache.key === key) return toastCache.value
     const out = computeStats(entries)

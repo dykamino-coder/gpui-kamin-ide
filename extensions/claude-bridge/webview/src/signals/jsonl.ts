@@ -4,7 +4,7 @@ import { closeArchive, openArchive } from './archived-view'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
 import { clearTaskProjection } from './jsonl-project'
-import { dropRows, jsonlEntriesByTab } from './jsonl-store'
+import { dropRows, forgetShownRows } from './jsonl-store'
 import { dropGrownStubs, forgetStreaming, showStream } from './jsonl-streaming'
 import { forgetStructure } from './jsonl-structure'
 import { forgetWindow, oweRefill, startGeneration } from './jsonl-window'
@@ -19,17 +19,13 @@ import type { JsonlEntryData } from '../types/jsonl'
 export { archivedRange, archivedViewTs } from './archived-view'
 export { collectSessionDiag } from './jsonl-diagnostics'
 export { appendJsonlEntries, prependJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
-export { jsonlEntriesByTab, jsonlSeenUuidsByTab } from './jsonl-store'
+export { getJsonlEntries, jsonlEntriesByTab, jsonlSeenUuidsByTab } from './jsonl-store'
 export { abortStreamingForTab, applyStreamingDelta, applyStreamingEntry } from './jsonl-streaming'
 export { getJsonlStructureVersion } from './jsonl-structure'
 export {
   clearRefillDebt, getJsonlGeneration, SCROLL_UP_MAX, STORE_SLACK, STORE_WINDOW, tabNeedsRefill, tabOwesHistory,
   trimTabToWindow,
 } from './jsonl-window'
-
-export function getJsonlEntries(tabId: string): JsonlEntryData[] {
-  return jsonlEntriesByTab.value.get(tabId) ?? []
-}
 
 /** Shows the chat from `ts` to `toTs`; null comes back to the current
  *  conversation, with everything it got meanwhile. */
@@ -65,6 +61,7 @@ export function forgetJsonlTab(tabId: string): void {
   forgetStubs(tabId)
   forgetStreaming(tabId)
   forgetStructure(tabId)
+  forgetShownRows(tabId)
   forgetWindow(tabId)
   forgetResting(tabId)
 }

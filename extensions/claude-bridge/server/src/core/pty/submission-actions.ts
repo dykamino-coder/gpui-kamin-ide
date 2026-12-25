@@ -8,12 +8,19 @@ import { hasPendingTerminalCommand } from './terminal-command-receipts'
 import { launchRefusal } from './launch-phase'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 
+/** One the CLI already holds goes with the turn that follows the interruption. */
+export function interruptible(item: Submission, mod: SubmissionTransport): boolean {
+  if (item.state === 'sending') return !!item.cutIn && !!mod.steersQueue
+  return item.state === 'queued' || item.state === 'native'
+}
+
 export function submissionActions(
   session: PtySession,
   item: Submission,
   mod: SubmissionTransport,
   busy: boolean,
-  dispatching?: string,
+  /** Messages on their way to the CLI let no other one in. */
+  occupied = false,
 ): SubmissionAction[] {
   if (item.state === 'uncertain' && !item.committed) return ['dismiss']
   if (final(item)) return []
@@ -34,7 +41,7 @@ export function submissionActions(
     mod.steer &&
     busy &&
     !item.interrupt &&
-    !dispatching &&
+    !occupied &&
     !input.rawInputDirty &&
     !TERMINAL_COMMAND.test(item.userText) &&
     !hasPendingTerminalCommand(session) &&
@@ -43,6 +50,6 @@ export function submissionActions(
     mod.healthy()
   )
     actions.push('push')
-  if (busy && (item.state === 'queued' || item.state === 'native')) actions.push('interrupt')
+  if (busy && interruptible(item, mod)) actions.push('interrupt')
   return actions
 }

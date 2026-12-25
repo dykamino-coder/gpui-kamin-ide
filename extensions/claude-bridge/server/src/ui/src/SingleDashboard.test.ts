@@ -21,30 +21,37 @@ vi.mock('./signals/ui', async () => {
 })
 
 import { SingleDashboard } from './SingleDashboard'
-import { EngineCards } from './components/dashboard/EngineCards'
-import { api } from './services/api-client'
 
-type Node = { type: unknown; props: any }
-function find(node: any, type: unknown): Node | undefined {
-  if (!node || typeof node !== 'object') return undefined
-  if (Array.isArray(node)) return node.map((child) => find(child, type)).find(Boolean)
-  return node.type === type ? node : find(node.props?.children, type)
-}
-
-it('delegates account reads to registry cards', async () => {
-  vi.spyOn(api, 'getStatus').mockResolvedValue({} as any)
-  vi.spyOn(api, 'getSessions').mockResolvedValue({ sessions: [] } as any)
-  vi.spyOn(api, 'getAuthStatus').mockResolvedValue({ loggedIn: true })
-  vi.spyOn(api, 'refreshHealth').mockResolvedValue({} as any)
+// The page draws every chart: a request or a clock of its own is paid for by all of them.
+it('asks only for the server state and the sessions, every 5 seconds', async () => {
+  vi.useFakeTimers()
+  const asked: string[] = []
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('sessionStorage', { getItem: () => null })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      asked.push(new URL(String(url), 'http://bridge.test').pathname)
+      return new Response(JSON.stringify({ sessions: [], revision: 0 }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }),
+  )
   SingleDashboard()
-  const cleanup = vi.mocked(useEffect).mock.calls[1]![0]()
+  expect(vi.mocked(useEffect)).toHaveBeenCalledOnce()
+  const leave = vi.mocked(useEffect).mock.calls[0]![0]() as () => void
+  const both = ['/api/dashboard/sessions', '/api/dashboard/status']
   try {
-    await vi.waitFor(() => expect(api.getAuthStatus).toHaveBeenCalled())
-    const cards = find(SingleDashboard(), EngineCards)!.props
-    expect(cards.accountDetails).toBeUndefined()
-    expect(cards.refreshAccount).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(asked.sort()).toEqual(both)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(asked.sort()).toEqual([...both, ...both].sort())
   } finally {
-    cleanup?.()
-    vi.restoreAllMocks()
+    leave()
   }
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(asked).toHaveLength(4)
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
 })

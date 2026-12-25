@@ -262,7 +262,7 @@ export class TabManager {
     this.open.tellListChanged()
   }
 
-  updateTabSessionInfo(tabId: string, effort?: string, model?: string): void {
+  updateTabSessionInfo(tabId: string, effort?: string | null, model?: string | null): void {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
     Object.assign(tab, sessionSettings(tab, { engine: tab.connection.getEngine(), effort, model }))

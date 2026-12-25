@@ -1,12 +1,12 @@
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
 import { randomUUID } from 'node:crypto'
+import { bridgeHome } from '../bridge-home'
+import { readOwn, writeOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
-import { installedPluginsFile } from './installed'
+import { pluginSwitches, type InstalledRow } from './installed'
 import { pluginStateChanged } from './plugin-state'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
 const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
 
@@ -43,8 +43,9 @@ function revision(installed: string): string {
   return stat ? [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':') : ''
 }
 
-function settings(settingsFile: string) {
-  const data = readJsonObject(settingsFile)
+/** Bridge's settings with the switches of plugins in them. */
+function settings() {
+  const data = readOwn('settings')
   data.enabledPlugins ??= {}
   if (typeof data.enabledPlugins !== 'object' || Array.isArray(data.enabledPlugins)) throw new Error('Invalid enabledPlugins')
   return data
@@ -54,20 +55,24 @@ function settings(settingsFile: string) {
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
   readonly catalog = new PluginCatalog()
-  private readonly home = path.join(os.homedir(), '.claude')
-  private readonly installed = installedPluginsFile()
-  private readonly settingsFile = path.join(this.home, 'settings.json')
-  private readonly before = revision(this.installed)
-  private readonly initial = readJsonObject(this.installed)
+  private readonly installed = bridgeHome().installedPlugins
+  private readonly before: string
+  private readonly initial: Record<string, any>
   readonly enabled: Readonly<Record<string, boolean>>
-  readonly plugins: Record<string, any[]>
+  readonly plugins: Record<string, InstalledRow[]>
+  private readonly known: ReadonlySet<string>
+  private readonly staged = new Set<string>()
   private readonly pending: string[] = []
 
   constructor() {
+    this.before = revision(this.installed)
+    this.initial = readOwn('installedPlugins')
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
     if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
     this.plugins = { ...plugins }
-    this.enabled = settings(this.settingsFile).enabledPlugins
+    this.known = new Set(Object.keys(plugins))
+    settings()
+    this.enabled = Object.fromEntries(pluginSwitches())
   }
 
   async stage(name: string, marketplace: string, version: string, source: string, sourceRevision?: string): Promise<string> {
@@ -90,9 +95,11 @@ export class PluginRegistry {
     const previous = this.plugins[key]?.[0]
     this.plugins[key] = [{
       scope: previous?.scope ?? 'user', installPath: dir, version,
+      ...(previous?.projectPath ? { projectPath: previous.projectPath } : {}),
       ...(sourceRevision ? { sourceRevision } : {}),
-      installedAt: previous?.installedAt ?? now, lastUpdated: now,
+      installedAt: previous?.installedAt || now, lastUpdated: now,
     }]
+    this.staged.add(key)
     return dir
   }
 
@@ -104,29 +111,32 @@ export class PluginRegistry {
   }): void {
     if (revision(this.installed) !== this.before) throw new Error('Installed plugins changed. Retry the operation.')
     // Re-read after asynchronous discovery so unrelated settings changes survive.
-    const data = settings(this.settingsFile)
-    const flags = data.enabledPlugins
-    if (enabled === undefined && flags[key] !== this.enabled[key]) {
+    const data = settings()
+    const own = data.enabledPlugins
+    const flags = pluginSwitches()
+    if (enabled === undefined && flags.get(key) !== this.enabled[key]) {
       throw new Error('Plugin state changed. Retry the update.')
     }
     let dirty = false
-    for (const id of dependencies) {
-      if (!activate && (this.initial.plugins?.[id]?.length || Object.hasOwn(flags, id))) continue
-      if (flags[id] !== activate) { flags[id] = activate; dirty = true }
-    }
-    if (key && enabled !== undefined && (enabled === null ? Object.hasOwn(flags, key) : flags[key] !== enabled)) {
-      if (enabled === null) delete flags[key]
-      else flags[key] = enabled
+    const turn = (id: string, on: boolean | undefined) => {
+      if (on === undefined || own[id] === on) return
+      own[id] = on
       dirty = true
     }
-    const publish = enabled === null || this.pending.length > 0
-    if (publish) writeJsonAtomic(this.installed, { ...this.initial, version: 2, plugins: this.plugins })
+    for (const id of dependencies) {
+      if (!activate && (this.known.has(id) || flags.has(id))) continue
+      turn(id, activate)
+    }
+    if (enabled !== null) turn(key, enabled ?? flags.get(key))
+    else if (Object.hasOwn(own, key)) { delete own[key]; dirty = true }
+    const publish = enabled === null || this.staged.size > 0
+    if (publish) writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.plugins })
     try {
-      if (dirty) writeJsonAtomic(this.settingsFile, data)
+      if (dirty) writeOwn('settings', data)
     } catch (error) {
       if (publish) {
         try {
-          if (this.before) writeJsonAtomic(this.installed, this.initial)
+          if (this.before) writeOwn('installedPlugins', this.initial)
           else fs.unlinkSync(this.installed)
         } catch (rollback) {
           this.pending.length = 0 // published registry may still point to these files

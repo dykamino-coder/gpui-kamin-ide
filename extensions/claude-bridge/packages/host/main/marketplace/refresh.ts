@@ -1,8 +1,7 @@
-import fs from 'fs'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
-import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from './known-store'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import type { PluginPublication } from '../plugins/publish'
 import { updateInstalledSources, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
@@ -37,20 +36,21 @@ export interface RefreshSweepResult {
 // edits files in place — so we no-op. Returns the refreshed metadata so
 // the caller can update its lastUpdated display without re-listing all
 // marketplaces.
-export async function refreshMarketplaceOnce(name: string, onPublish?: (publication: PluginPublication) => Promise<void>): Promise<RefreshResult> {
-  if (!fs.existsSync(knownMarketplacesPath())) return { ok: false, error: 'known_marketplaces.json not found' }
+export async function refreshMarketplaceOnce(
+  name: string, onPublish?: (publication: PluginPublication) => Promise<void>,
+): Promise<RefreshResult> {
   assertValidName(name, 'marketplace name')
-  const known = readKnownMarketplaces()
-  const entry = known[name] as any
+  const entry = knownMarketplaces()[name]
   if (!entry?.installLocation) return { ok: false, error: `Marketplace "${name}" not found` }
+  const loc: string = entry.installLocation
 
   // The file is re-read when the result is recorded: the pull takes seconds and
   // the CLI or another window may add or remove marketplaces meanwhile.
   const stamp = (): string => {
     const lastUpdated = new Date().toISOString()
-    updateKnownMarketplaces(current => {
-      const live = current[name] as any
-      if (!live || live.installLocation !== entry.installLocation) return false
+    updateOwnMarketplaces(current => {
+      const live = current[name]
+      if (!live || live.installLocation !== loc) return false
       live.lastUpdated = lastUpdated
     })
     return lastUpdated
@@ -61,13 +61,12 @@ export async function refreshMarketplaceOnce(name: string, onPublish?: (publicat
     return { ok: true, lastUpdated: stamp(), changed: false }
   }
 
-  const loc: string = entry.installLocation
   assertAbsolutePath(loc, 'installLocation')
 
   try {
     const { stdout: out } = await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
     let changed = !/Already up to date\.?/i.test(out)
-    entry.lastUpdated = stamp()
+    const lastUpdated = stamp()
     // Reconcile the installed plugins' sources with their cache even when
     // this pull is unchanged: the previous launch may have advanced source
     // but failed before publishing the cache. A recorded revision avoids
@@ -93,8 +92,8 @@ export async function refreshMarketplaceOnce(name: string, onPublish?: (publicat
     } catch (err) {
       sourceErrors.push(`Source/cache sweep failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    if (sourceErrors.length) return { ok: false, changed, lastUpdated: entry.lastUpdated, error: redactUrlsInText(sourceErrors.join('\n')).slice(0, 2000) }
-    return { ok: true, lastUpdated: entry.lastUpdated, changed }
+    if (sourceErrors.length) return { ok: false, changed, lastUpdated, error: redactUrlsInText(sourceErrors.join('\n')).slice(0, 2000) }
+    return { ok: true, lastUpdated, changed }
   } catch (err: any) {
     const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : err?.stderr?.toString() || ''
     const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)
@@ -129,9 +128,7 @@ export async function refreshMarketplaceOnce(name: string, onPublish?: (publicat
 export async function refreshAllMarketplaces(
   window?: BrowserWindow, reloadPlugins?: () => Promise<void>, review?: (publication: PluginPublication) => Promise<void>,
 ): Promise<RefreshSweepResult> {
-  if (!fs.existsSync(knownMarketplacesPath())) return { ok: true, results: [] }
-  const known = readKnownMarketplaces() as any
-  const names = Object.keys(known).filter(n => known[n]?.autoUpdate !== false)
+  const names = Object.entries(knownMarketplaces()).filter(([, entry]) => entry.autoUpdate !== false).map(([name]) => name)
   const results: MarketplaceOutcome[] = []
   let published = false
   for (const name of names) {

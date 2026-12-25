@@ -201,10 +201,3 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   }
   return { rows: folds.size === 0 ? (rows as JsonlEntryData[]) : out, folds }
 }
-/** The fold that holds a row (by uuid), if any. */
-export function foldHolding(folds: ReadonlyMap<string, TurnStepsEntry>, uuid: string): string | undefined {
-  for (const [key, fold] of folds) {
-    for (const step of fold._stepEntries) if (members(step).some((row) => row.uuid === uuid)) return key
-  }
-  return undefined
-}

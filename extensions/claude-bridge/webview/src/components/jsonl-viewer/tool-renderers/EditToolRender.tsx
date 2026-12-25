@@ -12,12 +12,10 @@ interface EditInput {
  *  algorithm — CLI's FileEditTool stores old_string / new_string verbatim,
  *  so we just colour them whole. Keeps the payload readable at a glance
  *  without pulling in a diff-library dependency. */
-export function EditToolRender({ input }: { input: EditInput | { edits?: EditInput[]; file_path?: string } }): JSX.Element {
-  const isMulti = Array.isArray((input as any).edits)
-  const filePath = (input as any).file_path as string | undefined
-  const edits: EditInput[] = isMulti
-    ? ((input as any).edits as EditInput[])
-    : [input as EditInput]
+export function EditToolRender({ input }: { input: EditInput & { edits?: EditInput[] } }): JSX.Element {
+  const isMulti = Array.isArray(input.edits)
+  const filePath = input.file_path
+  const edits: EditInput[] = Array.isArray(input.edits) ? input.edits : [input]
 
   return (
     <div style="padding:6px 0">

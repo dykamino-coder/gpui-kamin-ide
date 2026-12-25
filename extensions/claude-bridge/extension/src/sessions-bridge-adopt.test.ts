@@ -76,10 +76,12 @@ const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-crede
 let bridge: SessionsBridge
 let current: TabManager
 const bridgeHooks = () => current.hooks
+const configListeners = new Set<unknown>()
+const onDidChange = (listener: unknown) => { configListeners.add(listener); return () => configListeners.delete(listener) }
 function host() {
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
   current = tm
-  const h = { getTabManager: () => tm, getConfigStore: () => ({ get: () => cfg, getDefaultEngine: () => 'claude' }) }
+  const h = { getTabManager: () => tm, getConfigStore: () => ({ onDidChange, get: () => cfg, getDefaultEngine: () => 'claude' }) }
   bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())
   bridge.install()
   return tm
@@ -141,7 +143,7 @@ it('detaches native listeners and drops queued adoptions on disposal', async () 
   await settle()
   expect(k.created).toBe(0)
   expect(activateSessionForTab(id)).toBe(false)
-  expect(ipcMain.listenerCount('set-config')).toBe(0)
+  expect(configListeners.size).toBe(0)
   expect(ipcMain.listenerCount('agent:new-session')).toBe(0)
   expect(bridgeHooks().onSessionTitle).toBe(previous)
   expect(tm.onTabCreated).toBeNull()

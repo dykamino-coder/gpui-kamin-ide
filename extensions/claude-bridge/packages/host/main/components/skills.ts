@@ -57,10 +57,10 @@ const readCommands = (files: readonly { name: string; path: string }[], source: 
     return content === null ? null : parseSkill({ path: file, fileName: path.basename(file), source, content, command: name })
   })
 
-async function ownSkills(claudeDir: string, source: string): Promise<SkillItem[]> {
+async function ownSkills(folder: string, source: string): Promise<SkillItem[]> {
   const [skills, commands] = await Promise.all([
-    skillFolders(path.join(claudeDir, 'skills')).then((files) => readSkills(files, source)),
-    commandFiles(path.join(claudeDir, 'commands')).then((files) => readCommands(files, source)),
+    skillFolders(path.join(folder, 'skills')).then((files) => readSkills(files, source)),
+    commandFiles(path.join(folder, 'commands')).then((files) => readCommands(files, source)),
   ])
   return [...skills, ...commands]
 }
@@ -102,7 +102,7 @@ async function pluginSkills({ name, marketplace, installPath: root }: InstalledP
 export async function scanSkills(cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> {
   const [project, user, plugins] = await Promise.all([
     roots.projectClaudeDir ? ownSkills(roots.projectClaudeDir, 'project') : [],
-    ownSkills(roots.userClaudeDir, 'user'),
+    ownSkills(roots.userDir, 'user'),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginSkills))),
   ])
   return [...project, ...user, ...plugins.flat()]

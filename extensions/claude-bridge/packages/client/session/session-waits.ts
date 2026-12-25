@@ -69,7 +69,7 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
         fail(new SessionError('returned', update.warning ?? 'The message was returned'))
       } else if (update.localResponse !== undefined) {
         // The server answered the command itself: in the conversation it was sent in.
-        resolve({ messageId: id, text: update.localResponse, thinking: '', final: true, replayed: false, conversationId: events.conversationId() })
+        resolve({ messageId: id, text: update.localResponse, thinking: '', notes: [], final: true, replayed: false, conversationId: events.conversationId() })
       } else {
         taken = true
         answer ??= early

@@ -12,6 +12,7 @@ import { checkedCursor } from './antigravity-cursor-validation'
 import { finishImage, ownsGeneratedImage } from './antigravity-generator'
 import type { AntigravityEntry, NoteLevel, StepRow } from './antigravity-step-entries'
 import { StepLedger } from './antigravity-step-ledger'
+import { replaceFile } from '../utils/replace-file'
 
 export abstract class AntigravityProjectionLog {
   protected cursor: Cursor = { input: 0, output: 0, parent: null }
@@ -229,14 +230,11 @@ export function appendAntigravityTranscriptMarker(output: string, marker: Switch
   fs.appendFileSync(output, encoded, { mode: 0o600 })
   cursor.output += Buffer.byteLength(encoded)
   cursor.parent = entry.uuid
-  const tmp = `${cursorFile}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(cursor), { mode: 0o600 })
-  fs.renameSync(tmp, cursorFile)
+  replaceFile(cursorFile, JSON.stringify(cursor))
   return () => {
     try {
       fs.truncateSync(output, prevOutput)
-      fs.writeFileSync(tmp, prevCursorRaw, { mode: 0o600 })
-      fs.renameSync(tmp, cursorFile)
+      replaceFile(cursorFile, prevCursorRaw)
     } catch {
       /* best effort */
     }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, type CaCertificateInfo, type ProxySettings } from '../../services/api-client'
+import { messageOf } from '../../utils/formatters'
 import styles from './CompactConfig.module.css'
 
 /** The corporate CA: upload a file or paste its text; shows what is stored and why a file is refused. */
@@ -26,7 +27,7 @@ export function CaCertificateField({
         setCertificates(info.certificates)
         setError(info.error ?? null)
       })
-      .catch(() => {})
+      .catch((failure) => setError(`The certificate was not read: ${messageOf(failure)}`))
   }, [caCert])
 
   async function store(input: File | string) {
@@ -38,7 +39,7 @@ export function CaCertificateField({
       setText('')
       onStored(result)
     } catch (failure) {
-      setError((failure as Error).message)
+      setError(messageOf(failure))
     }
   }
 

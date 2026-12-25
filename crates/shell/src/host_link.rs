@@ -37,7 +37,6 @@ use smol::channel::Sender;
 pub(crate) static EVENT_TX: OnceLock<Sender<ShellEvent>> = OnceLock::new();
 
 /// Клон канала событий UI (probe emit). None до host_link::start.
-#[allow(dead_code)]
 pub fn event_tx() -> Option<Sender<ShellEvent>> {
     EVENT_TX.get().cloned()
 }

@@ -1,12 +1,9 @@
 // The external MCP connectors, as the rest of Bridge sees them: the list, the
-// changes the user makes, the tools they offer and the calls to them.
-//
-// Connections: ./connections.ts. Finding connectors: ./connector-scan.ts. Tools of
+// changes the user makes, the tools they offer and the calls to them. Connections: ./connections.ts. Finding connectors: ./connector-scan.ts. Tools of
 // stopped connectors: ./lazy-tools.ts. Telling the page and the chats:
-// ./catalog-publication.ts. Writes to ~/.claude.json: ./connector-file.ts.
+// ./catalog-publication.ts. The person's own connectors on disk: ./own-connectors.ts.
 import { randomUUID } from 'crypto'
-import os from 'os'
-import path from 'path'
+import { bridgeHome } from '../bridge-home'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type {
@@ -20,13 +17,13 @@ import type {
 import { CatalogPublication } from './catalog-publication'
 import { dispatchRpcRequest } from './connection-lifecycle'
 import { Connections, MAX_RECONNECT_ATTEMPTS } from './connections'
-import { ConnectorFile } from './connector-file'
 import { ConnectorScan } from './connector-scan'
 import { contentCatalog, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
 import { LazyTools } from './lazy-tools'
 import * as oauthBridge from './oauth-bridge'
 import type { OAuthServerMetadata } from './oauth-flow'
 import { deleteTokens, type StoredTokens } from './oauth-store'
+import { addConnector, isOwnConnector, migrateLegacyConnectors, removeConnector, saveConnector } from './own-connectors'
 import { ProjectConsent, awaitsConsent } from './project-consent'
 import { handleServerFrame, type MessageHandlerCtx } from './server-frames'
 import { newServerState } from './server-state'
@@ -57,7 +54,6 @@ export class McpServerManager {
   private readonly views = new ToolViews(this.servers, (state, toStart) => this.lazy.of(state, toStart))
   private readonly switchedOff = new SwitchedOff()
   private readonly consent = new ProjectConsent()
-  private readonly file = new ConnectorFile()
   private readonly publication = new CatalogPublication({
     showServers: () => this.showServers(),
     catalogKey: () => JSON.stringify(this.views.all().map(folder =>
@@ -65,6 +61,8 @@ export class McpServerManager {
     connecting: () => [...this.servers.values()].some(state => state.status === 'connecting'),
     offer: () => this.onToolsChanged,
   })
+  /** The list, or the state of a connector in it, changed. */
+  readonly onDidChangeServers = this.publication.onDidChange
   private readonly connections = new Connections({
     servers: this.servers,
     ctx: () => this.ctx(),
@@ -73,7 +71,7 @@ export class McpServerManager {
   })
   private readonly scan = new ConnectorScan({
     servers: this.servers, views: this.views, consent: this.consent, switchedOff: this.switchedOff,
-    file: this.file, connections: this.connections,
+    connections: this.connections,
     found: () => {
       this.askConsent()
       this.publication.notifyChanged()
@@ -81,7 +79,9 @@ export class McpServerManager {
     connect: wanted => this.connectEnabled(wanted),
   })
 
-  constructor(private readonly window: BrowserWindow) {}
+  constructor(private readonly window: BrowserWindow) {
+    migrateLegacyConnectors()
+  }
 
   /** What the transports may use. Built anew for every use: `onToolsChanged`
    *  may be set after construction, and a call brings its own signal. */
@@ -96,7 +96,7 @@ export class McpServerManager {
       handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended),
       buildHttpHeaders: id => oauthBridge.httpHeadersFor(id, this.servers.get(id)!),
       tryRefreshTokens: id => oauthBridge.tryRefreshTokens(id, this.servers.get(id)),
-      saveConfig: id => this.file.save(this.servers.get(id)?.config),
+      saveConfig: id => this.keep(id),
       setDiscoveredOAuthMetadata: (id, asUrl, scopes) => {
         if (oauthBridge.setDiscoveredOAuthMetadata(this.servers.get(id), asUrl, scopes)) this.signInChanged(id)
       },
@@ -259,40 +259,31 @@ export class McpServerManager {
   async addInstalledPreset(config: Omit<ExternalMcpServerConfig, 'id'>): Promise<ExternalMcpServerInfo> {
     const name = config.name.trim()
     const conflict = (other: string) => other.trim().toLowerCase() === name.toLowerCase()
-    await this.file.add({ ...config, name }, written => {
+    addConnector({ ...config, name }, written => {
       if (this.disposed || !name) throw new Error('Connector unavailable')
       if (written.some(conflict) || this.getServers().some(s => conflict(s.name)))
         throw new Error('A connector with that name already exists')
     })
-    if (this.disposed) throw new Error('Connector saved. Reopen settings after restart.')
     return this.addServer({ ...config, name }, true)
   }
 
-  /** Add a new external MCP server */
+  /** Add a new external MCP server. Throws when it could not be saved. */
   addServer(config: Omit<ExternalMcpServerConfig, 'id'>, saved = false): ExternalMcpServerInfo {
     const id = randomUUID()
-    // Every server added via the bridge UI is written to ~/.claude.json
-    // (see saveConfig), so it's functionally identical to a claude-config
-    // entry. Stamp the flags up front so the UI never shows "Manual" for
-    // something we just persisted for Claude Code to pick up. sourcePath
-    // makes ConnectorDetail render the clickable "C:\Users\…\.claude.json"
-    // link — pencil/rider had one after discovery, newly-added servers
-    // didn't until the next restart.
-    const claudeJsonPath = path.join(os.homedir(), '.claude.json')
+    // The same marks as after the next scan of the file it is written to.
     const fullConfig: ExternalMcpServerConfig = {
       ...config,
       id,
       autoDiscovered: config.autoDiscovered ?? true,
-      sourceType: config.sourceType ?? 'claude-config',
-      sourcePath: config.sourcePath ?? claudeJsonPath,
-      description: config.description ?? `From ${path.basename(claudeJsonPath)}`,
+      sourceType: config.sourceType ?? 'user',
+      sourcePath: config.sourcePath ?? bridgeHome().connectors,
     }
+    if (!saved) saveConnector(fullConfig, { create: true })
 
     const state = newServerState(fullConfig)
 
     this.servers.set(id, state)
     this.switchedOff.set(fullConfig, !fullConfig.enabled)
-    if (!saved) this.file.save(fullConfig, { create: true })
 
     if (fullConfig.enabled) void this.connections.connect(id)
 
@@ -305,14 +296,13 @@ export class McpServerManager {
     const state = this.servers.get(id)
     if (!state) return
 
-    const url = state.config.url
-    const name = state.config.name
-    const wasInClaudeJson = !state.config.sourceType || state.config.sourceType === 'claude-config'
+    const { url, name } = state.config
+    // First: one that stays in its file would be back at the next start.
+    if (isOwnConnector(state.config)) removeConnector(name)
     this.connections.disconnect(id)
     this.servers.delete(id)
     this.lazy.forget(state.config)
-    this.switchedOff.set(state.config, false)
-    if (wasInClaudeJson) this.file.remove(name)
+    this.switchedOff.forget(state.config)
     // Delete any OAuth tokens we had for this server — no point keeping
     // orphan credentials around.
     if (url) {
@@ -330,7 +320,7 @@ export class McpServerManager {
 
   /** Update an existing server's editable config (name / type / url / headers /
    *  command / args / env / oauth). Preserves identity + source metadata,
-   *  re-persists to ~/.claude.json, and reconnects if enabled so the new
+   *  saves it, and reconnects if enabled so the new
    *  endpoint takes effect immediately. Plugin/project-sourced servers are
    *  read-only (their config lives in files we don't own) → returns null. */
   updateServer(id: string, patch: Partial<Omit<ExternalMcpServerConfig, 'id'>>): ExternalMcpServerInfo | null {
@@ -341,7 +331,7 @@ export class McpServerManager {
 
     const oldName = prev.name
     // Reject a rename that collides with a DIFFERENT server's name — both would
-    // serialize to the same `~/.claude.json` key and one would be silently lost
+    // have the same key in `mcp.json` and one would be silently lost
     // on the next save/restart. The UI validates first, but guard here too.
     const newName = patch.name ?? oldName
     if (newName !== oldName) {
@@ -359,6 +349,8 @@ export class McpServerManager {
       autoDiscovered: prev.autoDiscovered,
     }
 
+    saveConnector(next, { create: true, oldName })
+
     // Tear the live transport down before swapping the endpoint, then reset the
     // discovered surface so stale tools/status don't linger after an edit.
     this.connections.disconnect(id)
@@ -368,9 +360,8 @@ export class McpServerManager {
     state.status = 'disconnected'
     state.error = undefined
 
-    this.switchedOff.set(prev, false)
+    this.switchedOff.forget(prev)
     this.switchedOff.set(next, !next.enabled)
-    this.file.save(next, { create: true, oldName })
 
     if (next.enabled) void this.connections.connect(id)
     this.publication.notifyChanged()
@@ -476,8 +467,19 @@ export class McpServerManager {
 
   // ─── Sign-in: ./oauth-bridge.ts ─────────────────────
 
+  /** What was learnt while connecting. Without it the connector still works till the next start. */
+  private keep(id: string): void {
+    const config = this.servers.get(id)?.config
+    if (!config) return
+    try {
+      saveConnector(config, { create: false })
+    } catch (error) {
+      console.error(`[MCP] The connector "${config.name}" was not saved:`, error)
+    }
+  }
+
   private signInChanged(id: string): void {
-    this.file.save(this.servers.get(id)?.config)
+    this.keep(id)
     this.publication.notifyChanged()
   }
 

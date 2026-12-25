@@ -1,72 +1,27 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { selectTokenId } from '../../signals/ui'
-import { formatTokens } from '../../utils/formatters'
+import { ask, tell } from '../../signals/ask'
+import { formatTokens, messageOf } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
-import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
-import { dashboardEngines } from '../../signals/engines'
+import { NoUsers } from './NoUsers'
+import {
+  refreshUsers,
+  statsBuilding,
+  subscribeUserStats,
+  users,
+  usersError,
+  usersLoaded,
+} from '../../signals/users-stats'
+import { dashboardEngines, readEnginesOnce } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
 import { costLines, engineTokensTooltip } from './user-engine-lines'
+import { loadSort, saveSort, SORT_LABELS, sortedNames, totalTokens, type SortMode } from './user-sort'
 
 const engineColor = (id: string): string =>
-  dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--accent-green)'
-
-// Explicit, labelled sort. The order is frozen between data refreshes so rows
-// never jump under the pointer; new users are appended, and a "Re-sort" button
-// appears when fresh numbers would order the list differently.
-type SortMode = 'active' | 'tokens7d' | 'tokens30d' | 'tokensAll' | 'name'
-const SORT_LABELS: Record<SortMode, string> = {
-  active: 'Active now',
-  tokens7d: 'Tokens · 7 days',
-  tokens30d: 'Tokens · 30 days',
-  tokensAll: 'Tokens · all time',
-  name: 'Name',
-}
-const SORT_KEY = 'dashboard.users.sort'
-
-function loadSort(): SortMode {
-  try {
-    const v = localStorage.getItem(SORT_KEY)
-    if (v && v in SORT_LABELS) return v as SortMode
-  } catch {
-    /* storage blocked */
-  }
-  return 'active'
-}
-
-function saveSort(mode: SortMode): void {
-  try {
-    localStorage.setItem(SORT_KEY, mode)
-  } catch {
-    /* storage blocked */
-  }
-}
-
-const totalTokens = (u: UserSummary) => u.tokens.input + u.tokens.output + u.tokens.cacheRead + u.tokens.cacheCreation
-
-function compareFor(mode: SortMode): (a: UserSummary, b: UserSummary) => number {
-  const byName = (a: UserSummary, b: UserSummary) => a.userName.localeCompare(b.userName)
-  const desc = (f: (u: UserSummary) => number) => (a: UserSummary, b: UserSummary) => f(b) - f(a) || byName(a, b)
-  switch (mode) {
-    case 'active':
-      return (a, b) =>
-        b.activeSessions - a.activeSessions || (b.lastSeen ?? '').localeCompare(a.lastSeen ?? '') || byName(a, b)
-    case 'tokens7d':
-      return desc((u) => u.periodTokens?.d7 ?? 0)
-    case 'tokens30d':
-      return desc((u) => u.periodTokens?.d30 ?? 0)
-    case 'tokensAll':
-      return desc(totalTokens)
-    default:
-      return byName
-  }
-}
-
-function sortedNames(list: UserSummary[], mode: SortMode): string[] {
-  return [...list].sort(compareFor(mode)).map((u) => u.userName)
-}
+  dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--text-muted)'
 
 function userInitial(name: string): string {
   return name.charAt(0).toUpperCase()
@@ -87,13 +42,20 @@ function timeAgo(iso: string | null): string {
 const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortMode }) {
   const total = totalTokens(u)
   const period = mode === 'tokens7d' ? u.periodTokens?.d7 : mode === 'tokens30d' ? u.periodTokens?.d30 : undefined
-  const handleDelete = (e: MouseEvent) => {
+  const handleDelete = async (e: MouseEvent) => {
     e.stopPropagation()
-    if (!confirm(`Delete all requests from "${u.userName}"?`)) return
-    api
-      .deleteByFilter({ userName: u.userName })
-      .then(() => refreshUsers())
-      .catch(() => {})
+    const agreed = await ask({
+      title: 'Delete requests?',
+      text: `All requests from “${u.userName}” will be deleted. This cannot be undone.`,
+      action: 'Delete',
+    })
+    if (!agreed) return
+    try {
+      await api.deleteByFilter({ userName: u.userName })
+    } catch (error) {
+      return tell('The requests were not deleted', messageOf(error))
+    }
+    void refreshUsers()
   }
   return (
     <button class={styles.userCard} onClick={() => selectTokenId(u.userName)} title={u.userName}>
@@ -151,7 +113,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
         </div>
         {u.lastSeen && <div class={styles.userTime}>{timeAgo(u.lastSeen)}</div>}
       </div>
-      <button class={styles.deleteBtn} onClick={(e: any) => handleDelete(e)} title={`Delete ${u.userName} requests`}>
+      <button class={styles.deleteBtn} onClick={(e) => void handleDelete(e)} title={`Delete ${u.userName} requests`}>
         <i class="fa-solid fa-trash-can" />
       </button>
     </button>
@@ -161,6 +123,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
 export function RightSidebar() {
   useEffect(() => subscribeUserStats(), [])
   const data = users.value
+  useEffect(readEnginesOnce, [data]) // again with the next list, if it failed
   const [mode, setMode] = useState<SortMode>(loadSort)
   const [order, setOrder] = useState<string[]>([])
 
@@ -243,15 +206,7 @@ export function RightSidebar() {
       )}
 
       {data.length === 0 ? (
-        <div class={styles.placeholder}>
-          <div class={styles.placeholderIcon}>
-            <i class="fa-solid fa-user-clock" />
-          </div>
-          <div class={styles.placeholderTitle}>No users yet</div>
-          <div class={styles.placeholderText}>
-            Users will appear here as they connect and send requests through the bridge
-          </div>
-        </div>
+        <NoUsers />
       ) : (
         <div class={styles.list}>
           {shown.map((name) => (

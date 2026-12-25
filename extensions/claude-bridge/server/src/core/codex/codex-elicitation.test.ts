@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
-import { CodexHost, type ThreadSink } from './codex-host'
+import { CodexHost } from './codex-host'
+import type { ThreadSink } from './codex-host-contracts'
 import { CodexElicitations, elicitationRequest, type AskChat } from './codex-elicitation'
 import type { McpElicitationAnswer } from '../types/elicitation'
 

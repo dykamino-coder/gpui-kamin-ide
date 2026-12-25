@@ -11,7 +11,9 @@ import { scriptDirectory } from '../../utils/script-file'
 afterAll(disposeShellSnapshot)
 vi.mock('../../plugins/enabled', () => ({ listEnabledPluginBinDirs: async () => [] }))
 
-const { bashExecute, powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } = await import('./shell')
+const { bashExecute, powerShellExecute } = await import('./shell')
+const { localBackgroundShellSnapshot } = await import('./shell-background-panel')
+const { readBackgroundOutput } = await import('./shell-background-tools')
 
 let bash: string | null = null
 try {

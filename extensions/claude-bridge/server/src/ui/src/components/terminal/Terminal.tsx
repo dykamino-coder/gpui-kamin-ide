@@ -19,6 +19,7 @@ import {
   type QuickCommand,
   type TerminalEngine,
 } from './quick-commands'
+import { pollWhileShown } from '../../services/shown-poll'
 
 const INVENTORY_REFRESH_MS = 30_000
 
@@ -37,8 +38,7 @@ export function Terminal() {
   useEffect(() => {
     const refresh = () => void refreshEngineSnapshots().catch(() => {})
     refresh()
-    const timer = setInterval(refresh, INVENTORY_REFRESH_MS)
-    return () => clearInterval(timer)
+    return pollWhileShown(refresh, INVENTORY_REFRESH_MS)
   }, [])
 
   // The engine of the running CLI was switched off on the server.

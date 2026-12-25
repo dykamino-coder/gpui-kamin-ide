@@ -13,6 +13,21 @@
   max-width: 180px;
 }
 
+.titleOff {
+  color: var(--text-muted);
+}
+
+.offTag {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+}
+
 .version {
   font-size: var(--fs-xs);
   color: var(--text-disabled);

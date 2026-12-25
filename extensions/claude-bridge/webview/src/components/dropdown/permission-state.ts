@@ -1,6 +1,8 @@
+import { useComputed } from "@preact/signals";
 import type { TabInfo } from "@kamin/bridge-contracts/types";
-import { jsonlEntriesByTab } from "../../signals/jsonl";
+import { getJsonlEntries } from "../../signals/jsonl";
 import { engineInfo } from "../../signals/agent";
+import { activeTabId, tabs } from "../../signals/tabs";
 import {
   DEFAULT_WORKSPACE_PERMISSION,
   PERMISSION_OPTIONS,
@@ -59,8 +61,8 @@ function lastReportedMode(
   engine: string,
   conversation?: string,
 ): string | undefined {
-  const entries = jsonlEntriesByTab.value.get(tabId);
-  if (!entries || !conversation) return;
+  const entries = getJsonlEntries(tabId);
+  if (!conversation) return;
   for (let i = entries.length - 1; i >= 0; i--) {
     const row = entries[i] as
       | {
@@ -176,4 +178,14 @@ export function pendingTabPermission(
   tab: TabInfo | undefined,
 ): ChatPermissionPolicy | undefined {
   return tab?.permissionPending ? tab.permissionSelection?.workspace : undefined;
+}
+
+/** The policy of the chat on screen. It is read from the rows of that chat, so
+ *  a new row draws the reader only when the answer changed. */
+export function useTabPolicy<T extends PermissionDisplayPolicy>(
+  policy: (tab: TabInfo | undefined) => T,
+): T {
+  return useComputed(() =>
+    policy(tabs.value.find((tab) => tab.id === activeTabId.value)),
+  ).value;
 }
