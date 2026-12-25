@@ -44,7 +44,7 @@ export interface ExtensionList {
   unreadable: Array<{ kinds: ExtensionKind[]; error: string }>
 }
 
-/** What to install for the person, in place of their own with the same id. */
+/** What to install for the person. */
 export type ExtensionSource =
   /** A plugin of a marketplace this host knows. */
   | { marketplace: string; name: string }
@@ -54,6 +54,14 @@ export type ExtensionSource =
   | { agent: ExtensionText }
   | { command: ExtensionText }
 export interface ExtensionText { name: string; text: string }
+
+export interface ExtensionInstallOptions {
+  /** Puts it in place of the person's own with the same id: a skill's whole folder,
+   *  the text of an agent or a command, all settings of a connector. Without it the
+   *  install rejects with the code `EXTENSION_EXISTS`. A plugin needs none: what is
+   *  replaced there is the marketplace's own copy. */
+  replace?: boolean
+}
 
 /** Whether the server took what changed. The chats get it when they are idle; the
  *  host does not see when. A refusal does not undo the change on the host.

@@ -438,6 +438,7 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   const change = { item: null, server: { state: 'accepted' }, version: 'v2' }
   const skill = { skill: { name: 'a', text: 'Do' } }
   assert.deepEqual(await call(client.extensions.install(skill), 'extensions:install', [skill], change), change)
+  await call(client.extensions.install(skill, { replace: true }), 'extensions:install', [skill, { replace: true }], change)
   for (const operation of ['update', 'enable', 'disable', 'remove'] as const)
     await call(client.extensions[operation]('skill/a'), `extensions:${operation}`, ['skill/a'], change)
   const onOldHost = client.extensions.list()

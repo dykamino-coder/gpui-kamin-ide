@@ -17,6 +17,20 @@ export interface PluginSurroundings {
   server: ServerReport
 }
 
+/** An installed plugin as its files say. */
+export interface PluginFiles {
+  id: string
+  plugin: InstalledPluginInfo
+  /** Options it needs that have no value. */
+  missing: ExtensionProblem[]
+}
+
+export const readPluginFiles = async (): Promise<PluginFiles[]> =>
+  Promise.all((await installedPlugins()).map(async (plugin) => {
+    const id = plugin.marketplace ? `${plugin.name}@${plugin.marketplace}` : plugin.name
+    return { id, plugin, missing: await missingOptions(id, plugin) }
+  }))
+
 async function missingOptions(id: string, plugin: InstalledPluginInfo): Promise<ExtensionProblem[]> {
   const { userConfig } = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
   const { options, secrets } = savedPluginOptions(id)
@@ -28,15 +42,15 @@ async function missingOptions(id: string, plugin: InstalledPluginInfo): Promise<
 }
 
 /** What keeps a plugin that is on from working in full. */
-async function problemsOf(
-  id: string, plugin: InstalledPluginInfo, reported: PluginCompatibility | string, { waiting, connectors }: PluginSurroundings,
-): Promise<ExtensionProblem[]> {
+function problemsOf(
+  { id, plugin, missing }: PluginFiles, reported: PluginCompatibility | string, { waiting, connectors }: PluginSurroundings,
+): ExtensionProblem[] {
   const review = waiting.find((one) => one.pluginId === id)
   const unseen = review?.hooks.filter((hook) => !review.approvedHashes.includes(hook.hash)).length ?? 0
   const notCarried = typeof reported === 'string' ? undefined : reported.notCarried
   return [
     ...(unseen ? [{ code: 'hooks-wait' as const, text: `Hooks that wait for approval and do not run: ${unseen}.`, fix: 'Review its hooks.' }] : []),
-    ...await missingOptions(id, plugin),
+    ...missing,
     ...plugin.dependencies.filter((one) => !one.enabled).map((one): ExtensionProblem => one.installed
       ? { code: 'dependency', text: `It needs ${one.requested}, which is off.`, fix: `Turn ${one.requested} on.` }
       : { code: 'dependency', text: `It needs ${one.requested}, which is not installed.`, fix: `Install ${one.requested}.` }),
@@ -46,10 +60,10 @@ async function problemsOf(
   ]
 }
 
-export async function pluginItems(around: PluginSurroundings): Promise<ExtensionItem[]> {
+export function pluginItems(files: readonly PluginFiles[], around: PluginSurroundings): ExtensionItem[] {
   const engines = Object.keys(around.server.report?.versions.engines ?? {}) as AgentEngineId[]
-  return Promise.all((await installedPlugins()).map(async (plugin): Promise<ExtensionItem> => {
-    const id = plugin.marketplace ? `${plugin.name}@${plugin.marketplace}` : plugin.name
+  return files.map((file): ExtensionItem => {
+    const { id, plugin } = file
     const enabled = around.running.some(({ key }) => key === id)
     const reported = reportedPlugin(around.server, id, enabled)
     const { commands, skills, mcpServers, lspServers } = plugin.counts
@@ -63,8 +77,8 @@ export async function pluginItems(around: PluginSurroundings): Promise<Extension
       problems: [
         ...(plugin.isCached ? [] : [{ code: 'files-missing' as const, text: 'Its files are not on this computer.', fix: 'Install it again.' }]),
         ...(other ? [{ code: 'same-name' as const, text: `It does not run: ${other.key} has the same name.`, fix: 'Turn one of them off.' }] : []),
-        ...(enabled ? await problemsOf(id, plugin, reported, around) : []),
+        ...(enabled ? problemsOf(file, reported, around) : []),
       ],
     }
-  }))
+  })
 }

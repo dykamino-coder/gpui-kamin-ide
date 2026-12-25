@@ -189,6 +189,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     const file = path.join(fixture.root, 'home/.kbridge/skills/tidy/SKILL.md')
     const skill = await call('installExtension', { skill: { name: 'Tidy', text: 'Clean the folder' } })
     assert.ok(skill.item.id === 'skill/tidy' && skill.item.enabled && skill.server.state)
+    await assert.rejects(call('installExtension', { skill: { name: 'tidy', text: 'Another' } }), /already skill\/tidy/)
     assert.equal((await call('disableExtension', 'skill/tidy')).item.enabled, false)
     assert.match(await readFile(file, 'utf8'), /Clean the folder/)
     assert.equal((await call('removeExtension', 'skill/tidy')).item, null)

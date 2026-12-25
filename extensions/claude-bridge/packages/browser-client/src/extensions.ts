@@ -1,5 +1,5 @@
 // Plugins, skills, agents, commands and connectors of the host as one list.
-import type { ExtensionAsk, ExtensionChange, ExtensionList, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
+import type { ExtensionAsk, ExtensionChange, ExtensionInstallOptions, ExtensionList, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
 import type { ChannelPort } from './connection'
 import type { Dispose } from './transport'
 
@@ -10,9 +10,10 @@ export interface ExtensionsApi {
    * With `id` it also tries the connectors of that extension; an unknown id rejects. */
   check(ask?: ExtensionAsk & { id?: string }): Promise<ExtensionList>
   /** Changes run one after another on the host. Each answers when its files, the
-   * connectors and the upload are done, with the extension as it is then. The same
-   * install once more replaces it and keeps its switch and options. */
-  install(source: ExtensionSource): Promise<ExtensionChange>
+   * connectors and the upload are done, with the extension as it is then. When the
+   * person has one with the same id, it rejects with the code `EXTENSION_EXISTS` unless
+   * `replace` is true. A plugin is only ever replaced by its marketplace's own copy. */
+  install(source: ExtensionSource, options?: ExtensionInstallOptions): Promise<ExtensionChange>
   /** Plugins only: takes what the marketplace has now. */
   update(id: string): Promise<ExtensionChange>
   enable(id: string): Promise<ExtensionChange>
@@ -25,9 +26,9 @@ export interface ExtensionsApi {
 }
 
 /** A host that does not know the channel is older than this client. */
-async function call<T>(host: ChannelPort, channel: string, ask?: unknown): Promise<T> {
+async function call<T>(host: ChannelPort, channel: string, ...args: unknown[]): Promise<T> {
   try {
-    return await host.invoke<T>(channel, ...(ask === undefined ? [] : [ask]))
+    return await host.invoke<T>(channel, ...args.filter((arg) => arg !== undefined))
   } catch (error) {
     if ((error as { code?: unknown }).code !== 'UNSUPPORTED_CHANNEL') throw error
     throw Object.assign(new Error('The workspace host is older than this client and has no extensions list. Update the host.'), { code: 'UNSUPPORTED_CHANNEL' })
@@ -37,7 +38,7 @@ async function call<T>(host: ChannelPort, channel: string, ask?: unknown): Promi
 export const extensionsApi = (host: ChannelPort): ExtensionsApi => ({
   list: (ask) => call(host, 'extensions:list', ask),
   check: (ask) => call(host, 'extensions:check', ask),
-  install: (source) => call(host, 'extensions:install', source),
+  install: (source, options) => call(host, 'extensions:install', source, options),
   update: (id) => call(host, 'extensions:update', id),
   enable: (id) => call(host, 'extensions:enable', id),
   disable: (id) => call(host, 'extensions:disable', id),

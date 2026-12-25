@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ExternalMcpServerConfig, ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
+import { scanAgents } from '../components/agents'
 import { scanSkills } from '../components/skills'
 import { testHome } from '../sources/home.test-support'
 import * as homeSync from '../sync/home-sync'
@@ -77,11 +78,31 @@ it('keeps both of two installs at once', async () => {
   expect((await operations.disable('plugin/base@shop')).item).toMatchObject({ enabled: false })
 })
 
-it('writes a skill, an agent and a command, and replaces them as a whole', async () => {
-  home.put('.kbridge/skills/tidy/notes.md', 'old')
-  home.put('.kbridge/skills/tidy/SKILL.md', 'old')
-  expect((await operations.install({ skill: { name: 'Tidy', text: 'Clean up' } })).item).toMatchObject({ id: 'skill/tidy', name: 'tidy', description: 'Clean up' })
+it('leaves what the person has alone until it is told to replace it', async () => {
+  home.put('.kbridge/skills/tidy/notes.md', 'mine')
+  home.put('.kbridge/skills/tidy/SKILL.md', 'mine')
+  home.put('.kbridge/agents/critic.md', 'mine')
+  home.put('.kbridge/commands/git/undo.md', 'mine')
+  connectors.addServer({ name: 'db', type: 'stdio', command: 'mine', enabled: true })
+  const sources = {
+    'skill/tidy': { skill: { name: 'Tidy', text: 'New' } }, 'agent/critic': { agent: { name: 'critic', text: 'New' } },
+    'command/git/undo': { command: { name: 'git/undo', text: 'New' } }, 'connector/db': { connector: { name: 'db', type: 'stdio' as const, command: 'new' } },
+  }
+  for (const [id, source] of Object.entries(sources)) {
+    await expect(operations.install(source)).rejects.toMatchObject({ code: 'EXTENSION_EXISTS', message: `There is already ${id}; pass replace: true to put this in its place.` })
+  }
+  for (const file of ['skills/tidy/notes.md', 'skills/tidy/SKILL.md', 'agents/critic.md', 'commands/git/undo.md']) expect(home.text(`.kbridge/${file}`)).toBe('mine')
+  expect(servers[0]!.command).toBe('mine')
+  expect(sync).not.toHaveBeenCalled()
+
+  for (const [id, source] of Object.entries(sources)) expect((await operations.install(source, { replace: true })).item).toMatchObject({ id })
   expect(fs.readdirSync(home.at('.kbridge/skills/tidy'))).toEqual(['SKILL.md'])
+  expect(home.text('.kbridge/commands/git/undo.md').trim()).toBe('New')
+  expect(servers.map(({ command }) => command)).toEqual(['new'])
+})
+
+it('writes a skill, an agent and a command', async () => {
+  expect((await operations.install({ skill: { name: 'Tidy', text: 'Clean up' } })).item).toMatchObject({ id: 'skill/tidy', name: 'tidy', description: 'Clean up' })
   expect((await operations.install({ agent: { name: 'critic', text: 'Judge' } })).item).toMatchObject({ id: 'agent/critic' })
   expect((await operations.install({ command: { name: 'git/undo', text: 'Undo' } })).item).toMatchObject({ id: 'command/git/undo' })
   await expect(operations.install({ command: { name: '../out', text: 'x' } })).rejects.toThrow('needs letters or digits')
@@ -96,7 +117,7 @@ it('leaves the files of a failed replacement as they were', async () => {
     if (String(to).endsWith('tidy') && !String(from).endsWith('-old')) throw new Error('EBUSY')
     rename(from, to)
   })
-  await expect(operations.install({ skill: { name: 'tidy', text: 'Second' } })).rejects.toThrow('EBUSY')
+  await expect(operations.install({ skill: { name: 'tidy', text: 'Second' } }, { replace: true })).rejects.toThrow('EBUSY')
   expect(home.text('.kbridge/skills/tidy/SKILL.md')).toContain('First')
 })
 
@@ -107,15 +128,19 @@ it('takes what is off out of the upload and the list of a person, and gives it b
   await operations.install({ command: { name: 'git/undo', text: 'Undo' } })
   const ids = ['skill/tidy', 'agent/critic', 'command/git/undo']
   const all = async () => [await sent('skills'), await sent('agents'), await sent('commands')]
-  const callable = async () => (await scanSkills(null, { projectClaudeDir: null, userDir: home.at('.kbridge') })).map(({ name }) => name)
+  /** What the page and a chat offer. */
+  const callable = async () => [
+    ...(await scanSkills(null, { projectClaudeDir: null, userDir: home.at('.kbridge') })), ...(await scanAgents(null, [])),
+  ].map(({ name }) => name).sort()
   const before = await all()
   expect(before).toEqual([['tidy/SKILL.md'], ['critic.md'], ['git/undo.md']])
+  expect(await callable()).toEqual(['critic', 'git/undo', 'tidy'])
 
   for (const id of ids) expect((await operations.disable(id)).item).toMatchObject({ id, enabled: false })
   expect(await all()).toEqual([[], [], []])
   expect(await callable()).toEqual([])
   // A new version of one that is off stays off.
-  expect((await operations.install({ skill: { name: 'tidy', text: 'Better' } })).item).toMatchObject({ enabled: false })
+  expect((await operations.install({ skill: { name: 'tidy', text: 'Better' } }, { replace: true })).item).toMatchObject({ enabled: false })
 
   for (const id of ids) expect((await operations.enable(id)).item).toMatchObject({ enabled: true })
   expect(await all()).toEqual(before)
@@ -130,7 +155,7 @@ it('answers with why a connector did not start, and replaces it as a whole', asy
   const failed = await operations.install({ connector: { name: 'db', type: 'stdio', command: 'missing', env: { KEY: 'k' } } })
   expect(failed).toMatchObject({ item: { state: 'error', problems: [{ code: 'failed', text: 'spawn missing ENOENT' }] }, server: { state: 'not-needed' } })
   await operations.disable('connector/db')
-  expect((await operations.install({ connector: { name: 'db', type: 'stdio', command: 'node' } })).item).toMatchObject({ enabled: false })
+  expect((await operations.install({ connector: { name: 'db', type: 'stdio', command: 'node' } }, { replace: true })).item).toMatchObject({ enabled: false })
   expect(servers).toHaveLength(1)
   expect(servers[0]!.env).toBeUndefined()
   expect((await operations.enable('connector/db')).item).toMatchObject({ enabled: true })
@@ -139,7 +164,7 @@ it('answers with why a connector did not start, and replaces it as a whole', asy
 })
 
 it('says whether the server took it', async () => {
-  const install = async () => (await operations.install({ skill: { name: 'tidy', text: 'Clean' } })).server
+  const install = async () => (await operations.install({ skill: { name: 'tidy', text: 'Clean' } }, { replace: true })).server
   sync.mockResolvedValueOnce({ ok: false, error: 'User sync failed: 503' })
   expect(await install()).toEqual({ state: 'failed', reason: 'User sync failed: 503' })
   vi.spyOn(homeSync, 'homeSyncSettings').mockReturnValueOnce({ enabled: true, off: ['skills'], noticeShown: true })

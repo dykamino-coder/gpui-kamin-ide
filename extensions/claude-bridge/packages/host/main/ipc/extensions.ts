@@ -1,5 +1,5 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import type { ExtensionAsk, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
+import type { ExtensionAsk, ExtensionInstallOptions, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { onExtensionsTouched } from '../extensions/changes'
 import { ExtensionOperations } from '../extensions/operations'
@@ -35,13 +35,14 @@ export function registerExtensionsIPC(context: ExtensionsContext): () => void {
     },
     sync: () => forceSync(context),
   })
-  ipcMain.handle('extensions:install', (_event: IpcMainInvokeEvent, source: ExtensionSource) => operations.install(source))
+  ipcMain.handle('extensions:install', (_event: IpcMainInvokeEvent, source: ExtensionSource, options?: ExtensionInstallOptions) =>
+    operations.install(source, options))
   ipcMain.handle('extensions:update', (_event: IpcMainInvokeEvent, id: string) => operations.update(id))
   ipcMain.handle('extensions:enable', (_event: IpcMainInvokeEvent, id: string) => operations.enable(id))
   ipcMain.handle('extensions:disable', (_event: IpcMainInvokeEvent, id: string) => operations.disable(id))
   ipcMain.handle('extensions:remove', (_event: IpcMainInvokeEvent, id: string) => operations.remove(id))
   const stops = [
-    onPluginState(extensions.changed), connectors.onDidChangeServers(extensions.changed), onExtensionsTouched(extensions.changed),
+    onPluginState(extensions.changed), connectors.onDidChangeServers(extensions.connectorsChanged), onExtensionsTouched(extensions.changed),
     onExtensionsTouched(invalidateSkillsCache),
   ]
   return () => { for (const stop of stops) stop() }

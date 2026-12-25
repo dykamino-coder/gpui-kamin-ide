@@ -5,7 +5,7 @@ import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import type { CompatibilityAsk } from '@kamin/bridge-contracts/plugin-compatibility'
 import { connectorItems } from './connector-items'
 import type { ServerReport } from './engines'
-import { extensionList } from './list'
+import { extensionList, readExtensionFiles, type ExtensionFiles } from './list'
 
 export interface ExtensionSources {
   /** The folder the host works in. */
@@ -25,6 +25,9 @@ export class Extensions {
   private known: string | undefined
   private following: Promise<void> | undefined
   private again = false
+  /** What the folder's files said at the last read; none: they are others since. */
+  private files: ExtensionFiles | undefined
+  private fileChanges = 0
 
   constructor(private readonly sources: ExtensionSources) {}
 
@@ -52,25 +55,41 @@ export class Extensions {
     return list
   }
 
-  /** Something the list is made of changed. The changes of one moment are read together. */
+  /** The files or the server's report are others. */
   readonly changed = (): void => {
+    this.fileChanges++
+    this.files = undefined
+    this.follow()
+  }
+
+  /** Only a connector is another one: the files are not read again for it. */
+  readonly connectorsChanged = (): void => this.follow()
+
+  /** The changes of one moment are read together. */
+  private follow(): void {
     if (this.known === undefined) return
     this.again = true
     this.following ??= (async () => {
       while (this.again) {
         this.again = false
-        await this.read(undefined, 'settled').catch((error) => console.warn('[extensions] The list was not read:', error))
+        await this.read(undefined, 'settled', true).catch((error) => console.warn('[extensions] The list was not read:', error))
       }
       this.following = undefined
     })()
   }
 
-  private async read(asked: string | undefined, read: CompatibilityAsk['read']): Promise<ExtensionList> {
+  /** `kept`: files read before will do. */
+  private async read(asked: string | undefined, read: CompatibilityAsk['read'], kept = false): Promise<ExtensionList> {
     const folder = this.sources.folder()
     const cwd = asked ?? folder
     const report = await this.sources.report({ read, ...(cwd ? { cwd } : {}) })
-    const list = await extensionList(cwd, this.sources.connectors.getServers(), report)
-    if (cwd === folder) this.learn(list.version)
+    const changes = this.fileChanges
+    const files = (kept && this.files?.cwd === cwd && this.files) || await readExtensionFiles(cwd)
+    const list = extensionList(files, this.sources.connectors.getServers(), report)
+    if (cwd === folder) {
+      if (changes === this.fileChanges) this.files = files
+      this.learn(list.version)
+    }
     return list
   }
 

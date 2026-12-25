@@ -1,4 +1,4 @@
-import type { ExtensionAsk, ExtensionChange, ExtensionList, ExtensionSource } from './extension-item.js'
+import type { ExtensionAsk, ExtensionChange, ExtensionInstallOptions, ExtensionList, ExtensionSource } from './extension-item.js'
 
 /** Plugins, skills, agents, commands and connectors of this host as one list. */
 export interface ExtensionsApi {
@@ -6,9 +6,9 @@ export interface ExtensionsApi {
   /** Reads everything anew first. With `id` it also tries the connectors of that
    *  extension; an unknown id rejects. */
   checkExtensions(ask?: ExtensionAsk & { id?: string }): Promise<ExtensionList>
-  /** Changes run one after another, each to its end. The same install once more
-   *  replaces the files and keeps the options and the switch. */
-  installExtension(source: ExtensionSource): Promise<ExtensionChange>
+  /** Changes run one after another, each to its end. What an install
+   *  replaces keeps its switch, and a plugin its options. */
+  installExtension(source: ExtensionSource, options?: ExtensionInstallOptions): Promise<ExtensionChange>
   updateExtension(id: string): Promise<ExtensionChange>
   enableExtension(id: string): Promise<ExtensionChange>
   disableExtension(id: string): Promise<ExtensionChange>

@@ -29,8 +29,13 @@ function putFolder(ready: string, target: string): void {
   fs.rmSync(old, { recursive: true, force: true })
 }
 
-/** Writes one, in place of the one with the same id; answers its place in the id. */
-export function writeComponent(kind: ComponentKind, { name, text }: ExtensionText): string {
+/** Only on request does something new take the place of what the person has. */
+export function refuseTaken(id: string): never {
+  throw Object.assign(new Error(`There is already ${id}; pass replace: true to put this in its place.`), { code: 'EXTENSION_EXISTS' })
+}
+
+/** Writes one; answers its place in the id. `replace`: all of the one there is goes, a skill with its whole folder. */
+export function writeComponent(kind: ComponentKind, { name, text }: ExtensionText, replace: boolean): string {
   if (typeof name !== 'string' || typeof text !== 'string' || !text.trim()) throw new Error(`A ${kind} needs a name and a text.`)
   const place = (kind === 'command' ? name.split('/') : [name]).map(skillSlug)
   if (place.includes('')) throw new Error(`The name of a ${kind} needs letters or digits.`)
@@ -38,6 +43,7 @@ export function writeComponent(kind: ComponentKind, { name, text }: ExtensionTex
   if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`The text of a ${kind} can have ${MAX_BYTES / 1000} KB at most.`)
   const target = path.join(folderOf(kind), ...place)
   refuseLinkedAncestors(path.dirname(target))
+  if (!replace && fs.lstatSync(pathOf(kind, place.join('/')), { throwIfNoEntry: false })) refuseTaken(`${kind}/${place.join('/')}`)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   if (kind !== 'skill') replaceState(`${target}.md`, content)
   else {

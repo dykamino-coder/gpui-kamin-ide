@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ExtensionItem } from '@kamin/bridge-contracts/extension-item'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
@@ -152,6 +153,25 @@ it('checks by reading anew and trying the connectors of what was asked about', a
   await extensions.check({ id: 'connector/files' })
   expect([initAll.mock.calls.length, tested.mock.calls, asked.mock.calls]).toEqual([1, [['id-files']], [['again']]])
   await expect(extensions.check({ id: 'skill/none' })).rejects.toThrow('There is no extension skill/none.')
+})
+
+it('does not read the files again when only a connector changed', async () => {
+  home.put('.kbridge/skills/tidy/SKILL.md', 'Clean')
+  servers = [server('files', { status: 'connecting' })]
+  await extensions.list()
+  const read = vi.spyOn(fs.promises, 'readFile')
+  servers = [server('files')]
+  extensions.connectorsChanged()
+  await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1))
+  expect(read).not.toHaveBeenCalled()
+
+  home.put('.kbridge/skills/tidy/SKILL.md', 'Clean up')
+  extensions.changed()
+  await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(2))
+  expect(read).toHaveBeenCalled()
+  // What a program asks for is always read.
+  home.put('.kbridge/skills/tidy/SKILL.md', 'Clean it all')
+  expect(await item('skill/tidy')).toMatchObject({ description: 'Clean it all' })
 })
 
 it('tells of a change once, with the version of the new list, and only after the first list', async () => {

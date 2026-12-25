@@ -1,7 +1,7 @@
 // Changes to the extensions of this host. They run one after another, so two
 // clients at once do not lose each other's entries, and each answers with how
 // the extension is afterwards and whether the server took it.
-import type { ExtensionChange, ExtensionDelivery, ExtensionKind, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
+import type { ExtensionChange, ExtensionDelivery, ExtensionInstallOptions, ExtensionKind, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
 import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/types'
 import { switchComponent } from '../components/switched-off'
 import type { McpServerManager } from '../mcp/manager'
@@ -10,7 +10,7 @@ import { installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallP
 import { homeSyncSettings, type HomeSyncCategory } from '../sync/home-sync'
 import { extensionsTouched } from './changes'
 import { connectorItems } from './connector-items'
-import { hasComponent, removeComponent, writeComponent, type ComponentKind } from './own-components'
+import { hasComponent, refuseTaken, removeComponent, writeComponent, type ComponentKind } from './own-components'
 import type { Extensions } from './service'
 
 type Connectors = Pick<McpServerManager, 'getServers' | 'addServer' | 'updateServer' | 'removeServer' | 'toggleServer' | 'testServer'>
@@ -37,7 +37,7 @@ export class ExtensionOperations {
 
   constructor(private readonly sources: OperationSources) {}
 
-  install(source: ExtensionSource): Promise<ExtensionChange> {
+  install(source: ExtensionSource, { replace }: ExtensionInstallOptions = {}): Promise<ExtensionChange> {
     return this.next(async () => {
       if ('marketplace' in source) {
         const installed = await installListed(source.name, source.marketplace, undefined, true)
@@ -45,10 +45,10 @@ export class ExtensionOperations {
         await toldInstalled(installed)
         return change
       }
-      if ('connector' in source) return this.done('connector', `connector/${await this.putConnector(source.connector)}`)
+      if ('connector' in source) return this.done('connector', `connector/${await this.putConnector(source.connector, replace === true)}`)
       const [kind, text] = Object.entries(source)[0] ?? []
       if (!kind || !isComponent(kind)) throw new Error('Name a plugin of a marketplace, a connector, a skill, an agent or a command to install.')
-      return this.done(kind, `${kind}/${writeComponent(kind, text)}`)
+      return this.done(kind, `${kind}/${writeComponent(kind, text, replace === true)}`)
     })
   }
 
@@ -119,13 +119,14 @@ export class ExtensionOperations {
   }
 
   /** Saves the person's own connector and waits for its first start. */
-  private async putConnector(given: Omit<ExternalMcpServerConfig, 'id' | 'enabled'>): Promise<string> {
+  private async putConnector(given: Omit<ExternalMcpServerConfig, 'id' | 'enabled'>, replace: boolean): Promise<string> {
     const { connectors } = this.sources
     const name = typeof given.name === 'string' ? given.name.trim() : ''
     if (!name || !(given.type === 'stdio' ? given.command : given.url)) throw new Error('A connector needs a name and a command or an address.')
     const { name: _name, type, url, headers, command, args, env, workingDirectory, oauth, description } = given
     const config = { ...BLANK, name, type, url, headers, command, args, env, workingDirectory, oauth, description } as Omit<ExternalMcpServerConfig, 'id' | 'enabled'>
     const before = connectors.getServers().find((server) => server.name === name && isOwnConnector(server))
+    if (before && !replace) refuseTaken(`connector/${name}`)
     const saved = before ? connectors.updateServer(before.id, config) : connectors.addServer({ ...config, enabled: true })
     if (!saved) throw new Error(`The connector ${name} was not saved.`)
     if (saved.enabled) await connectors.testServer(saved.id)
