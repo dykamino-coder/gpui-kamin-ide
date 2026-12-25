@@ -48,6 +48,13 @@ it.each(['{"version":2,', { version: 1, plugins: {} }])('removes nothing when th
   expect(copies()).toEqual(['1.0'])
 })
 
+it('leaves a plugin alone that lies in the cache in another way', async () => {
+  put('.kbridge/plugins/cache/kit/skills/one/SKILL.md', 'x')
+  put('.kbridge/plugins/installed_plugins.json', { version: 2, plugins: { 'kit@local': [{ installPath: at('.kbridge/plugins/cache/kit') }] } })
+  await removeUnusedCopies()
+  expect(fs.readdirSync(at('.kbridge/plugins/cache/kit/skills/one'))).toEqual(['SKILL.md'])
+})
+
 it('knows a copy by a list written where the same home has another path, and leaves linked folders alone', async () => {
   put(`${cache}/1.0/plugin.json`, {})
   put('checkout/plugin.json', {})
