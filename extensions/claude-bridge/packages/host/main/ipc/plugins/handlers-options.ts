@@ -2,11 +2,10 @@
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import path from 'path'
+import { claudeHome } from '../../bridge-home'
 import { readJsonObject, writeJsonAtomic } from '../../json-settings'
 import { installedPluginDir } from '../../plugins/installed'
 import { readPluginJson } from '../../plugins/json-file'
-import os from 'os'
 import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
@@ -45,7 +44,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     const schema = (manifest?.userConfig && typeof manifest.userConfig === 'object') ? manifest.userConfig : {}
 
     const nonSensitive: Record<string, unknown> = {}
-    const opts = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.pluginConfigs?.[pluginId]?.options
+    const opts = readPluginJson(claudeHome().settings)?.pluginConfigs?.[pluginId]?.options
     if (opts && typeof opts === 'object') Object.assign(nonSensitive, opts)
     const sensitiveKeys: string[] = []
     for (const [k, s] of Object.entries(schema)) {
@@ -80,8 +79,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       validateOption(key, values[key], schema[key] ?? {})
     }
 
-    const settingsPath = path.join(os.homedir(), '.claude', 'settings.json')
-    const credsPath = path.join(os.homedir(), '.claude', '.credentials.json')
+    const { settings: settingsPath, credentials: credsPath } = claudeHome()
     const settings = readJsonObject(settingsPath)
     const creds = readJsonObject(credsPath)
     const existingOptions = settings.pluginConfigs?.[pluginId]?.options ?? {}

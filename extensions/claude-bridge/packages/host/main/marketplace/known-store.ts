@@ -2,8 +2,7 @@
 // single source of truth for marketplace metadata — Claude Code CLI reads
 // the same file, so we must preserve its exact shape.
 
-import os from 'os'
-import path from 'path'
+import { claudeHome } from '../bridge-home'
 import { readJsonFile, UnreadableStateError, writeFileDurably } from '../durable-file'
 
 export type MarketplaceSource =
@@ -21,7 +20,7 @@ export interface MarketplaceEntry {
 export type KnownMarketplaces = Record<string, MarketplaceEntry>
 
 export function knownMarketplacesPath(): string {
-  return path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json')
+  return claudeHome().knownMarketplaces
 }
 
 /** {} only when the file does not exist. An unreadable or malformed file

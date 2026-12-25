@@ -1,10 +1,9 @@
 import fs from 'fs'
-import os from 'os'
-import path from 'path'
+import { claudeHome } from '../bridge-home'
 
 type Rows = Record<string, any[]>
 
-export const installedPluginsFile = () => path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
+export const installedPluginsFile = () => claudeHome().installedPlugins
 
 /** Rows by `name@marketplace` for lists that only show them. A missing,
  *  unreadable or older file means no plugins. Changes go through PluginRegistry,

@@ -4,8 +4,8 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { setImmediate as nextTurn } from 'timers/promises'
+import { claudeHome } from '../../bridge-home'
 import { countPluginContents, listPluginContents } from './content-scan'
 import { installedPluginRows } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
@@ -19,7 +19,7 @@ export function registerContentHandlers(): void {
 
   ipcMain.handle('plugins:list-installed', async () => {
     const enabledMap = new Map<string, boolean>()
-    const ep = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.enabledPlugins
+    const ep = readPluginJson(claudeHome().settings)?.enabledPlugins
     if (ep && typeof ep === 'object') {
       for (const [k, v] of Object.entries(ep)) {
         if (typeof v === 'boolean') enabledMap.set(k, v)
@@ -33,7 +33,7 @@ export function registerContentHandlers(): void {
       const catalogues = new Map<string, any[]>()
       const declaredEntry = (marketplace: string, name: string): any => {
         if (!catalogues.has(marketplace)) {
-          const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
+          const mkt = readPluginJson(findMarketplaceFile(path.join(claudeHome().marketplaces, marketplace)))
           catalogues.set(marketplace, Array.isArray(mkt?.plugins) ? mkt.plugins : [])
         }
         return catalogues.get(marketplace)?.find((p: any) => p?.name === name) ?? null
@@ -59,7 +59,7 @@ export function registerContentHandlers(): void {
         const isCached = installPath ? fs.existsSync(installPath) : false
         let contentDir = isCached ? installPath : ''
         if (!contentDir && marketplace) {
-          const mktRoot = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)
+          const mktRoot = path.join(claudeHome().marketplaces, marketplace)
           for (const candidate of [
             path.join(mktRoot, 'plugins', name),
             path.join(mktRoot, 'plugins', 'mcp', name),

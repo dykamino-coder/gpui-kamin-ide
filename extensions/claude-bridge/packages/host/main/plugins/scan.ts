@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
+import { claudeHome } from '../bridge-home'
 import { findMarketplaceFile } from './manifest-file'
 
 type Entry = Record<string, any>
@@ -19,7 +18,7 @@ export class PluginScan {
   constructor(readonly signal?: AbortSignal) {}
 
   private async index(market: string) {
-    this.known ??= read(path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json'))
+    this.known ??= read(claudeHome().knownMarketplaces)
     const root = (await this.known)?.[market]?.installLocation
     this.signal?.throwIfAborted()
     const entries = new Map<string, Entry>()

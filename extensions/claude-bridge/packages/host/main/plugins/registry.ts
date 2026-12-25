@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
 import { randomUUID } from 'node:crypto'
+import { claudeHome } from '../bridge-home'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
 import { installedPluginsFile } from './installed'
@@ -54,9 +54,8 @@ function settings(settingsFile: string) {
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
   readonly catalog = new PluginCatalog()
-  private readonly home = path.join(os.homedir(), '.claude')
   private readonly installed = installedPluginsFile()
-  private readonly settingsFile = path.join(this.home, 'settings.json')
+  private readonly settingsFile = claudeHome().settings
   private readonly before = revision(this.installed)
   private readonly initial = readJsonObject(this.installed)
   readonly enabled: Readonly<Record<string, boolean>>

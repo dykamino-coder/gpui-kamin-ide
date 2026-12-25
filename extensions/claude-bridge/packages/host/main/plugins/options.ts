@@ -1,6 +1,5 @@
 // The values a person gave a plugin's options.
-import os from 'os'
-import path from 'path'
+import { claudeHome } from '../bridge-home'
 import { readEffectivePluginManifestSync } from './effective-manifest'
 import { installedPluginDir } from './installed'
 import { readPluginJson } from './json-file'
@@ -16,12 +15,12 @@ import { splitPluginId } from './plugin-id'
  *  (the sensitive store overrides any shadow copy in plain settings), and
  *  the merged dictionary is ready for `${user_config.KEY}` substitution. */
 export function loadPluginOptions(pluginId: string): Record<string, unknown> {
-  const home = path.join(os.homedir(), '.claude')
+  const { settings, credentials } = claudeHome()
   return {
     // Schema defaults participate even before the user opens Configure.
     ...defaults(pluginId),
-    ...entriesOf(readPluginJson(path.join(home, 'settings.json'))?.pluginConfigs?.[pluginId]?.options),
-    ...entriesOf(readPluginJson(path.join(home, '.credentials.json'))?.pluginSecrets?.[pluginId]),
+    ...entriesOf(readPluginJson(settings)?.pluginConfigs?.[pluginId]?.options),
+    ...entriesOf(readPluginJson(credentials)?.pluginSecrets?.[pluginId]),
   }
 }
 

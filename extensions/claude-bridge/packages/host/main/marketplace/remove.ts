@@ -1,6 +1,6 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
+import { claudeHome } from '../bridge-home'
 import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
 import { ownedCache } from '../plugins/cache-paths'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
@@ -11,8 +11,7 @@ export function removeMarketplace(name: string): boolean {
   const known = readKnownMarketplaces()
   if (!Object.hasOwn(known, name)) return false
   const entry = known[name]!
-  const root = path.join(os.homedir(), '.claude', 'plugins')
-  const installedFile = path.join(root, 'installed_plugins.json')
+  const { plugins: root, installedPlugins: installedFile, marketplaces } = claudeHome()
   const data = readJsonObject(installedFile)
   const rows = data.plugins === undefined ? {} : data.plugins
   if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Invalid plugin registry')
@@ -39,9 +38,9 @@ export function removeMarketplace(name: string): boolean {
   for (const other of Object.values(known)) {
     if (other.installLocation) retain(other.installLocation)
   }
-  const clone = path.join(root, 'marketplaces', name)
+  const clone = path.join(marketplaces, name)
   if (['git', 'github'].includes(String(entry.source?.source)) && entry.installLocation === clone &&
-      [root, path.dirname(clone), clone].every(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
+      [root, marketplaces, clone].every(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
     candidates.add(clone)
   }
 

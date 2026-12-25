@@ -1,14 +1,14 @@
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
+import { claudeHome } from '../bridge-home'
 
 export function cacheParent(name: string, marketplace: string): string {
   for (const part of [name, marketplace]) {
     if (!part || /[\\/:]/.test(part) || /^[. ]+$/.test(part)) throw new Error('Invalid plugin cache name')
   }
-  const home = path.join(os.homedir(), '.claude')
-  const parent = path.join(home, 'plugins', 'cache', marketplace, name)
-  for (let p = parent; p !== home; p = path.dirname(p)) {
+  const { root, pluginCache } = claudeHome()
+  const parent = path.join(pluginCache, marketplace, name)
+  for (let p = parent; p !== root; p = path.dirname(p)) {
     if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Linked plugin cache directory')
   }
   return parent

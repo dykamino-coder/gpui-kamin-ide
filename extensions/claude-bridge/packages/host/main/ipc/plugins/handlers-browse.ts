@@ -4,8 +4,8 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { setImmediate as nextTurn } from 'timers/promises'
+import { claudeHome } from '../../bridge-home'
 import { marketplaceEntries, pluginSource, presentPluginDir } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { readPluginJson } from '../../plugins/json-file'
@@ -64,7 +64,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
-    const knownFile = path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json')
+    const knownFile = claudeHome().knownMarketplaces
     try {
       const marketplace = readPluginJson(knownFile)?.[marketplaceName]
       if (!marketplace?.installLocation) return []

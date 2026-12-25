@@ -1,7 +1,7 @@
 // Which plugins are installed and on, for every feature that comes from one.
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
+import { claudeHome } from '../bridge-home'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
 import { installedPluginsFile } from './installed'
@@ -11,7 +11,7 @@ import { PluginScan } from './scan'
 /** Load `~/.claude/settings.json:enabledPlugins` → Map<"name@marketplace", bool>.
  *  Missing entry defaults to enabled. Explicit `false` means user has
  *  toggled the plugin off — its commands/agents/skills must not show up. */
-async function loadEnabledPluginsMap(settingsPath = path.join(os.homedir(), '.claude', 'settings.json')): Promise<Map<string, boolean>> {
+async function loadEnabledPluginsMap(settingsPath = claudeHome().settings): Promise<Map<string, boolean>> {
   const out = new Map<string, boolean>()
   let raw: string
   try { raw = await fs.promises.readFile(settingsPath, 'utf-8') } catch { return out }
@@ -190,7 +190,7 @@ let binDirsCache: { key: string; dirs: string[] } | null = null
 
 function pluginStateKey(): string {
   return [
-    path.join(os.homedir(), '.claude', 'settings.json'),
+    claudeHome().settings,
     installedPluginsFile(),
   ]
     .map(file => {

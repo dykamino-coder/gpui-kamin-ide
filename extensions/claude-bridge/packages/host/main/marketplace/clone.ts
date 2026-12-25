@@ -1,6 +1,6 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
+import { claudeHome } from '../bridge-home'
 import { assertValidName, assertValidGitUrl } from '../validators'
 import { publishCheckout } from './checkout'
 import { applyAuthToUrl, displaySource, redactUrlsInText } from './url-auth'
@@ -52,7 +52,7 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
 
   const installLocation = sourceBlock.source === 'directory'
     ? localPath!
-    : path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', name)
+    : path.join(claudeHome().marketplaces, name)
 
   // Token handling — only for HTTP(S) clone URLs. SSH / git:// / local
   // directories ignore it. When provided, we bake the token straight into
