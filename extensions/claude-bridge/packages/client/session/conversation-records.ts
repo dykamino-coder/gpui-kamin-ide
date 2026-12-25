@@ -22,7 +22,7 @@ export function conversationContent(row: ConversationRecord): unknown {
 
 /** A message delivered inside a running turn is an attachment that carries its
  *  own provenance: read it as the user record it stands for. */
-function asUserRecord(row: ConversationRecord): ConversationRecord {
+export function asUserRecord(row: ConversationRecord): ConversationRecord {
   if (row.type !== 'attachment' || row.attachment?.type !== 'queued_command') return row
   const { prompt, origin, isMeta } = row.attachment
   return {

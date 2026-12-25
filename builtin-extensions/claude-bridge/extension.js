@@ -51786,13 +51786,9 @@ function isMainTranscriptRow(row) {
 }
 function mainPromptText(row) {
   if (!isMainTranscriptRow(row)) return;
-  if (row.type === "attachment") {
-    const attachment = row.attachment;
-    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
-    return;
-  }
-  if (row.type !== "user") return;
-  const content = row.message?.content;
+  const delivered = row.type === "attachment" && row.attachment?.type === "queued_command";
+  if (!delivered && row.type !== "user") return;
+  const content = delivered ? row.attachment.prompt : row.message?.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return;
   const texts = [];
