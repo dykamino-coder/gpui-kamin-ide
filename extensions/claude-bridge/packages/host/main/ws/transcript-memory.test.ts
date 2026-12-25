@@ -22,8 +22,8 @@ function chat(id = 'c1', onDisk = true) {
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic' },
     { isDestroyed: () => false, webContents: { send } } as any, `tab-${id}`, id)
   open.push(manager)
-  const history = (manager as any).history
-  const dispatch = (frame: unknown) => (manager as any).dispatchMessage(frame)
+  const history = (manager as any).session.history
+  const dispatch = (frame: unknown) => (manager as any).session.dispatchMessage(frame)
   const push = (entries: unknown[], replay = false) => dispatch({ type: 'jsonl:entries', entries, ...(replay ? { replay } : {}) })
   const finish = () => dispatch({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: `head-${id}` })
   if (onDisk) finish()
@@ -51,7 +51,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   for (const manager of open.splice(0)) {
-    const { mirror } = (manager as any).history
+    const { mirror } = (manager as any).session.history
     manager.dispose()
     await mirror?.close()
   }
@@ -82,7 +82,7 @@ it('keeps the todo list, the model and the tool calls whose records went', async
   push([row(400, 'user', [{ type: 'text', text: 'y'.repeat(90 * KB) }])])
   await settled(history)
   expect(history.cachedJsonlEntries.some((r: any) => r.uuid === 'r2')).toBe(false)
-  expect((manager as any).todos.json).toContain('Ship it')
+  expect((manager as any).session.todos.json).toContain('Ship it')
   expect(manager.getLastModel()).toBe('model-x')
   expect(manager.toolUsageEntries('Grep')).toEqual([])
   expect((await manager.toolUsageHistory('Grep')).map((r: any) => r.uuid)).toEqual(['r2', 'r3'])
@@ -102,7 +102,7 @@ it('gives a reloaded page the lists and agents of the whole chat after their rec
   const { manager, history, push, send } = chat()
   const index = { boundaries: [], counts: [1], lists: { rows: [{ type: 'assistant' }], end: POS }, agentRows: [{}], childAgents: [] }
   push(step(0, 'TodoWrite', { todos: [{ content: 'Ship it', status: 'pending', activeForm: 'Shipping' }] }))
-  const status = (segmentIndex: unknown) => (manager as any).dispatchMessage({ type: 'jsonl:status', status: 'watching', segmentIndex })
+  const status = (segmentIndex: unknown) => (manager as any).session.dispatchMessage({ type: 'jsonl:status', status: 'watching', segmentIndex })
   status(index)
   for (let n = 4; n < 304; n += 20) { push(steps(n, 10)); await settled(history) }
   status({ boundaries: [], counts: [300] })
@@ -117,9 +117,9 @@ it('replaces the kept todo list with a later one', async () => {
   push(step(0, 'TodoWrite', { todos: [{ content: 'First', status: 'pending', activeForm: 'First' }] }))
   push(steps(2, 100))
   await settled(history)
-  expect((manager as any).todos.json).toContain('First')
+  expect((manager as any).session.todos.json).toContain('First')
   push(step(300, 'TodoWrite', { todos: [{ content: 'Second', status: 'pending', activeForm: 'Second' }] }))
-  expect((manager as any).todos.json).toContain('Second')
+  expect((manager as any).session.todos.json).toContain('Second')
 })
 
 it.each([false, true])('writes a long replay to disk before letting any of it go, newest first %s', async (newestFirst) => {

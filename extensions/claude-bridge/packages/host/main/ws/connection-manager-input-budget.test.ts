@@ -17,14 +17,14 @@ it('carries the input budget the server reports into the connection state', () =
     { webContents: { send: publish } } as any, 'tab')
   managers.push(manager)
   const internal = manager as any
-  internal.ws = { readyState: 1, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-  internal.dispatchMessage({ type: 'session:created', sessionId: 's1', inputBytes: 4194304 })
+  internal.session.link.adopt({ readyState: 1, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', inputBytes: 4194304 })
   expect(manager.getState().inputBytes).toBe(4194304)
   const states = publish.mock.calls.filter(([channel]) => channel === 'connection-state-changed').map(([, , s]) => s)
   expect(states.at(-1)).toMatchObject({ status: 'connected', inputBytes: 4194304 })
-  internal.setState({ status: 'connecting' })
+  internal.session.setState({ status: 'connecting' })
   expect(manager.getState().inputBytes).toBe(4194304)
   // An older server says nothing: the last known budget stays; garbage is ignored.
-  internal.dispatchMessage({ type: 'session:created', sessionId: 's2', inputBytes: 'big' })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 's2', inputBytes: 'big' })
   expect(manager.getState().inputBytes).toBe(4194304)
 })

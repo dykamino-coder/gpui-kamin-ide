@@ -14,8 +14,8 @@ function fixture() {
   managers.push(manager)
   const internal = manager as any
   const socket = { readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-  internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  internal.session.link.adopt(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'old' })
   const rows = () => publish.mock.calls.filter(c => c[0] === 'session:submission').map(c => c[2])
   return { manager, internal, socket, frames, rows }
 }
@@ -23,10 +23,10 @@ function fixture() {
 it.each(['cancel', 'push'] as const)('recovers a queue whose owner vanished without a final receipt (%s)', action => {
   const f = fixture()
   f.manager.submitText('first draft', 'one')
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'old', id: 'one', state: 'queued' })
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'old', id: 'one', state: 'queued' })
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'old' })
   expect(f.rows().at(-1)).toMatchObject({ id: 'one', state: 'queued' })
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   expect(f.rows().at(-1)).toMatchObject({ id: 'one', state: 'uncertain', retryable: true, cancelable: true })
   expect(f.frames.filter(m => m.type === 'session:submitText')).toHaveLength(1)
   f.manager.submissionAction('one', action)
@@ -36,23 +36,23 @@ it.each(['cancel', 'push'] as const)('recovers a queue whose owner vanished with
 
 it.each([0, 2, 3, undefined])('explicitly rejects text while socket is %s, without replay after resume', readyState => {
   const f = fixture()
-  f.internal.ws = readyState === undefined ? undefined : { ...f.socket, readyState }
+  f.internal.session.link.adopt(readyState === undefined ? undefined : { ...f.socket, readyState })
   const text = 'first\nsecond\nthird\nfourth'
   f.manager.submitText(text, 'one')
   expect(f.rows().at(-1)).toMatchObject({ id: 'one', text, state: 'cancelled', rejected: true })
-  f.internal.ws = f.socket
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  f.internal.session.link.adopt(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'old' })
   expect(f.frames.filter(m => m.type === 'session:submitText')).toEqual([])
 })
 
 it('rejects during identity hold and sends only a new explicit attempt after confirmation', () => {
   const f = fixture()
-  f.internal.identityHold = true
+  f.internal.session.identity.hold = true
   f.manager.submitText('not for a replacement session', 'held')
   expect(f.rows().at(-1)).toMatchObject({ id: 'held', rejected: true })
   f.manager.sendInput('raw input')
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
   f.manager.submitText('first accepted', 'one')
   f.manager.submitText('second accepted', 'two')
   expect(f.frames.filter(m => ['session:submitText', 'session:input'].includes(m.type))).toEqual([
@@ -63,25 +63,25 @@ it('rejects during identity hold and sends only a new explicit attempt after con
 
 it('requires session confirmation even with an open socket and never sends after disposal', () => {
   const f = fixture()
-  f.internal.state.status = 'connected'
+  f.internal.session.connection.state.status = 'connected'
   f.manager.submitText('before resume', 'early')
   expect(f.rows().at(-1)).toMatchObject({ id: 'early', rejected: true })
   f.manager.dispose()
-  f.internal.ws = f.socket
+  f.internal.session.link.adopt(f.socket)
   f.manager.submitText('closed tab', 'late')
   expect(f.frames.filter(m => m.type === 'session:submitText')).toEqual([])
 })
 
 it('rejects a synchronous transport failure and excludes it from handoff/retry', () => {
   const f = fixture()
-  f.internal.ws = { ...f.socket, send: () => { throw new Error('socket closed') } }
+  f.internal.session.link.adopt({ ...f.socket, send: () => { throw new Error('socket closed') } })
   f.manager.submitText('not accepted', 'failed')
   expect(f.rows().at(-1)).toMatchObject({ id: 'failed', rejected: true })
-  f.internal.ws = f.socket
+  f.internal.session.link.adopt(f.socket)
   f.manager.disconnectForRebind()
-  f.internal.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: ['failed'] })
-  f.internal.ws = f.socket
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
+  f.internal.session.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: ['failed'] })
+  f.internal.session.link.adopt(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   f.manager.submissionAction('failed', 'cancel')
   expect(f.frames.filter(m => m.type === 'session:submitText')).toEqual([])
 })
@@ -91,10 +91,10 @@ it('rejects new prompts during tab rebind without buffering raw PTY input', () =
   f.manager.disconnectForRebind()
   f.manager.submitText('during handoff', 'new')
   expect(f.rows().at(-1)).toMatchObject({ id: 'new', rejected: true })
-  f.internal.ws = undefined
+  f.internal.session.link.adopt(undefined)
   f.manager.sendInput('raw')
-  f.internal.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: [] })
-  f.internal.ws = f.socket
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
+  f.internal.session.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: [] })
+  f.internal.session.link.adopt(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   expect(f.frames.filter(m => ['session:submitText', 'session:input'].includes(m.type))).toEqual([])
 })

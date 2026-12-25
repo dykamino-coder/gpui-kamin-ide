@@ -21,9 +21,9 @@ it('a reloaded chat gets the last usage snapshot back with its replay', () => {
     { webContents: { send: publish }, isDestroyed: () => false } as unknown as BrowserWindow, 'tab')
   managers.push(manager)
   const internal = manager as any
-  internal.ws = { readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  internal.session.link.adopt({ readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() })
   const usage = { windows: [{ name: '7d', usedPercentage: 25, resetsAt: 1 }], contextPercent: 4 }
-  internal.dispatchMessage({ type: 'session:usage', usage })
+  internal.session.dispatchMessage({ type: 'session:usage', usage })
   publish.mockClear()
   manager.resendUsage()
   expect(publish).toHaveBeenCalledWith('session:usage', 'tab', usage)

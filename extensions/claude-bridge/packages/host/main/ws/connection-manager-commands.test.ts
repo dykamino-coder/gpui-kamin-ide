@@ -34,16 +34,16 @@ function connected() {
   )
   managers.push(manager)
   const internal = manager as any
-  internal.state = { status: 'authenticated' }
-  internal.conversationId = 'conversation'
-  internal.ws = {
+  internal.session.connection.state = { status: 'authenticated' }
+  internal.session.identity.conversationId = 'conversation'
+  internal.session.link.adopt({
     readyState: 1,
     bufferedAmount: 0,
     send: (s: string) => frames.push(JSON.parse(s)),
     removeAllListeners: vi.fn(),
     on: vi.fn(),
     close: vi.fn(),
-  }
+  })
   return { manager, frames, publish }
 }
 
@@ -81,15 +81,15 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   )
   managers.push(manager)
   const internal = manager as any
-  internal.ws = {
+  internal.session.link.adopt({
     readyState: 1,
     bufferedAmount: 0,
     send: (s: string) => frames.push(JSON.parse(s)),
     removeAllListeners: vi.fn(),
     on: vi.fn(),
     close: vi.fn(),
-  }
-  internal.dispatchMessage({
+  })
+  internal.session.dispatchMessage({
     type: 'session:created',
     sessionId: 's',
     mcpTaskOwner,
@@ -125,19 +125,19 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
     { type: 'session:workspace-permission', sessionId: 's', mode: 'bypassPermissions' },
     { type: 'commands:list' },
   ])
-  internal.dispatchMessage({ type: 'commands:request' })
+  internal.session.dispatchMessage({ type: 'commands:request' })
   expect(fixture.report).toHaveBeenCalledWith('tab', mcpTaskOwner)
   expect(frames.at(-1)).toMatchObject({
     type: 'commands:report',
     report: { shells: [] },
   })
-  internal.dispatchMessage({
+  internal.session.dispatchMessage({
     type: 'commands:snapshot',
     snapshot: { sessionId: 's', commands: [] },
   })
   expect(publish.mock.lastCall?.[2].serverAvailable).toBe(true)
   const count = publish.mock.calls.length
-  internal.dispatchMessage({
+  internal.session.dispatchMessage({
     type: 'commands:snapshot',
     snapshot: { sessionId: 'other', commands: [] },
   })
@@ -151,7 +151,7 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
 
 it('reuses Tools order until the cache changes and releases the previous transcript on compaction', () => {
   const { manager } = connected()
-  const host = manager as any
+  const host = (manager as any).session
   const append = (pos: number) => host.dispatchMessage({ type: 'jsonl:entries', entries: [{
     _pos: pos, type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', id: 'read-' + pos }] },
   }] })
@@ -177,30 +177,30 @@ it('reuses Tools order until the cache changes and releases the previous transcr
 it('reports command additions and the final empty transition without repeated empty frames', () => {
   const { manager, frames } = connected()
   const internal = manager as any
-  internal.state = { status: 'authenticated', sessionId: 's' }
+  internal.session.connection.state = { status: 'authenticated', sessionId: 's' }
   fixture.report.mockReturnValue([])
-  internal.commandReporter.report()
+  internal.session.tools.reporter.report()
   expect(frames).toEqual([])
-  internal.pendingMcpCalls.set('call', { toolName: 'Read', input: {} })
-  internal.commandReporter.report()
+  internal.session.tools.mcp.calls.set('call', { toolName: 'Read', input: {} })
+  internal.session.tools.reporter.report()
   expect(frames.at(-1)).toMatchObject({ type: 'commands:report', report: { calls: [{ id: 'call' }] } })
-  internal.pendingMcpCalls.clear()
-  internal.commandReporter.report()
+  internal.session.tools.mcp.calls.clear()
+  internal.session.tools.reporter.report()
   expect(frames.at(-1)).toMatchObject({ type: 'commands:report', report: { calls: [], shells: [] } })
   expect(frames).toHaveLength(2)
-  internal.commandReporter.report()
+  internal.session.tools.reporter.report()
   expect(frames).toHaveLength(2)
-  internal.dispatchMessage({ type: 'commands:request' })
+  internal.session.dispatchMessage({ type: 'commands:request' })
   expect(frames).toHaveLength(3)
 })
 
 it('tells a server it came back to which call still waits on its open permission card', () => {
   const { manager, frames } = connected()
   const internal = manager as any
-  internal.state = { status: 'authenticated', sessionId: 's' }
-  internal.pendingMcpCalls.set('asked', { toolName: 'Bash', input: {} })
-  internal.pendingMcpCalls.set('running', { toolName: 'Bash', input: {} })
-  internal.pendingPermissions.set('asked', () => {})
-  internal.dispatchMessage({ type: 'commands:request' })
+  internal.session.connection.state = { status: 'authenticated', sessionId: 's' }
+  internal.session.tools.mcp.calls.set('asked', { toolName: 'Bash', input: {} })
+  internal.session.tools.mcp.calls.set('running', { toolName: 'Bash', input: {} })
+  internal.session.tools.mcp.permissions.set('asked', () => {})
+  internal.session.dispatchMessage({ type: 'commands:request' })
   expect(frames.at(-1).report.calls).toEqual([{ id: 'asked', output: '', waiting: true }, { id: 'running', output: '' }])
 })

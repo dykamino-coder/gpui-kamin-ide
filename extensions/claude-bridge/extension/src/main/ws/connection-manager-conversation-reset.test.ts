@@ -14,17 +14,17 @@ const engines = ['claude', 'codex', 'antigravity'] as const
 function seeded(engine: (typeof engines)[number]) {
   vi.useFakeTimers()
   const { m, internal } = manager({ engine } as never)
-  const send = internal.window.webContents.send as ReturnType<typeof vi.fn>
+  const send = internal.session.window.webContents.send as ReturnType<typeof vi.fn>
   const old = [
     { type: 'user', uuid: `${engine}-old-1`, _pos: 0, _posEnd: 10, message: { content: 'old question' } },
     { type: 'assistant', uuid: `${engine}-old-2`, _pos: 10, _posEnd: 20, message: { content: 'old answer' } },
   ]
-  internal.history.pushJsonlCache(old)
-  internal.history.lastSegmentIndex = { boundaries: [{ ts: '2026-01-01' }], counts: [2] }
-  internal.history.batcher.queueMain([{ type: 'assistant', uuid: `${engine}-late`, _pos: 20, _posEnd: 30 }])
+  internal.session.history.pushJsonlCache(old)
+  internal.session.history.lastSegmentIndex = { boundaries: [{ ts: '2026-01-01' }], counts: [2] }
+  internal.session.history.batcher.queueMain([{ type: 'assistant', uuid: `${engine}-late`, _pos: 20, _posEnd: 30 }])
   const close = vi.fn(async () => {})
-  internal.history.mirror = { close }
-  internal.history.mirrorHead = 'old-head'
+  internal.session.history.mirror = { close }
+  internal.session.history.mirrorHead = 'old-head'
   send.mockClear()
   return { m, internal, send, close }
 }
@@ -35,14 +35,14 @@ const entriesSent = (send: ReturnType<typeof vi.fn>) =>
 describe.each(engines)('%s: conversation reset', (engine) => {
   it('started-new empties the view at once and a flushed old batch stays empty', () => {
     const { m, internal, send, close } = seeded(engine)
-    internal.core.host.conversationReset('started-new')
+    internal.session.core.host.conversationReset('started-new')
     expect(m.getChatEntries()).toEqual([])
-    expect(internal.history.getViewSnapshot().entries).toEqual([])
-    expect(internal.history.lastSegmentIndex).toBeNull()
+    expect(internal.session.history.getViewSnapshot().entries).toEqual([])
+    expect(internal.session.history.lastSegmentIndex).toBeNull()
     expect(close).toHaveBeenCalledOnce()
-    expect(internal.history.mirror).toBeNull()
+    expect(internal.session.history.mirror).toBeNull()
     expect(send).toHaveBeenCalledWith('jsonl-status', 'tab', { status: 'searching', compacted: true })
-    internal.history.batcher.flushMain()
+    internal.session.history.batcher.flushMain()
     vi.runAllTimers()
     expect(entriesSent(send)).toEqual([])
     expect(m.getChatEntries()).toEqual([])
@@ -51,9 +51,9 @@ describe.each(engines)('%s: conversation reset', (engine) => {
 
   it('not-found keeps the stored transcript and its index', () => {
     const { m, internal } = seeded(engine)
-    internal.core.host.conversationReset('not-found')
+    internal.session.core.host.conversationReset('not-found')
     expect(m.getChatEntries()).toHaveLength(2)
-    expect(internal.history.lastSegmentIndex).not.toBeNull()
+    expect(internal.session.history.lastSegmentIndex).not.toBeNull()
     vi.useRealTimers()
   })
 })

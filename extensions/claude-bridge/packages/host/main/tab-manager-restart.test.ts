@@ -97,7 +97,7 @@ it('starts only the chat on screen after a restart, and another one when the use
 it('brings back at once a background chat that was in a turn or has a message waiting', async () => {
   await open(4)
   server.tell('chat-0', { type: 'session:activity', sessionId: `chat-0@${server.port}`, isWorking: true, rawTitle: '' })
-  await expect.poll(() => (tabs.getConnection(info('chat-0').id) as any).turn.open).toBe(true)
+  await expect.poll(() => (tabs.getConnection(info('chat-0').id) as any).session.turn.open).toBe(true)
   const { port } = server
   await server.stop()
   await expect.poll(() => up(info('chat-1'))).toBe(false)
@@ -120,7 +120,7 @@ it('starts the chat after all when the user came to it while the server was answ
   await open(2)
   await restart()
   const tab = tabs.getTab(info('chat-0').id)!
-  const internal = tab.connection as any
+  const internal = (tab.connection as any).session
   const dispatch = internal.dispatchMessage.bind(internal)
   internal.dispatchMessage = (frame: any) => {
     if (frame.type === 'session:not-running') tabs.switchTab(tab.id)

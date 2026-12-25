@@ -34,11 +34,11 @@ function both(frames: Array<Record<string, unknown>>): { session: string[]; tab:
   const tab = manager({ cwd: '/work' })
   for (const frame of [{ type: 'session:created', sessionId: 's1' }, { type: 'session:conversation-id', ...stamp(A, 1) }, ...frames]) {
     net.latest().frame(frame)
-    tab.internal.dispatchMessage(frame)
+    tab.internal.session.dispatchMessage(frame)
   }
   vi.runOnlyPendingTimers()
   chat.close()
-  const cached = (tab.internal.history.cachedJsonlEntries ?? []) as Array<{ uuid?: string }>
+  const cached = (tab.internal.session.history.cachedJsonlEntries ?? []) as Array<{ uuid?: string }>
   return { session: heard, tab: cached.map((row) => row.uuid ?? '') }
 }
 

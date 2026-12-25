@@ -35,7 +35,7 @@ function manager(stored?: string) {
     removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn(),
   }
   const internal = m as any
-  internal.ws = socket
+  internal.session.link.adopt(socket)
   let finishSync!: (ok: boolean) => void
   m.prepareHookSnapshot = () => new Promise<boolean>((resolve) => (finishSync = resolve))
   return { m, internal, frames, socket, sent, finishSync: (ok: boolean) => finishSync(ok) }
@@ -45,7 +45,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() 
 
 it('a reopened chat asks for its history before the hook upload ends', async () => {
   const f = manager(CONVERSATION)
-  await f.internal.startSession(f.socket)
+  await f.internal.session.start.begin(f.socket)
   expect(f.frames).toHaveLength(1)
   expect(f.frames[0]).toMatchObject({ type: 'session:resume', conversationId: CONVERSATION, configPending: true })
   expect(f.frames[0]).not.toHaveProperty('hookSyncFailed')
@@ -54,8 +54,8 @@ it('a reopened chat asks for its history before the hook upload ends', async () 
 it('the upload result goes to a server that holds the CLI for it, whichever comes first', async () => {
   for (const order of ['sync-first', 'server-first'] as const) {
     const f = manager(CONVERSATION)
-    await f.internal.startSession(f.socket)
-    const created = () => f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'codex', cliPending: true })
+    await f.internal.session.start.begin(f.socket)
+    const created = () => f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'codex', cliPending: true })
     if (order === 'server-first') created()
     f.finishSync(false)
     await flush()
@@ -68,9 +68,9 @@ it('the upload result goes to a server that holds the CLI for it, whichever come
 
 it.each([true, false])('answers the live attach challenge once with the upload result (%s)', async ok => {
   const f = manager(CONVERSATION)
-  await f.internal.startSession(f.socket)
+  await f.internal.session.start.begin(f.socket)
   expect(f.frames[0]).toMatchObject({ configPending: true, configOnAttach: true })
-  const ask = () => f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'ticket' })
+  const ask = () => f.internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'ticket' })
   if (ok) ask()
   f.finishSync(ok)
   await flush()
@@ -80,12 +80,12 @@ it.each([true, false])('answers the live attach challenge once with the upload r
 
 it('retains the pending upload on live attach and repeats it after a failed synchronization', async () => {
   const f = manager(CONVERSATION)
-  await f.internal.startSession(f.socket)
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', reattached: true })
-  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'first' })
+  await f.internal.session.start.begin(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', reattached: true })
+  f.internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'first' })
   f.finishSync(false)
   await flush()
-  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'retry' })
+  f.internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'retry' })
   f.finishSync(true)
   await flush()
   expect(f.frames.filter(frame => frame.type === 'session:config-ready')).toEqual([
@@ -96,8 +96,8 @@ it('retains the pending upload on live attach and repeats it after a failed sync
 
 it('a server that started the CLI at once gets no upload result', async () => {
   const f = manager(CONVERSATION)
-  await f.internal.startSession(f.socket)
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
+  await f.internal.session.start.begin(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
   f.finishSync(true)
   await flush()
   expect(f.frames.map((frame) => frame.type)).toEqual(['session:resume', 'session:workspace-permission'])
@@ -107,9 +107,9 @@ it('restarts a timed-out upload and ignores its late result', async () => {
   const f = manager(CONVERSATION)
   const uploads: Array<(ok: boolean) => void> = []
   f.m.prepareHookSnapshot = () => new Promise(resolve => uploads.push(resolve))
-  await f.internal.startSession(f.socket)
-  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'expired' })
-  f.internal.dispatchMessage({ type: 'session:config-request', attachId: 'retry' })
+  await f.internal.session.start.begin(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'expired' })
+  f.internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'retry' })
   expect(uploads).toHaveLength(2)
   uploads[0](false)
   await flush()
@@ -123,7 +123,7 @@ it('restarts a timed-out upload and ignores its late result', async () => {
 
 it('a new chat still waits for the upload: the server starts its CLI at once', async () => {
   const f = manager()
-  const started = f.internal.startSession(f.socket)
+  const started = f.internal.session.start.begin(f.socket)
   await flush()
   expect(f.frames).toEqual([])
   f.finishSync(true)
@@ -133,15 +133,15 @@ it('a new chat still waits for the upload: the server starts its CLI at once', a
 
 it('session:started brings the running CLI without restarting the transcript', async () => {
   const f = manager(CONVERSATION)
-  await f.internal.startSession(f.socket)
-  f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', cliPending: true })
+  await f.internal.session.start.begin(f.socket)
+  f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', cliPending: true })
   const searching = () => f.sent.filter((e) => e.channel === 'jsonl-status').length
   const before = searching()
-  f.internal.dispatchMessage({
+  f.internal.session.dispatchMessage({
     type: 'session:started', sessionId: 's1', engine: 'claude', model: 'claude-opus-5-5', effort: 'high', mcpTaskOwner: 'owner-1',
   })
   expect(searching()).toBe(before)
-  expect(f.internal.mcpTaskOwner).toBe('owner-1')
+  expect(f.internal.session.tools.mcp.owner).toBe('owner-1')
   expect(f.m.getExtendedState()).toMatchObject({ status: 'authenticated', sessionId: 's1' })
   expect(f.sent.filter((e) => e.channel === 'session-restarted').at(-1)?.args[1]).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' })
 })
@@ -159,7 +159,7 @@ it('shares one local probe across 20 cold tabs while external discovery is pendi
   const probe = vi.fn(async () => declaration)
   tabHooks.hostTools = new HostToolCatalog(probe)
   const tabs = Array.from({ length: 20 }, () => manager(CONVERSATION))
-  const starts = tabs.map(f => f.internal.startSession(f.socket))
+  const starts = tabs.map(f => f.internal.session.start.begin(f.socket))
   await flush()
   const early = probe.mock.calls.length
   release()
@@ -168,22 +168,22 @@ it('shares one local probe across 20 cold tabs while external discovery is pendi
   expect(early).toBe(1)
   for (const tab of tabs) expect(tab.frames[0].host).toEqual(declaration)
   const warm = manager(CONVERSATION)
-  await warm.internal.startSession(warm.socket)
+  await warm.internal.session.start.begin(warm.socket)
   expect(probe).toHaveBeenCalledTimes(1)
   tabHooks.hostTools = new HostToolCatalog(async () => ({ ...declaration, tools: ['Bash'] }))
   await tabHooks.hostTools.prepare()
   warm.m.resume(CONVERSATION)
   expect(warm.frames.at(-1)?.host).toEqual(declaration)
-  expect(warm.internal.mcpCallCtx().availableTools).toEqual(declaration.tools)
+  expect(warm.internal.session.tools.callContext().availableTools).toEqual(declaration.tools)
 })
 
 it('retries after a probe failure without blocking legacy sessions', async () => {
   const probe = vi.fn(async () => declaration).mockRejectedValueOnce(new Error('unavailable'))
   tabHooks.hostTools = new HostToolCatalog(probe)
   const f = manager(CONVERSATION)
-  await f.internal.startSession(f.socket)
+  await f.internal.session.start.begin(f.socket)
   expect(f.frames[0].host).toBeUndefined()
-  await f.internal.startSession(f.socket)
+  await f.internal.session.start.begin(f.socket)
   expect(f.frames[1].host).toEqual(declaration)
 })
 
@@ -192,12 +192,12 @@ it('discards late probes from a replaced host and does not start a stale hook up
   tabHooks.hostTools = new HostToolCatalog(() => new Promise(resolve => { release = resolve }))
   const old = manager(CONVERSATION)
   old.m.prepareHookSnapshot = vi.fn(async () => true)
-  const start = old.internal.startSession(old.socket)
+  const start = old.internal.session.start.begin(old.socket)
   await flush()
-  old.internal.ws = null
+  old.internal.session.link.adopt(null)
   tabHooks.hostTools = new HostToolCatalog(async () => declaration)
   const fresh = manager(CONVERSATION)
-  await fresh.internal.startSession(fresh.socket)
+  await fresh.internal.session.start.begin(fresh.socket)
   release({ ...declaration, tools: ['Bash'] })
   await start
   expect(tabHooks.hostTools.current).toEqual(declaration)

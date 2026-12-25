@@ -54,7 +54,7 @@ it.each([
     { isDestroyed: () => false, webContents: { send: publish } } as unknown as BrowserWindow,
     'tab', A,
   )
-  const client = manager as any
+  const client = (manager as any).session
   client.dispatchMessage({ type: 'session:created', sessionId: 'live' })
   const frames: any[] = []
   const session = {

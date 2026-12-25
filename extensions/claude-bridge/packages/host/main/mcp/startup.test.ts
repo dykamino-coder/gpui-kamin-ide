@@ -124,9 +124,9 @@ describe('cold MCP startup', () => {
     const socket = { readyState: 1, bufferedAmount: 0, send: (f: string) => frames.push(JSON.parse(f)),
       removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
     client = new ConnectionManager({ serverUrl: 'ws://fixture.invalid', token: 'fixture', engine } as ConnectionConfig, window, 'tab', undefined, undefined, undefined, tabHooks)
-    const connection = client as any
-    connection.ws = socket
-    await connection.startSession(socket)
+    const { session } = client as any
+    session.link.adopt(socket)
+    await session.start.begin(socket)
     expect(frames[0]).toMatchObject({ type: 'session:create', engine })
     const names = frames[0]!.externalTools.map(tool => tool.name).sort()
     expect(names).toEqual(['local', 'plugin_sample_lookup__plugin', 'user'])
