@@ -4,7 +4,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { readJsonObject } from '../../json-settings'
 import { readOwn, writeOwn } from '../../own-files'
-import { installedPluginDir, savedPluginOptions } from '../../plugins/installed'
+import { emptyOption, installedPluginDir, savedPluginOptions } from '../../plugins/installed'
 import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
@@ -88,7 +88,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       const candidate = Object.prototype.hasOwnProperty.call(values, key)
         ? values[key]
         : existingSecrets[key] ?? existingOptions[key] ?? spec.default
-      if (candidate === undefined || candidate === null || candidate === '' || (Array.isArray(candidate) && candidate.length === 0)) {
+      if (emptyOption(candidate)) {
         throw new Error(`Required plugin option is missing: ${key}`)
       }
       validateOption(key, candidate, spec)

@@ -3004,6 +3004,39 @@
     }
   },
   {
+    "id": "api:checkExtensions",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:check"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:listExtensions",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:list"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:onExtensionsChanged",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:extensions:changed"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
     "id": "api:getSources",
     "status": "supported-in-browser-host",
     "provider": "routes",

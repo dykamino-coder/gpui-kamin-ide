@@ -9,6 +9,8 @@ export type {
 export type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 export type { SourceId, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 
+export type { ExtensionAsk, ExtensionItem, ExtensionKind, ExtensionList, ExtensionProblem } from '@kamin/bridge-contracts/extension-item'
+
 import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '@kamin/bridge-contracts/types'
 
 export type { SessionRestarted, EngineSwitchProgress } from '@kamin/bridge-contracts/types'
