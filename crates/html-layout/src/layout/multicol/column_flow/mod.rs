@@ -14,6 +14,7 @@ use crate::text::fonts::style_font::measure_font;
 use crate::text::text_box::normal_fraction;
 use gpui::{AnyElement, SharedString};
 mod text;
+mod text_row;
 use text::{build_text_columns, css_ws, gather_cols, normalized_text};
 mod blocks;
 use blocks::non_inline_columns;
@@ -57,7 +58,7 @@ fn column_flow_in(
     // `OutOfFlowLayoutPart::LayoutFragmentainerDescendants`). Текстовый путь
     // знает только строки — такой поток идёт стопкой со статическими местами.
     if e.children.iter().any(|n| {
-        matches!(n, Node::Element(c) if c.inline && matches!(
+        matches!(n, Node::Element(c) if matches!(
             c.style.used().reset_positioned.position,
             Some(crate::style::computed::Position::Absolute | crate::style::computed::Position::Fixed)
         ))
@@ -153,6 +154,7 @@ fn column_flow_in(
     let nodes = e.children.clone();
     let inherited_owned = inherited.clone();
     let opts_owned = opts.clone();
+    let source_node = e.node_id;
     // `continue: discard` (css-overflow-4 §discarding-content): переполняющие
     // колонки многоколоночника не рисуются.
     let discard = e.style.used().reset_fragmentation.clamp_discard == Some(true);
@@ -160,6 +162,7 @@ fn column_flow_in(
         std::rc::Rc::new(
             move |cuts: &[usize], used: usize, width: gpui::Pixels, rows: &[rows::Row]| {
                 build_text_columns(
+                    source_node,
                     stretch,
                     &norm_to_raw,
                     lead,

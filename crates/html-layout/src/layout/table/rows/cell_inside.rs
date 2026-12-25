@@ -10,7 +10,7 @@ use crate::style::values::value::Len;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_cell_in_grid(
+pub(in crate::layout::table) fn place_cell_in_grid(
     row_ix: usize,
     e: &Element,
     cols: u16,

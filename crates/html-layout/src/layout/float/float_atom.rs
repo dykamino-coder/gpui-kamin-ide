@@ -32,6 +32,7 @@ pub(super) fn band_atom(
     merged.reset_box_layout.margin = crate::style::computed::Sides::default();
     let mut inner = c.clone();
     inner.style.used_mut().reset_box_layout.margin = crate::style::computed::Sides::default();
+    let (_identity, owner, number) = crate::layout::retained::capture::element_identity(opts, c);
     let built = if inner.tag == "img" {
         opts.cx.contracts.build.replaced(
             &with_inherited_font(&inner, inherited),
@@ -51,6 +52,12 @@ pub(super) fn band_atom(
             )
             .into_any_element()
     };
+    let built = crate::layout::retained::capture::wrap(
+        built,
+        owner,
+        number,
+        opts.frag.layout_capture.clone(),
+    );
     let el = if px_margin_box(&inner.style.used()) == Some((w, h)) {
         built
     } else {

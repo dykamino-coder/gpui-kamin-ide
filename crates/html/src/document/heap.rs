@@ -24,6 +24,7 @@ impl Document {
         });
         // Paths of their own (`layout/paragraph-records`, `text/decor-*`).
         self.reuse.paragraph_heap_report(ops);
+        self.state.values.resource_revision_heap(ops);
         ops.at("document/other", |ops| self.theme_css.heap_size(ops));
     }
 }

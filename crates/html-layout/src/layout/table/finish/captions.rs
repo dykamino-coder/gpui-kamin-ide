@@ -22,6 +22,8 @@ pub(super) async fn collect_captions(
         if let Node::Element(cap) = c
             && (cap.tag == "caption" || cap.style.used().reset_context.is_caption == Some(true))
         {
+            let (_identity, owner, number) =
+                crate::layout::retained::capture::element_identity(opts, cap);
             let cm = box_style(inherited, &cap.style, vcx);
             let cap_side_bottom = crate::dom::table_boxes::caption_at_bottom(cap);
             // CSS 2.1 §9.4.1: a table caption is a block container that
@@ -60,6 +62,12 @@ pub(super) async fn collect_captions(
             );
             // Подпись — сосед коробки таблицы в стопке обёртки: её border box
             // читает фрагментация (`watch::wrap`).
+            let built = crate::layout::retained::capture::wrap(
+                built,
+                owner,
+                number,
+                opts.frag.layout_capture.clone(),
+            );
             let built = crate::layout::fragment::paginate::watch::wrap(cap.node_id, built, opts);
             // ВСЕ подписи, а не первая. Прежний `break` ронял вторую целиком:
             // у таблицы с верхней И нижней подписью рисовалась только верхняя

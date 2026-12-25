@@ -11,7 +11,7 @@ use special_nodes::special_node;
 
 mod blank_box;
 use crate::text::inline::collect::element_nodes::blank_box::blank_box;
-
+mod box_marker;
 mod box_paint;
 use crate::text::inline::collect::element_nodes::box_paint::element_style;
 pub use box_paint::band_of;
@@ -137,9 +137,10 @@ pub(super) async fn collect_element(
     {
         (pad[1], pad[3]) = (0.0, 0.0);
     }
-    // Box identity of the edge spacers (moved to the outermost visual fragments after
-    // bidi reordering): the node number, so every build gives the box the same style.
-    let box_id = if mlead != 0.0 || lead != 0.0 || trail != 0.0 || mtrail != 0.0 {
+    // The document formatter addresses synthetic and authored boxes alike.
+    let box_id = if gpui::document_layout_naming() {
+        box_marker::named_id(e, cx)
+    } else if mlead != 0.0 || lead != 0.0 || trail != 0.0 || mtrail != 0.0 {
         u32::try_from(e.node_id).unwrap_or(u32::MAX).max(1)
     } else {
         0
@@ -187,13 +188,8 @@ pub(super) async fn collect_element(
         style.reset_context.inline_control = true;
         style
     };
-    // Zero-length markers bound the box content between its edge
-    // spacers (`box_extents`); they add no text.
-    let box_marker = |start: bool| {
-        let mut style = merged.clone();
-        style.reset_context.spacer_edge = Some((box_id, start, own_rtl));
-        piece(String::new(), style)
-    };
+    // Zero-length markers bound the box content between edge spacers without adding text.
+    let box_marker = |start| box_marker::marker(&merged, inherited, box_id, start, own_rtl);
     if box_id != 0 {
         out.push(box_marker(true));
     }

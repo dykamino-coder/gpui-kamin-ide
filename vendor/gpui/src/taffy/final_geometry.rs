@@ -6,7 +6,7 @@ use collections::FxHashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Identity of a layout tree, including nested engines and frame clears.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LayoutTreeId(u64);
 
 /// Identity of a completed root layout, even when its solver result was cached.
@@ -154,19 +154,35 @@ impl TaffyLayoutEngine {
         let mut node = id;
         let mut normal = point(Pixels::ZERO, Pixels::ZERO);
         let mut relative = normal;
+        // KaminIDE patch: physical placement belongs to the completed result,
+        // including independently positioned roots. Validate all ancestry even
+        // when an absolute placement has already fixed the coordinate origin.
+        let mut placed = false;
         loop {
             self.taffy.computed_layout_output(node.into()).ok()??;
             let layout = self.taffy.unrounded_layout(node.into());
-            normal.x += Pixels(layout.location.x - layout.relative_offset.x);
-            normal.y += Pixels(layout.location.y - layout.relative_offset.y);
-            relative.x += Pixels(layout.relative_offset.x);
-            relative.y += Pixels(layout.relative_offset.y);
+            if !placed {
+                if let Some(&(x, y)) = self.placed_origins.get(&node) {
+                    normal += point(Pixels(x), Pixels(y));
+                    placed = true;
+                } else {
+                    normal.x += Pixels(layout.location.x - layout.relative_offset.x);
+                    normal.y += Pixels(layout.location.y - layout.relative_offset.y);
+                    relative.x += Pixels(layout.relative_offset.x);
+                    relative.y += Pixels(layout.relative_offset.y);
+                }
+            }
             match self.taffy.parent(node.into()) {
                 Some(parent) => {
-                    normal.y += Pixels(self.taffy.content_shift(parent));
+                    if !placed { normal.y += Pixels(self.taffy.content_shift(parent)); }
                     node = parent.into();
                 }
-                None => break,
+                None => {
+                    if !placed && let Some(&(x, y)) = self.root_origins.get(&node) {
+                        normal += point(Pixels(x), Pixels(y));
+                    }
+                    break;
+                }
             }
         }
         let space = *self.final_geometry.roots.get(&node)?;

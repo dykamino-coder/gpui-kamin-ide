@@ -34,7 +34,9 @@ pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, 
         flatten(kids, slots, which, &mut flat);
     }
     flat.into_iter()
-        .filter(|(kid, _)| !matches!(kid.kind, Kind::Strut(_)))
+        .filter(|(kid, _)| {
+            !matches!(kid.kind, Kind::Strut(_)) || gpui::document_layout_naming()
+        })
         .filter_map(|(kid, s)| holder(kid, s, at, origin))
         .collect()
 }

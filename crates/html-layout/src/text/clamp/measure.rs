@@ -17,7 +17,7 @@ pub struct ClampMeasure {
     rows: Rc<RefCell<Rows>>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[test_pub]
 pub(crate) struct MeasuredClamp {
     pub(crate) entries: Vec<ClampEntry>,

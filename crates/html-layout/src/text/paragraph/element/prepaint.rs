@@ -67,6 +67,7 @@ impl Paragraph {
             self.refit_atoms(avail, window, _cx);
         }
         self.lines = self.split(Some(limit), window);
+        self.publish_layout_text(bounds, window);
         crate::layout::reuse::lines::report(
             window,
             f32::from(bounds.size.width),

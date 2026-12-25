@@ -20,6 +20,8 @@ use crate::style::computed::{Display, Position};
 /// рисуется одинаково в любом куске: ячейки — параллельные потоки одной раскладки.
 /// Обход — итеративный.
 pub(crate) fn replayable(root: &Element) -> (bool, bool) {
+    // Each physical part must be laid out, even if ordinary paint can replay a copy.
+    if gpui::document_layout_naming() { return (false, false); }
     let mut stack = vec![(root, false)];
     let mut effects = false;
     while let Some((e, planed)) = stack.pop() {

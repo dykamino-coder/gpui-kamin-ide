@@ -15,6 +15,7 @@ use floors::{table_grid_child, table_size_floors};
 mod grid_box;
 use grid_box::{paint_table_border, table_grid_box};
 mod captions;
+mod physical;
 use captions::{collect_captions, wrap_with_captions};
 
 use super::context::{RowsOut, TableGeom, TableLayers};
@@ -47,6 +48,7 @@ pub(super) async fn table_finish(
         );
     }
     grid_children.append(&mut out.cells_over);
+    physical::append(geom, layers, opts, &mut grid_children);
     let cells = grid_children;
     // Части таблицы, чью раскладку читает фрагментация (`watch::table_part`).
     let key = crate::layout::table::grid_rows::table_key(geom.e);
@@ -150,10 +152,7 @@ pub(super) async fn table_finish(
         needs_clone,
         &opts.cx,
     );
-    // Таблица без заданной ширины СЖИМАЕТСЯ по содержимому, а не растягивается
-    // на родителя (CSS 2.1 §17.5.2, shrink-to-fit). Пока она растягивалась,
-    // две короткие колонки разъезжались к противоположным краям — видно на
-    // `shaping-tatweel-002`, где одинаковые знаки стояли по краям окна.
+    // CSS 2.1 §17.5.2: an auto-width table shrinks to its contents.
     //
     // A used `align-self` cancels the shrink: for a GRID item this axis is
     // the block axis (css-align-3 §6.2, `taffy: grid/alignment.rs:145`), the

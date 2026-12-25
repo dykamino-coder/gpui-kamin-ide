@@ -60,6 +60,8 @@ pub(super) struct View {
     pub(super) step_opts: Option<RenderOpts>,
     /// Root scroll offset the next fresh document opens at (`scroll_fresh`).
     pub(super) fresh_scroll: Option<(f32, f32)>,
+    /// Outputs of a no-paint recording sample, held through the owner report.
+    pub(super) layout_record: Option<gpui::SolvedLayout>,
 }
 
 impl View {

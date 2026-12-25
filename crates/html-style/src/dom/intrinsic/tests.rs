@@ -11,6 +11,7 @@ fn input() -> IntrinsicInput {
         em: 16.,
         fonts: 0,
         images: 0,
+        resources: 0,
         vertical: false,
     }
 }
@@ -28,6 +29,10 @@ fn immutable_node_reuses_pair_and_style_or_resource_changes_miss() {
         },
         IntrinsicInput {
             images: 1,
+            ..input()
+        },
+        IntrinsicInput {
+            resources: 1,
             ..input()
         },
         IntrinsicInput {
@@ -61,6 +66,44 @@ fn inspecting_the_cache_preserves_its_owned_entry_and_dirty_handle() {
     cache.dirty();
     assert_eq!(sizes.get(), None);
     assert!(!Rc::ptr_eq(&sizes, &cache.sizes(input())));
+}
+
+#[test]
+fn the_cache_owns_one_entry_and_late_answers_cannot_poison_a_new_epoch() {
+    let cache = IntrinsicCache::default();
+    let old = cache.sizes(input());
+    let evicted = Rc::downgrade(&cache.entry().unwrap());
+    cache.dirty();
+    let current = cache.sizes(input());
+    old.set(Some((1., 2.)));
+    assert_eq!(current.get(), None);
+    current.set(Some((30., 80.)));
+    assert_eq!(cache.sizes(input()).get(), Some((30., 80.)));
+    assert!(evicted.upgrade().is_none());
+    let evicted = Rc::downgrade(&cache.entry().unwrap());
+    cache.sizes(IntrinsicInput {
+        resources: 7,
+        ..input()
+    });
+    assert!(
+        evicted.upgrade().is_none(),
+        "replacing constraints retains no history"
+    );
+}
+
+#[test]
+fn paint_only_changes_reuse_intrinsic_sizes() {
+    let cache = IntrinsicCache::default();
+    let sizes = cache.sizes(input());
+    sizes.set(Some((12., 34.)));
+    let mut changed = input();
+    let style = Rc::make_mut(&mut changed.styles[0]);
+    style.inh.ui.color = Some(crate::style::values::value::Color {
+        r: 1.,
+        a: 1.,
+        ..Default::default()
+    });
+    assert!(Rc::ptr_eq(&sizes, &cache.sizes(changed)));
 }
 
 #[test]

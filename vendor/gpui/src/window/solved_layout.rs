@@ -1,13 +1,11 @@
 //! KaminIDE patch: a window in a solved-layout mode (`crate::solved`). Every
 //! layout request, compute request and layout read of the window passes here
-//! first: a serving window answers stubs from the record, a recording one
-//! names the nodes of its engines and keeps what they solved and answered.
+//! first: serving answers stubs from the record; recording names engine nodes and keeps answers.
 //! The mode is the window's, so it holds for every engine the window swaps in
 //! (the frame tree, `RetainedLayout`, `with_nested_layout`).
-
 use super::*;
 use crate::solved::{LeafOutputs, Read, Session, SolvedMode, frame};
-
+mod leaf_outputs;
 impl Window {
     /// Record or serve solved layouts from the next frame on (`None`: lay out
     /// as always); returns the previous mode. A host owns the record.
@@ -15,7 +13,6 @@ impl Window {
         let old = self.solved.replace(mode.map(Session::new));
         old.map(|session| session.mode)
     }
-
     /// Whether this window records the layouts it solves.
     pub fn solved_layout_recording(&self) -> bool {
         self.solved.borrow().as_ref().is_some_and(|s| !s.serving())
@@ -37,6 +34,10 @@ impl Window {
     /// to them (`LeafOutputs::inherit`) at the request.
     pub fn set_next_leaf_outputs(&self, outputs: std::rc::Rc<dyn LeafOutputs>) {
         if let Some(session) = self.solved.borrow_mut().as_mut() {
+            if let Some(previous) = &session.next_outputs {
+                previous.publication_event("discarded: pending offer replaced", 0);
+            }
+            outputs.publication_event("offered: next measured leaf", 0);
             session.next_outputs = Some(outputs);
         }
     }
@@ -45,7 +46,10 @@ impl Window {
     /// lasts as long as the returned guard, which `solved_end_draw` takes
     /// (and a panic drops), whatever mode the window has by then.
     pub(super) fn solved_begin_draw(&self) -> Option<frame::FrameNames> {
-        self.solved.borrow().is_some().then(frame::begin_frame)
+        self.solved.borrow().as_ref().map(|session| {
+            let names = session.mode.layout().0.borrow().names.clone();
+            names.map_or_else(frame::begin_frame, crate::solved::identity::begin_document)
+        })
     }
 
     pub(super) fn solved_end_draw(&self, names: Option<frame::FrameNames>) {
@@ -91,7 +95,7 @@ impl Window {
     pub(super) fn solved_computed(&self, id: LayoutId) {
         let mut session = self.solved.borrow_mut();
         let (Some(session), Some(engine)) = (
-            session.as_mut().filter(|s| !s.serving()),
+            session.as_mut().filter(|s| s.recording_replay()),
             self.layout_engine.as_ref(),
         ) else {
             return;
@@ -102,7 +106,7 @@ impl Window {
 
     /// Recording: keep `value`, the answer of a read of the node `id`.
     pub(super) fn solved_keep<T: Clone + 'static>(&self, id: LayoutId, read: Read, args: u64, value: &T) {
-        if let Some(session) = self.solved.borrow().as_ref().filter(|s| !s.serving())
+        if let Some(session) = self.solved.borrow().as_ref().filter(|s| s.recording_replay())
             && let Some(key) = session.recorded_key(self.current_tree(), id)
         {
             session.keep_answer(key, read, args, Box::new(value.clone()));
@@ -235,7 +239,7 @@ impl Window {
     /// Recording: the flex lines of the parent of `child`, with the identity
     /// of each item (a serving frame names its own stubs for them).
     pub(super) fn solved_keep_flex(&self, child: LayoutId, layout: Option<&crate::FlexLayout>) {
-        if !self.solved_layout_recording() {
+        if !self.solved.borrow().as_ref().is_some_and(Session::recording_replay) {
             return;
         }
         let value = layout.map(|layout| {

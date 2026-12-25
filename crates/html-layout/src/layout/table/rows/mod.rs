@@ -12,6 +12,7 @@ mod cell_columns;
 mod cell_div;
 mod cell_heights;
 mod cell_inside;
+pub(super) use cell_inside::place_cell_in_grid;
 mod cell_size;
 mod edge_probes;
 mod emit;

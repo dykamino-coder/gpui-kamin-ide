@@ -3,7 +3,6 @@
  "required_reason": "plain pub declarations no product code names that the compiler still requires, each with its category: private_interfaces (a pub interface exposes the type), struct_update (product code fills the fields through ..Default::default()) or feature:<name> (product code under that cargo feature names it); each was checked by narrowing it in the plain and feature builds",
  "required_pub": {
   "crates/html/src/document/boxes/inline/content.rs::InlineContent": "private_interfaces",
-  "crates/html/src/document/boxes/mod.rs::BoxRecord": "private_interfaces",
   "crates/html/src/document/boxes/used.rs::CellUsed": "private_interfaces",
   "crates/html/src/document/boxes/used.rs::UsedStyles": "private_interfaces",
   "crates/html/src/document/viewport/root_scroll.rs::RootScroll": "private_interfaces",

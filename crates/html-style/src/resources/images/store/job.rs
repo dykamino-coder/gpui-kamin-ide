@@ -207,6 +207,7 @@ impl ImageStore {
         entry.admission = done.admission;
         entry.content = Some(done.revision);
         self.revision = revision;
+        self.changes.changed();
         if let Some(error) = failed {
             self.observe(&error);
         }

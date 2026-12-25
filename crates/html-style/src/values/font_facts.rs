@@ -73,6 +73,7 @@ impl DocumentValues {
 
     /// Мутация загрузчика публикует новую ревизию, не меняя старые снимки.
     pub fn font_registry_changed(&self) {
+        self.resources.changed();
         self.font_facts
             .registry_generation
             .set(self.font_facts.registry_generation.get() + 1);
@@ -100,6 +101,7 @@ impl DocumentValues {
 
     /// Сменился вход шрифтовых единиц: семейство документа, щуп или платформа.
     pub fn font_inputs_changed(&self) {
+        self.resources.changed();
         let generation = &self.font_facts.inputs_generation;
         generation.set(generation.get() + 1);
     }

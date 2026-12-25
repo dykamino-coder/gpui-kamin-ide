@@ -15,6 +15,7 @@ use serde_json::json;
 use std::time::Instant;
 use waits::wait;
 mod hover_wheel;
+mod layout_pass;
 mod measure;
 mod smooth;
 pub(super) use measure::measure;

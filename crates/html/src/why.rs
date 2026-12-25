@@ -52,6 +52,8 @@ pub const CODES: &[&str] = &[
     "render",
     "layout_retry",
     "layout.dependency_retry",
+    "document_layout.refused_sideways_lr",
+    "document_layout.missing_fragment",
     // Scroll node pairing (gpui `window/scroll_nodes.rs`).
     "scroll_node.open_anchor",
     "scroll_node.paint_paired",
@@ -147,6 +149,13 @@ pub fn to_json(entry: &Entry) -> Value {
     let j = &entry.journal;
     json!({
         "schema": SCHEMA,
+        "layout_coverage": j.layout_coverage.iter().map(|report| json!({
+            "required": report.required, "missing": report.missing,
+            "groups": report.groups.iter().map(|group| json!({
+                "kind": group.kind, "route": group.route,
+                "count": group.count, "example": group.example,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
         "causes": j.causes.iter().map(cause).collect::<Vec<_>>(),
         "causes_dropped": j.dropped,
         "caches": j.caches.iter().map(|(name, c)| ((*name).to_string(), json!({

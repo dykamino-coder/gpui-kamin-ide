@@ -57,6 +57,8 @@ pub(super) async fn render(
     inherited: &BoxStyle,
     opts: &RenderOpts,
 ) -> AnyElement {
+    let identity = gpui::document_layout_naming()
+        .then(|| crate::layout::retained::capture::element_identity(opts, li));
     let vcx = opts.cx.vcx();
     let mut merged = box_style(inherited, &li.style, vcx);
     if matches!(
@@ -67,5 +69,15 @@ pub(super) async fn render(
     {
         crate::layout::box_tree::pseudo_line_layers::install(li, &mut merged, vcx);
     }
-    render_with_style(stk, li, inherited, &merged, opts).await
+    let built = render_with_style(stk, li, inherited, &merged, opts).await;
+    if let Some((_identity, owner, number)) = identity {
+        crate::layout::retained::capture::wrap(
+            built,
+            owner,
+            number,
+            opts.frag.layout_capture.clone(),
+        )
+    } else {
+        built
+    }
 }

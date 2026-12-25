@@ -91,40 +91,35 @@ fn groups(cx: &mut gpui::VisualTestContext) -> String {
     })
 }
 
-/// Count `name` of `crate::paint_path::NAMES` now.
-fn path_count(name: &str) -> u64 {
-    let at = crate::paint_path::NAMES.iter().position(|n| *n == name);
-    crate::paint_path::read()[at.expect("a path counter")]
-}
-
 #[gpui::test]
 fn a_colour_edit_inside_effect_groups_stays_in_the_kept_layer(cx: &mut TestAppContext) {
+    let (_reader, _subscription) = crate::why::test_reader();
     // The layers' own run is painted inside their filter/blend groups: the
     // document's layer keeps the groups and the run is replaced in its group.
     let (none, set) = (page_with("", "#e45"), page_with(" data-edit=\"1\"", "#e45"));
     let (view, vcx) = settled(cx, &none, &set);
     update(&view, vcx, &none);
     let mut edited = Vec::new();
+    let builds = |vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|_, cx| view.read(cx).doc.retained_frames().0)
+    };
     for (html, name) in [(&set, "set"), (&none, "unset")] {
-        let (restyled, no_layer, by_layer) = (
-            path_count("plan_restyled"),
-            path_count("refused_no_layer"),
-            path_count("refused_by_layer"),
-        );
+        let built = builds(vcx);
+        crate::why::take();
         update(&view, vcx, html);
+        let journal = crate::why::take().journal;
         assert!(
-            path_count("plan_restyled") > restyled,
-            "{name}: not restyled in place"
+            journal.causes.iter().all(|cause| !matches!(
+                cause.code,
+                "paint_path.refused_no_layer" | "paint_path.refused_by_layer"
+            )),
+            "{name}: the layer refused the run: {journal:?}"
         );
+        // Process counters include parallel tests that deliberately refuse runs.
         assert_eq!(
-            path_count("refused_no_layer"),
-            no_layer,
-            "{name}: the layer was not kept"
-        );
-        assert_eq!(
-            path_count("refused_by_layer"),
-            by_layer,
-            "{name}: the layer refused the run"
+            builds(vcx),
+            built,
+            "{name}: not restyled in place: {journal:?}"
         );
         edited.push((html.clone(), name, quads(vcx), groups(vcx)));
     }

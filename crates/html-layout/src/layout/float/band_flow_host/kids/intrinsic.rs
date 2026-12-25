@@ -22,6 +22,7 @@ pub(super) fn sizes(
         em,
         fonts: vcx.doc.font_generation(),
         images: vcx.doc.images.borrow().snapshot().revision(),
+        resources: vcx.doc.resource_revision(),
         vertical,
     })
 }

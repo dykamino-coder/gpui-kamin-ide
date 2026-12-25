@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 #[path = "describe.rs"]
 mod describe;
+mod publication;
 
 const NONE: u32 = u32::MAX;
 
@@ -42,6 +43,7 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn new(mode: SolvedMode) -> Self {
+        Self::validate_mode(&mode);
         Self {
             mode,
             next_outputs: None,
@@ -56,34 +58,29 @@ impl Session {
         matches!(self.mode, SolvedMode::Serve(_))
     }
 
-    /// The frame is drawn: a recording keeps its leaves' outputs.
-    pub(crate) fn end_frame(&mut self) {
-        if !self.serving() {
-            let mut record = self.mode.layout().0.borrow_mut();
-            for (identity, leaf) in self.leaves.drain(..) {
-                if let Some(outputs) = leaf.outputs() {
-                    record.outputs.insert(identity, outputs);
-                }
-            }
-        }
-        self.ids.clear();
-        self.leaves.clear();
-        self.stubs.clear();
-        self.next_outputs = None;
-        self.tree = crate::LayoutTreeId::fresh();
-    }
-
     // Recording.
 
     pub(crate) fn note(&mut self, tree: u64, id: LayoutId, identity: u64, leaf: bool) {
+        if self.discard_probe(identity) {
+            if let Some(outputs) = self.next_outputs.take() {
+                outputs.publication_event("discarded: intrinsic probe at handoff", identity);
+            }
+            return;
+        }
         self.ids.insert((tree, id), (identity, 0));
-        if let (true, Some(outputs)) = (leaf, self.next_outputs.take()) {
-            self.leaves.push((identity, outputs));
+        if let Some(outputs) = self.next_outputs.take() {
+            if leaf {
+                outputs.publication_event("handed to owner: measured leaf", identity);
+                self.leaves.push((identity, outputs));
+            } else {
+                outputs.publication_event("discarded: pending output consumed by nonleaf", identity);
+            }
         }
     }
 
     /// A node of engine tree `tree` was laid out (again) with `node`.
     pub(crate) fn solved(&mut self, tree: u64, id: LayoutId, node: SolvedNode) {
+        if !self.recording_replay() { return; }
         if let Some((identity, pass)) = self.ids.get_mut(&(tree, id)) {
             *pass = pass.saturating_add(1);
             let key = (*identity, *pass);
@@ -96,6 +93,7 @@ impl Session {
     }
 
     pub(crate) fn keep_answer(&self, (node, pass): (u64, u16), read: Read, args: u64, value: Box<dyn Any>) {
+        if !self.recording_replay() || self.discard_probe(node) { return; }
         let key = AnswerKey { node, pass, read, args };
         self.mode.layout().0.borrow_mut().answers.insert(key, value);
     }
@@ -128,7 +126,10 @@ impl Session {
         if let Some(outputs) = self.next_outputs.take().filter(|_| leaf) {
             let record = self.mode.layout().0.borrow();
             if let Some(kept) = record.outputs.get(&identity) {
-                outputs.inherit(kept);
+                outputs.inherit(&kept.value);
+                if !outputs.matches(&kept.value) {
+                    count(|work| work.flow_output_mismatches += 1);
+                }
             }
         }
         LayoutId::stub(index)

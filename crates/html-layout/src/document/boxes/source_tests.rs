@@ -106,3 +106,28 @@ fn the_synthetic_viewport_survives_a_change_of_child_extent() {
     assert_eq!(tree.get(root).unwrap().first, retained);
     assert!(tree.get(removed).is_none());
 }
+
+#[test]
+fn empty_synthetic_render_clones_keep_only_their_published_owner() {
+    let pseudo = crate::layout::table::anon::anon_element("::after", vec![]);
+    let mut tree = BoxTree::default();
+    tree.publish(&[Node::Element(pseudo.clone())]);
+    let first = tree.first;
+    assert_eq!(tree.element_box(&pseudo.clone()), Some(first));
+    let other = crate::layout::table::anon::anon_element("::after", vec![]);
+    assert_eq!(
+        tree.element_box(&other),
+        None,
+        "equal contents are not identity"
+    );
+    tree.publish(&[]);
+    assert_eq!(
+        tree.element_box(&pseudo),
+        None,
+        "removed clone cannot resolve"
+    );
+    tree.publish(&[Node::Element(other.clone())]);
+    assert_ne!(tree.first, first);
+    assert_eq!(tree.element_box(&pseudo), None);
+    assert_eq!(tree.element_box(&other), Some(tree.first));
+}

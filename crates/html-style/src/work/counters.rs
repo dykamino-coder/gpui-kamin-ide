@@ -1,6 +1,7 @@
 //! Measured work counters; inclusive intervals overlap and must not be summed.
 
 vocabulary!(Counter {
+    DocumentLayoutRefusedSideways => "document_layout_refused_sideways_lr",
     SvgSerializeCalls => "svg_serialize_calls",
     SvgSerializeNodes => "svg_serialize_nodes",
     SvgSerializeNs => "svg_serialize_ns",

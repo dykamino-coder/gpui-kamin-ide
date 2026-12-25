@@ -3,7 +3,9 @@ use crate::text::paragraph::{atom_fit, decor, tabs};
 use crate::{layout::layout_state::LayoutState, values::ValueDoc};
 mod configuration;
 mod construct;
+pub(crate) mod layout_output;
 mod overflow_config;
+mod text_geometry;
 use super::{Align, Indent, Line, Wrap};
 pub use crate::text::paragraph::probes::*;
 use gpui::{AnyElement, Bounds, ElementId, Hsla, Pixels, Point, SharedString, TextRun};
@@ -16,7 +18,6 @@ pub struct Paragraph {
     pub(super) paint_context: std::rc::Rc<crate::text::vertical::VerticalPaint>,
     pub(super) clamp_rows: Option<crate::text::clamp::ClampMeasure>,
     pub(super) measures: std::rc::Rc<super::MeasureCache>,
-    /// Scroll owner and the shift chain the paragraph is built in.
     pub(super) scroll_owner: Option<super::scroll_overflow::ScrollOwner>,
     pub(super) text: SharedString,
     pub(super) runs: Vec<TextRun>,
@@ -76,7 +77,6 @@ pub struct Paragraph {
     /// Цвет знака обрыва — цвет БЛОКА (css-overflow-4 §5.3: знак — анонимный
     /// строчный ребёнок блока, а не куска у среза; `block-ellipsis-005`).
     pub(super) marker_color: Option<Hsla>,
-    /// `text-fit`: подбор кегля под ширину коробки.
     pub(super) fit: Option<crate::style::computed::TextFit>,
     /// Масштабируемые части подбора кегля (css-text-5 §text-fit): интервалы
     /// в ДОЛЯХ кегля масштабируются вместе с ним, в точках и `em` — нет
@@ -164,7 +164,6 @@ pub struct Paragraph {
     /// Опознание абзаца для памяти выделения. Без него абзац не выделяется:
     /// состояние между кадрами хранит раскладка по этому ключу.
     pub(super) id: Option<ElementId>,
-    /// Цвет подложки выделенного куска.
     pub(super) highlight: Hsla,
     pub(super) wrap: Wrap,
     /// Правила переноса ПО КУСКАМ: `word-break` или `overflow-wrap`, заданные
@@ -243,8 +242,9 @@ pub struct Paragraph {
     pub(super) strut_box: (f32, f32), // Strut ascent and descent (`request_layout`).
     pub(super) first_strut: Option<super::first_line::Strut>,
     pub(super) lines: Vec<Line>, // Line byte ranges, measured and painted.
-    pub(super) fragment: Option<crate::text::paragraph::fragment::LineFlow>,
+    pub(super) fragment: Option<Box<crate::text::paragraph::fragment::LineFlow>>,
     pub(super) kept: super::kept::Kept,
     pub(super) fragments: Option<std::rc::Rc<crate::layout::retained::FragmentTarget>>,
-    pub(super) pointer_targets: Option<std::rc::Rc<crate::text::paragraph::PointerTargets>>, // `element::pointer_targets`.
+    pub(super) pointer_targets: Option<std::rc::Rc<crate::text::paragraph::PointerTargets>>,
+    pub(super) layout_flow: Option<Box<crate::layout::fragment::flow::FlowNode>>,
 }

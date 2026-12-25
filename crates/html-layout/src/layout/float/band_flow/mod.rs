@@ -1,19 +1,7 @@
-//! Элемент GPUI `BandFlow` — хост полос обтекания с ИЗМЕРЕННЫМИ размерами: план размещения
-//! детей (`Kid`, `Kind`, `Nest`) по полосам `FloatBands` строится пробной раскладкой, а не
-//! литералами стиля. Вход: построители детей и их поля; выход: позиции и высота хоста.
-//! Размеры детей берутся из раскладки:
-//! * ширина контекста — из замера (`known`/`available`) и из размера узла в `prepaint`, а не
-//!   из `style.width` (`<td>` без ширины в стиле, тело без ширины);
-//! * размер флоата — shrink-to-fit CSS 2.1 §10.3.5 пробной раскладкой ДО посадки, как у
-//!   Blink (`floats_utils.cc`, `LayoutFloatWithoutFragmentation`) и Servo
-//!   (`flow/float.rs`, `FloatBox::layout` → `place_float_fragment`);
-//! * кусок хвоста со своим контекстом без размеров — ширина окна полос и высота из
-//!   содержимого (§9.5 последний абзац): перебор возможностей сверху вниз, как
-//!   `BlockLayoutAlgorithm::LayoutNewFormattingContext` (Blink `block_layout_algorithm.cc`)
-//!   и `layout_in_flow_block_level_sequentially` (Servo `flow/mod.rs`).
-//!
-//! Измеренный ребёнок сохраняет независимый движок до paint; держатель связывает его
-//! с основным деревом через размер и окончательное абсолютное начало.
+//! Float-band plans use measured child boxes, not CSS size literals. Context widths come
+//! from the layout constraints; floats use shrink-to-fit before placement (CSS 2.1 §10.3.5).
+//! Independent formatting contexts search the available bands (CSS 2.1 §9.5; Blink
+//! BlockLayoutAlgorithm::LayoutNewFormattingContext and Servo's sequential block layout).
 
 use crate::layout::float::bands::FloatBands;
 mod clamp;
@@ -24,8 +12,8 @@ mod piece;
 mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
-pub(crate) use kid::{GroupWrap, ShapeOf};
 pub use kid::Kind;
+pub(crate) use kid::{GroupWrap, ShapeOf};
 #[test_pub]
 pub(crate) use kid::{Kid, Nest};
 use std::{cell::Cell, rc::Rc, sync::Arc};
@@ -43,6 +31,9 @@ pub(crate) use element::BandFlow;
 mod tap;
 use tap::Tap;
 mod cache;
+#[cfg(feature = "heap-report")]
+mod heap;
+mod publication;
 test_pub_mod! { mod prepared; }
 test_pub_mod! { mod probe; }
 mod temporary;
@@ -73,7 +64,24 @@ pub(crate) use edge::Edge;
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-#[test_pub(item, fields(prepared, clamp, geometry, overflow, x, y, avail, shapes, float_margins, h, kids, b, i))]
+#[test_pub(
+    item,
+    fields(
+        prepared,
+        clamp,
+        geometry,
+        overflow,
+        x,
+        y,
+        avail,
+        shapes,
+        float_margins,
+        h,
+        kids,
+        b,
+        i
+    )
+)]
 struct Slot {
     prepared: prepared::Prepared,
     clamp: crate::text::clamp::MeasuredClamp,

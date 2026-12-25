@@ -21,6 +21,8 @@ pub struct LayoutWork {
     pub solved_hits: u64,
     /// Reads the record had no answer for: a render error, never a layout.
     pub solved_misses: u64,
+    /// Live flow states that differ from their detached fragment outputs.
+    pub flow_output_mismatches: u64,
 }
 
 impl LayoutWork {
@@ -35,6 +37,7 @@ impl LayoutWork {
             solved_nodes: d(self.solved_nodes, before.solved_nodes),
             solved_hits: d(self.solved_hits, before.solved_hits),
             solved_misses: d(self.solved_misses, before.solved_misses),
+            flow_output_mismatches: d(self.flow_output_mismatches, before.flow_output_mismatches),
         }
     }
 }

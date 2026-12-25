@@ -5,6 +5,7 @@
 //! `css_images` разрешает вычисленные CSS-источники через контекст документа:
 //! зависит от style, но не от layout, paint, render или GPUI.
 
+pub(crate) mod change;
 pub mod css_images;
 pub mod images;
 pub mod loader;

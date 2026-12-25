@@ -26,6 +26,11 @@ pub(super) fn non_inline_columns(
 ) -> Option<Option<AnyElement>> {
     let vcx = opts.cx.vcx();
     if !all_inline {
+        // Flattening a block into its text stream erases its physical box.
+        // The named pass uses the stack's fragment-producing child instead.
+        if gpui::document_layout_naming() {
+            return Some(None);
+        }
         // Один-единственный блок с текстом — это тот же поток, только в своей
         // коробке: колонки режут его строки, а не обходят стороной. Разметка
         // теста колонок почти всегда такая (`<div class=multicol><div>…`).

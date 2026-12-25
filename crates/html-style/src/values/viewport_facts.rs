@@ -6,6 +6,18 @@
 
 use std::cell::Cell;
 
+impl super::DocumentValues {
+    /// The document's quirks mode (HTML section 13.2.6.4.1).
+    pub fn quirks(&self) -> bool {
+        self.quirks.get()
+    }
+
+    /// The document's media environment.
+    pub fn media(&self) -> crate::style::css::Media {
+        self.media.get()
+    }
+}
+
 /// The viewport facts of one document.
 #[derive(Default)]
 pub struct ViewportFacts {

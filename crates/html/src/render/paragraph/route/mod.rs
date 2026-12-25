@@ -19,6 +19,7 @@ mod collect;
 mod finish;
 mod native;
 mod probed;
+mod publication;
 mod row_record;
 mod spacer;
 mod spans;

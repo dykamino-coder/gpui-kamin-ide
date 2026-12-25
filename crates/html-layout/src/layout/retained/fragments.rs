@@ -51,6 +51,10 @@ pub struct InlineFragments {
 }
 
 impl InlineFragments {
+    #[cfg(feature = "heap-report")]
+    pub(crate) fn heap(&self, ops: &mut kamin_heap::Ops<'_>) -> usize {
+        ops.buffer(self.items.as_ptr(), self.items.capacity())
+    }
     /// Start the fragments of a paragraph painted in frame `stamp`: a new
     /// frame replaces the last one's, another paragraph of the same frame
     /// adds to them (its lines widen the extent).

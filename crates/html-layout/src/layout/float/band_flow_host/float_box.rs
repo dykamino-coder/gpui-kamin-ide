@@ -42,10 +42,14 @@ pub(super) async fn float_box_stack(
             copy.style.used().reset_box_layout.display,
             Some(Display::Table) | Some(Display::InlineTable)
         );
-    let el = if table
+    let native = table
         || copy.style.used().clamp_lines().is_some()
-        || copy.style.used().clamp_by_height()
-    {
+        || copy.style.used().clamp_by_height();
+    // Native element construction publishes its own box. The direct float
+    // builder must publish the same physical output around its final layout.
+    let identity = (!native && gpui::document_layout_naming())
+        .then(|| crate::layout::retained::capture::element_identity(opts, source));
+    let el = if native {
         // Табличная сетка, border-spacing и подписи принадлежат построителю
         // таблицы; обычный каркас с blocks(детей) теряет её внешние интервалы.
         // A float can own a clamp context as well as isolate its parent's
@@ -106,5 +110,15 @@ pub(super) async fn float_box_stack(
     // CSS Transforms 1 section 3: placement keeps the untransformed rectangle.
     let build = opts.cx.contracts.build;
     let el = build.effects(el, Effect::transform(&merged, inherited, frame));
-    build.effects(el, Effect::group(&copy.style.used(), frame))
+    let el = build.effects(el, Effect::group(&copy.style.used(), frame));
+    if let Some((_, owner, number)) = &identity {
+        crate::layout::retained::capture::wrap(
+            el,
+            *owner,
+            *number,
+            opts.frag.layout_capture.clone(),
+        )
+    } else {
+        el
+    }
 }

@@ -28,7 +28,20 @@ impl DocumentValues {
 
     /// Вложенный документ должен закончить работу вместе с внешним.
     pub fn observe_child(&self, child: Rc<DocumentValues>) {
+        self.resources.depend_on(&child.resources);
         self.readiness.children.borrow_mut().push(child);
+    }
+
+    /// Constant-time freshness check; dependency propagation happens on resource writes.
+    pub fn resource_revision(&self) -> u64 {
+        self.resources.epoch()
+    }
+
+    #[cfg(feature = "heap-report")]
+    pub fn resource_revision_heap(&self, ops: &mut kamin_heap::Ops<'_>) -> usize {
+        ops.at("resources/dependency-epochs", |ops| {
+            self.resources.heap(ops) + self.images.borrow().changes_heap(ops)
+        })
     }
 
     /// Вложенные документы текущего кадра (копия списка, без удержания borrow).
@@ -79,6 +92,18 @@ impl DocumentValues {
                 .borrow()
                 .iter()
                 .all(|child| child.frame_ready())
+    }
+
+    /// Layout/prepaint reached a fixed point, independently of painting.
+    pub fn layout_ready(&self) -> bool {
+        !self.readiness.deferred.get()
+            && !self.images.borrow().has_pending()
+            && self
+                .readiness
+                .children
+                .borrow()
+                .iter()
+                .all(|child| child.layout_ready())
     }
 }
 
