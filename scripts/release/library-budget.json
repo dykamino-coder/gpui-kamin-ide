@@ -475,14 +475,14 @@
   }
  },
  "client": {
-  "packed": 184320,
-  "jsGzip": 81920,
+  "packed": 187392,
+  "jsGzip": 83968,
   "modules": {
-   "dist/chat-view.js": 66365,
+   "dist/chat-view.js": 72144,
    "dist/chunk-3HDBNTCH.js": 1641,
+   "dist/chunk-AELAZBD6.js": 15861,
    "dist/chunk-IHIT3N75.js": 2368,
    "dist/chunk-JBLZU4WC.js": 148,
-   "dist/chunk-LSDVY43P.js": 14721,
    "dist/chunk-P2N4I3PV.js": 1851,
    "dist/chunk-WGAHQBF5.js": 12559,
    "dist/chunk-WIKJ2NVD.js": 248,
@@ -490,7 +490,7 @@
    "dist/http.js": 17528,
    "dist/index.js": 59939,
    "dist/protocol.js": 8044,
-   "dist/transcript.js": 23354,
+   "dist/transcript.js": 23442,
    "node_modules/@kamin/bridge-elicitation/dist/index.js": 3716,
    "node_modules/@kamin/bridge-submissions/dist/index.js": 23456
   }

@@ -183,7 +183,7 @@ if (!grown || entry.message.content[0]!.text !== 'ab' || record.type !== 'assist
 // And ./chat-view: a program folds a turn's steps as Bridge's page does.
 writeFileSync(
   path.join(consumer, 'src', 'chat-view-probe.ts'),
-  `import { createAgentTree, displayRows, isTurnSteps, partitionAgents, readAgentRecords, RenderModels, retireStubs, showSnapshot, workedMs, type ChatRow } from '@kamin/bridge-client/chat-view'
+  `import { createAgentTree, createPlanReader, displayRows, isTurnSteps, partitionAgents, readAgentRecords, RenderModels, retireStubs, showSnapshot, workedMs, type ChatRow } from '@kamin/bridge-client/chat-view'
 import { orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
 const records: JsonlEntry[] = [
@@ -202,6 +202,8 @@ if (live?.rows.length !== 5 || !retireStubs(live.rows, 1).streaming) throw new E
 const agents = createAgentTree()
 readAgentRecords(agents, [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'g', name: 'Agent', input: { description: 'Reader' } }] } }])
 if (partitionAgents(agents, []).active.solo[0]?.name !== 'Reader') throw new Error('chat-view entry: no agent')
+const plan = createPlanReader().read({ rows: [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'TaskCreate', input: { subject: 'Read' } }] } }] })
+if (plan?.tasks[0]?.subject !== 'Read') throw new Error('chat-view entry: no plan')
 `,
 )
 const compilerOptions = {

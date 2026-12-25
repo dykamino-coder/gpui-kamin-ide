@@ -482,6 +482,24 @@ adds what the server's index of children knows (their models, their own agents, 
 part of the agents' own files within a fixed budget. An agent that ended because the chat moved to
 another engine says so in `endReason`; pass `createAgentTree` a function that names the engines.
 
+And the plan and the todo list the model keeps:
+
+```ts
+import { createPlanReader, createTodoReader, type ChatRow, type TaskHistory } from '@kamin/bridge-client/chat-view'
+
+const plan = createPlanReader() // one of each for each chat
+const todos = createTodoReader()
+
+function lists(rows: readonly ChatRow[], history: TaskHistory | undefined, unchanged: number) {
+  return { plan: plan.read({ rows, history, unchanged }), todos: todos.read({ rows, history, unchanged }) }
+}
+```
+
+`unchanged` says how many of the first rows are those of the last read; without it everything is read
+again. `history` is `lists` of the server's segment index: a list written long ago is not among the
+rows of a long chat. A change shows at once and is taken back when its result is an error.
+`projectTaskRows` cuts rows to what these readers need, for a view that shows only the lists.
+
 The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
 to restore unanswered cards when a tab reconnects.

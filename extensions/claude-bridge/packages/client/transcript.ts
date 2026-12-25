@@ -56,3 +56,4 @@ export {
 export { isSubagentRecord, PEER_PREFIX, isPeerEnvelope, isPeerMessage, isServiceEnvelope, isMainChatUserEntry, userText, type TranscriptUserRow } from './session/transcript-roles.js'
 export { TASK_STATUSES, TASK_STATUS_WORD, isTaskStatus, isKnownTaskStatus, parseHookWake, parseMcpTaskNotification, parseTaskNotification, taskNotificationContent, taskNotificationText, type TaskNotification, type TaskStatus, type KnownTaskStatus } from './session/task-notification.js'
 export { FileReceiptIndex, replayKeys, rowKey } from './session/replay-keys.js'
+export { parseTodos, todoCounts, TODO_ID, TODO_STATUSES, type TodoItem, type TodoStatus } from './session/todo-list.js'
