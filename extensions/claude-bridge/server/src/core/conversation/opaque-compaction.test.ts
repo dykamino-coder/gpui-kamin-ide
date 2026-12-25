@@ -57,7 +57,7 @@ it('keeps the existing native session usable with its own opaque compaction', ()
   ).toEqual([])
 })
 
-it('does not substitute a completed summary for the archived originals', () => {
+it('gives a completed summary beside the archived originals', () => {
   const summary: JsonlEntry = {
     type: 'user',
     uuid: 'summary',
@@ -73,5 +73,5 @@ it('does not substitute a completed summary for the archived originals', () => {
       { conversationId: 'chat', engine: 'antigravity', target: 'claude', model: null },
       undefined,
     ).items,
-  ).toEqual(history)
+  ).toEqual([...history, row(summary, 2)])
 })
