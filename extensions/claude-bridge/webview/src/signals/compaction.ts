@@ -8,13 +8,22 @@
 import { signal } from '@preact/signals'
 import type { JsonlEntryData } from '../types/jsonl'
 
-/** Each compacting chat and when this page saw its compaction start. */
-export const compactingTabs = signal<ReadonlyMap<string, number>>(new Map())
+export interface RunningCompaction {
+  /** When this page saw it start. */
+  started: number
+  /** About how many tokens of the summary are written; 0 until that is known. */
+  tokens: number
+}
 
-function set(tabId: string, on: boolean): void {
-  if (compactingTabs.peek().has(tabId) === on) return
+/** Each compacting chat. */
+export const compactingTabs = signal<ReadonlyMap<string, RunningCompaction>>(new Map())
+
+function set(tabId: string, on: boolean, tokens = 0): void {
+  const running = compactingTabs.peek().get(tabId)
+  // The CLI's own report of the compaction has no count: the last one stays.
+  if (on ? running && running.tokens >= tokens : !running) return
   const next = new Map(compactingTabs.peek())
-  if (on) next.set(tabId, Date.now())
+  if (on) next.set(tabId, { started: running?.started ?? Date.now(), tokens })
   else next.delete(tabId)
   compactingTabs.value = next
 }
@@ -22,7 +31,7 @@ function set(tabId: string, on: boolean): void {
 /** Consume a compaction marker; false for every other streaming entry. */
 export function noteCompactionStream(tabId: string, entry: JsonlEntryData): boolean {
   if (!entry.__compaction) return false
-  set(tabId, entry.__streaming === true)
+  set(tabId, entry.__streaming === true, entry.__compactionTokens)
   return true
 }
 

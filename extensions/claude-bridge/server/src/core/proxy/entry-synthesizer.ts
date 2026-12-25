@@ -36,6 +36,8 @@ export interface SynthAssistantEntry {
   /** The CLI's compaction request (see compaction-request.ts): a status
    *  marker for the client, never a chat answer. Content is always empty. */
   __compaction?: true
+  /** About how many tokens of the summary are written. */
+  __compactionTokens?: number
 }
 
 export type SynthContentBlock =
