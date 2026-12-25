@@ -5,7 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import { setImmediate as nextTurn } from 'timers/promises'
-import { claudeHome } from '../../bridge-home'
+import { knownMarketplaces } from '../../marketplace/known-store'
 import { countPluginContents, listPluginContents } from './content-scan'
 import { installedPluginRows, pluginSwitches } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
@@ -24,10 +24,12 @@ export function registerContentHandlers(): void {
       const installedKeys = new Set(Object.keys(plugins))
       const installedBareNames = new Set([...installedKeys].map(k => k.split('@')[0]!))
       // Each marketplace file is read once: it can list hundreds of plugins.
+      const known = knownMarketplaces()
       const catalogues = new Map<string, any[]>()
       const declaredEntry = (marketplace: string, name: string): any => {
         if (!catalogues.has(marketplace)) {
-          const mkt = readPluginJson(findMarketplaceFile(path.join(claudeHome().marketplaces, marketplace)))
+          const root = known[marketplace]?.installLocation
+          const mkt = root ? readPluginJson(findMarketplaceFile(root)) : null
           catalogues.set(marketplace, Array.isArray(mkt?.plugins) ? mkt.plugins : [])
         }
         return catalogues.get(marketplace)?.find((p: any) => p?.name === name) ?? null
@@ -52,8 +54,8 @@ export function registerContentHandlers(): void {
         const installPath = entry?.installPath || ''
         const isCached = installPath ? fs.existsSync(installPath) : false
         let contentDir = isCached ? installPath : ''
-        if (!contentDir && marketplace) {
-          const mktRoot = path.join(claudeHome().marketplaces, marketplace)
+        const mktRoot = marketplace && known[marketplace]?.installLocation
+        if (!contentDir && mktRoot) {
           for (const candidate of [
             path.join(mktRoot, 'plugins', name),
             path.join(mktRoot, 'plugins', 'mcp', name),

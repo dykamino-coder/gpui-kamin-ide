@@ -3,6 +3,8 @@
 import os from 'os'
 import path from 'path'
 
+export type HomeFiles = ReturnType<typeof filesOf>
+
 function filesOf(root: string, credentials: string) {
   const plugins = path.join(root, 'plugins')
   return {
@@ -33,4 +35,8 @@ export const claudeHome = (home = os.homedir()) => ({
 })
 
 /** Bridge's own files. */
-export const bridgeHome = () => filesOf(process.env.KBRIDGE_HOME || path.join(os.homedir(), '.kbridge'), 'credentials.json')
+export const bridgeHome = () => {
+  const files = filesOf(process.env.KBRIDGE_HOME || path.join(os.homedir(), '.kbridge'), 'credentials.json')
+  /** Plugins a marketplace takes from repositories of their own. */
+  return { ...files, pluginSources: path.join(files.plugins, 'sources') }
+}

@@ -61,7 +61,7 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   const reload = vi.fn(async () => {})
   registerSourceHandlers(reload)
   const market = path.join(home, 'market')
-  const dir = path.join(market, 'plugins', 'sample')
+  const dir = path.join(home, '.kbridge/plugins/sources/local/sample')
   const manifest = path.join(dir, '.claude-plugin/plugin.json')
   put(manifest, { name: 'sample', version: '1.0.0' })
   put(path.join(market, '.claude-plugin/marketplace.json'), {

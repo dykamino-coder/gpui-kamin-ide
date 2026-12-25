@@ -1,7 +1,7 @@
 // What a plugin declares: its own manifest and its marketplace entry together.
 import fs from 'fs'
 import path from 'path'
-import { claudeHome } from '../bridge-home'
+import { knownMarketplaces } from '../marketplace/known-store'
 import type { PluginCatalog } from './catalog'
 import { findMarketplaceFile, pluginManifestObject, pluginManifestObjectAsync } from './manifest-file'
 import { PluginScan } from './scan'
@@ -87,8 +87,7 @@ export function readEffectivePluginManifestSync(
   let entry: Record<string, any> | null = null
   if (marketplace && marketplace !== 'local') {
     try {
-      const known = JSON.parse(fs.readFileSync(claudeHome().knownMarketplaces, 'utf-8'))
-      const root = known?.[marketplace]?.installLocation
+      const root = knownMarketplaces()[marketplace]?.installLocation
       if (typeof root === 'string') {
         const catalog = JSON.parse(fs.readFileSync(findMarketplaceFile(root) ?? '', 'utf-8'))
         const match = Array.isArray(catalog?.plugins)

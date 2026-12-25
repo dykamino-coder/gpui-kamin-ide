@@ -103,7 +103,7 @@ it('follows the branch of a plugin without a pin', async () => {
 
 it('says which source type it cannot download instead of taking the marketplace folder', async () => {
   const entry = { name: 'tool', source: { source: 'npm', package: 'tool' } }
-  expect(presentPluginDir(entry, market)).toBeNull()
+  expect(presentPluginDir(entry, 'fixture', market)).toBeNull()
   expect(await resolvePluginSource(entry, 'fixture', market)).toMatchObject({ dir: null, error: expect.stringContaining('"npm"') })
 })
 
@@ -111,7 +111,7 @@ it('completes bare folder names and keeps the marketplace inside its folder', ()
   put(path.join(market, 'plugins/tool/a.txt'), 'x')
   const [entry, second] = marketplaceEntries({ metadata: { pluginRoot: './plugins' },
     plugins: [{ name: 'tool', source: 'tool' }, { name: 'up', source: '../repository' }, { name: 'tool', source: 'again' }] })
-  expect(presentPluginDir(entry, market)).toBe(path.join(market, 'plugins', 'tool'))
+  expect(presentPluginDir(entry, 'fixture', market)).toBe(path.join(market, 'plugins', 'tool'))
   expect(pluginSource(second, market).kind).toBe('unavailable')
 })
 

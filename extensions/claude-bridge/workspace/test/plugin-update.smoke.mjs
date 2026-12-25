@@ -43,8 +43,7 @@ async function prepare({ root, home }) {
   await git(root, 'init', '-b', 'main', remote)
   await put(path.join(remote, 'commands/before.md'), 'First command')
   await publish(remote, '1.0.0')
-  await git(root, 'clone', remote, path.join(market, 'plugins/sample'))
-  await put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+  await put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
     fixture: { installLocation: market, source: { source: 'git', url: parent }, autoUpdate: false },
   })
 }

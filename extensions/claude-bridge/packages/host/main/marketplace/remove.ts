@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
-import { claudeHome } from '../bridge-home'
-import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
+import { bridgeHome } from '../bridge-home'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { ownedCache } from '../plugins/cache-paths'
 import { installedPluginRows } from '../plugins/installed'
 import { readOwn, writeOwn } from '../own-files'
@@ -10,10 +10,11 @@ import { assertValidName } from '../validators'
 /** Forgets a marketplace and uninstalls the plugins Bridge installed from it. */
 export function removeMarketplace(name: string): boolean {
   assertValidName(name, 'marketplace name')
-  const known = readKnownMarketplaces()
-  if (!Object.hasOwn(known, name)) return false
-  const entry = known[name]!
-  const { plugins: root, marketplaces } = claudeHome()
+  const known = knownMarketplaces()
+  const entry = known[name]
+  if (!entry) return false
+  if (entry.from !== 'bridge') throw new Error(name + ' is a marketplace of Claude Code. Remove it there.')
+  const { plugins: root, marketplaces, pluginSources } = bridgeHome()
   const data = readOwn('installedPlugins')
   const rows = data.plugins === undefined ? {} : data.plugins
   if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Invalid plugin registry')
@@ -51,6 +52,7 @@ export function removeMarketplace(name: string): boolean {
       [root, marketplaces, clone].every(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
     candidates.add(clone)
   }
+  candidates.add(path.join(pluginSources, name))
 
   // Unregister first. Never remove a payload still referenced after a failed write.
   const changed = Object.keys(keep).length !== Object.keys(rows).length
@@ -59,7 +61,7 @@ export function removeMarketplace(name: string): boolean {
     writeOwn('settings', settings)
   }
   if (changed) writeOwn('installedPlugins', { ...data, plugins: keep })
-  try { writeKnownMarketplaces(known) }
+  try { updateOwnMarketplaces(own => { delete own[name] }) }
   catch (error) {
     if (changed) writeOwn('installedPlugins', data)
     throw error

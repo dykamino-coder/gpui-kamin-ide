@@ -1,5 +1,6 @@
 import type { AgentEngine } from './engine-types.js'
 import type { ToolCategory } from './client-tools.js'
+import type { ExtensionSource } from './extension-source.js'
 import type { PermissionSelection } from './permission-policy.js'
 
 // MCP tool call from server
@@ -182,6 +183,8 @@ export interface McpRegistryEntry {
 // Marketplace info
 export interface MarketplaceInfo {
   name: string
+  /** Whose list it is in. Another's is read only; changing it makes a copy in Bridge's. */
+  from: ExtensionSource
   source: { source: string; url?: string; repo?: string; path?: string }
   installLocation: string
   lastUpdated: string

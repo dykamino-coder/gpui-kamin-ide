@@ -2,7 +2,7 @@
 // first: of a plugin that is in two of them, that one's files, switch and
 // options are used.
 import type { ExtensionSource } from '@kamin/bridge-contracts/extension-source'
-import { bridgeHome, claudeHome } from '../bridge-home'
+import { bridgeHome, claudeHome, type HomeFiles } from '../bridge-home'
 import { readPluginJson } from './json-file'
 
 export interface InstalledRow {
@@ -16,7 +16,7 @@ export interface InstalledRow {
   sourceRevision?: string
 }
 
-type PluginHome = { source: ExtensionSource; files: ReturnType<typeof bridgeHome> }
+type PluginHome = { source: ExtensionSource; files: HomeFiles }
 
 /** The folders with plugins, the winning one first. */
 export const pluginHomes = (): PluginHome[] => [

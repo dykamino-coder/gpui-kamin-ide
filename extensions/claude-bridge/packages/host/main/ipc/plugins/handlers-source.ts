@@ -3,7 +3,7 @@
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { PluginCatalog } from '../../plugins/catalog'
-import { readKnownMarketplaces } from '../../marketplace/known-store'
+import { knownMarketplaces } from '../../marketplace/known-store'
 import { declaredFiles } from '../../plugins/declared-files'
 import { resolvePluginSource } from '../../plugins/source'
 import { updatePluginSource, syncPluginCacheFromSubClone } from '../../plugins/sub-clone'
@@ -39,9 +39,7 @@ export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
   // UI "Update" button on the plugin card invokes this. Returns:
   //   { ok, changed?, version?, error? }
   ipcMain.handle('plugins:refresh-plugin-source', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string) => {
-    let baseDir: string | undefined
-    try { baseDir = readKnownMarketplaces()[marketplace]?.installLocation }
-    catch { return { ok: false, error: 'known_marketplaces.json malformed' } }
+    const baseDir = knownMarketplaces()[marketplace]?.installLocation
     if (!baseDir) return { ok: false, error: 'Marketplace not found' }
     const update = await updatePluginSource(baseDir, marketplace, pluginName)
     if (!update.ok) return { ok: false, error: update.error || 'Download failed' }

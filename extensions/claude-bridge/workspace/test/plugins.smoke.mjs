@@ -13,7 +13,7 @@ async function prepare({ root, home }) {
     await writeFile(file, typeof value === 'string' ? value : JSON.stringify(value))
   }
   const dir = path.join(root, 'market')
-  await put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+  await put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
     fixture: { installLocation: dir, source: { source: 'directory', path: dir }, autoUpdate: false },
   })
   const plugins = ['base', 'sample'].map(name => ({ name, source: './plugins/' + name }))
@@ -157,7 +157,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     await assert.rejects(text(cacheDir), { code: 'ENOENT' })
   })
   await evidence.prove('auth', async () => {
-    const registry = path.join(fixture.root, 'home/.claude/plugins/known_marketplaces.json')
+    const registry = path.join(fixture.root, 'home/.kbridge/plugins/known_marketplaces.json')
     const read = async () => JSON.parse(await readFile(registry, 'utf8'))
     const known = await read()
     assert.equal((await call('setMarketplaceAuth', 'fixture', { token: 'unused' })).ok, false)

@@ -1,24 +1,24 @@
-import fs from 'fs'
-import { assertValidName } from '../validators'
-import { knownMarketplacesPath, readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
+import { copyMarketplace } from './clone'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
+import { redactUrlsInText } from './url-auth'
 
 export interface AutoUpdateResult {
   ok: boolean
   error?: string
 }
 
-// Set or clear the autoUpdate flag on a marketplace entry. Stored in the
-// same known_marketplaces.json CLI reads, so the toggle carries over.
-export function setMarketplaceAutoUpdate(name: string, autoUpdate: boolean): AutoUpdateResult {
-  if (!fs.existsSync(knownMarketplacesPath())) return { ok: false, error: 'no known_marketplaces.json' }
-  assertValidName(name, 'marketplace name')
+/** Whether Bridge updates the marketplace by itself. The choice needs an entry
+ *  in Bridge's list, so a marketplace of another list is copied first. */
+export async function setMarketplaceAutoUpdate(name: string, autoUpdate: boolean): Promise<AutoUpdateResult> {
+  if (!Object.hasOwn(knownMarketplaces(), name)) return { ok: false, error: 'marketplace not found' }
   try {
-    const known = readKnownMarketplaces() as any
-    if (!known[name]) return { ok: false, error: 'marketplace not found' }
-    known[name].autoUpdate = autoUpdate
-    writeKnownMarketplaces(known)
+    await copyMarketplace(name)
+    updateOwnMarketplaces(known => {
+      if (!known[name]) return false
+      known[name].autoUpdate = autoUpdate
+    })
     return { ok: true }
-  } catch (err: any) {
-    return { ok: false, error: err?.message || String(err) }
+  } catch (error) {
+    return { ok: false, error: redactUrlsInText(error instanceof Error ? error.message : String(error)) }
   }
 }
