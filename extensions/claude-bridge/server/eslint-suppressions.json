@@ -114,11 +114,6 @@
       "count": 1
     }
   },
-  "src/core/conversation/turn-context.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/dashboard/controllers/account.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
