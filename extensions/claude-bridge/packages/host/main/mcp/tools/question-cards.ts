@@ -27,6 +27,8 @@ interface Card {
   /** The asking tab: its answer can reach no other chat. */
   tabId: string
   plan: boolean
+  /** Its call has ended: the answer is a message to the chat. */
+  kept: () => boolean
   answer: (text: string) => void
   withdraw: () => void
 }
@@ -77,23 +79,25 @@ const resolved = (tabId: string | null, requestId: string): void =>
 const undelivered = (tabId: string, requestId: string, reason: string): void =>
   tell((page) => emitPageEvent(page, 'question-undelivered', tabId, { requestId, kind: 'askUser', reason }))
 
-/** A closed tab has no one to answer its questions: drop them, with receipts. */
+/** Takes the cards of a tab away, with receipts. */
 export function cancelTabQuestions(tabId: string): void {
   for (const card of [...cards.values()]) if (card.tabId === tabId) card.withdraw()
 }
 
 export function planWaits(tabId: string): boolean {
-  return [...cards.values()].some((card) => card.plan && card.tabId === tabId)
+  return [...cards.values()].some((card) => card.plan && card.tabId === tabId && !card.kept())
 }
 
 /** Shows the card in the asking tab and waits for its answer. `null` when the
- *  call ended first. */
-export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, message }: AskOptions): Promise<string | null> {
+ *  call ended first. `left`: the card of a call that ended with an earlier tab. */
+export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, message }: AskOptions, left?: string): Promise<string | null> {
   if (signal?.aborted) return Promise.resolve(null)
-  const requestId = randomUUID()
-  const conversation = chats?.conversation(tabId)
+  // The chat went on and asks anew: nothing waits for what it asked before.
+  if (!left) for (const other of [...cards.values()]) if (other.tabId === tabId && other.kept()) other.withdraw()
+  const requestId = left ?? randomUUID()
+  let conversation = chats?.conversation(tabId)
   return new Promise<string | null>((resolve, reject) => {
-    let kept = false
+    let kept = !!left
     const close = (answer: string | null) => {
       // An answered call is still on its way to the server: its end matters until then.
       if (answer === null) signal?.removeEventListener('abort', ended)
@@ -101,7 +105,12 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
       resolved(tabId, requestId)
       resolve(answer)
     }
-    const sameChat = () => !!conversation && chats?.conversation(tabId) === conversation
+    const sameChat = () => {
+      const now = chats?.conversation(tabId)
+      // A new chat can ask before it has its id.
+      conversation ??= now
+      return !!now && now === conversation
+    }
     /** False only when the chat has to take the message and could not. */
     const say = (answer: string) => {
       const text = sameChat() ? message(answer) : null
@@ -109,7 +118,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
     }
     const show = () => {
       cards.set(requestId, entry)
-      emitPageEvent(window!.webContents, 'ask-user-question', tabId, { requestId, ...card, askedAt: Date.now() })
+      emitPageEvent(window!.webContents, 'ask-user-question', tabId, { askedAt: Date.now(), ...card, requestId })
     }
     let given: string | undefined
     const answer = (text: string) => {
@@ -128,7 +137,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
       // Answered, but the server never took it. A chat that cannot take the message asks again.
       if (given !== undefined && !say(given) && window) show()
     }
-    const entry: Card = { tabId, plan: card.isPlanApproval === true, answer, withdraw: () => close(null) }
+    const entry: Card = { tabId, plan: card.isPlanApproval === true, kept: () => kept, answer, withdraw: () => close(null) }
     signal?.addEventListener('abort', ended, { once: true })
     try {
       // Registers first: publication can synchronously answer.

@@ -237,6 +237,7 @@ export class WorkspacePresentation {
   }
 
   openQuestions(): HostFrame[] { return this.questions.open() }
+  unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }
 
   submissionDraft(tabId: string, id: string, queuedOnly = false): WorkspaceDraft | undefined {
     const held = this.submissions.get(tabId, id)

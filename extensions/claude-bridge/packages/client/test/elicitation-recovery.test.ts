@@ -4,7 +4,7 @@ import { CONNECTION_LOST, TabElicitations, type ElicitationAction } from '../hos
 function fixture() {
   const port = {
     send: vi.fn(() => false), asked: vi.fn(), resolved: vi.fn(),
-    plans: { conversation: vi.fn((): string | undefined => 'chat'), approve: vi.fn((_plan: string, _mode: unknown) => true), undelivered: vi.fn() },
+    plans: { conversation: vi.fn((): string | undefined => 'chat'), approve: vi.fn((_plan: string, _mode: unknown) => true), show: vi.fn(), undelivered: vi.fn() },
   }
   const questions = new TabElicitations(port)
   questions.asked({ requestId: 'q', toolName: 'tool', message: '?' })
@@ -89,6 +89,35 @@ it('says nothing to the chat about a plan that was turned down', () => {
   questions.respond('plan', 'deny')
   expect(port.plans.approve).not.toHaveBeenCalled()
   expect(port.resolved).toHaveBeenLastCalledWith('plan')
+})
+
+it('shows a plan of an earlier tab again and sends its approval to the chat', () => {
+  const { questions, port } = fixture()
+  const card = { requestId: 'plan', toolName: 'ExitPlanMode', message: '# Plan', askedAt: 5 }
+  questions.reopen(card)
+  expect(port.plans.show).toHaveBeenCalledExactlyOnceWith(card)
+  // The new session does not know it, and that does not take it away.
+  questions.reconcile([])
+  expect(questions.has('plan')).toBe(true)
+  questions.respond('plan', 'accept')
+  expect(port.plans.approve).toHaveBeenCalledExactlyOnceWith('# Plan', undefined)
+  expect(port.resolved).toHaveBeenLastCalledWith('plan')
+})
+
+it('leaves its open questions to the client that took the session, and gets them back with it', () => {
+  const { questions, port } = planFixture()
+  questions.asked({ requestId: 'answered', toolName: 'tool', message: '?' })
+  questions.respond('answered', 'accept')
+  questions.taken()
+  expect(port.resolved.mock.calls).toEqual([['q'], ['plan']])
+  expect(questions.respond('plan', 'accept')).toBe('unknown')
+  // The person chose Retry here: the server asks again what is still open.
+  port.send.mockReturnValue(true)
+  questions.reconcile(['plan', 'answered'])
+  expect(port.send).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: 'answered' }))
+  questions.asked({ requestId: 'plan', toolName: 'ExitPlanMode', message: '# Plan' })
+  expect(questions.respond('plan', 'accept')).toBe('answered')
+  expect(port.plans.approve).not.toHaveBeenCalled()
 })
 
 it('drops a kept plan when the tab shows another chat or the agent proposes a new one', () => {

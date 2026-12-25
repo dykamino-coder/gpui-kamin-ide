@@ -84,8 +84,8 @@ test('a question survives reload and leaves both pages on answer or cancellation
     const request = { type: 'elicitation:request', requestId: 'retry', message: 'Keep my answer', toolName: 'Fixture', requestedSchema }
     send(request)
     await check(request.message)
-    const notices = pages.map(page => page.locator('.browser-notice').filter({ hasText: 'Fixture needs your answer — Keep my answer' }))
-    await Promise.any(notices.map(notice => notice.waitFor()))
+    // The chat is in front of the person: its card says it, no notice covers the tabs.
+    for (const page of pages) assert.equal(await page.locator('.browser-notice').filter({ hasText: 'Keep my answer' }).count(), 0)
     for (const page of pages) assert.equal(await page.locator('dialog:modal').count(), 0)
     const start = fixture.receivedFrames().length
     await a.evaluate(id => window.kaminBridge.disconnectTab(id), id)
@@ -106,7 +106,7 @@ test('a question survives reload and leaves both pages on answer or cancellation
     assert.equal(answer.action, 'accept')
     send({ type: 'elicitation:resolved', requestId: 'retry' })
     await check(request.message, 'hidden')
-    await Promise.all(notices.map(notice => notice.waitFor({ state: 'detached' })))
+
     for (const events of receipts) assert.deepEqual(events.filter(args => args[0] === 'retry'),
       [['retry', id, 'elicitation-request']])
   })
@@ -177,4 +177,25 @@ test('a question survives reload and leaves both pages on answer or cancellation
   assert.deepEqual(fixture.receivedFrames().filter(frame => frame.type === 'elicitation:response').map(f => f.requestId),
     ['first', 'retry'])
   await writeFixture(t, browser, 'elicitation', { kind: 'partial-elicitation', checks: evidence.finish() })
+})
+
+test('a question of another chat is announced, and its notice goes once that chat is in front', { timeout: 30000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(6000)
+  await fixture.openPage(page)
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  const first = await firstConversation(page, 6000)
+  await fixture.waitForPeer(first.conversationId)
+  await page.evaluate(() => window.kaminBridge.createTab({}))
+  await waitForHost(page, 6000, async id => (await window.kaminBridge.getActiveTab()) !== id, first.id)
+  fixture.send(first.conversationId, { type: 'elicitation:request', sessionId: first.conversationId, requestId: 'behind',
+    message: 'Which harbour?', toolName: 'Fixture', requestedSchema })
+  const notice = page.locator('.browser-notice').filter({ hasText: 'Which harbour?' })
+  await notice.waitFor()
+  await page.evaluate(id => window.kaminBridge.switchTab(id), first.id)
+  await page.locator('.widget-message').filter({ hasText: 'Which harbour?' }).waitFor()
+  await notice.waitFor({ state: 'hidden' })
 })

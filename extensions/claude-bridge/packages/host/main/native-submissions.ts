@@ -182,6 +182,7 @@ export class NativeSubmissions {
   openQuestions(): HostFrame[] {
     return this.presentation.openQuestions()
   }
+  unsettledQuestions(tabId: string) { return this.presentation.unsettledQuestions(tabId) }
 
   /** Every session ended at once (disconnect): nothing of them stays. */
   forgetSessions(): void {
