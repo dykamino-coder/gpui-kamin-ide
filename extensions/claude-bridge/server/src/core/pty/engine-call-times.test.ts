@@ -8,10 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { CodexEventNormalizer } from '../codex/normalize'
 import { CodexTranscriptProjector } from '../codex/transcript'
 
-const QUESTIONS = path.resolve(
-  __dirname,
-  '../../../../packages/client/test/view/fixtures/engine-questions.json',
-)
+const QUESTIONS = path.resolve(__dirname, '../../../../packages/client/test/view/fixtures/engine-questions.json')
 const START = Date.UTC(2026, 11, 1)
 const ms = (s: number) => START + s * 1000
 const iso = (s: number) => new Date(ms(s)).toISOString()
