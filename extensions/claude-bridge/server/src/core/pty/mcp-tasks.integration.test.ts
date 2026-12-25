@@ -18,7 +18,7 @@ vi.mock('./session-manager', () => ({
   getSession: (id: string) => mock.sessions.find((s) => s.id === id),
   sendMcpCall: mock.call,
 }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: mock.send }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))

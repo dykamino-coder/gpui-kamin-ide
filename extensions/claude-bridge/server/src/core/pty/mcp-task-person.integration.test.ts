@@ -23,7 +23,7 @@ vi.mock('./session-manager', () => ({
   getSession: (id: string) => mock.sessions.find((s) => s.id === id),
   sendMcpCall: vi.fn(),
 }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({
   sendToClient: (ws: { readyState: number; take?: (frame: Frame) => void }, frame: Frame) =>
     ws.readyState === 1 && (ws.take?.(frame), true),

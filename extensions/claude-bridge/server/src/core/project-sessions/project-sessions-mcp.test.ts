@@ -20,7 +20,7 @@ vi.mock('../pty/session-manager', () => ({
   getAllSessions: () => [...mocks.sessions.values()],
   sendMcpCall: mocks.sendMcpCall,
 }))
-vi.mock('../pty/session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('../pty/session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('../pty/session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => home, getDb: async () => db }))

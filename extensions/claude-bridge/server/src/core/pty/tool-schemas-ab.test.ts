@@ -16,7 +16,7 @@ import type { ToolSchemaMode } from '../config/tool-schemas'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: vi.fn() }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))

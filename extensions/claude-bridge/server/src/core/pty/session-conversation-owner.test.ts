@@ -58,6 +58,7 @@ vi.mock('./jsonl-watcher', () => ({
 vi.mock('./session-io', () => ({
   sendToClient: vi.fn(),
   publishSessionTitle: vi.fn(),
+  resendSessionTitle: vi.fn(),
   writeInputToSession: vi.fn(),
   submitTextToSession: vi.fn(),
   resizeSessionTerminal: vi.fn(),
@@ -193,8 +194,6 @@ function context(): SocketContext {
     authenticatedSessionId: null,
     sendError: vi.fn(),
     retireBinding: vi.fn(),
-    thinkingDisplayChoice: () => ({}),
-    publishAttachedState: vi.fn(),
     beginStartup: () => (ctx.startup = startupScope()),
     ownsStartup: (op: unknown) => ctx.startup === op,
   } as unknown as SocketContext
