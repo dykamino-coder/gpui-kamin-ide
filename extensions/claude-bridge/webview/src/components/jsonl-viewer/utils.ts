@@ -1,4 +1,3 @@
-import { progressNotes } from './progress-note'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
@@ -84,32 +83,23 @@ export function isNarrationThinkingEntry(entry: JsonlEntryData): boolean {
   return entry.type === 'assistant' && entry.thinkingDisplay === 'updates'
 }
 
-/** The display is on the thinking part, not on its tool call: read the source parts even of a joined row.
- *  The console calls the note of a tool turn without prose a summary (progress-note.ts). */
+/** Claude's notes between tool calls as prose. The display is on the thinking part, not
+ *  on its tool call: read the source parts even of a joined row. The console calls a
+ *  note a summary, except in the display of updates. */
 const narrationRow = stableCopy((e): JsonlEntryData => {
   const content = e.message?.content
   if (!Array.isArray(content) || !content.some(b => b.type === 'thinking' && b.thinking?.trim())) return e
-  // A tool call can land on another archive page, even across a compact.
-  // Claude repeats the final stop reason on the summary record itself.
-  const toolOnly = (e.message?.stop_reason === 'tool_use' || content.some(b => b.type === 'tool_use')) &&
-    !content.some(b => b.type === 'text' && b.text?.trim())
   let copy: ContentBlock[] | undefined
   let index = 0
-  const isNote = progressNotes()
   for (const part of e.__assistantParts ?? [e]) {
     const blocks = part.message?.content
     if (!Array.isArray(blocks)) continue
-    const summary = isNote(part) && toolOnly
-    const end = index + blocks.length
-    if (!summary && !isNarrationThinkingEntry(part)) {
-      index = end
-      continue
-    }
-    for (; index < end; index++) {
+    const updates = isNarrationThinkingEntry(part)
+    for (const end = index + blocks.length; index < end; index++) {
       const block = content[index]
-      if (block?.type === 'thinking' && block.thinking?.trim()) {
+      if (block?.type === 'thinking' && (updates || block.narration) && block.thinking?.trim()) {
         copy ??= content.slice()
-        copy[index] = { type: 'text', text: block.thinking, progressSummary: summary }
+        copy[index] = { type: 'text', text: block.thinking, progressSummary: !updates }
       }
     }
   }

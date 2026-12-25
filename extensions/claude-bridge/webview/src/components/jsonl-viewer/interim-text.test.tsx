@@ -82,10 +82,9 @@ describe.each(['claude', 'codex', 'antigravity'])('%s interim assistant text', e
 })
 
 describe('Claude progress between tool calls', () => {
-  const progress = (id: string, display: string, note: string, thinkingDurationMs = 2) => [
-    { ...row(id + '-note', [{ type: 'thinking', thinking: note }], id), thinkingDisplay: display, thinkingDurationMs },
-    row(id + '-tool', [tool(id)], id),
-  ]
+  const thought = (id: string, display: string, thinking: string, narration?: true) =>
+    ({ ...row(id + (narration ? '-note' : '-thought'), [{ type: 'thinking', thinking, narration }], id), thinkingDisplay: display })
+  const progress = (id: string, display: string, note: string) => [thought(id, display, note, true), row(id + '-tool', [tool(id)], id)]
   it.each([true, false])('shows successive notes once with collapsed tools (store joined: %s)', joined => {
     const entries = [prompt, ...progress('first', 'summarized', 'The build passed.'),
       ...progress('next', 'updates', 'Checking the client.'), ...progress('last', 'summarized', 'Found a missing handler.'),
@@ -103,20 +102,9 @@ describe('Claude progress between tool calls', () => {
     show(stored)
     expect(prose()).toEqual(expected)
   })
-  it('shows a Claude progress summary even if its tool call is on a different page', () => {
-    const [summary] = progress('split', 'summarized', 'Checking the remaining changes.')
-    const stopped = { ...summary!, message: { ...summary!.message!, stop_reason: 'tool_use' } }
-    const end = { ...summary!, uuid: 'end', message: { ...summary!.message!, id: 'end', stop_reason: 'end_turn' } }
-    show([prompt, stopped, end])
-    expect(prose()).toEqual(['Checking the remaining changes.'])
-    expect(root.querySelectorAll('.assistant-progress')).toHaveLength(1)
-    show([prompt, stopped, row('answer', [text('Done.')], 'split')])
-    expect(prose()).toEqual(['Done.'])
-  })
   it.each([true, false])('keeps the reasoning before a note, and reasoning alone, inside steps (store joined: %s)', joined => {
-    const [reasoned] = progress('both', 'summarized', 'Weighing two ways', 4_000)
-    const entries = [prompt, { ...reasoned!, uuid: 'both-reasoned' }, ...progress('both', 'summarized', 'Taking the first way.', 700),
-      ...progress('alone', 'summarized', 'Only thinking', 800), row('answer', [text('Done.')])]
+    const entries = [prompt, thought('both', 'summarized', 'Weighing two ways'), ...progress('both', 'summarized', 'Taking the first way.'),
+      thought('alone', 'summarized', 'Only thinking'), row('alone-tool', [tool('alone')], 'alone'), row('answer', [text('Done.')])]
     show(joined ? foldAssistantEntries(entries) : entries)
     expect(prose()).toEqual(['Taking the first way.', 'Done.'])
     expect(root.querySelectorAll('.assistant-progress')).toHaveLength(1)
@@ -124,15 +112,17 @@ describe('Claude progress between tool calls', () => {
     expect([...root.querySelectorAll('.thinking-fold')].map(fold => fold.textContent)).toEqual([
       expect.stringContaining('Weighing two ways'), expect.stringContaining('Only thinking')])
   })
-  it('keeps unmarked reasoning, empty blocks and reasoning accompanying real prose inside steps', () => {
-    const mixed = progress('mixed', 'summarized', 'Reasoning before prose')
-    show([prompt, ...progress('plain', '', 'Unmarked'), ...progress('empty', 'summarized', '  '),
-      mixed[0]!, row('note', [text('Progress')], 'mixed'), mixed[1]!,
-      ...['codex', 'antigravity', 'unknown'].flatMap(engine =>
-        progress(engine, 'summarized', 'Another engine').map(entry => ({ ...entry, engine }))),
-      { ...row('end', [{ type: 'thinking', thinking: 'Before the answer' }]), thinkingDisplay: 'summarized' },
-      row('answer', [text('Answer')])])
-    expect(prose()).toEqual(['Progress', 'Answer'])
+  it('shows a note whose tool call is on a different page, and one next to prose', () => {
+    const [note] = progress('split', 'summarized', 'Checking the remaining changes.')
+    show([prompt, note!])
+    expect(prose()).toEqual(['Checking the remaining changes.'])
+    show([prompt, note!, row('answer', [text('Done.')], 'split')])
+    expect(prose()).toEqual(['Checking the remaining changes.', 'Done.'])
+  })
+  it('keeps an empty note and the notes of an unknown engine out of the prose', () => {
+    show([prompt, ...progress('empty', 'summarized', '  '),
+      ...progress('unknown', 'summarized', 'Another engine').map(entry => ({ ...entry, engine: 'unknown' })), row('answer', [text('Answer')])])
+    expect(prose()).toEqual(['Answer'])
     expect(root.querySelector('.assistant-progress')).toBeNull()
   })
 })

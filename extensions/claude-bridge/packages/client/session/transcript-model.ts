@@ -11,6 +11,8 @@
 export interface ThinkingBlock {
   type: 'thinking'
   thinking: string
+  /** Not reasoning: Claude's note on its work between tool calls. */
+  narration?: true
 }
 
 /** Thinking the provider returned encrypted: kept as is, shown only as present. */
