@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createSyncRoutes, tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { withSyncSnapshotLock } from './lock'
+import { createSyncRoutes } from './routes'
 import { mergeClaudeClientHooks } from '../hooks/source-merger'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 
@@ -65,6 +67,20 @@ it('prepares one validated live generation when there is no independent publicat
   expect(state.prepare).toHaveBeenCalledTimes(1)
   expect(state.activate).toHaveBeenCalledTimes(1)
   expect(state.queue).toHaveBeenCalledTimes(1)
+})
+
+it('publishes only after a session has copied the snapshot it starts with', async () => {
+  let copied!: () => void
+  const copying = withSyncSnapshotLock(token, () => new Promise<void>((done) => (copied = done)))
+  const publication = sync('one')
+  const first = await Promise.race([
+    publication.then(() => 'published'),
+    new Promise((r) => setTimeout(r, 50, 'waits')),
+  ])
+  expect(first).toBe('waits')
+  copied()
+  await Promise.all([copying, publication])
+  expect(state.prepare).toHaveBeenCalledTimes(1)
 })
 
 it('does not activate or submit an invalid live generation', async () => {

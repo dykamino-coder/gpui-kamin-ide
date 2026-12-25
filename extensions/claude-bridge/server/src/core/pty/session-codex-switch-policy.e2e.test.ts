@@ -118,7 +118,8 @@ describe('engine switch inside one chat', () => {
   }, 30_000)
 
   it('keeps instructions scoped to the active project on create, resume and engine switch', async () => {
-    const { tokenHash, getUserSyncDir, getProjectSyncDir } = await import('../sync/routes')
+    const { tokenHash } = await import('@kamin/bridge-host/sync-namespace')
+    const { getUserSyncDir, getProjectSyncDir } = await import('../sync/storage')
     const owner = tokenHash('tok-a')
     const projectA = '/work/instructions-a'
     const projectB = '/work/instructions-b'

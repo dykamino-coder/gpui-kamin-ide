@@ -54,9 +54,9 @@ describe('INC-2026-0012 actual core admission', () => {
 
   it('reserves capacity while the real snapshot lock blocks concurrent startup', async () => {
     // Import the same real lock instance as the reset core module.
-    const { withUserSyncLock } = await import('../sync/lock')
+    const { withSyncSnapshotLock } = await import('../sync/lock')
     let release!: () => void
-    const blocked = withUserSyncLock(
+    const blocked = withSyncSnapshotLock(
       'synthetic-hash',
       () =>
         new Promise<void>((resolve) => {
@@ -103,9 +103,9 @@ describe('INC-2026-0012 actual core admission', () => {
     },
   )
   it('cancels a blocked startup before spawn and releases the reservation', async () => {
-    const { withUserSyncLock } = await import('../sync/lock')
+    const { withSyncSnapshotLock } = await import('../sync/lock')
     let release!: () => void
-    const blocked = withUserSyncLock(
+    const blocked = withSyncSnapshotLock(
       'synthetic-hash',
       () =>
         new Promise<void>((resolve) => {
