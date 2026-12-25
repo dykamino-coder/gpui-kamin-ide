@@ -1,6 +1,7 @@
 // A settings file of the client. One that cannot be read is no empty file: the
-// next save would replace what the user had. It is moved aside, the user is
-// told what that means, and until it could be moved nothing is saved over it.
+// next save would replace what the user had. The user is told what that means.
+// Reading leaves it in its place, so that every reader and the next start know
+// of it; a save moves it aside first, and without that nothing is saved.
 import fs from 'fs'
 import path from 'path'
 import { keepUnreadable, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
@@ -11,7 +12,7 @@ async function tell(text: string): Promise<void> {
 }
 
 export class SettingsFile {
-  /** Unreadable and still in its place. */
+  /** What the last read could not read. */
   private inTheWay = false
   private told = false
 
@@ -22,18 +23,16 @@ export class SettingsFile {
   read(): Record<string, unknown> | 'unreadable' | undefined {
     try {
       const value = readJsonFile(this.file)
-      if (value === undefined) return undefined
-      if (!value || typeof value !== 'object' || Array.isArray(value))
+      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
         throw new UnreadableStateError(this.file, new Error('unexpected content'))
-      return value as Record<string, unknown>
+      this.inTheWay = this.told = false
+      return value as Record<string, unknown> | undefined
     } catch (error) {
-      const kept = keepUnreadable(this.file)
-      this.inTheWay = !kept
-      const where = kept ? ` The old file is kept as ${path.basename(kept)}.` : ''
-      console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}${where}`)
+      this.inTheWay = true
       if (!this.told) {
         this.told = true
-        void tell(`Bridge could not read ${path.basename(this.file)}. ${this.lost}${where}`)
+        console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`)
+        void tell(`Bridge could not read ${path.basename(this.file)}. ${this.lost} The next change keeps the old file beside the new one.`)
           .catch(() => { /* no notice host: the line above stays */ })
       }
       return 'unreadable'

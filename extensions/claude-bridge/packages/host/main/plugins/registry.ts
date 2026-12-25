@@ -77,9 +77,8 @@ export class PluginRegistry {
   private readonly pending: string[] = []
 
   constructor() {
-    const before = revision(this.installed)
+    this.before = revision(this.installed)
     this.initial = readOwn('installedPlugins')
-    this.before = fs.existsSync(this.installed) ? before : ''
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
     if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
     this.own = { ...plugins }
