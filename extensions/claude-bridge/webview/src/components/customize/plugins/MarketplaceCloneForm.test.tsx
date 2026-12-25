@@ -15,11 +15,13 @@ const type = (input: HTMLInputElement, value: string) => act(() => {
 })
 afterEach(() => {
   render(null, root)
+  root.remove()
   vi.clearAllMocks()
 })
 
 it('lets the marketplace name itself and asks for a name only when that one is taken', async () => {
   const done = vi.fn()
+  document.body.append(root)
   act(() => render(<MarketplaceCloneForm onDone={done} onCancel={() => {}} />, root))
   type(root.querySelector('input')!, 'team/plug')
   expect(nameField()).toBeNull()
@@ -31,6 +33,7 @@ it('lets the marketplace name itself and asks for a name only when that one is t
   api.addMarketplace.mockRejectedValueOnce(Object.assign(new Error('There is already a marketplace "opmarket".'), { code: 'MARKETPLACE_EXISTS' }))
   await act(async () => button('Retry').click())
   expect(root.textContent).toContain('already a marketplace "opmarket"')
+  expect(document.activeElement).toBe(nameField())
   type(nameField()!, 'other')
   api.addMarketplace.mockResolvedValueOnce({ name: 'other' })
   await act(async () => button('Retry').click())

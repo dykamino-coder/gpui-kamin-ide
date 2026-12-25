@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { Button } from '../../ui/Button'
 import styles from './MarketplaceCloneForm.module.css'
@@ -20,6 +20,10 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
   const [label, setLabel] = useState('Add')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const asked = name !== null
+  const nameField = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (asked) nameField.current?.focus() }, [asked])
 
   async function handleClone(): Promise<void> {
     const raw = url.trim()
@@ -60,9 +64,10 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
         <Button variant="primary" onClick={handleClone} disabled={busy}>{label}</Button>
         <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
-      {name !== null && (
+      {asked && (
         <div class={styles.row}>
           <input
+            ref={nameField}
             class={styles.input}
             type="text"
             aria-label="Marketplace name"
