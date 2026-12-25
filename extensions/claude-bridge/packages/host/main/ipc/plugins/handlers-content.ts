@@ -6,6 +6,7 @@ import path from 'path'
 import fs from 'fs'
 import { setImmediate as nextTurn } from 'timers/promises'
 import { knownMarketplaces } from '../../marketplace/known-store'
+import { marketplaceAddress } from '../../marketplace/url-auth'
 import { countPluginContents, listPluginContents } from './content-scan'
 import { installedPluginRows, pluginSwitches } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
@@ -88,6 +89,7 @@ export function registerContentHandlers(): void {
         rows.push({
           name,
           marketplace: marketplace || '',
+          marketplaceAddress: marketplaceAddress(known[marketplace ?? '']?.source),
           enabled: enabledMap.get(key) !== false,
           version: entry?.version || 'unknown',
           scope: entry?.scope || 'user',

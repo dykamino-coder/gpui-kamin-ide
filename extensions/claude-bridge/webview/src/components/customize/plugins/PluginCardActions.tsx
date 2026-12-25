@@ -3,23 +3,18 @@ import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
-import { isBrowserHost } from '../../../lib/webview-api'
-import { openOutside } from '../../../lib/open-outside'
-import { copyWithFeedback } from '../../../lib/clipboard'
-import { ContainerPathButton } from '../shared/ContainerPathButton'
 import styles from './PluginCardActions.module.css'
 
 interface Props {
   name: string
   marketplace: string
   isCached: boolean
-  installPath?: string
   isRemoteSource?: boolean
   enabled: boolean
   onRefresh: () => void
 }
 
-export function PluginCardActions({ name, marketplace, isCached, installPath, isRemoteSource = false, enabled, onRefresh }: Props): JSX.Element {
+export function PluginCardActions({ name, marketplace, isCached, isRemoteSource = false, enabled, onRefresh }: Props): JSX.Element {
   const bridge = useBridge()
   const [updating, setUpdating] = useState(false)
   const [hasUserConfig, setHasUserConfig] = useState(false)
@@ -61,21 +56,6 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
     }
   }
 
-  async function handleOpenCache(): Promise<void> {
-    if (installPath) await openOutside(bridge.openFolder(installPath), 'Folder was not opened')
-  }
-
-  async function handleOpenSource(): Promise<void> {
-    try {
-      const sourcePath = await bridge.getPluginSourcePath(name, marketplace)
-      if (!sourcePath) throw new Error('Plugin source path is unavailable. Refresh the plugin and try again.')
-      if (isBrowserHost()) await copyWithFeedback(sourcePath, 'Container source path copied')
-      else await bridge.openFolder(sourcePath)
-    } catch (err) {
-      showToast({ type: 'error', title: 'Plugin source', message: err instanceof Error ? err.message : String(err) })
-    }
-  }
-
   async function handleToggle(): Promise<void> {
     setToggling(true)
     try {
@@ -112,14 +92,6 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
             <i class="fas fa-cog" /> Configure
           </button>
         )}
-        {isCached && installPath && (
-          isBrowserHost() ? <ContainerPathButton path={installPath} /> : <button class={styles.btn} onClick={handleOpenCache} title="Open cache folder">
-            <i class="fas fa-folder-open" />
-          </button>
-        )}
-        <button class={styles.btn} onClick={handleOpenSource} title={isBrowserHost() ? 'Copy container source path' : 'Open source folder'} aria-label={isBrowserHost() ? 'Copy container source path' : 'Open source folder'}>
-          <i class="fas fa-store" />
-        </button>
       </div>
       {restartNotice && (
         <div style="margin-top:6px;color:var(--accent-yellow);font-size:var(--fs-xs);line-height:var(--lh-base)">

@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { SectionTabs } from '../shared/SectionTabs'
 import styles from './PluginsTabs.module.css'
 
-type Tab = 'active' | 'anthropic' | 'personal'
+type Tab = 'installed' | 'anthropic' | 'personal'
 
 interface Props {
   activeTab: Tab
@@ -16,7 +16,7 @@ export function PluginsTabs({ activeTab, onTabChange, searchValue, onSearchChang
     <div class={styles.tabs}>
       <SectionTabs label="Plugin views"
         tabs={[
-          { id: 'active', label: 'Active', icon: 'fa-plug' },
+          { id: 'installed', label: 'Installed', icon: 'fa-plug' },
           { id: 'anthropic', label: 'By Anthropic', icon: 'fa-star' },
           { id: 'personal', label: 'Personal', icon: 'fa-user' },
         ]}

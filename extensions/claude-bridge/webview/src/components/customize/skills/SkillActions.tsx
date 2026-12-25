@@ -34,10 +34,10 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
   return (
     <div class={styles.actions}>
       {isBrowserHost() ? <ContainerPathButton path={path} /> : <>
-        <button class={styles.primary} onClick={() => void openOutside(bridge.openSkill(path), 'File was not opened')}>
+        <button class={styles.primary} onClick={() => void openOutside(bridge.openSkill(path), 'The file was not opened')}>
           Open in editor
         </button>
-        <button class={styles.secondary} onClick={() => void openOutside(bridge.showSkillInFolder(path), 'Folder was not opened')}>
+        <button class={styles.secondary} onClick={() => void openOutside(bridge.showSkillInFolder(path), 'The folder was not opened')}>
           <i class="fas fa-folder-open" /> Show in Explorer
         </button>
       </>}
