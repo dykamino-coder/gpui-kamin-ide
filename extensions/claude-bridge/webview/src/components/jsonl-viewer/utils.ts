@@ -1,3 +1,4 @@
+import { progressNotes } from './progress-note'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
@@ -83,10 +84,8 @@ export function isNarrationThinkingEntry(entry: JsonlEntryData): boolean {
   return entry.type === 'assistant' && entry.thinkingDisplay === 'updates'
 }
 
-/** Claude records its display choice on the thinking part, not on the
- * following tool call. Use the source parts even when the store already
- * assembled them. The console labels a tool turn without prose with its
- * summary. Leave unmarked reasoning and the original transcript alone. */
+/** The display is on the thinking part, not on its tool call: read the source parts even of a joined row.
+ *  The console calls the note of a tool turn without prose a summary (progress-note.ts). */
 const narrationRow = stableCopy((e): JsonlEntryData => {
   const content = e.message?.content
   if (!Array.isArray(content) || !content.some(b => b.type === 'thinking' && b.thinking?.trim())) return e
@@ -96,10 +95,11 @@ const narrationRow = stableCopy((e): JsonlEntryData => {
     !content.some(b => b.type === 'text' && b.text?.trim())
   let copy: ContentBlock[] | undefined
   let index = 0
+  const isNote = progressNotes()
   for (const part of e.__assistantParts ?? [e]) {
     const blocks = part.message?.content
     if (!Array.isArray(blocks)) continue
-    const summary = toolOnly && part.thinkingDisplay === 'summarized'
+    const summary = isNote(part) && toolOnly
     const end = index + blocks.length
     if (!summary && !isNarrationThinkingEntry(part)) {
       index = end

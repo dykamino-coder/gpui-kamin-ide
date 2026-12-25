@@ -19,6 +19,7 @@ import { setTurnStepsMode } from '../../signals/turn-steps'
 // count and independently compare notes using the original per-message rows.
 function texts(entries: JsonlEntryData[], projected = false): string[] {
   const tools = new Set<string>()
+  const reasoned = new Set<string>()
   const prose = new Set<string>()
   if (!projected) for (const entry of entries) {
     const id = entry.message?.id
@@ -35,8 +36,10 @@ function texts(entries: JsonlEntryData[], projected = false): string[] {
     const id = entry.message?.id
     const calls = id ? tools.has(id) && !prose.has(id)
       : content.some(b => b.type === 'tool_use') && !content.some(b => b.type === 'text' && b.text?.trim())
-    const note = !projected && (!entry.engine || entry.engine === 'claude') &&
-      (entry.thinkingDisplay === 'updates' || (entry.thinkingDisplay === 'summarized' && calls))
+    const second = !!id && reasoned.has(id)
+    if (id && content.some(b => b.type === 'thinking')) reasoned.add(id)
+    const note = !projected && (!entry.engine || entry.engine === 'claude') && (entry.thinkingDisplay === 'updates' ||
+      (entry.thinkingDisplay === 'summarized' && calls && (second || (entry.thinkingDurationMs ?? Infinity) < 200)))
     return content.flatMap(b => {
       if (b.type === 'text' && b.text?.trim()) return [(b.progressSummary === undefined ? 'text:' : 'note:') + b.text]
       return note && b.type === 'thinking' && b.thinking?.trim() ? ['note:' + b.thinking] : []

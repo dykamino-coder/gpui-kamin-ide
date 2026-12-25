@@ -82,8 +82,8 @@ describe.each(['claude', 'codex', 'antigravity'])('%s interim assistant text', e
 })
 
 describe('Claude progress between tool calls', () => {
-  const progress = (id: string, display: string, note: string) => [
-    { ...row(id + '-note', [{ type: 'thinking', thinking: note }], id), thinkingDisplay: display },
+  const progress = (id: string, display: string, note: string, thinkingDurationMs = 2) => [
+    { ...row(id + '-note', [{ type: 'thinking', thinking: note }], id), thinkingDisplay: display, thinkingDurationMs },
     row(id + '-tool', [tool(id)], id),
   ]
   it.each([true, false])('shows successive notes once with collapsed tools (store joined: %s)', joined => {
@@ -112,6 +112,17 @@ describe('Claude progress between tool calls', () => {
     expect(root.querySelectorAll('.assistant-progress')).toHaveLength(1)
     show([prompt, stopped, row('answer', [text('Done.')], 'split')])
     expect(prose()).toEqual(['Done.'])
+  })
+  it.each([true, false])('keeps the reasoning before a note, and reasoning alone, inside steps (store joined: %s)', joined => {
+    const [reasoned] = progress('both', 'summarized', 'Weighing two ways', 4_000)
+    const entries = [prompt, { ...reasoned!, uuid: 'both-reasoned' }, ...progress('both', 'summarized', 'Taking the first way.', 700),
+      ...progress('alone', 'summarized', 'Only thinking', 800), row('answer', [text('Done.')])]
+    show(joined ? foldAssistantEntries(entries) : entries)
+    expect(prose()).toEqual(['Taking the first way.', 'Done.'])
+    expect(root.querySelectorAll('.assistant-progress')).toHaveLength(1)
+    expand()
+    expect([...root.querySelectorAll('.thinking-fold')].map(fold => fold.textContent)).toEqual([
+      expect.stringContaining('Weighing two ways'), expect.stringContaining('Only thinking')])
   })
   it('keeps unmarked reasoning, empty blocks and reasoning accompanying real prose inside steps', () => {
     const mixed = progress('mixed', 'summarized', 'Reasoning before prose')
