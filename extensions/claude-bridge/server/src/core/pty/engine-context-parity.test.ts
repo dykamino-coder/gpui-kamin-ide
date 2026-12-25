@@ -18,7 +18,7 @@ import {
   recordInitialSyncedInstructions,
   syncedInstructionsBaseline,
 } from './instruction-note'
-import { claudeDriver } from './claude-launch'
+import { claudeDriver } from './claude-driver'
 import {
   prepareAntigravityUserConfiguration,
   refreshAntigravityUserConfiguration,

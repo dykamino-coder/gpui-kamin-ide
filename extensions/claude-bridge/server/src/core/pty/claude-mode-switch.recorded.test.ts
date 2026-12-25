@@ -2,7 +2,7 @@
 // __fixtures__/claude-mode-cycle.json is Claude Code 2.1.336's PTY output recorded
 // live through Bridge in a 62x12 console: its startup, then its answer to each
 // Shift+Tab. Replayed in order through the server's own screen model, the way
-// claude-launch.ts feeds it (the screen takes the PTY's size before each chunk).
+// claude-input-control.ts feeds it (the screen takes the PTY's size before each chunk).
 // In that width Manual shows only "⏸ manual mode on · ← for agents" — no "? for
 // shortcuts" — and the CLI repaints only the changed cells of the mode line.
 import { afterEach, describe, expect, it, vi } from 'vitest'

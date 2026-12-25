@@ -48,7 +48,7 @@ export function interruptClaudeTurn(
   if (session) interruptSessionToolCalls(session)
 }
 
-/** Claude Code's driver (claude-launch.ts). A model or effort picked in the
+/** Claude Code's driver (claude-driver.ts). A model or effort picked in the
  *  chat belongs to that chat only. Typed into the CLI, `/model <name>` and
  *  `/effort <level>` save the pick as the user's default for new sessions
  *  (`model` / `modelSettings` in user settings; code.claude.com/docs/en/model-config),
