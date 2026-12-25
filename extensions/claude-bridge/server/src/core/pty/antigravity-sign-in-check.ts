@@ -6,6 +6,12 @@ import { runAntigravityCommand } from './antigravity-catalog'
 import { ANTIGRAVITY_SIGN_IN_REQUIRED, antigravityAccount, observeAntigravitySignIn } from './antigravity-home'
 import { agySignInAnswer, antigravitySignInLinks } from './antigravity-sign-in-link'
 import { ANTIGRAVITY_SIGN_IN_UNVERIFIED, ANTIGRAVITY_START_UNFINISHED } from './antigravity-start'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.antigravity-sign-in-check')
+/** A chat waits for the answer with its console held. The command has its own
+ *  limit (antigravity-catalog.ts), the commands queued before it do not count. */
+export const SIGN_IN_ANSWER_MS = 40_000
 
 /** What a refused chat is told, and whether the refusal proves that the shared
  *  account is signed out, so that later chats are refused too. */
@@ -31,6 +37,17 @@ function confirmAntigravitySignIn(): Promise<boolean | null> {
   return asking
 }
 
+/** The answer, or null when it does not come in time. */
+function answerInTime(answer: Promise<boolean | null>): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), SIGN_IN_ANSWER_MS)
+    void answer.then((signedIn) => {
+      clearTimeout(timer)
+      resolve(signedIn)
+    })
+  })
+}
+
 /** Reads a chat's console output for sign-in links. The console is held back
  *  while agy is asked, so a real sign-in link never reaches the chat. */
 export function watchSignInLinks(chat: {
@@ -49,7 +66,7 @@ export function watchSignInLinks(chat: {
     checking = true
     if (antigravityAccount(true).loggedIn === false) return chat.refuse('output')
     chat.hold(true)
-    void confirmAntigravitySignIn().then((signedIn) => {
+    void answerInTime(confirmAntigravitySignIn()).then((signedIn) => {
       if (signedIn !== true) return chat.refuse(signedIn === null ? 'unverified' : 'output')
       for (const link of antigravitySignInLinks(tail)) harmless.add(link)
       checking = false
