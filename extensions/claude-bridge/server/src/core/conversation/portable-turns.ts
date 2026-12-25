@@ -18,6 +18,7 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/context-block'
+import { compactionSummary, formatCompaction, isCompactBoundary, withoutSummary } from './compaction-notice'
 import { isTurnEntry } from './turn-entries'
 import { formatSwitchNotice, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import type { LogItem } from './log-read'
@@ -74,14 +75,18 @@ export function portableTurns(
     out.push({ entry: first, key: `earlier:${digest}`, role: 'user', meta: true, content: options.earlier })
   }
   let tracked: AgentIdentity | null = null
-  for (const { entry } of items) {
+  for (const [at, { entry }] of items.entries()) {
     if (isSwitchEntry(entry)) {
       const text = formatSwitchNotice(entry, tracked)
       out.push({ entry, key: entry.uuid, role: 'user', meta: true, content: text })
       tracked = updateTrackedAgent(tracked, entry)
       continue
     }
-    if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
+    if (compactionSummary(entry) || (isCompactBoundary(entry) && withoutSummary(items, at))) {
+      out.push({ entry, key: entry.uuid, role: 'user', meta: true, content: formatCompaction(entry, tracked) })
+      continue
+    }
+    if (!isTurnEntry(entry) || entry.isMeta || entry.isCompactSummary) continue
     const content = entry.message?.content
     if (content === undefined) continue
     let k = 0
