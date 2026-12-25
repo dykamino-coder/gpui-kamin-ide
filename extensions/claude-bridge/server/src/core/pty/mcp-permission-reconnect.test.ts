@@ -109,3 +109,19 @@ it('stops dispatching further plan hooks when the turn is aborted', async () => 
   expect(frames.filter((f) => f.type === 'hook:execute')).toHaveLength(1)
   expect(session.pendingElicitations.size).toBe(0)
 })
+
+it('asks a question again in every restarted app until it is answered', async () => {
+  const { session } = setup('codex')
+  reconcileReportedCalls(session, new Set(), 'app-1')
+  const result = sendMcpCall(session, 'AskUserQuestion', { question: 'Which color?' }, undefined, 'req')
+  for (const app of ['app-2', 'app-3']) {
+    const restarted = client()
+    session.ws = restarted.ws as unknown as typeof session.ws
+    reconcileReportedCalls(session, new Set(), app)
+    expect(restarted.frames).toEqual([
+      expect.objectContaining({ type: 'mcp:call', requestId: 'req', toolName: 'AskUserQuestion' }),
+    ])
+  }
+  handleMcpResponse('req', 'Blue')
+  expect(await result).toBe('Blue')
+})

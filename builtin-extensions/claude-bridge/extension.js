@@ -2315,6 +2315,15 @@ var init_wire_versions = __esm({
   }
 });
 
+// ../packages/contracts/call-end.ts
+var CALL_SESSION_ENDED;
+var init_call_end = __esm({
+  "../packages/contracts/call-end.ts"() {
+    "use strict";
+    CALL_SESSION_ENDED = Object.freeze({ reason: "session-ended" });
+  }
+});
+
 // ../packages/contracts/page-events.ts
 function emitPageEvent(target, channel, ...args) {
   target.send(channel, ...args);
@@ -16235,6 +16244,96 @@ var init_plugin_lsp = __esm({
   }
 });
 
+// ../packages/host/main/mcp/tools/question-cards.ts
+function openQuestionCards(win, of) {
+  window5 = win;
+  chats2 = of;
+  ipcMain.on("ask-user-response", receiveAnswer);
+}
+function closeQuestionCards() {
+  ipcMain.off("ask-user-response", receiveAnswer);
+  for (const card of [...cards.values()]) card.withdraw();
+  window5 = null;
+  chats2 = void 0;
+}
+function receiveAnswer(_event, requestId, answer, tabId) {
+  const card = cards.get(requestId);
+  if (!card) return tellPage("ask-user-resolved", typeof tabId === "string" ? tabId : null, { requestId });
+  if (typeof tabId === "string" && card.tabId !== tabId) return;
+  card.answer(typeof answer === "string" ? answer.trim() : "");
+}
+function tellPage(channel, tabId, data) {
+  try {
+    if (window5 && !window5.isDestroyed()) emitPageEvent(window5.webContents, channel, tabId, data);
+  } catch {
+  }
+}
+function cancelTabQuestions(tabId) {
+  for (const card of [...cards.values()]) if (card.tabId === tabId) card.withdraw();
+}
+function planWaits(tabId) {
+  return [...cards.values()].some((card) => card.plan && card.tabId === tabId);
+}
+function askInTab(tabId, card, { signal, message }) {
+  if (signal?.aborted) return Promise.resolve(null);
+  const requestId = (0, import_crypto7.randomUUID)();
+  const conversation = chats2?.conversation(tabId);
+  return new Promise((resolve2, reject) => {
+    let kept2 = false;
+    const close = (answer2) => {
+      if (answer2 === null) signal?.removeEventListener("abort", ended);
+      if (!cards.delete(requestId)) return;
+      tellPage("ask-user-resolved", tabId, { requestId });
+      resolve2(answer2);
+    };
+    const sameChat = () => !!conversation && chats2?.conversation(tabId) === conversation;
+    const say = (answer2) => {
+      const text7 = sameChat() ? message(answer2) : null;
+      return text7 === null || !!chats2?.send(tabId, text7);
+    };
+    const show = () => {
+      cards.set(requestId, entry);
+      emitPageEvent(window5.webContents, "ask-user-question", tabId, { requestId, ...card, askedAt: Date.now() });
+    };
+    let given;
+    const answer = (text7) => {
+      if (!kept2) {
+        given = text7;
+        return close(text7);
+      }
+      if (say(text7)) return close(null);
+      tellPage("question-undelivered", tabId, { requestId, kind: "askUser", reason: "The chat is not connected yet. Answer again in a moment." });
+    };
+    const ended = () => {
+      if (signal.reason !== CALL_SESSION_ENDED) return close(null);
+      if (!sameChat()) return close(null);
+      kept2 = true;
+      resolve2(null);
+      if (given !== void 0 && !say(given) && window5) show();
+    };
+    const entry = { tabId, plan: card.isPlanApproval === true, answer, withdraw: () => close(null) };
+    signal?.addEventListener("abort", ended, { once: true });
+    try {
+      show();
+    } catch (error) {
+      reject(error);
+      close(null);
+    }
+  });
+}
+var import_crypto7, cards, window5, chats2;
+var init_question_cards = __esm({
+  "../packages/host/main/mcp/tools/question-cards.ts"() {
+    "use strict";
+    import_crypto7 = require("crypto");
+    init_host_compat();
+    init_page_events();
+    init_call_end();
+    cards = /* @__PURE__ */ new Map();
+    window5 = null;
+  }
+});
+
 // ../packages/contracts/plan-approval.ts
 var PLAN_APPROVED, PLAN_REJECTED;
 var init_plan_approval = __esm({
@@ -16258,66 +16357,22 @@ function planApprovalFor(current2) {
     return true;
   };
 }
-function setupUiTools(win, getActiveTabId, planApprover, planEnterer) {
+function setupUiTools(win, getActiveTabId, planApprover, planEnterer, chats3) {
   if (mainWindow) disposeUiTools(mainWindow);
   mainWindow = win;
   activeTab = getActiveTabId;
   captureApproval = planApprover;
   enterPlan = planEnterer;
-  ipcMain.on("ask-user-response", receiveAnswer);
+  openQuestionCards(win, chats3);
 }
 function disposeUiTools(win) {
   if (mainWindow !== win) return;
-  ipcMain.off("ask-user-response", receiveAnswer);
-  for (const pending6 of [...pendingQuestions.values()]) pending6.settle(null);
+  closeQuestionCards();
   mainWindow = null;
   activeTab = captureApproval = enterPlan = void 0;
 }
-function receiveAnswer(_event, requestId, answer, tabId) {
-  const pending6 = pendingQuestions.get(requestId);
-  if (!pending6) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
-  if (typeof tabId === "string" && pending6.tabId !== tabId) return;
-  pending6.settle(typeof answer === "string" ? answer.trim() : "");
-}
-function publishResolved(tabId, requestId) {
-  try {
-    if (mainWindow && !mainWindow.isDestroyed()) emitPageEvent(mainWindow.webContents, "ask-user-resolved", tabId, { requestId });
-  } catch {
-  }
-}
-function cancelTabQuestions(tabId) {
-  for (const pending6 of pendingQuestions.values()) {
-    if (pending6.tabId === tabId) pending6.settle(null);
-  }
-}
 function sourceTab(context3) {
   return context3 ? context3.tabId : activeTab?.();
-}
-function askInTab(tabId, card, signal) {
-  if (signal?.aborted) return Promise.resolve(null);
-  const requestId = (0, import_crypto7.randomUUID)();
-  return new Promise((resolve2, reject) => {
-    const stop = () => entry.settle(null);
-    const entry = {
-      tabId,
-      plan: card.isPlanApproval === true,
-      settle: (answer) => {
-        if (pendingQuestions.get(requestId) !== entry) return;
-        pendingQuestions.delete(requestId);
-        signal?.removeEventListener("abort", stop);
-        publishResolved(tabId, requestId);
-        resolve2(answer);
-      }
-    };
-    pendingQuestions.set(requestId, entry);
-    signal?.addEventListener("abort", stop, { once: true });
-    try {
-      emitPageEvent(mainWindow.webContents, "ask-user-question", tabId, { requestId, ...card, askedAt: Date.now() });
-    } catch (error) {
-      reject(error);
-      stop();
-    }
-  });
 }
 function nonEmpty(value2) {
   return typeof value2 === "string" && value2.trim().length > 0;
@@ -16372,7 +16427,11 @@ async function askUserQuestion(input, context3) {
     question: first.header ? first.header + "\n\n" + first.question : first.question,
     options: first.options,
     questions: questionsList
-  }, context3?.signal);
+  }, {
+    signal: context3?.signal,
+    message: (answer2) => answer2 ? `${questionsList.map((q) => `You asked: ${q.question}`).join("\n")}
+My answer: ${answer2}` : null
+  });
   if (answer === null) return errorResult(STOPPED);
   if (!answer) return textResult("The user dismissed the question without answering.");
   return textResult(`The user answered: ${answer}`);
@@ -16383,6 +16442,15 @@ async function enterPlanMode(_input, context3) {
   if (!tabId) return errorResult("Plan mode is not available: this call is not tied to a chat.");
   if (!enterPlan?.(tabId)) return errorResult("Plan mode could not be entered for this chat.");
   return textResult("Entered plan mode. Changes will be planned but not executed until approved.");
+}
+function planMessage(tabId, plan, answer) {
+  if (!answer || answer === PLAN_REJECTED) return null;
+  const about = `You proposed this plan:
+${plan}
+
+`;
+  if (answer !== PLAN_APPROVED) return `${about}I do not approve it yet: ${answer}`;
+  return captureApproval?.(tabId)?.() ? `${about}I approve the plan. Carry it out.` : `${about}I approve the plan. Request the approval again.`;
 }
 async function exitPlanMode(input, context3) {
   if (context3?.signal?.aborted) return errorResult(STOPPED);
@@ -16396,9 +16464,7 @@ ${plan.slice(0, 500)}
 
 (No UI window available \u2014 approve via terminal)`);
   }
-  for (const pending6 of pendingQuestions.values()) {
-    if (pending6.plan && pending6.tabId === targetTabId) return errorResult("Another plan is awaiting approval.");
-  }
+  if (planWaits(targetTabId)) return errorResult("Another plan is awaiting approval.");
   const approve = captureApproval?.(targetTabId);
   if (captureApproval && !approve) return errorResult("Enter plan mode before requesting approval.");
   const answer = await askInTab(targetTabId, {
@@ -16406,7 +16472,7 @@ ${plan.slice(0, 500)}
     options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
-  }, context3?.signal);
+  }, { signal: context3?.signal, message: (answer2) => planMessage(targetTabId, plan, answer2) });
   if (answer === null || context3?.signal?.aborted || owner2 !== mainWindow || owner2.isDestroyed()) return errorResult(STOPPED);
   if (answer === PLAN_APPROVED) {
     if (!approve?.()) return errorResult("The current chat or plan changed. Request approval again.");
@@ -16416,16 +16482,13 @@ ${plan.slice(0, 500)}
   return textResult(`The user did not approve the plan and replied: ${answer}
 Remain in plan mode and revise the plan.`);
 }
-var import_crypto7, pendingQuestions, mainWindow, activeTab, captureApproval, enterPlan, STOPPED;
+var mainWindow, activeTab, captureApproval, enterPlan, STOPPED;
 var init_ui_tools = __esm({
   "../packages/host/main/mcp/tools/ui-tools.ts"() {
     "use strict";
-    init_host_compat();
     init_tool_result();
-    import_crypto7 = require("crypto");
+    init_question_cards();
     init_plan_approval();
-    init_page_events();
-    pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow = null;
     STOPPED = "The question was withdrawn before the user answered it.";
   }
@@ -18369,16 +18432,16 @@ function lineWindow(source, offset, limit) {
   const start = seekLine(source, offset);
   if (start.pos < 0) return { lines: [], more: false, total: () => start.line };
   let pos = start.pos;
-  const window9 = new ReadLines();
-  const { lines: lines2 } = window9;
+  const window10 = new ReadLines();
+  const { lines: lines2 } = window10;
   while (lines2.length < limit) {
     const nl = text7.indexOf("\n", pos);
     if (nl < 0) {
-      window9.add(text7.slice(pos));
+      window10.add(text7.slice(pos));
       const count = offset + lines2.length;
       return { lines: lines2, more: false, total: () => count };
     }
-    window9.add(text7.slice(pos, nl));
+    window10.add(text7.slice(pos, nl));
     pos = nl + 1;
   }
   const rest = pos;
@@ -18449,8 +18512,8 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     const needTotal = countAll && page?.total === void 0;
     const small = !needTotal && (offset - from.line + limit <= 128 || page && from.byte > 0 && offset - from.line <= 1024 && limit <= 2e3);
     let buffer = Buffer.allocUnsafe(Math.min(stat2.size - from.byte, small ? 65536 : CHUNK));
-    const window9 = new ReadLines();
-    const { lines: lines2 } = window9;
+    const window10 = new ReadLines();
+    const { lines: lines2 } = window10;
     let carry;
     let used = 0;
     let read2 = from.byte;
@@ -18481,7 +18544,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       const bytesRead = bytes.length;
       if (!bytesRead) {
         verify(await file.stat());
-        if (index >= offset && lines2.length < limit) window9.add(used ? carry.toString(codec, 0, used) : "");
+        if (index >= offset && lines2.length < limit) window10.add(used ? carry.toString(codec, 0, used) : "");
         const total2 = index + 1;
         if (start) rememberStreamPage(filePath, stat2, { start, next: next ?? start, encoding, total: total2 });
         return { lines: lines2, more: !!lines2.length && offset + lines2.length < total2, total: () => total2 };
@@ -18499,11 +18562,11 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
           carry ??= Buffer.allocUnsafe(PREFIX_BYTES);
           used += bytes.copy(carry, used, pos, end);
           if (nl >= 0) {
-            window9.add(carry.toString(codec, 0, used));
+            window10.add(carry.toString(codec, 0, used));
             used = 0;
           }
         } else {
-          window9.add(bytes.toString(codec, pos, end));
+          window10.add(bytes.toString(codec, pos, end));
         }
         if (nl < 0) break;
         index++;
@@ -25695,9 +25758,9 @@ async function rgBinary() {
 function isEagainError(stderr) {
   return stderr.includes("os error 11") || stderr.includes("Resource temporarily unavailable");
 }
-async function runRipgrep(args, timeoutMs, context3, mode, window9) {
-  const newest = mode === "files_with_matches" && window9 ? window9 : void 0;
-  const maxRecords = !newest && window9 ? Math.min(window9, MAX_GREP_BYTES) : void 0;
+async function runRipgrep(args, timeoutMs, context3, mode, window10) {
+  const newest = mode === "files_with_matches" && window10 ? window10 : void 0;
+  const maxRecords = !newest && window10 ? Math.min(window10, MAX_GREP_BYTES) : void 0;
   const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context3, singleThread, maxRecords, newest);
   const result = await run2(false);
   return result.code !== null && result.code > 1 && isEagainError(result.stderr) ? run2(true) : result;
@@ -26714,8 +26777,8 @@ async function grepSearch(input, context3) {
   if (!await ripgrepPath()) return grepFallback(options, denied, signal);
   const args = ripgrepArgs(options);
   try {
-    const window9 = options.deniedLine ? 0 : pageWindow(options);
-    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window9);
+    const window10 = options.deniedLine ? 0 : pageWindow(options);
+    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window10);
     return await ripgrepResult(res, options, signal);
   } catch {
     signal?.throwIfAborted();
@@ -29615,7 +29678,7 @@ var require_DOMTokenList = __commonJS({
 var require_select = __commonJS({
   "node_modules/@mixmark-io/domino/lib/select.js"(exports2, module2) {
     "use strict";
-    var window9 = Object.create(null, {
+    var window10 = Object.create(null, {
       location: { get: function() {
         throw new Error("window.location is not supported.");
       } }
@@ -29885,7 +29948,7 @@ var require_select = __commonJS({
         return !!el.disabled;
       },
       ":target": function(el) {
-        return el.id === window9.location.hash.substring(1);
+        return el.id === window10.location.hash.substring(1);
       },
       ":focus": function(el) {
         return el === el.ownerDocument.activeElement;
@@ -29906,7 +29969,7 @@ var require_select = __commonJS({
         return selectors[":nth-match"](param, true);
       },
       ":links-here": function(el) {
-        return el + "" === window9.location + "";
+        return el + "" === window10.location + "";
       },
       ":lang": function(param) {
         return function(el) {
@@ -29936,12 +29999,12 @@ var require_select = __commonJS({
       },
       ":local-link": function(el) {
         if (el.nodeName) {
-          return el.href && el.host === window9.location.host;
+          return el.href && el.host === window10.location.host;
         }
         var param = +el + 1;
         return function(el2) {
           if (!el2.href) return;
-          var url = window9.location + "", href = el2 + "";
+          var url = window10.location + "", href = el2 + "";
           return truncateUrl(url, param) === truncateUrl(href, param);
         };
       },
@@ -43989,8 +44052,8 @@ var require_Location = __commonJS({
     var URL3 = require_URL();
     var URLUtils = require_URLUtils();
     module2.exports = Location;
-    function Location(window9, href) {
-      this._window = window9;
+    function Location(window10, href) {
+      this._window = window10;
       this._href = href;
     }
     Location.prototype = Object.create(URLUtils.prototype, {
@@ -52602,7 +52665,7 @@ function classifySessionError(received) {
 }
 
 // ../packages/client/session/mcp-results.ts
-var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
+var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 11 * 6e4, retryMs: 1e3 };
 function utf8Length(text7) {
   let bytes = 0;
   for (let i = 0; i < text7.length; i++) {
@@ -52920,6 +52983,9 @@ function inCacheFileOrder(entries3) {
   return true;
 }
 
+// ../packages/client/host/mcp-calls.ts
+init_call_end();
+
 // ../packages/client/host/mcp-frames.ts
 function receiveMcpFrame(tab, msg) {
   const port = tab.port;
@@ -53113,7 +53179,7 @@ var TabMcpCalls = class {
   abandon(requestId) {
     const call = this.calls.get(requestId);
     if (!call) return;
-    call.controller?.abort();
+    call.controller?.abort(CALL_SESSION_ENDED);
     this.permissions.get(requestId)?.("disconnected");
     if (call.executorId) return;
     this.calls.delete(requestId);
@@ -55011,8 +55077,8 @@ init_page_events();
 var BATCH_MS = 50;
 var REPLACEMENT_MS = 1e3;
 var JsonlBatcher = class {
-  constructor(window9, tabId) {
-    this.window = window9;
+  constructor(window10, tabId) {
+    this.window = window10;
     this.tabId = tabId;
   }
   window;
@@ -57229,10 +57295,10 @@ async function scan(file, maxRecords, keep) {
     try {
       const { size } = await fh.stat();
       if (!size) return [];
-      const window9 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
-      start = size - window9;
-      const buf = new Uint8Array(window9);
-      const { bytesRead } = await fh.read(buf, 0, window9, start);
+      const window10 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
+      start = size - window10;
+      const buf = new Uint8Array(window10);
+      const { bytesRead } = await fh.read(buf, 0, window10, start);
       text7 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
@@ -57266,21 +57332,21 @@ var MirrorRange = class {
     if (beforePos <= 0 || count <= 0) return [];
     const localEnd = await this.localPosition(beforePos);
     if (localEnd === 0) return [];
-    let window9 = Math.max(256 * 1024, count * 4096);
+    let window10 = Math.max(256 * 1024, count * 4096);
     for (; ; ) {
-      const out = await this.readRangeWindow(beforePos, count, window9, localEnd);
-      if (out.length > 0 || localEnd <= window9) return out;
-      window9 *= 4;
+      const out = await this.readRangeWindow(beforePos, count, window10, localEnd);
+      if (out.length > 0 || localEnd <= window10) return out;
+      window10 *= 4;
     }
   }
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    const window9 = Math.min(localEnd, windowSize);
-    const start = localEnd - window9;
+    const window10 = Math.min(localEnd, windowSize);
+    const start = localEnd - window10;
     let text7;
     const fh = await transcriptStorage().open(this.file);
     try {
-      const buf = new Uint8Array(window9);
-      const { bytesRead } = await fh.read(buf, 0, window9, start);
+      const buf = new Uint8Array(window10);
+      const { bytesRead } = await fh.read(buf, 0, window10, start);
       text7 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
@@ -58238,7 +58304,7 @@ function tabDeletion(tab) {
   });
 }
 function tabPermissions(tab, permission, selection, resumed) {
-  const { tabId, tabHooks, window: window9 } = tab;
+  const { tabId, tabHooks, window: window10 } = tab;
   const { calls: calls3, permissions } = tab.tools.mcp;
   return new TabPermissions({
     autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
@@ -58246,7 +58312,7 @@ function tabPermissions(tab, permission, selection, resumed) {
       send: (msg) => tab.send(msg),
       sessionId: () => tab.connection.state.sessionId,
       engine: () => tab.engine.getEngine(),
-      window: () => window9,
+      window: () => window10,
       tabId: () => tabId,
       publishState: () => tab.connection.publishState()
     },
@@ -58670,14 +58736,14 @@ var TabTools = class {
 
 // ../packages/client/host/tab-session.ts
 var TabSession = class {
-  constructor(config, window9, tabId, ports, tabHooks, { conversationId, permission, selection }, authenticated) {
+  constructor(config, window10, tabId, ports, tabHooks, { conversationId, permission, selection }, authenticated) {
     this.config = config;
-    this.window = window9;
+    this.window = window10;
     this.tabId = tabId;
     this.ports = ports;
     this.tabHooks = tabHooks;
     this.authenticated = authenticated;
-    const views = window9.webContents;
+    const views = window10.webContents;
     this.connection = tabConnection(this);
     this.start = new TabStart(this);
     this.console = tabConsole(this);
@@ -58843,11 +58909,11 @@ var TabSession = class {
 
 // ../packages/client/host/session-tab.ts
 var SessionTab = class {
-  constructor(config, window9, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+  constructor(config, window10, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
     this.tabHooks = tabHooks;
     this.session = new TabSession(
       config,
-      window9,
+      window10,
       tabId,
       ports,
       tabHooks,
@@ -60678,7 +60744,7 @@ function explainHomeSyncOnce(base) {
   saveHomeSyncSettings({ ...settings3, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
   const text7 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window9) => window9.showInformationMessage(text7)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+  void notices().then((window10) => window10.showInformationMessage(text7)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
   if (!bound) return;
@@ -60686,7 +60752,7 @@ function reportSyncFailure(base, error) {
   for (const [text7, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text7);
   if (reported.has(error)) return;
   reported.set(error, now);
-  void notices().then((window9) => window9.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  void notices().then((window10) => window10.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
   });
 }
 
@@ -62819,7 +62885,7 @@ ${stderr}`
     return { ok: false, error: message };
   }
 }
-async function refreshAllMarketplaces(window9, reloadPlugins, review) {
+async function refreshAllMarketplaces(window10, reloadPlugins, review) {
   const origins = new Set(Object.entries(installedPluginRows()).filter(([, rows]) => rows[0]?.source === "bridge").map(([id]) => splitPluginId(id).marketplace));
   const names2 = Object.entries(knownMarketplaces()).filter(([name, entry]) => entry.autoUpdate !== false && (entry.from === "bridge" || origins.has(name))).map(([name]) => name);
   const results = [];
@@ -62837,8 +62903,8 @@ async function refreshAllMarketplaces(window9, reloadPlugins, review) {
     }
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
-    if (window9 && !window9.isDestroyed()) {
-      emitPageEvent(window9.webContents, "marketplaces:updated", {
+    if (window10 && !window10.isDestroyed()) {
+      emitPageEvent(window10.webContents, "marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -63859,8 +63925,21 @@ async function requireSpace(folder, bytes) {
   const free = bavail * bsize;
   if (free < bytes + SPARE_BYTES) throw new Error(`Not enough disk space: ${megabytes(bytes)} to copy, ${megabytes(free)} free`);
 }
+var REPLACED = ".replaced";
+var PLACE = ".place";
 var incoming = () => import_node_path31.default.join(bridgeHome().root, "incoming");
-var clearIncoming = () => import_node_fs26.default.promises.rm(incoming(), { recursive: true, force: true });
+async function clearIncoming() {
+  const folder = incoming();
+  const names2 = import_node_fs26.default.existsSync(folder) ? await import_node_fs26.default.promises.readdir(folder) : [];
+  for (const name of names2.filter((one) => one.endsWith(PLACE))) {
+    const taken = import_node_path31.default.join(folder, name.slice(0, -PLACE.length) + REPLACED);
+    const to = import_node_path31.default.join(bridgeHome().root, await import_node_fs26.default.promises.readFile(import_node_path31.default.join(folder, name), "utf8"));
+    if (!import_node_fs26.default.existsSync(taken) || import_node_fs26.default.existsSync(to)) continue;
+    await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(to), { recursive: true });
+    await import_node_fs26.default.promises.rename(taken, to);
+  }
+  await import_node_fs26.default.promises.rm(folder, { recursive: true, force: true });
+}
 async function copyTree2(from, to) {
   const files3 = await filesOf2(from, () => true);
   const part = import_node_path31.default.join(incoming(), (0, import_node_crypto18.randomUUID)());
@@ -63874,9 +63953,12 @@ async function copyTree2(from, to) {
       await import_node_fs26.default.promises.copyFile(full, target);
     }
     await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(to), { recursive: true });
-    const replaced = `${part}.replaced`;
+    const replaced = part + REPLACED;
     const had = import_node_fs26.default.existsSync(to);
-    if (had) await import_node_fs26.default.promises.rename(to, replaced);
+    if (had) {
+      await import_node_fs26.default.promises.writeFile(part + PLACE, import_node_path31.default.relative(bridgeHome().root, to));
+      await import_node_fs26.default.promises.rename(to, replaced);
+    }
     try {
       await import_node_fs26.default.promises.rename(part, to);
     } catch (error) {
@@ -63884,6 +63966,7 @@ async function copyTree2(from, to) {
       throw error;
     }
     await import_node_fs26.default.promises.rm(replaced, { recursive: true, force: true });
+    await import_node_fs26.default.promises.rm(part + PLACE, { force: true });
   } finally {
     await import_node_fs26.default.promises.rm(part, { recursive: true, force: true });
   }
@@ -64133,16 +64216,35 @@ init_bridge_home();
 var BEAT_MS = 2e3;
 var DEAD_MS = 2e4;
 var errorCode = (error) => error.code;
+var textOf2 = (file) => {
+  try {
+    return import_node_fs28.default.readFileSync(file, "utf8");
+  } catch {
+    return void 0;
+  }
+};
+function removeDead(file) {
+  const holder = textOf2(file);
+  const stat2 = import_node_fs28.default.statSync(file, { throwIfNoEntry: false });
+  if (holder === void 0 || !stat2 || Date.now() - stat2.mtimeMs <= DEAD_MS || textOf2(file) !== holder) return false;
+  const aside = `${file}.${(0, import_node_crypto20.randomUUID)()}`;
+  try {
+    import_node_fs28.default.renameSync(file, aside);
+  } catch {
+    return false;
+  }
+  const dead = textOf2(aside) === holder;
+  if (!dead) try {
+    import_node_fs28.default.copyFileSync(aside, file, import_node_fs28.default.constants.COPYFILE_EXCL);
+  } catch {
+  }
+  import_node_fs28.default.rmSync(aside, { force: true });
+  return dead;
+}
 async function withSourcesLock(run2) {
   const file = import_node_path34.default.join(bridgeHome().root, "sources.lock");
   const mine = (0, import_node_crypto20.randomUUID)();
-  const held = () => {
-    try {
-      return import_node_fs28.default.readFileSync(file, "utf8") === mine;
-    } catch {
-      return false;
-    }
-  };
+  const held = () => textOf2(file) === mine;
   await import_node_fs28.default.promises.mkdir(import_node_path34.default.dirname(file), { recursive: true });
   const since = Date.now();
   for (; ; ) {
@@ -64151,10 +64253,9 @@ async function withSourcesLock(run2) {
       break;
     } catch (error) {
       if (!["EEXIST", "EPERM", "EBUSY"].includes(errorCode(error) ?? "")) throw error;
-      const stat2 = import_node_fs28.default.statSync(file, { throwIfNoEntry: false });
-      if (stat2 && Date.now() - stat2.mtimeMs > DEAD_MS) import_node_fs28.default.rmSync(file, { force: true });
-      else if (!stat2 && Date.now() - since > DEAD_MS) throw error;
-      else await (0, import_promises13.setTimeout)(200);
+      if (removeDead(file)) continue;
+      if (!import_node_fs28.default.existsSync(file) && Date.now() - since > DEAD_MS) throw error;
+      await (0, import_promises13.setTimeout)(200);
     }
   }
   const beat = setInterval(() => {
@@ -66107,6 +66208,8 @@ var HostToolCatalog = class {
 };
 
 // ../packages/host/bridge-host.ts
+var import_crypto12 = require("crypto");
+init_question_cards();
 init_ui_tools();
 init_toast_window();
 
@@ -66616,8 +66719,8 @@ var kaminTabPorts = {
   results: { byteLength: (frame) => Buffer.byteLength(frame), diagnostic: mcpDiagnostic }
 };
 var ConnectionManager = class extends SessionTab {
-  constructor(config, window9, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
-    super(config, window9, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
+  constructor(config, window10, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+    super(config, window10, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
   }
 };
 
@@ -66702,8 +66805,8 @@ function tabInfo(tab) {
 
 // ../packages/host/main/tabs/open-tabs.ts
 var OpenTabs = class {
-  constructor(window9) {
-    this.window = window9;
+  constructor(window10) {
+    this.window = window10;
   }
   window;
   byId = /* @__PURE__ */ new Map();
@@ -67065,8 +67168,8 @@ var TabManager = class {
    *  per-tab background work — plugin monitors, etc. — that needs to die
    *  when the tab closes. */
   onTabCreated = null;
-  constructor(window9) {
-    this.open = new OpenTabs(window9);
+  constructor(window10) {
+    this.open = new OpenTabs(window10);
     this.acts = new TabActs(this.open);
     this.questions = new TabQuestions(this.open);
     this.hooks.onNotRunning = (tabId) => {
@@ -67164,10 +67267,10 @@ var TabManager = class {
    *  still gets `tab:closed`, so a view that kept a row the host had already
    *  dropped (a child respawn, a lost event) converges instead of keeping it. */
   closeTab(tabId) {
-    const { byId, window: window9 } = this.open;
+    const { byId, window: window10 } = this.open;
     const tab = byId.get(tabId);
     if (!tab) {
-      if (typeof tabId === "string" && tabId) emitPageEvent(window9.webContents, "tab:closed", tabId);
+      if (typeof tabId === "string" && tabId) emitPageEvent(window10.webContents, "tab:closed", tabId);
       return;
     }
     tab.waits = void 0;
@@ -67180,7 +67283,7 @@ var TabManager = class {
       if (this.open.activeId) this.switchTab(this.open.activeId);
       else this.open.tellSwitched(null);
     }
-    emitPageEvent(window9.webContents, "tab:closed", tabId);
+    emitPageEvent(window10.webContents, "tab:closed", tabId);
     this.open.tellListChanged();
     const { cwd } = tab.config;
     if (cwd && !this.getDistinctCwds().includes(cwd)) this.onProjectClosed?.(cwd);
@@ -67800,17 +67903,17 @@ function registerDraftsIPC(ctx) {
     if (current2?.key !== key2) current2 = { key: key2, drafts: new WorkspaceDrafts(ctx.storageDir(), ctx.root ?? NATIVE_ROOT, serverUrl, token) };
     return current2.drafts;
   };
-  let chats2 = { key: (id) => id, live: () => ctx.tabIds() };
-  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats2.key(String(id))));
+  let chats3 = { key: (id) => id, live: () => ctx.tabIds() };
+  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats3.key(String(id))));
   const inFlight2 = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", (_event, id, revision3, value2) => {
     const tabId = String(id);
-    let result = drafts().update(chats2.key(tabId), revision3, value2);
+    let result = drafts().update(chats3.key(tabId), revision3, value2);
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
-    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(drafts().get(chats2.key(tabId)).value) === sent.digest) {
-      const cleared = drafts().update(chats2.key(tabId), result.state.revision, { text: "", attachments: [] });
+    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(drafts().get(chats3.key(tabId)).value) === sent.digest) {
+      const cleared = drafts().update(chats3.key(tabId), result.state.revision, { text: "", attachments: [] });
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -67819,10 +67922,10 @@ function registerDraftsIPC(ctx) {
     return result;
   });
   const byTab = {
-    get: (tabId) => drafts().get(chats2.key(tabId)),
-    update: (tabId, revision3, value2, batch) => drafts().update(chats2.key(tabId), revision3, value2, batch),
+    get: (tabId) => drafts().get(chats3.key(tabId)),
+    update: (tabId, revision3, value2, batch) => drafts().update(chats3.key(tabId), revision3, value2, batch),
     // Tabs of one chat share its draft: a refusal comes back into it once.
-    owner: (tabId) => chats2.key(tabId)
+    owner: (tabId) => chats3.key(tabId)
   };
   const refusals = new WorkspaceRefusalRestores(
     byTab,
@@ -67852,23 +67955,23 @@ function registerDraftsIPC(ctx) {
     prune: () => guard("drop the drafts of closed chats", () => {
       const open = new Set(ctx.tabIds());
       for (const [id, sent] of inFlight2) if (!open.has(id) || sent.until <= Date.now()) inFlight2.delete(id);
-      drafts().prune(chats2.live());
+      drafts().prune(chats3.live());
     }),
     useChats: (next) => {
-      chats2 = next;
+      chats3 = next;
     },
     bound: (tabId) => {
       guard("file a draft under its chat", () => {
-        const moved = drafts().move(tabId, chats2.key(tabId));
+        const moved = drafts().move(tabId, chats3.key(tabId));
         if (moved) ctx.published(tabId, moved);
       });
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
     },
     observe: (frame) => refusals.observe(frame),
     sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
-    returned: (tabId) => drafts().returned(chats2.key(tabId)),
+    returned: (tabId) => drafts().returned(chats3.key(tabId)),
     returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
-    chat: (tabId) => chats2.key(tabId),
+    chat: (tabId) => chats3.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener);
     },
@@ -69856,15 +69959,15 @@ var ViewFrames = class {
       return true;
     }
     const kind = stateKind(channel, args[1]);
-    const chats2 = this.held.get(view);
+    const chats3 = this.held.get(view);
     if (!kind) {
       if (NEUTRAL.has(channel)) return true;
-      const held2 = chats2?.get(tabId);
+      const held2 = chats3?.get(tabId);
       if (channel === "session:submission" || channel === "session:activity") held2?.delete("activity");
-      else chats2?.delete(tabId);
+      else chats3?.delete(tabId);
       return true;
     }
-    let byChat = chats2;
+    let byChat = chats3;
     if (!byChat) this.held.set(view, byChat = /* @__PURE__ */ new Map());
     let held = byChat.get(tabId);
     if (!held) byChat.set(tabId, held = /* @__PURE__ */ new Map());
@@ -70524,11 +70627,11 @@ var monitorNotice = (pluginId, monitorName, line) => [
   "</plugin-monitor-notification>"
 ].join("\n");
 var PluginRuntime = class {
-  constructor(window9, tabs2, config, connectors) {
+  constructor(window10, tabs2, config, connectors) {
     this.tabs = tabs2;
     this.config = config;
     this.connectors = connectors;
-    setMonitorsWindow(window9);
+    setMonitorsWindow(window10);
     setPluginLspProjectResolver((tabId, file) => this.projectOf(tabId, file));
   }
   tabs;
@@ -73680,33 +73783,33 @@ var SwitchedOff = class {
 // ../packages/host/main/mcp/test-log.ts
 init_page_events();
 var TEST_LOG_CAP = 300;
-function appendLog(window9, state, id, level, msg) {
+function appendLog(window10, state, id, level, msg) {
   if (!state) return;
   const entry = { ts: Date.now(), level, msg };
   state.testLog.push(entry);
   if (state.testLog.length > TEST_LOG_CAP) {
     state.testLog.shift();
   }
-  if (!window9.isDestroyed()) {
-    emitPageEvent(window9.webContents, "mcp:test-log", { id, entry });
+  if (!window10.isDestroyed()) {
+    emitPageEvent(window10.webContents, "mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
   return state ? state.testLog.slice() : [];
 }
-function clearTestLog(window9, state, id) {
+function clearTestLog(window10, state, id) {
   if (!state) return;
   state.testLog = [];
-  if (!window9.isDestroyed()) {
-    emitPageEvent(window9.webContents, "mcp:test-log-cleared", { id });
+  if (!window10.isDestroyed()) {
+    emitPageEvent(window10.webContents, "mcp:test-log-cleared", { id });
   }
 }
 
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
 var McpServerManager = class {
-  constructor(window9) {
-    this.window = window9;
+  constructor(window10) {
+    this.window = window10;
   }
   window;
   disposed = false;
@@ -74148,8 +74251,8 @@ function mcpStartup(initialize) {
 var SessionConnectors = class {
   manager;
   startup;
-  constructor(window9, tabs2) {
-    this.manager = new McpServerManager(window9);
+  constructor(window10, tabs2) {
+    this.manager = new McpServerManager(window10);
     const folderOf2 = (tabId) => tabs2.getTab(tabId)?.config.cwd;
     setExternalMcpManager(this.manager, folderOf2);
     tabs2.onProjectOpened = (cwd) => this.manager.addProjectRoot(cwd);
@@ -74192,18 +74295,18 @@ var BridgeHost = class extends PageHost {
     const storageDir = context3.globalStorageUri.fsPath;
     initBridgeState(storageDir, { isDefaultProfile: !!opts.defaultProfile });
     super((sink) => new TabManager(sink), { partedPosts: opts.partedPosts });
-    const window9 = this.sink;
+    const window10 = this.sink;
     const tabs2 = this.tabManager;
-    registerShimWindow(window9);
+    registerShimWindow(window10);
     installIncidentDiagnostics(storageDir, (listener) => {
       ipcMain.on("diag:renderer-sample", (_event, sample) => listener(sample));
     });
     const config = this.configStore = new ConfigStore(storageDir, opts.persistConnectionToken);
     opts.prepareConfig?.(config);
     setHookEmitConfigStore(config);
-    const connectors = this.connectors = new SessionConnectors(window9, tabs2);
+    const connectors = this.connectors = new SessionConnectors(window10, tabs2);
     this.mcpManager = connectors.manager;
-    this.plugins = new PluginRuntime(window9, tabs2, config, connectors.manager);
+    this.plugins = new PluginRuntime(window10, tabs2, config, connectors.manager);
     const { drafts, submissions } = messageLedgers({
       config: () => config.get(),
       tabs: tabs2,
@@ -74212,25 +74315,29 @@ var BridgeHost = class extends PageHost {
     });
     this.drafts = drafts;
     this.submissions = submissions;
-    this.registerPages(window9, context3, opts);
+    this.registerPages(window10, context3, opts);
     this.followTabs(drafts);
     this.describeSessions(opts);
     wireConnectionCallbacks(tabs2, config);
     const folders = vscode6.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged());
     this.releases.push(() => folders?.dispose());
     setupUiTools(
-      window9,
+      window10,
       () => tabs2.getActiveTabId(),
       (tabId) => planApprovalFor(() => tabs2.getConnection(tabId)),
-      (tabId) => tabs2.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false
+      (tabId) => tabs2.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false,
+      {
+        conversation: (tabId) => tabs2.getConnection(tabId)?.getConversationId() ?? void 0,
+        send: (tabId, text7) => tabs2.acts.submitText(tabId, text7, (0, import_crypto12.randomUUID)())
+      }
     );
-    this.releases.push(() => disposeUiTools(window9));
+    this.releases.push(() => disposeUiTools(window10));
   }
   getConfigStore() {
     return this.configStore;
   }
   /** The handlers behind the pages' calls. */
-  registerPages(window9, context3, { ownMachine }) {
+  registerPages(window10, context3, { ownMachine }) {
     const { configStore, tabManager: tabs2, mcpManager: connectors } = this;
     const config = () => configStore.get();
     const getTabManager = () => tabs2;
@@ -74243,7 +74350,7 @@ var BridgeHost = class extends PageHost {
       configStore,
       getTabManager,
       getUserCwd,
-      getMainWindow: () => window9,
+      getMainWindow: () => window10,
       forgetDeliverySessions: () => this.forgetDeliverySessions(),
       claimedRestore: (tabId, id) => {
         if (this.submissions?.keptDraft(tabId, id))
@@ -74268,7 +74375,7 @@ var BridgeHost = class extends PageHost {
       reloadPluginRuntime: this.plugins.reload,
       compatibility: { config, servers: () => connectors.getServers() }
     });
-    this.releases.push(registerMarketplaceIPC(() => window9, reloadPlugins), registerLogsIPC(window9));
+    this.releases.push(registerMarketplaceIPC(() => window10, reloadPlugins), registerLogsIPC(window10));
     registerSyncIPC({ configStore, getProjectPaths, storageDir: context3.globalStorageUri.fsPath, notices: !!ownMachine });
     registerCoreIpc(context3, configStore, tabs2);
     ipcMain.on("bridge:regenerate-title", (_event, tabId) => {
@@ -74710,9 +74817,9 @@ var DisplayGap = class {
 };
 
 // src/native-draft-chats.ts
-var import_crypto12 = require("crypto");
+var import_crypto13 = require("crypto");
 var kaminide3 = __toESM(require("kaminide"), 1);
-var sessionDraftKey = (sessionId) => `session-${(0, import_crypto12.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
+var sessionDraftKey = (sessionId) => `session-${(0, import_crypto13.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
 function sessionDraftChats(tabToSession, tm) {
   return {
     key: (tabId) => {
@@ -74730,7 +74837,7 @@ function sessionDraftChats(tabToSession, tm) {
 // src/native-respawn-state.ts
 var import_fs36 = __toESM(require("fs"), 1);
 var import_path38 = __toESM(require("path"), 1);
-var import_crypto13 = require("crypto");
+var import_crypto14 = require("crypto");
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
     this.tm = tm;
@@ -74750,7 +74857,7 @@ var NativeRespawnState = class {
   lastSaved = "";
   scope() {
     const cfg = this.config();
-    return (0, import_crypto13.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
+    return (0, import_crypto14.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
   }
   /** The tab ids of the previous run and the native sessions they showed, read
    *  before this run writes its own: a frame a page sent before KaminIDE closed
