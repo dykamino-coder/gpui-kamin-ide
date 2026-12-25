@@ -55,7 +55,7 @@ export async function findFiles(context: Context, places: Place[], unreadable: (
       const { print: theirPrint, leadsBack } = await readTree(from, context)
       found.push({
         kind, id, name: kind === 'instructions' ? id : id.replace(/\.md$/i, ''), description: await describe(about),
-        theirs: theirPrint, leadsBack, off, notes: kind === 'rule' ? ['ChatGPT does not get it'] : [],
+        theirs: theirPrint, leadsBack, off,
         ours: fs.existsSync(to) ? (await readTree(to, context)).print : undefined,
         async take() {
           await copyTree(from, to)

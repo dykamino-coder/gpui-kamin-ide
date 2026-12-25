@@ -220,9 +220,9 @@ it('asks about the other programs when one cannot be read', async () => {
 })
 
 it('says what is different in Bridge, and what has no place in it', async () => {
-  bridge.listSource.mockResolvedValue({ ...listOf(item('rule/style', { notes: ['ChatGPT does not get it'] })), stays: ['the sandbox', 'the notify command'] })
+  bridge.listSource.mockResolvedValue({ ...listOf(item('rule/style', { notes: ['Comes without model'] })), stays: ['the sandbox', 'the notify command'] })
   await show(<SourcesPanel />)
-  expect(row('rule/style')).toContain('ChatGPT does not get it')
+  expect(row('rule/style')).toContain('Comes without model')
   expect(root.textContent).toContain('Stays only in Claude Code: the sandbox; the notify command.')
   await search('style')
   expect(root.textContent).not.toContain('Stays only')
