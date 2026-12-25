@@ -11,6 +11,7 @@ import type { DuckDBConnection } from '@duckdb/node-api'
 let dir: string
 let lc: typeof import('./lifecycle')
 let rollup: typeof import('./rollup')
+let marks: typeof import('./rollup-window')
 let db: DuckDBConnection
 
 const LEVELS = ['stats_rollup', 'stats_user_model', 'stats_user_hour', 'stats_user_hour_sessions', 'stats_session_live']
@@ -21,6 +22,7 @@ async function boot(): Promise<void> {
   vi.resetModules()
   lc = await import('./lifecycle')
   rollup = await import('./rollup')
+  marks = await import('./rollup-window')
   await lc.initStatsDb()
   db = await lc.getDb()
 }
@@ -60,7 +62,7 @@ async function transcript(
      VALUES (?, ?, ?, ?, ?, 3, ?, 100, 10, ?, ?)`,
     [uuid, sid, ts, type, type === 'assistant' ? 'claude-haiku-5-5' : null, out, mid, mid ? 'tok' : null] as never[],
   )
-  const m = rollup.markRowsDirtySql([uuid])
+  const m = marks.markRowsDirtySql([uuid])
   await db.run(m.sql, m.params)
 }
 
@@ -70,7 +72,7 @@ async function proxy(sid: string, mid: string, ts: string, out: number): Promise
      VALUES (?, ?, ?, 'claude-haiku-5-5', 3, ?, 100, 10, 0, 'tok', 'ann', 0)`,
     [mid, sid, ts, out] as never[],
   )
-  const m = rollup.markProxyDirtySql(mid)
+  const m = marks.markProxyDirtySql(mid)
   await db.run(m.sql, m.params)
 }
 

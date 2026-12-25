@@ -12,6 +12,8 @@ import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-prici
 let dir: string
 let lc: typeof import('./lifecycle')
 let rollup: typeof import('./rollup')
+let source: typeof import('./rollup-source')
+let levels: typeof import('./rollup-select')
 let q: typeof import('./stats-queries')
 let cards: typeof import('./cards-overview')
 let db: DuckDBConnection
@@ -37,6 +39,8 @@ beforeAll(async () => {
   vi.resetModules()
   lc = await import('./lifecycle')
   rollup = await import('./rollup')
+  source = await import('./rollup-source')
+  levels = await import('./rollup-select')
   q = await import('./stats-queries')
   cards = await import('./cards-overview')
   await lc.initStatsDb()
@@ -191,7 +195,7 @@ async function checkCards(range: 'all' | '30d' | '7d', zoneKey: keyof typeof ZON
   const single = await cards.cardsOverview(db, { range, tzOffsetMin: -offset, subject: 'user00' })
   expect(single.user00).toEqual(got.user00)
   // The per-hour path and the 15-minute path agree card for card (heatmap split included).
-  if (rollup.rollupReady()) expect(await cards.cardsOverview(db, { range, tz: zone, grain: 'bucket' })).toEqual(got)
+  if (source.rollupReady()) expect(await cards.cardsOverview(db, { range, tz: zone, grain: 'bucket' })).toEqual(got)
   const allOnly = await cards.cardsOverview(db, { range, tz: zone, subject: '*' })
   expect(allOnly['*']).toEqual(got['*'])
   const local = `(e.timestamp::TIMESTAMP + INTERVAL ${offset} MINUTE)` // neither zone has DST
@@ -273,14 +277,9 @@ async function checkSessions(user: string): Promise<void> {
 
 /** Every delta-maintained level equals its recompute from scratch. */
 async function checkDerived(): Promise<void> {
-  const l1 = `(${rollup.rollupSelect()})`
-  const levels: Array<[string, string]> = [
-    ['stats_user_model', rollup.userModelSelect(l1)],
-    ['stats_user_hour', rollup.userHourSelect(l1)],
-    ['stats_user_hour_sessions', rollup.userHourSessionsSelect(l1)],
-    ['stats_session_live', rollup.sessionLiveSelect(l1)],
-  ]
-  for (const [table, fresh] of levels) {
+  const l1 = `(${levels.rollupSelect()})`
+  const derived = Object.entries(levels.DERIVED).map(([table, { select }]) => [table, select(l1)])
+  for (const [table, fresh] of [...derived, ['stats_session_live', levels.sessionLiveSelect(l1)]]) {
     const diff = await all(
       `SELECT COUNT(*) AS n FROM ((SELECT * FROM ${table} EXCEPT ALL SELECT * FROM (${fresh}))
         UNION ALL (SELECT * FROM (${fresh}) EXCEPT ALL SELECT * FROM ${table}))`,
@@ -291,8 +290,8 @@ async function checkDerived(): Promise<void> {
 
 describe('stats rollup equals the raw-event formulas', () => {
   it('inline fallback (before the build) matches the raw oracle', async () => {
-    expect(rollup.rollupReady()).toBe(false)
-    expect(rollup.rollupBuildStatus()).toMatchObject({ ready: false, pct: 0 })
+    expect(source.rollupReady()).toBe(false)
+    expect(source.rollupBuildStatus()).toMatchObject({ ready: false, pct: 0 })
     await checkUsers()
     await checkOverview('all', null)
   }, 60_000)
@@ -327,8 +326,8 @@ describe('stats rollup equals the raw-event formulas', () => {
 
   it('background build is resumable and matches for every range and user', async () => {
     await rollup.startRollupBuild(() => lc.getDb())
-    expect(rollup.rollupReady()).toBe(true)
-    expect(rollup.rollupBuildStatus()).toMatchObject({ ready: true, pct: 100 })
+    expect(source.rollupReady()).toBe(true)
+    expect(source.rollupBuildStatus()).toMatchObject({ ready: true, pct: 100 })
     await checkDerived()
     await checkUsers()
     await checkSessions('user01')
@@ -342,7 +341,7 @@ describe('stats rollup equals the raw-event formulas', () => {
   }, 120_000)
 
   it('incremental refresh after sweeper/proxy writes equals a full recompute', async () => {
-    const before = rollup.rollupRevision()
+    const before = source.rollupRevision()
     const folder = join(dir, 'projects', 'slug')
     mkdirSync(folder, { recursive: true })
     const sid = (await all(`SELECT session_id FROM session_tokens WHERE deleted = 0 LIMIT 1`))[0]!.session_id as string
@@ -396,18 +395,18 @@ describe('stats rollup equals the raw-event formulas', () => {
       await sweeper.sweepOneByPath(join(folder, `${id}.jsonl`))
     }
     await rollup.drainRollup(() => lc.getDb())
-    expect(rollup.rollupRevision()).not.toBe(before)
+    expect(source.rollupRevision()).not.toBe(before)
     expect((await all('SELECT COUNT(*) AS n FROM stats_rollup_dirty'))[0]!.n).toBe(0n)
     const cols =
       'session_id, bucket, model, engine, long_prompt, events, user_msgs, assistant_msgs, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, last_ctx'
     const diff = await all(
-      `SELECT COUNT(*) AS n FROM ((SELECT ${cols} FROM stats_rollup EXCEPT ALL SELECT ${cols} FROM (${rollup.rollupSelect()}))
-        UNION ALL (SELECT ${cols} FROM (${rollup.rollupSelect()}) EXCEPT ALL SELECT ${cols} FROM stats_rollup))`,
+      `SELECT COUNT(*) AS n FROM ((SELECT ${cols} FROM stats_rollup EXCEPT ALL SELECT ${cols} FROM (${levels.rollupSelect()}))
+        UNION ALL (SELECT ${cols} FROM (${levels.rollupSelect()}) EXCEPT ALL SELECT ${cols} FROM stats_rollup))`,
     )
     if (diff[0]!.n !== 0n)
       console.log(
-        await all(`SELECT 'table' AS src, ${cols} FROM stats_rollup EXCEPT ALL SELECT 'table', ${cols} FROM (${rollup.rollupSelect()})
-          UNION ALL (SELECT 'fresh', ${cols} FROM (${rollup.rollupSelect()}) EXCEPT ALL SELECT 'fresh', ${cols} FROM stats_rollup)`),
+        await all(`SELECT 'table' AS src, ${cols} FROM stats_rollup EXCEPT ALL SELECT 'table', ${cols} FROM (${levels.rollupSelect()})
+          UNION ALL (SELECT 'fresh', ${cols} FROM (${levels.rollupSelect()}) EXCEPT ALL SELECT 'fresh', ${cols} FROM stats_rollup)`),
       )
     expect(diff[0]!.n).toBe(0n)
     await checkDerived()

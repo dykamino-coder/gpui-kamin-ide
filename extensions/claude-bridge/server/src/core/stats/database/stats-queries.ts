@@ -10,7 +10,7 @@
 // windows start at the UTC hour containing now − N days.
 
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { derivedSource, rollupReady, rollupSource } from './rollup'
+import { derivedSource, rollupReady, rollupSource } from './rollup-source'
 import type { EngineFilter } from '../engine-filter'
 import { type KeyedSpendRow, spendRows } from './engine-costs'
 import { rangeStart, type Range } from './stats-window'

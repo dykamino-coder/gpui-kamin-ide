@@ -5,7 +5,7 @@
 
 import type { DuckDBConnection } from '@duckdb/node-api'
 import type { EngineFilter } from '../engine-filter'
-import { rollupSource } from './rollup'
+import { rollupSource } from './rollup-source'
 import { usageOwner } from './usage-owner'
 import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 import type { SpendRow } from '../../dashboard/controllers/engine-spend'

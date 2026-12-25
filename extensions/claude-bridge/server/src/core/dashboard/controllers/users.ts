@@ -119,7 +119,7 @@ export function registerUserRoutes(api: Hono): void {
     const engine = parseEngineFilter(c.req.query('engine'))
     // Rollup read model (stats-queries.ts), served stale-while-revalidate
     // across rollup revisions; live PTY counts are layered on per request.
-    const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup')
+    const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup-source')
     const build = rollupBuildStatus()
     if (!build.ready) c.header('X-Stats-Building', String(build.pct))
     const now = Date.now()

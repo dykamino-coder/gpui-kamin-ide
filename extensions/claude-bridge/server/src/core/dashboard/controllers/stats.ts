@@ -1,35 +1,21 @@
-// ============================================================================
-// Dashboard stats & request history endpoints
-// ============================================================================
+// Dashboard usage statistics endpoints
 
-import type { Context, Hono } from 'hono'
-import fsp from 'node:fs/promises'
-import { issueJsonlDownload, jsonlAttachment, jsonlExportCaller, JsonlExportBusy } from '../jsonl-download'
-import path from 'path'
-import { parseDeleteFilter } from './request-log'
-import { getUserTimeSeries } from '../../stats/database/aggregates'
-import { clearAll, clearTelemetryForUser, deleteUserRequests } from '../../stats/database/crud'
+import type { Hono } from 'hono'
 import { getAllSessions } from '../../pty/session-manager'
-import { apiUserName, denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
-import { nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
-import { ADMIN_ENGINES } from '../../engine/engines'
-import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
-import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-window'
+import { getUserTimeSeries } from '../../stats/database/aggregates'
 import type { CardData } from '../../stats/database/cards-overview'
-import { warnLog } from '../../logging'
+import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
+import { rollupReady, rollupRevision } from '../../stats/database/rollup-source'
+import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-window'
+import { parseEngineFilter } from '../../stats/engine-filter'
+import { apiUserName, denyApiToken } from '../authz'
+import { registerErrorStatsRoutes } from './error-stats'
+import { registerHistoryDeleteRoutes } from './history-delete'
 import { registerSessionDeleteRoute } from './session-delete'
+import { registerSessionJsonlRoutes } from './session-jsonl'
+import { registerSessionListRoute } from './session-list'
+import { rollupBuilding, sweepThrottled } from './stats-freshness'
 import { userUsage } from './user-usage'
-
-/** Resolve the owning user_name for a sessionId (session_tokens is the
- *  authoritative owner map). Returns undefined if unknown. */
-async function sessionOwner(sessionId: string): Promise<string | undefined> {
-  const { getDb } = await import('../../stats/database/lifecycle')
-  const db = await getDb()
-  const row = (
-    await db.runAndReadAll(`SELECT user_name FROM session_tokens WHERE session_id = ? LIMIT 1`, [sessionId])
-  ).getRowObjects()[0] as { user_name?: string } | undefined
-  return row?.user_name
-}
 
 // Coalesce concurrent cold reads and bound both caches, including arbitrary
 // chart ranges. After 30 seconds wait for a new result on these routes.
@@ -43,28 +29,6 @@ const cardsCache = createRevisionCache<Record<string, CardData>>({ max: dashboar
 /** Bench/test hook: drop cached overview answers. */
 export function clearOverviewCache(): void {
   clearRevisionCaches()
-}
-
-// Request-triggered catch-up sweeps used to run on EVERY stats request.
-// The background sweeper already runs every 5 min — throttle the extra
-// per-request kick so a burst of dashboard opens can't stack sweeps on
-// top of the heavy scans they're waiting for.
-let lastRequestSweepAt = 0
-function sweepThrottled(sweepAll: () => Promise<unknown>): void {
-  const now = Date.now()
-  if (now - lastRequestSweepAt < 60_000) return
-  lastRequestSweepAt = now
-  sweepAll().catch((error) => {
-    warnLog('dashboard catch-up sweep failed', { error: String(error) })
-  })
-}
-
-/** Build progress while the one-time rollup build runs, else null. Until then
- *  stats readers answer with this status instead of scanning raw events. */
-async function rollupBuilding() {
-  const { rollupBuildStatus } = await import('../../stats/database/rollup')
-  const s = rollupBuildStatus()
-  return s.ready ? null : s
 }
 
 export function registerStatsRoutes(api: Hono): void {
@@ -107,39 +71,6 @@ export function registerStatsRoutes(api: Hono): void {
     })
   })
 
-  // DELETE /api/dashboard/requests -- clear ALL history (requests + stored telemetry) for
-  // every user. Admin-only destructive op.
-  api.delete('/api/dashboard/requests', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    // One transaction over every history table: all cleared or none.
-    await clearAll()
-    return c.json({ ok: true })
-  })
-
-  // DELETE /api/dashboard/requests/filter -- delete by filter. A per-user token
-  // may only clear its OWN userName; admin may target anyone.
-  api.delete('/api/dashboard/requests/filter', async (c) => {
-    // Здесь и была потеря данных: фильтр «пользователь + ошибки» сужал только
-    // устаревшую таблицу, а затем стирал ВСЕ события и метрики пользователя.
-    // Записи телеметрии статус отдельным полем не хранят, поэтому такой фильтр
-    // отвергается — молча проигнорированный фильтр в запросе на УДАЛЕНИЕ и
-    // есть потеря данных (INC-2026-0016).
-    const parsed = parseDeleteFilter({
-      userName: c.req.query('userName'),
-      status: c.req.query('status'),
-      endpoint: c.req.query('endpoint'),
-    })
-    if (!parsed.ok) return c.json({ error: parsed.error }, 400)
-    const { userName } = parsed.value
-    const denied = denyForeignUser(c, userName)
-    if (denied) return denied
-    const legacy = await deleteUserRequests(userName)
-    const telemetry = await clearTelemetryForUser(userName)
-    // Счёт описывает то, что действительно удалено, по каждому набору.
-    return c.json({ ok: true, deleted: legacy + telemetry.events, ...telemetry, legacy })
-  })
-
   // GET /api/dashboard/stats/timeseries -- user usage over time
   // (jsonl_events × session_tokens, deleted=0). The background sweeper
   // (`startJsonlSweeper`) keeps DuckDB hot every 5 min; we fire one
@@ -150,8 +81,7 @@ export function registerStatsRoutes(api: Hono): void {
   api.get('/api/dashboard/stats/timeseries', async (c) => {
     const denied = denyApiToken(c)
     if (denied) return denied
-    const { sweepAll } = await import('../../stats/jsonl-sweeper')
-    sweepThrottled(sweepAll)
+    sweepThrottled()
     const period = (c.req.query('period') || 'day') as 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
     const days = parseInt(c.req.query('days') || '0', 10)
     const engine = parseEngineFilter(c.req.query('engine'))
@@ -180,9 +110,8 @@ export function registerStatsRoutes(api: Hono): void {
   //   effectiveInputTokens = input + cache_read + cache_write  (no output)
   api.get('/api/dashboard/stats/overview', async (c) => {
     const { getDb } = await import('../../stats/database/lifecycle')
-    const { sweepAll } = await import('../../stats/jsonl-sweeper')
-    sweepThrottled(sweepAll)
-    const building = await rollupBuilding()
+    sweepThrottled()
+    const building = rollupBuilding()
     if (building) {
       c.header('Retry-After', '5')
       return c.json({ error: `Statistics are being prepared (${building.pct}%)`, building }, 503)
@@ -200,7 +129,6 @@ export function registerStatsRoutes(api: Hono): void {
     const tzOffsetMin = zoneOffset(Number.isFinite(tzRaw) ? tzRaw : 0)
     const engine = parseEngineFilter(c.req.query('engine'))
     // Keyed by the rollup revision: a refresh of any session invalidates it.
-    const { rollupRevision } = await import('../../stats/database/rollup')
     const { legacyOverview, rangeStart } = await import('../../stats/database/stats-queries')
     const now = Date.now()
     const key = JSON.stringify([rollupRevision(), range, rangeStart(range, now), tokenId, compact, tzOffsetMin, engine])
@@ -227,12 +155,11 @@ export function registerStatsRoutes(api: Hono): void {
       'all' | '30d' | '7d'
     const tz = c.req.query('tz') || null
     const tzOffsetMin = parseInt(c.req.query('tzOffset') || '0', 10) || 0
-    const { rollupRevision, rollupReady } = await import('../../stats/database/rollup')
     const { getDb } = await import('../../stats/database/lifecycle')
     const { cardsOverview } = await import('../../stats/database/cards-overview')
     const engine = parseEngineFilter(c.req.query('engine'))
     const ready = rollupReady()
-    const building = await rollupBuilding()
+    const building = rollupBuilding()
     if (building) return c.json({ revision: rollupRevision(), ready, range, building })
     const query = { range, tz, tzOffsetMin, subject, engine, now: Date.now() }
     const zone = cardZone(query)
@@ -246,251 +173,9 @@ export function registerStatsRoutes(api: Hono): void {
     return c.json({ revision: hit.revision, ready, range, cards: hit.data })
   })
 
-  // ── GET /api/dashboard/tokens/:tokenId/sessions
-  //    Per-token sessions list — JOINed against session_tokens.deleted=0
-  //    so the list stays consistent with the Sessions counter on the
-  //    overview endpoint and with the client's savedSessions sidebar.
-  //    Each row carries enough metadata to render a card: human title
-  //    (CLI's `summary` entry, or first user message), counts of user /
-  //    assistant / compact (summary) entries, total tokens, model.
-  //    Served from the per-session rollup level (stats_session_live, looked
-  //    up by its `u` index), newest first. `limit` + `before` (the previous
-  //    page's last `lastActivityAt`) page the list; `total` is the full count.
-  api.get('/api/dashboard/tokens/:tokenId/sessions', async (c) => {
-    const denied = denyForeignSubject(c, c.req.param('tokenId'))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const { sweepAll } = await import('../../stats/jsonl-sweeper')
-    sweepThrottled(sweepAll)
-    const tokenId = c.req.param('tokenId')
-    const building = await rollupBuilding()
-    if (building) return c.json({ tokenId, sessions: [], total: 0, building })
-    const db = await getDb()
-    const limitRaw = parseInt(c.req.query('limit') || '0', 10)
-    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 5000) : 0
-    const before = c.req.query('before') || null
-    // Live PTY sessions hold the real cwd in memory — use them as a
-    // fallback for historical session_tokens rows that pre-date the
-    // `cwd` column migration.
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const liveCwdByConvId = new Map<string, string>()
-    for (const ps of getAllSessions()) {
-      if (ps.cliConversationId && ps.cwd) liveCwdByConvId.set(ps.cliConversationId, ps.cwd)
-    }
-    const { userSessionsPage } = await import('../../stats/database/stats-queries')
-    const { rows, total } = await userSessionsPage(db, tokenId, { limit, before, engine })
-
-    // All metadata (title, compact_boundaries, last_context,
-    // pre_boundary_snapshots, context_tokens) is persisted in
-    // session_tokens by the sweeper as JSONL is read incrementally.
-    // Endpoint is PURE SQL — no file IO at request time. Download
-    // endpoint (`/sessions/:id/jsonl`) handles missing-file 404 itself.
-
-    function folderFromPath(filePath: string | null): string | null {
-      if (!filePath) return null
-      const slug = path.basename(path.dirname(filePath))
-      const uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
-      const matches = slug.match(uuidRe) ?? []
-      if (matches.length === 0) return null
-      const idx = slug.indexOf(matches[0]!) + matches[0]!.length
-      let tail = slug.slice(idx).replace(/^-/, '')
-      if (matches.length >= 2) {
-        const sessionUuid = matches[matches.length - 1]!
-        const sIdx = tail.indexOf(sessionUuid)
-        if (sIdx >= 0) tail = tail.slice(0, sIdx).replace(/-+$/, '')
-      }
-      return tail || null
-    }
-
-    const sessions = rows.map((r) => ({
-      sessionId: r.session_id,
-      title: r.session_title,
-      folder: r.session_cwd || liveCwdByConvId.get(r.session_id) || folderFromPath(r.file_path),
-      startedAt: r.started_at,
-      lastActivityAt: r.last_activity_at,
-      engines: String(r.engines ?? 'claude')
-        .split(',')
-        .filter(Boolean)
-        .sort(),
-      userMessages: Number(r.user_messages ?? 0),
-      assistantMessages: Number(r.assistant_messages ?? 0),
-      compactCount: Number(r.session_compact_boundaries ?? 0),
-      inTokens: Number(r.in_tokens ?? 0),
-      cacheReadTokens: Number(r.cache_read_tokens ?? 0),
-      cacheWriteTokens: Number(r.cache_write_tokens ?? 0),
-      outTokens: Number(r.out_tokens ?? 0),
-      contextTokens: Number(r.session_context_tokens ?? r.session_last_context ?? 0),
-      model: r.model,
-      jsonlPath: r.file_path,
-      // We optimistically claim availability when the offset table has
-      // a path entry. If the file was rm'd externally, the download
-      // endpoint returns 404 — UI will gracefully handle that.
-      jsonlAvailable: !!r.file_path,
-    }))
-    const last = rows.at(-1)
-    const next = limit && rows.length === limit && last ? `${last.last_activity_at}|${last.session_id}` : null
-    return c.json({ tokenId, sessions, total, next })
-  })
-
-  // Preserve the authenticated fetch API, now with a bounded byte stream.
-  const jsonlPath = async (c: Context, sessionId: string): Promise<string | Response> => {
-    const denied = denyForeignUser(c, await sessionOwner(sessionId))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const row = (
-      await db.runAndReadAll(`SELECT file_path FROM jsonl_offsets WHERE file_path LIKE '%/' || ? || '.jsonl' LIMIT 1`, [
-        sessionId,
-      ])
-    ).getRowObjects()[0] as { file_path: string } | undefined
-    return row?.file_path ?? c.json({ error: 'JSONL not available — file deleted' }, 404)
-  }
-  const attachment = async (c: Context, requireGrant: boolean) => {
-    const sessionId = c.req.param('sessionId')!
-    if (requireGrant && c.get('jsonlDownloadSession') !== sessionId)
-      return c.json({ error: 'Download authorization required' }, 401)
-    // Ownership is rechecked when the one-use grant is consumed, not only issued.
-    const resolved = await jsonlPath(c, sessionId)
-    if (resolved instanceof Response) return resolved
-    try {
-      return await jsonlAttachment(
-        resolved,
-        sessionId,
-        c.get('jsonlExportCaller') ?? jsonlExportCaller(c),
-        c.req.raw.signal,
-      )
-    } catch (error) {
-      if (error instanceof JsonlExportBusy) return c.json({ error: error.message }, 429)
-      warnLog('dashboard JSONL export failed', { error: String(error) })
-      return c.json({ error: 'JSONL not available — file deleted or unreadable' }, 404)
-    }
-  }
-  api.get('/api/dashboard/sessions/:sessionId/jsonl', (c) => attachment(c, false))
-  api.get('/api/dashboard/sessions/:sessionId/jsonl-download', (c) => attachment(c, true))
-  api.post('/api/dashboard/sessions/:sessionId/jsonl-download', async (c) => {
-    const sessionId = c.req.param('sessionId')
-    const resolved = await jsonlPath(c, sessionId)
-    if (resolved instanceof Response) return resolved
-    try {
-      if (!(await fsp.stat(resolved)).isFile()) throw new Error('not a file')
-    } catch (error) {
-      warnLog('dashboard JSONL download unavailable', { error: String(error) })
-      return c.json({ error: 'JSONL not available — file deleted' }, 404)
-    }
-    const url = issueJsonlDownload(c, sessionId)
-    if (!url) return c.json({ error: 'Export busy; try again shortly' }, 429)
-    c.header('Cache-Control', 'no-store')
-    return c.json({ url })
-  })
-
+  registerHistoryDeleteRoutes(api)
+  registerSessionListRoute(api)
+  registerSessionJsonlRoutes(api)
   registerSessionDeleteRoute(api)
-
-  // ── GET /api/dashboard/errors/count — total + last 24h count
-  api.get('/api/dashboard/errors/count', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const since = new Date(Date.now() - 86_400_000).toISOString()
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const rows = (
-      await db.runAndReadAll(
-        `SELECT
-         COALESCE(engine, 'claude') AS engine,
-         COUNT(*) AS total,
-         SUM(CASE WHEN timestamp >= ? THEN 1 ELSE 0 END) AS last24h,
-         MAX(timestamp) AS last_at
-       FROM api_errors WHERE TRUE${nullableEngineClause('engine', engine)}
-       GROUP BY COALESCE(engine, 'claude')`,
-        [since],
-      )
-    ).getRowObjects()
-    const byEngine: Record<string, number> = Object.fromEntries(ADMIN_ENGINES.map((e) => [e.id, 0]))
-    let total = 0
-    let last24h = 0
-    let lastAt: string | null = null
-    for (const row of rows) {
-      const count = Number(row.total ?? 0)
-      byEngine[String(row.engine)] = count
-      total += count
-      last24h += Number(row.last24h ?? 0)
-      const at = row.last_at == null ? null : String(row.last_at)
-      if (at && (!lastAt || at > lastAt)) lastAt = at
-    }
-    return c.json({ total, last24h, lastAt, byEngine })
-  })
-
-  // ── GET /api/dashboard/errors/timeseries?period=hour|day&days=N
-  // Returns per-period error counts for the chart in the errors modal.
-  // Same shape as /stats/timeseries but no per-user split — just count
-  // bucketed by UTC hour/day so the client can re-bucket into local TZ.
-  api.get('/api/dashboard/errors/timeseries', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const period = (c.req.query('period') || 'day') as 'hour' | 'day'
-    const days = parseInt(c.req.query('days') || '7', 10)
-    const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString()
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const groupCol =
-      period === 'hour'
-        ? `strftime(timestamp::TIMESTAMP, '%Y-%m-%d') || ' ' || strftime(timestamp::TIMESTAMP, '%H')`
-        : `strftime(timestamp::TIMESTAMP, '%Y-%m-%d')`
-    const rows = (
-      await db.runAndReadAll(
-        `SELECT ${groupCol} AS period, COUNT(*) AS cnt,
-        SUM(CASE WHEN error_type = 'ConnectionRefused' THEN 1 ELSE 0 END) AS connection_refused,
-        SUM(CASE WHEN error_type LIKE '%timeout%' OR error_type LIKE '%Timeout%' THEN 1 ELSE 0 END) AS timeouts,
-        SUM(CASE WHEN error_type IN ('429') OR error_type LIKE '%rate%' THEN 1 ELSE 0 END) AS rate_limited
-       FROM api_errors
-       WHERE timestamp >= ?${nullableEngineClause('engine', engine)}
-       GROUP BY period
-       ORDER BY period ASC`,
-        [sinceIso],
-      )
-    ).getRowObjects()
-    return c.json(
-      rows.map((r) => ({
-        period: String(r.period),
-        count: Number(r.cnt ?? 0),
-        connectionRefused: Number(r.connection_refused ?? 0),
-        timeouts: Number(r.timeouts ?? 0),
-        rateLimited: Number(r.rate_limited ?? 0),
-      })),
-    )
-  })
-
-  // ── GET /api/dashboard/errors/recent?limit=50 — most recent errors
-  api.get('/api/dashboard/errors/recent', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const limit = Math.min(500, parseInt(c.req.query('limit') || '50', 10))
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const rows = (
-      await db.runAndReadAll(
-        `SELECT timestamp, session_id, user_name, error_type, url, attempt, max_attempts, retry_ms, raw,
-         COALESCE(engine, 'claude') AS engine
-       FROM api_errors WHERE TRUE${nullableEngineClause('engine', engine)}
-       ORDER BY timestamp DESC LIMIT ?`,
-        [limit],
-      )
-    ).getRowObjects()
-    return c.json(
-      rows.map((r) => ({
-        timestamp: String(r.timestamp),
-        sessionId: r.session_id,
-        userName: r.user_name,
-        engine: r.engine,
-        errorType: r.error_type,
-        url: r.url,
-        attempt: Number(r.attempt ?? 0),
-        maxAttempts: Number(r.max_attempts ?? 0),
-        retryMs: Number(r.retry_ms ?? 0),
-        raw: r.raw,
-      })),
-    )
-  })
+  registerErrorStatsRoutes(api)
 }

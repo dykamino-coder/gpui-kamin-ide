@@ -60,7 +60,7 @@
   "[\"src/core/stats/database/lifecycle.ts\",\"exports\",\"dbCallsInFlight\"]",
   "[\"src/core/stats/database/lifecycle.ts\",\"exports\",\"getDbByIndex\"]",
   "[\"src/core/stats/database/rollup.ts\",\"exports\",\"resetStatsRollup\"]",
-  "[\"src/core/stats/database/rollup.ts\",\"exports\",\"touchRollupRevision\"]",
+  "[\"src/core/stats/database/rollup-source.ts\",\"exports\",\"touchRollupRevision\"]",
   "[\"src/core/stats/database/synthetic-stats.ts\",\"files\"]",
   "[\"src/core/stats/database/write-lock.ts\",\"exports\",\"configureStatsWriteQueue\"]",
   "[\"src/core/stats/database/write-lock.ts\",\"exports\",\"droppedStatsWrites\"]",

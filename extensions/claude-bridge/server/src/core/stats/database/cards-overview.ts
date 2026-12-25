@@ -13,7 +13,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { engineRollupStats, type EngineRollupStats } from './stats-queries'
 import { rangeStart, cardZone, type Range } from './stats-window'
-import { derivedSource, rollupReady, rollupSource } from './rollup'
+import { derivedSource, rollupReady, rollupSource } from './rollup-source'
 import type { EngineFilter } from '../engine-filter'
 
 export interface CardData {

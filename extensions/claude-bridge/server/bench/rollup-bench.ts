@@ -93,10 +93,11 @@ async function bench(dir: string, runs: number): Promise<void> {
   console.log(`open ${(performance.now() - t0).toFixed(0)} ms`)
   if (process.env.BENCH_BUILD) {
     const rollup = await import('../src/core/stats/database/rollup')
+    const { rollupReady } = await import('../src/core/stats/database/rollup-source')
     const b0 = performance.now()
     // An already-built rollup is reset so the build is timed from scratch.
     // BENCH_KEEP=1 keeps a built rollup (drain timings only).
-    if (rollup.rollupReady() && !process.env.BENCH_KEEP) await rollup.resetStatsRollup(await lc.getDb())
+    if (rollupReady() && !process.env.BENCH_KEEP) await rollup.resetStatsRollup(await lc.getDb())
     await rollup.startRollupBuild()
     console.log(`rollup build ${(performance.now() - b0).toFixed(0)} ms`)
     const db = await lc.getDb()
@@ -271,7 +272,7 @@ async function endpoints(
     return res
   }
   const { clearOverviewCache } = (await import('../src/core/dashboard/controllers/stats')) as any
-  const touch = ((await import('../src/core/stats/database/rollup')) as any).touchRollupRevision as
+  const touch = ((await import('../src/core/stats/database/rollup-source')) as any).touchRollupRevision as
     (() => void) | undefined
   for (const [name, url] of urls) {
     const cells: string[] = []
@@ -310,7 +311,8 @@ async function duringBuild(
 ): Promise<void> {
   const { monitorEventLoopDelay } = await import('perf_hooks')
   const rollup = await import('../src/core/stats/database/rollup')
-  if (rollup.rollupReady()) await rollup.resetStatsRollup(await lc.getDb())
+  const { rollupReady } = await import('../src/core/stats/database/rollup-source')
+  if (rollupReady()) await rollup.resetStatsRollup(await lc.getDb())
   const lag = monitorEventLoopDelay({ resolution: 10 })
   lag.enable()
   const b0 = performance.now()
