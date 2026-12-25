@@ -1,8 +1,7 @@
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
-import { workedMs, workedText, type TurnStepsEntry as Fold } from './turn-steps'
 import { JsonlEntry } from './JsonlEntry'
 import { StepExpansion } from './step-expansion'
 

@@ -5,7 +5,7 @@ import { showToast } from '../../signals/toasts'
 import { useBridge } from '../../hooks/useBridge'
 import { compactSegmentsFor, segmentIndexFor } from '../../signals/compact-segments'
 import { collectSessionDiag, getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
-import { getRenderModel } from '../jsonl-viewer/derived-cache'
+import { getRenderModel } from '../../signals/render-models'
 import { getChatWindowDiag } from '../jsonl-viewer/chat-window-diag'
 
 interface DiagnosticButtonProps {

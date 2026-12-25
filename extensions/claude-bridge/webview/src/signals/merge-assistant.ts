@@ -1,5 +1,5 @@
 import type { JsonlEntryData } from '../types/jsonl'
-import { contentWithThinkingDuration } from '../components/jsonl-viewer/thinking-duration'
+import { contentWithThinkingDuration } from '@kamin/bridge-client/chat-view'
 import * as parts from '@kamin/bridge-client/transcript'
 
 // A CLI message is persisted as one UUID-bearing row per content block. The

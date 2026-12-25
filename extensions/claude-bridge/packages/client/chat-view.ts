@@ -1,0 +1,33 @@
+// @kamin/bridge-client/chat-view — what a chat shows of its stored rows, without
+// drawing it: the records of one message as one row, calls in bursts, the rows the
+// reader never sees left out, the steps of each turn folded with the time it worked.
+// A public entry of its own, covered by CLIENT_API_VERSION like the root entry.
+// Bridge's own page draws exactly these rows.
+export type { ChatBlock, ChatRow, ChatRowMessage, MessageUsage } from './view/chat-row.js'
+
+// A segment of the chat as its rows, kept while nothing but live text changes.
+export { RenderModels, archiveModel, type RenderModel } from './view/render-model.js'
+export { displayRows, type DisplayRows, type TurnBoundaryContext } from './view/display-rows.js'
+export { buildToolResultMap, foldToolResultsInto, resultChars, ToolResults, type PrependedSince, type ToolResult, type ToolResultMap } from './view/tool-results.js'
+export {
+  entryIsVisible, groupChatSegment, isApiErrorEntry, isInterruptUserEntry, isSkippedUserEntry,
+  type CompactSegmentRange, type VisibilityCtx,
+} from './view/visible-rows.js'
+export { groupConsecutiveToolCalls, mergeAssistantEntriesByMessageId, surfaceNarrationThinking } from './view/group-rows.js'
+export { isCommandAnswer, mergeConsecutiveCliEntries } from './view/cli-command-merge.js'
+
+// The steps of a turn, folded.
+export { foldTurnSteps, isTurnSteps, workedMs, TURN_STEPS, type CardWaits, type FoldOptions, type TurnSteps, type TurnStepsEntry } from './view/turn-steps.js'
+export { blocks as rowBlocks, isPromptRow, members, stepLabel, toolUses, workedText } from './view/turn-step-rows.js'
+export { contentWithThinkingDuration } from './view/thinking-duration.js'
+export { separateThinkingRows } from './view/thinking-rows.js'
+
+// What one row is.
+export {
+  isCaveatOnlyEntry, isSyntheticUserText, isToolOnlyAssistantEntry, isToolResultEntry, isVisibleAttachment,
+  prettyToolName, RENDERABLE_ENTRY_TYPES, toolNamesInEntry,
+} from './view/row-kinds.js'
+export { isReaderTool } from './view/reader-tools.js'
+export { assistantHasVisibleContent, compactSummaryText, systemEntryDraws, toolGroupDraws } from './view/entry-draws.js'
+export { turnEndNotice, type TurnEndAction, type TurnEndNotice } from './view/turn-end-notice.js'
+export { turnRetry, type TurnRetry } from './view/turn-retry.js'

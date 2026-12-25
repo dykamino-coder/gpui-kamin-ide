@@ -23,7 +23,7 @@ export function switchTurnSnapshot(entries: readonly JsonlEntryData[]): { turnId
     if (type !== 'assistant' || isSidechain || !message?.id) continue
     // Match readShown on the server. Tool inputs, images and thinking can dwarf the text.
     const content = typeof message.content === 'string' ? message.content :
-      message.content.flatMap(block => block.type === 'text' && block.text ? [block.text] : []).join('')
+      (message.content ?? []).flatMap(block => block.type === 'text' && block.text ? [block.text] : []).join('')
     if (content) shown.push({ type, uuid, timestamp, message: { role: 'assistant', id: message.id, content } })
   }
   return { turnId: boundary?.uuid ?? boundary?.submissionId ?? 'empty', entries: shown }

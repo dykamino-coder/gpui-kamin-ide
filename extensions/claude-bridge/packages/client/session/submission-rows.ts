@@ -21,7 +21,7 @@ export interface PendingSubmission extends SubmissionUpdate {
 }
 
 interface OrderedRow {
-  timestamp?: string
+  timestamp?: string | undefined
   _ord?: number
   __streaming?: boolean
   localCommand?: boolean

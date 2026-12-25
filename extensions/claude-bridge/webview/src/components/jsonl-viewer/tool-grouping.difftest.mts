@@ -11,8 +11,8 @@
 //
 // Run: from the kamin-ide repo root →  npx tsx <abs path to this file>
 
-import { groupConsecutiveToolCalls, NON_RENDERING_ENTRY_TYPES, isVisibleAttachment, isToolOnlyAssistantEntry } from './utils.ts'
-import { entryIsVisible } from './prepare-jsonl-entries.ts'
+import { groupConsecutiveToolCalls, NON_RENDERING_ENTRY_TYPES, isVisibleAttachment, isToolOnlyAssistantEntry } from '@kamin/bridge-client/chat-view'
+import { entryIsVisible } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 let failures = 0

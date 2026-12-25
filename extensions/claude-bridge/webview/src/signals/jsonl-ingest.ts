@@ -2,7 +2,7 @@
 // and an archived segment shown in place of the window.
 import { isChatStoredEntry, minimumOrdinal, orderEntries } from '@kamin/bridge-client/transcript'
 import type { JsonlEntryData } from '../types/jsonl'
-import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
+import { dropRenderModelCache } from './render-models'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { heldConversation } from './archived-view'
 import { trimHeavyToolResults } from './heavy-tool-result'

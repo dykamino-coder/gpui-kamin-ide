@@ -26,6 +26,7 @@ export default {
       '@kamin/bridge-client/protocol': fileURLToPath(new URL('../packages/client/protocol.ts', import.meta.url)),
       '@kamin/bridge-client/http': fileURLToPath(new URL('../packages/client/http.ts', import.meta.url)),
       '@kamin/bridge-client/transcript': fileURLToPath(new URL('../packages/client/transcript.ts', import.meta.url)),
+      '@kamin/bridge-client/chat-view': fileURLToPath(new URL('../packages/client/chat-view.ts', import.meta.url)),
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
       '@kamin/bridge-client/transport': fileURLToPath(new URL('../packages/client/transport', import.meta.url)),

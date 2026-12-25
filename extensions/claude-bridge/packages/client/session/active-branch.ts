@@ -8,7 +8,7 @@ export interface BranchRow extends TranscriptUserRow {
   parentUuid?: string | null
   __streaming?: boolean
   subtype?: string
-  timestamp?: string
+  timestamp?: string | undefined
   /** On a compact boundary: the last row of the conversation it summarises. */
   logicalParentUuid?: string | null
   compactMetadata?: {

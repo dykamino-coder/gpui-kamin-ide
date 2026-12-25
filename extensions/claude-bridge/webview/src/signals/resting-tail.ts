@@ -3,8 +3,8 @@
 // away, as after a reload, so a chat left open for a week costs what a freshly
 // opened one does. Records differ in size by a factor of thousands (one edit of
 // a long file is tens of kilobytes), so both their number and size are bounded.
-import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
-import { isPromptRow } from '../components/jsonl-viewer/turn-step-rows'
+import { dropRenderModelCache } from './render-models'
+import { isPromptRow } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
 import { segmentIndexByTab } from './all-segments'
 import { heldConversation } from './archived-view'
