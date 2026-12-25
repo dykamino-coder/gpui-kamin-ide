@@ -137,7 +137,7 @@ it('anchors a newly prepended archive page once without jumping back out of a re
       { type: 'system', subtype: 'hook_response', uuid: 'archived-hook', _pos: 320, content: 'Archived hook' },
     ] })
   })
-  panel.scrollTop = 20
+  panel.scrollTop = 0
   act(() => render(<ArchivePages tab={TAB} before={500} />, root))
   const page = root.querySelector<HTMLElement>('[data-cursor="500"]')!
   vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => ({ height }) as DOMRect)
@@ -148,7 +148,8 @@ it('anchors a newly prepended archive page once without jumping back out of a re
     value: () => ({ height: page.style.height ? parseFloat(page.style.height) : 1 + height }),
   })
   reply()
-  expect(panel.scrollTop).toBe(320)
+  // At zero the browser does not hold the place.
+  expect(panel.scrollTop).toBe(300)
   intersect(page, false)
   panel.scrollTop = 0
   intersect(page, true)

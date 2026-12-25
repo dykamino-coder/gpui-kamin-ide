@@ -26,7 +26,7 @@ pub fn start(tx: Sender<ShellEvent>) {
     let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&cache_dir);
 
-    let state = HostState::default();
+    let state = crate::shutdown::host().clone();
     let state_for_reconnect = state.clone();
     let tx_endpoint = tx;
 
