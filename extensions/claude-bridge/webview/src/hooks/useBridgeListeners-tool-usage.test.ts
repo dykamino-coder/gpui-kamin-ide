@@ -45,3 +45,19 @@ it.each(['chat', 'console', 'plan', 'todos', 'agents', 'toolsUsage'] as const)(
     expect(toolUsageForTab('fixture').map(tool => tool.count)).toEqual(panel === 'toolsUsage' ? [1] : [])
   },
 )
+
+it('a closed tab takes its counts with it', () => {
+  const listeners = new Map<string, (...args: any[]) => void>()
+  const bridge = new Proxy({}, {
+    get: (_, name: string) => name.startsWith('on')
+      ? (listener: (...args: any[]) => void) => { listeners.set(name, listener); return () => {} }
+      : () => Promise.resolve(name === 'listTabs' ? [] : null),
+  }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'toolsUsage')
+  listeners.get('onJsonlEntries')!('fixture', [{ type: 'assistant', uuid: 'entry', message: {
+    role: 'assistant', content: [{ type: 'tool_use', name: 'Read', id: 'tool-1', input: {} }],
+  } }])
+  expect(toolUsageSeenCount('fixture')).toBe(1)
+  listeners.get('onTabClosed')!('fixture')
+  expect(toolUsageSeenCount('fixture')).toBe(0)
+})
