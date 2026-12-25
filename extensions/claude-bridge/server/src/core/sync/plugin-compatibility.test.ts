@@ -162,3 +162,20 @@ it('lists the fields of a ChatGPT-format plugin that no engine gets', async () =
   write('dave/user/plugins/apps/.claude-plugin/plugin.json', JSON.stringify({ name: 'apps' }))
   expect((await pluginCompatibility('dave')).plugins[0]!.notCarried).toBeUndefined()
 })
+
+it('says which engine a hook is for when the plugin declares it for that one only', async () => {
+  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-compat-'))
+  const Stop = [{ hooks: [{ type: 'command', command: 'node only.mjs' }], engines: ['codex'] }]
+  write(
+    'alice/user/plugins.json',
+    JSON.stringify([{ id: 'kit@market', dirName: 'kit', sourceRoot: '/src/kit', hooks: { Stop } }]),
+  )
+  write('alice/user/plugins/kit/.claude-plugin/plugin.json', JSON.stringify({ name: 'kit' }))
+  const [kit] = (await pluginCompatibility('alice')).plugins
+  const reason = 'the plugin declares it for ChatGPT only'
+  expect(kit!.hooks[0]!.engines).toEqual({
+    claude: { runs: false, reason },
+    codex: { runs: true },
+    antigravity: { runs: false, reason },
+  })
+})

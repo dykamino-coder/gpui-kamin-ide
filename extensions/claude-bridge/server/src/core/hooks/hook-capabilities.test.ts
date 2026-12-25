@@ -4,6 +4,27 @@ import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS 
 
 describe('hook portability never rejects a chat', () => {
   const engines = ['claude', 'codex', 'antigravity'] as const
+  it('keeps the hooks a plugin declares for one engine out of the others without a notice', () => {
+    const handler = { type: 'command' as const, command: 'node start.mjs' }
+    const engines = ['codex' as const]
+    const settings = { SessionStart: [{ hooks: [handler], engines }] }
+    const plugin = {
+      kind: 'plugin' as const,
+      pluginId: 'both@shop',
+      manifestPath: 'plugin.json',
+      client: true as const,
+      engines,
+    }
+    const [codex, claude] = [
+      selectEngineHooks('codex', settings, plugin),
+      selectEngineHooks('claude', settings, plugin),
+    ]
+    expect(codex.hooks.SessionStart).toEqual([{ hooks: [handler] }])
+    expect([claude.hooks, claude.notices, [...claude.elsewhere]]).toEqual([{}, [], [[handler, ['codex']]]])
+    // Only a plugin's manifest says this: in a person's own settings it means nothing.
+    expect(selectEngineHooks('claude', settings, { kind: 'user', client: true }).hooks.SessionStart).toHaveLength(1)
+  })
+
   it.each(engines)('%s: rejects every handler of a malformed matcher group', (engine) => {
     for (const matcher of [42, '[']) {
       const selected = selectEngineHooks(

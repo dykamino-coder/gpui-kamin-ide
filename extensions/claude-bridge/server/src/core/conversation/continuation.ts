@@ -29,6 +29,8 @@ export type ContinuationFallback =
   | 'native_session_gone'
   /** The engine started a new session instead of resuming it. */
   | 'native_session_lost'
+  /** The work of the other engines leaves the native session too little room. */
+  | 'native_session_full'
   /** The engine cannot continue a native session at all. */
   | 'no_native_resume'
   /** The driver cannot create a native session from the conversation. */
@@ -42,6 +44,7 @@ export const CONTINUATION_FALLBACKS: ReadonlySet<string> = new Set<ContinuationF
   'native_sync_failed',
   'native_session_gone',
   'native_session_lost',
+  'native_session_full',
   'no_native_seed',
   'native_seed_failed',
 ])

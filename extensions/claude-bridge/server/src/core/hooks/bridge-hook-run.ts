@@ -37,6 +37,18 @@ export async function runBridgeHook(
   }
 }
 
+/** A line in which a program or a shell says itself that a file is missing. Node
+ *  also prints the line of the script that failed, and a script may name ENOENT. */
+const SAYS_MISSING = new RegExp(
+  [
+    String.raw`^\s*(?:Uncaught )?\w*Error(?: \[\w+\])?: .*(?:\bENOENT\b|no such file or directory|cannot find (?:module|package))`,
+    String.raw`^\s*code: '(?:(?:ERR_)?MODULE_NOT_FOUND|ENOENT)'`,
+    String.raw`\bspawn \S.* ENOENT\s*$`,
+    String.raw`[:\]] no such file or directory\s*$`,
+  ].join('|'),
+  'im',
+)
+
 /** Report missing startup files consistently without copying a process dump into chat. */
 export function reportMissingStartupFile(
   session: PtySession,
@@ -44,12 +56,7 @@ export function reportMissingStartupFile(
   result: HookExecutionResult,
 ): boolean {
   if (hook?.event !== 'SessionStart' || result.outcome !== 'error' || result.exitCode === 2) return false
-  if (
-    !/\b(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ENOENT)\b|no such file or directory|cannot find module/i.test(
-      result.stderr,
-    )
-  )
-    return false
+  if (!SAYS_MISSING.test(result.stderr)) return false
   queueHookExecutionNotice(
     session.id,
     hook,
