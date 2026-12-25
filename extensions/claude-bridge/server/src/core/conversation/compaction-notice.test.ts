@@ -72,7 +72,7 @@ it('names every compaction without a summary in the part that is not loaded, and
   expect(kept.map((i) => i.entry.uuid)).toEqual(['recent'])
   expect(earlier).toContain('READABLE')
   expect(earlier).toContain('compacted 2 time(s)')
-  expect(earlier).toContain('ChatGPT at 2026-12-02T00:00:00.000Z, 2026-12-03T00:00:00.000Z')
+  expect(earlier).toContain('ChatGPT 2 times from 2026-12-02T00:00:00.000Z to 2026-12-03T00:00:00.000Z')
   expect(earlier).toContain('restore a short summary')
   expect(earlier).toContain('project_session_outline (session_id: "chat")')
   // The summary was written after this one and speaks for it.

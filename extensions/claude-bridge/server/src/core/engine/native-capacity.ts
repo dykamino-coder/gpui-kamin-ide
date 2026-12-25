@@ -63,7 +63,7 @@ export function observedCapacity(
 
 /** Share of the compaction point a new session gets as history. The rest is for
  *  the instructions, the tools and the work after the switch, and covers the
- *  estimate: it counts code short by up to a third. */
+ *  error of the estimate. */
 const NEW_SESSION_SHARE = 0.5
 /** Share of it up to which an engine goes on in the session it had. */
 const KEPT_SESSION_SHARE = 0.8

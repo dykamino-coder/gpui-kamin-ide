@@ -9,9 +9,6 @@ import type { HandoffSource } from '../engine/handoff-source'
 import { resolveAssistantAuthor, type AgentIdentity } from './switch-record'
 import { isTurnEntry } from './turn-entries'
 
-/** Places named in a note; the outline lists them all. */
-const PLACES_SHOWN = 20
-
 export interface CompactionPlace {
   who: string
   at: string | null
@@ -78,14 +75,18 @@ export class HiddenCompactions {
     const places = this.places.filter((p) => p.index < end)
     if (!places.length) return ''
     const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
-    const shown = places.slice(-PLACES_SHOWN)
-    const lines = shown.map(
-      ({ who, at }, i) => `${i && who === shown[i - 1]!.who ? '' : `${who} at `}${at ?? 'an unknown time'}`,
-    )
-    const more = places.length - shown.length
+    const runs: Array<{ who: string; times: Array<string | null> }> = []
+    for (const { who, at } of places) {
+      if (runs.at(-1)?.who === who) runs.at(-1)!.times.push(at)
+      else runs.push({ who, times: [at] })
+    }
+    const said = runs.map(({ who, times }) => {
+      const [first, last] = [times[0] ?? 'an unknown time', times.at(-1) ?? 'an unknown time']
+      return times.length === 1 ? `${who} at ${first}` : `${who} ${times.length} times from ${first} to ${last}`
+    })
     return (
       `[Bridge system note: in the part that is not loaded the context was compacted ${places.length} time(s) and no summary ` +
-      `is available to you: ${more ? `${more} earlier; ` : ''}${lines.join(', ')}. You do not know what was decided there. ` +
+      `is available to you: ${said.join(', ')}. You do not know what was decided there. ` +
       `Before you continue work begun in that part, restore a short summary of it for yourself: ` +
       `${prefix}project_session_outline (session_id: "${source.conversationId}") lists these places as compact_segments ` +
       `together with the requests of the user; read the messages around them with ${prefix}project_session_read.]`
