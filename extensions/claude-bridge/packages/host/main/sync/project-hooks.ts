@@ -3,7 +3,7 @@
 // and they run on this machine, so they are published only once allowed.
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { filterApprovedHooks, type HookSettings } from './plugin-snapshot'
+import { filterApprovedHooks, type HookSettings } from './plugin-hooks'
 
 const OWNER = 'project:'
 const FILES = ['settings.json', 'settings.local.json']

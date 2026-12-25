@@ -5,7 +5,7 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, expect, it, vi } from 'vitest'
 import { antigravityImports } from './antigravity-journal'
-import { antigravityDatabase } from './antigravity-home'
+import { antigravityDatabase } from './antigravity-database'
 import { AntigravityTranscript } from './antigravity-transcript'
 
 const id = '11111111-1111-1111-1111-111111111111'

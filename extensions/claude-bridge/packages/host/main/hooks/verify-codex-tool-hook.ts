@@ -6,7 +6,7 @@ import os from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-snapshot'
+import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-hooks'
 import { approvedProjectHooks } from '../sync/project-hooks'
 import type { HookExecuteRequest } from './executor'
 

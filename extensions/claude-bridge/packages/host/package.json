@@ -80,7 +80,7 @@
     "./main/plugin-monitors": "./main/plugin-monitors.ts",
     "./main/plugins/enabled": "./main/plugins/enabled.ts",
     "./main/sent-draft": "./main/sent-draft.ts",
-    "./main/sync/plugin-snapshot": "./main/sync/plugin-snapshot.ts",
+    "./main/sync/plugin-hooks": "./main/sync/plugin-hooks.ts",
     "./main/sync/sync-client": "./main/sync/sync-client.ts",
     "./main/tab-manager": "./main/tab-manager.ts",
     "./main/utils/command-runtime": "./main/utils/command-runtime.ts",

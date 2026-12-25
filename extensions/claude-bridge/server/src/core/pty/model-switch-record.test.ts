@@ -34,7 +34,7 @@ vi.mock('./engine-drivers', async () => {
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { wire } from '../../../test-support/native-format-map/protobuf'
 import { antigravityContinuation } from './antigravity-journal'
-import { antigravityDatabase } from './antigravity-home'
+import { antigravityDatabase } from './antigravity-database'
 import { claudeContinuation } from './claude-journal'
 import { AntigravityTranscript } from './antigravity-transcript'
 import {

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifyCodexToolHook } from './verify-codex-tool-hook'
-import { hashPluginHook,scopedToolHookPlugins } from '../sync/plugin-snapshot'
+import { hashPluginHook, scopedToolHookPlugins } from '../sync/plugin-hooks'
 import { executeHook, type HookExecuteRequest } from './executor'
 
 const profile = vi.hoisted(() => ({ home: '', enabled: true }))

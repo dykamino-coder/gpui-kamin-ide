@@ -140,7 +140,7 @@ async function recalls(client: HostClient, _sessionId: string, word: string): Pr
 
 async function hasStep(_client: HostClient, sessionId: string, word: string): Promise<void> {
   const { getSession } = await import('./session-core')
-  const { antigravityDatabase } = await import('./antigravity-home')
+  const { antigravityDatabase } = await import('./antigravity-database')
   const { engineDriver } = await import('./engine-drivers')
   const { default: Database } = await import('better-sqlite3')
   // The conversation agy has open: the one its --conversation named (the fake

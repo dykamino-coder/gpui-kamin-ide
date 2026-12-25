@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { errorResult, textResult } from '../tool-result'
-import type { McpResult } from './shell'
+import type { McpResult } from './shell-result'
 import { windowsJobRunner } from './windows-job-runner'
 import { StreamCapture } from './shell-output'
 import { endProcessTree } from '../../../process-tree'

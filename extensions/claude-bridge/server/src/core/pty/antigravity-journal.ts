@@ -11,7 +11,7 @@ import Database from 'better-sqlite3'
 import type { ConversationContinuation } from '../conversation/continuation'
 import type { LogItem } from '../conversation/log-read'
 import { nativeMedia } from '../conversation/media'
-import { antigravityDatabase } from './antigravity-home'
+import { antigravityDatabase } from './antigravity-database'
 import { AntigravityImports } from './antigravity-import-reader'
 import { steps } from './antigravity-import-steps'
 import { MIGRATION, repairJournal } from './antigravity-journal-repair'
@@ -24,20 +24,6 @@ export const ANTIGRAVITY_BRIDGE_RECEIPT_TABLES: ReadonlySet<string> = new Set([
 ])
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
-
-export function hasAntigravitySteps(id: string): boolean {
-  const file = antigravityDatabase(id)
-  if (!file || !fs.existsSync(file)) return false
-  let db: Database.Database | undefined
-  try {
-    db = new Database(file, { readonly: true, fileMustExist: true })
-    return !!db.prepare('SELECT 1 FROM steps LIMIT 1').get()
-  } catch {
-    return false
-  } finally {
-    db?.close()
-  }
-}
 
 function trajectoryMetadataBlob(createdAtMs: number, cwd?: string): Buffer {
   const safeMs = Number.isFinite(createdAtMs) && createdAtMs > 0 ? createdAtMs : Date.now()

@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-vi.mock('./plugin-snapshot', () => ({
-  buildPluginSnapshots: async () => ({}),
+vi.mock('./plugin-snapshot', () => ({ buildPluginSnapshots: async () => ({}) }))
+vi.mock('./plugin-hooks', async (original) => ({
+  ...await original<typeof import('./plugin-hooks')>(),
   scopedToolHookPlugins: async () => [],
 }))
 import { readEntrypointMd, syncUserData, resetSyncTimers } from './sync-client'

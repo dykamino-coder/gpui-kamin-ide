@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import Database from 'better-sqlite3'
 import { warnLog } from '../logging'
-import { antigravityDatabase } from './antigravity-home'
+import { antigravityDatabase } from './antigravity-database'
 import { userText } from './antigravity-import-steps'
 import { bytes, message, protobufFields } from './antigravity-protobuf'
 

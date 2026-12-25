@@ -41,12 +41,6 @@ export function defaultAntigravityHome(env: NodeJS.ProcessEnv = process.env): st
   return env[ANTIGRAVITY_HOME_ENV] || path.join(os.homedir(), '.kamin-bridge', 'antigravity')
 }
 
-/** The conversation store of agy; null for an id agy cannot have given. */
-export function antigravityDatabase(id: string): string | null {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
-  return path.join(defaultAntigravityHome(), '.gemini', 'antigravity-cli', 'conversations', `${id}.db`)
-}
-
 /** Refuses the operator's home or any of its ancestors: agy would use the personal ~/.gemini. */
 export function assertBridgeOwnedAntigravityHome(home: string, operatorHome: string = os.homedir()): void {
   const rel = path.relative(path.resolve(home), path.resolve(operatorHome))

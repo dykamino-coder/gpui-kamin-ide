@@ -28,7 +28,9 @@ for (const [name, executable] of engines) {
     `${name}: UTF-8 cmdlets, native commands, git and stderr in foreground and background`,
     async () => {
       fixture.executable = executable
-      const { powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } = await import('./shell')
+      const { powerShellExecute } = await import('./shell')
+      const { localBackgroundShellSnapshot } = await import('./shell-background-panel')
+      const { readBackgroundOutput } = await import('./shell-background-tools')
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-powershell-путь [Бридж] 🏠-'))
       directories.push(directory)
       const git = (args: string[]) => execFileSync('git', args, { cwd: directory, windowsHide: true })

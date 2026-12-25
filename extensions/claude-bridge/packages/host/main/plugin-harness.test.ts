@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { collectPluginHooks, hashPluginHook, rewritePluginMcpMatchers } from './sync/plugin-snapshot'
+import { collectPluginHooks, hashPluginHook, rewritePluginMcpMatchers } from './sync/plugin-hooks'
 import { buildMonitorTriggerHooks } from './plugins/monitors/declarations'
 import {
   LSP_MAX_CONTENT_BYTES,

@@ -11,9 +11,9 @@ const notices = vi.hoisted(() => ({
   showWarningMessage: vi.fn(async (..._args: unknown[]) => undefined),
 }))
 vi.mock('../../human-window', () => ({ humanWindow: notices }))
-vi.mock('./plugin-snapshot', async (original) => ({
-  ...await original<typeof import('./plugin-snapshot')>(),
-  buildPluginSnapshots: async () => ({ demo: { files: {} } }),
+vi.mock('./plugin-snapshot', () => ({ buildPluginSnapshots: async () => ({ demo: { files: {} } }) }))
+vi.mock('./plugin-hooks', async (original) => ({
+  ...await original<typeof import('./plugin-hooks')>(),
   scopedToolHookPlugins: async () => [{ id: 'demo' }],
 }))
 

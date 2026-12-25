@@ -1,6 +1,7 @@
 import type { ClientToolName } from '@kamin/bridge-contracts/client-tools'
 import { readFile, writeFile, editFile, globSearch, grepSearch } from './tools/file-system'
-import { bashExecute, powerShellExecute, readBackgroundOutput, killBackgroundShell } from './tools/shell'
+import { bashExecute, powerShellExecute } from './tools/shell'
+import { readBackgroundOutput, killBackgroundShell } from './tools/shell-background-tools'
 import { notebookEdit } from './tools/notebook'
 import { webFetch } from './tools/web'
 import { enterWorktree, exitWorktree } from './tools/git'

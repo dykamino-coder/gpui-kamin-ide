@@ -28,7 +28,8 @@ import { saveTabsState, loadTabsState, type PersistedTab } from './tabs-state-st
 import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache } from './mcp/state-persistence'
 import { registerHooksIPC } from './ipc/hooks'
 import { getPendingHookApproval } from './sync/hook-approvals'
-import { buildPluginSnapshots, hashPluginHook } from './sync/plugin-snapshot'
+import { hashPluginHook } from './sync/plugin-hooks'
+import { buildPluginSnapshots } from './sync/plugin-snapshot'
 import { ConfigStore } from './config/store'
 
 const legacy = path.join(fixture.home, '.claude', 'open-claude-bridge')

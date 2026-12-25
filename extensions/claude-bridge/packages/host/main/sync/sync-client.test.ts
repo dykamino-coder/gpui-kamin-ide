@@ -3,14 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-vi.mock('./plugin-snapshot', async (original) => ({
-  ...await original<typeof import('./plugin-snapshot')>(),
-  buildPluginSnapshots: async () => ({}),
+vi.mock('./plugin-snapshot', () => ({ buildPluginSnapshots: async () => ({}) }))
+vi.mock('./plugin-hooks', async (original) => ({
+  ...await original<typeof import('./plugin-hooks')>(),
   scopedToolHookPlugins: async () => [],
 }))
 import { readEntrypointMd, refreshComponents, syncUserData, syncProjectData } from './sync-client'
 import { initBridgeState } from '../bridge-state'
-import { hashPluginHook } from './plugin-snapshot'
+import { hashPluginHook } from './plugin-hooks'
 import { projectHookOwner } from './project-hooks'
 
 let root: string | undefined

@@ -12,7 +12,7 @@ import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
 import { deriveTitleFromEntries, parseRenameCommand } from './session-rename'
 import { antigravityContinuation } from './antigravity-journal'
-import { antigravityDatabase } from './antigravity-home'
+import { antigravityDatabase } from './antigravity-database'
 import type { LogItem } from '../conversation/log-read'
 import { wire } from '../../../test-support/native-format-map/protobuf'
 
