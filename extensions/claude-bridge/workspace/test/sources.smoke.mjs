@@ -50,6 +50,20 @@ async function prepareUpdate({ root, home }) {
   })
 }
 
+/** The same person also has Codex. */
+async function prepareCodex({ home }) {
+  await prepare({ home })
+  await put(path.join(home, '.codex/config.toml'), [
+    'approval_policy = "on-request"', '[mcp_servers.tracker]', 'command = "node"', 'args = ["tracker.mjs"]', 'tool_timeout_sec = 20',
+    '[[hooks.PreToolUse]]', 'matcher = "apply_patch"', 'hooks = [{ type = "command", command = "node ~/.codex/skills/guard/check.mjs" }]',
+  ].join('\n'))
+  await put(path.join(home, '.codex/AGENTS.md'), 'Answer in short lines.')
+  await put(path.join(home, '.codex/agents/researcher.toml'), 'name = "researcher"\ndescription = "Finds where a thing is used"\ndeveloper_instructions = "Look twice."\nmodel = "gpt-6"\n')
+  for (const [name, description] of [['guard', 'Refuses a change of generated files'], ['review', 'Another review, written for Codex']])
+    await put(path.join(home, `.codex/skills/${name}/SKILL.md`), `---\nname: ${name}\ndescription: ${description}\n---\nDo it.`)
+  await put(path.join(home, '.codex/skills/guard/check.mjs'), '')
+}
+
 const WIDTHS = { wide: { width: 1100, height: 820 }, narrow: { width: 360, height: 820 } }
 async function shots(page, name) {
   const output = process.env.BRIDGE_BROWSER_SCREENSHOT && path.dirname(process.env.BRIDGE_BROWSER_SCREENSHOT)
@@ -199,6 +213,28 @@ test('a first install says what is selected and names nothing as lost', { timeou
   await shots(page, 'first-install')
   await dialog.getByRole('button', { name: 'Not now' }).click()
   assert.equal(existsSync(path.join(home, '.kbridge/skills')), false)
+})
+
+test('a person with two programs is asked about each in its turn, and has a page for each', { timeout: 60_000 }, async t => {
+  const { page, home, customize } = await open(t, { prepare: prepareCodex })
+  const dialog = page.getByRole('dialog', { name: /^Bring your things from/ })
+  await page.getByRole('dialog', { name: 'Bring your things from Claude Code' }).getByRole('button', { name: 'Bring 10 items' }).click()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  const codex = page.getByRole('dialog', { name: 'Bring your things from Codex' })
+  await codex.waitFor()
+  // The skill that came from Claude Code a moment ago is not replaced unasked.
+  assert.equal(await page.locator('[data-source-item="skill/review"] input').isChecked(), false)
+  await shots(page, 'codex-first-start')
+  await codex.getByRole('button', { name: 'Not now' }).click()
+  await customize('sources')
+  await page.getByRole('tab', { name: 'Codex' }).click()
+  await page.locator('[data-source-item="skill/guard"]').getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Bring 1 item' }).click()
+  await page.getByText('1 item brought into Bridge.').waitFor()
+  await page.getByText(/^Stays only in Codex: the permissions and the sandbox/).scrollIntoViewIfNeeded()
+  await shots(page, 'codex-page')
+  assert.ok(existsSync(path.join(home, '.kbridge/skills/guard/check.mjs')))
+  assert.match(await readFile(path.join(home, '.kbridge/skills/review/SKILL.md'), 'utf8'), /what may break/)
 })
 
 test('nothing is asked where there is nothing to bring', { timeout: 30_000 }, async t => {
