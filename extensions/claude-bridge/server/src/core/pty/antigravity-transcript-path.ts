@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
+export const validAntigravityId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)
+/** The session directory's note of a conversation it ran. */
+export const transcriptPointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
 // Читается только журнал внутри этого каталога, с документированным суффиксом.
 export function checkedTranscript(appDir: string, id: string, input: unknown): string {
@@ -18,8 +21,19 @@ export function checkedTranscript(appDir: string, id: string, input: unknown): s
 /** Только чтение указателя сессии; общий дом не трогает (каталог — параметром). */
 export function savedTranscript(appDir: string, dir: string, id: string): string | undefined {
   try {
-    return checkedTranscript(appDir, id, JSON.parse(fs.readFileSync(pointer(dir, id), 'utf8')).path)
+    return checkedTranscript(appDir, id, JSON.parse(fs.readFileSync(transcriptPointer(dir, id), 'utf8')).path)
   } catch {
     return undefined
   }
+}
+
+/** Where agy keeps the full transcript of a conversation, noted in the session directory. */
+export function noteTranscript(appDir: string, dir: string, id: string): string {
+  const input = checkedTranscript(
+    appDir,
+    id,
+    path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'),
+  )
+  fs.writeFileSync(transcriptPointer(dir, id), JSON.stringify({ path: input }), { mode: 0o600 })
+  return input
 }

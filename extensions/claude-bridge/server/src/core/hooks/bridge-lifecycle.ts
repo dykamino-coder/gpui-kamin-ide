@@ -3,13 +3,13 @@
 // saw; the map, not the driver, decides which declarations run here. A native
 // declaration never has `bridgeHook`, so reporting an event is always safe:
 // on an engine with the callback the report runs nothing.
+import { isRecord as record } from '../utils/is-record'
 import type { PtySession } from '../types/pty'
 import { typedPrompt } from './hook-context'
 import {
   basePayload,
   bridgeHooks,
   hookJsonOutput as jsonOutput,
-  isRecord as record,
   noticeHookFailure as noticeFailure,
   runBridgeHook as run,
 } from './bridge-hook-run'

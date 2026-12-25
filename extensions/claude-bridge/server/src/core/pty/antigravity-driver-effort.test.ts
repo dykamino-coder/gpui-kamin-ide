@@ -18,7 +18,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
       path.join(cli.session.settingsDir, 'cli-debug.log'),
     ])
     expect(cli.session.effort).toBe('high')
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     // Another engine's level does not move agy's variant on a switch.
     expect(antigravityDriver.switchEffort('max')).toBeUndefined()
   }, 40000)
@@ -50,7 +50,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
   it('switches the effort variant live with /effort and refuses a level the model does not offer', async () => {
     const cli = await start({ model: 'fake-pro-high' })
     await named(cli.session)
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     await expect(antigravityDriver.changeSettings(cli.session, { effort: 'low' }, write(cli.session))).resolves.toEqual(
       {
         kind: 'applied',
@@ -69,7 +69,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
   it('changes neither model nor effort during a turn and keeps the turn running', async () => {
     const cli = await start({ model: 'fake-pro-high' })
     await named(cli.session)
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('slow\r')
     await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBe('turn')
@@ -98,7 +98,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
 
   it('keeps the effort of a variant the user named, not the effort of the chat', async () => {
     const cli = await start({ model: 'fake-pro-high' })
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     const pick = (change: SettingsChange) => antigravityDriver.changeSettings(cli.session, change, write(cli.session))
     expect(await pick({ model: 'fake-pro-low' })).toMatchObject({ kind: 'restart', model: 'fake-pro-high' })
     expect(await pick({ model: 'fake-pro-low', exact: true })).toMatchObject({
@@ -111,7 +111,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
   it('resumes only a written conversation, and with the model last picked in it', async () => {
     const cli = await start({ model: 'fake-pro-high' })
     await named(cli.session)
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     const id = cli.session.cliConversationId!
     // Named at start, written by the first turn: an empty chat starts afresh.
     expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(false)

@@ -347,7 +347,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     driver: antigravityCardDriver,
     network: antigravityNetwork,
-    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
+    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-workspace.ts):
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
     mcpToolPrefix: 'mcp_bridge_',
     runtimeText: ANTIGRAVITY_RUNTIME_TEXT,

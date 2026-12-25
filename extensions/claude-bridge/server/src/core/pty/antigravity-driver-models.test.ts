@@ -7,7 +7,7 @@ import type { PtySession } from '../types/pty'
 
 describe('Antigravity model and effort through its driver', { timeout: 30_000 }, () => {
   it('keeps compatible Low when switching model families there and back', async () => {
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     const session = { model: 'gemini-4-neon-low', effort: 'low', cliConversationId: 'c1' } as PtySession
     const write = vi.fn(() => true)
     for (const family of ['gemini-4-carbon', 'gemini-4-neon']) {
@@ -36,7 +36,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
 
   it("takes an effort picked before agy is up as a launch flag, also on agy's default model", async () => {
     vi.stubEnv('FAKE_AGY_DEFAULT_MODEL', 'fake-pro-high')
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     // A chat agy has not named yet (still starting): nothing to lose, not refused.
     const starting = {
       model: null,
