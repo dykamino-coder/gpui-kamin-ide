@@ -16,6 +16,7 @@ import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { showToast } from '../../../signals/toasts'
+import { askToConfirm } from '../../../signals/confirm'
 import { HookDetail } from './HookDetail'
 import type { FlatHook } from './HookDetail'
 import { ProjectHooksReview } from './ProjectHooksReview'
@@ -36,19 +37,6 @@ interface HookMatcher {
   hooks: HookHandler[]
 }
 type HooksByEvent = Record<string, HookMatcher[]>
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
-}
-
-async function customConfirm(title: string, message: string, opts?: { confirmLabel?: string; isDanger?: boolean }): Promise<boolean> {
-  const show = (window as any).__showConfirmModal as ((o: { title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean }) => Promise<boolean>) | undefined
-  if (typeof show === 'function') {
-    const result = await show({ title, bodyHtml: `<p>${escapeHtml(message)}</p>`, confirmLabel: opts?.confirmLabel ?? 'Delete', isDanger: opts?.isDanger ?? true })
-    return !!result
-  }
-  return false
-}
 
 export function ActiveHooks(): JSX.Element {
   const tab = tabs.value.find(row => row.id === activeTabId.value)
@@ -185,11 +173,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
               onDelete={async () => {
                 const idx = findUserIndex(selected)
                 if (!idx) return
-                const ok = await customConfirm(
-                  'Delete hook?',
-                  `Delete this ${selected.event} hook from your user settings? This cannot be undone.`,
-                  { confirmLabel: 'Delete', isDanger: true },
-                )
+                const ok = await askToConfirm({ title: 'Delete hook?', text: `Delete this ${selected.event} hook from your user settings? This cannot be undone.` })
                 if (!ok) return
                 try {
                   const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
