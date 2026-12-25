@@ -2,22 +2,22 @@
 // panel whichever transcript is open. Records come parents first, each with the
 // rows of the agents it spawned, the shape every engine's journal projects to.
 import { beforeEach, expect, it } from 'vitest'
-import { createAgentTree, parseAgentEntriesInto } from './useAgentTree'
-import { adoptChildIndex } from './child-agents'
-import { partitionAgents } from '../signals/agent-partition'
-import type { AgentInfo, AgentTreeState } from '../signals/agents'
-import type { ChildAgentRecord } from '../signals/agent-tree-types'
+import { createAgentTree, readAgentRecords } from '../../../chat-view.js'
+import { adoptChildIndex } from '../../../chat-view.js'
+import { partitionAgents } from '../../../chat-view.js'
+import type { AgentInfo, AgentTree } from '../../../chat-view.js'
+import type { ChildAgentRecord } from '../../../chat-view.js'
 
 const spawn = (id: string, description: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Agent', id, input: { description } }] } })
 const launched = (call: string, child: string) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: call, asyncAgentId: child, content: 'Async agent launched' }] } })
 const ended = (child: string, status: string) => ({ type: 'system', subtype: 'task_notification', task_id: child, status })
 
-const all = (tree: AgentTreeState): AgentInfo[] => {
+const all = (tree: AgentTree): AgentInfo[] => {
   const p = partitionAgents(tree, [])
   return [p.active, p.completed].flatMap((side) => [...side.teams.flatMap((t) => t.members), ...side.solo])
 }
 
-let tree: AgentTreeState
+let tree: AgentTree
 beforeEach(() => { tree = createAgentTree() })
 
 const records: ChildAgentRecord[] = [
@@ -28,7 +28,7 @@ const records: ChildAgentRecord[] = [
 ]
 
 it('shows every child at any depth with parent, model and state, without its parent’s transcript open', () => {
-  parseAgentEntriesInto(tree, [spawn('call-c1', 'child'), launched('call-c1', 'c1')])
+  readAgentRecords(tree, [spawn('call-c1', 'child'), launched('call-c1', 'c1')])
   expect(adoptChildIndex(tree, records)).toBe(true)
   const by = (id: string) => all(tree).find((a) => a.id === id)!
   expect(by('call-c1')).toMatchObject({ status: 'running', model: 'gpt-6.3-astra', agentType: 'default' })
@@ -56,7 +56,7 @@ it('places a running child whose spawn lies outside the loaded history', () => {
 // INC-2026-0186: after Reconnect the server ends the agents of the stopped
 // engine process; the panel shows them ended with that reason, not RUNNING.
 it('ends a running agent whose engine process stopped, with the reason the index states', () => {
-  parseAgentEntriesInto(tree, [spawn('call-a', 'sleeper'), launched('call-a', 'a'), spawn('call-b', 'other'), launched('call-b', 'b')])
+  readAgentRecords(tree, [spawn('call-a', 'sleeper'), launched('call-a', 'a'), spawn('call-b', 'other'), launched('call-b', 'b')])
   const reason = 'Ended when the engine process that ran it stopped (the chat was reconnected or restarted)'
   adoptChildIndex(tree, [
     { id: 'a', parent: null, call: 'call-a', state: 'stopped', endReason: reason },

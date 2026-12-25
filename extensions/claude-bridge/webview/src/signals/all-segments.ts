@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { removeTabValue } from './tab-value'
-import type { ChildAgentRecord } from './agent-tree-types'
+import type { ChildAgentRecord } from '@kamin/bridge-client/chat-view'
 import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 import type { BranchSegments } from '@kamin/bridge-client/transcript'
 
@@ -22,7 +22,7 @@ export interface SegmentIndex {
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript; a page holds only its newest rows. */
   lists?: TaskHistory
-  /** Every child agent of the session (server child index); see hooks/child-agents.ts. */
+  /** Every child agent of the session (server child index); see client view/agents/child-agents.ts. */
   childAgents?: ChildAgentRecord[]
 }
 

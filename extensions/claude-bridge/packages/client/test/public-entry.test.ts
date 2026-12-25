@@ -178,6 +178,7 @@ const TRANSCRIPT = [
   'agentReplayFloor',
   'appendInOrder',
   'bundledModelName',
+  'childJournalModel',
   'carryOrder',
   'compareAgentRows',
   'diagnosticPreview',
@@ -326,7 +327,14 @@ const CHAT_VIEW = [
   'isCaveatOnlyEntry', 'isSyntheticUserText', 'isToolOnlyAssistantEntry', 'isToolResultEntry', 'isVisibleAttachment',
   'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'assistantHasVisibleContent',
   'compactSummaryText', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
-  'TurnEndNotice', 'turnRetry', 'TurnRetry',
+  'TurnEndNotice', 'turnRetry', 'TurnRetry', 'agentBaseName', 'agentIdentity',
+  'createAgentTree', 'findAgentByName', 'agentOfTranscript', 'AgentInfo', 'AgentTree',
+  'ChildAgentRecord', 'TeamInfo', 'readAgentRecords', 'adoptChildIndex', 'adoptChildTranscript',
+  'archivedAgents', 'AgentReplays', 'AGENT_REPLAY_STAGE_MAX', 'endSilentAgents', 'joinFinishedAgents',
+  'takeFinishedAgents', 'isActiveAgent', 'partitionAgents', 'AgentPartition', 'PartitionSide',
+  'TeamView', 'addAgentRecords', 'agentTranscriptFile', 'agentTranscriptKey', 'agentTranscriptSelection',
+  'findAgentTranscript', 'isAgentFile', 'sameAgentFile', 'AgentTranscript', 'AgentTranscriptRecord',
+  'AgentTranscripts',
 ]
 
 // One program for every check: building it takes seconds on a loaded machine.

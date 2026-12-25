@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { projectAgentReplayRow, projectForTools } from '@kamin/bridge-client/session/tools-projection'
-import { createAgentTree, parseAgentEntriesInto } from './useAgentTree'
+import { projectAgentReplayRow, projectForTools } from '../../../session/tools-projection.js'
+import { createAgentTree, readAgentRecords } from '../../../chat-view.js'
 
 it.each([undefined, 'Reviewer'])('keeps parallel agents distinct in live and replay panels (name=%s)', name => {
   const calls = ['a', 'b'].map(id => ({
@@ -18,13 +18,13 @@ it.each([undefined, 'Reviewer'])('keeps parallel agents distinct in live and rep
   const projected = projectForTools(entries)
   for (const rows of [entries, projected, projected.map(projectAgentReplayRow)]) {
     const tree = createAgentTree()
-    parseAgentEntriesInto(tree, rows.slice(0, 2))
+    readAgentRecords(tree, rows.slice(0, 2))
     const states = () => [...tree.standaloneAgents.values()].map(a => [a.agentId, a.status])
     expect(states()).toEqual([['child-a', 'running'], ['child-b', 'running']])
-    parseAgentEntriesInto(tree, rows.slice(2, 3))
+    readAgentRecords(tree, rows.slice(2, 3))
     expect(states()).toEqual([['child-a', 'running'], ['child-b', 'error']])
-    parseAgentEntriesInto(tree, rows.slice(3))
-    parseAgentEntriesInto(tree, rows)
+    readAgentRecords(tree, rows.slice(3))
+    readAgentRecords(tree, rows)
     expect(states()).toEqual([['child-a', 'done'], ['child-b', 'error']])
   }
 })

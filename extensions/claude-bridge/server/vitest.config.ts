@@ -71,7 +71,6 @@ export default defineConfig({
       '../packages/host/test/*.test.ts',
       '../packages/contracts/test/*.test.ts',
       '../packages/elicitation-contract/test/*.test.ts',
-      '../packages/agent-journal/test/*.test.ts',
       '../packages/runtime/test/*.test.ts',
       '../packages/submission-contract/test/*.test.ts',
     ],

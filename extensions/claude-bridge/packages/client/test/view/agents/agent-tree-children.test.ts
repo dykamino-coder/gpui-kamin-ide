@@ -2,10 +2,10 @@
 // fields the tree reads: a shut-down teammate, a teammate that spawned an
 // unnamed child of its own, and the models the journals name.
 import { beforeEach, expect, it } from 'vitest'
-import { createAgentTree, parseAgentEntriesInto } from './useAgentTree'
-import { adoptChildTranscript } from './child-agents'
-import { partitionAgents } from '../signals/agent-partition'
-import type { AgentInfo, AgentTreeState } from '../signals/agents'
+import { createAgentTree, readAgentRecords } from '../../../chat-view.js'
+import { adoptChildTranscript } from '../../../chat-view.js'
+import { partitionAgents } from '../../../chat-view.js'
+import type { AgentInfo, AgentTree } from '../../../chat-view.js'
 
 const NOTE = 'IMPORTANT: This is NOT from your user — it came from a different Claude session.'
 let n = 0
@@ -30,12 +30,12 @@ const delivery = (...messages: string[]) => ({
 const tm = (id: string, body: unknown) => `<teammate-message teammate_id="${id}"${id === 'system' ? '' : ' color="blue"'}>\n${typeof body === 'string' ? body : JSON.stringify(body)}\n</teammate-message>`
 const answer = (model: string, text: string) => ({ type: 'assistant', uuid: `a-${n += 1}`, isSidechain: true, message: { role: 'assistant', model, content: [{ type: 'text', text }] } })
 
-const all = (tree: AgentTreeState): AgentInfo[] => {
+const all = (tree: AgentTree): AgentInfo[] => {
   const p = partitionAgents(tree, [])
   return [p.active, p.completed].flatMap((side) => [...side.teams.flatMap((t) => t.members), ...side.solo])
 }
 
-let tree: AgentTreeState
+let tree: AgentTree
 beforeEach(() => { tree = createAgentTree() })
 
 it('never turns a team runtime notice into an agent; the shut-down teammate shows its own end', () => {
@@ -47,14 +47,14 @@ it('never turns a team runtime notice into an agent; the shut-down teammate show
       tm('child-c', { type: 'shutdown_approved', requestId: 'shutdown-1@child-c', from: 'child-c' }),
     ),
   ]
-  parseAgentEntriesInto(tree, rows)
+  readAgentRecords(tree, rows)
   // The same rows again, as a replay or an engine switch delivers them.
-  parseAgentEntriesInto(tree, rows)
+  readAgentRecords(tree, rows)
   expect(all(tree).map((a) => [a.name, a.status])).toEqual([['child-c', 'terminated']])
 })
 
 it('adopts a child spawned inside a teammate transcript, at any depth, with the models the journals name', () => {
-  parseAgentEntriesInto(tree, [
+  readAgentRecords(tree, [
     spawn('toolu_e', { name: 'child-e', description: 'child-e nested call' }),
     teammateReceipt('toolu_e', 'child-e', 'child-e@session-f27b'),
   ])
@@ -81,8 +81,8 @@ it('adopts a child spawned inside a teammate transcript, at any depth, with the 
 })
 
 it('shows no model where the journal names none', () => {
-  parseAgentEntriesInto(tree, [spawn('toolu_x', { description: 'No model named' }), finished('toolu_x', 'ax')])
+  readAgentRecords(tree, [spawn('toolu_x', { description: 'No model named' }), finished('toolu_x', 'ax')])
   expect(all(tree)[0]!.model).toBeUndefined()
-  parseAgentEntriesInto(tree, [spawn('toolu_y', { description: 'Resolved' }), finished('toolu_y', 'ay', 'claude-haiku-5-5')])
+  readAgentRecords(tree, [spawn('toolu_y', { description: 'Resolved' }), finished('toolu_y', 'ay', 'claude-haiku-5-5')])
   expect(all(tree).find((a) => a.id === 'toolu_y')!.model).toBe('claude-haiku-5-5')
 })

@@ -30,6 +30,7 @@ export { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from './session/a
 export { MessageDisplay } from './session/message-display.js'
 export { stripMcpPrefix } from './session/mcp-tool-name.js'
 export { lineEngine } from './session/line-engine.js'
+export { childJournalModel } from './session/child-model.js'
 export { entryOf, bundledModelName, historyModel } from './session/model-label.js'
 export { assistantBlocks, mergeAssistantEntry, foldAssistantEntries, foldAssistantParts, type AssistantPart, type PartBlocks } from './session/assistant-parts.js'
 export { progressNotes, type NoteRecord, type ProgressNote } from './session/progress-notes.js'

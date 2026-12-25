@@ -31,3 +31,15 @@ export { isReaderTool } from './view/reader-tools.js'
 export { assistantHasVisibleContent, compactSummaryText, systemEntryDraws, toolGroupDraws } from './view/entry-draws.js'
 export { turnEndNotice, type TurnEndAction, type TurnEndNotice } from './view/turn-end-notice.js'
 export { turnRetry, type TurnRetry } from './view/turn-retry.js'
+
+// The agents and teams of the chat.
+export { agentBaseName, agentIdentity, createAgentTree, findAgentByName, agentOfTranscript, type AgentInfo, type AgentTree, type ChildAgentRecord, type TeamInfo } from './view/agents/agent-tree.js'
+export { readAgentRecords } from './view/agents/agent-records.js'
+export { adoptChildIndex, adoptChildTranscript, archivedAgents } from './view/agents/child-agents.js'
+export { AgentReplays, AGENT_REPLAY_STAGE_MAX } from './view/agents/agent-replays.js'
+export { endSilentAgents, joinFinishedAgents, takeFinishedAgents } from './view/agents/finished-agents.js'
+export { isActiveAgent, partitionAgents, type AgentPartition, type PartitionSide, type TeamView } from './view/agents/agent-partition.js'
+export {
+  addAgentRecords, agentTranscriptFile, agentTranscriptKey, agentTranscriptSelection, findAgentTranscript, isAgentFile, sameAgentFile,
+  type AgentTranscript, type AgentTranscriptRecord, type AgentTranscripts,
+} from './view/agents/agent-transcripts.js'

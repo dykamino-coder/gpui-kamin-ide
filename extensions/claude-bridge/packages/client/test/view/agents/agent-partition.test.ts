@@ -3,14 +3,14 @@
 // always equals the rows its tab renders. Cleanup (tree → history) is storage
 // only and must not change what the panel shows.
 import { describe, it, expect } from 'vitest'
-import { partitionAgents, isActiveAgent, type AgentPartition } from './agent-partition'
-import type { AgentInfo, AgentTreeState, TeamInfo } from './agents'
+import { partitionAgents, isActiveAgent, type AgentPartition } from '../../../chat-view.js'
+import type { AgentInfo, AgentTree, TeamInfo } from '../../../chat-view.js'
 
 function agent(name: string, status: AgentInfo['status'] = 'running', teamName?: string): AgentInfo {
   return { id: `id-${name}`, name, inputName: name, description: '', teamName, status, messages: [] }
 }
 
-function tree(teams: TeamInfo[] = [], solo: AgentInfo[] = []): AgentTreeState {
+function tree(teams: TeamInfo[] = [], solo: AgentInfo[] = []): AgentTree {
   return {
     teams: new Map(teams.map((t) => [t.name, t])),
     standaloneAgents: new Map(solo.map((a) => [a.name, a])),
