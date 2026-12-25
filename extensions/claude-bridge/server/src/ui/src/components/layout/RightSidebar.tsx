@@ -5,7 +5,15 @@ import { formatTokens } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
-import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
+import { NoUsers } from './NoUsers'
+import {
+  refreshUsers,
+  statsBuilding,
+  subscribeUserStats,
+  users,
+  usersError,
+  usersLoaded,
+} from '../../signals/users-stats'
 import { dashboardEngines } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
 import { costLines, engineTokensTooltip } from './user-engine-lines'
@@ -243,15 +251,7 @@ export function RightSidebar() {
       )}
 
       {data.length === 0 ? (
-        <div class={styles.placeholder}>
-          <div class={styles.placeholderIcon}>
-            <i class="fa-solid fa-user-clock" />
-          </div>
-          <div class={styles.placeholderTitle}>No users yet</div>
-          <div class={styles.placeholderText}>
-            Users will appear here as they connect and send requests through the bridge
-          </div>
-        </div>
+        <NoUsers />
       ) : (
         <div class={styles.list}>
           {shown.map((name) => (

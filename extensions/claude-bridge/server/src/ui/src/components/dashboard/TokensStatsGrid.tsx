@@ -2,8 +2,9 @@
 // mounts when it comes near the viewport, so a long grid costs what is seen.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/compat'
-import { cards, cardsError, subscribeUserStats, users } from '../../signals/users-stats'
+import { cards, cardsError, refreshCards, subscribeUserStats, users } from '../../signals/users-stats'
 import { Card } from '../shared'
+import { LoadFailed } from '../shared/LoadFailed'
 import { engineFilter, EngineFilterTabs } from './engine'
 import { UserStatsCard } from './UserStatsCard'
 
@@ -63,7 +64,7 @@ export function TokensStatsGrid() {
   if (cardsError.value && !cards.value && list.length === 0)
     return (
       <Card>
-        <div style={{ padding: 16, color: 'var(--accent-red)', fontSize: 12 }}>{cardsError.value}</div>
+        <LoadFailed what="the statistics of users" retry={refreshCards} />
       </Card>
     )
   if (list.length === 0 && !cards.value)

@@ -34,6 +34,7 @@
   border-radius: var(--radius-full);
   min-width: 20px;
   height: 18px;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -41,4 +42,6 @@
   font-family: var(--font-mono);
 }
 
-.action { flex-shrink: 0; }
+.action {
+  flex-shrink: 0;
+}
