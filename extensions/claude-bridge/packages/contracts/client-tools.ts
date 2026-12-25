@@ -95,5 +95,3 @@ export function isCatalogRelay(name: string): boolean {
 export function toolsForRoute(route: Route): string[] {
   return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route)
 }
-
-export const TODO_STATUSES = ['pending', 'in_progress', 'completed'] as const

@@ -59,6 +59,7 @@
     "./engine-cost-projection": "./engine-cost-projection.ts",
     "./engine-icons": "./engine-icons.ts",
     "./engine-observations": "./engine-observations.ts",
+    "./extension-item": "./extension-item.ts",
     "./extension-source": "./extension-source.ts",
     "./engine-pricing": "./engine-pricing.ts",
     "./engine-spend": "./engine-spend.ts",
@@ -84,6 +85,7 @@
     "./message-parts": "./message-parts.ts",
     "./model-id": "./model-id.ts",
     "./monitor-log": "./monitor-log.ts",
+    "./number-format": "./number-format.ts",
     "./openai-pricing": "./openai-pricing.ts",
     "./http-routes": "./http-routes.ts",
     "./page-channels": "./page-channels.ts",
@@ -109,9 +111,8 @@
     "./todos": "./todos.ts",
     "./transcript-roles": "./transcript-roles.ts",
     "./tls-trust": "./tls-trust.ts",
-    "./turn-end-notice": "./turn-end-notice.ts",
-    "./turn-retry": "./turn-retry.ts",
     "./transport-failure": "./transport-failure.ts",
+    "./turn-retry": "./turn-retry.ts",
     "./types": "./types.ts",
     "./voice": "./voice.ts",
     "./workspace-draft": "./workspace-draft.ts",
@@ -121,6 +122,7 @@
     "./auto-compact": "./auto-compact.ts",
     "./plan-usage": "./plan-usage.ts",
     "./session-usage": "./session-usage.ts",
-    "./statusline": "./statusline.ts"
+    "./statusline": "./statusline.ts",
+    "./sync-types": "./sync-types.ts"
   }
 }

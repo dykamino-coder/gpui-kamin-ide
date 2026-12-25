@@ -11,6 +11,17 @@ import { declarations, declaredEntries, declaredPaths, entryText, stated } from 
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
 import { commandFiles, isSkillFile, skillFilesBelow, skillFolders } from './folders'
+import { switchedOff } from './switched-off'
+
+/** A skill or a command with its place. */
+export interface SkillRow {
+  item: SkillItem
+  kind: 'skill' | 'command'
+  /** Its folder or, for a command, its path below the folder of commands. */
+  place: string
+  /** False: only the agent calls it. */
+  invocable: boolean
+}
 
 interface SkillText {
   path: string
@@ -21,11 +32,10 @@ interface SkillText {
   command?: string
 }
 
-function parseSkill({ path: file, fileName, source, content, command }: SkillText): SkillItem | null {
+function parseSkill({ path: file, fileName, source, content, command }: SkillText): SkillRow {
   const fields = frontmatterFields(content)
-  if (fields.flag('user-invocable', 'userInvocable') === false) return null
   const given = fields.text('name')?.trim()
-  return present({
+  const item: SkillItem = present({
     name: command ?? (given || fileName.replace(/\.md$/i, '')),
     fileName,
     description: fields.text('description') ?? firstBodyLine(content, fileName),
@@ -39,9 +49,13 @@ function parseSkill({ path: file, fileName, source, content, command }: SkillTex
     whenToUse: fields.text('when_to_use', 'whenToUse'),
     disableModelInvocation: fields.flag('disable-model-invocation', 'disableModelInvocation'),
   })
+  return {
+    item, kind: command === undefined ? 'skill' : 'command', place: command ?? fileName,
+    invocable: fields.flag('user-invocable', 'userInvocable') !== false,
+  }
 }
 
-async function rowsOf<T>(items: readonly T[], read: (item: T) => Promise<SkillItem | null>): Promise<SkillItem[]> {
+async function rowsOf<T>(items: readonly T[], read: (item: T) => Promise<SkillRow | null>): Promise<SkillRow[]> {
   return (await Promise.all(items.map(read))).filter((row) => row !== null)
 }
 
@@ -57,7 +71,7 @@ const readCommands = (files: readonly { name: string; path: string }[], source: 
     return content === null ? null : parseSkill({ path: file, fileName: path.basename(file), source, content, command: name })
   })
 
-async function ownSkills(folder: string, source: string): Promise<SkillItem[]> {
+async function ownSkills(folder: string, source: string): Promise<SkillRow[]> {
   const [skills, commands] = await Promise.all([
     skillFolders(path.join(folder, 'skills')).then((files) => readSkills(files, source)),
     commandFiles(path.join(folder, 'commands')).then((files) => readCommands(files, source)),
@@ -66,7 +80,7 @@ async function ownSkills(folder: string, source: string): Promise<SkillItem[]> {
 }
 
 /** Commands named in the manifest replace the plugin's own folder of them. */
-async function pluginCommands(root: string, field: unknown, source: string): Promise<SkillItem[]> {
+async function pluginCommands(root: string, field: unknown, source: string): Promise<SkillRow[]> {
   if (field === undefined) return readCommands(await commandFiles(path.join(root, 'commands')), source)
   const items = declarations(field)
   const files = new Map<string, string>()
@@ -80,12 +94,12 @@ async function pluginCommands(root: string, field: unknown, source: string): Pro
     const file = entry.source ?? path.join(root, `${entry.name}.md`)
     const row = parseSkill({ path: file, fileName: path.basename(file), source, content, command: entry.name })
     const said = { description: 'description', argumentHint: 'argument-hint', shell: 'shell', version: 'version' }
-    return row && { ...row, ...stated(entry.meta, said) }
+    return { ...row, item: { ...row.item, ...stated(entry.meta, said) } }
   })
   return [...(await readCommands([...files].map(([file, name]) => ({ name, path: file })), source)), ...named]
 }
 
-async function pluginSkills({ name, marketplace, installPath: root }: InstalledPlugin): Promise<SkillItem[]> {
+async function pluginSkills({ name, marketplace, installPath: root }: InstalledPlugin): Promise<SkillRow[]> {
   const manifest = await readEffectivePluginManifest(root, name, marketplace)
   const source = `plugin:${name}`
   const files = new Set<string>()
@@ -99,11 +113,20 @@ async function pluginSkills({ name, marketplace, installPath: root }: InstalledP
   return [...commands, ...skills]
 }
 
-export async function scanSkills(cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> {
+/** Every skill and command there is, also those only the agent calls. */
+export async function scanSkillRows(cwd: string | null, roots: SkillRoots): Promise<SkillRow[]> {
   const [project, user, plugins] = await Promise.all([
     roots.projectClaudeDir ? ownSkills(roots.projectClaudeDir, 'project') : [],
     ownSkills(roots.userDir, 'user'),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginSkills))),
   ])
   return [...project, ...user, ...plugins.flat()]
+}
+
+/** Those a person can call. */
+export async function scanSkills(cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> {
+  const off = switchedOff()
+  return (await scanSkillRows(cwd, roots))
+    .filter(({ item, kind, place, invocable }) => invocable && !(item.source === 'user' && off.has(`${kind}/${place}`)))
+    .map(({ item }) => item)
 }

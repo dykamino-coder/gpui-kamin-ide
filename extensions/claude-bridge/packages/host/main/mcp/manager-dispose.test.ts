@@ -12,6 +12,7 @@ vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [] }),
   loadToolSchemaCache: () => ({}),
   saveToolSchemaCache: vi.fn(),
+  toolSchemaKey: (fingerprint: string) => fingerprint,
 }))
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0 }))
 vi.mock('./discovery', () => ({

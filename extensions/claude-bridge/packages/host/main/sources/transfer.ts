@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import type { SourceId, SourceInfo, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { claudeHome, codexHome } from '../bridge-home'
+import { antigravityFolders, findInAntigravity, hasAntigravity } from './antigravity'
 import { claudeFolders, findInClaude } from './claude'
 import { codexFolders, findInCodex } from './codex'
 import { explain } from './failure'
@@ -27,6 +28,10 @@ const SOURCES: Record<SourceId, Source> = {
     // In the image of Bridge this folder is its own, with the account of the server in it.
     name: 'Codex', folder: '~/.codex', isHere: () => process.env.BRIDGE_CONTAINER !== '1' && fs.existsSync(codexHome().root),
     folders: codexFolders, find: findInCodex,
+  },
+  antigravity: {
+    name: 'Antigravity', folder: '~/.gemini', isHere: () => process.env.BRIDGE_CONTAINER !== '1' && hasAntigravity(),
+    folders: antigravityFolders, find: findInAntigravity,
   },
 }
 

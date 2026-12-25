@@ -55,6 +55,15 @@ describe('bridge context in the chat', () => {
     expect((tool.message!.content as Array<{ input: { note: string } }>)[0]!.input.note).toBe(block)
   })
 
+  it('shows the text the CLI stored as pasted content', () => {
+    const content = '\n\n<pasted_content id="9459">\nLIVE-164 item1c: reply with one word: beta\n\n<!-- bridge-context hmac=' +
+      'a'.repeat(64) +
+      ' length=10 -->\n<bridge-context>\n[note]\n</bridge-context>\n</pasted_content id="9459">\n'
+    const row = { type: 'user', message: { role: 'user', content } } as JsonlEntryData
+    stripBridgeContext(row)
+    expect(row.message?.content).toBe('LIVE-164 item1c: reply with one word: beta')
+  })
+
   it('the store and the receipts never hold the hidden block', () => {
     appendJsonlEntries('t-bc', [
       { type: 'user', uuid: 'u1', parentUuid: null, message: { role: 'user', content: `hi\n\n${block}` } } as unknown as JsonlEntryData,

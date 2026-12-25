@@ -1,6 +1,6 @@
 import { storage } from "@bridge/storage"
 import { computed, signal } from '@preact/signals'
-import { DEFAULT_MODEL_ID } from '../lib/model-options'
+import { DEFAULT_MODEL_ID } from '@kamin/bridge-client/composer'
 
 export type SidebarMode = 'sessions' | 'customize'
 export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'sources' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | 'compatibility' | null
@@ -18,8 +18,12 @@ export const initFailure = signal<{ stage: string; reason: string; retry: () => 
 export const sidebarMode = signal<SidebarMode>('sessions')
 export const activeCustomizePanel = signal<CustomizePanel>(null)
 export const currentEffort = signal('high')
+/** The level last picked in each tab for an engine that does not report its own. */
 export const pickedEffortByTab = signal(new Map<string, string>())
-// Default model for fresh sessions (matches the server's DEFAULT_SESSION_MODEL).
+/** What a tab without a reported level shows: its own pick, never another tab's. */
+export function pickedEffortFor(tabId: string | null): string | undefined {
+  return tabId ? pickedEffortByTab.value.get(tabId) : currentEffort.value
+}// Default model for fresh sessions (matches the server's DEFAULT_SESSION_MODEL).
 // Opus 5.6: 1M контекст нативно (как Fable 5) — [1m]-вариантов больше нет.
 // Старые сессии сохраняют свою доступную модель, даже если её нет в picker.
 export { DEFAULT_MODEL_ID }

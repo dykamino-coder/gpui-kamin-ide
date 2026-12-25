@@ -5,7 +5,7 @@
 import fs from 'fs'
 import path from 'path'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
-import type { SyncPluginFile } from '../../shared/sync-types'
+import type { SyncPluginFile } from '@kamin/bridge-contracts/sync-types'
 
 const MAX_FILE_BYTES = 512 * 1024
 const MAX_TREE_BYTES = 4 * 1024 * 1024

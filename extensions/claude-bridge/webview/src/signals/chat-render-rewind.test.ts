@@ -102,6 +102,7 @@ describe.each([
   ['command-compact', ['U:say delta', 'A:reply-none'], ['U:say alpha', 'A:reply-none', 'U:say bravo', 'A:reply-bravo']],
   ['tail-compact', ['U:say echo', 'A:reply-none'], ['U:say alpha', 'A:reply-none', 'U:say bravo', 'A:reply-bravo']],
   ['rewind-summarize-to', ['U:say delta', 'A:reply-none'], ['U:say alpha', 'A:reply-none', 'U:say bravo', 'A:reply-bravo']],
+  ['compact-branch-compact', [], ['U:say alpha', 'A:reply-alpha', 'U:say bravo']],
 ] as [string, string[], string[]?][])('recorded %s', (name, shown, first) => {
   it.each(Object.keys(DELIVERIES))('%s', (delivery) => {
     for (const batch of DELIVERIES[delivery]!(recorded(name))) appendJsonlEntries(TAB, batch)

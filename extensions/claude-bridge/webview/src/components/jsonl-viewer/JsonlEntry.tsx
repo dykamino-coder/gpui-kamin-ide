@@ -1,21 +1,19 @@
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { type ToolResultMap, isToolResultEntry, RENDERABLE_ENTRY_TYPES, isTurnSteps, assistantHasVisibleContent, systemEntryDraws, toolGroupDraws } from '@kamin/bridge-client/chat-view'
+import { NON_RENDERING_ENTRY_TYPES } from '@kamin/bridge-client/transcript'
 import { PureComponent } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
-import { isToolResultEntry, NON_RENDERING_ENTRY_TYPES, RENDERABLE_ENTRY_TYPES } from './utils'
 import { UserEntry } from './UserEntry'
 import { AssistantEntry, ToolResultUserEntry } from './AssistantEntry'
 import { ToolGroupEntry } from './ToolGroupEntry'
 import { TurnStepsEntry } from './TurnStepsEntry'
-import { isTurnSteps } from './turn-steps'
 import { taskNotificationText } from '@kamin/bridge-contracts/task-notification'
 import { TaskNotificationEntry } from './TaskNotificationEntry'
 import { ServiceEntry } from './ServiceEntry'
 import { TurnErrorNotice } from './TurnErrorNotice'
 import { RowResults } from './row-results'
 import { conversationText } from '@kamin/bridge-contracts/conversation-records'
-import { assistantHasVisibleContent, systemEntryDraws, toolGroupDraws } from './entry-draws'
 
 /** Committed prose has no tool-result dependencies. Provisional snapshots,
  * even a final streaming stub, must pass through the canonical hand-off. */

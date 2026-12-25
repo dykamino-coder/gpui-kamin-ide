@@ -27,7 +27,7 @@ export function assertAntigravitySnapshot(config: SessionConfig): void {
     config.bearerHash &&
     config.cwd &&
     config.codexHookProtocol === 1 &&
-    projectSnapshotMissing(config.bearerHash, config.cwd, 'plugins.json')
+    projectSnapshotMissing(config.bearerHash, config.cwd)
   )
     throw new EngineConfigurationError(
       'Current project configuration snapshot is missing; synchronize this project before starting Antigravity',

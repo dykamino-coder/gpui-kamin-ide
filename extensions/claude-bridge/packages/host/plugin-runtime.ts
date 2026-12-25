@@ -50,12 +50,16 @@ export class PluginRuntime {
 
   /** A plugin was installed, changed or removed. */
   readonly reload = async (): Promise<void> => {
+    if (this.disposed) return
     const { serverUrl, token } = this.config.get() ?? {}
+    resetSyncTimers()
+    if (serverUrl && token) await syncUserData(serverUrl, token)
+    await this.restart()
+  }
+
+  /** Starts anew what runs from plugins here, without an upload. */
+  readonly restart = async (): Promise<void> => {
     const steps: Array<() => unknown> = [
-      () => {
-        resetSyncTimers()
-        return serverUrl && token ? syncUserData(serverUrl, token) : undefined
-      },
       () => this.connectors.initAll(),
       () => pluginLspManager.restart(),
     ]

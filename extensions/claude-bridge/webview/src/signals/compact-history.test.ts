@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { getRenderModel } from '../components/jsonl-viewer/derived-cache'
+import { getRenderModel } from './render-models'
 import type { JsonlEntryData } from '../types/jsonl'
 import { activeSegmentIdx, compactSegments, setActiveSegment } from './compact-segments'
 import { appendJsonlEntries, clearJsonlEntries, getJsonlEntries, getJsonlStructureVersion, prependJsonlEntries } from './jsonl'

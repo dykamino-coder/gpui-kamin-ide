@@ -1,5 +1,5 @@
 /** Another program, whose things a person can bring into Bridge. */
-export type SourceId = 'claude' | 'codex'
+export type SourceId = 'claude' | 'codex' | 'antigravity'
 
 /** One found on this computer. */
 export interface SourceInfo {

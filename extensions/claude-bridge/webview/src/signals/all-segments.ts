@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { removeTabValue } from './tab-value'
-import type { ChildAgentRecord } from './agent-tree-types'
+import type { ChildAgentRecord } from '@kamin/bridge-client/chat-view'
 import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 import type { BranchSegments } from '@kamin/bridge-client/transcript'
 
@@ -22,11 +22,19 @@ export interface SegmentIndex {
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript; a page holds only its newest rows. */
   lists?: TaskHistory
-  /** Every child agent of the session (server child index); see hooks/child-agents.ts. */
+  /** The lists did not change up to this place of the file: sent in place of `lists`. */
+  listsReadTo?: number
+  /** Every child agent of the session (server child index); see client view/agents/child-agents.ts. */
   childAgents?: ChildAgentRecord[]
 }
 
 export const segmentIndexByTab = signal<Map<string, SegmentIndex>>(new Map())
+
+// It moves with every record, so it is no part of the signal the panels read.
+const listsReadTo = new Map<string, number>()
+/** The server's lists hold every task written before this place of the file. */
+export const tasksListedTo = (tabId: string): number =>
+  listsReadTo.get(tabId) ?? segmentIndexByTab.peek().get(tabId)?.lists?.end ?? -1
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 
@@ -34,7 +42,9 @@ const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) =
  *  The server resends the whole index on every announcement; a field equal to the
  *  one held keeps its reference, and an index equal in every field publishes
  *  nothing, so the panels that read it do not re-render on an unchanged index. */
-export function setSegmentIndex(tabId: string, index: SegmentIndex): void {
+export function setSegmentIndex(tabId: string, { listsReadTo: readTo, ...index }: SegmentIndex): void {
+  if (readTo !== undefined) listsReadTo.set(tabId, readTo)
+  else if (index.lists) listsReadTo.delete(tabId)
   const prev = segmentIndexByTab.value.get(tabId)
   const incoming: SegmentIndex = {
     ...index,
@@ -49,6 +59,7 @@ export function setSegmentIndex(tabId: string, index: SegmentIndex): void {
 }
 
 export function dropSegmentIndex(tabId: string): void {
+  listsReadTo.delete(tabId)
   removeTabValue(segmentIndexByTab, tabId)
 }
 

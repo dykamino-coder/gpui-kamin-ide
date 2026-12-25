@@ -16,7 +16,7 @@ import { readMarketplace } from '../../plugins/marketplace-file'
 /** One plugin of a marketplace, from what the marketplace says about it and the
  *  files already here. Nothing is downloaded for a list: the official
  *  marketplace names 260 repositories. */
-function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: string | undefined, installed: Record<string, any[]>) {
+async function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: string | undefined, installed: Record<string, any[]>) {
   const key = `${p.name}@${marketplace}`
   const installPath = installed[key]?.[0]?.installPath
   const isCached = !!installPath && fs.existsSync(installPath)
@@ -46,7 +46,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
   let keywords: string[] = Array.isArray(manifest?.keywords) ? manifest.keywords : []
   if (!keywords.length && Array.isArray(p.keywords)) keywords = p.keywords
   if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
-  const counts = countPluginContents(pluginDir, { marketplaceRoot: baseDir, declared: p })
+  const counts = await countPluginContents(pluginDir, { marketplaceRoot: baseDir, declared: p })
   // When a marketplace monorepo plugin declares its content via
   // explicit arrays (e.g. `skills: ["./skills/xlsx", ...]`),
   // prefer those counts over the directory scan — otherwise we
@@ -89,7 +89,7 @@ export function registerBrowseHandlers(): void {
               // The scan reads the disk at once; chats and tool calls run between plugins.
               if (index % 16 === 0) progress(index, p.name)
               await nextTurn()
-              results.push(declaredPluginRow(p, marketplaceName, baseDir, mktData.owner?.name, installedPluginsMap))
+              results.push(await declaredPluginRow(p, marketplaceName, baseDir, mktData.owner?.name, installedPluginsMap))
             }
             progress(total, null)
             return results
@@ -107,7 +107,7 @@ export function registerBrowseHandlers(): void {
       }
       if (!fs.existsSync(scanDir)) return results
 
-      function scanPluginDir(dir: string, pluginDirName: string) {
+      async function scanPluginDir(dir: string, pluginDirName: string): Promise<void> {
         const manifest = findPluginManifest(dir)?.manifest as any
         const commandsDir = path.join(dir, 'commands')
         const hasCommands = fs.existsSync(commandsDir) && fs.statSync(commandsDir).isDirectory()
@@ -129,7 +129,7 @@ export function registerBrowseHandlers(): void {
         }
 
         const key = `${name}@${marketplaceName}`
-        const counts = countPluginContents(dir, { marketplaceRoot: baseDir })
+        const counts = await countPluginContents(dir, { marketplaceRoot: baseDir })
         const installPath = installedPluginsMap[key]?.[0]?.installPath
         const isCached = !!installPath && fs.existsSync(installPath)
         results.push({
@@ -156,12 +156,12 @@ export function registerBrowseHandlers(): void {
         const hasCommands = fs.existsSync(path.join(entryPath, 'commands'))
 
         if (hasManifest || hasCommands) {
-          scanPluginDir(entryPath, entry.name)
+          await scanPluginDir(entryPath, entry.name)
         } else {
           try {
             const subEntries = fs.readdirSync(entryPath, { withFileTypes: true }).filter(e => e.isDirectory())
             for (const sub of subEntries) {
-              scanPluginDir(path.join(entryPath, sub.name), sub.name)
+              await scanPluginDir(path.join(entryPath, sub.name), sub.name)
             }
           } catch (error) {
             console.warn(`[plugins] ${entryPath} was not read: ${(error as Error).message}`)
@@ -202,7 +202,7 @@ export function registerBrowseHandlers(): void {
           if (fs.existsSync(guess)) childDir = guess
         }
         const key = `${name}@${nestedName}`
-        const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, declared: p }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
+        const counts = childDir ? await countPluginContents(childDir, { marketplaceRoot: pluginPath, declared: p }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
         let isCached = false
         if (installedKeys.has(key)) {
           const ie = installed[key]?.[0]

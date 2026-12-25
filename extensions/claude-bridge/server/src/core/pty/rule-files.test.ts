@@ -106,8 +106,10 @@ describe('rules in the instructions of an engine', () => {
     const text = sessionInstructions(config, 'antigravity')
     expect(text).toContain('PROJECT-MD')
     expect(text).not.toContain('RULE')
-    const session = { bearerHash: 'me', cwd: '/work' } as Parameters<typeof noteSyncedInstructionsUpdated>[0]
-    recordInitialSyncedInstructions(session, syncedInstructionsBaseline('me', '/work'))
+    const session = { bearerHash: 'me', cwd: '/work', engine: 'antigravity' } as Parameters<
+      typeof noteSyncedInstructionsUpdated
+    >[0]
+    recordInitialSyncedInstructions(session, syncedInstructionsBaseline('me', '/work', 'antigravity'))
     put('user', 'rules/own.md', 'CHANGED')
     expect(noteSyncedInstructionsUpdated(session)).toBe(false)
   })

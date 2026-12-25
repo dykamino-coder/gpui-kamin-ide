@@ -6,7 +6,7 @@ import { useBridgeListeners } from './useBridgeListeners'
 import { activeTabId, applyTabSwitch } from '../signals/tabs'
 import { tabPromptReady } from '../signals/connection'
 import { tabAgentTrees, tabAgentHistory } from '../signals/agents'
-import { partitionAgents } from '../signals/agent-partition'
+import { partitionAgents } from '@kamin/bridge-client/chat-view'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup(); vi.clearAllTimers(); vi.useRealTimers() })

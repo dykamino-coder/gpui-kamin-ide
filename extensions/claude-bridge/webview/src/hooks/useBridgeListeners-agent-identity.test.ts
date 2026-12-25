@@ -3,11 +3,11 @@ const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { parseAgentEntries } from './useAgentTree'
+import { parseAgentEntries } from '../signals/agent-lifecycle'
 import { tabAgentTrees } from '../signals/agents'
 import { activeTabId } from '../signals/tabs'
-import { agentEntriesWithLive, subagentTileState, clearAgentTabState, agentSelectionKey, fullscreenAgentId, recordAgentHistory, tabAgentHistory, type AgentInfo } from '../signals/agents'
-import { partitionAgents } from '../signals/agent-partition'
+import { agentEntriesWithLive, subagentTileState, clearAgentTabState, agentSelectionKey, fullscreenAgentId, tabAgentHistory } from '../signals/agents'
+import { joinFinishedAgents, partitionAgents, type AgentInfo } from '@kamin/bridge-client/chat-view'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 let listeners: Map<string, (...args: any[]) => void>
@@ -90,9 +90,7 @@ describe('INC-2026-0007 actual subagent listener and reader', () => {
   it('keeps two same-name teams/runs selectable in completed history', () => {
     const first = { id: 'spawn-first', teamName: 'team-a', name: 'worker', status: 'done', messages: [] } as unknown as AgentInfo
     const second = { ...first, id: 'spawn-second', teamName: 'team-b' }
-    recordAgentHistory('a', [first])
-    recordAgentHistory('a', [second, first, second])
-    const history = tabAgentHistory.value.get('a')!
+    const history = joinFinishedAgents(joinFinishedAgents([], [first]), [second, first, second])
     expect(history).toEqual([second, first])
     expect(agentSelectionKey('a', first)).not.toBe(agentSelectionKey('a', second))
     expect(agentSelectionKey('a', first)).not.toBe(agentSelectionKey('b', first))

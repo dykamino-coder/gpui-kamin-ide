@@ -27,7 +27,7 @@ export function sessionInstructions(config: SessionConfig, engine: AgentEngineId
       ? 'At the start of a task, use mcp__user-tools__ListWorkspaceSkills to discover synchronized user, project and plugin skills. Read their instructions and resources with mcp__user-tools__Read using the exact returned bridge-component:// file_path. These are Bridge-owned copies: do not use a native file tool on them. A file a skill references that is not among its returned resources (binary or large files) stays on the client machine: read it with mcp__user-tools__Read at the absolute client path from the Bridge sync note in that skill. Follow the applicable skill instructions and normal tool permissions.'
       : '',
     ...extra,
-    syncedInstructions(config.bearerHash, config.cwd, engineEntry.capabilities.ruleFiles === 'instructions'),
+    syncedInstructions(config.bearerHash, config.cwd, engine),
   ]
     .filter(Boolean)
     .join('\n\n')

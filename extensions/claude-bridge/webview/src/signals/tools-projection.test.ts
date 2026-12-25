@@ -5,9 +5,9 @@ import { activeTabId } from './tabs'
 import { activePlan } from './plan'
 import { activeTodos } from './todos'
 import { clearJsonlEntries } from './jsonl'
-import { projectPlanTodoEntries, projectTabTasks } from './jsonl-project'
+import { projectTabTasks } from './jsonl-project'
 import { recordToolUsage, toolUsageForTab } from './tool-usage'
-import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
+import { createAgentTree, projectTaskRows, readAgentRecords } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
 
 // The host sends the tools panels a projection of each transcript batch instead
@@ -54,10 +54,10 @@ const transcript: JsonlEntryData[] = [
 
 const panels = (entries: JsonlEntryData[], tab: string) => {
   activeTabId.value = tab
-  jsonlEntriesByTab.value = new Map([[tab, projectPlanTodoEntries(entries)]])
+  jsonlEntriesByTab.value = new Map([[tab, projectTaskRows(entries)]])
   recordToolUsage(tab, entries)
   const tree = createAgentTree()
-  parseAgentEntriesInto(tree, entries)
+  readAgentRecords(tree, entries)
   const usage = toolUsageForTab(tab).map(({ name, count, failed }) => ({ name, count, failed }))
   return JSON.parse(JSON.stringify({
     plan: activePlan.value, todos: activeTodos.value, usage,
@@ -79,7 +79,7 @@ it('keeps task ids in later text blocks without retaining adjacent payloads', ()
     asst([use('TaskUpdate', { taskId: '83', status: 'completed' }, 'u')]),
   ]
   for (const [i, batch] of [entries, projectForTools(entries)].entries()) {
-    const kept = projectPlanTodoEntries(batch)
+    const kept = projectTaskRows(batch)
     expect(panels(batch, 'mixed-' + i).plan.tasks)
       .toMatchObject([{ id: '83', status: 'completed' }])
     expect(JSON.stringify(kept).length).toBeLessThan(1500)
@@ -118,7 +118,7 @@ it('rolls back rejected task creation, edits and deletion in both views', () => 
   ]
   for (const [i, batch] of [entries, projectForTools(entries)].entries()) {
     activeTabId.value = 'plan-rollback-' + i
-    jsonlEntriesByTab.value = new Map([[activeTabId.value, i ? projectPlanTodoEntries(batch) : batch]])
+    jsonlEntriesByTab.value = new Map([[activeTabId.value, i ? projectTaskRows(batch) : batch]])
     expect(activePlan.value?.tasks).toMatchObject([{ id: '94', subject: 'original', status: 'pending' }])
   }
 })
@@ -143,7 +143,7 @@ it('keeps a correction after a failed write without retaining result bodies', ()
     user([result('fixed', 'x'.repeat(200_000))]),
   ]
   for (const batch of [entries, projectForTools(entries)]) {
-    const projected = projectPlanTodoEntries(batch)
+    const projected = projectTaskRows(batch)
     expect(JSON.stringify(projected).length).toBeLessThan(1200)
     expect(panels(batch, 'corrected').todos?.items).toEqual([valid])
   }
@@ -158,7 +158,7 @@ it('keeps the last valid replacement when later writes failed or contain an inva
     asst([use('TodoWrite', { todos: [{ ...valid, content: 'partial' }, { status: 'invalid' }] }, 'invalid')]),
   ]
   for (const batch of [entries, projectForTools(entries)]) {
-    const projected = projectPlanTodoEntries(batch)
+    const projected = projectTaskRows(batch)
     expect(JSON.stringify(projected).length).toBeLessThan(2000)
     expect(panels(batch, 'todo-rollback').todos?.items).toEqual([valid])
   }

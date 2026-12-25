@@ -229,7 +229,7 @@ export class CliSubmissions {
     // The CLI may run a message it already held after the interruption: the one
     // that asked for it goes into that turn, like any other.
     if (item.interrupt && !this.turn.pending()) item.interrupt = undefined
-    if (!item.steer && this.busy() && mayCutIn(item) && cutInByDefault() && queue.offers(item, 'push'))
+    if (!item.steer && this.busy() && mayCutIn(this.session, item) && cutInByDefault() && queue.offers(item, 'push'))
       item.steer = true
     // A CLI that never showed its first prompt holds nothing for good (launch-phase.ts).
     const refusal = launchRefusal(this.session) ?? terminalCommandAdmission(this.session, item.userText)

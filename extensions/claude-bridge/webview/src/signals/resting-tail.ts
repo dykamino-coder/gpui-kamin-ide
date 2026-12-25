@@ -3,12 +3,11 @@
 // away, as after a reload, so a chat left open for a week costs what a freshly
 // opened one does. Records differ in size by a factor of thousands (one edit of
 // a long file is tens of kilobytes), so both their number and size are bounded.
-import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
-import { isPromptRow } from '../components/jsonl-viewer/turn-step-rows'
+import { dropRenderModelCache } from './render-models'
+import { isPromptRow, projectTaskRows } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
-import { segmentIndexByTab } from './all-segments'
+import { tasksListedTo } from './all-segments'
 import { heldConversation } from './archived-view'
-import { projectPlanTodoEntries } from './jsonl-project'
 import { heldRows, replaceRows } from './jsonl-store'
 import { STORE_WINDOW } from './jsonl-window'
 import { tabScrollMemory } from './scroll-memory'
@@ -68,10 +67,10 @@ export function restingStart(rows: readonly JsonlEntryData[], cover = rows.lengt
 /** The first record with a task the server's index does not hold yet: the Todos
  *  and Plan panels read it from here. */
 function firstOwnTask(tabId: string, rows: readonly JsonlEntryData[], end: number): number {
-  const indexed = segmentIndexByTab.peek().get(tabId)?.lists?.end ?? -1
+  const indexed = tasksListedTo(tabId)
   for (let i = 0; i < end; i++) {
     const row = rows[i]!
-    if ((row._pos ?? Infinity) >= indexed && projectPlanTodoEntries([row]).length) return i
+    if ((row._pos ?? Infinity) >= indexed && projectTaskRows([row]).length) return i
   }
   return end
 }

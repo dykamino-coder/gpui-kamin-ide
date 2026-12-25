@@ -3,10 +3,12 @@
 export {
   AGENT_ENGINES,
   isAgentEngine,
+  LEGACY_ENGINE,
   type KnownAgentEngine,
   type AgentEngine,
   type AgentEngineInfo,
   type DashboardEngineId,
+  type EngineModelInfo,
 } from './session/engine-description.js'
 export { ENGINE_ICONS, type EngineBrandIcon } from './session/engine-icons.js'
 export { type ConnectionConfig, type PermissionState } from './session/tab-types.js'

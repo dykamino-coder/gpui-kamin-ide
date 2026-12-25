@@ -7,9 +7,11 @@
 // All functions are pure / class-free so the manager file shrinks and the
 // FS-touching code can be unit-tested in isolation.
 
+import { createHash } from 'node:crypto'
 import path from 'path'
 import fs from 'fs'
 import type { ExternalMcpServerConfig } from '../../shared/types'
+import { replaceState } from '../../atomic-state'
 import { bridgeStatePath } from '../bridge-state'
 
 /** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
@@ -48,44 +50,55 @@ export function getMcpStore(): McpLegacyStore {
 }
 
 // The kept tools of the stdio connectors that start at their first call
-// (./lazy-tools.ts), by mcpConnectionFingerprint: an edited command finds none.
+// (./lazy-tools.ts), by the hash of how each connects: an edited command finds none.
 
 export interface CachedToolSchema {
   name: string
   description: string
   inputSchema: Record<string, unknown>
 }
+type ToolSchemas = Record<string, CachedToolSchema[]>
 
-export function loadToolSchemaCache(): Record<string, CachedToolSchema[]> {
+const schemaFile = () => bridgeStatePath('mcp-tool-schemas.json')
+export const toolSchemaKey = (fingerprint: string): string => createHash('sha256').update(fingerprint).digest('hex')
+const isKey = (key: string): boolean => /^[0-9a-f]{64}$/.test(key)
+
+/** A partial entry must trigger discovery, never hide a connector or break
+ *  publication of the other servers in the same snapshot. */
+const isWhole = (tools: unknown): tools is CachedToolSchema[] =>
+  Array.isArray(tools) && tools.length > 0 && tools.every(t =>
+    t && typeof t.name === 'string' && t.name.trim() && typeof t.description === 'string' &&
+    t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema))
+
+export function loadToolSchemaCache(): ToolSchemas {
+  const file = schemaFile()
   try {
-    const toolSchemaCacheFile = bridgeStatePath('mcp-tool-schemas.json')
-    const parsed: unknown = JSON.parse(fs.readFileSync(toolSchemaCacheFile, 'utf8'))
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      // A partial entry must trigger discovery, never hide a connector or
-      // break publication of the other servers in the same snapshot.
-      const valid: Record<string, CachedToolSchema[]> = Object.create(null)
-      for (const [key, tools] of Object.entries(parsed)) {
-        if (Array.isArray(tools) && tools.length && tools.every(t =>
-          t && typeof t.name === 'string' && t.name.trim() && typeof t.description === 'string' &&
-          t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema)
-        )) valid[key] = tools
-      }
-      return valid
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const kept: ToolSchemas = Object.create(null)
+    for (const [key, tools] of Object.entries(parsed)) if (isWhole(tools)) kept[isKey(key) ? key : toolSchemaKey(key)] = tools
+    // Versions before 1.1.5 named an entry by the connection itself, env and all.
+    if (!Object.keys(parsed).every(isKey)) {
+      saveToolSchemaCache(kept)
+      fs.rmSync(`${file}.tmp`, { force: true })
     }
+    return kept
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
     // Without them each connector starts once and its tools are kept anew.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[MCP] The kept tool schemas are unreadable:', error)
+    console.warn('[MCP] The kept tool schemas are unreadable:', error instanceof SyntaxError ? 'the file is not JSON' : error)
+    // What cannot be read can still hold the env of a connector.
+    if (error instanceof SyntaxError) fs.rmSync(file, { force: true })
+    return {}
   }
-  return {}
 }
 
-export function saveToolSchemaCache(cache: Record<string, CachedToolSchema[]>): void {
+/** Only this user reads the file. */
+export function saveToolSchemaCache(cache: ToolSchemas): void {
   try {
-    const toolSchemaCacheFile = bridgeStatePath('mcp-tool-schemas.json')
-    fs.mkdirSync(path.dirname(toolSchemaCacheFile), { recursive: true })
-    const tmp = `${toolSchemaCacheFile}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(cache, null, 2), 'utf8')
-    fs.renameSync(tmp, toolSchemaCacheFile)
+    const file = schemaFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    replaceState(file, JSON.stringify(cache, null, 2))
   } catch (error) {
     console.warn('[MCP] The tool schemas were not kept; their connectors start with the next launch:', error)
   }

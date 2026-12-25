@@ -20,6 +20,10 @@ import type { SkillsReloadContext } from './skills-reload-telemetry'
 function reloadable(session: PtySession): boolean {
   return session.state === 'running' || session.state === 'starting'
 }
+// What each session's configuration was last refreshed from. The same content
+// again changes nothing in it, and rewriting it held up every other chat.
+const refreshed = new WeakMap<PtySession, string>()
+
 /** Called while the authenticated upload still owns the snapshot lock. */
 export function refreshUserConfigurations(
   tokenHash: string,
@@ -70,7 +74,10 @@ export function refreshUserConfigurations(
         else capability.invalidate?.(session)
         continue
       }
+      const content = revision(session.cwd)
+      if (content !== undefined && refreshed.get(session) === content) continue
       const changed = capability.refresh(session)
+      if (content !== undefined) refreshed.set(session, content)
       if (reloadable(session) && capability.reloadSkillsCommand && (changed || telemetry?.changed))
         requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, true)
     } catch (error) {

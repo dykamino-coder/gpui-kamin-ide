@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SyncPluginData } from '../types/pty'
+import type { SyncPluginData } from '@kamin/bridge-contracts/sync-types'
 import { writePluginModuleTree } from './plugin-modules'
 
 const tempDirs: string[] = []

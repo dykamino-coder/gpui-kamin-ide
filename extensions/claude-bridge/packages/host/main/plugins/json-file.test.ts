@@ -30,10 +30,10 @@ it('names a broken file once, and again after it was mended and broken', () => {
   expect(warn).toHaveBeenCalledTimes(2)
 })
 
-it('counts the rest of a plugin whose LSP file is broken, and names that file', () => {
+it('counts the rest of a plugin whose LSP file is broken, and names that file', async () => {
   fs.mkdirSync(path.join(dir, 'commands'))
   fs.writeFileSync(path.join(dir, 'commands', 'go.md'), 'go')
   fs.writeFileSync(path.join(dir, '.lsp.json'), '{')
-  expect(countPluginContents(dir)).toMatchObject({ commands: 1, lspServers: 0 })
+  expect(await countPluginContents(dir)).toMatchObject({ commands: 1, lspServers: 0 })
   expect(warn.mock.calls.flat().join(' ')).toContain('.lsp.json')
 })

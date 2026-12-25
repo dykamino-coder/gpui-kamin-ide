@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# Build script for Open Claude Bridge
+# Build script for KBridge
 # =============================================================================
 # Usage:
 #   ./build.sh                    # Build bridge image

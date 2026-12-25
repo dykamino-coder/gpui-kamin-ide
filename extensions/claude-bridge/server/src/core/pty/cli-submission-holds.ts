@@ -81,7 +81,10 @@ export class SubmissionHolds {
     const notReady = mod.promptWait?.(handOffAt)
     if (busy()) {
       if (notReady)
-        this.hold(item, notReady === TURN_WAIT && ahead?.cutIn && mayCutIn(item) ? BEHIND_EARLIER : notReady)
+        this.hold(
+          item,
+          notReady === TURN_WAIT && ahead?.cutIn && mayCutIn(this.queue.session, item) ? BEHIND_EARLIER : notReady,
+        )
       // A turn status that outlives the prompt's return is stuck: say so.
       this.promptBackSince = mod.promptWait && !notReady ? (this.promptBackSince ?? now) : undefined
       // The prompt's own wait starts when the turn has ended.

@@ -310,7 +310,7 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     const stats = computeContextStats([usageLine('usage:t:1', 'codex-future', 1500, 0, 500)] as any, true, null)!
     expect(stats.cost).toBe(0)
     expect(stats.engineCosts).toEqual([{ engine: 'codex', usd: 0, unpricedTokens: 2000 }])
-    expect(costDisplay(stats).parts).toEqual([{ engine: 'codex', text: '2.0K tok' }])
+    expect(costDisplay(stats).parts).toEqual([{ engine: 'codex', text: '2K tok' }])
     // A chat of one engine shows that engine's icon before its one amount.
     // No engine reported usage: no amount and no engine icon, the chip says so.
     expect(costDisplay({ cost: 0, engineCosts: [] })).toMatchObject({ parts: [], text: 'no data' })

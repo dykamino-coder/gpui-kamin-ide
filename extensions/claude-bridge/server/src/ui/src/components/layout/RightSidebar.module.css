@@ -289,3 +289,18 @@
   cursor: pointer;
   padding: 2px 4px;
 }
+
+/* A part of the dashboard (signals/users-column.ts). */
+@media (max-width: 1100px) {
+  .sidebar {
+    width: auto;
+    height: auto;
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+  }
+  .list {
+    flex: none;
+    max-height: 340px;
+    padding: 6px 8px 10px;
+  }
+}

@@ -30,7 +30,7 @@ export function withSkillFrontmatter(slug: string, content: string): string {
 /** Lexical containment is insufficient: a managed root can redirect into a
  * plugin through a Windows junction. Check every existing ancestor, including
  * dangling links, before creating files or recursively deleting directories. */
-function refuseLinkedAncestors(directory: string): void {
+export function refuseLinkedAncestors(directory: string): void {
   let current = path.resolve(directory)
   for (;;) {
     try {

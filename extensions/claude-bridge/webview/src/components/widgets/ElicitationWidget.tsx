@@ -1,14 +1,14 @@
 import { questionTitle } from './question-title'
-import { useRef, useEffect } from 'preact/hooks'
 import { formDraft } from './question-draft'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
-import { schemaAnswer, schemaDefault, schemaField } from './schema-answer'
-import { WidgetSchemaField } from './WidgetSchemaField'
+import { schemaAnswer, schemaProperties } from './schema-answer'
+import { WidgetSchemaForm } from './WidgetSchemaForm'
 import { WidgetActions } from './WidgetActions'
+import { PlanText } from './PlanText'
 import { WidgetButton } from './WidgetButton'
 import { ElicitationPermission } from './ElicitationPermission'
 import styles from './ElicitationWidget.module.css'
@@ -31,7 +31,6 @@ export function ElicitationWidget({ tabId, request, answered, card }: Elicitatio
 
 function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidgetProps) {
   const bridge = useBridge()
-  const firstInputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
 
   const isAskUser = request.toolName === 'AskUserQuestion' || !request.toolName
   const isPlan = request.toolName === 'ExitPlanMode'
@@ -40,20 +39,9 @@ function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidg
   const title = questionTitle(tabId, isPlan)
   const typeBadge = isPlan ? 'Plan' : 'Question'
 
-  // Build field state from schema
-  const schema = request.requestedSchema
-  const properties = schema && typeof schema === 'object'
-    ? ((schema as any).properties as Record<string, any> | undefined)
-    : undefined
-
-  const fieldKeys = properties ? Object.keys(properties) : []
-  const { fieldValues, simpleResponse } = formDraft(card ?? request)
-
-  useEffect(() => {
-    if (firstInputRef.current) {
-      firstInputRef.current.focus()
-    }
-  }, [])
+  const properties = schemaProperties(request.requestedSchema)
+  const hasFields = Object.keys(properties ?? {}).length > 0
+  const draft = formDraft(card ?? request)
 
   // Sent once; the card stays, disabled, until the tab's host confirms it
   // (elicitation-resolved).
@@ -64,9 +52,9 @@ function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidg
   }
 
   function handleAccept() {
-    const content = schemaAnswer(properties, fieldValues.value)
-    if (!fieldKeys.length && isAskUser) {
-      content['response'] = simpleResponse.value
+    const content = schemaAnswer(properties, draft.fieldValues.value)
+    if (!hasFields && isAskUser) {
+      content['response'] = draft.simpleResponse.value
     }
     answer('accept', content)
   }
@@ -83,33 +71,10 @@ function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidg
     <div class={styles.card}>
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
-        <div class="widget-message">{request.message || 'No message provided'}</div>
-
-        {properties && fieldKeys.map((key) => {
-          return (
-            <WidgetSchemaField
-              key={key}
-              {...schemaField(key, properties[key])}
-              value={fieldValues.value[key] ?? schemaDefault(properties[key])}
-              onChange={val => {
-                fieldValues.value = { ...fieldValues.value, [key]: val }
-              }}
-            />
-          )
-        })}
-
-        {fieldKeys.length === 0 && isAskUser && (
-          <div class="widget-schema-field">
-            <input
-              ref={firstInputRef as any}
-              type="text"
-              placeholder="Type your response..."
-              value={simpleResponse.value}
-              onInput={e => { simpleResponse.value = (e.target as HTMLInputElement).value }}
-              onKeyDown={e => { if (e.key === 'Enter') handleAccept() }}
-            />
-          </div>
-        )}
+        {isPlan
+          ? <PlanText plan={request.message} />
+          : <div class="widget-message">{request.message || 'No message provided'}</div>}
+        <WidgetSchemaForm properties={properties} draft={draft} freeText={isAskUser} onSubmit={handleAccept} />
       </WidgetBody>
       <WidgetActions>
         <WidgetButton

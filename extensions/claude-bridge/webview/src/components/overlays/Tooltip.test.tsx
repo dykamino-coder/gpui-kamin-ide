@@ -62,6 +62,21 @@ it('shows text literally, ignores movement inside a button and dismisses on esca
   expect(tip()).toBeNull()
 })
 
+it('stands beside an element that asks for it, and above any other', () => {
+  act(() => render(<><Tooltip /><button data-tooltip="Part" data-tooltip-side="right" /><i data-tooltip="Copy" /></>, root))
+  for (const element of root.children) {
+    element.getBoundingClientRect = () => ({ left: 10, top: 100, right: 30, bottom: 110, width: 20, height: 10 }) as DOMRect
+  }
+  const at = (element: Element) => {
+    enter(element)
+    const { left, top } = (tip() as HTMLElement).style
+    element.dispatchEvent(new Event('pointerleave'))
+    return [left, top]
+  }
+  expect(at(root.querySelector('button')!)).toEqual(['37px', '105px'])
+  expect(at(root.querySelector('i')!)).toEqual(['20px', '93px'])
+})
+
 it('does not duplicate an existing native title', () => {
   act(() => render(<><Tooltip /><span title="Time" data-tooltip="Time" /></>, root))
   enter(root.querySelector('span')!)

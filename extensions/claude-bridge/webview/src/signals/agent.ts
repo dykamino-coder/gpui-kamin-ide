@@ -6,7 +6,7 @@
 import { batch, computed, signal } from '@preact/signals'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
 import { reconnectNonce } from './connection'
-import { FALLBACK_MODELS } from '../lib/model-options'
+import { CLAUDE_MODELS } from '@kamin/bridge-client/composer'
 import { lastModelNames, rememberModelNames, withPastNames } from './model-names'
 export { keepModelNames, lastModelNames, type NamedModel, type ModelNames } from './model-names'
 import {
@@ -51,7 +51,7 @@ export const engineCatalogs = signal<Partial<Record<AgentEngine, EngineModelsPay
 /** The entries that name `engine`'s models: its current list first, then the
  *  last one it reported. For naming only; the selector offers the current list. */
 export function namingModels(engine: AgentEngine): readonly CodexModelInfo[] {
-  return labels.value.get(engine) ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])
+  return labels.value.get(engine) ?? (engine === LEGACY_ENGINE ? CLAUDE_MODELS : [])
 }
 
 const labels = computed(() => {
@@ -60,7 +60,7 @@ const labels = computed(() => {
   const result = new Map<AgentEngine, readonly CodexModelInfo[]>()
   for (const engine of new Set([...Object.keys(lists), ...Object.keys(saved)] as AgentEngine[])) {
     const names = withPastNames(lists[engine]?.models ?? [], saved[engine])
-    result.set(engine, (engine === LEGACY_ENGINE ? [...names, ...FALLBACK_MODELS] : names) as readonly CodexModelInfo[])
+    result.set(engine, (engine === LEGACY_ENGINE ? [...names, ...CLAUDE_MODELS] : names) as readonly CodexModelInfo[])
   }
   return result
 })

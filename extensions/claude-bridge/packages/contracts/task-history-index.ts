@@ -1,14 +1,17 @@
 // What the Todos and Plan panels show of a whole transcript, folded from its
 // rows as the server reads them. A page holds only the newest part of a chat,
 // so a list written long ago is not among its rows: the panels take it from
-// here and apply their rows after `end` on top (webview signals/task-window.ts).
+// here and apply their rows after `end` on top (TaskReader of the client library).
 //
 // The result is rows of the transcript's own kind, so the panels keep one
 // reader: the newest confirmed list with any newer call, and per task its
 // call, its number and one update with every change so far.
 import { stripMcpPrefix } from '@kamin/bridge-client/transcript'
+import type { TaskHistory } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntry } from './jsonl-types'
 import { parseTodos } from './todos'
+
+export type { TaskHistory }
 
 type Span = [number, number]
 type Input = Record<string, unknown>
@@ -26,12 +29,6 @@ interface Call {
 interface Task extends Call {
   number?: string
   update?: { input: Input; at?: string | undefined }
-}
-
-/** The lists as rows. What the transcript says before `end` is in them. */
-export interface TaskHistory {
-  rows: unknown[]
-  end: number
 }
 
 const MAX_TASKS = 500
@@ -176,6 +173,11 @@ export class TaskHistoryIndex {
     }
     for (const { id, name, input, at } of this.updates.values()) rows.push(row(id, name, input, at))
     return { rows, end: this.end }
+  }
+
+  /** Where the rows read so far end. */
+  get readTo(): number {
+    return this.end
   }
 
   /** What reading the transcript again needs to arrive at this state: positions

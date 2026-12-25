@@ -5,6 +5,7 @@ import type { HooksApi } from './hooks'
 import type { McpApi } from './mcp'
 import type { MonitorsApi } from './monitors'
 import type { AgentsApi, PluginsApi, SkillsApi } from './plugins'
+import type { ExtensionsApi } from './extensions'
 import type { SourcesApi } from './sources'
 import type { BridgeSocketLike, BridgeSocketOptions, ConnectionState } from './socket'
 import type { Dispose } from './transport'
@@ -142,6 +143,9 @@ export interface BridgeClient extends SubmissionApi {
   readonly hooks: HooksApi
 
   readonly sources: SourcesApi
+
+  /** All of the above in one list, with the engines they run on and what they lack. */
+  readonly extensions: ExtensionsApi
 
   readonly preview: {
     /** Last state pushed by the host, or null before the first event. */

@@ -4,9 +4,9 @@ import type { JSX } from 'preact'
 import { useState, useEffect, useMemo } from 'preact/hooks'
 import { useAgentScroll } from './useAgentScroll'
 import { segmentIndexByTab } from '../../signals/all-segments'
-import { archivedAgents } from '../../hooks/child-agents'
-import { tabAgentTrees, tabAgentHistory, agentIdentity, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
-import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
+import { agentIdentity, agentTranscriptSelection, archivedAgents, partitionAgents, type AgentInfo, type PartitionSide, type TeamView } from '@kamin/bridge-client/chat-view'
+import { tabAgentTrees, tabAgentHistory, agentEntriesWithLive, agentTranscriptDownloadId } from '../../signals/agents'
+import { newAgentTree } from '../../signals/agent-lifecycle'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import { PanelTabs } from '../ui/PanelTabs'
@@ -34,7 +34,7 @@ export function AgentsToolPanel(): JSX.Element {
   const tree = tabId ? tabAgentTrees.value.get(tabId) : undefined
   const history = (tabId ? tabAgentHistory.value.get(tabId) : undefined) ?? []
   const { agentRows: rows, childAgents } = (tabId && segmentIndexByTab.value.get(tabId)) || {}
-  const archived = useMemo(() => archivedAgents(rows, childAgents), [rows, childAgents])
+  const archived = useMemo(() => archivedAgents(rows, childAgents, newAgentTree()), [rows, childAgents])
 
   const partition = partitionAgents(tree, archived.length ? [...history, ...archived] : history)
 

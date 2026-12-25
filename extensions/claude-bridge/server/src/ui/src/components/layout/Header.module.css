@@ -12,16 +12,7 @@
   align-items: center;
   min-width: 0;
   overflow: hidden;
-}
-
-.ascii {
-  font-size: 0.35rem;
-  line-height: 1;
   color: var(--accent-coral);
-  font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
-  margin: 0;
-  white-space: pre;
-  overflow: hidden;
 }
 
 .right {

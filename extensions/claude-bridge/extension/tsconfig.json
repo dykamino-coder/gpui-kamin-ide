@@ -21,7 +21,6 @@
       "fast-glob": ["./node_modules/fast-glob/out/index.d.ts"],
       "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
-      "@kamin/bridge-agent-journal/*": ["../packages/agent-journal/*.ts"],
       "@kamin/bridge-runtime/*": ["../packages/runtime/*.ts"],
       "@kamin/bridge-browser-client/*": ["../packages/browser-client/src/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],

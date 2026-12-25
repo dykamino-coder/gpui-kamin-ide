@@ -8,7 +8,7 @@ import { WidgetBody } from './WidgetBody'
 import { WidgetActions } from './WidgetActions'
 import { AskUserOptions } from './AskUserOptions'
 import { AskUserTextInput } from './AskUserTextInput'
-import { PlanToggle } from './PlanToggle'
+import { PlanText } from './PlanText'
 import { SectionTabs } from '../customize/shared/SectionTabs'
 import styles from './AskUserWidget.module.css'
 
@@ -131,7 +131,7 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
           {current.header && isMulti ? current.question : (current.header ? `${current.header}\n\n${current.question}` : current.question)}
         </div>
 
-        {data.plan && <PlanToggle plan={data.plan} />}
+        {data.plan && <PlanText plan={data.plan} />}
 
         {!isPlan && current.options && current.options.length > 0 && (
           <AskUserOptions

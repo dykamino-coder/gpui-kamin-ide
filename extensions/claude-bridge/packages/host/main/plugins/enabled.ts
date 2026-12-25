@@ -135,6 +135,13 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
   return winners
 }
 
+/** Whether a chat in `cwd` has plugins, and the same as one without a folder. */
+export async function sharesUserPlugins(cwd: string): Promise<boolean> {
+  const [own, user] = await Promise.all([listEnabledInstalledPlugins({ cwd }), listEnabledInstalledPlugins({})])
+  return own.length > 0 && own.length === user.length
+    && own.every((plugin, i) => plugin.key === user[i]!.key && plugin.installPath === user[i]!.installPath)
+}
+
 /** Existing `bin/` directories from every enabled plugin, in deterministic
  * order. Claude Code prepends these to Bash PATH; the bridge shell runs on the
  * client host, so it must reproduce that part of the plugin harness there. */
