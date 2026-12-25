@@ -215,7 +215,6 @@ pub fn reduce_motion() -> bool {
 /// открытие папки (или просто фокус) и возвращаем true (нам пора выйти).
 /// Мёртвый/чужой порт (нет ответа на ping) — false, стартуем сами.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
-    use std::io::{BufRead as _, BufReader, Write as _};
     // Нас запустил уходящий инстанс ради веб-содержимого (`web/relaunch.rs`):
     // ему форвардить нельзя — он закрывается.
     crate::web::wait_for_predecessor();
@@ -223,7 +222,11 @@ pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(9333);
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder)
+}
+
+fn forward_to(addr: std::net::SocketAddr, folder: Option<&Path>) -> bool {
+    use std::io::{BufRead as _, BufReader, Write as _};
     let timeout = std::time::Duration::from_millis(700);
     // Порт свободен — живого инстанса нет. Соединением это не узнать быстро:
     // Windows повторяет SYN на закрытый порт, и каждый запуск ждал весь таймаут.
