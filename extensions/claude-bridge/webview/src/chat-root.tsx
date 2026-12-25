@@ -1,6 +1,6 @@
 import { render } from 'preact'
 import '@xterm/xterm/css/xterm.css'
-import './theme/icons.css'
+import './theme/icons'
 import './theme/global.css'
 import './theme/dark-theme.css'
 import './theme/light-theme.css'
