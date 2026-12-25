@@ -62,7 +62,7 @@ pub(crate) fn put(id: &str, handle: isize, width: i32, height: i32) {
     let Some(device) = super::shared_texture::device() else {
         return;
     };
-    let Some(shared) = open_by_handle(device.raw() as isize, handle) else {
+    let Ok(shared) = open_by_handle(device.raw() as isize, handle) else {
         return;
     };
     let desc = shared.desc();
