@@ -377,7 +377,7 @@
   },
   "src/core/pty/fake-cli-harness.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     }
   },
   "src/core/pty/fake-cli-transport.test.ts": {
@@ -402,7 +402,7 @@
   },
   "src/core/pty/jsonl-watcher-rewrite.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "src/core/pty/launch-phase.test.ts": {

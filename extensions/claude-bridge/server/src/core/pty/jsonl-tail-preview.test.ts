@@ -2,7 +2,9 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sendTailPreview } from './jsonl-tail-preview'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number; _ord?: number }
@@ -68,7 +70,7 @@ describe('JsonlWatcher — tail preview', () => {
       },
     )
     watchers.push(w)
-    ;(w as unknown as { filePath: string }).filePath = file
+    partsOf(w).at.filePath = file
     return { w, batches, first: first.promise, complete: complete.promise }
   }
 
@@ -87,10 +89,7 @@ describe('JsonlWatcher — tail preview', () => {
 
   it('classifies arbitrary JSON values before accessing transcript fields', async () => {
     const { w, batches } = setup()
-    const preview = w as unknown as {
-      filePath: string
-      emitTailPreview(size: number, live: () => boolean, signal: AbortSignal): Promise<void>
-    }
+    const { at, output } = partsOf(w)
     const rows = [
       null,
       false,
@@ -100,8 +99,8 @@ describe('JsonlWatcher — tail preview', () => {
       { type: 'assistant', uuid: 'accepted' },
     ]
     const content = 'x'.repeat(600_000) + '\n' + rows.map((row) => JSON.stringify(row) + '\n').join('')
-    writeFileSync(preview.filePath, content)
-    await preview.emitTailPreview(Buffer.byteLength(content), () => true, new AbortController().signal)
+    writeFileSync(at.filePath!, content)
+    await sendTailPreview(output, at.filePath!, Buffer.byteLength(content), () => true, new AbortController().signal)
     expect(batches.flat().map((row) => row.uuid)).toEqual(['accepted'])
   })
 

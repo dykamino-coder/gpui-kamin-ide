@@ -6,6 +6,8 @@ import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
+import type { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 
 // A chat restored after a restart shows its history before its session runs,
 // and its Agents reader may open a subagent then. The session keeps that
@@ -57,7 +59,7 @@ function attach(s: PtySession): string | null {
     recordCompactLink: vi.fn(),
     fixedTranscript: file,
   })
-  return (s.jsonlWatcher as unknown as { activeSubagentId: string | null }).activeSubagentId
+  return partsOf(s.jsonlWatcher as JsonlWatcher).subagents.selected
 }
 
 it('the watcher a session starts streams the subagent its reader selected before', () => {

@@ -3,6 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 
 // Read receipts look for the stored prompt row in what the watcher reads. A
 // new chat's first prompt is in the FIRST read of its file, not in the tail.
@@ -37,7 +38,7 @@ it('offers the first read of a file and later appends to onEntries, even with no
   watchers.push(w)
   const seen: string[] = []
   w.onEntries = (entries) => seen.push(...entries.map((e) => (e as { uuid?: string }).uuid ?? ''))
-  ;(w as unknown as { filePath: string }).filePath = file
+  partsOf(w).at.filePath = file
   w.replayAll()
   await new Promise((r) => setTimeout(r, 150))
   expect(seen).toContain('first-prompt')
@@ -75,7 +76,7 @@ it('reads on for a waiting queue while no client takes the first batch', async (
   const seen: string[] = []
   w.onEntries = (entries) => seen.push(...ids(entries))
   w.rowsWanted = () => wanted
-  Object.assign(w as unknown as Record<string, unknown>, { filePath: file, history: { mode: 'paged' } })
+  Object.assign(partsOf(w).at, { filePath: file, history: { mode: 'paged' } })
   w.replayAll()
   await expect.poll(() => seen).toContain('first')
   for (const uuid of ['second', 'third']) {
