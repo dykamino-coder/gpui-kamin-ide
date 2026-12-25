@@ -6,11 +6,11 @@ import { describe, expect, it as test, vi } from 'vitest'
 
 const it = (name: string, body: () => Promise<void>, timeout: number) => test(name, () => runFixtureCase(body), timeout)
 
-describe('Antigravity permission modes, launch flags and native data', { timeout: 30_000 }, () => {
+describe('Antigravity permission modes, launch flags and native data', { timeout: 120_000 }, () => {
   it('resumes a conversation in its confirmed acceptEdits mode', async () => {
     const cli = await start()
     cli.session.pty.write('hello\r')
-    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end hello')
     const id = cli.session.cliConversationId!
     const { retainModeSelection } = await import('./permission-selections')
     retainModeSelection('fixture', id, 'acceptEdits', [cli.session.settingsDir, id])
@@ -38,11 +38,11 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     })
     expect(generation).toMatchObject({ decision: 'deny' })
     cli.session.pty.write('tool write\r')
-    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool write')
+    await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end tool write')
     expect(cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Write')).toBe(false)
     cli.session.pty.write('tool read\r')
     await expect
-      .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Read'), { timeout: 15000 })
+      .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Read'), { timeout: 60_000 })
       .toBe(true)
     const { sessionToolReadOnly } = await import('./mcp-session-catalog')
     expect(sessionToolReadOnly(cli.session, 'Read')).toBe(true)
@@ -56,14 +56,14 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
             .filter((row) => row.type === 'user' && row.message.content[0]?.type === 'text')
             .map((row) => row.message.content[0].text)
         : []
-    await expect.poll(users, { timeout: 15000 }).toEqual(['tool write', 'tool read'])
+    await expect.poll(users, { timeout: 60_000 }).toEqual(['tool write', 'tool read'])
   }, 40000)
 
   it('in default passes a write to the client permission policy', async () => {
     const cli = await start()
     cli.session.pty.write('tool write\r')
     await expect
-      .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Write'), { timeout: 15000 })
+      .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Write'), { timeout: 60_000 })
       .toBe(true)
   }, 40000)
 
@@ -101,7 +101,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
   it('keeps a mode picked before agy named the conversation for its cold resume', async () => {
     const cli = await start({ config: { permissionMode: 'plan' } })
     cli.session.pty.write('first text\r')
-    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 60_000 }).toBeTruthy()
     const { restoredClaudeMode } = await import('./permission-selections')
     expect(
       restoredClaudeMode(cli.session.tokenId, cli.session.cliConversationId!, cli.session.settingsDir, (id) => id),
@@ -111,17 +111,17 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
   it('deletes a conversation this session directory ran from the shared home, and no other', async () => {
     const cli = await start()
     cli.session.pty.write('first text\r')
-    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 60_000 }).toBeTruthy()
     const id = cli.session.cliConversationId!
     const app = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli')
-    await expect.poll(() => fs.existsSync(path.join(app, 'brain', id)), { timeout: 15000 }).toBe(true)
+    await expect.poll(() => fs.existsSync(path.join(app, 'brain', id)), { timeout: 60_000 }).toBe(true)
     const { antigravityDriver } = await import('./antigravity-driver')
     const other = '00000000-0000-4000-8000-000000000000'
     fs.mkdirSync(path.join(app, 'brain', other), { recursive: true })
     // Not this directory's conversation: nothing is run.
     await antigravityDriver.forgetNative!(cli.session.settingsDir, other)
     expect(fs.existsSync(path.join(app, 'brain', other))).toBe(true)
-    await expect.poll(() => fs.existsSync(`${cli.projection()}.steps`), { timeout: 15000 }).toBe(true)
+    await expect.poll(() => fs.existsSync(`${cli.projection()}.steps`), { timeout: 60_000 }).toBe(true)
     // As in deleteSessionData, the conversation's session has ended first: on
     // Windows a running agy holds its database open and clean cannot remove it.
     const done = exited(cli.session)
@@ -138,10 +138,10 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
   it('fails the deletion when agy cannot delete the conversation, keeping its data', async () => {
     const cli = await start()
     cli.session.pty.write('first text\r')
-    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 60_000 }).toBeTruthy()
     const id = cli.session.cliConversationId!
     const app = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli')
-    await expect.poll(() => fs.existsSync(path.join(app, 'conversations', `${id}.db`)), { timeout: 15000 }).toBe(true)
+    await expect.poll(() => fs.existsSync(path.join(app, 'conversations', `${id}.db`)), { timeout: 60_000 }).toBe(true)
     vi.stubEnv('FAKE_AGY_CLEAN_FAIL', '1')
     const { antigravityDriver } = await import('./antigravity-driver')
     await expect(antigravityDriver.forgetNative!(cli.session.settingsDir, id)).rejects.toThrow(

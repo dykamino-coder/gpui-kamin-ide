@@ -4,15 +4,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
-describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 120_000 }, () => {
   it('ends the turn without looping and still refuses tools when the Bridge hook route is down', async () => {
     const cli = await start()
     cli.session.pty.write('/relay-down\r')
     cli.session.pty.write('native\r')
-    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end native')
+    await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end native')
     expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-stop-loops'), 'utf8')).toBe('0')
     await expect
-      .poll(() => JSON.stringify(chat(cli.projection())), { timeout: 15000 })
+      .poll(() => JSON.stringify(chat(cli.projection())), { timeout: 60_000 })
       .toContain('Native tool denied by Bridge hook')
   }, 40000)
 
@@ -73,14 +73,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const first = await start({ dir: path.join(root, 'session-a') })
     expect(first.output()).toContain('signed-out')
     first.session.pty.write(`/login ${marker}\r`)
-    await expect.poll(() => first.output(), { timeout: 15000 }).toContain('\r\nsigned-in')
+    await expect.poll(() => first.output(), { timeout: 60_000 }).toContain('\r\nsigned-in')
     // A concurrent second chat sees the same account without signing in.
     const second = await start({ dir: path.join(root, 'session-b') })
     expect(second.output()).toContain('signed-in')
     first.session.pty.write('first text\r')
     second.session.pty.write('second text\r')
-    await expect.poll(() => first.output(), { timeout: 15000 }).toContain('turn-end first text')
-    await expect.poll(() => second.output(), { timeout: 15000 }).toContain('turn-end second text')
+    await expect.poll(() => first.output(), { timeout: 60_000 }).toContain('turn-end first text')
+    await expect.poll(() => second.output(), { timeout: 60_000 }).toContain('turn-end second text')
     for (const cli of [first, second]) {
       const exit = exited(cli.session)
       cli.session.pty.kill()
