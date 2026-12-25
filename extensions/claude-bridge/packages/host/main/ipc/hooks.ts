@@ -14,6 +14,7 @@ import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
 import { installedPluginRows, pluginSwitches } from '../plugins/installed'
+import { collectPluginHooks } from '../plugins/hook-declarations'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
@@ -56,6 +57,11 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
   }
 }
 
+function effectiveManifest(pluginId: string, installPath: string) {
+  const at = pluginId.lastIndexOf('@')
+  return readEffectivePluginManifestSync(installPath, at > 0 ? pluginId.slice(0, at) : pluginId, at > 0 ? pluginId.slice(at + 1) : '')
+}
+
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
     const enabledMap = pluginSwitches()
@@ -64,53 +70,13 @@ function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string
       if (enabledMap.get(key) === false) continue
       const entry = entries[0]
       if (!entry?.installPath) continue
-      if (!enabledMap.has(key)) {
-        const at = key.lastIndexOf('@')
-        const name = at > 0 ? key.slice(0, at) : key
-        const marketplace = at > 0 ? key.slice(at + 1) : ''
-        if (readEffectivePluginManifestSync(entry.installPath, name, marketplace).defaultEnabled === false) continue
-      }
+      if (!enabledMap.has(key) && effectiveManifest(key, entry.installPath).defaultEnabled === false) continue
       out.push({ pluginId: key, installPath: entry.installPath })
     }
     return out
   } catch {
     return []
   }
-}
-
-function readPluginHooksHost(installPath: string): Record<string, MinimalMatcher[]> | null {
-  // 1. The manifest in any format (plugins/manifest-file.ts), then the standard paths.
-  const manifest = findPluginManifest(installPath)?.file
-  const manifests = [...(manifest ? [manifest] : []), path.join(installPath, 'plugin.json')]
-  const refs: string[][] = []
-  for (const file of [
-    ...manifests,
-    path.join(installPath, 'hooks.json'),
-    path.join(installPath, '.claude-plugin', 'hooks.json'),
-    path.join(installPath, 'hooks', 'hooks.json'),
-  ]) {
-    try {
-      const { hooks } = readJsonObject(file)
-      if (hooks && typeof hooks === 'object' && !Array.isArray(hooks) && Object.keys(hooks).length) return hooks
-      // Preserve inline hooks' precedence over manifest file references.
-      if (manifests.includes(file)) {
-        if (typeof hooks === 'string') refs.push([hooks])
-        else if (Array.isArray(hooks)) refs.push(hooks)
-      }
-    } catch { /* skip malformed manifests */ }
-  }
-  for (const group of refs) {
-    const merged: Record<string, MinimalMatcher[]> = {}
-    for (const ref of group) {
-      if (typeof ref !== 'string') continue
-      const hooks = readHooksAtPath(path.resolve(installPath, ref))
-      for (const [event, matchers] of Object.entries(hooks ?? {})) {
-        if (Array.isArray(matchers)) (merged[event] ??= []).push(...matchers)
-      }
-    }
-    if (Object.keys(merged).length) return merged
-  }
-  return null
 }
 
 function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
@@ -142,10 +108,9 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
 
   // 3. plugins
   for (const p of loadEnabledPluginsHost()) {
-    const hooks = readPluginHooksHost(p.installPath)
-    if (!hooks) continue
     const manifestPath = findPluginManifest(p.installPath)?.file ?? path.join(p.installPath, '.claude-plugin', 'plugin.json')
-    pushAll(hooks, { kind: 'plugin', pluginId: p.pluginId, manifestPath })
+    const hooks = collectPluginHooks(p.installPath, effectiveManifest(p.pluginId, p.installPath))
+    pushAll(hooks as Record<string, MinimalMatcher[]>, { kind: 'plugin', pluginId: p.pluginId, manifestPath })
   }
 
   return { hooks: flat }

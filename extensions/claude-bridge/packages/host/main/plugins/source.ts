@@ -75,10 +75,12 @@ function gitSource(src: any): PluginSource {
 
 export function pluginSource(entry: any, baseDir: string): PluginSource {
   const src = entry?.source
-  if (typeof src === 'string') {
-    const dir = inside(baseDir, src)
+  // A folder of the marketplace: "./folder" for Claude, { source: 'local', path } for Codex.
+  const folder = typeof src === 'string' ? src : src?.source === 'local' ? text(src.path) : undefined
+  if (folder !== undefined) {
+    const dir = folder ? inside(baseDir, folder) : null
     return dir && fs.existsSync(dir) ? { kind: 'local', dir }
-      : { kind: 'unavailable', error: `Source path "${src}" not found inside marketplace` }
+      : { kind: 'unavailable', error: `Source path "${folder}" not found inside marketplace` }
   }
   if (src === undefined) return { kind: 'local', dir: baseDir }
   if (!src || typeof src !== 'object') return { kind: 'unavailable', error: 'The marketplace gives this plugin no readable source' }

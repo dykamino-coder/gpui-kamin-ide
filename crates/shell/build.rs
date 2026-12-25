@@ -61,6 +61,12 @@ fn main() {
         res.set_icon("assets/app/kaminide.ico");
         res.set("FileDescription", "KaminIDE");
         res.set("ProductName", "KaminIDE");
+        res.set("CompanyName", "KaminIDE");
+        res.set("LegalCopyright", "KaminIDE");
+        res.set(
+            "Comments",
+            "https://github.com/dykamino-coder/gpui-kamin-ide",
+        );
         res.compile().expect("ресурсы Windows (иконка)");
     }
 }

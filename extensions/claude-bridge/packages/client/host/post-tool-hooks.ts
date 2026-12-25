@@ -44,7 +44,7 @@ export async function runPostToolHooks(
     let outcome: HookOutcome & { durationMs?: number }
     try {
       outcome = await run({
-        type: 'hook:execute', requestId: `${call.requestId}:${hook.hookId}`, hookId: hook.hookId, event,
+        type: 'hook:execute', requestId: `${call.requestId}:${hook.hookId}`, hookId: hook.hookId, event, ...(hook.engine ? { engine: hook.engine } : {}),
         command: hook.command, args: hook.args, shell: hook.shell, pluginId: hook.pluginId,
         ...(hook.codexToolHook ? { codexToolHook: hook.codexToolHook } : {}),
         cwd: payload.cwd, env: { CLAUDE_BRIDGE_HOOK: '1' }, payload, timeoutMs: hook.timeoutMs,

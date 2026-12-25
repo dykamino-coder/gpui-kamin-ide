@@ -213,7 +213,6 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:fs:delete", (abs) => fsIo.deletePath(abs as string))
   methods.set("kamin:fs:trash", (abs) => fsIo.trashPath(abs as string))
   methods.set("kamin:fs:restoreTrash", (abs) => fsIo.restoreFromTrash(abs as string))
-  methods.set("kamin:fs:revealInOS", (abs) => fsIo.revealInOS(abs as string))
   methods.set("kamin:fs:openExternal", (abs) => fsIo.openExternal(abs as string))
   methods.set("kamin:fs:openTerminal", (abs) => fsIo.openTerminalAt(abs as string))
   methods.set("kamin:fs:move", (src, dst) => fsIo.movePath(src as string, dst as string))

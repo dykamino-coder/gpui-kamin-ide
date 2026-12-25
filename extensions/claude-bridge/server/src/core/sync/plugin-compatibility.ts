@@ -16,7 +16,7 @@ import type {
 import { VERSION } from '../config'
 import { manifestFieldsNotCarried } from '@kamin/bridge-contracts/plugin-manifest'
 import { codexRoleReport } from '../codex/agent-roles'
-import { AGENT_ENGINES } from '../engine/engines'
+import { AGENT_ENGINES, engineDisplayName } from '../engine/engines'
 import { engineCliStatus } from '../engine/cli-status'
 import { selectEngineHooks } from '../hooks/hook-capabilities'
 import { mergeClientHooks } from '../hooks/source-merger'
@@ -95,8 +95,10 @@ function pluginHooks(settings: string[], pluginsFile: string): Map<string, Plugi
   const refused = new Map<AgentEngineId, Map<HookHandler, string>>()
   for (const engine of AGENT_ENGINES) {
     const reasons = new Map<HookHandler, string>()
-    for (const notice of selectEngineHooks(engine, merged.hooks, sourceOf).notices)
-      reasons.set(notice.handler, notice.reason)
+    const { notices, elsewhere } = selectEngineHooks(engine, merged.hooks, sourceOf)
+    for (const notice of notices) reasons.set(notice.handler, notice.reason)
+    for (const [handler, engines] of elsewhere)
+      reasons.set(handler, `the plugin declares it for ${engines.map(engineDisplayName).join(' and ')} only`)
     refused.set(engine, reasons)
   }
   const byPlugin = new Map<string, PluginHookCompatibility[]>()
