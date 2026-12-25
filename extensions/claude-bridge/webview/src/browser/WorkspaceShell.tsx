@@ -72,7 +72,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     { id: 'theme.toggle', title: 'Toggle theme', run: toggleTheme },
     { id: 'sign-out', title: 'Sign out', run: signOut },
     ...(['chat', 'console', 'agents'] as const).map(panel => ({ id: 'panel.' + panel,
-      title: 'Show ' + ({ chat: 'KBridge', console: 'Bridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
+      title: 'Show ' + ({ chat: 'KBridge', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
     { id: 'panel.plan', title: 'Show Plan', category: 'Panels', run: () => showPanel('agents', 'plan') },
     { id: 'panel.todos', title: 'Show Todos', category: 'Panels', run: () => showPanel('agents', 'todos') },
     ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: tab.sessionTitle || tab.label || tab.folderName || 'Session', category: 'Switch session', run: () => activateSession(tab.id) })),
@@ -123,7 +123,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       </main>
       <nav class="ws-right-rail" aria-label="Panels">
         <button class={panelClass('chat')} title="KBridge" aria-label="Show KBridge" onClick={() => showPanel('chat')}><i class="far fa-comment" /></button>
-        <button class={panelClass('console')} title="Bridge Console" aria-label="Show Bridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
+        <button class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
         <button class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></button>
       </nav>
     </div>
