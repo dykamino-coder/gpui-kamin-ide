@@ -79,7 +79,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
               openDisplaySegment(bridge, seg, segs.length)
               if (seg.isLatest)
                 requestAnimationFrame(() => {
-                  if (activeTabId.peek() === tabId) (window as any).__scrollChatToBottom?.()
+                  if (activeTabId.peek() === tabId) window.__scrollChatToBottom?.()
                 })
             }}
           >

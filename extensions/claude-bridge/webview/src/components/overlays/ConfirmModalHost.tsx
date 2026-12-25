@@ -3,8 +3,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { useSignal } from '@preact/signals'
 import { ConfirmModal } from './ConfirmModal'
 
-type ConfirmOptions = { title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean }
-type ShowConfirm = (opts: ConfirmOptions) => Promise<boolean>
+type ShowConfirm = NonNullable<Window['__showConfirmModal']>
 
 // Owns the imperative confirm-modal state and exposes `window.__showConfirmModal`
 // for call sites across the app. Extracted from App.tsx so each decomposed root
@@ -46,10 +45,9 @@ export function ConfirmModalHost(): JSX.Element {
           isDanger: opts.isDanger ?? true,
         }
       })
-    const w = window as unknown as { __showConfirmModal?: ShowConfirm }
-    w.__showConfirmModal = show
+    window.__showConfirmModal = show
     return () => {
-      if (w.__showConfirmModal === show) delete w.__showConfirmModal
+      if (window.__showConfirmModal === show) delete window.__showConfirmModal
       const resolve = pending.current
       pending.current = null
       resolve?.(false)
