@@ -5,8 +5,9 @@ import type { AgentEngine } from './engine-types.js'
 export interface SessionRestarted {
   /** Absent when nothing restarted (a refused engine switch). */
   sessionId?: string
-  effort?: string
-  model?: string
+  /** null: the engine runs without one. */
+  effort?: string | null | undefined
+  model?: string | null | undefined
   inPlace?: boolean
   engine?: AgentEngine
   engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming

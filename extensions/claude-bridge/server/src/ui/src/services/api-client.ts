@@ -74,17 +74,6 @@ export const api = {
     callJson('dashboard.session.kill', { params: { id } }) as Promise<{ ok: boolean; id: string }>,
   getStatus: () => callJson('dashboard.status') as Promise<Record<string, unknown>>,
   getConfig: () => callJson('dashboard.config') as Promise<ServerConfig>,
-  refreshHealth: (prompt?: string, force = false) =>
-    callJson('dashboard.health.refresh', {
-      query: { prompt: prompt || undefined, force: force || undefined },
-    }) as Promise<Record<string, unknown>>,
-  getAuthStatus: (force = false) =>
-    callJson('dashboard.auth-status', forced(force)) as Promise<{
-      loggedIn: boolean
-      authMethod?: string
-      apiProvider?: string
-      error?: string
-    }>,
   clearHistory: () => callJson('dashboard.requests.clear') as Promise<{ ok: boolean }>,
   deleteByFilter: (filter: RequestFilter) =>
     callJson('dashboard.requests.delete', {

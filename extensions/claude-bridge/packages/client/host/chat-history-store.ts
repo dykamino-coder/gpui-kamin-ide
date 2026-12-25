@@ -9,20 +9,22 @@ import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import { recentToolUsage } from '../session/recent-tool-usage.js'
 export interface HistoryTodos {
   historyChanged(reset?: boolean): void
-  restoreMirror(records: any[]): void
+  restoreMirror(records: SentRecord[]): void
   /** Older records are about to go: keep what was read from them. */
   settle?(): void
 }
 export interface HistorySocket { readyState: number; pause(): void; resume(): void }
 import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
 import { keepWithinLimits, recordsAdded, recordsCleared, toolUsageHistory } from './chat-history-memory.js'
-import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay.js'
+import { getViewSnapshot, replayJsonlToRenderer, type ViewSnapshot } from './chat-history-replay.js'
 import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import { EntryKeyIndex } from '../session/entry-key-index.js'
 import { JsonlBatcher } from './jsonl-batcher.js'
 import { LiveStreamCache } from './live-stream-cache.js'
 import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
 import { SubagentCache } from './subagent-cache.js'
+import type { SentRecord } from '../session/sent-record.js'
+import type { JsonlStatus } from '../session/transcript-model.js'
 import { TabPermissions } from '../session/tab-permissions.js'
 import type { TabPort } from '../session/tab-ports.js'
 import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
@@ -59,15 +61,15 @@ export class ChatHistoryStore {
   permissionNotice() { return this.host.permissions.permissionNotice() }
   lastUsage: SessionUsage | undefined
   lastCost: ConversationCostTotals | undefined
-  cachedJsonlEntries: any[] = []
+  cachedJsonlEntries: SentRecord[] = []
   cachedSubagentEntries = new SubagentCache()
   readonly jsonlKeys = new EntryKeyIndex()
-  readonly chatWindow = new ChatReplayWindow()
+  readonly chatWindow = new ChatReplayWindow<SentRecord>()
   toolOrder?: number[] | null | undefined
   trimmed = false // older records left memory
   replaying = false // history is arriving; the disk copy gets it at the end
   shrinking?: number | undefined // the size a trim under way leaves
-  cachedJsonlStatus: any = null
+  cachedJsonlStatus: JsonlStatus | null = null
   lastSegmentIndex: CachedSegmentIndex | null = null
   readonly streams = new LiveStreamCache()
   batcher: JsonlBatcher
@@ -79,13 +81,7 @@ export class ChatHistoryStore {
   mirrorHead: string | null = null
   selectedSubagent: string | null = null
 
-  getViewSnapshot(maxRecords = 200): {
-    entries: any[]
-    streams: ReturnType<LiveStreamCache['snapshot']>
-    status: any
-    subagents: { agentName: string; agentId: string; entries: any[] }[]
-    boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
-  } { return getViewSnapshot.call(this, maxRecords) }
+  getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
 
   replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return replayJsonlToRenderer.call(this, opts) }
 
@@ -109,7 +105,7 @@ export class ChatHistoryStore {
       !this.lastSegmentIndex && streams === 0
   }
 
-  getChatEntries(maxRecords = 200): any[] {
+  getChatEntries(maxRecords = 200): SentRecord[] {
     const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
     const entries = this.chatWindow.tail(count)
     if (this.permissionResetNotice) entries.push(...this.permissionNotice())
@@ -190,17 +186,13 @@ export class ChatHistoryStore {
     // so this no-ops and live appends build the mirror as before.
     if (this.cachedJsonlEntries.length > 0) {
       void this.mirror?.rewriteInOrder(
-        this.cachedJsonlEntries as {
-          _pos?: number
-          _posEnd?: number
-          uuid?: string
-        }[],
+        this.cachedJsonlEntries,
         head,
       )
     }
   }
 
-  pushJsonlCache(entries: any[], replay?: boolean): void {
+  pushJsonlCache(entries: SentRecord[], replay?: boolean): void {
     if (replay) this.replaying = true
     const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
     if (added.length) {
@@ -211,11 +203,11 @@ export class ChatHistoryStore {
     // Append only live rows. Replay arrives tail-first, so advancing the cursor
     // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
     if (!replay && this.mirrorHead)
-      void this.mirror?.append(entries as { _pos?: number; uuid?: string }[], this.mirrorHead)
+      void this.mirror?.append(entries, this.mirrorHead)
     if (added.length) recordsAdded(this, added)
   }
 
-  setStatus(status: { replayComplete?: boolean }): void {
+  setStatus(status: JsonlStatus): void {
     this.cachedJsonlStatus = status
     if (!status.replayComplete) return
     this.replaying = false

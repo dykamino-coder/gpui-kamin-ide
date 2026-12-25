@@ -1,17 +1,22 @@
 import type { ChatHistoryStore } from './chat-history-store.js'
 import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import type { SentRecord } from '../session/sent-record.js'
+import type { JsonlStatus } from '../session/transcript-model.js'
 import { MAX_ENTRIES_PER_IPC } from './jsonl-batcher.js'
 import { LiveStreamCache } from './live-stream-cache.js'
 import { pageEventSender, type PageEventSender } from '@kamin/bridge-contracts/page-events'
 const REPLAY_FRAME_ENTRIES = 150
 
-export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): {
-  entries: any[]
+/** What a view needs to show the chat at once. */
+export interface ViewSnapshot {
+  entries: SentRecord[]
   streams: ReturnType<LiveStreamCache['snapshot']>
-  status: any
-  subagents: { agentName: string; agentId: string; entries: any[] }[]
+  status: JsonlStatus
+  subagents: { agentName: string; agentId: string; entries: SentRecord[] }[]
   boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
-} {
+}
+
+export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewSnapshot {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
   const streams = this.streams.snapshot()
   return {

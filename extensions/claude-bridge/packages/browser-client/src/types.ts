@@ -152,9 +152,9 @@ export interface PluginDependency { name: string; requested: string | null; inst
 export interface InstalledPlugin {
   name: string
   marketplace: string
-  /** The folder whose files, switch and options are used. Absent on an older host. */
+  /** Whose copy is used; absent on an older host. */
   source?: ExtensionSource
-  /** Other folders that hold the same plugin. */
+  /** Who else has the plugin. */
   alsoIn?: ExtensionSource[]
   enabled: boolean
   version: string

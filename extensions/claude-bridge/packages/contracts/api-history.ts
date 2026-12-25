@@ -15,7 +15,7 @@ export interface HistoryApi {
   /** Incremental text/thinking append between boundary snapshots (protocol>=1). */
   onStreamingDelta?(cb: (tabId: string, delta: StreamingTextDelta) => void): () => void
   /** Rate-limit / overload surfaced from the proxy while the CLI retries. */
-  onStreamingStatus?(cb: (tabId: string, info: { code: number; retryAfterMs?: number }) => void): () => void
+  onStreamingStatus?(cb: (tabId: string, info: { code: number; retryAfterMs?: number | undefined }) => void): () => void
   // ─── JSONL Replay (after renderer reload) ────────────
   /** `tabId` replays just that session (a background tab refilling after memory
    *  eviction); omitted replays every open tab (renderer lost everything). */

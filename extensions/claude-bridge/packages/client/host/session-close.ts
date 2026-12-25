@@ -1,5 +1,6 @@
 import { parseFrame, writeFrame } from '../transport/frames.js'
 import type { ClientMessage } from '../session/client-frames.js'
+import type { FrameOf, ServerFrame } from './server-frame-types.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 
 const closing = new Set<() => void>()
@@ -22,8 +23,8 @@ export interface ClosingSocket {
 /** The server's session owns completion. No client grace timer cuts off a hook. */
 export function waitForSessionClosed(
   sock: ClosingSocket,
-  runHook: (msg: unknown, send: (reply: ClientMessage) => void) => Promise<void>,
-  onMessage: (msg: unknown) => void = () => {},
+  runHook: (msg: FrameOf<'hook:execute'>, send: (reply: ClientMessage) => void) => Promise<void>,
+  onMessage: (msg: ServerFrame) => void = () => {},
   onClosed: () => void = () => {},
   handoffSession?: string,
 ): void {
@@ -43,7 +44,7 @@ export function waitForSessionClosed(
   sock.on('close', finish)
   sock.on('message', (raw) => {
     if (closed) return
-    const msg = parseFrame(raw)
+    const msg = parseFrame(raw) as ServerFrame | undefined
     if (!msg) return
     if (msg.type === 'hook:execute') void runHook(msg, send).catch(() => {})
     else if (msg.type === 'session:closed' ||

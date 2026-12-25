@@ -20,7 +20,7 @@ export function useFilledViewport(
       if (!host) return
       // Folding steps can shrink content to fit the viewport without firing a scroll event.
       if (host.scrollHeight - host.scrollTop - host.clientHeight <= 1 && !chatAtBottom.peek())
-        (window as { __scrollChatToBottom?: () => void }).__scrollChatToBottom?.()
+        window.__scrollChatToBottom?.()
       if (viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) onNearTop(true)
       else if (!chatAtBottom.peek() && host.scrollTop < NEAR_TOP_PX) onNearTop()
     })

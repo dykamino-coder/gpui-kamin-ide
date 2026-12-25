@@ -80,7 +80,7 @@ export function isThinkingOnly(entry: JsonlEntryData): boolean {
 export function agentRow(row: JsonlEntryData): boolean {
   if (row.type === 'assistant') return true
   if (row.type === 'user') return isToolResultEntry(row)
-  return row.type === 'system' && (row as { subtype?: string }).subtype === 'api_error'
+  return row.type === 'system' && row.subtype === 'api_error'
 }
 
 export function latestTime(rows: readonly JsonlEntryData[]): number | undefined {

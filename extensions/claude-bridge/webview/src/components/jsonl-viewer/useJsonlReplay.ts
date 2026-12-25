@@ -63,7 +63,7 @@ export function useJsonlReplay(
         markOpen(tabId, 'bound')
         // An empty chat has no rows to draw: its screen is up now.
         firstScreenShown()
-        ;(window as any).__scrollChatToBottom?.({ onlyIfPinned: true })
+        window.__scrollChatToBottom?.({ onlyIfPinned: true })
       }),
     [],
   )

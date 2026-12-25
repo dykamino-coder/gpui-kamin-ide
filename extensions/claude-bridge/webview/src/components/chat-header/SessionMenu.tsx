@@ -67,7 +67,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     close()
     try {
       if (action === 'delete') {
-        const confirm = (window as unknown as { __showConfirmModal?: (options: object) => Promise<boolean> }).__showConfirmModal
+        const confirm = window.__showConfirmModal
         if (!confirm) throw new Error('Confirmation is unavailable.')
         if (!await confirm({ title: 'Delete session?', bodyHtml: 'This will close the session and permanently delete its conversation history from the server. Project files will be kept.',
           isDanger: true, confirmLabel: 'Delete session' })) return

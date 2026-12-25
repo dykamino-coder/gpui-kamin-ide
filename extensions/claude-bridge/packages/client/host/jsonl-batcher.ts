@@ -86,7 +86,7 @@ export class JsonlBatcher {
     return withheld
   }
 
-  queueMain(entries: any[]): void {
+  queueMain(entries: readonly unknown[]): void {
     if (entries.length === 0) return
     if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
     // Appending while a drain is in flight is safe AND keeps order: the drain
@@ -156,7 +156,7 @@ export class JsonlBatcher {
    *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
    *  caller's trailing sends would overtake the still-draining chunks — so they
    *  must ride `after`, not the next line of the caller. */
-  drainMainThen(entries: any[], after: () => void): void {
+  drainMainThen(entries: readonly unknown[], after: () => void): void {
     // A previous replay's continuation must not be lost — flush settles it.
     this.flushMain()
     this.mainBatch.append(entries)
@@ -170,7 +170,7 @@ export class JsonlBatcher {
     step()
   }
 
-  queueSubagent(cacheKey: string, agentName: string, agentId: string | undefined, entries: any[]): void {
+  queueSubagent(cacheKey: string, agentName: string, agentId: string | undefined, entries: readonly unknown[]): void {
     if (entries.length === 0) return
     if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
     const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() }
