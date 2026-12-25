@@ -1,5 +1,4 @@
-import { agentIdentity } from './agents'
-import type { AgentInfo, AgentTreeState, TeamInfo } from './agents'
+import { agentIdentity, type AgentInfo, type AgentTree, type TeamInfo } from './agent-tree.js'
 
 /** One team as the Agents panel shows it on ONE side of the partition: only the
  *  members that belong to that side. */
@@ -36,7 +35,7 @@ export function isActiveAgent(agent: AgentInfo, team?: Pick<TeamInfo, 'status'>)
  *  history of agents the tree already pruned. A spawn identity is counted once — the
  *  tree record wins over history, so cleanup (which only moves a finished
  *  agent from the tree to history) never changes what the panel shows. */
-export function partitionAgents(tree: AgentTreeState | undefined, history: readonly AgentInfo[]): AgentPartition {
+export function partitionAgents(tree: AgentTree | undefined, history: readonly AgentInfo[]): AgentPartition {
   const active: PartitionSide = { teams: [], solo: [], count: 0 }
   const completed: PartitionSide = { teams: [], solo: [], count: 0 }
   const seen = new Set<string>()

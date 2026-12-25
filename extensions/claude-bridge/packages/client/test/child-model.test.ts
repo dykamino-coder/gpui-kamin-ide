@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { childJournalModel } from '@kamin/bridge-agent-journal/model'
+import { childJournalModel } from '../transcript.js'
 
 it('reads the model an assistant row, a launch row or a meta file names', () => {
   expect(childJournalModel({ type: 'assistant', message: { model: 'claude-haiku-5-5' } })).toBe('claude-haiku-5-5')

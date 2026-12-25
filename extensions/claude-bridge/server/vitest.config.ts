@@ -13,7 +13,6 @@ export default defineConfig({
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
       '@kamin/bridge-ui': fileURLToPath(new URL('../packages/ui', import.meta.url)),
-      '@kamin/bridge-agent-journal': fileURLToPath(new URL('../packages/agent-journal', import.meta.url)),
       '@kamin/bridge-runtime': fileURLToPath(new URL('../packages/runtime', import.meta.url)),
       '@kamin/bridge-host': fileURLToPath(new URL('../packages/host', import.meta.url)),
       '@kamin/bridge-submissions/navigation': fileURLToPath(
@@ -71,7 +70,6 @@ export default defineConfig({
       '../packages/host/test/*.test.ts',
       '../packages/contracts/test/*.test.ts',
       '../packages/elicitation-contract/test/*.test.ts',
-      '../packages/agent-journal/test/*.test.ts',
       '../packages/runtime/test/*.test.ts',
       '../packages/submission-contract/test/*.test.ts',
     ],

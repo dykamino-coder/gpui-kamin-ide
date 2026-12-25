@@ -1,13 +1,11 @@
-import { afterEach, expect, it } from 'vitest'
-import { projectForTools } from '@kamin/bridge-client/session/tools-projection'
-import { parseAgentEntries } from '../hooks/useAgentTree'
-import { beginAgentReplay, publishAgentReplay, stageAgentEntries } from './agent-replay'
-import { clearAgentTabState, tabAgentTrees } from './agents'
-import { partitionAgents } from './agent-partition'
+import { beforeEach, expect, it } from 'vitest'
+import { projectForTools } from '../../../session/tools-projection.js'
+import { AgentReplays } from '../../../chat-view.js'
+import { ChatAgents } from './chat-agents.js'
 
-const tab = 'engine-history'
-const panel = () => partitionAgents(tabAgentTrees.value.get(tab), [])
-afterEach(() => clearAgentTabState(tab))
+let chat = new ChatAgents()
+const panel = () => chat.panel()
+beforeEach(() => { chat = new ChatAgents() })
 
 // One conversation after two engine switches. The launch, receipt and
 // notification can each be in a different page of the unified transcript.
@@ -34,7 +32,7 @@ const rows = engines.flatMap((engine, index) => {
 }).map((row, i) => ({ ...row, _ord: i + 1, uuid: 'row-' + i, timestamp: new Date(i * 1000).toISOString() }))
 
 it.each(['chat', 'tools'])('waits for a terminal notice from the same child (%s)', view => {
-  const feed = (items: unknown[]) => parseAgentEntries(tab, view === 'tools' ? projectForTools(items) : items)
+  const feed = (items: unknown[]) => chat.read(view === 'tools' ? projectForTools(items) : items)
   for (const index of engines.keys()) {
     const start = index * 3
     feed(rows.slice(start, start + 2))
@@ -55,15 +53,16 @@ it.each(['chat', 'tools'])('keeps each child in the correct panel after engine c
   const entries = view === 'tools' ? projectForTools(rows) : rows
   for (const index of engines.keys()) {
     const start = index * 3
-    parseAgentEntries(tab, entries.slice(start, start + 2))
+    chat.read(entries.slice(start, start + 2))
     expect(panel().active.solo.map(a => a.agentId)).toEqual(['child-' + index])
-    parseAgentEntries(tab, entries.slice(start + 2, start + 3))
+    chat.read(entries.slice(start + 2, start + 3))
     expect(panel().active.count).toBe(0)
     expect(panel().completed.count).toBe(index + 1)
   }
-  const generation = beginAgentReplay(tab)
-  for (const entry of [...entries].reverse()) stageAgentEntries(tab, [entry])
-  expect(publishAgentReplay(tab, generation)).toBe(true)
+  const replays = new AgentReplays()
+  const generation = replays.begin('chat')
+  for (const entry of [...entries].reverse()) replays.stage('chat', [entry])
+  chat.tree = replays.finish('chat', generation)!
   expect(panel().active.count).toBe(0)
   expect(panel().completed.solo.map(a => a.agentId).sort()).toEqual(['child-0', 'child-1', 'child-2'])
 })

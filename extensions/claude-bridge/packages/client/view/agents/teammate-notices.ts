@@ -1,5 +1,5 @@
-import type { AgentTreeState } from '../signals/agents'
-import { findTeammate, recordTeammateIdle } from './teammate-follow-up'
+import { findTeammate, type AgentTree } from './agent-tree.js'
+import { recordTeammateIdle } from './teammate-follow-up.js'
 
 /** The sender id the Claude team runtime signs its own notices with (for
  *  example `teammate_terminated`). It reports on a teammate; it is never one. */
@@ -7,14 +7,14 @@ const TEAM_RUNTIME = 'system'
 
 /** Apply the `<teammate-message>` deliveries in a lead's user record to the
  *  teammates they come from. Returns true when the tree changed. */
-export function applyTeammateNotices(tree: AgentTreeState, text: string, timestamp?: string): boolean {
+export function applyTeammateNotices(tree: AgentTree, text: string, timestamp?: string): boolean {
   let changed = false
   const tmRegex = /<teammate-message\s+teammate_id="([^"]+)"[^>]*>([\s\S]*?)<\/teammate-message>/g
   let tmMatch: RegExpExecArray | null
   while ((tmMatch = tmRegex.exec(text)) !== null) {
-    const senderId = tmMatch[1]
+    const senderId = tmMatch[1]!
     if (senderId === TEAM_RUNTIME) continue
-    const msgBody = tmMatch[2].trim()
+    const msgBody = tmMatch[2]!.trim()
     let msgText = msgBody
     let msgType = ''
     let emittedAt: string | undefined

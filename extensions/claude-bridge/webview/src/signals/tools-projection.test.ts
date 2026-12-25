@@ -7,7 +7,7 @@ import { activeTodos } from './todos'
 import { clearJsonlEntries } from './jsonl'
 import { projectPlanTodoEntries, projectTabTasks } from './jsonl-project'
 import { recordToolUsage, toolUsageForTab } from './tool-usage'
-import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
+import { createAgentTree, readAgentRecords } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
 
 // The host sends the tools panels a projection of each transcript batch instead
@@ -57,7 +57,7 @@ const panels = (entries: JsonlEntryData[], tab: string) => {
   jsonlEntriesByTab.value = new Map([[tab, projectPlanTodoEntries(entries)]])
   recordToolUsage(tab, entries)
   const tree = createAgentTree()
-  parseAgentEntriesInto(tree, entries)
+  readAgentRecords(tree, entries)
   const usage = toolUsageForTab(tab).map(({ name, count, failed }) => ({ name, count, failed }))
   return JSON.parse(JSON.stringify({
     plan: activePlan.value, todos: activeTodos.value, usage,

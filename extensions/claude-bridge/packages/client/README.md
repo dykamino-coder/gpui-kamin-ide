@@ -388,6 +388,33 @@ text. The steps a row stands for are its `_stepEntries`. For a compacted chat pa
 `models.drop(chat)` when the chat closes. `foldTurnSteps` folds rows you grouped yourself;
 `turnEndNotice` reads why an engine ended a turn, `turnRetry` what to send again.
 
+The same entry keeps the agents and teams of a chat, on every engine:
+
+```ts
+import { createAgentTree, joinFinishedAgents, partitionAgents, readAgentRecords, takeFinishedAgents, type AgentInfo } from '@kamin/bridge-client/chat-view'
+
+const tree = createAgentTree() // one for each chat
+let finished: AgentInfo[] = []
+
+function onRecords(records: readonly unknown[]) {
+  readAgentRecords(tree, records)
+  const { active, completed } = partitionAgents(tree, finished)
+  return { running: active.count, done: completed.count }
+}
+
+// Finished agents stay in the tree until you take them.
+function settle() {
+  finished = joinFinishedAgents(finished, takeFinishedAgents(tree).finished)
+}
+```
+
+`readAgentRecords` needs the records in order. For a replay, whose batches come newest first, use
+`AgentReplays`: `begin`, `stage` each batch, then `finish` gives the whole tree. `adoptChildIndex`
+adds what the server's index of children knows (their models, their own agents, how they ended), and
+`adoptChildTranscript` the same from an open child transcript. `addAgentRecords` keeps the recent
+part of the agents' own files within a fixed budget. An agent that ended because the chat moved to
+another engine says so in `endReason`; pass `createAgentTree` a function that names the engines.
+
 The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
 to restore unanswered cards when a tab reconnects.

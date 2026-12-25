@@ -1,35 +1,25 @@
-import type { AgentInfo, AgentTreeState } from '../signals/agents'
+import { findTeammate, type AgentInfo, type AgentTree } from './agent-tree.js'
 
 interface Cycle { idleAt: number; acknowledgedAt: number }
 interface FollowUp { recipient?: string; acknowledgedAt?: number; failed?: boolean }
 // Weak ownership: closing a parent or replacing replay staging releases its ledger.
 // Only IDs, recipient identity and timestamps are retained; never message bodies.
 const cycles = new WeakMap<AgentInfo, Cycle>()
-const ledgers = new WeakMap<AgentTreeState, Map<string, FollowUp>>()
+const ledgers = new WeakMap<AgentTree, Map<string, FollowUp>>()
 const MAX_FOLLOW_UPS = 256
 const time = (value?: string): number => {
   const parsed = value ? Date.parse(value) : NaN
   return Number.isFinite(parsed) ? parsed : 0
 }
-function ledger(tree: AgentTreeState): Map<string, FollowUp> {
+function ledger(tree: AgentTree): Map<string, FollowUp> {
   let map = ledgers.get(tree)
   if (!map) { map = new Map(); ledgers.set(tree, map) }
   return map
 }
-function remember(tree: AgentTreeState, id: string, update: FollowUp): void {
+function remember(tree: AgentTree, id: string, update: FollowUp): void {
   const map = ledger(tree)
   map.set(id, { ...map.get(id), ...update })
   while (map.size > MAX_FOLLOW_UPS) map.delete(map.keys().next().value!)
-}
-/** null means ambiguous, undefined means no known sender. */
-export function findTeammate(tree: AgentTreeState, recipient: string): AgentInfo | null | undefined {
-  const exact = tree.agentIdToAgent.get(recipient)
-  if (exact) return exact
-  const candidates = new Set<AgentInfo>(tree.agentIdToAgent.values())
-  for (const agent of tree.standaloneAgents.values()) candidates.add(agent)
-  for (const team of tree.teams.values()) for (const agent of team.agents.values()) candidates.add(agent)
-  const matches = [...candidates].filter(a => a.name === recipient || a.inputName === recipient)
-  return matches.length > 1 ? null : matches[0]
 }
 export function inheritTeammateCycle(prior: AgentInfo, next: AgentInfo): void {
   const cycle = cycles.get(prior)
@@ -43,7 +33,7 @@ export function recordTeammateIdle(agent: AgentInfo, emitted?: string, received?
   // An older event's arrival time cannot finish newer acknowledged work.
   if (agent.status === 'running' && at >= cycle.acknowledgedAt) agent.status = 'done'
 }
-export function applyFollowUps(tree: AgentTreeState): boolean {
+export function applyFollowUps(tree: AgentTree): boolean {
   let changed = false
   for (const follow of ledger(tree).values()) {
     if (!follow.recipient || !follow.acknowledgedAt || follow.failed) continue
@@ -66,12 +56,12 @@ export function applyFollowUps(tree: AgentTreeState): boolean {
   }
   return changed
 }
-export function rememberFollowUp(tree: AgentTreeState, id: string, recipient: string): boolean {
+export function rememberFollowUp(tree: AgentTree, id: string | undefined, recipient: string): boolean {
   if (!id || id.length > 256 || !recipient || recipient.length > 128) return false
   remember(tree, id, { recipient })
   return applyFollowUps(tree)
 }
-export function acknowledgeFollowUp(tree: AgentTreeState, id: string, timestamp?: string, failed = false): boolean {
+export function acknowledgeFollowUp(tree: AgentTree, id: string | undefined, timestamp?: string, failed = false): boolean {
   if (!id || id.length > 256) return false
   remember(tree, id, { acknowledgedAt: time(timestamp), failed })
   return applyFollowUps(tree)
