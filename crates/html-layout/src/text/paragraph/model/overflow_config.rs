@@ -4,8 +4,8 @@
 //! цвет знака обрыва, знак и предел переноса, позиции табуляции, куски вне
 //! потока, `text-fit`. Здесь же признак расхождения трекинга кусков с общим.
 
-use crate::text::paragraph::Indent;
 use super::Paragraph;
+use crate::text::paragraph::Indent;
 use crate::text::paragraph::tabs;
 use crate::tolerance::COORD_EPS;
 use gpui::{AnyElement, Hsla, Pixels, SharedString};

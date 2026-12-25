@@ -98,3 +98,66 @@ impl Hash for Indent {
         [self.each_line, self.hanging].hash(h);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::paragraph::{Align, Paragraph, Wrap};
+    use gpui::{SharedString, px};
+
+    fn para(text: &str, wrap: Wrap) -> Paragraph {
+        Paragraph::new(
+            SharedString::from(text.to_string()),
+            vec![],
+            px(16.),
+            px(16.),
+            Align::Left,
+            wrap,
+        )
+    }
+
+    /// Отступ первой строки: кому он достаётся при `each-line` и `hanging`.
+    #[test]
+    fn indent_goes_to_the_right_lines() {
+        let mut para = para("a", Wrap::default());
+        let of = |p: &Paragraph, head, first| f32::from(p.indent_of(head, first, None));
+        para.indent = Indent {
+            px: 40.,
+            ..Default::default()
+        }
+        .into();
+        assert_eq!(of(&para, true, true), 40., "первая строка блока");
+        assert_eq!(of(&para, true, false), 0., "первая строка ВТОРОГО куска");
+        assert_eq!(of(&para, false, true), 0., "перенесённая строка");
+        para.indent = Indent {
+            px: 40.,
+            each_line: true,
+            ..Default::default()
+        }
+        .into();
+        assert_eq!(of(&para, true, false), 40., "each-line: каждый кусок");
+        assert_eq!(of(&para, false, true), 0., "each-line: не перенос");
+        para.indent = Indent {
+            px: 40.,
+            hanging: true,
+            ..Default::default()
+        }
+        .into();
+        assert_eq!(of(&para, true, true), 0., "hanging: кроме первой");
+        assert_eq!(of(&para, false, true), 40.);
+        assert_eq!(of(&para, true, false), 40.);
+    }
+
+    /// Доля берётся от ширины строки, а при замере по содержимому её нет.
+    #[test]
+    fn indent_share_needs_a_limit() {
+        let mut para = para("a", Wrap::default());
+        para.indent = Indent {
+            pct: 0.1,
+            ..Default::default()
+        }
+        .into();
+        assert_eq!(f32::from(para.indent_of(true, true, Some(px(300.)))), 30.);
+        assert_eq!(f32::from(para.indent_of(true, true, None)), 0.);
+    }
+}
