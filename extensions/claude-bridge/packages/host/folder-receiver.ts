@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isBase64 } from './base64'
+import { moveFolder } from './move-folder'
 import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
 
 function segment(name: string): string {
@@ -66,7 +67,7 @@ export function folderReceiver(storage: string, { base = path.join(storage, 'cha
       if (request.op === 'abort') { await discard(id, upload); return '' }
       if (request.op === 'finish') {
         const target = path.join(base, id)
-        await fs.rename(upload.staging, target)
+        await moveFolder(upload.staging, target)
         pending.delete(id)
         return path.join(target, path.basename(upload.root))
       }

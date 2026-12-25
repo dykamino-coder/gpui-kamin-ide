@@ -39,7 +39,9 @@ export class ExtensionOperations {
 
   constructor(private readonly sources: OperationSources) {}
 
-  install(source: ExtensionSource, { replace }: ExtensionInstallOptions = {}): Promise<ExtensionChange> {
+  async install(source: ExtensionSource, { replace }: ExtensionInstallOptions = {}): Promise<ExtensionChange> {
+    // An upload that nobody takes goes after two minutes, so it is taken before the wait for others.
+    if ('folder' in source) return this.sources.received.take(source.folder, (folder) => this.next(() => this.putReceived(folder, replace === true)))
     return this.next(async () => {
       if ('marketplace' in source) {
         const installed = await installListed(source.name, source.marketplace, undefined, true)
@@ -47,11 +49,10 @@ export class ExtensionOperations {
         await toldInstalled(installed)
         return change
       }
-      if ('folder' in source) return this.sources.received.take(source.folder, (folder) => this.putReceived(folder, replace === true))
       if ('connector' in source) return this.done('connector', `connector/${await this.putConnector(source.connector, replace === true)}`)
       const [kind, text] = Object.entries(source)[0] ?? []
       if (!kind || !isComponent(kind)) throw new Error('Name a plugin of a marketplace, a folder, a connector, a skill, an agent or a command to install.')
-      return this.done(kind, `${kind}/${writeComponent(kind, text, replace === true)}`)
+      return this.done(kind, `${kind}/${await writeComponent(kind, text, replace === true)}`)
     })
   }
 
@@ -126,7 +127,7 @@ export class ExtensionOperations {
     const found = await recognize(folder)
     if (found.kind === 'skill') {
       await refuseOversized(found.root)
-      return this.done('skill', `skill/${adoptSkill(found.root, found.name, replace)}`)
+      return this.done('skill', `skill/${await adoptSkill(found.root, found.name, replace)}`)
     }
     const installed = await installFolder(found.root, replace ? undefined : (id) => refuseTaken(`plugin/${id}`))
     const change = await this.pluginChanged(installed.key)

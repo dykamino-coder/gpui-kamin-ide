@@ -50,9 +50,9 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
     write(file, '{', options)
     throw new Error('Synthetic partial metadata write failure')
   })
-  if (failure.endsWith('rename')) vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    const metadata = String(to) === installed
-    if (metadata === (failure === 'metadata rename')) throw new Error('Synthetic Windows rename lock')
+  if (failure === 'payload rename') vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('Synthetic Windows rename lock'))
+  if (failure === 'metadata rename') vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(to) === installed) throw new Error('Synthetic Windows rename lock')
     rename(from, to)
   })
   const result = await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)
