@@ -134,7 +134,7 @@ export function JsonlViewer(): JSX.Element {
   const showCover = empty && !missing && loadingUnderway
   const silentTopUpPct = held > 0 ? replayPct : undefined
   // A stuck cover is read from outside through the shell's wvjs probe.
-  ;(window as any).__coverDiag = {
+  window.__coverDiag = {
     showCover,
     replayingTab,
     currentTabId,

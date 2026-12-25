@@ -64,8 +64,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // them separately lets users see why a long session is still cheap —
   // without it, the `in: 120K` number looked like $0.36 every turn when
   // in reality most of it was $0.036 cache re-reads.
-  const cacheRead = (usage as any)?.cache_read_input_tokens as number | undefined
-  const cacheWrite = (usage as any)?.cache_creation_input_tokens as number | undefined
+  const cacheRead = usage?.cache_read_input_tokens
+  const cacheWrite = usage?.cache_creation_input_tokens
   if (cacheRead) tokenParts.push(`cached ${formatTokens(cacheRead)}`)
   if (cacheWrite) tokenParts.push(`+cache ${formatTokens(cacheWrite)}`)
   if (usage?.output_tokens) tokenParts.push(`out ${formatTokens(usage.output_tokens)}`)
