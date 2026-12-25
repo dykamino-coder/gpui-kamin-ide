@@ -126,3 +126,18 @@ it('identifies duplicate owners of the same conversation', () => {
   expect(rows.some((n) => n.props.title === 'logical-conversation')).toBe(true)
   expect(rows.some((n) => text(n) === '⚠ Duplicate conversation' && n.props.title === 'other-session')).toBe(true)
 })
+
+it('says that nothing runs only when the server told so', () => {
+  const draw = (known: boolean, failed: boolean) => {
+    state.i = 0
+    return nodes(ActivePtySessions({ sessions: [], known, failed, retry: () => {} }))
+  }
+  const shows = (tree: Node[], words: string) => tree.some((node) => text(node) === words)
+  const lost = (tree: Node[]) => tree.some((node) => node.props.what === 'the sessions')
+  expect(shows(draw(true, false), 'No active sessions')).toBe(true)
+  expect(shows(draw(false, false), 'Loading…')).toBe(true)
+  expect(shows(draw(false, true), 'No active sessions')).toBe(false)
+  expect(lost(draw(false, true))).toBe(true)
+  // A list that was shown once stays when a later request fails.
+  expect(lost(draw(true, true))).toBe(false)
+})

@@ -5,7 +5,15 @@ import { formatTokens } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
-import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
+import { LoadFailed } from '../shared/LoadFailed'
+import {
+  refreshUsers,
+  statsBuilding,
+  subscribeUserStats,
+  users,
+  usersError,
+  usersLoaded,
+} from '../../signals/users-stats'
 import { dashboardEngines } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
 import { costLines, engineTokensTooltip } from './user-engine-lines'
@@ -242,7 +250,9 @@ export function RightSidebar() {
         </div>
       )}
 
-      {data.length === 0 ? (
+      {data.length === 0 && usersError.value ? (
+        <LoadFailed what="the users" retry={refreshUsers} />
+      ) : data.length === 0 && !usersLoaded.value ? null : data.length === 0 ? (
         <div class={styles.placeholder}>
           <div class={styles.placeholderIcon}>
             <i class="fa-solid fa-user-clock" />
