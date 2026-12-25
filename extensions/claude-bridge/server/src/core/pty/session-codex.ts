@@ -64,7 +64,7 @@ import { leaveSharedConversation } from './leave-conversation'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { elicitInChat } from './mcp-elicitation'
-import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
+import { CodexHeldSubmissions, prepareHeld, settleHeld, type HeldSubmission } from './codex-held-submissions'
 import { SteerRefused } from '../codex/steer-refusal'
 import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
@@ -1123,10 +1123,10 @@ export class CodexSessionBinding {
 
   // ── Input ──────────────────────────────────────────────────────────────
 
-  submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
+  submit(text: string, submissionId?: string, userText = text, prepare?: HeldSubmission['prepare']): void {
     // An answer sent instead of the plan card is the answer to it.
     this.withdrawPlan()
-    const item = { id: submissionId ?? '', text, userText, accepted, createdAt: Date.now() }
+    const item = { id: submissionId ?? '', text, userText, prepare, createdAt: Date.now() }
     if (submissionId && this.held.hold(item)) return
     this.send(item)
   }
@@ -1227,7 +1227,7 @@ export class CodexSessionBinding {
 
   /** Receipts carry `userText`: the client's identity of this submission. */
   private async deliver(item: HeldSubmission): Promise<void> {
-    const { text, userText, accepted } = item
+    const { userText } = item
     const submissionId = item.id || undefined
     let command: ReturnType<typeof codexChatCommand> = null
     try {
@@ -1251,18 +1251,14 @@ export class CodexSessionBinding {
         this.appendSystem(message, 'error')
         return
       }
+      const text = prepareHeld(item)
       // Chat commands bypass paid model turns and image reads.
       command = codexChatCommand(text)
       const hooks = command ? null : await runPromptSubmit(this.session, userText)
       if (hooks?.blocked) {
-        accepted?.()
-        this.receipt(
-          userText,
-          submissionId,
-          'read',
-          undefined,
-          `Not sent: a UserPromptSubmit hook blocked it. ${hooks.blocked}`,
-        )
+        settleHeld(item, false)
+        const why = `Not sent: a UserPromptSubmit hook blocked it. ${hooks.blocked}`
+        this.receipt(userText, submissionId, 'read', undefined, why)
         return
       }
       const prompt = hooks?.context.length ? withLeadingContextBlock(text, promptHookContext(hooks.context)) : text
@@ -1276,10 +1272,11 @@ export class CodexSessionBinding {
       // Publish that state before the read receipt clears the pending send.
       // A turn completed before the RPC returned is already idle.
       if (!this.disposed && !this.turnOpen && this.agent.running) this.activity(true)
-      accepted?.()
       if (this.held.steers.waits(item)) return
+      settleHeld(item, true)
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
+      settleHeld(item, false)
       // codex said no to the steer: not delivered, it waits for the next turn (send).
       if (error instanceof SteerRefused && submissionId) throw error
       const info = classifyCodexError((error as Error).message)

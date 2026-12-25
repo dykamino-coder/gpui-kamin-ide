@@ -23,7 +23,7 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     } as unknown as PtySession
     const deliver = (text: string, accept = true) => {
       submitTextToSession(session, text)
-      if (accept) submit.mock.calls.at(-1)![3]()
+      if (accept) submit.mock.calls.at(-1)![3]().accepted()
     }
     deliver('/compact')
     expect(session.sessionTitle).toBeNull()
@@ -61,7 +61,7 @@ it('lets the original transcript prompt replace the temporary title on a resumed
     agentInput: { submit, input: () => true },
   } as unknown as PtySession
   submitTextToSession(session, 'New request before old history arrives')
-  submit.mock.calls[0]![3]()
+  submit.mock.calls[0]![3]().accepted()
   expect(session.sessionTitle).toBe('New request before old history arrives')
   publishSessionTitle(session, 'Original first request', 'prompt')
   expect(session.sessionTitle).toBe('Original first request')

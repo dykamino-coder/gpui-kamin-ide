@@ -5,7 +5,7 @@
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 import type { CarriedSubmission } from './cli-submission-state'
-import type { HeldSubmission } from './codex-held-submissions'
+import { settleHeld, type HeldSubmission } from './codex-held-submissions'
 import { CodexSubmissionRows } from './codex-submission-rows'
 import { publishSubmission, recordSubmissionRow } from './submission-receipts'
 
@@ -40,11 +40,13 @@ export class CodexSteers {
   retire(): CarriedSubmission[] {
     const items = [...this.sent.values()]
     this.sent.clear()
+    for (const item of items) settleHeld(item, false)
     return items.map((item) => ({ id: item.id, text: item.userText, createdAt: item.createdAt }))
   }
 
   private settle(item: HeldSubmission, read: boolean, warning?: string): void {
     this.sent.delete(item.id)
+    settleHeld(item, read)
     publishSubmission(this.session, {
       type: 'session:submission',
       sessionId: this.session.id,

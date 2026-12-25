@@ -313,13 +313,13 @@ describe('the history block of a joining engine', () => {
     f.session.agentInput = { submit, input: () => true } as any
     submitTextToSession(f.session, '/compact', 'command')
     expect(submit.mock.calls[0]![0]).toBe('/compact')
-    submit.mock.calls[0]![3]()
+    submit.mock.calls[0]![3]().accepted()
     expect(pending.context).toBe('retained history')
     submitTextToSession(f.session, 'rejected', 'rejected')
     expect(pending.context).toBe('retained history')
     submitTextToSession(f.session, 'accepted', 'accepted')
-    expect(submit.mock.calls[2]![0]).toContain('retained history')
-    submit.mock.calls[2]![3]()
+    expect(submit.mock.calls[2]![3]().text).toContain('retained history')
+    submit.mock.calls[2]![3]().accepted()
     expect(pending.context).toBeNull()
   })
 

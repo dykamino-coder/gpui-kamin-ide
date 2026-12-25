@@ -62,7 +62,7 @@ it.each(['native', 'plugin-as-user'])(
       const origin = protocol === 'plugin-as-user' ? { kind: 'plugin', name: 'bridge', asUser: true } : undefined
       if (origin) {
         submitTextToSession(session, 'First Claude request')
-        submit.mock.calls[0]![3]()
+        submit.mock.calls[0]![3]().accepted()
       }
       const file = path.join(nativeSlug, 'native-title.jsonl')
       fs.writeFileSync(
