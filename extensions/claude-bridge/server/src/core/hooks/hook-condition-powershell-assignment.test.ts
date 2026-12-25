@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 describe('PowerShell assignment conditions', () => {
   // Sampled native Windows CLI 2.1.322 PreToolUse results. Assignment syntax

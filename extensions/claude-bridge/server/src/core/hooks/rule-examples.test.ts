@@ -6,7 +6,7 @@ import {
 } from '../../../../packages/contracts/test/permission-rule-examples'
 import { pathRuleMatches } from './path-rule'
 import { bashRuleMatches } from './bash-rule'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 it.each(BASH_RULE_EXAMPLES)('Bash($rule) and $value', ({ rule, value, matches, hook = matches }) => {
   expect(bashRuleMatches(rule, value, '/home/me')).toBe(hook)

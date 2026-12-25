@@ -7,7 +7,7 @@
 
 import path from 'node:path'
 import ignore from 'ignore'
-import { wildcardMatches } from './rule-matchers'
+import { wildcardMatches } from './wildcard-rule'
 
 export interface PathRuleContext {
   /** Working directory of the session on the client (rule root for `/x`, `x`). */

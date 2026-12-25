@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bashRuleMatches } from './bash-rule'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 describe('Bash hook conditions across line continuations', () => {
   // Real CLI 2.1.322 falls back to accepting the rule for a continuation
