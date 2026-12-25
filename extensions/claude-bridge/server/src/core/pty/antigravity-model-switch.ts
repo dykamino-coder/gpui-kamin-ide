@@ -3,7 +3,7 @@
 // transcript and is imported into agy's own store, whose rollback undoes it.
 
 import { nativeTranscriptPath } from '../conversation/conversation'
-import { appendAntigravityTranscriptMarker } from './antigravity-transcript'
+import { appendAntigravityTranscriptMarker } from './antigravity-projection-log'
 import { rollbackAntigravityImport } from './antigravity-journal'
 import { deliverSwitchNative, makeSwitch, type ModelSwitchRecording } from './model-switch-native'
 
