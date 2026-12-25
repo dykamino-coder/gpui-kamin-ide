@@ -7,6 +7,7 @@ import { isTurnEntry } from '../conversation/turn-entries'
 import { estimateTokens } from './claude-tokens'
 import { repairJsonlTail } from './jsonl-repair'
 import { offChain } from '../conversation/log-read'
+import { replaceFile } from '../utils/replace-file'
 
 export interface JournalCursor {
   version: 1
@@ -42,10 +43,7 @@ export function checkpointJournal(file: string, state: JournalCursor, appended: 
   const stat = fs.statSync(file)
   state.pos = stat.size
   state.mtime = stat.mtimeMs
-  const index = `${file}.bridge-sync.json`
-  const tmp = `${index}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
-  fs.renameSync(tmp, index)
+  replaceFile(`${file}.bridge-sync.json`, JSON.stringify(state))
 }
 
 export async function readJournalCursor(file: string): Promise<JournalCursor> {

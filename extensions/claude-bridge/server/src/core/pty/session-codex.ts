@@ -29,6 +29,7 @@ import { CodexSessionBinding } from './codex-session-binding'
 import { CodexThreadStart, type CodexPlacement } from './codex-thread-start'
 import { elicitInChat } from './mcp-elicitation'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
+import { interactiveSession } from './pty-launch'
 import { attachOutputDebounce } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { startupStep } from './session-startup'
@@ -110,53 +111,18 @@ export async function createCodexSession(
   // Built before the thread: codex initializes the Bridge MCP server while it
   // creates the thread, so the endpoint must already answer (holdMcpEndpoint).
   const session: PtySession = {
-    id: sessionId,
-    engine: 'codex',
-    pty: vpty.asPty(),
-    ws,
-    userName,
-    tokenId,
-    settingsDir,
-    cwd: config.cwd || '',
-    state: 'running',
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    mcpCallCount: 0,
-    inputCount: 0,
-    userMessages: 0,
-    assistantMessages: 0,
-    contextTokens: 0,
-    totalTokens: 0,
-    mcpLog: [],
-    mcpInitialized: false,
-    mcpLastError: null,
-    mcpToken,
-    mcpEndpoint,
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    lastResizeAt: Date.now(),
-    consoleShrunk: false,
-    host: config.host,
-    registeredTools: config.carryRegistrations?.registeredTools ?? [],
-    registeredResources: config.carryRegistrations?.registeredResources ?? [],
-    registeredResourceTemplates: config.carryRegistrations?.registeredResourceTemplates ?? [],
-    registeredPrompts: config.carryRegistrations?.registeredPrompts ?? [],
-    cliConversationId: null,
-    isSubAgent: config.isSubAgent || false,
-    parentSessionId: config.parentSessionId || null,
-    childSessions: [],
-    pendingElicitations: new Map(),
-    sessionTitle: null,
-    isRestarting: false,
-    effort: start.options.effort ?? null,
-    model: start.options.model ?? null,
-    bearerHash: config.bearerHash,
-    streamProtocol: config.protocolVersion ?? 0,
-    resumeNotFound: placement.resumeNotFound,
     // The chat's launch context (standing instructions and the rest) travels
     // with the chat to the next engine on a switch, as for a Claude session.
-    launchConfig: { ...config, carryRegistrations: undefined },
-    ...(config.conversation ? { conversation: config.conversation } : {}),
+    ...interactiveSession(
+      { sessionId, ws, userName, tokenId, settingsDir, config, resumeNotFound: placement.resumeNotFound },
+      vpty.asPty(),
+      mcpToken,
+      mcpEndpoint,
+    ),
+    engine: 'codex',
+    cliConversationId: null,
+    effort: start.options.effort ?? null,
+    model: start.options.model ?? null,
   }
   await startupStep(signal, 'Syncing Codex hooks', () => refreshCodexToolHooks(session, signal))
   holdToolLimits(session, roles.limits)

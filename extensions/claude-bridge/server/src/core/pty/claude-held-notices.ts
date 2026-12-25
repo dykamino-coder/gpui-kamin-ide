@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
+import { replaceFile } from '../utils/replace-file'
 
 export interface HeldNotice {
   uuid: string
@@ -38,9 +39,7 @@ export function readHeldNotices(transcript: string): HeldNotice[] {
 export function writeHeldNotices(transcript: string, notices: readonly HeldNotice[]): void {
   const file = heldNoticesPath(transcript)
   if (notices.length === 0) return fs.rmSync(file, { force: true })
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(notices), { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  replaceFile(file, JSON.stringify(notices))
 }
 
 /** The turns to write now, and the notices after the last of them. */
