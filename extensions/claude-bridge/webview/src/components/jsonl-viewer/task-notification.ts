@@ -21,6 +21,12 @@ function decode(text: string): string {
   })
 }
 
+/** A hook that wakes the chat: its notice for the reader and its text for the model. */
+export function parseHookWake(text: string): { summary: string; text: string } | null {
+  const [, summary, said] = /^\s*<task-notification>\s*<summary>([^<]*)<\/summary>\s*<\/task-notification>\s*<system-reminder>([\s\S]*)<\/system-reminder>\s*$/.exec(text) ?? []
+  return summary !== undefined && said !== undefined ? { summary: decode(summary).trim(), text: said.trim() } : null
+}
+
 /** CLI использует XML-обёртку, но result содержит буквальный код с < и >.
  *  Разбираем только поля верхнего уровня, никогда не интерпретируем вывод как HTML. */
 export function parseTaskNotification(text: string): TaskNotification | null {
