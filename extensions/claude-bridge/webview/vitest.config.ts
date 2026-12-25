@@ -13,7 +13,6 @@ export default {
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
       '@kamin/bridge-ui': fileURLToPath(new URL('../packages/ui', import.meta.url)),
-      '@kamin/bridge-agent-journal': fileURLToPath(new URL('../packages/agent-journal', import.meta.url)),
       '@kamin/bridge-browser-client': fileURLToPath(new URL('../packages/browser-client/src', import.meta.url)),
       '@kamin/bridge-submissions/navigation': fileURLToPath(
         new URL('../packages/submission-contract/navigation.ts', import.meta.url),
@@ -26,6 +25,7 @@ export default {
       '@kamin/bridge-client/protocol': fileURLToPath(new URL('../packages/client/protocol.ts', import.meta.url)),
       '@kamin/bridge-client/http': fileURLToPath(new URL('../packages/client/http.ts', import.meta.url)),
       '@kamin/bridge-client/transcript': fileURLToPath(new URL('../packages/client/transcript.ts', import.meta.url)),
+      '@kamin/bridge-client/chat-view': fileURLToPath(new URL('../packages/client/chat-view.ts', import.meta.url)),
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
       '@kamin/bridge-client/transport': fileURLToPath(new URL('../packages/client/transport', import.meta.url)),

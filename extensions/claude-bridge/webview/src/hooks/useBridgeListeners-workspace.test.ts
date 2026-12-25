@@ -64,13 +64,16 @@ it('shows the employee the skipped-tab count and reasons from every recovery sta
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
   const frame = { kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'valid-tab', {
-    skipped: 4, reasons: { 'invalid session record': 2, 'duplicate ID': 1, 'Unavailable session engine': 1 },
+    skipped: 9, reasons: { 'invalid session record': 2, 'duplicate ID': 1,
+      "ENOENT: no such file or directory, lstat '/w/a'": 3, "ENOENT: no such file or directory, lstat '/w/b'": 1,
+      "ENOENT: no such file or directory, lstat 'C:\\\\w\\\\c'": 1, "ENOENT: no such file or directory, lstat '/w/d'": 1 },
     notices: ['Recovered sessions from last readable backup'],
   }] }
   for (let i = 0; i < 2; i++) for (const receiver of state.receivers) receiver(frame)
   expect(showToast).toHaveBeenCalledTimes(1)
   expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', duration: 0,
-    message: expect.stringMatching(/4 tabs were not restored.*2: invalid session record.*1: duplicate ID.*1: Unavailable session engine.*backup/s) }))
+    message: ['6 chats: the folder no longer exists (a, b, c and 1 more)', '2 chats: invalid session record', '1 chat: duplicate ID',
+      'Recovered sessions from last readable backup'].join('\n') }))
 })
 
 it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning permission via the %s transport', surface => {

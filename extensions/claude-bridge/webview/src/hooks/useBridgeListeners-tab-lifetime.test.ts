@@ -8,7 +8,7 @@ import { useBridgeListeners } from './useBridgeListeners'
 import { getJsonlGeneration, jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
 import { snapshot } from '../lib/command-state'
 import { activeTabId, tabs } from '../signals/tabs'
-import { pickedEffortByTab } from '../components/dropdown/effort-state'
+import { pickedEffortByTab } from '../signals/ui'
 import { boundTabId } from '../signals/session-binding'
 import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../signals/tab-load'
 import { tabAgentTrees, tabJsonlLive } from '../signals/agents'
@@ -20,7 +20,7 @@ import { usageByTab } from '../signals/session-usage'
 import { enqueueLocal, localQueue, consumedRowCount, reconcileQueueWithEntries } from '../signals/queue'
 import { tabScrollMemory } from '../signals/scroll-memory'
 import { keptRefusals, noteKept } from '../signals/kept-refusals'
-import { isAgentReplayStaging } from '../signals/agent-replay'
+import { agentReplays } from '../signals/agent-replay'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 it('a pending completion cannot report a cleared engine history as ready', async () => {
@@ -196,7 +196,7 @@ it('drops late history, streaming and activity for closed tabs, then accepts del
   emit('onSessionActivity', id, { isWorking: true, hookDriven: true })
   emit('onSessionRestarted', id, { engineSwitch: { prepareMs: 3, startMs: 40 } })
   emit('onJsonlStatus', id, { replayComplete: true })
-  expect(isAgentReplayStaging(id)).toBe(false)
+  expect(agentReplays.open(id)).toBe(false)
   await Promise.resolve()
   expect(jsonlEntriesByTab.peek().has(id)).toBe(false)
   expect(tabJsonlLive.peek().has(id)).toBe(false)
@@ -218,7 +218,7 @@ it('an unknown tab cannot publish a staged agent tree or report live history', a
   emit('onJsonlStatus', id, { status: 'watching', replayComplete: false })
   emit('onJsonlStatus', id, { replayComplete: true, unknownTab: true })
   await Promise.resolve()
-  expect(isAgentReplayStaging(id)).toBe(false)
+  expect(agentReplays.open(id)).toBe(false)
   expect(tabJsonlLive.peek().has(id)).toBe(false)
   expect(tabAgentTrees.peek().has(id)).toBe(false)
   emit('onJsonlStatus', id, { replayComplete: true })
@@ -259,7 +259,7 @@ it('a replay whose connection drops is ended; the published tree stays', () => {
   const emit = listen()
   emit('onTabCreated', tab('dropped'))
   emit('onJsonlStatus', 'dropped', { status: 'watching', replayComplete: false })
-  expect(isAgentReplayStaging('dropped')).toBe(true)
+  expect(agentReplays.open('dropped')).toBe(true)
   emit('onConnectionStateChange', 'dropped', { status: 'disconnected' })
-  expect(isAgentReplayStaging('dropped')).toBe(false)
+  expect(agentReplays.open('dropped')).toBe(false)
 })

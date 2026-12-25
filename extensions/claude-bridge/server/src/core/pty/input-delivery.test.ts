@@ -65,6 +65,22 @@ describe('input ownership and fresh readiness', () => {
     expect(f.state.inputObservations).toEqual([{ sequence: 1, state: 'turn' }])
   })
 
+  it('finds the composer free for a command during a turn, and not while a dialog is open', async () => {
+    const f = fixture()
+    f.state.turnId = 'ongoing'
+    f.dialog(true)
+    enqueueInput(f.delivery, { id: 9, kind: 'arm', submissionId: 'cost', duringTurn: true })
+    await f.step()
+    expect(f.state.acks).toEqual([])
+    f.dialog(false)
+    await f.step()
+    expect(f.state.acks).toEqual([{ id: 9 }])
+    expect(f.state.inputEvents.some((event) => event.state === 'ready')).toBe(false)
+    enqueueInput(f.delivery, { id: 10, kind: 'arm', submissionId: 'compact' })
+    await f.step()
+    expect(f.state.acks).toEqual([{ id: 9 }])
+  })
+
   it('does not steer through a permission dialog', async () => {
     const f = fixture()
     f.state.turnId = 'ongoing'

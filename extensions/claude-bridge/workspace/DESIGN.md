@@ -211,7 +211,7 @@ customize roots. The browser now needs its own small shell around those current
 tools. It must not reuse the standalone titlebar, updater or window controls.
 The shell follows GPUI's titlebar, activity rail, sessions list and panel slots:
 42 px top bar, 48 px rail, 270 px resizable sessions sidebar, 8 px dock gutters,
-session tabs and movable Claude Bridge, Bridge Console and Agents panels.
+session tabs and movable KBridge, Bridge Console and Agents panels.
 FilePanel and the explorer are outside the corrected browser layout scope.
 
 The shared `ChatRoot` remains mounted once, including while settings or another

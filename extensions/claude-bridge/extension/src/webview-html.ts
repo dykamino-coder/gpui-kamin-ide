@@ -14,6 +14,6 @@ export function loadWebviewHtml(extensionPath: string, file: string, assetBase: 
     return fs.readFileSync(path.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase)
   } catch {
     return "<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'>"
-      + `<h2>Claude Bridge</h2><p>${file} missing — run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`
+      + `<h2>KBridge</h2><p>${file} missing — run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`
   }
 }

@@ -15,7 +15,7 @@ import { mcpLoading, tabPromptReady } from '../signals/connection'
 import { tabActivity } from '../signals/ui'
 import { replayProgressByTab } from '../signals/replay-progress'
 import { tabJsonlLive } from '../signals/agents'
-import { isAgentReplayStaging } from '../signals/agent-replay'
+import { agentReplays } from '../signals/agent-replay'
 import { getJsonlEntries, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
 import { compactSegments, activeSegmentIdx } from '../signals/compact-segments'
 import { localQueue } from '../signals/queue'
@@ -33,7 +33,7 @@ export function snapshot(): BridgeState {
   const promptReady = !!id && tab?.status === 'connected' && !tab.resumeNotFound && tabPromptReady.value.get(id) === true
   const settling = id === null || boundTabId.value !== id || replayPct !== null || mcpLoading.value ||
     // A local replay can publish batches without any byte progress events.
-    isAgentReplayStaging(id) || (!tabJsonlLive.value.has(id) && tabOwesHistory(id))
+    agentReplays.open(id) || (!tabJsonlLive.value.has(id) && tabOwesHistory(id))
   // The compaction state is its own signal: the turn spinner is off while the
   // CLI compacts, so `working` alone read a compacting chat as idle.
   const compacting = id ? compactingTabs.value.has(id) : false

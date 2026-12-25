@@ -89,9 +89,9 @@
   border-color: var(--accent-red);
 }
 
-/* A phone shows each token as two lines: its name, then the token and its date.
+/* A narrow window shows each token as two lines: its name, then the token and its date.
    Nothing is left behind a horizontal scroll nobody sees. */
-@media (max-width: 600px) {
+@media (max-width: 800px) {
   .table thead {
     display: none;
   }
@@ -109,7 +109,7 @@
   .table td {
     padding: 0;
   }
-  .cellName {
+  .table .cellName {
     white-space: normal;
     overflow-wrap: anywhere;
   }

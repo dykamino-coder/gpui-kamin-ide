@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { buildToolResultMap } from '../../lib/tool-result-cache'
+import { buildToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ToolResultBlock } from './ToolResultBlock'
 

@@ -6,7 +6,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
 import { activeTabId } from '../../signals/tabs'
 import { JsonlEntry } from './JsonlEntry'
-import { foldTurnSteps, type TurnStepsEntry } from './turn-steps'
+import { foldTurnSteps, type TurnStepsEntry } from '@kamin/bridge-client/chat-view'
 
 const root = document.createElement('div')
 afterEach(() => {

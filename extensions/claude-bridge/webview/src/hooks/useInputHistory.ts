@@ -1,7 +1,8 @@
 import { useRef, useCallback, useEffect } from 'preact/hooks'
 import type { JsonlEntryData } from '../types/jsonl'
 import { isMainChatUserEntry } from '../lib/transcript-roles'
-import { hasCliXmlTags, isSyntheticUserText } from '../components/jsonl-viewer/utils'
+import { hasCliXmlTags } from '../components/jsonl-viewer/cli-xml'
+import { isSyntheticUserText } from '@kamin/bridge-client/chat-view'
 
 const LIMIT = 100
 

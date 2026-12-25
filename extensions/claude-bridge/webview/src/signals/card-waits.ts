@@ -1,18 +1,11 @@
 import { effect, signal } from '@preact/signals'
+import type { CardWaits } from '@kamin/bridge-client/chat-view'
 import { activeWidgets, cardTab } from './widgets'
-
-/** One tab's waits on its question and permission cards while this page is
- *  open. The transcript records them too, but only once the call has ended:
- *  until then the page's own times keep them out of the worked time. */
-export interface CardWaits {
-  /** When the earliest card still open was asked. */
-  since?: number
-  spans: ReadonlyArray<readonly [number, number]>
-}
 
 /** Enough for the turns on screen; older turns have the recorded waits. */
 const MAX_SPANS = 200
 
+/** By tab. The transcript records the waits too, but only once the call has ended. */
 export const cardWaits = signal<ReadonlyMap<string, CardWaits>>(new Map())
 
 effect(() => {

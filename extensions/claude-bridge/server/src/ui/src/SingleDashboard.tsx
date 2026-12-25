@@ -3,7 +3,9 @@ import { signal } from '@preact/signals'
 import { StatusRow } from './components/dashboard/StatusRow'
 import { TokenSessionsList } from './components/dashboard/TokenSessionsList'
 import { TokensStatsGrid } from './components/dashboard/TokensStatsGrid'
+import { RightSidebar } from './components/layout/RightSidebar'
 import { selectedTokenId, selectTokenId } from './signals/ui'
+import { usersInColumn } from './signals/users-column'
 import { Modal } from './components/shared'
 import { ptySessions, serverStatus, sessionsKnown } from './signals/server'
 import { api } from './services/api-client'
@@ -101,6 +103,7 @@ export function SingleDashboard() {
     <div class={styles.dashboard}>
       <EngineCards />
       <StatusRow status={statusPoll} sessions={sessionsPoll} />
+      {!usersInColumn.value && <RightSidebar />}
 
       <LiveSessions />
 

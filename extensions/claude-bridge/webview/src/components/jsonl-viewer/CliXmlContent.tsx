@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
-import { extractTag, extractTeammateMessages } from './utils'
+import { extractTag, extractTeammateMessages } from './cli-xml'
 import { CollapsibleBlock } from './CollapsibleBlock'
 import { TaskNotificationEntry } from './TaskNotificationEntry'
 

@@ -3,7 +3,7 @@ import { HistoryImage } from './HistoryImage'
 import type { JSX } from 'preact'
 import { useMemo } from 'preact/hooks'
 import type { ContentBlock } from '../../types/jsonl'
-import { hasCliXmlTags } from './utils'
+import { hasCliXmlTags } from './cli-xml'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlToolResult } from './JsonlToolResult'
 

@@ -1,7 +1,7 @@
 // The rows one turn of each engine gives the chat, as the real projectors write
 // them: Claude's own CLI lines, a recorded Codex app-server trace, Antigravity
 // step lines. The chat library's turn-steps tests fold these very rows
-// (webview/src/components/jsonl-viewer/__fixtures__/engine-turns.json); this
+// (packages/client/test/view/fixtures/engine-turns.json); this
 // test keeps that file equal to what the projectors write today.
 // BRIDGE_UPDATE_ENGINE_TURNS=1 rewrites it.
 import { project, stepLine } from './antigravity-test-env.test-support'
@@ -12,7 +12,7 @@ import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from '../codex/f
 import { CodexEventNormalizer } from '../codex/normalize'
 import { CodexTranscriptProjector } from '../codex/transcript'
 
-const SHAPES = path.resolve(__dirname, '../../../../webview/src/components/jsonl-viewer/__fixtures__/engine-turns.json')
+const SHAPES = path.resolve(__dirname, '../../../../packages/client/test/view/fixtures/engine-turns.json')
 const BOOKKEEPING = new Set(['api_usage', 'engine_cost', 'engine_context'])
 const chatRows = (rows: Array<{ subtype?: unknown }>) => rows.filter((row) => !BOOKKEEPING.has(String(row.subtype)))
 

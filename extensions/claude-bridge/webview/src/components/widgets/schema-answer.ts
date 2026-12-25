@@ -81,3 +81,8 @@ export function schemaAnswer(properties: Record<string, Field> | undefined,
   }
   return answer
 }
+
+/** The fields that a question asks for. */
+export function schemaProperties(schema: unknown): Record<string, any> | undefined {
+  return schema && typeof schema === 'object' ? (schema as { properties?: Record<string, any> }).properties : undefined
+}

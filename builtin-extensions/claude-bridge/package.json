@@ -1,9 +1,9 @@
 {
   "name": "claude-bridge",
-  "displayName": "Claude Bridge",
+  "displayName": "KBridge",
   "publisher": "dykamino-studio",
   "version": "6.3.1",
-  "description": "Claude Bridge as a KaminIDE extension — the client (UI + MCP tool execution) that talks to the Bridge server (container) over WS. Port of the Electron app; server is unchanged.",
+  "description": "KBridge as a KaminIDE extension — the client (UI + MCP tool execution) that talks to the Bridge server (container) over WS. Port of the Electron app; server is unchanged.",
   "engines": { "vscode": "^1.95.0" },
   "main": "./extension.js",
   "activationEvents": ["onStartupFinished"],
@@ -11,7 +11,7 @@
   "contributes": {
     "viewsContainers": {
       "activitybar": [
-        { "id": "claudeBridge", "title": "Claude Bridge", "icon": "comment-discussion" }
+        { "id": "claudeBridge", "title": "KBridge", "icon": "comment-discussion" }
       ],
       "auxiliarybar": [
         { "id": "claudeBridgePlan", "title": "Bridge Plan", "icon": "list-tree" },
@@ -21,7 +21,7 @@
         { "id": "claudeBridgeConsole", "title": "Bridge Console", "icon": "terminal" }
       ],
       "customize": [
-        { "id": "claudeBridgeCustomize", "title": "Claude Bridge", "icon": "comment-discussion" }
+        { "id": "claudeBridgeCustomize", "title": "KBridge", "icon": "comment-discussion" }
       ]
     },
     "views": {
@@ -59,9 +59,9 @@
       ]
     },
     "commands": [
-      { "command": "claude-bridge.openChat", "title": "Open Chat", "category": "Claude Bridge" },
-      { "command": "claude-bridge.openTools", "title": "Open Plan/Todos/Agents", "category": "Claude Bridge" },
-      { "command": "claude-bridge.reconnect", "title": "Reconnect to Bridge server", "category": "Claude Bridge" }
+      { "command": "claude-bridge.openChat", "title": "Open Chat", "category": "KBridge" },
+      { "command": "claude-bridge.openTools", "title": "Open Plan/Todos/Agents", "category": "KBridge" },
+      { "command": "claude-bridge.reconnect", "title": "Reconnect to Bridge server", "category": "KBridge" }
     ],
     "themes": [
       {

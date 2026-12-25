@@ -67,6 +67,10 @@ export interface EngineCapabilities {
    *  Bridge puts into the session's folder, or as text in the chat's
    *  instructions and in the results of the tools that touch a rule's files. */
   readonly ruleFiles: 'session-files' | 'instructions'
+  /** Who brings a rule that is only for certain files (`paths`). The file tools of
+   *  a chat are Bridge's, so no CLI sees which file was touched: the text goes with
+   *  the tool's result, or through a hook of the engine's own. */
+  readonly fileRules: 'tool-result' | 'engine-hook'
   readonly network: EngineNetworkFacts
 }
 
@@ -89,6 +93,7 @@ const CLAUDE: EngineCapabilities = {
   // set_permission_mode is a control request of `claude -p` only.
   modeSwitchInPlace: { always: ['default', 'acceptEdits', 'plan'], bypassLaunch: ['bypassPermissions'] },
   ruleFiles: 'session-files',
+  fileRules: 'tool-result',
   network: {
     trust: 'node',
     caEnv: ['NODE_EXTRA_CA_CERTS'],
@@ -114,6 +119,7 @@ const CODEX: EngineCapabilities = {
   // live thread, not this chat mode selector (session-ws.ts).
   modeSwitchInPlace: false,
   ruleFiles: 'instructions',
+  fileRules: 'tool-result',
   network: {
     trust: 'native',
     caEnv: ['CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE'],
@@ -143,6 +149,7 @@ const ANTIGRAVITY: EngineCapabilities = {
   // serves only gateway plan approval so far.
   modeSwitchInPlace: false,
   ruleFiles: 'session-files',
+  fileRules: 'engine-hook',
   network: {
     trust: 'native',
     caEnv: ['AGY_CA_CERT'],

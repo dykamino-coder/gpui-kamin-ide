@@ -1,8 +1,8 @@
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
+import { type ToolResultMap, assistantHasVisibleContent, contentWithThinkingDuration } from '@kamin/bridge-client/chat-view'
+import { hasCliXmlTags } from './cli-xml'
 import type { JSX } from 'preact'
-import { assistantHasVisibleContent } from './entry-draws'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
-import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle, activeTabId } from '../../signals/tabs'
 import { displayedMessage } from '../../signals/message-display'
@@ -13,7 +13,6 @@ import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { renderContentBlocks } from './ContentBlocks'
-import { contentWithThinkingDuration } from './thinking-duration'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
@@ -58,7 +57,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   if (entry.__streaming === undefined && entry.isApiErrorMessage) return <TurnErrorNotice entry={entry} text={assistantText(content).trim()} />
 
   const tokenParts: string[] = []
-  if (usage?.input_tokens) tokenParts.push(`in ${formatTokens(usage.input_tokens)}`)
+  if (usage?.input_tokens) tokenParts.push(`in ${compactNumber(usage.input_tokens)}`)
   // Cache-hit tokens are typically 10× cheaper than regular input
   // (modelCost.ts in CLI: $0.30 vs $3/Mtok on Sonnet tier). Surfacing
   // them separately lets users see why a long session is still cheap —
@@ -66,9 +65,9 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // in reality most of it was $0.036 cache re-reads.
   const cacheRead = usage?.cache_read_input_tokens
   const cacheWrite = usage?.cache_creation_input_tokens
-  if (cacheRead) tokenParts.push(`cached ${formatTokens(cacheRead)}`)
-  if (cacheWrite) tokenParts.push(`+cache ${formatTokens(cacheWrite)}`)
-  if (usage?.output_tokens) tokenParts.push(`out ${formatTokens(usage.output_tokens)}`)
+  if (cacheRead) tokenParts.push(`cached ${compactNumber(cacheRead)}`)
+  if (cacheWrite) tokenParts.push(`+cache ${compactNumber(cacheWrite)}`)
+  if (usage?.output_tokens) tokenParts.push(`out ${compactNumber(usage.output_tokens)}`)
 
   // System-info visibility — same toggle that gates Server path / IDs row
   // up in ChatHeader. When off, hide the assistant's model name + token

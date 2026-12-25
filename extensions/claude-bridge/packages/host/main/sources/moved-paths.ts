@@ -28,8 +28,9 @@ function homes(folder: string): string {
   const parts = folder.split(/[\\/]+/)
   const below = (from: string, rest: string[]) => [from, ...rest.map(escaped)].join('[\\\\/]+')
   const drive = /^([a-z]):$/i.exec(parts[0]!)
-  const names = path.relative(os.homedir(), folder) ? [] : ['~', ...['HOME', 'USERPROFILE'].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`])]
-  return [below(escaped(parts[0]!), parts.slice(1)), ...(drive ? [below(`(?:/mnt)?/${drive[1]}`, parts.slice(1))] : []), ...names.map(escaped)].join('|')
+  const inHome = path.relative(os.homedir(), folder)
+  const names = inHome.split(path.sep)[0] === '..' || path.isAbsolute(inHome) ? [] : ['~', ...['HOME', 'USERPROFILE'].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`])]
+  return [below(escaped(parts[0]!), parts.slice(1)), ...(drive ? [below(`(?:/mnt)?/${drive[1]}`, parts.slice(1))] : []), ...names.map((name) => below(escaped(name), inHome ? inHome.split(path.sep) : []))].join('|')
 }
 /** `[whole match, home, a quote that ends after it, separator]` */
 const mentions = (text: string, root: string) =>

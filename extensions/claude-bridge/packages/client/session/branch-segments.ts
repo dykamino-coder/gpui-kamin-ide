@@ -42,14 +42,15 @@ export class BranchSegments {
   private points = new Map<string, Point>()
   /** A command run right after the rewind writes a caveat before the message. */
   private caveats = new Map<string, { point: Point; from: number }>()
-  /** Messages the last compaction carried over, until its summary is read. */
-  private kept: { summary: string | undefined; uuids: string[] } | undefined
+  /** Messages the last compaction carried over. `copied`: the last of them that `/branch` wrote behind the summary. */
+  private kept: { summary: string | undefined; uuids: string[]; copied?: string | undefined } | undefined
   private messages = new ConversationMessageCounter()
 
   add(row: BranchRow, at: number, end = at + 1): void {
     if (row.type === 'system' && row.subtype === 'compact_boundary') return this.compact(row, at, end)
     if (row.__streaming === undefined && row.uuid && !isSubagentRecord(row)) this.follow(row, row.uuid, at, end)
     this.segments.at(-1)!.count += this.messages.add(row)
+    this.copied(row, end)
   }
 
   checkpoint() {
@@ -58,7 +59,7 @@ export class BranchSegments {
       left: this.left,
       points: [...this.points],
       caveats: [...this.caveats],
-      kept: this.kept,
+      kept: this.kept && { ...this.kept },
       messages: this.messages.checkpoint(),
     }
   }
@@ -69,7 +70,7 @@ export class BranchSegments {
     branch.left = [...saved.left]
     branch.points = new Map(saved.points.map(([uuid, point]) => [uuid, { ...point }]))
     branch.caveats = new Map(saved.caveats)
-    branch.kept = saved.kept
+    branch.kept = saved.kept && { ...saved.kept }
     branch.messages = ConversationMessageCounter.resume(saved.messages)
     return branch
   }
@@ -119,6 +120,15 @@ export class BranchSegments {
     this.messages = new ConversationMessageCounter()
     const uuids = (typeof kept === 'object' && kept.uuids) || (preservedSegment?.tailUuid ? [preservedSegment.tailUuid] : [])
     this.kept = { summary: preservedSegment?.anchorUuid, uuids }
+    this.carryOver(end)
+  }
+
+  /** `/branch` writes a chat the way the CLI holds it: the messages a compaction
+   *  kept stand behind its summary. What follows them is not a rewind. */
+  private copied(row: BranchRow, end: number): void {
+    const kept = this.kept
+    if (!kept?.summary || !row.uuid || row.parentUuid !== (kept.copied ?? kept.summary) || !kept.uuids.includes(row.uuid)) return
+    kept.copied = row.uuid
     this.carryOver(end)
   }
 

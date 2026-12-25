@@ -102,7 +102,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       }
 
       if ((!clientId || clientId.trim() === '') && metadata.registration_endpoint) {
-        const candidateNames = ['Claude Code', 'Codex', 'Cursor', `Open Claude Bridge · ${server.name}`]
+        const candidateNames = ['Claude Code', 'Codex', 'Cursor', `KBridge · ${server.name}`]
         let registered: { client_id: string; client_secret?: string } | null = null
         let lastErr: Error | null = null
         for (const clientName of candidateNames) {

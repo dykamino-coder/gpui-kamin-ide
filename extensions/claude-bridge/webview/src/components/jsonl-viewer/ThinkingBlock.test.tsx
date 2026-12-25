@@ -7,9 +7,7 @@ import { renderContentBlocks } from './ContentBlocks'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { ThinkingBlock, thoughtLabel } from './ThinkingBlock'
 import { StepThinkingBlock } from './step-expansion'
-import { contentWithThinkingDuration } from './thinking-duration'
-import { mergeAssistantEntriesByMessageId } from './utils'
-import { mergeAssistantEntry } from '../../signals/merge-assistant'
+import { contentWithThinkingDuration, joinAnswer, mergeAssistantEntriesByMessageId } from '@kamin/bridge-client/chat-view'
 import { activeTabId } from '../../signals/tabs'
 import { setThinkingExpanded, clearThinkingExpanded } from '../../signals/thinking-display'
 
@@ -76,7 +74,7 @@ it('keeps each thinking row\'s duration on its block through the message merges'
   const [first] = renderContentBlocks(blocks) as unknown as VNodeLike[]
   expect(first!.props.durationMs).toBe(7000)
   expect((rows[0]!.message!.content as ContentBlock[])[0]!.durationMs).toBeUndefined()
-  const folded = mergeAssistantEntry(rows[0]!, rows[1]!)
+  const folded = joinAnswer(rows[0]!, rows[1]!)
   expect((folded.message!.content as ContentBlock[])[0]!.durationMs).toBe(7000)
 })
 

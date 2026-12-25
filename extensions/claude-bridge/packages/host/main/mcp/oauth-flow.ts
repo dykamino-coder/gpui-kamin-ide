@@ -395,9 +395,9 @@ function renderCallbackHtml(message: string): string {
   const safe = message.replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]!))
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Open Claude Bridge</title>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>KBridge</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#1e1e2e;color:#cdd6f4;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
 .card{background:#181825;border:1px solid #313244;border-radius:12px;padding:32px;max-width:420px;text-align:center}
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
-</head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`
+</head><body><div class="card"><h1>KBridge</h1><p>${safe}</p></div></body></html>`
 }

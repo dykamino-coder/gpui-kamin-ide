@@ -1,3 +1,4 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
 import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
@@ -123,14 +124,14 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   // After an agent switch the chip keeps its place (empty meter, a dash) until
   // the joining agent's first answer instead of jumping to a wider label.
   const switching = s.freshness === 'switch'
-  const contextText = switching ? '—' : s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${formatTokens(s.used)}`
+  const contextText = switching ? '—' : s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${compactNumber(s.used)}`
   const contextTooltip = s.freshness === 'switch'
     ? 'Switched agent: its context shows after its first answer.'
     : s.freshness === 'pending' || s.used === null
     ? 'Waiting for the agent to report its context usage.'
     : s.freshness === 'compact'
-      ? `Post-compact context ≈ ${formatTokens(s.used)} / ${formatTokens(s.limit)}; waiting for the next model usage.`
-      : `Context: ${formatTokens(s.used)} / ${formatTokens(s.limit)}${limitNote}`
+      ? `Post-compact context ≈ ${compactNumber(s.used)} / ${compactNumber(s.limit)}; waiting for the next model usage.`
+      : `Context: ${compactNumber(s.used)} / ${compactNumber(s.limit)}${limitNote}`
 
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
@@ -227,10 +228,4 @@ export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: str
       {agents && <span data-cost-agents style="color:var(--text-muted);white-space:nowrap">agents {agents}</span>}
     </span>
   )
-}
-
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K'
-  return String(n)
 }

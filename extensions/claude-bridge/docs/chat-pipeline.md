@@ -17,7 +17,7 @@ All fixtures are synthetic. No text, id or timing comes from a real session.
 | 3 | Host cache + mirror | `extension/src/main/ws/connection-manager.ts`, `handle-server-message.ts`, `transcript-mirror.ts`, `jsonl-batcher.ts` | `cachedJsonlEntries` (cap 20 000), `cachedStreamingEntry`, disk mirror + cursor |
 | 4 | Webview listeners | `webview/src/hooks/bridge-listeners/` | per-tab live flags, compaction clear |
 | 5 | Store | `webview/src/signals/jsonl.ts` | `jsonlEntriesByTab`, seen-uuid set, seen-ord set, structure version, refill debt, archived gate |
-| 6 | Render model | `components/jsonl-viewer/derived-cache.ts`, `utils.ts`, `compute-chain-uuids.ts`, `prepare-jsonl-entries.ts` | per (tab, segment, structure version) memo |
+| 6 | Render model | `packages/client/chat-view.ts`: `view/render-model.ts`, `group-rows.ts`, `visible-rows.ts`, `turn-steps.ts`; the page's instance is `signals/render-models.ts` | per (tab, segment, structure version) memo |
 | 7 | Drawable window + viewer | `render-window.ts`, `row-window.ts` (rows drawn), `useOlderPages.ts` (paging), `useShownChat.ts` (chat on the screen), `JsonlViewer.tsx`, `useChatScrollPin.ts` | number of drawn rows, page cursor, start of history, vnode cache |
 
 Every stage after (1) keeps its own copy or index of the transcript. Each

@@ -1,5 +1,6 @@
 // What the cost chip of a chat says: the amounts, whose they are, how much of
 // them the chat's agents spent, and in the tooltip what each amount means.
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { NEAREST_MODEL, type EngineCost } from '@kamin/bridge-contracts/conversation-cost'
 import { pricingNote } from '@kamin/bridge-contracts/engine-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
@@ -45,7 +46,7 @@ export function costDisplay(
       notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${note}${c.modelEstimated ? ` (${NEAREST_MODEL})` : ''}`)
     }
     if (c.unpricedTokens > 0) {
-      const tokens = formatTokenCount(c.unpricedTokens)
+      const tokens = compactNumber(c.unpricedTokens)
       parts.push({ engine: c.engine, text: `${tokens} tok` })
       notes.push(`${tokens} ${name(c.engine)} tokens of a model without a published API price`)
     }
@@ -60,14 +61,8 @@ export function costDisplay(
   }
 }
 
-function formatTokenCount(n: number): string {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K'
-  return String(n)
-}
-
 function agentPart({ usd, unpricedTokens }: Pick<EngineCost, 'usd' | 'unpricedTokens'>): string {
-  return [...(usd > 0 ? [formatCost(usd)] : []), ...(unpricedTokens > 0 ? [`${formatTokenCount(unpricedTokens)} tok`] : [])].join(' + ')
+  return [...(usd > 0 ? [formatCost(usd)] : []), ...(unpricedTokens > 0 ? [`${compactNumber(unpricedTokens)} tok`] : [])].join(' + ')
 }
 
 function agentsTotal(agents: readonly EngineCost[]): string {

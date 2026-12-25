@@ -20,10 +20,10 @@ export interface LocalQueueItem {
 export interface QueueEntry extends TranscriptScope {
   type: string
   submissionId?: string
-  engine?: string
+  engine?: string | undefined
   uuid?: string
   _ord?: number
-  timestamp?: string
+  timestamp?: string | undefined
   content?: unknown
   message?: { content?: unknown }
   attachment?: { type?: string; prompt?: unknown }

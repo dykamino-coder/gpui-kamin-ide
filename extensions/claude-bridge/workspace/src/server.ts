@@ -13,6 +13,7 @@ import { proxyHttp, proxyUpgrade } from './preview-proxy.js'
 import type { Duplex } from 'node:stream'
 import { MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
 import { postFrame } from './socket-frames.js'
+import { PageLiveness } from './page-liveness.js'
 import { ExportStream } from './export-stream.js'
 
 const MAX_INFLIGHT = 64
@@ -48,7 +49,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   if (options.autoLogin && !options.auth.loginLocal) throw new Error('Automatic login requires an auth policy with loginLocal')
   const exports = new ExportStream()
   const sockets = new Map<WebSocket, string>()
-  const alive = new Set<WebSocket>()
+  const liveness = new PageLiveness()
   const previewSockets = new Map<Duplex, string>()
   /** Upgrades without a session, open only until their 4001 close is delivered. */
   const signedOut = new Set<Duplex>()
@@ -201,10 +202,9 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     // The page's first command names its workspace wire (absent: 1, a page of 1.0.182).
     let agreed = false, refused = false
     let stopPreview: (() => void) | undefined
-    alive.add(socket)
-    socket.on('pong', () => { alive.add(socket) })
+    liveness.watch(socket)
     socket.on('error', () => { /* close releases the owned attachment */ })
-    socket.once('close', () => { sockets.delete(socket); alive.delete(socket); stopPreview?.(); attachment?.dispose() })
+    socket.once('close', () => { sockets.delete(socket); stopPreview?.(); attachment?.dispose() })
     const view: ClientView = {
       offerExport: exports.forSession(sockets.get(socket)!),
       postMessage: frame => postFrame(socket, frame),
@@ -243,10 +243,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   let validating = false
   const timer = setInterval(() => {
     if (validating || closing) return
-    for (const socket of sockets.keys()) {
-      if (!alive.delete(socket)) socket.terminate()
-      else if (socket.readyState === WebSocket.OPEN) socket.ping()
-    }
+    for (const socket of sockets.keys()) liveness.check(socket)
     validating = true
     void Promise.all([...new Set([...sockets.values(), ...previewSockets.values()])].map(async cookie => {
       // A check that throws (an auth policy, its session store) cannot confirm
