@@ -3,6 +3,7 @@ import { useState, useEffect } from 'preact/hooks'
 import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
+import { askToConfirm } from '../../../signals/confirm'
 import { MarketplaceChipMenu } from './MarketplaceChipMenu'
 import { SetTokenModal } from './SetTokenModal'
 import styles from './MarketplaceChip.module.css'
@@ -90,11 +91,11 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
   }
 
   async function handleRemove(): Promise<void> {
-    const show = (window as any).__showConfirmModal as ((o: { title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean }) => Promise<boolean>) | undefined
-    const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
-    const ok = show
-      ? await show({ title: 'Remove marketplace?', bodyHtml: `<p>Remove marketplace <b>${escape(name)}</b>? Plugins from it will become uninstallable until re-added.</p>`, confirmLabel: 'Remove', isDanger: true })
-      : false
+    const ok = await askToConfirm({
+      title: 'Remove marketplace?',
+      text: `Remove the marketplace "${name}" and the plugins installed from it? To use them again, add it again.`,
+      confirmLabel: 'Remove',
+    })
     if (!ok) return
     try {
       await bridge.removeMarketplace(name)

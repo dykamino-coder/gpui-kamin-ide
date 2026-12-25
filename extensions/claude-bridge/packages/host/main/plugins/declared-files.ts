@@ -10,7 +10,7 @@ export async function declaredFiles(name: string, marketplace: string, { downloa
   const catalog = new PluginCatalog()
   const root = catalog.root(marketplace)
   if (!root) throw new Error('Marketplace not found')
-  const entry = catalog.entry(name, marketplace)
+  const entry = catalog.listed(name, marketplace)
   // A failed declared source must never fall back to copying a different
   // folder over the last working plugin.
   if (entry?.source) {
@@ -29,7 +29,7 @@ export async function declaredFiles(name: string, marketplace: string, { downloa
 export async function filesToInstall(name: string, marketplace: string, shownPath: string): Promise<PluginFiles> {
   const catalog = new PluginCatalog()
   const root = catalog.root(marketplace)
-  const entry = root ? catalog.entry(name, marketplace) : undefined
+  const entry = root ? catalog.listed(name, marketplace) : undefined
   if (root && entry && pluginSource(entry, root).kind !== 'local') return declaredFiles(name, marketplace)
   if (!shownPath) throw new Error('Plugin files not found')
   return { source: shownPath }

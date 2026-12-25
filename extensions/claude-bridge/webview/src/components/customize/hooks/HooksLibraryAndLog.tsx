@@ -11,6 +11,7 @@ import { EmptyState } from '../../ui/EmptyState'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import { showToast } from '../../../signals/toasts'
+import { askToConfirm } from '../../../signals/confirm'
 import { EventChip, HostChip, SourceChip, CategoryChip } from './HookChips'
 
 interface HookHandler {
@@ -31,18 +32,6 @@ type HooksByEvent = Record<string, HookMatcher[]>
 
 type LibraryTemplate = import('@kamin/bridge-contracts/api-hooks').HookTemplate<HookHandler>
 type LogEntry = import('@kamin/bridge-contracts/api-hooks').HookLogEntry
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
-}
-async function customConfirm(title: string, message: string, opts?: { confirmLabel?: string; isDanger?: boolean }): Promise<boolean> {
-  const show = (window as any).__showConfirmModal as ((o: { title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean }) => Promise<boolean>) | undefined
-  if (typeof show === 'function') {
-    const result = await show({ title, bodyHtml: `<p>${escapeHtml(message)}</p>`, confirmLabel: opts?.confirmLabel ?? 'Delete', isDanger: opts?.isDanger ?? true })
-    return !!result
-  }
-  return false
-}
 
 // ─── Library tab ────────────────────────────────────────────────────────────
 
@@ -198,7 +187,7 @@ export function LogPane(): JSX.Element {
         ><i class="fas fa-rotate" /> Refresh
         </button>
         <button type="button" onClick={async () => {
-          const ok = await customConfirm('Clear hook log?', 'Erase the entire hook execution log? This cannot be undone.', { confirmLabel: 'Clear', isDanger: true })
+          const ok = await askToConfirm({ title: 'Clear hook log?', text: 'Erase the entire hook execution log? This cannot be undone.', confirmLabel: 'Clear' })
           if (!ok) return
           try {
             const result = await bridge.hooksClearLog()

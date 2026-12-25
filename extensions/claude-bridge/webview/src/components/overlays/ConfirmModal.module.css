@@ -57,7 +57,7 @@
   padding: 6px 16px;
   border-radius: var(--radius-sm);
   border: none;
-  background: var(--accent-action);
+  background: var(--accent-red);
   color: var(--accent-action-fg);
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -66,13 +66,5 @@
 }
 
 .confirmBtn:hover {
-  background: var(--accent-action-hover);
-}
-
-.confirmBtn.danger {
-  background: var(--accent-red);
-}
-
-.confirmBtn.danger:hover {
   background: var(--accent-maroon);
 }
