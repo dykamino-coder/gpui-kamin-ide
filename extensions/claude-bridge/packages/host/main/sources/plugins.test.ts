@@ -80,6 +80,20 @@ it('keeps the place of a plugin and a marketplace that lie outside of Claude Cod
   expect(fs.existsSync(at('.kbridge/plugins/cache'))).toBe(false)
 })
 
+it('does not take a marketplace by the name of plugins without one, and brings the rest', async () => {
+  market()
+  const file = '.claude/plugins/known_marketplaces.json'
+  const others = json(file)
+  put(file, { local: { source: { source: 'directory', path: at('dev') }, installLocation: at('dev') }, ...others })
+  expect(await takeFromSource('claude', ['marketplace/local', 'marketplace/shop'])).toEqual({ brought: ['marketplace/shop'], failed: [
+    { key: 'marketplace/local', name: 'local', error: 'The name "local" stands for plugins of no marketplace. Give this one another name.' }] })
+  expect(Object.keys(json('.kbridge/plugins/known_marketplaces.json'))).toEqual(['shop'])
+  // One that Bridge has from before can still be renewed.
+  put('.kbridge/plugins/known_marketplaces.json', { local: { source: { source: 'directory', path: at('old') }, installLocation: at('old') } })
+  expect((await takeFromSource('claude', ['marketplace/local'])).failed).toEqual([])
+  expect(json('.kbridge/plugins/known_marketplaces.json').local.installLocation).toBe(at('dev'))
+})
+
 it('names a plugin whose files are gone and brings nothing of it', async () => {
   put('.claude/plugins/installed_plugins.json', { version: 2, plugins: { 'lint@shop': [{ installPath: at(cache('lint@shop', '1')), version: '1' }] } })
   put('.claude/settings.json', { enabledPlugins: { 'lint@shop': true } })

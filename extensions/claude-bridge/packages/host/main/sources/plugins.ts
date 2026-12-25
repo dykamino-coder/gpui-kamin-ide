@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { bridgeHome } from '../bridge-home'
 import { knownMarketplaces, updateOwnMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
+import { refuseReservedName } from '../marketplace/marketplace-name'
 import { displaySource } from '../marketplace/url-auth'
 import { readOwn, writeOwn } from '../own-files'
 import { cacheParent } from '../plugins/cache-paths'
@@ -50,6 +51,8 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
       theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
       async take() {
         assertValidName(name, 'marketplace name')
+        // What Bridge has under this name from before stays usable.
+        if (own.source === undefined) refuseReservedName(name)
         const from = String(entry.installLocation ?? '')
         const copied = isInside(root, from)
         const to = path.join(bridgeHome().marketplaces, name)

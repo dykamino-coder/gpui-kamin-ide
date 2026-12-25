@@ -12,8 +12,12 @@ const ask = (code: 'MARKETPLACE_EXISTS' | 'MARKETPLACE_NAME', text: string): nev
   throw Object.assign(new Error(`${text} Give this one another name.`), { code })
 }
 
-export function refuseMarketplaceName(name: string): void {
+export function refuseReservedName(name: string): void {
   if (name === 'local') ask('MARKETPLACE_NAME', 'The name "local" stands for plugins of no marketplace.')
+}
+
+export function refuseMarketplaceName(name: string): void {
+  refuseReservedName(name)
   if (Object.hasOwn(knownMarketplaces(), name)) ask('MARKETPLACE_EXISTS', `There is already a marketplace "${name}".`)
 }
 
