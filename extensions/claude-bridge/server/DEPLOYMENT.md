@@ -404,9 +404,7 @@ journal пишутся события `session_hibernate` и `session_wake`.
   человека (вопрос, переходы плана). Остальные инструменты движок находит по
   запросу: Claude — через tool search, Codex — через `tool_search`,
   Antigravity — через файлы схем по запросу. Claude получает общий набор с
-  `anthropic/alwaysLoad`. Antigravity объявляет общий набор, пять
-  инструментов, оставленных сразу после случая 06.12 (BashOutput, KillShell,
-  WebFetch, TodoList, TodoWrite), и инструменты плана и навыков Bridge.
+  `anthropic/alwaysLoad`. Antigravity объявляет общий набор и инструменты плана и навыков Bridge.
   Codex пока объявляет сразу только вопросы и переходы плана: Codex
   откладывает схемы целым MCP-сервером, а не по инструменту, поэтому каждый
   инструмент Bridge, включая общий набор, стоит ему шага поиска. Разделение
