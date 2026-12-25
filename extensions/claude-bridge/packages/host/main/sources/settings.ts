@@ -1,6 +1,7 @@
 // What Bridge uses of the settings of a source, in the form of Claude Code: hooks, the
 // status line, the tools and files denied to the agent, and the switch that turns all hooks off.
 import { isDeepStrictEqual } from 'node:util'
+import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { bridgeHome } from '../bridge-home'
 import { readOwn, writeOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
@@ -47,7 +48,18 @@ function addHook({ event, matcher, handler }: OneHook, replaced?: Json): void {
 const whatRuns = (handler: Json): string =>
   [handler.command ?? handler.url ?? handler.prompt ?? handler.tool, ...(Array.isArray(handler.args) ? handler.args : [])].filter(Boolean).join(' ')
 
-export function findHooks({ mark, taken, paths }: Context, theirs: Json): Found[] {
+/** What only the source knows of a hook. */
+export interface AboutHook { off?: boolean; notes?: string[] }
+
+const notRunIn = (event: string): string[] => {
+  const all = isHookEvent(event) ? hookSupportRow(event) : []
+  const without = all.filter(({ mode }) => mode === 'unavailable').map(({ engine }) => engine)
+  if (without.length === all.length) return ['No engine in Bridge runs it']
+  return without.length ? [`${without.join(' and ')} ${without.length === 1 ? 'does' : 'do'} not run it`] : []
+}
+
+/** `about`: by handler. */
+export function findHooks({ mark, taken, paths }: Context, theirs: Json, about?: ReadonlyMap<unknown, AboutHook>): Found[] {
   const markOf = ({ event, matcher, handler }: OneHook) => mark([event, matcher, handler])
   const own = new Map([...hooksOf(readOwn('settings').hooks)].map((hook) => [markOf(hook), hook]))
   const there = new Map([...hooksOf(theirs.hooks)].map((hook) => [markOf(hook), hook]))
@@ -65,7 +77,8 @@ export function findHooks({ mark, taken, paths }: Context, theirs: Json): Found[
       name: hook.matcher ? `${hook.event} · ${hook.matcher}` : hook.event,
       description: whatRuns(hook.handler),
       ...paths.ledInto(hook.handler),
-      off: theirs.disableAllHooks === true || undefined,
+      off: theirs.disableAllHooks === true || about?.get(hook.handler)?.off || undefined,
+      notes: [...notRunIn(hook.event), ...(about?.get(hook.handler)?.notes ?? [])],
       ours: own.has(id) ? id : kept && own.has(kept.ours) ? kept.ours : before?.ours,
       was: before?.id,
       take() {
@@ -105,12 +118,12 @@ function findDenied({ mark }: Context, theirs: Json): Found[] {
   }]
 }
 
-function findValue({ mark, paths }: Context, theirs: Json, id: string, name: string, description: string): Found[] {
+function findValue({ mark, paths }: Context, theirs: Json, id: string, name: string, description: string, notes: string[] = []): Found[] {
   const value = theirs[id]
   if (value === undefined || value === false) return []
   const own = readOwn('settings')[id]
   return [{
-    kind: 'setting', id, name, description, ...paths.ledInto(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
+    kind: 'setting', id, name, description, notes, ...paths.ledInto(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
     take() {
       const moved = paths.moved(value)
       changeSettings((settings) => { settings[id] = moved })
@@ -122,6 +135,6 @@ function findValue({ mark, paths }: Context, theirs: Json, id: string, name: str
 export const findSettings = (context: Context, theirs: Json): Found[] => [
   ...findHooks(context, theirs),
   ...findDenied(context, theirs),
-  ...findValue(context, theirs, 'statusLine', 'Status line', whatRuns(objectOf(theirs.statusLine))),
+  ...findValue(context, theirs, 'statusLine', 'Status line', whatRuns(objectOf(theirs.statusLine)), ['Only Claude shows it']),
   ...findValue(context, theirs, 'disableAllHooks', 'All hooks turned off', `No hook runs while this is in ${bridgeHome().settings}`),
 ]

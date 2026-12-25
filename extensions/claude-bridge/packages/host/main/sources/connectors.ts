@@ -7,7 +7,13 @@ import { resolveEnvVars } from '../mcp/discovery'
 import { readOwn, writeOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 
-export interface ConnectorFiles { settings: Json; connectors: Json; credentials: Json }
+export interface ConnectorFiles {
+  settings: Json
+  connectors: Json
+  credentials: Json
+  /** What else to know of a connector, by name. */
+  notes?: ReadonlyMap<string, string[]>
+}
 
 /** Of a project: its own connectors aside, what was agreed to. */
 const AGREED = ['enabledMcpjsonServers', 'disabledMcpjsonServers', 'enableAllProjectMcpServers', 'hasTrustDialogAccepted'] as const
@@ -126,7 +132,7 @@ export function findConnectors(context: Context, files: ConnectorFiles): Found[]
     if (!isObject(entry)) return []
     const found = oneConnector(context, signIns, name, entry, folder)
     addressOf.set(found.id, address(entry.url))
-    return [found]
+    return [{ ...found, notes: files.notes?.get(name) }]
   })
   const connectors = [
     ...listed(files.connectors.mcpServers),

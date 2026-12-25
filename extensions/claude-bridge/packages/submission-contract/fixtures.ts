@@ -92,6 +92,29 @@ export const receiptCases: ReceiptCase[] = [
       },
     ],
   },
+  {
+    // Claude Code 2.1.354: a picture pasted while it works.
+    name: 'words with a picture given to a running turn',
+    items: [item('one', '[Image #1] what is in it')],
+    batches: [
+      {
+        entries: [
+          row('said', 1, '', {
+            type: 'attachment',
+            message: undefined,
+            attachment: {
+              type: 'queued_command',
+              prompt: [
+                { type: 'text', text: '[Image #1] what is in it' },
+                { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+              ],
+            },
+          }),
+        ],
+        confirmed: ['one'],
+      },
+    ],
+  },
   ...(['agentId', 'subagentId', 'isMeta', 'isSidechain'] as const).map((flag) => ({
     name: `${flag} does not acknowledge a main send`,
     items: [item('one')],
