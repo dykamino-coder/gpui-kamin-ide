@@ -30,6 +30,7 @@ beforeEach(() => {
     onPluginHooksReviewed: (listener: typeof reviewed) => { reviewed = listener; return () => {} },
     hooksListPendingPluginApprovals: vi.fn(async (owner?: string) => listed.filter(item => !owner || item.pluginId === owner)),
     hooksSetPluginApproval: vi.fn(async () => ({ ok: true })),
+    hooksPluginApprovalUpload: vi.fn(async () => ({ ok: true })),
   } as unknown as Window['kaminBridge']
 })
 afterEach(() => {

@@ -11,13 +11,13 @@ import { projectClaudeDir } from '../bridge-home'
 import { changeUserHooks, userHooks } from '../hooks/user-hooks'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
-import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
+import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
 import { installedPluginRows, pluginSwitches } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
-import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
-import { homeSyncSettings } from '../sync/home-sync'
+import type { ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { watchOpenedProjects } from '../sync/project-hooks'
+import { reviewUploaded, uploadReview } from '../sync/review-upload'
 import { refreshComponents } from '../sync/sync-client'
 
 export type { HooksIpcContext }
@@ -314,18 +314,14 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
       writeJsonAtomic(approvalsFile, parsed)
       announceHookReview(pluginId)
-      // A previous upload can predate the review. Refresh both user and project snapshots.
-      const cfg = ctx.configStore.get()
-      if (!cfg?.serverUrl || !cfg.token) return { ok: true }
-      const result = await trackHookUpload(forceSync(ctx))
-      if (!result.ok) return { ok: false, error: 'Saved locally. ' + result.error }
-      announceHookReview(pluginId) // the server's compatibility report has them now
-      const { enabled, off } = homeSyncSettings()
-      return { ok: true, live: enabled && !off.includes('plugins') }
+      uploadReview(ctx, pluginId)
+      return { ok: true }
     } catch (err) {
       return hookFailure(err)
     }
   })
+
+  ipcMain.handle('hooks:plugin-approval-upload', (_e, pluginId: string) => reviewUploaded(pluginId))
 
   // ── Delete a hook by index (in user settings only). ──
   ipcMain.handle('hooks:delete', async (_e, event: string, matcherIdx: number, handlerIdx: number) => {

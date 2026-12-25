@@ -36,6 +36,7 @@
   {"id":"invoke:hooks:list","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},
   {"id":"invoke:hooks:list-all","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},
   {"id":"invoke:hooks:list-pending-plugin-approvals","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},
+  {"id":"invoke:hooks:plugin-approval-upload","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},
   {"id":"invoke:hooks:save","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},
   {"id":"invoke:hooks:set-plugin-approval","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},
   {"id":"invoke:hooks:test","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/hooks.ts":1}},

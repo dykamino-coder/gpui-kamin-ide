@@ -827,6 +827,17 @@
     }
   },
   {
+    "id": "api:hooksPluginApprovalUpload",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:hooks:plugin-approval-upload"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
     "id": "api:hooksSave",
     "status": "supported-in-browser-host",
     "provider": "routes",

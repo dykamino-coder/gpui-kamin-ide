@@ -50443,18 +50443,18 @@ function segment(name) {
 function folderReceiver(storage) {
   const pending6 = /* @__PURE__ */ new Map();
   const base = import_node_path11.default.join(storage, "chat-folders");
-  async function discard2(id, upload) {
+  async function discard2(id, upload2) {
     pending6.delete(id);
-    clearTimeout(upload.timer);
-    await import_promises3.default.rm(upload.staging, { recursive: true, force: true });
+    clearTimeout(upload2.timer);
+    await import_promises3.default.rm(upload2.staging, { recursive: true, force: true });
   }
-  function idle(id, upload) {
-    upload.busy = false;
-    upload.timer = setTimeout(() => {
-      void discard2(id, upload).catch(() => {
+  function idle(id, upload2) {
+    upload2.busy = false;
+    upload2.timer = setTimeout(() => {
+      void discard2(id, upload2).catch(() => {
       });
     }, 12e4);
-    upload.timer.unref();
+    upload2.timer.unref();
   }
   return async (request2) => {
     if (request2.op === "begin") {
@@ -50463,46 +50463,46 @@ function folderReceiver(storage) {
       await import_promises3.default.mkdir(base, { recursive: true, mode: 448 });
       const staging = await import_promises3.default.mkdtemp(import_node_path11.default.join(base, ".pending-"));
       const root = import_node_path11.default.join(staging, name);
-      const upload2 = { staging, root, directory: root, busy: true };
+      const upload3 = { staging, root, directory: root, busy: true };
       try {
-        await import_promises3.default.mkdir(upload2.root);
+        await import_promises3.default.mkdir(upload3.root);
       } catch (error) {
-        await discard2(id2, upload2);
+        await discard2(id2, upload3);
         throw error;
       }
-      pending6.set(id2, upload2);
-      idle(id2, upload2);
+      pending6.set(id2, upload3);
+      idle(id2, upload3);
       return id2;
     }
     const { id } = request2;
-    const upload = pending6.get(id);
-    if (!upload || upload.busy) throw new Error("Folder upload expired or in progress");
-    clearTimeout(upload.timer);
-    upload.busy = true;
+    const upload2 = pending6.get(id);
+    if (!upload2 || upload2.busy) throw new Error("Folder upload expired or in progress");
+    clearTimeout(upload2.timer);
+    upload2.busy = true;
     try {
       if (request2.op === "abort") {
-        await discard2(id, upload);
+        await discard2(id, upload2);
         return "";
       }
       if (request2.op === "finish") {
         const target = import_node_path11.default.join(base, id);
-        await import_promises3.default.rename(upload.staging, target);
+        await import_promises3.default.rename(upload2.staging, target);
         pending6.delete(id);
-        return import_node_path11.default.join(target, import_node_path11.default.basename(upload.root));
+        return import_node_path11.default.join(target, import_node_path11.default.basename(upload2.root));
       }
       if (request2.op !== "write" || !Array.isArray(request2.items) || request2.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
         await import_promises3.default.mkdir(directory, { recursive: true });
-        upload.directory = directory;
+        upload2.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
       for (const item of request2.items) {
         if (!Array.isArray(item.path) || !item.path.length || item.path.length > 512)
           throw new Error("Invalid folder path");
-        const file = import_node_path11.default.join(upload.root, ...item.path.map(segment));
+        const file = import_node_path11.default.join(upload2.root, ...item.path.map(segment));
         if (item.data === void 0) {
-          if (file !== upload.directory) await ensureDirectory(file);
+          if (file !== upload2.directory) await ensureDirectory(file);
           continue;
         }
         if (!isBase64(item.data, Math.ceil(remaining / 3) * 4)) throw new Error("Invalid folder data");
@@ -50511,19 +50511,19 @@ function folderReceiver(storage) {
         if (remaining < 0) throw new Error("Folder batch is too large");
         const offset = item.offset ?? 0;
         if (offset !== 0) {
-          if (upload.last?.file !== file || upload.last.size !== offset) throw new Error("Unexpected folder chunk");
+          if (upload2.last?.file !== file || upload2.last.size !== offset) throw new Error("Unexpected folder chunk");
           await import_promises3.default.appendFile(file, bytes);
         } else {
           const directory = import_node_path11.default.dirname(file);
-          if (directory !== upload.directory) await ensureDirectory(directory);
+          if (directory !== upload2.directory) await ensureDirectory(directory);
           await import_promises3.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
         }
-        upload.last = { file, size: offset + bytes.length };
+        upload2.last = { file, size: offset + bytes.length };
       }
-      idle(id, upload);
+      idle(id, upload2);
       return id;
     } catch (error) {
-      await discard2(id, upload);
+      await discard2(id, upload2);
       throw error;
     }
   };
@@ -59189,8 +59189,8 @@ var SessionTab = class {
   get prepareHookSnapshot() {
     return this.session.start.upload;
   }
-  set prepareHookSnapshot(upload) {
-    this.session.start.upload = upload;
+  set prepareHookSnapshot(upload2) {
+    this.session.start.upload = upload2;
   }
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   get openToRead() {
@@ -60789,12 +60789,12 @@ function reviewedHashes(pluginId, stored, hashes, seen) {
   return [...new Set(hashes)];
 }
 var uploads = /* @__PURE__ */ new Set();
-async function trackHookUpload(upload) {
-  uploads.add(upload);
+async function trackHookUpload(upload2) {
+  uploads.add(upload2);
   try {
-    return await upload;
+    return await upload2;
   } finally {
-    uploads.delete(upload);
+    uploads.delete(upload2);
   }
 }
 async function listPendingHookApprovals(uploaded = false) {
@@ -60835,6 +60835,7 @@ function announceHookReview(pluginId) {
 init_effective_manifest();
 init_installed();
 init_manifest_file();
+init_project_hooks();
 
 // ../packages/host/main/sync/sync-client.ts
 var import_fs13 = __toESM(require("fs"), 1);
@@ -60990,7 +60991,7 @@ function publishSync(target, request2) {
   const key2 = user2 ? url : `${url}\0${projectPath}`;
   const previous = inFlight.get(key2);
   if (previous && (!force || queued.has(key2))) return previous;
-  const upload = async () => {
+  const upload2 = async () => {
     queued.delete(key2);
     const now = performance.now();
     if (now >= sweepAt) {
@@ -61019,7 +61020,7 @@ function publishSync(target, request2) {
     }
   };
   if (force) queued.add(key2);
-  const pending6 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
+  const pending6 = previous ? previous.then(upload2, upload2) : force ? Promise.resolve().then(upload2) : upload2();
   inFlight.set(key2, pending6);
   return pending6.finally(() => {
     if (inFlight.get(key2) === pending6) inFlight.delete(key2);
@@ -61563,9 +61564,9 @@ function syncProjectData(serverUrl, token, projectPath, options) {
   return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
 }
 async function refreshComponents(serverUrl, token, cwd) {
-  const uploads2 = [syncUserData(serverUrl, token, { force: true })];
-  if (cwd) uploads2.push(syncProjectData(serverUrl, token, cwd, { force: true }));
-  for (const result of await Promise.all(uploads2)) {
+  const uploads3 = [syncUserData(serverUrl, token, { force: true })];
+  if (cwd) uploads3.push(syncProjectData(serverUrl, token, cwd, { force: true }));
+  for (const result of await Promise.all(uploads3)) {
     if (!result.ok) throw new Error(result.error ?? "Component publication failed");
   }
 }
@@ -61587,8 +61588,27 @@ async function forceSync(ctx) {
   return { ok: true, projectPath: projectPaths[0] ?? null };
 }
 
+// ../packages/host/main/sync/review-upload.ts
+var uploads2 = /* @__PURE__ */ new Map();
+function uploadReview(ctx, owner2) {
+  uploads2.set(owner2, upload(ctx, owner2));
+}
+var reviewUploaded = async (owner2) => await uploads2.get(owner2) ?? { ok: true };
+async function upload(ctx, owner2) {
+  const config = ctx.configStore.get();
+  if (!config?.serverUrl || !config.token) return { ok: true };
+  try {
+    const result = await trackHookUpload(forceSync(ctx));
+    if (!result.ok) return { ok: false, error: result.error };
+    announceHookReview(owner2);
+    const { enabled, off } = homeSyncSettings();
+    return { ok: true, live: enabled && !off.includes("plugins") };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 // ../packages/host/main/ipc/hooks.ts
-init_project_hooks();
 function readHooksAtPath(filePath) {
   try {
     return readJsonObject(filePath).hooks ?? null;
@@ -61812,17 +61832,13 @@ function registerHooksIPC(ctx) {
       parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...reviewMarker ? [reviewMarker] : []], seen);
       writeJsonAtomic(approvalsFile, parsed);
       announceHookReview(pluginId);
-      const cfg = ctx.configStore.get();
-      if (!cfg?.serverUrl || !cfg.token) return { ok: true };
-      const result = await trackHookUpload(forceSync(ctx));
-      if (!result.ok) return { ok: false, error: "Saved locally. " + result.error };
-      announceHookReview(pluginId);
-      const { enabled, off } = homeSyncSettings();
-      return { ok: true, live: enabled && !off.includes("plugins") };
+      uploadReview(ctx, pluginId);
+      return { ok: true };
     } catch (err) {
       return hookFailure(err);
     }
   });
+  ipcMain.handle("hooks:plugin-approval-upload", (_e, pluginId) => reviewUploaded(pluginId));
   ipcMain.handle("hooks:delete", async (_e, event, matcherIdx, handlerIdx) => {
     try {
       changeUserHooks((hooks) => {
@@ -66563,9 +66579,9 @@ async function syncConfiguration(config, fresh = true) {
   if (!config.serverUrl || !config.token) return false;
   try {
     const options = { force: fresh };
-    const uploads2 = [syncUserData(config.serverUrl, config.token, options)];
-    if (config.cwd) uploads2.push(syncProjectData(config.serverUrl, config.token, config.cwd, options));
-    const results = await Promise.allSettled(uploads2);
+    const uploads3 = [syncUserData(config.serverUrl, config.token, options)];
+    if (config.cwd) uploads3.push(syncProjectData(config.serverUrl, config.token, config.cwd, options));
+    const results = await Promise.allSettled(uploads3);
     return results.every((result) => result.status === "fulfilled" && result.value.ok);
   } catch {
     console.warn("[Bridge] Tab configuration sync failed");
