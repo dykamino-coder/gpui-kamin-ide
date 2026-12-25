@@ -1,7 +1,15 @@
 // Plugins, skills, agents, commands and connectors of the host as one list.
 import type { ExtensionAsk, ExtensionChange, ExtensionInstallOptions, ExtensionList, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
 import type { ChannelPort } from './connection'
+import { sendExtension, type ExtensionFiles, type SendProgress } from './extension-files'
 import type { Dispose } from './transport'
+
+/** A plugin or a skill can also come as files: see `ExtensionFiles`. */
+export type InstallSource = Exclude<ExtensionSource, { folder: string }> | ExtensionFiles
+export interface InstallOptions extends ExtensionInstallOptions {
+  /** How much of the files is on the host. */
+  onProgress?: (progress: SendProgress) => void
+}
 
 export interface ExtensionsApi {
   /** What the host has now. `cwd`: with the project's own extensions of that folder. */
@@ -13,7 +21,7 @@ export interface ExtensionsApi {
    * connectors and the upload are done, with the extension as it is then. When the
    * person has one with the same id, it rejects with the code `EXTENSION_EXISTS` unless
    * `replace` is true. A plugin is only ever replaced by its marketplace's own copy. */
-  install(source: ExtensionSource, options?: ExtensionInstallOptions): Promise<ExtensionChange>
+  install(source: InstallSource, options?: InstallOptions): Promise<ExtensionChange>
   /** Plugins only: takes what the marketplace has now. */
   update(id: string): Promise<ExtensionChange>
   enable(id: string): Promise<ExtensionChange>
@@ -38,7 +46,12 @@ async function call<T>(host: ChannelPort, channel: string, ...args: unknown[]): 
 export const extensionsApi = (host: ChannelPort): ExtensionsApi => ({
   list: (ask) => call(host, 'extensions:list', ask),
   check: (ask) => call(host, 'extensions:check', ask),
-  install: (source, options) => call(host, 'extensions:install', source, options),
+  async install(source, { onProgress, ...options } = {}) {
+    const known: ExtensionSource = 'files' in source || 'zip' in source
+      ? { folder: await sendExtension(source, (request) => call<string>(host, 'extensions:folder', request), onProgress) }
+      : source
+    return call(host, 'extensions:install', known, options.replace === undefined ? undefined : options)
+  },
   update: (id) => call(host, 'extensions:update', id),
   enable: (id) => call(host, 'extensions:enable', id),
   disable: (id) => call(host, 'extensions:disable', id),

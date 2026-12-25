@@ -79,7 +79,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
 | `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
 | `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
-| `extensions.install(source, { replace? })`, `extensions.update(id)`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
+| `extensions.install(source, { replace?, onProgress? })`, `extensions.update(id)`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:folder`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -235,6 +235,26 @@ embedding deployment decides what persists by what it mounts.
   whole folder goes, with any scripts and notes in it, and the switch stays as it
   was. A plugin installs again without it, since its files are the marketplace's
   copy; its switch and options stay.
+
+  A plugin or a skill can also come from the user's computer, as
+  `{ files, name? }` (what `<input type="file" webkitdirectory>` gives, or
+  `{ path, data }` objects) or as `{ zip, name? }` with a `Blob`:
+
+  ```ts
+  await client.extensions.install({ zip: input.files[0] }, {
+    onProgress: ({ sentBytes, totalBytes }) => { /* … */ },
+  })
+  ```
+
+  The host tells by the files whether it is a plugin (a manifest, or folders such
+  as `skills` and `agents`) or a skill (`SKILL.md`), also when they lie one folder
+  deeper, as in the archive of a repository. Such a plugin gets the id
+  `plugin/<name>@local`; to update it, install the new files with `replace`.
+  Up to 16,000 files and 128 MB are taken, without `node_modules` and `.git`.
+  A skill can have 2048 files and 4 MB of text. A broken archive or a refused
+  folder leaves nothing on the host. A script that does all this is in
+  `examples/install-extension.ts` of the repository.
+
   Changes run one after another and answer with the extension as it is then.
   `server` says whether the Bridge server took it: `accepted`, `failed` with the reason,
   `off` when the user does not send this kind, `not-needed` for a connector.

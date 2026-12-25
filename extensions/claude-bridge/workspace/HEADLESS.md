@@ -94,7 +94,8 @@ a browser.
 Plugins, skills, agents, commands and connectors are installed on this host with
 `client.extensions` of the browser client, and lie in `.kbridge` in the home of
 its user: keep that folder on a persistent volume. The host sends them to the
-Bridge server, which gives them to every engine. Hooks of a plugin wait for an
+Bridge server, which gives them to every engine. A browser can also send a plugin
+or a skill as a folder or a zip; no program unpacks it here. Hooks of a plugin wait for an
 approval; its connectors start at once with the rights of this process.
 
 ### HTTP and WebSocket surface
