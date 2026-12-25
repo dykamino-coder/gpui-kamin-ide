@@ -18,7 +18,23 @@ export function mergeEngineSnapshots(incoming: DashboardEngine[], addressed?: st
   dashboardEngines.value = [...entries.values()]
 }
 
-export async function refreshEngineSnapshots(force = false, engine?: string): Promise<void> {
+let reading: Promise<void> | undefined
+
+/** For a page without the engine cards, which names and colors engines all the same. */
+export function readEnginesOnce(): void {
+  if (!dashboardEngines.value.length) void refreshEngineSnapshots().catch(() => {})
+}
+
+/** Everyone who needs all engines as they are now shares one request. */
+export function refreshEngineSnapshots(force = false, engine?: string): Promise<void> {
+  if (force || engine) return readEngines(force, engine)
+  reading ??= readEngines(false).finally(() => {
+    reading = undefined
+  })
+  return reading
+}
+
+async function readEngines(force: boolean, engine?: string): Promise<void> {
   try {
     const result = await api.getEngines(force, engine)
     mergeEngineSnapshots(result.engines, engine)

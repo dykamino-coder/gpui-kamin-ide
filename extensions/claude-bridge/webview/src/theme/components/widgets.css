@@ -436,7 +436,10 @@
   font-size: var(--fs-base);
   font-weight: 500;
   transition: background 0.15s, transform 0.1s;
+  background: var(--bg-overlay);
+  color: var(--text-primary);
 }
+.widget-btn:hover { background: var(--text-disabled); }
 .widget-btn:active { transform: scale(0.97); }
 .widget-btn.accept {
   background: var(--accent-green);
@@ -448,11 +451,6 @@
   color: var(--bg-primary);
 }
 .widget-btn.deny:hover { background: var(--accent-red-dark-3); }
-.widget-btn.dismiss {
-  background: var(--bg-overlay);
-  color: var(--text-primary);
-}
-.widget-btn.dismiss:hover { background: var(--text-disabled); }
 
 /* ─── Browse Plugins Panel ───────────── */
 

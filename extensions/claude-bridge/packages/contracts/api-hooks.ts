@@ -11,6 +11,14 @@ export interface HookTemplate<Handler = Record<string, unknown>> {
   recommendedHost?: string
 }
 
+/** How a saved hook review got to the server. */
+export interface HookReviewUpload {
+  ok: boolean
+  error?: string
+  /** The server has it, and open chats take it without a restart. */
+  live?: boolean
+}
+
 /** One hook run in the server's audit log. */
 export interface HookLogEntry {
   ts: number
@@ -97,8 +105,9 @@ export interface HooksApi {
     pluginId: string,
     hashes: string[],
     seen?: { hooks?: string[]; approved: string[] },
-    // live: the server has the decision, and open chats take it without a restart
-  ): Promise<{ ok: boolean; error?: string; live?: boolean }>
+  ): Promise<{ ok: boolean; error?: string }>
+  /** Answers once the last saved review of this owner has reached the server, or failed to. */
+  hooksPluginApprovalUpload(pluginId: string): Promise<HookReviewUpload>
   onPluginHooksAwaitingApproval(
     cb: (data: {
       pluginId: string

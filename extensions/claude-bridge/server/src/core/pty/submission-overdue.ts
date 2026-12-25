@@ -24,7 +24,9 @@ export function overdueDelivery(
 ): Overdue | undefined {
   if (!sent || final(sent)) return undefined
   const now = Date.now()
-  if (sent.acceptedAt === undefined) {
+  // A CLI with a queue of its own reports nothing of a text steered into it until a turn takes it.
+  const silent = sent.acceptedAt === undefined && !(sent.cutIn && mod.steersQueue)
+  if (silent) {
     if (busy || mod.reportsEveryEnd) return undefined
     if (now - Math.max(handOffAt, mod.progressAt?.(sent.id) ?? 0) <= 30_000) return undefined
     return { unconfirmed: 'The CLI did not confirm delivery. Check the transcript before resending.' }
