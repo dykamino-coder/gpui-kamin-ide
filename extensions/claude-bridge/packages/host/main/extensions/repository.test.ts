@@ -1,4 +1,5 @@
 // Real Git over repositories of this folder, behind an invented https address.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -77,6 +78,13 @@ it('installs a plugin of a repository, remembers where it is from and updates it
   // A commit does not get newer.
   expect((await operations.update('plugin/lint@local')).item).toMatchObject({ version: '1.0.0' })
   expect(left()).toEqual([])
+})
+
+it('runs a script of a plugin with the dependencies that its repository holds', async () => {
+  await commit('lint', { ...plugin('1.0.0'), 'hooks/run.js': 'process.stdout.write(require("dep"))', 'node_modules/dep/index.js': 'module.exports = "found"' })
+  await operations.install({ git: `${HOST}lint` })
+  const script = path.join(rows()['lint@local'][0].installPath, 'hooks/run.js')
+  expect(execFileSync(process.execPath, [script], { encoding: 'utf8' })).toBe('found')
 })
 
 it('takes one folder of a repository, a branch and a skill', async () => {

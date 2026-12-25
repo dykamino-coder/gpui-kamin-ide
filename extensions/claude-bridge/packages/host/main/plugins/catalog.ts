@@ -12,8 +12,7 @@ export class PluginCatalog {
   private known?: Record<string, MarketplaceEntry>
   private readonly indexes = new Map<string, Index>()
 
-  /** 
-ewer: folders to read these marketplaces from in place of their own. */
+  /** `newer`: folders to read these marketplaces from in place of their own. */
   constructor(private readonly newer: Readonly<Record<string, string>> = {}) {}
 
   root(market: string): string | undefined {

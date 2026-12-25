@@ -29,6 +29,8 @@ interface AttachedView extends ViewOptions {
   role: WebviewRole
   /** Still loading; `missed`: it was withheld a frame that a catch-up repeats. */
   loading?: { missed: boolean }
+  /** The page takes its events, but another panel covers its chat. */
+  chatCovered?: boolean
 }
 
 export class AttachedViews {
@@ -50,6 +52,16 @@ export class AttachedViews {
 
   all(): Iterable<vscode.Webview> {
     return this.attached.keys()
+  }
+
+  /** The pages that show a transcript; `uncovered`: whose chat no other panel of the page covers. */
+  chats(uncovered = false): vscode.Webview[] {
+    return [...this.attached].filter(([, page]) => page.role === 'chat' && !(uncovered && page.chatCovered)).map(([view]) => view)
+  }
+
+  coverChat(view: vscode.Webview, covered: boolean): void {
+    const page = this.attached.get(view)
+    if (page) page.chatCovered = covered
   }
 
   has(view: vscode.Webview): boolean {

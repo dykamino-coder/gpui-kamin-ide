@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ExternalMcpServerConfig, ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { scanAgents } from '../components/agents'
@@ -186,6 +188,14 @@ it('installs a plugin of a folder as one of no marketplace, and replaces it with
   // One without a manifest is known by its folder.
   expect((await operations.install(await send('helpers', { 'commands/hi.md': 'Hi' }))).item).toMatchObject({ id: 'plugin/helpers@local', contents: { commands: 1 } })
   expect(left()).toEqual([])
+})
+
+it('runs a script of a sent plugin with the dependencies that came with it', async () => {
+  await operations.install(await send('lint', {
+    '.claude-plugin/plugin.json': '{"name":"lint"}', 'hooks/run.js': 'process.stdout.write(require("dep"))', 'node_modules/dep/index.js': 'module.exports = "found"',
+  }))
+  const { installPath } = home.json('.kbridge/plugins/installed_plugins.json').plugins['lint@local'][0]
+  expect(execFileSync(process.execPath, [path.join(installPath, 'hooks/run.js')], { encoding: 'utf8' })).toBe('found')
 })
 
 it('refuses a folder that is nothing to install, and keeps none of it', async () => {

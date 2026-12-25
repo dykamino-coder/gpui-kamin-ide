@@ -55,7 +55,8 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           </button>
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
             <button class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
-              <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />
+              {tab.asks ? <i class="ws-status asks" role="img" aria-label="Waiting for you" title="Waiting for you" />
+                : <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />}
               <EngineIcon engine={tab.engine} muted={tab.status !== 'connected'} />
               <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
             </button>

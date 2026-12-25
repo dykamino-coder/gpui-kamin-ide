@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
+import { setTurnStepsMode } from '../../signals/turn-steps'
 import { activeTabId } from '../../signals/tabs'
 import { JsonlEntry } from './JsonlEntry'
 import { foldTurnSteps, type TurnStepsEntry } from '@kamin/bridge-client/chat-view'
@@ -12,7 +12,7 @@ const root = document.createElement('div')
 afterEach(() => {
   act(() => render(null, root))
   activeTabId.value = null
-  resetTurnStepsState()
+  setTurnStepsMode('folded')
 })
 
 const at = (s: number): string => new Date(Date.UTC(2026, 11, 10, 12, 0, s)).toISOString()

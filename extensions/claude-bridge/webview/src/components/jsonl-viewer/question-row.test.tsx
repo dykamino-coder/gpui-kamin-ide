@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ToolGroupEntry } from './ToolGroupEntry'
-import { foldTurnSteps, isTurnSteps, groupConsecutiveToolCalls } from '@kamin/bridge-client/chat-view'
+import { foldTurnSteps, isTurnSteps, groupConsecutiveToolCalls, type ToolResult } from '@kamin/bridge-client/chat-view'
 
 let clock = 0
 const at = () => new Date(Date.UTC(2026, 11, 23, 12, 0, clock++)).toISOString()
@@ -25,6 +25,19 @@ it.each(['mcp__user-tools__AskUserQuestion', 'mcp__bridge_interactive__AskUserQu
     const folded = foldTurnSteps(rows, { working: false }).rows
     expect(folded.map(row => isTurnSteps(row) ? row._turnSteps.steps : row.type)).toEqual(['user', 2, 'tool_group', 1, 'assistant'])
   })
+
+it('a question answered after its call ended stands without a failure: the answer is the message below', () => {
+  const rows = groupConsecutiveToolCalls(call('q', 'mcp__bridge__AskUserQuestion', input))
+  const root = document.createElement('div')
+  document.body.append(root)
+  roots.push(root)
+  const show = (result: ToolResult) => act(() => render(<ToolGroupEntry entry={rows[0]!} toolResults={new Map([['q', result]])} />, root))
+  show({ content: 'Not answered before the chat stopped.', isError: true, unfinished: true })
+  expect(root.textContent).toContain('Not answered before the chat stopped.')
+  show({ content: '', isError: false, answeredLater: true })
+  expect(root.textContent).toContain('Replace the old links?')
+  expect(root.textContent).not.toMatch(/No(t| )answer/)
+})
 
 it('shows the question with its answer, and the choices when opened', () => {
   const rows = groupConsecutiveToolCalls(call('q', 'mcp__user-tools__AskUserQuestion', input))

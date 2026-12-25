@@ -146,7 +146,8 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   assert.equal(calls.filter(frame => frame.channel === 'base-prompt:set').length, 1)
   assert.equal(calls.filter(frame => frame.channel === 'read-clipboard').length, 1)
   assert.equal(calls.filter(frame => frame.channel === 'set-config').length, 0)
-  await page.getByText(/Settings could not be confirmed: .*outcome may be unknown/).waitFor()
+  // The read was cut off, so the save itself met a closed connection: it never went out.
+  await page.getByText(/Settings could not be confirmed: KBridge is disconnected; the request was not sent/).waitFor()
   assert.ok(calls.filter(frame => frame.channel === 'tab:list-snapshot').length > listsBefore)
   await reportHeap('after-socket-reattach')
 

@@ -29,6 +29,8 @@ type Question = { frame: QuestionFrame; kind: string; tabId: string | null; requ
  *  sessions can repeat. A card is kept until its recipient's receipt. */
 export class QuestionLedger {
   private questions = new Map<string, Question>()
+  /** Which cards wait for an answer (`open`) may have changed. */
+  onChange: () => void = () => {}
 
   /** `resolved`: a card left the ledger (its receipt, its tab closed). */
   constructor(private resolved: (requestId: string, tabId: string | null, kind: string) => void = () => {}) {}
@@ -42,6 +44,7 @@ export class QuestionLedger {
       if (request && typeof request.requestId === 'string')
         this.questions.set(questionKey(channel, tabId, request.requestId),
           { frame: { kind: 'event', channel, args: [...args] }, kind: channel, tabId, requestId: request.requestId, answered: false })
+      this.onChange()
     }
     const data = args[1] as { requestId?: unknown; kind?: unknown; status?: unknown } | undefined
     const tab = typeof args[0] === 'string' ? args[0] : null
@@ -50,6 +53,7 @@ export class QuestionLedger {
     if (reopens && typeof data?.requestId === 'string') {
       const question = this.questions.get(questionKey(reopens, tab, data.requestId))
       if (question) question.answered = false
+      this.onChange()
     }
     if (channel === 'mcp-activity' && typeof data?.requestId === 'string' && data.status !== 'pending'
         && (data.status === 'completed' || data.status === 'denied'))
@@ -78,6 +82,11 @@ export class QuestionLedger {
     return [...this.questions.values()].filter(question => !question.answered).map(question => question.frame)
   }
 
+  /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
+  unsettled(tabId: string): QuestionFrame[] {
+    return [...this.questions.values()].filter(question => question.tabId === tabId).map(question => question.frame)
+  }
+
   forgetTab(tabId: unknown): void {
     for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
   }
@@ -93,6 +102,7 @@ export class QuestionLedger {
       : uniqueQuestionOwner(this.questions.values(), q => q.kind === kind && q.requestId === requestId)
     if (!question || question.answered) return false
     question.answered = true
+    this.onChange()
     return true
   }
 
@@ -101,6 +111,7 @@ export class QuestionLedger {
     if (!question) return
     this.questions.delete(key)
     this.resolved(question.requestId, question.tabId, question.kind)
+    this.onChange()
   }
 }
 

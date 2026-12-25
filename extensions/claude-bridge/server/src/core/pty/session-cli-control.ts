@@ -1,4 +1,5 @@
 import { bindModReadiness } from './cli-mod-readiness'
+import { ChatReadiness } from './chat-readiness'
 import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
 import { submissionReceiptIds } from './submission-receipts'
@@ -46,7 +47,9 @@ export class SessionCliControl {
   private turnId: string | null = null
   private readonly stop: TurnInterrupt
   private modReady = false
+  private modDialog = false // The mod's last word on the composer: a dialog is open. It reports changes only.
   private readonly line = new SubmittedLine()
+  private readonly readiness = new ChatReadiness()
   private readonly dialog: CliDialog
   private submissions?: CliSubmissions
   /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
@@ -140,7 +143,8 @@ export class SessionCliControl {
         const inTurn = state === 'turn' || state === 'compacting'
         if (inTurn && this.turnId === null) return
         this.compacting = state === 'compacting'
-        const next = state === 'dialog' ? 'blocked' : state === 'ready' ? 'idle' : 'working'
+        this.modDialog = state === 'dialog'
+        const next = this.modDialog ? 'blocked' : state === 'ready' ? 'idle' : 'working'
         if (inTurn) this.line.turnStarted()
         if (this.osc !== next) this.dialog.changed()
         this.osc = next
@@ -168,17 +172,17 @@ export class SessionCliControl {
         if (changed && turnId !== null) this.line.turnStarted()
         if (changed || becameReady) {
           this.turns.turn(turnId, this.osc)
-          // A terminal blocked report from the previous turn cannot survive a boundary.
+          // A blocked report of the previous turn cannot survive a boundary, a panel that is still open does.
           if (changed && this.osc === 'blocked') {
             this.dialog.changed()
-            this.osc = undefined
+            if (!this.modDialog) this.osc = undefined
           }
           this.snapshot()
         }
       }
       mod.onUnavailable = (since) => {
         if (!ownsTerminal()) return
-        this.modReady = false
+        this.modReady = this.modDialog = false
         onCapabilitiesChanged?.()
         this.turnId = null
         this.turns.reset()
@@ -209,7 +213,7 @@ export class SessionCliControl {
     if (state === 'working') this.line.turnStarted()
     this.turns.status(state, this.turnId)
     if (state === 'idle' || state === 'done' || state === 'error') this.line.awaitsPrompt = false
-    this.osc = state === 'clear' ? undefined : state
+    this.osc = state === 'clear' ? undefined : this.modDialog && state !== 'working' ? 'blocked' : state
     this.snapshot()
   }
 
@@ -278,18 +282,16 @@ export class SessionCliControl {
     inputActivity(this.session)
     sessionPolicyChanged(this.session.id)
     const hasMod = !!this.mod?.healthy() && this.modReady
-    const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      capable: receipts && (this.submissions?.capable ?? true),
+      capable: (this.mod ? hasMod : !!this.submissions) && (this.submissions?.capable ?? true),
     })
     if (!hasMod && this.osc === undefined) return
-    const waiting = !this.startRefused && this.osc === 'blocked'
-    const isWorking = this.working() || (!hasMod && waiting)
-    const surface = this.inputScreen?.current.kind
-    const promptReady = !this.startRefused && !isWorking && !waiting && surface !== 'panel' && surface !== 'busy'
+    const [screen, turnOpen, startRefused] = [this.inputScreen?.current.kind, this.modTurnWorking(), this.startRefused]
+    const facts = { turnOpen, terminal: this.osc, screen, hasMod, startRefused }
+    const { waiting, isWorking, promptReady } = this.readiness.read(this.session.id, facts)
     setSessionPromptReady(this.session, promptReady)
     sendToClient(this.session.ws, {
       type: 'session:activity',
@@ -298,7 +300,7 @@ export class SessionCliControl {
       isWorking,
       waiting,
       // The chat queue accepts the first message while the terminal guard still waits for a composer.
-      promptReady: promptReady || (this.holdQueue && surface === 'busy' && this.pristinePrompt()),
+      promptReady: promptReady || (this.holdQueue && screen === 'busy' && this.pristinePrompt()),
       rawTitle: '',
       cliMod: hasMod,
     })
@@ -356,7 +358,6 @@ export class SessionCliControl {
     return this.submissions ? this.submissions.action(id, action) : notWaiting()
   }
 
-  /** Newly appended transcript records of this session's CLI. */
   transcript(entries: readonly JsonlEntry[]): void {
     this.submissions?.transcript(entries)
   }
@@ -366,7 +367,6 @@ export class SessionCliControl {
     return this.submissions?.handoff() ?? []
   }
 
-  /** Engine switch: see CliSubmissions.retire. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
     this.link?.close()
     const carried = this.submissions?.retire() ?? { moved: [], returned: [] }

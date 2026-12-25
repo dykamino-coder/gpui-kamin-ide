@@ -1,6 +1,6 @@
 // Sends the files of a plugin or a skill to the host, from a folder or a zip.
 import { FOLDER_BATCH, FOLDER_CHUNK_BYTES, type FolderItem, type FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
-import { EXTENSION_MAX_BYTES, EXTENSION_MAX_FILES } from '@kamin/bridge-contracts/component-limits'
+import { EXTENSION_LEFT_OUT, EXTENSION_MAX_BYTES, EXTENSION_MAX_FILES } from '@kamin/bridge-contracts/component-limits'
 import { zipFiles } from './zip'
 
 /** One file, with its place in the folder. */
@@ -17,15 +17,18 @@ export type ExtensionFiles =
 export interface InstallProgress { done: number; total: number }
 
 /** What the host would leave out of a plugin, and what systems add on their own. */
-const SKIPPED = new Set(['node_modules', '.git', '__pycache__', '.venv', '__MACOSX', '.DS_Store', 'Thumbs.db', 'desktop.ini'])
+const SKIPPED = new Set([...EXTENSION_LEFT_OUT, '__MACOSX', '.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
 interface Member { path: string[]; size: number; read(from: number, to: number): Promise<Uint8Array> }
+
+/** Some archivers write `./skills/x`. The host refuses `..`. */
+const parts = (path: string): string[] => path.split('/').filter((part) => part && part !== '.')
 
 function fromFile(file: File | ExtensionFile): Member {
   const [path, data] = 'data' in file ? [file.path, file.data] : [file.webkitRelativePath || file.name, file]
   const blob = data instanceof Blob ? data : new Blob([data])
   return {
-    path: path.split('/'), size: blob.size,
+    path: parts(path), size: blob.size,
     read: async (from, to) => new Uint8Array(await blob.slice(from, to).arrayBuffer()),
   }
 }
@@ -34,7 +37,7 @@ async function fromZip(zip: Blob): Promise<Member[]> {
   return (await zipFiles(zip)).map(({ path, size, read }) => {
     let whole: Promise<Uint8Array> | undefined
     return {
-      path: path.split('/'), size,
+      path: parts(path), size,
       async read(from, to) {
         const bytes = await (whole ??= read())
         if (to >= size) whole = undefined
@@ -66,8 +69,9 @@ export async function sendExtension(
 
   const total = members.reduce((sum, { size }) => sum + size, 0)
   // Before an archive is unpacked: it says how large it will be.
-  if (members.length > EXTENSION_MAX_FILES) throw new Error(`There are more than ${EXTENSION_MAX_FILES} files.`)
-  if (total > EXTENSION_MAX_BYTES) throw new Error(`The files are larger than ${EXTENSION_MAX_BYTES / 1024 / 1024} MB together.`)
+  const hint = members.some(({ path }) => path.includes('node_modules')) ? ' Remove node_modules if the extension works without it.' : ''
+  if (members.length > EXTENSION_MAX_FILES) throw new Error(`There are more than ${EXTENSION_MAX_FILES} files.${hint}`)
+  if (total > EXTENSION_MAX_BYTES) throw new Error(`The files are larger than ${EXTENSION_MAX_BYTES / 1024 / 1024} MB together.${hint}`)
   let done = 0
   const id = await send({ op: 'begin', name })
   let items: FolderItem[] = []
