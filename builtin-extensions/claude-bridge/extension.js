@@ -56936,6 +56936,7 @@ var CLAUDE = {
   // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
   // set_permission_mode is a control request of `claude -p` only.
   modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
+  ruleFiles: "session-files",
   network: {
     trust: "node",
     caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -56959,6 +56960,7 @@ var CODEX = {
   // Its modes (collaboration, workspace permission) are turn settings of the
   // live thread, not this chat mode selector (session-ws.ts).
   modeSwitchInPlace: false,
+  ruleFiles: "instructions",
   network: {
     trust: "native",
     caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
@@ -56986,6 +56988,7 @@ var ANTIGRAVITY = {
   // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
   // serves only gateway plan approval so far.
   modeSwitchInPlace: false,
+  ruleFiles: "session-files",
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
