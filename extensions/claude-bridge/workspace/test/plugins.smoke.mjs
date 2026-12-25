@@ -141,7 +141,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     const options = await call('getPluginOptionsSchema', id)
     assert.deepEqual(options.values, { label: 'public' })
     assert.deepEqual(options.sensitiveKeys, ['privateValue'])
-    assert.ok(!(await readFile(path.join(fixture.root, 'home/.claude/settings.json'), 'utf8')).includes('test-only-private'))
+    assert.ok(!(await readFile(path.join(fixture.root, 'home/.kbridge/settings.json'), 'utf8')).includes('test-only-private'))
   })
   await evidence.prove('refresh', async () => {
     assert.equal((await call('setPluginEnabled', 'base@fixture', false)).ok, false)

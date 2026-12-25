@@ -56,11 +56,12 @@ export function pluginSwitches(): Map<string, boolean> {
   return out
 }
 
-/** The options a person gave a plugin. The first folder that has any holds all of them. */
-export function savedPluginOptions(id: string): { options: Record<string, unknown>; secrets: Record<string, unknown> } {
+/** The options a person gave a plugin. The first folder that has any holds all
+ *  of them. `read` throws where a value that cannot be read must not count as none. */
+export function savedPluginOptions(id: string, read: (file: string) => any = readPluginJson): { options: Record<string, unknown>; secrets: Record<string, unknown> } {
   for (const { files } of pluginHomes()) {
-    const saved = readPluginJson(files.settings)?.pluginConfigs?.[id]
-    const secrets = readPluginJson(files.credentials)?.pluginSecrets?.[id]
+    const saved = read(files.settings)?.pluginConfigs?.[id]
+    const secrets = read(files.credentials)?.pluginSecrets?.[id]
     if (saved || secrets) return { options: fields(saved?.options), secrets: fields(secrets) }
   }
   return { options: {}, secrets: {} }

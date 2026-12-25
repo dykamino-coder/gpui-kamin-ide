@@ -120,7 +120,7 @@ it('updates installed plugins only, by the version of their own folder', async (
   git(market, 'init', '-q', '-b', 'main')
   const list = { plugins: ['mine', 'other'].map(name => ({ name, source: './' + name })) }
   commit({ '.claude-plugin/marketplace.json': JSON.stringify(list), 'mine/a.txt': '1', 'other/a.txt': '1' })
-  put(path.join(root, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'mine@fixture': [{ installPath: root }] } }))
+  put(path.join(root, '.kbridge/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'mine@fixture': [{ installPath: root }] } }))
   const [before, ...rest] = await updateInstalledSources(market, 'fixture')
   expect(rest).toEqual([])
   expect(before).toMatchObject({ pluginName: 'mine', ok: true, dir: path.join(market, 'mine') })
@@ -133,11 +133,18 @@ it('updates installed plugins only, by the version of their own folder', async (
 it('does not ask the repository again when the installed copy is the pinned commit', async () => {
   const sha = commit({ 'a.txt': 'approved' })
   put(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ name: 'tool', source: { source: 'url', url: url(), sha } }] }))
-  const installed = (sourceRevision?: string) => put(path.join(root, '.claude/plugins/installed_plugins.json'),
+  const installed = (sourceRevision?: string) => put(path.join(root, '.kbridge/plugins/installed_plugins.json'),
     JSON.stringify({ version: 2, plugins: { 'tool@fixture': [{ installPath: root, sourceRevision }] } }))
   installed(sha)
   expect(await updateInstalledSources(market, 'fixture')).toEqual([{ pluginName: 'tool', ok: true, skipped: 'current' }])
   expect(fs.existsSync(path.join(market, 'plugins'))).toBe(false)
   installed()
   expect(await updateInstalledSources(market, 'fixture')).toMatchObject([{ ok: true, revision: sha }])
+})
+
+it('leaves a plugin of Claude Code to Claude Code', async () => {
+  put(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ name: 'tool', source: { source: 'url', url: url() } }] }))
+  put(path.join(root, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'tool@fixture': [{ installPath: root }] } }))
+  expect(await updateInstalledSources(market, 'fixture')).toEqual([{ pluginName: 'tool', ok: true, skipped: 'read-only' }])
+  expect(fs.existsSync(path.join(market, 'plugins'))).toBe(false)
 })

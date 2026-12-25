@@ -36,7 +36,7 @@ export function publishPlugin(input: PluginInstall) {
       const previous = data.plugins[key]?.[0]
       if (!previous) return null
       if (previous.sourceRevision === update.revision && previous.version === version &&
-          ownedCache(pluginName, marketplace, previous.installPath)) return null
+          (previous.source !== 'bridge' || ownedCache(pluginName, marketplace, previous.installPath))) return null
     }
     const dependencies = await ensureDependencyClosure(data, key, manifest)
     const activate = (preserveEnabled ? data.enabled[key] : undefined)

@@ -2,8 +2,8 @@
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import { claudeHome } from '../../bridge-home'
-import { readJsonObject, writeJsonAtomic } from '../../json-settings'
+import { readJsonObject } from '../../json-settings'
+import { readOwn, writeOwn } from '../../own-files'
 import { installedPluginDir, savedPluginOptions } from '../../plugins/installed'
 import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
 
@@ -75,16 +75,15 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
       validateOption(key, values[key], schema[key] ?? {})
     }
 
-    const { settings: settingsPath, credentials: credsPath } = claudeHome()
-    const settings = readJsonObject(settingsPath)
-    const creds = readJsonObject(credsPath)
-    const existingOptions = settings.pluginConfigs?.[pluginId]?.options ?? {}
-    const existingSecrets = creds.pluginSecrets?.[pluginId] ?? {}
-    for (const record of [settings.pluginConfigs, settings.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
+    const settings = readOwn('settings')
+    const creds = readOwn('credentials')
+    for (const record of [settings.pluginConfigs, settings.pluginConfigs?.[pluginId], creds.pluginSecrets]) {
       if (record !== undefined && (!record || typeof record !== 'object' || Array.isArray(record))) {
         throw new Error('Invalid plugin configuration')
       }
     }
+    // The first save starts from what Claude Code has for this plugin.
+    const { options: existingOptions, secrets: existingSecrets } = savedPluginOptions(pluginId, readJsonObject)
     for (const [key, spec] of Object.entries(schema)) {
       if (!spec || typeof spec !== 'object' || spec.required !== true) continue
       const candidate = Object.prototype.hasOwnProperty.call(values, key)
@@ -98,7 +97,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
 
     if (!settings.pluginConfigs) settings.pluginConfigs = {}
     if (!settings.pluginConfigs[pluginId]) settings.pluginConfigs[pluginId] = {}
-    const nextOptions: Record<string, unknown> = { ...(settings.pluginConfigs[pluginId].options || {}) }
+    const nextOptions: Record<string, unknown> = { ...existingOptions }
     // Sensitive options belong exclusively in the credential store. Purge
     // plaintext shadows left by older versions even when this save does not
     // submit a replacement secret.
@@ -112,7 +111,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     }
     settings.pluginConfigs[pluginId].options = nextOptions
     if (!creds.pluginSecrets) creds.pluginSecrets = {}
-    const nextSecrets: Record<string, unknown> = { ...(creds.pluginSecrets[pluginId] || {}) }
+    const nextSecrets: Record<string, unknown> = { ...existingSecrets }
     // Migrate a legacy plaintext shadow before purging it from settings. A
     // blank sensitive input is omitted by the UI and means "keep existing";
     // losing the only stored value during an unrelated option save would be a
@@ -137,8 +136,8 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     }
     if (Object.keys(nextSecrets).length > 0) creds.pluginSecrets[pluginId] = nextSecrets
     else delete creds.pluginSecrets[pluginId]
-    writeJsonAtomic(credsPath, creds)
-    writeJsonAtomic(settingsPath, settings)
+    writeOwn('credentials', creds)
+    writeOwn('settings', settings)
 
     await reloadRuntime()
     return { ok: true, restartRequired: true }

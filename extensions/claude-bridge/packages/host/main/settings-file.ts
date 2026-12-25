@@ -40,13 +40,18 @@ export class SettingsFile {
     }
   }
 
+  /** Throws when the file did not reach the disk. */
+  save(value: unknown): void {
+    if (this.inTheWay && fs.existsSync(this.file) && !keepUnreadable(this.file))
+      throw new Error('the unreadable file could not be moved aside')
+    this.inTheWay = false
+    writeFileDurably(this.file, JSON.stringify(value, null, 2))
+  }
+
   /** False when the file did not reach the disk; the cause is logged. */
   write(value: unknown): boolean {
     try {
-      if (this.inTheWay && fs.existsSync(this.file) && !keepUnreadable(this.file))
-        throw new Error('the unreadable file could not be moved aside')
-      this.inTheWay = false
-      writeFileDurably(this.file, JSON.stringify(value, null, 2))
+      this.save(value)
       return true
     } catch (error) {
       console.error(`[bridge] ${path.basename(this.file)} was not saved:`, error instanceof Error ? error.message : error)

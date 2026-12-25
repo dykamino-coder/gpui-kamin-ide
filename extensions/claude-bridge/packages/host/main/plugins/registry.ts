@@ -1,11 +1,13 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'node:crypto'
-import { claudeHome } from '../bridge-home'
+import { bridgeHome } from '../bridge-home'
+import { readOwn, writeOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
+import { installedPluginRows, pluginSwitches, type InstalledRow } from './installed'
+import { pluginDataDirs } from './plugin-id'
 import { pluginStateChanged } from './plugin-state'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
 const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
 
@@ -42,30 +44,47 @@ function revision(installed: string): string {
   return stat ? [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':') : ''
 }
 
-function settings(settingsFile: string) {
-  const data = readJsonObject(settingsFile)
+/** Bridge's settings with the switches of plugins in them. */
+function settings() {
+  const data = readOwn('settings')
   data.enabledPlugins ??= {}
   if (typeof data.enabledPlugins !== 'object' || Array.isArray(data.enabledPlugins)) throw new Error('Invalid enabledPlugins')
   return data
 }
 
-// One metadata snapshot per mutation. New payloads are private until publication.
+/** A plugin's data, for its new copy. What is no file, like a socket of a running server, stays. */
+async function copyData(from: string, to: string): Promise<void> {
+  await fs.promises.cp(from, to, { recursive: true, filter: async (file) => {
+    const stat = await fs.promises.lstat(file)
+    return stat.isFile() || stat.isDirectory() || stat.isSymbolicLink()
+  } })
+}
+
+// One metadata snapshot per mutation. It shows the plugins of every folder and
+// changes Bridge's own only. New payloads are private until publication.
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
   readonly catalog = new PluginCatalog()
-  private readonly installed = claudeHome().installedPlugins
-  private readonly settingsFile = claudeHome().settings
-  private readonly before = revision(this.installed)
-  private readonly initial = readJsonObject(this.installed)
+  private readonly installed = bridgeHome().installedPlugins
+  private readonly before: string
+  private readonly initial: Record<string, any>
+  private readonly own: Record<string, any[]>
   readonly enabled: Readonly<Record<string, boolean>>
-  readonly plugins: Record<string, any[]>
+  /** In every folder, the used one first. */
+  readonly plugins: Record<string, InstalledRow[]> = installedPluginRows()
+  private readonly known = new Set(Object.keys(this.plugins))
+  private readonly staged = new Set<string>()
   private readonly pending: string[] = []
 
   constructor() {
+    const before = revision(this.installed)
+    this.initial = readOwn('installedPlugins')
+    this.before = fs.existsSync(this.installed) ? before : ''
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
     if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
-    this.plugins = { ...plugins }
-    this.enabled = settings(this.settingsFile).enabledPlugins
+    this.own = { ...plugins }
+    settings()
+    this.enabled = Object.fromEntries(pluginSwitches())
   }
 
   async stage(name: string, marketplace: string, version: string, source: string, sourceRevision?: string): Promise<string> {
@@ -85,13 +104,27 @@ export class PluginRegistry {
     this.pending[slot] = dir
     const now = new Date().toISOString()
     const key = name + '@' + marketplace
-    const previous = this.plugins[key]?.[0]
-    this.plugins[key] = [{
+    const [previous, ...others] = this.plugins[key] ?? []
+    const mine = previous?.source === 'bridge'
+    if (previous && !mine) await this.takeData(key)
+    const row = {
       scope: previous?.scope ?? 'user', installPath: dir, version,
+      ...(previous?.projectPath ? { projectPath: previous.projectPath } : {}),
       ...(sourceRevision ? { sourceRevision } : {}),
-      installedAt: previous?.installedAt ?? now, lastUpdated: now,
-    }]
+      installedAt: (mine && previous.installedAt) || now, lastUpdated: now,
+    }
+    this.own[key] = [row]
+    this.plugins[key] = [{ ...row, source: 'bridge' }, ...(previous && !mine ? [previous] : []), ...others]
+    this.staged.add(key)
     return dir
+  }
+
+  /** A copy of another folder's plugin starts with the data it has there. */
+  private async takeData(key: string): Promise<void> {
+    const { bridge, claude } = pluginDataDirs(key)
+    if (fs.existsSync(bridge) || !fs.existsSync(claude)) return
+    this.pending.push(bridge)
+    await copyData(claude, bridge)
   }
 
   commit({ dependencies = [], key, enabled, activate = true }: {
@@ -102,29 +135,35 @@ export class PluginRegistry {
   }): void {
     if (revision(this.installed) !== this.before) throw new Error('Installed plugins changed. Retry the operation.')
     // Re-read after asynchronous discovery so unrelated settings changes survive.
-    const data = settings(this.settingsFile)
-    const flags = data.enabledPlugins
-    if (enabled === undefined && flags[key] !== this.enabled[key]) {
+    const data = settings()
+    const own = data.enabledPlugins
+    const flags = pluginSwitches()
+    if (enabled === undefined && flags.get(key) !== this.enabled[key]) {
       throw new Error('Plugin state changed. Retry the update.')
     }
     let dirty = false
-    for (const id of dependencies) {
-      if (!activate && (this.initial.plugins?.[id]?.length || Object.hasOwn(flags, id))) continue
-      if (flags[id] !== activate) { flags[id] = activate; dirty = true }
-    }
-    if (key && enabled !== undefined && (enabled === null ? Object.hasOwn(flags, key) : flags[key] !== enabled)) {
-      if (enabled === null) delete flags[key]
-      else flags[key] = enabled
+    // A new copy gets a switch of its own: the other folder's may go away with that plugin.
+    const turn = (id: string, on: boolean | undefined) => {
+      if (on === undefined || own[id] === on || (flags.get(id) === on && !this.staged.has(id))) return
+      own[id] = on
       dirty = true
     }
-    const publish = enabled === null || this.pending.length > 0
-    if (publish) writeJsonAtomic(this.installed, { ...this.initial, version: 2, plugins: this.plugins })
+    for (const id of dependencies) {
+      if (!activate && (this.known.has(id) || flags.has(id))) continue
+      turn(id, activate)
+    }
+    if (enabled !== null) turn(key, enabled ?? flags.get(key))
+    // Removing Bridge's copy must not start another folder's.
+    else if (this.plugins[key]?.length) { own[key] = false; dirty = true }
+    else if (Object.hasOwn(own, key)) { delete own[key]; dirty = true }
+    const publish = enabled === null || this.staged.size > 0
+    if (publish) writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.own })
     try {
-      if (dirty) writeJsonAtomic(this.settingsFile, data)
+      if (dirty) writeOwn('settings', data)
     } catch (error) {
       if (publish) {
         try {
-          if (this.before) writeJsonAtomic(this.installed, this.initial)
+          if (this.before) writeOwn('installedPlugins', this.initial)
           else fs.unlinkSync(this.installed)
         } catch (rollback) {
           this.pending.length = 0 // published registry may still point to these files
@@ -138,10 +177,14 @@ export class PluginRegistry {
 
   async uninstall(name: string, marketplace: string): Promise<void> {
     const key = name + '@' + marketplace
-    const entry = this.plugins[key]?.[0]
-    if (!entry) return
+    const entry = this.own[key]?.[0]
+    if (!entry) {
+      if (this.plugins[key]?.length) throw new Error(key + ' is installed in Claude Code. Turn it off here, or uninstall it there.')
+      return
+    }
     const target = entry.installPath
-    delete this.plugins[key]
+    delete this.own[key]
+    this.plugins[key] = this.plugins[key]?.filter(row => row.source !== 'bridge') ?? []
     this.commit({ key, enabled: null })
     // An imported registry can point to a developer checkout outside our cache.
     if (!ownedCache(name, marketplace, target)) return

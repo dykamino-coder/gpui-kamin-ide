@@ -25,11 +25,11 @@ function setup(options: { autoUpdate?: boolean; git?: boolean; directory?: boole
  fs.writeFileSync(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({plugins:[{name:'synthetic',source:{source:'url',url:'https://example.invalid/synthetic.git'}}]}))
  fs.mkdirSync(plugins, {recursive:true})
  fs.writeFileSync(path.join(plugins,'known_marketplaces.json'), JSON.stringify({fixture:{installLocation:market, autoUpdate:options.autoUpdate, source:{source:options.directory ? 'directory':'git'}}}))
- const oldCache = path.join(plugins, 'cache', 'fixture', 'synthetic', '1.0.0')
+ const oldCache = path.join(path.dirname(installed), 'cache', 'fixture', 'synthetic', '1.0.0')
  fs.mkdirSync(oldCache,{recursive:true}); fs.writeFileSync(path.join(oldCache,'payload.txt'),'old installed bytes')
  fs.writeFileSync(installed,JSON.stringify({version:2,plugins:options.installed === false ? {} : {'synthetic@fixture':[{version:'1.0.0',installPath:oldCache,scope:'user',installedAt:'2026-01-01'}]}}))
 }
-beforeEach(() => {root=fs.mkdtempSync(path.join(os.tmpdir(),'inc-0044-')); fixture.home=root; fixture.failingPull=false; fixture.failingFetch=false; plugins=path.join(root,'.claude','plugins');installed=path.join(plugins,'installed_plugins.json')})
+beforeEach(() => {root=fs.mkdtempSync(path.join(os.tmpdir(),'inc-0044-')); fixture.home=root; fixture.failingPull=false; fixture.failingFetch=false; plugins=path.join(root,'.claude','plugins');installed=path.join(root,'.kbridge','plugins','installed_plugins.json')})
 afterEach(() => {vi.restoreAllMocks(); const resolved=path.resolve(root); if(path.dirname(resolved)!==path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('inc-0044-')) throw new Error('Unexpected fixture cleanup path'); fs.rmSync(resolved,{recursive:true,force:true})})
 describe('startup source/cache convergence (INC-2026-0044)', () => {
  it('repairs an older installed cache after an already advanced source has an unchanged pull', async () => {

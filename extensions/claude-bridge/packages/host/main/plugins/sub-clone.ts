@@ -20,7 +20,7 @@ export interface SourceUpdate {
   dir?: string
   revision?: string
   error?: string
-  skipped?: 'no-git' | 'not-listed' | 'current'
+  skipped?: 'no-git' | 'not-listed' | 'current' | 'read-only'
 }
 
 /** Brings one plugin's files to what the marketplace declares now. */
@@ -52,6 +52,7 @@ async function updateEntry(baseDir: string, marketplace: string, entry: any): Pr
 }
 
 /** Updates the sources of the marketplace's installed plugins, one at a time.
+ *  Those of another folder are updated there, or here by the person's own click.
  *  A plugin nobody installed is downloaded when it is installed or previewed. */
 export async function updateInstalledSources(baseDir: string, marketplace: string): Promise<SourceUpdate[]> {
   const installed = installedPluginRows()
@@ -59,6 +60,7 @@ export async function updateInstalledSources(baseDir: string, marketplace: strin
   for (const entry of marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? ''))) {
     const copy = installed[`${entry.name}@${marketplace}`]?.[0]
     if (!copy) continue
+    if (copy.source !== 'bridge') { results.push({ pluginName: entry.name, ok: true, skipped: 'read-only' }); continue }
     const source = pluginSource(entry, baseDir)
     // The installed copy is the pinned commit: no need to ask its repository.
     const current = source.kind === 'git' && !!source.sha && source.sha === copy.sourceRevision
