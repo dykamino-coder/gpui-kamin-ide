@@ -1,6 +1,8 @@
+import { useComputed } from "@preact/signals";
 import type { TabInfo } from "@kamin/bridge-contracts/types";
 import { getJsonlEntries } from "../../signals/jsonl";
 import { engineInfo } from "../../signals/agent";
+import { activeTabId, tabs } from "../../signals/tabs";
 import {
   DEFAULT_WORKSPACE_PERMISSION,
   PERMISSION_OPTIONS,
@@ -176,4 +178,14 @@ export function pendingTabPermission(
   tab: TabInfo | undefined,
 ): ChatPermissionPolicy | undefined {
   return tab?.permissionPending ? tab.permissionSelection?.workspace : undefined;
+}
+
+/** The policy of the chat on screen. It is read from the rows of that chat, so
+ *  a new row draws the reader only when the answer changed. */
+export function useTabPolicy<T extends PermissionDisplayPolicy>(
+  policy: (tab: TabInfo | undefined) => T,
+): T {
+  return useComputed(() =>
+    policy(tabs.value.find((tab) => tab.id === activeTabId.value)),
+  ).value;
 }
