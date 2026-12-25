@@ -22,7 +22,7 @@ import { sendToClient } from '../pty/session-io'
 import { setSessionPromptReady } from '../pty/session-input-coordinator'
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from '../pty/session-cli-control'
-import { sessionPolicyChanged } from '../pty/session-policy'
+import { sessionPolicyChanged } from '../pty/session-use'
 
 /** A permission waits for the person, not for a command: a day. */
 const PERMISSION_TIMEOUT_S = 24 * 60 * 60

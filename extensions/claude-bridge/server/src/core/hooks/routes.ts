@@ -16,6 +16,7 @@
 
 import { observeClaudePermission } from '../pty/claude-permissions'
 import { Hono } from 'hono'
+import { noteCliHook } from './cli-activity'
 import { dispatchHook } from './dispatcher'
 import { hookCaller } from './hook-caller'
 import { reportMissingStartupFile } from './bridge-lifecycle'
@@ -114,9 +115,7 @@ export function createHooksRoutes(): Hono {
       const stdout = await runUserStatusLine(session, snapshot as Record<string, unknown>)
       return c.json({ result: { stdout, stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
     }
-    // The CLI writes its transcript around every lifecycle hook: look now
-    // rather than on the next discovery poll (new chats) or a missed fs event.
-    session.jsonlWatcher?.poke?.(c.req.param('event') === 'SessionStart' ? payload : undefined)
+    noteCliHook(session, requestedEvent, payload)
     // An engine with its own hook protocol (driver-set adapter): same route,
     // same session credential, same command-relay envelope; its driver owns
     // the event semantics. Claude's registry, status and dispatch below stay

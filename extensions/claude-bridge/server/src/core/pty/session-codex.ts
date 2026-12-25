@@ -2,7 +2,7 @@ import { firstPrompt } from './codex-resume-first-prompt'
 import { PersonWaits } from './person-waits'
 import { startupStep } from './session-startup'
 import { interruptCodexInput, showCodexStatus, interruptOrLog } from './codex-local-status'
-import { sessionPolicyChanged } from './session-policy'
+import { sessionWasUsed } from './session-use'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
 import { publishSubmission, submissionOriginal } from './submission-receipts'
@@ -1621,7 +1621,7 @@ export class CodexSessionBinding {
   }
 
   private activity(working: boolean): void {
-    sessionPolicyChanged(this.session.id)
+    sessionWasUsed(this.session)
     sendToClient(this.session.ws, {
       type: 'session:activity',
       sessionId: this.session.id,

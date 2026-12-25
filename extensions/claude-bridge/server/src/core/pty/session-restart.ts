@@ -59,6 +59,8 @@ export async function restartWithSettings(
   userName: string,
   tokenId: string,
 ): Promise<PtySession> {
+  // The first turn may end before its transcript is found: unsearched, the chat would start afresh.
+  if (!sessions.get(sessionId)?.cliConversationId) await sessions.get(sessionId)?.jsonlWatcher?.poke?.()
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
   const driver = engineDriver(engineOrLegacy(session.engine))

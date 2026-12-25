@@ -39,17 +39,29 @@ export interface InputSubmission {
 const MAX_PREPARED_BYTES = 131_072
 
 /** The submission with its text as it goes to the CLI; null when that is too
- *  long to be pasted. */
+ *  long to be pasted or could not be built. */
 export function preparedSubmission(submission: InputSubmission): InputSubmission | null {
-  const prepared = submission.prepare?.()
+  let prepared: ReturnType<NonNullable<InputSubmission['prepare']>> | undefined
+  try {
+    prepared = submission.prepare?.()
+  } catch (error) {
+    warnLog('A message could not be prepared', { error: String(error) })
+    return null
+  }
   if (!prepared) return submission
   if (Buffer.byteLength(prepared.text) > MAX_PREPARED_BYTES) return null
   const { written } = submission
+  const { accepted } = prepared
   return {
     ...submission,
     text: prepared.text,
     written: (sent, ...boundary) => {
-      if (sent) prepared.accepted()
+      // The sender hears of its message even when the bookkeeping fails.
+      try {
+        if (sent) accepted()
+      } catch (error) {
+        warnLog('A sent message was not recorded', { error: String(error) })
+      }
       written?.(sent, ...boundary)
     },
   }
