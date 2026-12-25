@@ -5,7 +5,6 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { bridgeHome } from '../bridge-home'
 import type { Context } from './found'
-import { namesClaudeHome } from './moved-paths'
 
 /** link: where in the same tree it leads. */
 interface TreeFile { full: string; relative: string; size: number; link?: { to: string; folder: boolean } }
@@ -43,8 +42,8 @@ async function filesOf(root: string, enter: (name: string) => boolean): Promise<
   return files
 }
 
-/** `leadsBack`: a file of it names the folder of Claude Code. */
-export async function readTree(root: string, mark: Context['mark']): Promise<{ print: string; leadsBack?: boolean }> {
+/** `leadsBack`: a file of it names a folder of the source. */
+export async function readTree(root: string, { mark, paths }: Pick<Context, 'mark' | 'paths'>): Promise<{ print: string; leadsBack?: boolean }> {
   const lines: [string, string][] = []
   let leadsBack = false
   for (const { full, relative, link } of await filesOf(root, (name) => !MADE.has(name))) {
@@ -54,7 +53,7 @@ export async function readTree(root: string, mark: Context['mark']): Promise<{ p
     }
     const content = await fs.promises.readFile(full)
     lines.push([relative, mark(content)])
-    leadsBack ||= namesClaudeHome(content)
+    leadsBack ||= paths.namedIn(content)
   }
   return { print: mark(lines), ...(leadsBack ? { leadsBack } : {}) }
 }

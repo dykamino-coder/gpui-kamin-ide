@@ -1,13 +1,31 @@
 // Everything Bridge can bring from Claude Code. Its folder is only read.
+import fs from 'node:fs'
 import path from 'node:path'
 import type { SourceList } from '@kamin/bridge-contracts/extension-source'
-import { claudeHome } from '../bridge-home'
+import { bridgeHome, claudeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
-import { findConnectors } from './claude-connectors'
-import { findFiles } from './claude-files'
-import { findPlugins } from './claude-plugins'
-import { findSettings } from './claude-settings'
+import { findConnectors } from './connectors'
+import { entries, findFiles, instructionsAt, pages, type Place } from './files'
 import { objectOf, type Context, type Found, type Json } from './found'
+import type { SourceFolder } from './moved-paths'
+import { findPlugins } from './plugins'
+import { findSettings } from './settings'
+
+export const claudeFolders = (): SourceFolder[] =>
+  [{ root: claudeHome().root, kinds: { skills: 'skill', commands: 'command', agents: 'agent', rules: 'rule', plugins: 'plugin' } }]
+
+async function places(): Promise<Place[]> {
+  const theirs = claudeHome()
+  const own = bridgeHome()
+  const instructions = ['CLAUDE.md', 'AGENTS.md'].find((name) => fs.existsSync(path.join(theirs.root, name)))
+  return [
+    ...await entries('skill', theirs.skills, own.skills),
+    ...await pages('command', theirs.commands, own.commands),
+    ...await entries('agent', theirs.agents, own.agents),
+    ...await pages('rule', theirs.rules, own.rules),
+    ...(instructions ? [instructionsAt(path.join(theirs.root, instructions))] : []),
+  ]
+}
 
 export async function findInClaude(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }> {
   const home = claudeHome()
@@ -26,10 +44,10 @@ export async function findInClaude(context: Context): Promise<{ found: Found[]; 
   const [marketplaces, installed] = [read(home.knownMarketplaces), read(home.installedPlugins)]
   // Bridge took a connector that is in both files from the older place.
   const all = { ...connectors, mcpServers: { ...objectOf(connectors.mcpServers), ...objectOf(older.mcpServers) } }
-  const files = await findFiles(context, failed).catch((error) => {
+  const files = await places().then((all) => findFiles(context, all, failed)).catch((error) => {
     failed(home.root, error)
     return []
   })
-  const plugins = await findPlugins(context, { settings, credentials, marketplaces, installed })
+  const plugins = await findPlugins(context, { root: home.root, data: home.pluginData, settings, credentials, marketplaces, installed })
   return { found: [...plugins, ...files, ...findSettings(context, settings), ...findConnectors(context, { settings, connectors: all, credentials })], unreadable }
 }

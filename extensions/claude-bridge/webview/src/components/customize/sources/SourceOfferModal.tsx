@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList, SourceOffer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
@@ -74,24 +74,28 @@ export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion
 /** Asked once for each program, at the first start that finds something in it. */
 export function SourceOfferModal(): JSX.Element | null {
   const bridge = useBridge()
-  const [questions, setQuestions] = useState<SourceQuestion[]>([])
+  const [question, setQuestion] = useState<SourceQuestion>()
+  const answered = useRef(new Set<string>())
 
-  useEffect(() => {
-    const read = async () => {
+  // A program is read when its turn comes: what came from the one before is in Bridge by then.
+  const look = useCallback(async () => {
+    const sources = await bridge.getSources().catch((): SourceInfo[] => [])
+    for (const from of sources.filter(({ id }) => !answered.current.has(id))) {
       // One that cannot be read does not hide the others, and is asked about at the next start.
-      const asked = await Promise.all((await bridge.getSources()).map(async (from): Promise<SourceQuestion[]> => {
-        const { list, fresh } = await bridge.getSourceOffer(from.id).catch((): SourceOffer => ({ left: 0 }))
-        return list ? [{ from, list, fresh: !!fresh }] : []
-      }))
-      const open = asked.flat()
-      setQuestions(current => current.length ? current : open)
+      const { list, fresh } = await bridge.getSourceOffer(from.id).catch((): SourceOffer => ({ left: 0 }))
+      if (list) return setQuestion(current => current ?? { from, list, fresh: !!fresh })
     }
-    const look = () => { void read().catch(() => { /* asked at the next start */ }) }
-    if (!document.hidden) look()
-    return onPageShown(look)
   }, [bridge])
+  useEffect(() => {
+    if (!document.hidden) void look()
+    return onPageShown(() => void look())
+  }, [look])
 
-  const [question] = questions
+  function next(id: string): void {
+    answered.current.add(id)
+    setQuestion(undefined)
+    void look()
+  }
   if (!question || hasToken.value !== true) return null
-  return <SourceOfferDialog key={question.from.id} {...question} onClose={() => setQuestions(([, ...rest]) => rest)} />
+  return <SourceOfferDialog key={question.from.id} {...question} onClose={() => next(question.from.id)} />
 }

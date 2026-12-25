@@ -1,5 +1,6 @@
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
 import type { Taken } from './ledger'
+import type { SourcePaths } from './moved-paths'
 
 /** One thing of another program, with the fingerprints of it there and here. */
 export interface Found extends Omit<SourceItem, 'key' | 'state' | 'error'> {
@@ -19,6 +20,8 @@ export interface Context {
   mark(value: unknown): string
   /** What was kept of the last transfer of every item, by its key. */
   taken: Record<string, Taken>
+  /** Paths into the folders of the source. */
+  paths: SourcePaths
 }
 
 export type Json = Record<string, unknown>

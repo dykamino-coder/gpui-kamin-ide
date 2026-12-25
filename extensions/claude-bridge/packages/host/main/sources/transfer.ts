@@ -3,20 +3,22 @@
 import fs from 'node:fs'
 import type { SourceId, SourceInfo, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { claudeHome } from '../bridge-home'
-import { findInClaude } from './claude'
+import { claudeFolders, findInClaude } from './claude'
 import { explain } from './failure'
 import type { Context, Found } from './found'
 import { changeLedger, fingerprinter, readLedger, type Ledger, type Taken } from './ledger'
 import { withSourcesLock } from './lock'
+import { sourcePaths, type SourceFolder } from './moved-paths'
 import { clearIncoming } from './tree'
 
 interface Source extends Omit<SourceInfo, 'id'> {
   isHere(): boolean
+  folders(): SourceFolder[]
   find(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }>
 }
 
 const SOURCES: Record<SourceId, Source> = {
-  claude: { name: 'Claude Code', folder: '~/.claude', isHere: () => fs.existsSync(claudeHome().root), find: findInClaude },
+  claude: { name: 'Claude Code', folder: '~/.claude', isHere: () => fs.existsSync(claudeHome().root), folders: claudeFolders, find: findInClaude },
 }
 
 export const foundSources = (): SourceInfo[] => Object.entries(SOURCES)
@@ -37,8 +39,9 @@ export function stateOf({ theirs, ours }: Pick<Found, 'theirs' | 'ours'>, taken:
 const keyOf = (kind: SourceItemKind, id: string): string => `${kind}/${id}`
 
 async function look(source: SourceId, ledger: Ledger, keep: boolean) {
-  const context: Context = { mark: fingerprinter(keep), taken: ledger.taken }
-  const { found, unreadable } = await SOURCES[source].find(context)
+  const { find, folders } = SOURCES[source]
+  const context: Context = { mark: fingerprinter(keep), taken: ledger.taken, paths: sourcePaths(folders()) }
+  const { found, unreadable } = await find(context)
   return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), unreadable }
 }
 
