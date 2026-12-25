@@ -107,6 +107,13 @@ const HTTP = [
 
 /** The ./transcript entry: the transcript wire model (contracts re-export it). */
 const TRANSCRIPT = [
+  'progressNotes',
+  'NoteRecord',
+  'ProgressNote',
+  'compactionAfter',
+  'endsCompaction',
+  'CompactionMarker',
+  'RunningCompaction',
   'FileReceiptIndex',
   'replayKeys',
   'rowKey',

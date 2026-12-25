@@ -124,6 +124,8 @@ export interface JsonlEntryData extends Pick<JsonlEntry, 'sentAsFile'> {
   /** Live marker of the CLI's compaction request (no content): drives the
    *  Compacting indicator, never stored as a chat row. See signals/compaction.ts. */
   __compaction?: boolean
+  /** About how many tokens of the summary are written; an older server does not say. */
+  __compactionTokens?: number
   __imageGeneration?: boolean
   /** Client-stamped time the streaming stub was first seen (ms epoch). Used by
    *  the TTL sweep to retire an orphaned stub whose canonical entry never came. */
