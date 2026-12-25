@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
-import { bridgeHome } from '../bridge-home'
+import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { readCatalogText } from '../ipc/catalog-read'
 import { firstBodyLine } from '../frontmatter'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
@@ -80,7 +80,10 @@ async function requirePluginList(): Promise<void> {
 export async function scanAgents(cwd: string | null, projects: Iterable<string>): Promise<AgentInfo[]> {
   await requirePluginList()
   const [project, user, plugins] = await Promise.all([
-    Promise.all([...projects].map((folder) => agentsIn(path.join(folder, '.claude', 'agents'), 'project'))),
+    Promise.all([...projects].map((folder) => {
+      const dir = projectClaudeDir(folder)
+      return dir ? agentsIn(path.join(dir, 'agents'), 'project') : []
+    })),
     agentsIn(bridgeHome().agents, 'user'),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginAgents))),
   ])

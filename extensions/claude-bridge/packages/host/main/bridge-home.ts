@@ -32,6 +32,11 @@ export const claudeHome = (home = os.homedir()) => ({
   connectors: path.join(home, '.claude.json'),
 })
 
+/** The `.claude` folder of a project. The one in the home folder belongs to
+ *  Claude Code itself: a chat opened there has none. */
+export const projectClaudeDir = (folder: string, home = os.homedir()): string | null =>
+  path.relative(home, folder) === '' ? null : path.join(folder, '.claude')
+
 /** Bridge's own files. */
 export const bridgeHome = (home = os.homedir()) => {
   const files = filesOf(process.env.KBRIDGE_HOME || path.join(home, '.kbridge'), 'credentials.json')

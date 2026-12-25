@@ -2,7 +2,7 @@
 //
 // Three sources scanned concurrently:
 //   1. Installed plugins: <installPath>/.mcp.json + plugin.json:mcpServers
-//   2. User's Claude config: ~/.claude.json → mcpServers
+//   2. The person's own: mcp.json in the folder of Bridge
 //   3. The open chats' folders: ./project-scope.ts
 //
 // Also exports the `.mcp.json` → ExternalMcpServerConfig parser and the
@@ -15,7 +15,8 @@ import fs from 'fs'
 import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
-import { claudeHome } from '../bridge-home'
+import { bridgeHome } from '../bridge-home'
+import { readOwn } from '../own-files'
 import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
@@ -36,7 +37,7 @@ export function resolveEnvVars(value: string): string {
 
 /** Expand a leading `~/` or `~\` to the current user's home directory. Matches
  *  how shells expand paths in plugin config values like `PSM_DOTENV_PATH:
- *  "~/.claude/plugins/…"`. Only touches the prefix — a tilde in the middle of
+ *  "~/.kbridge/plugins/…"`. Only touches the prefix — a tilde in the middle of
  *  a string stays literal. */
 export function expandHome(value: string): string {
   if (value === '~') return os.homedir()
@@ -259,13 +260,12 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
   return nested.flat()
 }
 
-/** The connectors as `claude mcp add` writes them into ~/.claude.json. */
-export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourcePath: string): ExternalMcpServerConfig[] {
+/** The connectors of `mcp.json`, in the form of Claude Code's own list. */
+export function ownConfigs(mcpServers: Record<string, unknown>): ExternalMcpServerConfig[] {
   const collected: ExternalMcpServerConfig[] = []
   for (const [name, entry] of Object.entries(mcpServers)) {
     if (typeof entry !== 'object' || entry === null) continue
     const e = entry as Record<string, any>
-    if (e.disabled === true) continue
     const serverType = e.type === 'sse' ? 'sse' : e.type === 'http' ? 'http' : e.type === 'ws' ? 'ws' : 'stdio'
     const config: ExternalMcpServerConfig = {
       id: randomUUID(),
@@ -273,9 +273,9 @@ export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourc
       type: serverType,
       enabled: true,
       autoDiscovered: true,
-      sourcePath: sourcePath,
-      sourceType: 'claude-config',
-      description: `From ${path.basename(sourcePath)}`,
+      sourcePath: bridgeHome().connectors,
+      sourceType: 'user',
+      ...(e.disabled === true ? { offInFile: true } : {}),
     }
     if (serverType === 'http' || serverType === 'sse' || serverType === 'ws') {
       config.url = typeof e.url === 'string' ? resolveEnvVars(e.url) : e.url
@@ -313,22 +313,8 @@ export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourc
   return collected
 }
 
-/** Discover MCP servers from ~/.claude.json mcpServers section (async). */
-export async function discoverFromClaudeJsonAsync(): Promise<ExternalMcpServerConfig[]> {
-  const { root, connectors } = claudeHome()
-
-  const collected: ExternalMcpServerConfig[] = []
-  const reads = await Promise.all([path.join(root, '.claude.json'), connectors].map(async (jsonPath) => {
-    try { return { path: jsonPath, raw: await fs.promises.readFile(jsonPath, 'utf-8') } }
-    catch { return null }
-  }))
-
-  for (const r of reads) {
-    if (!r) continue
-    let parsed: any
-    try { parsed = JSON.parse(r.raw) } catch { continue }
-    const mcpServers = parsed.mcpServers
-    if (mcpServers && typeof mcpServers === 'object') collected.push(...configsFromClaudeJson(mcpServers, r.path))
-  }
-  return collected
+/** The person's own connectors. */
+export async function discoverOwnConnectors(): Promise<ExternalMcpServerConfig[]> {
+  const { mcpServers } = readOwn('connectors')
+  return mcpServers && typeof mcpServers === 'object' ? ownConfigs(mcpServers) : []
 }

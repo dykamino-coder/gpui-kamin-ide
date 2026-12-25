@@ -88,7 +88,7 @@ export interface McpServerState {
   reconnectTimer?: ReturnType<typeof setTimeout>
   expectedDisconnect?: boolean
   /** Диагноз перманентной поломки процесса (MODULE_NOT_FOUND: файл сервера
-   *  удалён/переехал — плагин снесли, а запись в ~/.claude.json осталась).
+   *  удалён/переехал — плагин снесли, а запись о нём осталась).
    *  Реконнект бессмыслен — exit-хендлер его пропускает и ставит error.
    *  Сбрасывается на явном connect (юзер мог починить путь). */
   permanentFailure?: string

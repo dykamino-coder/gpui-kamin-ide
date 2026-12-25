@@ -72,7 +72,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
   async function handleSave(): Promise<void> {
     setError(null)
     if (!name) { setError('Name is required'); return }
-    // Block a name that collides with a DIFFERENT connector — ~/.claude.json is
+    // Block a name that collides with a DIFFERENT connector — mcp.json is
     // keyed by name, so a duplicate would silently overwrite the other on disk.
     // (existingNames is lowercased; exclude our own name when editing.)
     const nameLc = name.trim().toLowerCase()
