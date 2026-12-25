@@ -17,7 +17,6 @@ const message = document.getElementById('workspace-status')!
 const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
-const logout = document.getElementById('workspace-logout') as HTMLButtonElement
 let transport: ReturnType<typeof createBrowserSocket> | undefined
 let mounting = false
 let mounted = false
@@ -27,7 +26,7 @@ let disposePreview: (() => void) | undefined
 function mountWhenReady(): void {
   if (!online || !renderer) return
   if (!mounted) {
-    renderer.mount(root)
+    renderer.mount(root, signOut)
     mounted = true
   }
   unlock()
@@ -84,7 +83,6 @@ function unlock(): void {
   root.removeAttribute('inert')
   root.removeAttribute('aria-hidden')
   gate.hidden = true
-  logout.hidden = false
 }
 
 function start(): void {
@@ -120,16 +118,12 @@ form.addEventListener('submit', event => {
     .finally(() => { submit.disabled = false })
 })
 
-logout.addEventListener('click', () => {
-  logout.disabled = true
+function signOut(): void {
   void workspace.logout().then(() => {
     transport?.dispose()
     location.reload()
-  }).catch(() => {
-    logout.disabled = false
-    locked('Sign-out failed. Reload to try again.')
-  })
-})
+  }).catch(() => locked('Sign-out failed. Reload to try again.'))
+}
 // A page going into the back/forward cache is hidden, not ended: suspend the one
 // transport (its subscriptions and the preview stay) and resume it when the
 // browser shows the page again; the renderer reconciles on bridge:reconnected.
