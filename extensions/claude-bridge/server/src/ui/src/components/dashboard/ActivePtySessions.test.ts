@@ -1,8 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
-// Kill asks in the page's own dialog. A native confirm() froze the whole
-// admin tab (and every automation attached to it) until it was answered.
-
 const state = vi.hoisted(() => ({ values: [] as unknown[], setters: [] as ReturnType<typeof vi.fn>[], i: 0 }))
 vi.mock('preact/jsx-runtime', () => ({
   Fragment: 'fragment',
@@ -25,11 +22,7 @@ vi.mock('preact/compat', () => ({
 }))
 vi.mock('preact', () => ({ Fragment: 'fragment' }))
 vi.mock('preact/hooks', () => ({ useEffect: vi.fn() }))
-vi.mock('../shared', async () => ({
-  Card: 'card',
-  SectionHeader: 'section-header',
-  Modal: (await vi.importActual<typeof import('../shared/Modal')>('../shared/Modal')).Modal,
-}))
+vi.mock('../shared', () => ({ Card: 'card', SectionHeader: 'section-header' }))
 vi.mock('./engine', () => ({ EngineBadge: 'engine-badge', asEngine: (engine: string) => engine }))
 vi.mock('./pty-groups', () => ({
   groupPtySessions: (sessions: unknown[]) => [
@@ -50,8 +43,8 @@ vi.mock('./pty-groups', () => ({
 }))
 vi.mock('../../services/api-client', () => ({ api: { killSession: vi.fn(async () => undefined) } }))
 import { api } from '../../services/api-client'
+import { asked } from '../../signals/ask'
 import { ActivePtySessions } from './ActivePtySessions'
-import { Modal } from '../shared/Modal'
 
 type Node = { type: unknown; props: Record<string, unknown> & { children?: unknown } }
 function nodes(tree: unknown, out: Node[] = []): Node[] {
@@ -100,23 +93,21 @@ beforeEach(() => {
   vi.mocked(api.killSession).mockClear()
 })
 
-it('Kill asks in its own dialog, names the session, and kills only on confirmation', async () => {
-  const confirm = vi.fn(() => true)
-  vi.stubGlobal('confirm', confirm)
+it('Kill names the session in its question and kills only on agreement', async () => {
   // Expand the user's group.
   const toggle = render().find((n) => n.type === 'button' && n.props['aria-expanded'] === false)!
   ;(toggle.props.onClick as () => void)()
-  const killButton = render().find((n) => n.type === 'button' && text(n) === 'Kill')!
-  ;(killButton.props.onClick as () => void)()
-  expect(confirm).not.toHaveBeenCalled()
+  const answer = async (agreed: boolean) => {
+    const button = render().find((n) => n.type === 'button' && text(n) === 'Kill')!
+    ;(button.props.onClick as () => void)()
+    expect(asked.value!.text).toContain('One Word Reply Test')
+    asked.value!.answer(agreed)
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+  await answer(false)
   expect(api.killSession).not.toHaveBeenCalled()
-  const dialog = render().find((n) => n.type === Modal)!
-  expect(dialog.props.isOpen).toBe(true)
-  expect(text(dialog)).toContain('One Word Reply Test')
-  const confirmButton = nodes(dialog.props.footer).find((n) => n.type === 'button' && text(n) === 'Kill')!
-  await (confirmButton.props.onClick as () => Promise<void>)()
+  await answer(true)
   expect(api.killSession).toHaveBeenCalledWith(session.id)
-  vi.unstubAllGlobals()
 })
 
 it('identifies duplicate owners of the same conversation', () => {

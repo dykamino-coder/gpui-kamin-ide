@@ -1,7 +1,8 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { selectTokenId } from '../../signals/ui'
-import { formatTokens } from '../../utils/formatters'
+import { ask, tell } from '../../signals/ask'
+import { formatTokens, messageOf } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
@@ -95,13 +96,20 @@ function timeAgo(iso: string | null): string {
 const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortMode }) {
   const total = totalTokens(u)
   const period = mode === 'tokens7d' ? u.periodTokens?.d7 : mode === 'tokens30d' ? u.periodTokens?.d30 : undefined
-  const handleDelete = (e: MouseEvent) => {
+  const handleDelete = async (e: MouseEvent) => {
     e.stopPropagation()
-    if (!confirm(`Delete all requests from "${u.userName}"?`)) return
-    api
-      .deleteByFilter({ userName: u.userName })
-      .then(() => refreshUsers())
-      .catch(() => {})
+    const agreed = await ask({
+      title: 'Delete requests?',
+      text: `All requests from “${u.userName}” will be deleted. This cannot be undone.`,
+      action: 'Delete',
+    })
+    if (!agreed) return
+    try {
+      await api.deleteByFilter({ userName: u.userName })
+    } catch (error) {
+      return tell('The requests were not deleted', messageOf(error))
+    }
+    void refreshUsers()
   }
   return (
     <button class={styles.userCard} onClick={() => selectTokenId(u.userName)} title={u.userName}>
@@ -159,7 +167,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
         </div>
         {u.lastSeen && <div class={styles.userTime}>{timeAgo(u.lastSeen)}</div>}
       </div>
-      <button class={styles.deleteBtn} onClick={(e: any) => handleDelete(e)} title={`Delete ${u.userName} requests`}>
+      <button class={styles.deleteBtn} onClick={(e) => void handleDelete(e)} title={`Delete ${u.userName} requests`}>
         <i class="fa-solid fa-trash-can" />
       </button>
     </button>

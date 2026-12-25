@@ -1,8 +1,10 @@
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
-import { Card, Modal, SectionHeader } from '../shared'
+import { Card, SectionHeader } from '../shared'
 import { LoadFailed } from '../shared/LoadFailed'
 import { api } from '../../services/api-client'
+import { ask } from '../../signals/ask'
+import { messageOf } from '../../utils/formatters'
 import type { PtySessionInfo } from '../../signals/server'
 import { EngineBadge, asEngine } from './engine'
 import { groupPtySessions, type SessionSort } from './pty-groups'
@@ -59,15 +61,18 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
       ...prefs,
       expanded: prefs.expanded.includes(name) ? prefs.expanded.filter((n) => n !== name) : [...prefs.expanded, name],
     })
-  // Asked in the page's own dialog: a native confirm() froze the whole tab.
-  const [confirming, setConfirming] = useState<PtySessionInfo | null>(null)
   const kill = async (s: PtySessionInfo) => {
-    setConfirming(null)
+    const agreed = await ask({
+      title: 'Kill session?',
+      text: `“${s.sessionTitle || s.id.slice(0, 8)}”: its CLI process on the server will be terminated.`,
+      action: 'Kill',
+    })
+    if (!agreed) return
     setError(null)
     try {
       await api.killSession(s.id)
     } catch (e) {
-      setError(`Could not kill session: ${e instanceof Error ? e.message : String(e)}`)
+      setError(`Could not kill session: ${messageOf(e)}`)
     }
   }
   return (
@@ -199,7 +204,7 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
                           <button
                             type="button"
                             class={styles.kill}
-                            onClick={() => setConfirming(s)}
+                            onClick={() => void kill(s)}
                             aria-label={`Kill session ${s.sessionTitle || s.id}`}
                           >
                             Kill
@@ -213,27 +218,6 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
           </table>
         </div>
       )}
-      <Modal
-        isOpen={confirming !== null}
-        onClose={() => setConfirming(null)}
-        title="Kill session?"
-        size="sm"
-        footer={
-          <>
-            <button type="button" class={styles.cancel} onClick={() => setConfirming(null)}>
-              Cancel
-            </button>
-            <button type="button" class={styles.kill} onClick={() => confirming && kill(confirming)}>
-              Kill
-            </button>
-          </>
-        }
-      >
-        <p>
-          Kill session “{confirming?.sessionTitle || confirming?.id.slice(0, 8)}”? This terminates its CLI process on
-          the server.
-        </p>
-      </Modal>
     </Card>
   )
 }
