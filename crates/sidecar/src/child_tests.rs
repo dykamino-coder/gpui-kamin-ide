@@ -9,7 +9,7 @@ const FAKE_HOST: &str = "KAMIN_SIDECAR_FAKE_HOST";
 /// Not a test of its own: the body of the fake host when re-run with
 /// `KAMIN_SIDECAR_FAKE_HOST` set. `silent` never reports READY,
 /// `ready-exit` reports READY and exits, `marker:<path>` writes the file and
-/// waits.
+/// waits, `stdin` exits when its stdin closes.
 #[test]
 #[allow(
     clippy::print_stdout,
@@ -26,6 +26,10 @@ fn fake_host() {
         println!(
             r#"{{"kind":"evt","channel":"kamin-host:ready","payload":{{"wsPort":4100,"wsToken":"t"}}}}"#
         );
+        return;
+    }
+    if mode == "stdin" {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         return;
     }
     if let Some(path) = mode.strip_prefix("marker:") {
@@ -98,6 +102,28 @@ fn a_host_that_reports_ready_and_exits_is_reported_with_its_uptime() {
             .is_some_and(|up| up < Duration::from_secs(30))
     );
     assert!(outcome.reason.contains("exited"), "{}", outcome.reason);
+}
+
+#[test]
+fn stop_lets_the_host_exit_by_itself_also_when_it_starts_late() {
+    for stop_first in [false, true] {
+        let state = crate::HostState::default();
+        if stop_first {
+            state.stop(Duration::ZERO);
+        }
+        let mut child = start_owned(fake("stdin").stdin(Stdio::piped()), |_| Ok(())).unwrap();
+        state.hold_stdin(&mut child);
+        if !stop_first {
+            assert!(!state.stopping());
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(child.try_wait().unwrap().is_none(), "the host left early");
+            state.stop(Duration::ZERO);
+        }
+        assert!(state.stopping());
+        let (outcome, _) =
+            supervise_within(child, Duration::from_secs(20), Duration::from_secs(25));
+        assert!(outcome.reason.contains("exited"), "{}", outcome.reason);
+    }
 }
 
 #[cfg(windows)]
