@@ -1,8 +1,15 @@
 import type { IPty } from 'node-pty'
 
-// At 111×8 agy hides even the loaded gateway row. Keep /mcp at least as
-// large as the standard session viewport until Esc returns to the prompt.
-export async function withGatewayViewport<T>(pty: IPty, run: () => Promise<T>): Promise<T> {
+export type ViewportPty = Pick<IPty, 'cols' | 'rows' | 'resize' | 'onExit'>
+
+/** Runs `run` with the terminal at least this large: a CLI leaves out of a small
+ *  one what the server has to read. The size the client asks for meanwhile is
+ *  kept, and set when `run` ends. */
+export async function withViewport<T>(
+  pty: ViewportPty,
+  least: { cols?: number; rows: number },
+  run: () => Promise<T>,
+): Promise<T> {
   const resize = pty.resize
   let width = pty.cols
   let height = pty.rows
@@ -13,8 +20,8 @@ export async function withGatewayViewport<T>(pty: IPty, run: () => Promise<T>): 
   pty.resize = (cols, rows) => {
     width = cols
     height = rows
-    const w = Math.max(120, cols)
-    const h = Math.max(40, rows)
+    const w = Math.max(least.cols ?? 0, cols)
+    const h = Math.max(least.rows, rows)
     if (!exited && (pty.cols !== w || pty.rows !== h)) resize.call(pty, w, h)
   }
   try {

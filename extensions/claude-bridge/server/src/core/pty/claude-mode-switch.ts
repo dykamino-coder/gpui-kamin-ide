@@ -9,6 +9,7 @@ import type { PtySession } from '../types/pty'
 import { lifecycleLog } from '../logging/lifecycle'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { NativeModeControl } from './native-mode-control'
+import { withViewport, type ViewportPty } from './pty-viewport'
 import type { TerminalInputScreen } from './terminal-input-screen'
 import {
   bypassBeforePlan,
@@ -28,7 +29,10 @@ export { claudeScreenMode }
 
 /** Steps a Claude mode cycle has at most: its five modes and the step out of Don't Ask. */
 const CYCLE_PRESSES = 6
-const controls = new WeakMap<PtySession, NativeModeControl>()
+/** A console this high shows the mode. At 11 rows Claude Code 2.1.354 leaves out the
+ *  line that names it; at 17 it is there. */
+const MODE_ROWS = 24
+const controls = new WeakMap<PtySession, { control: NativeModeControl; pty: ViewportPty }>()
 const switching = new WeakSet<PtySession>()
 
 /** Follows the mode the CLI's screen shows and lets the chat change it in
@@ -36,11 +40,11 @@ const switching = new WeakSet<PtySession>()
 export function attachClaudeModeControl(
   session: PtySession,
   screen: TerminalInputScreen,
-  pty: { write(data: string): void; onExit(listener: () => void): unknown },
+  pty: ViewportPty & { write(data: string): void },
 ): void {
   const ended = new AbortController()
   const control = new NativeModeControl((key) => pty.write(key), ended.signal)
-  controls.set(session, control)
+  controls.set(session, { control, pty })
   const stop = screen.subscribe((facts) => {
     if (!facts.complete || (facts.kind !== 'composer' && facts.kind !== 'busy')) return
     const mode = claudeScreenMode(screen.lines)
@@ -52,21 +56,21 @@ export function attachClaudeModeControl(
   pty.onExit(() => {
     stop()
     ended.abort()
-    if (controls.get(session) === control) controls.delete(session)
+    if (controls.get(session)?.control === control) controls.delete(session)
   })
 }
 
 /** Whether `mode` is on this process's cycle and the chat can take a step now. */
 function claudeModeInPlace(session: PtySession, mode: string): boolean {
   const facts = capabilitiesOf(session.engine)?.modeSwitchInPlace
-  const control = controls.get(session)
-  if (!facts || !control) return modeRequiresRestart(session, mode, 'native mode control is unavailable')
+  const held = controls.get(session)
+  if (!facts || !held) return modeRequiresRestart(session, mode, 'native mode control is unavailable')
   const reachable = facts.always.includes(mode) || (facts.bypassLaunch.includes(mode) && claudeBypassLaunched(session))
   if (!reachable) return modeRequiresRestart(session, mode, 'mode is outside the running cycle')
   if (!modeChangeIdle(session, true)) return modeRequiresRestart(session, mode, 'native mode control is not idle')
   // Reachable and idle, yet the screen never named a mode: say why it restarts.
-  if (!control.current) modeRequiresRestart(session, mode, 'no mode on screen')
-  return !!control.current
+  if (held.control.current || held.pty.rows < MODE_ROWS) return true
+  return modeRequiresRestart(session, mode, 'no mode on screen')
 }
 
 /** The chat's pick, applied in the running CLI and kept for its later launches
@@ -117,14 +121,21 @@ const NOT_CONFIRMED = 'Not sent: Claude did not confirm the permission mode you 
 
 /** Changes the running CLI's mode; false when its screen did not confirm it. */
 async function switchClaudeModeInPlace(session: PtySession, mode: string): Promise<boolean> {
-  const control = controls.get(session)
-  if (!control) return false
+  const held = controls.get(session)
+  if (!held) return false
+  const { control, pty } = held
   switching.add(session)
   const [from, began] = [control.current, Date.now()]
   const release = holdMessages(session)
   let failed: Error | undefined = new Error(NOT_CONFIRMED)
   try {
-    await control.change(mode, AbortSignal.timeout(8_000), CYCLE_PRESSES)
+    const limit = AbortSignal.timeout(8_000)
+    const low = pty.rows < MODE_ROWS
+    await withViewport(pty, { rows: MODE_ROWS }, async () => {
+      // What a low console showed last can be another mode than the CLI has now.
+      if (low) await control.seen(limit)
+      await control.change(mode, limit, CYCLE_PRESSES)
+    })
     failed = undefined
     return true
   } catch (error) {
