@@ -3,7 +3,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-hooks'
+import { collectPluginHooks } from '../plugins/hook-declarations'
+import { filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-hooks'
 import { approvedProjectHooks } from '../sync/project-hooks'
 import type { HookExecuteRequest } from './executor'
 import { userHooks } from './user-hooks'
@@ -27,7 +28,7 @@ export async function verifyCodexToolHook(req: HookExecuteRequest, declaration: 
     if (plugin) {
       verifiedPluginRoot = plugin.installPath
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
-      const actual = await collectPluginHooks(plugin.installPath, manifest)
+      const actual = collectPluginHooks(plugin.installPath, manifest)
       hooks = rewritePluginMcpMatchers(plugin.name, filterApprovedHooks(plugin.key, actual))
     }
   }

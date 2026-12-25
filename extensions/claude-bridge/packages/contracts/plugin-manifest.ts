@@ -1,5 +1,6 @@
-// Plugin manifests, in Codex's load order (codex-rs find_plugin_manifest_path),
-// so one plugin reads the same on every engine. Pure: callers read the files.
+// Plugin manifests. A plugin can carry one for each program. Bridge reads it by
+// the one for Claude, whose parts it runs on every engine, and gives ChatGPT the
+// hooks of the one for Codex (codexPluginManifest). Pure: callers read the files.
 
 export type PluginManifestFormat = 'agent-plugins' | 'codex' | 'claude' | 'cursor'
 
@@ -7,16 +8,17 @@ export const AGENT_PLUGIN_SCHEMAS: readonly string[] = ['https://agent-plugins.o
 const AGENT_PLUGIN_SCHEMA_PREFIX = 'https://agent-plugins.org/schemas/'
 
 export const PLUGIN_MANIFEST_CANDIDATES: readonly { path: string; format: PluginManifestFormat }[] = [
+  { path: '.claude-plugin/plugin.json', format: 'claude' },
   { path: 'plugin.json', format: 'agent-plugins' },
   { path: '.codex-plugin/plugin.json', format: 'codex' },
-  { path: '.claude-plugin/plugin.json', format: 'claude' },
   { path: '.cursor-plugin/plugin.json', format: 'cursor' },
 ]
 
+/** The catalogues of a marketplace: one that several name is taken from the first. */
 export const PLUGIN_MARKETPLACE_CANDIDATES: readonly string[] = [
+  '.claude-plugin/marketplace.json',
   '.agents/plugins/marketplace.json',
   '.agents/plugins/api_marketplace.json',
-  '.claude-plugin/marketplace.json',
   '.cursor-plugin/marketplace.json',
 ]
 
@@ -38,9 +40,12 @@ export interface PluginManifestChoice {
   error?: string
 }
 
+type ReadManifest = (relativePath: string) => unknown
+
 /** The first loadable candidate; undefined for a manifest-less plugin. */
-export function choosePluginManifest(read: (relativePath: string) => unknown): PluginManifestChoice | undefined {
+export function choosePluginManifest(read: ReadManifest, among: readonly PluginManifestFormat[] = ['claude', 'agent-plugins', 'codex', 'cursor']): PluginManifestChoice | undefined {
   for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
+    if (!among.includes(candidate.format)) continue
     const manifest = record(read(candidate.path))
     if (!manifest) continue
     if (candidate.format === 'agent-plugins') {
@@ -53,6 +58,13 @@ export function choosePluginManifest(read: (relativePath: string) => unknown): P
     return { ...candidate, manifest }
   }
   return undefined
+}
+
+/** What Codex reads of a plugin that also has a manifest for Claude; undefined
+ *  where both programs read the same one. */
+export function codexPluginManifest(read: ReadManifest): PluginManifestChoice | undefined {
+  const own = choosePluginManifest(read, ['agent-plugins', 'codex'])
+  return own && !own.error && choosePluginManifest(read)?.format === 'claude' ? own : undefined
 }
 
 /** Manifest fields a plugin can declare that Bridge does not carry to any engine. */

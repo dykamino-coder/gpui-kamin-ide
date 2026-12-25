@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { executeHook, localizeHookPayload, resolveHookCwd, type HookExecuteRequest } from './executor'
 
 function request(overrides: Partial<HookExecuteRequest>): HookExecuteRequest {
@@ -20,6 +20,23 @@ function request(overrides: Partial<HookExecuteRequest>): HookExecuteRequest {
 }
 
 describe('client hook executor', () => {
+  it('gives the names of Codex only to its hooks and to a plugin without a manifest for Claude', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-plugin-'))
+    vi.stubEnv('KBRIDGE_HOME', path.join(root, 'home'))
+    try {
+      const names = async (engine: string) => (await executeHook(request({
+        engine, pluginId: 'both@shop', command: 'node', args: ['-p', '[process.env.PLUGIN_ROOT, process.argv[1]].join("|")', '${PLUGIN_ROOT}'],
+      }), undefined, { verifiedPluginRoot: root })).stdout.trim()
+      expect(await names('claude')).toBe(`${root}|${root}`)
+      fs.mkdirSync(path.join(root, '.claude-plugin'))
+      fs.writeFileSync(path.join(root, '.claude-plugin/plugin.json'), '{"name":"both"}')
+      expect(await names('claude')).toBe('|${PLUGIN_ROOT}')
+      expect(await names('codex')).toBe(`${root}|${root}`)
+    } finally {
+      vi.unstubAllEnvs()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
   it.each(['script', 'executable'])('reports a missing SessionStart %s without waiting for the hook timeout', async kind => {
     const missing = path.join(os.tmpdir(), 'missing-startup-' + process.pid + '.cjs')
     const result = await executeHook(request({

@@ -4,60 +4,7 @@ import { toolsForRoute } from '@kamin/bridge-contracts/client-tools'
 import { bridgeStatePath } from '../bridge-state'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { readText, safeResolve } from './plugin-files'
-
-export type HookSettings = Record<string, unknown[]>
-
-function mergeHooks(target: HookSettings, source: unknown): void {
-  if (!source || typeof source !== 'object' || Array.isArray(source)) return
-  const obj = source as Record<string, unknown>
-  const hooks =
-    obj.hooks && typeof obj.hooks === 'object' && !Array.isArray(obj.hooks)
-      ? (obj.hooks as Record<string, unknown>)
-      : obj
-  for (const [event, matchers] of Object.entries(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    target[event] = [...(target[event] ?? []), ...matchers]
-  }
-}
-
-async function readHookFile(filePath: string): Promise<unknown> {
-  const raw = await readText(filePath)
-  if (raw === undefined) return null
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
-}
-
-export async function collectPluginHooks(pluginRoot: string, manifest: Record<string, unknown>): Promise<HookSettings> {
-  const out: HookSettings = {}
-  const seen = new Set<string>()
-  const addPath = async (ref: string): Promise<void> => {
-    const filePath = safeResolve(pluginRoot, ref)
-    if (!filePath || seen.has(filePath)) return
-    seen.add(filePath)
-    mergeHooks(out, await readHookFile(filePath))
-  }
-
-  // Canonical current path plus legacy paths supported by older bridge builds.
-  await addPath('hooks/hooks.json')
-  await addPath('hooks.json')
-  await addPath('.claude-plugin/hooks.json')
-
-  const spec = manifest.hooks
-  if (typeof spec === 'string') await addPath(spec)
-  else if (Array.isArray(spec)) {
-    for (const item of spec) {
-      if (typeof item === 'string') await addPath(item)
-      else mergeHooks(out, item)
-    }
-  } else {
-    mergeHooks(out, spec)
-  }
-  return out
-}
+import { collectPluginHooks, type HookSettings } from '../plugins/hook-declarations'
 
 export function hashPluginHook(event: string, matcher: string | undefined, handler: unknown): string {
   return crypto.createHash('sha256').update(JSON.stringify({ event, matcher, handler })).digest('hex').slice(0, 16)
@@ -103,7 +50,7 @@ export async function scopedToolHookPlugins(cwd?: string) {
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
       const hooks = rewritePluginMcpMatchers(
         plugin.name,
-        filterApprovedHooks(plugin.key, await collectPluginHooks(plugin.installPath, manifest)),
+        filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)),
       )
       return { id: plugin.key, sourceRoot: plugin.installPath, hooks }
     }),

@@ -4,14 +4,14 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { bridgeHome } from '../bridge-home'
-import { updateOwnMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
+import { knownMarketplaces, updateOwnMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
 import { displaySource } from '../marketplace/url-auth'
 import { readOwn, writeOwn } from '../own-files'
 import { cacheParent } from '../plugins/cache-paths'
 import { pluginDependencies } from '../plugins/dependencies'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
-import { collectPluginHooks } from '../sync/plugin-hooks'
+import { collectPluginHooks } from '../plugins/hook-declarations'
 import { assertValidName } from '../validators'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 import { copyTree } from './tree'
@@ -36,7 +36,7 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
   return Object.entries(theirs).flatMap(([name, entry]): Found[] => {
     if (!isObject(entry) || !isObject(entry.source)) return []
     const shown = displaySource(entry.source)
-    const own = objectOf(field(readOwn('knownMarketplaces'), name))
+    const own = objectOf(field(knownMarketplaces(), name))
     return [{
       kind: 'marketplace', id: name, name, description: String(shown.repo ?? shown.url ?? shown.path ?? ''),
       theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
@@ -103,7 +103,7 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
     ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
   ]
-  const hooks = Object.keys(await collectPluginHooks(rows[0]!.installPath, manifest))
+  const hooks = Object.keys(collectPluginHooks(rows[0]!.installPath, manifest))
   const [here, there] = [own[0]?.version, rows[0]!.version]
   return {
     kind: 'plugin', id, name, needs: wanted, ...(hooks.length ? { hooks } : {}),

@@ -272,14 +272,14 @@ var init_shell_storage = __esm({
 });
 
 // ../packages/host/main/utils/where-on-path.ts
-async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = process.cwd()) {
+async function whereOnPath(command, env4 = process.env, list2 = listFiles, cwd = process.cwd()) {
   if (!command || /[\\/:*?"<>|]/.test(command)) return null;
   const pathext = (envValue(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim().toLowerCase()).filter(Boolean);
   const lower = command.toLowerCase();
   const names2 = [...pathext.some((ext) => lower.endsWith(ext)) ? [lower] : [], ...pathext.map((ext) => lower + ext)];
   const dirs = [cwd, ...(envValue(env4, "PATH") ?? "").split(";")].map((dir) => dir.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
   const matches2 = [...new Set(dirs)].map(async (dir) => {
-    const entries3 = await sharedListing(list, dir);
+    const entries3 = await sharedListing(list2, dir);
     let best = names2.length;
     let found;
     for (const entry of entries3) {
@@ -297,13 +297,13 @@ async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = 
   }
   return null;
 }
-function sharedListing(list, dir) {
-  let paths2 = pending.get(list);
-  if (!paths2) pending.set(list, paths2 = /* @__PURE__ */ new Map());
+function sharedListing(list2, dir) {
+  let paths2 = pending.get(list2);
+  if (!paths2) pending.set(list2, paths2 = /* @__PURE__ */ new Map());
   const key2 = import_node_path3.default.win32.resolve(dir);
   const active3 = paths2.get(key2);
   if (active3) return active3;
-  const task = Promise.resolve().then(() => list(dir)).catch(() => []).finally(() => paths2.delete(key2));
+  const task = Promise.resolve().then(() => list2(dir)).catch(() => []).finally(() => paths2.delete(key2));
   paths2.set(key2, task);
   return task;
 }
@@ -762,8 +762,8 @@ async function onlyAdoptedZombies(group, until) {
     if (await (0, import_promises.readlink)("/proc/self") !== "1") return false;
     const mounts = await (0, import_promises.readFile)("/proc/self/mounts", "utf8");
     if (!/^\S+ \/proc proc /m.test(mounts) || mounts.includes("hidepid=")) return false;
-    const list = async () => (await (0, import_promises.readdir)("/proc")).filter((name) => /^\d+$/.test(name));
-    const pids = await list();
+    const list2 = async () => (await (0, import_promises.readdir)("/proc")).filter((name) => /^\d+$/.test(name));
+    const pids = await list2();
     if (pids.length > 512) return false;
     let found = false;
     for (let i = 0; i < pids.length; i += 16) {
@@ -779,7 +779,7 @@ async function onlyAdoptedZombies(group, until) {
       }
     }
     if (!found) return false;
-    const current2 = await list();
+    const current2 = await list2();
     return Date.now() < until && current2.length === pids.length && current2.every((id, i) => id === pids[i]);
   } catch {
     return false;
@@ -1130,30 +1130,171 @@ var init_bridge_home = __esm({
   }
 });
 
+// ../packages/host/main/plugins/json-file.ts
+function parsed(file, text7) {
+  const value2 = JSON.parse(text7.replace(/^\uFEFF/, ""));
+  told.delete(file);
+  return value2;
+}
+function unread(file, error) {
+  if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return null;
+  const reason = error instanceof SyntaxError ? "it is not valid JSON" : error.code ?? "unknown error";
+  if (told.get(file) !== reason) {
+    told.set(file, reason);
+    console.warn(`[plugins] ${file} cannot be read: ${reason}`);
+  }
+  return null;
+}
+function readPluginJson(file) {
+  if (!file) return null;
+  try {
+    return parsed(file, import_fs.default.readFileSync(file, "utf-8"));
+  } catch (error) {
+    return unread(file, error);
+  }
+}
+var import_fs, told, readPluginJsonAsync;
+var init_json_file = __esm({
+  "../packages/host/main/plugins/json-file.ts"() {
+    "use strict";
+    import_fs = __toESM(require("fs"), 1);
+    told = /* @__PURE__ */ new Map();
+    readPluginJsonAsync = (file) => import_fs.default.promises.readFile(file, "utf-8").then((text7) => parsed(file, text7)).catch((error) => unread(file, error));
+  }
+});
+
+// ../packages/host/main/plugins/installed.ts
+function installedPluginRows() {
+  const list2 = fields(readPluginJson(bridgeHome().installedPlugins));
+  if ((list2.version ?? 2) !== 2) return {};
+  return Object.fromEntries(Object.entries(fields(list2.plugins)).filter(([, entries3]) => Array.isArray(entries3)).map(([id, entries3]) => [id, entries3.map(fields)]));
+}
+function pluginSwitches() {
+  return new Map(Object.entries(fields(readPluginJson(bridgeHome().settings)?.enabledPlugins)).filter((one) => typeof one[1] === "boolean"));
+}
+function savedPluginOptions(id, read = readPluginJson) {
+  const { settings: settings3, credentials } = bridgeHome();
+  return { options: fields(read(settings3)?.pluginConfigs?.[id]?.options), secrets: fields(read(credentials)?.pluginSecrets?.[id]) };
+}
+var fields, installedPluginDir;
+var init_installed = __esm({
+  "../packages/host/main/plugins/installed.ts"() {
+    "use strict";
+    init_bridge_home();
+    init_json_file();
+    fields = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : {};
+    installedPluginDir = (id) => installedPluginRows()[id]?.[0]?.installPath || "";
+  }
+});
+
+// ../packages/host/main/plugins/plugin-id.ts
+function splitPluginId(id) {
+  const at2 = id.lastIndexOf("@");
+  return at2 > 0 ? { name: id.slice(0, at2), marketplace: id.slice(at2 + 1) } : { name: id, marketplace: "" };
+}
+var import_path2, pluginDataDir;
+var init_plugin_id = __esm({
+  "../packages/host/main/plugins/plugin-id.ts"() {
+    "use strict";
+    import_path2 = __toESM(require("path"), 1);
+    init_bridge_home();
+    pluginDataDir = (id) => import_path2.default.join(bridgeHome().pluginData, id.replace(/[^a-zA-Z0-9\-_]/g, "-"));
+  }
+});
+
+// ../packages/host/main/validators.ts
+function assertValidName(s, field2) {
+  if (typeof s !== "string" || /^\.+$/.test(s) || !VALID_NAME.test(s)) throw new Error(`Invalid ${field2}: ${s}`);
+}
+function assertValidGitUrl(u) {
+  if (typeof u !== "string" || !VALID_GIT_URL.test(u)) throw new Error("Invalid git URL");
+}
+function assertAbsolutePath(p, field2) {
+  if (typeof p !== "string" || !import_path3.default.isAbsolute(p)) throw new Error(`Invalid ${field2}: ${p}`);
+}
+var import_path3, VALID_NAME, VALID_GIT_URL;
+var init_validators = __esm({
+  "../packages/host/main/validators.ts"() {
+    "use strict";
+    import_path3 = __toESM(require("path"), 1);
+    VALID_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+    VALID_GIT_URL = /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)[A-Za-z0-9._\-\/:@+%~]{4,512}(\.git)?$/;
+  }
+});
+
+// ../packages/host/main/marketplace/rebuild.ts
+function originOf(checkout) {
+  const config = import_node_fs7.default.readFileSync(import_node_path7.default.join(checkout, ".git", "config"), "utf8");
+  const origin = config.split(/^\s*(?=\[)/m).find((section) => /^\[remote "origin"\]/i.test(section));
+  return /^\s*url\s*=\s*"?([^"\r\n]*?)"?\s*$/im.exec(origin ?? "")?.[1];
+}
+function sourceOf(url) {
+  const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1];
+  return repo ? { source: "github", repo } : { source: "git", url };
+}
+function marketplacesIn(folder) {
+  const found = [];
+  for (const name of import_node_fs7.default.existsSync(folder) ? import_node_fs7.default.readdirSync(folder) : []) {
+    const installLocation = import_node_path7.default.join(folder, name);
+    try {
+      assertValidName(name, "marketplace name");
+      if (name.startsWith(".")) continue;
+      const url = originOf(installLocation);
+      if (url) found.push([name, { source: sourceOf(url), installLocation, lastUpdated: import_node_fs7.default.statSync(import_node_path7.default.join(installLocation, ".git")).mtime.toISOString() }]);
+    } catch {
+    }
+  }
+  return Object.fromEntries(found);
+}
+function lostMarketplaces(pluginIds, found) {
+  const used = new Set(pluginIds.map((id) => splitPluginId(id).marketplace));
+  return [...used].filter((name) => name && name !== "local" && !Object.hasOwn(found, name));
+}
+function restoredMarketplaces() {
+  const value2 = marketplacesIn(bridgeHome().marketplaces);
+  const lost = lostMarketplaces(Object.keys(installedPluginRows()), value2);
+  return {
+    value: Object.keys(value2).length ? value2 : void 0,
+    text: lost.length ? `Plugins you installed come from marketplaces that were not found: ${lost.join(", ")}. Add them again to update these plugins.` : void 0
+  };
+}
+var import_node_fs7, import_node_path7;
+var init_rebuild = __esm({
+  "../packages/host/main/marketplace/rebuild.ts"() {
+    "use strict";
+    import_node_fs7 = __toESM(require("node:fs"), 1);
+    import_node_path7 = __toESM(require("node:path"), 1);
+    init_bridge_home();
+    init_installed();
+    init_plugin_id();
+    init_validators();
+  }
+});
+
 // ../packages/host/main/durable-file.ts
 function writeFileDurably(file, data) {
-  import_fs.default.mkdirSync(import_path2.default.dirname(file), { recursive: true });
+  import_fs2.default.mkdirSync(import_path4.default.dirname(file), { recursive: true });
   const temporary = `${file}.${(0, import_crypto.randomUUID)()}.tmp`;
   try {
-    const descriptor = import_fs.default.openSync(temporary, "wx", 384);
+    const descriptor = import_fs2.default.openSync(temporary, "wx", 384);
     try {
-      import_fs.default.writeFileSync(descriptor, data, "utf-8");
-      import_fs.default.fsyncSync(descriptor);
+      import_fs2.default.writeFileSync(descriptor, data, "utf-8");
+      import_fs2.default.fsyncSync(descriptor);
     } finally {
-      import_fs.default.closeSync(descriptor);
+      import_fs2.default.closeSync(descriptor);
     }
-    import_fs.default.renameSync(temporary, file);
+    import_fs2.default.renameSync(temporary, file);
     if (process.platform !== "win32") {
-      const directory = import_fs.default.openSync(import_path2.default.dirname(file), "r");
+      const directory = import_fs2.default.openSync(import_path4.default.dirname(file), "r");
       try {
-        import_fs.default.fsyncSync(directory);
+        import_fs2.default.fsyncSync(directory);
       } finally {
-        import_fs.default.closeSync(directory);
+        import_fs2.default.closeSync(directory);
       }
     }
   } finally {
     try {
-      import_fs.default.rmSync(temporary, { force: true });
+      import_fs2.default.rmSync(temporary, { force: true });
     } catch {
     }
   }
@@ -1161,7 +1302,7 @@ function writeFileDurably(file, data) {
 function readJsonFile(file) {
   let raw;
   try {
-    raw = import_fs.default.readFileSync(file, "utf-8");
+    raw = import_fs2.default.readFileSync(file, "utf-8");
   } catch (error) {
     if (error.code === "ENOENT") return void 0;
     throw new UnreadableStateError(file, error);
@@ -1169,32 +1310,35 @@ function readJsonFile(file) {
   try {
     return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch {
-    throw new UnreadableStateError(file, new Error("it is not valid JSON"));
+    throw new UnreadableStateError(file, new Error("it is not valid JSON"), true);
   }
 }
 function keepUnreadable(file) {
   const target = `${file}.unreadable-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
   try {
-    import_fs.default.renameSync(file, target);
+    import_fs2.default.renameSync(file, target);
     return target;
   } catch {
     return void 0;
   }
 }
-var import_fs, import_path2, import_crypto, UnreadableStateError;
+var import_fs2, import_path4, import_crypto, UnreadableStateError;
 var init_durable_file = __esm({
   "../packages/host/main/durable-file.ts"() {
     "use strict";
-    import_fs = __toESM(require("fs"), 1);
-    import_path2 = __toESM(require("path"), 1);
+    import_fs2 = __toESM(require("fs"), 1);
+    import_path4 = __toESM(require("path"), 1);
     import_crypto = require("crypto");
     UnreadableStateError = class extends Error {
-      constructor(file, cause) {
-        super(`${import_path2.default.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
+      /** `damaged`: it was read, and what is in it is no state. */
+      constructor(file, cause, damaged = false) {
+        super(`${import_path4.default.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
         this.file = file;
+        this.damaged = damaged;
         this.name = "UnreadableStateError";
       }
       file;
+      damaged;
     };
   }
 });
@@ -1256,23 +1400,26 @@ async function tell(text7) {
   const { humanWindow: humanWindow2 } = await Promise.resolve().then(() => (init_human_window(), human_window_exports));
   await humanWindow2.showWarningMessage(text7);
 }
-var import_fs2, import_path3, SettingsFile;
+var import_fs3, import_path5, SettingsFile;
 var init_settings_file = __esm({
   "../packages/host/main/settings-file.ts"() {
     "use strict";
-    import_fs2 = __toESM(require("fs"), 1);
-    import_path3 = __toESM(require("path"), 1);
+    import_fs3 = __toESM(require("fs"), 1);
+    import_path5 = __toESM(require("path"), 1);
     init_durable_file();
     SettingsFile = class {
-      /** `lost`: what the user has to do again, in a sentence of its own. */
-      constructor(file, lost, replaceable = true) {
+      /** `lost`: what the user has to do again, in a sentence of its own.
+       *  `restore`: for a file whose content can be made again from elsewhere. */
+      constructor(file, lost, replaceable = true, restore) {
         this.file = file;
         this.lost = lost;
         this.replaceable = replaceable;
+        this.restore = restore;
       }
       file;
       lost;
       replaceable;
+      restore;
       /** What the last read could not read. */
       inTheWay = false;
       told = false;
@@ -1281,24 +1428,32 @@ var init_settings_file = __esm({
         try {
           const value2 = readJsonFile(this.file);
           if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
-            throw new UnreadableStateError(this.file, new Error("unexpected content"));
+            throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
           this.inTheWay = this.told = false;
           return value2;
         } catch (error) {
           this.inTheWay = true;
-          if (!this.told) {
-            this.told = true;
-            console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`);
-            void tell(`Bridge could not read ${import_path3.default.basename(this.file)}. ${this.lost}${this.replaceable ? " The next change keeps the old file beside the new one." : ""}`).catch(() => {
-            });
+          const restored = error instanceof UnreadableStateError && error.damaged ? this.restore?.() : void 0;
+          if (!this.told) console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`);
+          if (restored?.value && this.write(restored.value)) {
+            this.say(`Bridge could not read ${import_path5.default.basename(this.file)} and made it again. ${restored.text ?? ""} The old file is kept beside it.`);
+            return restored.value;
           }
+          this.say(`Bridge could not read ${import_path5.default.basename(this.file)}. ${restored?.text ?? this.lost}${this.replaceable ? " The next change keeps the old file beside the new one." : ""}`);
           return "unreadable";
         }
+      }
+      /** Once, until the file is read again. */
+      say(text7) {
+        if (this.told) return;
+        this.told = true;
+        void tell(text7.replaceAll("  ", " ")).catch(() => {
+        });
       }
       /** Throws when the file did not reach the disk. */
       save(value2) {
         if (!this.replaceable && this.read() === "unreadable") throw new Error(`mend or delete ${this.file} first`);
-        if (this.inTheWay && import_fs2.default.existsSync(this.file) && !keepUnreadable(this.file))
+        if (this.inTheWay && import_fs3.default.existsSync(this.file) && !keepUnreadable(this.file))
           throw new Error("the unreadable file could not be moved aside");
         this.inTheWay = false;
         writeFileDurably(this.file, JSON.stringify(value2, null, 2));
@@ -1309,7 +1464,7 @@ var init_settings_file = __esm({
           this.save(value2);
           return true;
         } catch (error) {
-          console.error(`[bridge] ${import_path3.default.basename(this.file)} was not saved:`, error instanceof Error ? error.message : error);
+          console.error(`[bridge] ${import_path5.default.basename(this.file)} was not saved:`, error instanceof Error ? error.message : error);
           return false;
         }
       }
@@ -1321,7 +1476,7 @@ var init_settings_file = __esm({
 function ownFile(name) {
   const file = bridgeHome()[name];
   let kept2 = files.get(file);
-  if (!kept2) files.set(file, kept2 = new SettingsFile(file, LOST[name], name !== "settings"));
+  if (!kept2) files.set(file, kept2 = new SettingsFile(file, LOST[name], name !== "settings", name === "knownMarketplaces" ? restoredMarketplaces : void 0));
   return kept2;
 }
 function readOwn(name) {
@@ -1333,15 +1488,16 @@ function writeOwn(name, value2) {
   try {
     target.save(value2);
   } catch (error) {
-    throw new Error(`${import_path4.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
+    throw new Error(`${import_path6.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
   }
 }
-var import_path4, LOST, files;
+var import_path6, LOST, files;
 var init_own_files = __esm({
   "../packages/host/main/own-files.ts"() {
     "use strict";
-    import_path4 = __toESM(require("path"), 1);
+    import_path6 = __toESM(require("path"), 1);
     init_bridge_home();
+    init_rebuild();
     init_settings_file();
     LOST = {
       settings: "Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.",
@@ -1376,9 +1532,10 @@ function agentPluginSchemaStatus(value2) {
   if (AGENT_PLUGIN_SCHEMAS.includes(schema2)) return "supported";
   return schema2.startsWith(AGENT_PLUGIN_SCHEMA_PREFIX) ? "unsupported" : "unrelated";
 }
-function choosePluginManifest(read2) {
+function choosePluginManifest(read, among = ["claude", "agent-plugins", "codex", "cursor"]) {
   for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
-    const manifest = record(read2(candidate.path));
+    if (!among.includes(candidate.format)) continue;
+    const manifest = record(read(candidate.path));
     if (!manifest) continue;
     if (candidate.format === "agent-plugins") {
       const status = agentPluginSchemaStatus(manifest);
@@ -1391,6 +1548,10 @@ function choosePluginManifest(read2) {
   }
   return void 0;
 }
+function codexPluginManifest(read) {
+  const own = choosePluginManifest(read, ["agent-plugins", "codex"]);
+  return own && !own.error && choosePluginManifest(read)?.format === "claude" ? own : void 0;
+}
 function record(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
@@ -1401,100 +1562,395 @@ var init_plugin_manifest = __esm({
     AGENT_PLUGIN_SCHEMAS = ["https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"];
     AGENT_PLUGIN_SCHEMA_PREFIX = "https://agent-plugins.org/schemas/";
     PLUGIN_MANIFEST_CANDIDATES = [
+      { path: ".claude-plugin/plugin.json", format: "claude" },
       { path: "plugin.json", format: "agent-plugins" },
       { path: ".codex-plugin/plugin.json", format: "codex" },
-      { path: ".claude-plugin/plugin.json", format: "claude" },
       { path: ".cursor-plugin/plugin.json", format: "cursor" }
     ];
     PLUGIN_MARKETPLACE_CANDIDATES = [
+      ".claude-plugin/marketplace.json",
       ".agents/plugins/marketplace.json",
       ".agents/plugins/api_marketplace.json",
-      ".claude-plugin/marketplace.json",
       ".cursor-plugin/marketplace.json"
     ];
   }
 });
 
 // ../packages/host/main/plugins/manifest-file.ts
-function parse(raw) {
-  try {
-    return JSON.parse(raw.replace(/^\uFEFF/, ""));
-  } catch {
-    return void 0;
-  }
-}
 function pluginFileReader(pluginRoot) {
   const seen = /* @__PURE__ */ new Map();
   return (relative) => {
     if (!seen.has(relative)) {
-      const file = import_node_path7.default.join(pluginRoot, relative);
-      let value2;
-      if (import_node_fs7.default.existsSync(file)) {
-        try {
-          value2 = parse(import_node_fs7.default.readFileSync(file, "utf8"));
-        } catch {
-          value2 = void 0;
-        }
-      }
-      seen.set(relative, value2);
+      const file = import_node_path8.default.join(pluginRoot, relative);
+      seen.set(relative, import_node_fs8.default.existsSync(file) ? readPluginJson(file) ?? void 0 : void 0);
     }
     return seen.get(relative);
   };
 }
-function findPluginManifest(pluginRoot, read2 = pluginFileReader(pluginRoot)) {
-  const choice = choosePluginManifest(read2);
-  return choice && { ...choice, file: import_node_path7.default.join(pluginRoot, choice.path) };
+function findPluginManifest(pluginRoot, read = pluginFileReader(pluginRoot)) {
+  const choice = choosePluginManifest(read);
+  return choice && { ...choice, file: import_node_path8.default.join(pluginRoot, choice.path) };
 }
-function pluginManifestObject(pluginRoot) {
-  const choice = findPluginManifest(pluginRoot);
-  return choice && !choice.error ? choice.manifest : void 0;
+function completed(pluginRoot, read) {
+  const choice = choosePluginManifest(read);
+  if (!choice || choice.error) return void 0;
+  const { manifest } = choice;
+  const codex = codexPluginManifest(read)?.manifest;
+  if (!codex) return manifest;
+  return {
+    ...manifest,
+    ...codex.mcpServers === void 0 ? {} : { mcpServers: [...list(codex.mcpServers), ...list(manifest.mcpServers)] },
+    ...codex.skills === void 0 || manifest.skills !== void 0 || import_node_fs8.default.existsSync(import_node_path8.default.join(pluginRoot, "skills")) ? {} : { skills: codex.skills }
+  };
+}
+function pluginManifestObject(pluginRoot, read = pluginFileReader(pluginRoot)) {
+  return completed(pluginRoot, read);
 }
 async function pluginManifestObjectAsync(pluginRoot) {
   const values2 = /* @__PURE__ */ new Map();
-  for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
-    const file = import_node_path7.default.join(pluginRoot, candidate.path);
-    if (!import_node_fs7.default.existsSync(import_node_path7.default.dirname(file))) continue;
-    values2.set(candidate.path, parse(await import_node_fs7.default.promises.readFile(file, "utf8").catch(() => "")));
-    const choice = choosePluginManifest((relative) => values2.get(relative));
-    if (choice) return choice.error ? void 0 : choice.manifest;
-  }
-  return void 0;
+  await Promise.all(PLUGIN_MANIFEST_CANDIDATES.map(async (candidate) => {
+    const file = import_node_path8.default.join(pluginRoot, candidate.path);
+    if (!import_node_fs8.default.existsSync(import_node_path8.default.dirname(file))) return;
+    values2.set(candidate.path, await readPluginJsonAsync(file));
+  }));
+  return completed(pluginRoot, (relative) => values2.get(relative));
 }
 function hasPluginManifest(pluginRoot) {
-  return PLUGIN_MANIFEST_CANDIDATES.some((c) => import_node_fs7.default.existsSync(import_node_path7.default.join(pluginRoot, c.path)));
+  return PLUGIN_MANIFEST_CANDIDATES.some((c) => import_node_fs8.default.existsSync(import_node_path8.default.join(pluginRoot, c.path)));
 }
-function findMarketplaceFile(root) {
-  for (const relative of PLUGIN_MARKETPLACE_CANDIDATES) {
-    const file = import_node_path7.default.join(root, relative);
-    if (import_node_fs7.default.existsSync(file)) return file;
-  }
-  return void 0;
+function marketplaceFiles(root) {
+  return PLUGIN_MARKETPLACE_CANDIDATES.map((relative) => import_node_path8.default.join(root, relative)).filter((file) => import_node_fs8.default.existsSync(file));
 }
-var import_node_fs7, import_node_path7;
+var import_node_fs8, import_node_path8, list;
 var init_manifest_file = __esm({
   "../packages/host/main/plugins/manifest-file.ts"() {
     "use strict";
-    import_node_fs7 = __toESM(require("node:fs"), 1);
-    import_node_path7 = __toESM(require("node:path"), 1);
+    import_node_fs8 = __toESM(require("node:fs"), 1);
+    import_node_path8 = __toESM(require("node:path"), 1);
     init_plugin_manifest();
+    init_json_file();
+    list = (value2) => value2 === void 0 ? [] : Array.isArray(value2) ? value2 : [value2];
+  }
+});
+
+// ../packages/host/main/marketplace/checkout.ts
+async function publishCheckout(target, populate) {
+  const parent = import_path7.default.dirname(target);
+  await import_fs4.default.promises.mkdir(parent, { recursive: true });
+  if (import_fs4.default.lstatSync(parent).isSymbolicLink()) throw new Error("Linked checkout directory");
+  if (import_fs4.default.lstatSync(target, { throwIfNoEntry: false })) throw new Error("Checkout directory already exists");
+  const temporary = await import_fs4.default.promises.mkdtemp(import_path7.default.join(parent, ".bridge-clone-"));
+  try {
+    await populate(temporary);
+    if (import_fs4.default.lstatSync(target, { throwIfNoEntry: false })) throw new Error("Checkout appeared during clone");
+    await import_fs4.default.promises.rename(temporary, target);
+  } catch (error) {
+    await import_fs4.default.promises.rm(temporary, { recursive: true, force: true });
+    throw error;
+  }
+}
+var import_fs4, import_path7;
+var init_checkout = __esm({
+  "../packages/host/main/marketplace/checkout.ts"() {
+    "use strict";
+    import_fs4 = __toESM(require("fs"), 1);
+    import_path7 = __toESM(require("path"), 1);
+  }
+});
+
+// ../packages/host/main/marketplace/url-auth.ts
+function applyAuthToUrl(url, auth) {
+  let parsed2;
+  try {
+    parsed2 = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed2.protocol !== "http:" && parsed2.protocol !== "https:") return url;
+  parsed2.username = encodeURIComponent(auth.username);
+  parsed2.password = encodeURIComponent(auth.token);
+  return parsed2.toString();
+}
+function redactUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.password) u.password = "***";
+    return u.toString();
+  } catch {
+    return redactUrlsInText(url);
+  }
+}
+function redactUrlsInText(text7) {
+  return text7.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
+}
+function sourceUrl(source = {}) {
+  if (source.source === "github" && typeof source.repo === "string") return `https://github.com/${source.repo}.git`;
+  return source.source !== "directory" && typeof source.url === "string" ? source.url : "";
+}
+function displaySource(source) {
+  return typeof source.url === "string" ? { ...source, url: redactUrl(source.url) } : source;
+}
+var init_url_auth = __esm({
+  "../packages/host/main/marketplace/url-auth.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/host/main/lib/git-async.ts
+function runGit(args, opts = {}) {
+  const spawnOpts = {
+    cwd: opts.cwd,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: opts.env ?? {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_ASKPASS: ""
+    }
+  };
+  return new Promise((resolve2, reject) => {
+    const proc = (0, import_child_process2.spawn)("git", args, spawnOpts);
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timeout = opts.timeoutMs ? setTimeout(() => {
+      timedOut = true;
+      try {
+        proc.kill("SIGKILL");
+      } catch {
+      }
+    }, opts.timeoutMs) : null;
+    proc.stdout?.on("data", (d) => {
+      stdout += d.toString("utf-8");
+    });
+    proc.stderr?.on("data", (d) => {
+      stderr += d.toString("utf-8");
+    });
+    proc.on("error", (err) => {
+      if (timeout) clearTimeout(timeout);
+      const e = err;
+      e.stdout = stdout;
+      e.stderr = stderr;
+      e.code = null;
+      e.signal = null;
+      reject(e);
+    });
+    proc.on("close", (code, signal) => {
+      if (timeout) clearTimeout(timeout);
+      if (timedOut) {
+        const err2 = new Error(`git ${args.join(" ")} timed out after ${opts.timeoutMs}ms`);
+        err2.stdout = stdout;
+        err2.stderr = stderr;
+        err2.code = code;
+        err2.signal = signal;
+        return reject(err2);
+      }
+      if (code === 0) return resolve2({ stdout, stderr, code: 0 });
+      const err = new Error(`git exited with code ${code}: ${stderr.slice(0, 500)}`);
+      err.stdout = stdout;
+      err.stderr = stderr;
+      err.code = code;
+      err.signal = signal;
+      reject(err);
+    });
+  });
+}
+var import_child_process2;
+var init_git_async = __esm({
+  "../packages/host/main/lib/git-async.ts"() {
+    "use strict";
+    import_child_process2 = require("child_process");
+  }
+});
+
+// ../packages/host/main/plugins/source.ts
+function inside(root, folder) {
+  const dir = import_path8.default.resolve(root, folder);
+  const relative = import_path8.default.relative(root, dir);
+  return import_path8.default.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + import_path8.default.sep) ? null : dir;
+}
+function marketplaceEntries(file) {
+  const root = text(file?.metadata?.pluginRoot);
+  const seen = /* @__PURE__ */ new Set();
+  const entries3 = [];
+  for (const row of Array.isArray(file?.plugins) ? file.plugins : []) {
+    if (typeof row?.name !== "string" || seen.has(row.name)) continue;
+    seen.add(row.name);
+    const bare = root && typeof row.source === "string" && /^[^./\\][^/\\]*$/.test(row.source);
+    entries3.push(bare ? { ...row, source: "./" + import_path8.default.posix.join(root, row.source) } : row);
+  }
+  return entries3;
+}
+function gitSource(src) {
+  const shorthand = src.source === "github" ? text(src.repo) : text(src.url);
+  const url = /^[\w.-]+\/[\w.-]+$/.test(shorthand) && src.source !== "url" ? `https://github.com/${shorthand}.git` : shorthand;
+  if (!url || url.startsWith("-")) return { kind: "unavailable", error: "The marketplace names no repository for this plugin" };
+  const revision3 = text(src.revision) || text(src.commit);
+  let ref2 = text(src.ref) || revision3;
+  let sha = text(src.sha);
+  const commit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+  if (src.sha !== void 0 && !commit.test(sha)) return { kind: "unavailable", error: "The marketplace pins this plugin to an invalid commit" };
+  if (!sha && commit.test(ref2)) {
+    sha = ref2;
+    ref2 = "";
+  }
+  if (ref2.startsWith("-")) return { kind: "unavailable", error: "Invalid plugin branch or tag" };
+  const subdir = import_path8.default.posix.normalize(text(src.path).replaceAll("\\", "/")).replace(/^\/+|\/+$/g, "") || ".";
+  if (subdir.startsWith("-") || subdir.includes(":") || subdir.split("/").includes("..")) {
+    return { kind: "unavailable", error: "Invalid plugin folder" };
+  }
+  if (src.source === "git-subdir" && subdir === ".") return { kind: "unavailable", error: "The marketplace names no folder for this plugin" };
+  return { kind: "git", url, ...ref2 ? { ref: ref2 } : {}, ...sha ? { sha: sha.toLowerCase() } : {}, ...subdir === "." ? {} : { subdir } };
+}
+function pluginSource(entry, baseDir) {
+  const src = entry?.source;
+  const folder = typeof src === "string" ? src : src?.source === "local" ? text(src.path) : void 0;
+  if (folder !== void 0) {
+    const dir = folder ? inside(baseDir, folder) : null;
+    return dir && import_fs5.default.existsSync(dir) ? { kind: "local", dir } : { kind: "unavailable", error: `Source path "${folder}" not found inside marketplace` };
+  }
+  if (src === void 0) return { kind: "local", dir: baseDir };
+  if (!src || typeof src !== "object") return { kind: "unavailable", error: "The marketplace gives this plugin no readable source" };
+  if (src.source === "directory" && typeof src.path === "string") {
+    const dir = import_path8.default.resolve(baseDir, src.path);
+    return import_fs5.default.existsSync(dir) ? { kind: "local", dir } : { kind: "unavailable", error: `Directory ${src.path} does not exist` };
+  }
+  if (["url", "git", "github", "git-subdir"].includes(src.source)) return gitSource(src);
+  return { kind: "unavailable", error: `Bridge cannot download plugins of the source type "${text(src.source) || "unknown"}"` };
+}
+function shippedDir(baseDir, name) {
+  const dir = import_path8.default.join(baseDir, "plugins", name);
+  return import_fs5.default.existsSync(dir) && !import_fs5.default.existsSync(import_path8.default.join(dir, ".git")) ? dir : null;
+}
+function presentPluginDir(entry, marketplaceName, baseDir) {
+  const source = pluginSource(entry, baseDir);
+  if (source.kind === "local") return source.dir;
+  if (source.kind !== "git" || !validName(entry.name)) return null;
+  const shipped = shippedDir(baseDir, entry.name);
+  if (shipped) return shipped;
+  if (!validName(marketplaceName)) return null;
+  const dir = import_path8.default.join(checkoutDir(marketplaceName, entry.name), source.subdir ?? "");
+  return import_fs5.default.existsSync(dir) ? dir : null;
+}
+function propagateMarketplaceAuth(pluginUrl, marketplaceName) {
+  try {
+    const plug = new URL(pluginUrl);
+    if (plug.protocol !== "http:" && plug.protocol !== "https:") return pluginUrl;
+    const mkt = new URL(sourceUrl(knownMarketplaces()[marketplaceName]?.source));
+    if (mkt.host !== plug.host) return pluginUrl;
+    if (!mkt.username && !mkt.password) return pluginUrl;
+    if (plug.username || plug.password) return pluginUrl;
+    plug.username = mkt.username;
+    plug.password = mkt.password;
+    return plug.toString();
+  } catch {
+    return pluginUrl;
+  }
+}
+async function checkOut(dir, source, url) {
+  const git2 = (...args) => runGit(args, { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS });
+  if (import_fs5.default.existsSync(import_path8.default.join(dir, ".git"))) await git2("remote", "set-url", "origin", url);
+  else {
+    await git2("init", "--quiet");
+    await git2("config", "core.longpaths", "true");
+    await git2("remote", "add", "origin", url);
+  }
+  const partial = source.subdir ? ["--filter=blob:none"] : [];
+  if (source.subdir) await git2("sparse-checkout", "set", "--cone", source.subdir);
+  const branch = source.ref ?? "HEAD";
+  try {
+    await git2("fetch", "--depth=1", ...partial, "origin", source.sha ?? branch);
+  } catch (error) {
+    if (!source.sha) throw error;
+    await git2("fetch", ...partial, "origin", branch);
+  }
+  await git2("checkout", "--quiet", "--detach", source.sha ?? "FETCH_HEAD");
+}
+function checkedOut(dir, source, url) {
+  const active3 = running.get(dir);
+  if (active3) return active3;
+  const work = (async () => {
+    if (!import_fs5.default.existsSync(dir)) await publishCheckout(dir, (temporary) => checkOut(temporary, source, url));
+    else if (!source.sha || await head(dir) !== source.sha) await checkOut(dir, source, url);
+    const revision3 = await head(dir);
+    if (source.sha && revision3 !== source.sha) throw new Error("The downloaded commit is not the one the marketplace pins");
+    return revision3;
+  })().finally(() => running.delete(dir));
+  running.set(dir, work);
+  return work;
+}
+async function resolvePluginSource(entry, marketplaceName, baseDir) {
+  const source = pluginSource(entry, baseDir);
+  if (source.kind === "local") return { dir: source.dir };
+  if (source.kind === "unavailable") return { dir: null, error: source.error };
+  if (!validName(entry.name) || !validName(marketplaceName)) return { dir: null, error: "Invalid plugin name" };
+  const shipped = shippedDir(baseDir, entry.name);
+  if (shipped) return { dir: shipped };
+  const root = checkoutDir(marketplaceName, entry.name);
+  try {
+    const revision3 = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName));
+    const dir = import_path8.default.join(root, source.subdir ?? "");
+    if (!import_fs5.default.existsSync(dir)) throw new Error(`The repository has no folder ${source.subdir}`);
+    return { dir, revision: revision3 };
+  } catch (err) {
+    const stderrRaw = typeof err?.stderr === "string" ? err.stderr : "";
+    const error = redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500);
+    const url = redactUrl(source.url);
+    console.error(`[plugins] download failed for ${entry.name} <${url}> ref=${source.sha ?? source.ref ?? "HEAD"}:`, error);
+    return { dir: null, error, url, ref: source.sha ?? source.ref };
+  }
+}
+var import_path8, import_fs5, FETCH_TIMEOUT_MS, text, validName, checkoutDir, head, running;
+var init_source = __esm({
+  "../packages/host/main/plugins/source.ts"() {
+    "use strict";
+    import_path8 = __toESM(require("path"), 1);
+    import_fs5 = __toESM(require("fs"), 1);
+    init_checkout();
+    init_bridge_home();
+    init_known_store();
+    init_url_auth();
+    init_git_async();
+    FETCH_TIMEOUT_MS = 12e4;
+    text = (value2) => typeof value2 === "string" ? value2.trim() : "";
+    validName = (name) => typeof name === "string" && !!name && !/[\\/:]/.test(name) && !/^[. ]+$/.test(name);
+    checkoutDir = (marketplace, name) => import_path8.default.join(bridgeHome().pluginSources, marketplace, name);
+    head = async (dir) => (await runGit(["rev-parse", "HEAD"], { cwd: dir, timeoutMs: 1e4 })).stdout.trim();
+    running = /* @__PURE__ */ new Map();
+  }
+});
+
+// ../packages/host/main/plugins/marketplace-file.ts
+function together(read) {
+  const files3 = read.filter(isCatalogue);
+  if (!files3.length) return null;
+  return { ...files3[0], plugins: marketplaceEntries({ plugins: files3.flatMap(marketplaceEntries) }) };
+}
+function requireMarketplace(root) {
+  const marketplace = readMarketplace(root);
+  if (!marketplace && marketplaceFiles(root).length) throw new Error("Expected a JSON object in marketplace.json");
+  return marketplace ?? { plugins: [] };
+}
+var isCatalogue, readMarketplace, readMarketplaceAsync;
+var init_marketplace_file = __esm({
+  "../packages/host/main/plugins/marketplace-file.ts"() {
+    "use strict";
+    init_manifest_file();
+    init_json_file();
+    init_source();
+    isCatalogue = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+    readMarketplace = (root) => together(root ? marketplaceFiles(root).map(readPluginJson) : []);
+    readMarketplaceAsync = async (root) => together(await Promise.all(marketplaceFiles(root).map(readPluginJsonAsync)));
   }
 });
 
 // ../packages/host/main/plugins/scan.ts
-async function read(file) {
-  try {
-    return JSON.parse(await import_promises2.default.readFile(file, "utf-8"));
-  } catch {
-    return null;
-  }
-}
-var import_promises2, PluginScan;
+var PluginScan;
 var init_scan = __esm({
   "../packages/host/main/plugins/scan.ts"() {
     "use strict";
-    import_promises2 = __toESM(require("node:fs/promises"), 1);
     init_known_store();
-    init_manifest_file();
+    init_marketplace_file();
     PluginScan = class {
       constructor(signal) {
         this.signal = signal;
@@ -1509,10 +1965,7 @@ var init_scan = __esm({
         this.signal?.throwIfAborted();
         const entries3 = /* @__PURE__ */ new Map();
         if (typeof root !== "string") return entries3;
-        const catalog = await read(findMarketplaceFile(root) ?? "");
-        for (const entry of Array.isArray(catalog?.plugins) ? catalog.plugins : []) {
-          if (typeof entry?.name === "string" && !entries3.has(entry.name)) entries3.set(entry.name, entry);
-        }
+        for (const entry of (await readMarketplaceAsync(root))?.plugins ?? []) entries3.set(entry.name, entry);
         return entries3;
       }
       async entry(name, market) {
@@ -1560,7 +2013,7 @@ function mergePluginDeclarations(pluginRoot, pluginName, entry, manifest) {
     if (merged !== void 0) effective[key2] = merged;
   }
   if (typeof entry?.defaultEnabled === "boolean") effective.defaultEnabled = entry.defaultEnabled;
-  effective.name = pluginName || manifest?.name || entry?.name || import_path5.default.basename(pluginRoot);
+  effective.name = pluginName || manifest?.name || entry?.name || import_path9.default.basename(pluginRoot);
   return effective;
 }
 async function readEffectivePluginManifest(pluginRoot, pluginName, marketplace, catalog = new PluginScan()) {
@@ -1574,113 +2027,42 @@ function readEffectivePluginManifestSync(pluginRoot, pluginName, marketplace) {
   const manifest = pluginManifestObject(pluginRoot) ?? null;
   let entry = null;
   if (marketplace && marketplace !== "local") {
-    try {
-      const root = knownMarketplaces()[marketplace]?.installLocation;
-      if (typeof root === "string") {
-        const catalog = JSON.parse(import_fs3.default.readFileSync(findMarketplaceFile(root) ?? "", "utf-8"));
-        const match = Array.isArray(catalog?.plugins) ? catalog.plugins.find((candidate) => candidate?.name === pluginName) : null;
-        if (match && typeof match === "object" && !Array.isArray(match)) entry = match;
-      }
-    } catch {
-    }
+    const plugins = readMarketplace(knownMarketplaces()[marketplace]?.installLocation)?.plugins ?? [];
+    entry = plugins.find((row) => row.name === pluginName) ?? null;
   }
   return mergePluginDeclarations(pluginRoot, pluginName, entry, manifest);
 }
 function pluginSkillRefs(root, manifest) {
-  const defaultSkills = import_path5.default.join(root, "skills");
-  const marketplaceRootSource = findMarketplaceFile(root) !== void 0;
-  const declared2 = typeof manifest.skills === "string" ? [manifest.skills] : manifest.skills;
+  const defaultSkills = import_path9.default.join(root, "skills");
+  const marketplaceRootSource = marketplaceFiles(root).length > 0;
+  const declared3 = typeof manifest.skills === "string" ? [manifest.skills] : manifest.skills;
   const skillsRefs = [
-    ...import_fs3.default.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== void 0) ? ["skills"] : [],
-    ...Array.isArray(declared2) ? declared2.filter((ref2) => typeof ref2 === "string") : []
+    ...import_fs6.default.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== void 0) ? ["skills"] : [],
+    ...Array.isArray(declared3) ? declared3.filter((ref2) => typeof ref2 === "string") : []
   ];
-  if (skillsRefs.length === 0 && import_fs3.default.existsSync(import_path5.default.join(root, "SKILL.md"))) {
+  if (skillsRefs.length === 0 && import_fs6.default.existsSync(import_path9.default.join(root, "SKILL.md"))) {
     skillsRefs.push("SKILL.md");
   }
   return skillsRefs;
 }
-var import_fs3, import_path5, ownManifest;
+var import_fs6, import_path9, ownManifest;
 var init_effective_manifest = __esm({
   "../packages/host/main/plugins/effective-manifest.ts"() {
     "use strict";
-    import_fs3 = __toESM(require("fs"), 1);
-    import_path5 = __toESM(require("path"), 1);
+    import_fs6 = __toESM(require("fs"), 1);
+    import_path9 = __toESM(require("path"), 1);
     init_known_store();
     init_manifest_file();
+    init_marketplace_file();
     init_scan();
     ownManifest = async (root) => await pluginManifestObjectAsync(root) ?? null;
-  }
-});
-
-// ../packages/host/main/plugins/json-file.ts
-function readPluginJson(file) {
-  if (!file) return null;
-  try {
-    const value2 = JSON.parse(import_fs4.default.readFileSync(file, "utf-8"));
-    told.delete(file);
-    return value2;
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return null;
-    const reason = error instanceof SyntaxError ? "it is not valid JSON" : error.code ?? "unknown error";
-    if (told.get(file) !== reason) {
-      told.set(file, reason);
-      console.warn(`[plugins] ${file} cannot be read: ${reason}`);
-    }
-    return null;
-  }
-}
-var import_fs4, told;
-var init_json_file = __esm({
-  "../packages/host/main/plugins/json-file.ts"() {
-    "use strict";
-    import_fs4 = __toESM(require("fs"), 1);
-    told = /* @__PURE__ */ new Map();
-  }
-});
-
-// ../packages/host/main/plugins/installed.ts
-function installedPluginRows() {
-  const list = fields(readPluginJson(bridgeHome().installedPlugins));
-  if ((list.version ?? 2) !== 2) return {};
-  return Object.fromEntries(Object.entries(fields(list.plugins)).filter(([, entries3]) => Array.isArray(entries3)).map(([id, entries3]) => [id, entries3.map(fields)]));
-}
-function pluginSwitches() {
-  return new Map(Object.entries(fields(readPluginJson(bridgeHome().settings)?.enabledPlugins)).filter((one) => typeof one[1] === "boolean"));
-}
-function savedPluginOptions(id, read2 = readPluginJson) {
-  const { settings: settings3, credentials } = bridgeHome();
-  return { options: fields(read2(settings3)?.pluginConfigs?.[id]?.options), secrets: fields(read2(credentials)?.pluginSecrets?.[id]) };
-}
-var fields, installedPluginDir;
-var init_installed = __esm({
-  "../packages/host/main/plugins/installed.ts"() {
-    "use strict";
-    init_bridge_home();
-    init_json_file();
-    fields = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : {};
-    installedPluginDir = (id) => installedPluginRows()[id]?.[0]?.installPath || "";
-  }
-});
-
-// ../packages/host/main/plugins/plugin-id.ts
-function splitPluginId(id) {
-  const at2 = id.lastIndexOf("@");
-  return at2 > 0 ? { name: id.slice(0, at2), marketplace: id.slice(at2 + 1) } : { name: id, marketplace: "" };
-}
-var import_path6, pluginDataDir;
-var init_plugin_id = __esm({
-  "../packages/host/main/plugins/plugin-id.ts"() {
-    "use strict";
-    import_path6 = __toESM(require("path"), 1);
-    init_bridge_home();
-    pluginDataDir = (id) => import_path6.default.join(bridgeHome().pluginData, id.replace(/[^a-zA-Z0-9\-_]/g, "-"));
   }
 });
 
 // ../packages/host/main/plugins/enabled.ts
 function installFor(rows2, cwd) {
   const present2 = rows2.filter((row) => row.installPath);
-  return present2.find((row) => cwd && typeof row.projectPath === "string" && import_path7.default.relative(cwd, row.projectPath) === "") ?? present2.find((row) => !row.projectPath && (!row.scope || row.scope === "user" || row.scope === "managed"));
+  return present2.find((row) => cwd && typeof row.projectPath === "string" && import_path10.default.relative(cwd, row.projectPath) === "") ?? present2.find((row) => !row.projectPath && (!row.scope || row.scope === "user" || row.scope === "managed"));
 }
 function installedPluginPaths(workspace4) {
   const out = /* @__PURE__ */ new Map();
@@ -1727,7 +2109,7 @@ async function listEnabledInstalledPlugins(workspace4, catalog) {
   const project = workspace4?.cwd ? projectClaudeDir(workspace4.cwd) : null;
   if (project) {
     for (const file of ["settings.json", "settings.local.json"]) {
-      const overrides = readPluginJson(import_path7.default.join(project, file))?.enabledPlugins;
+      const overrides = readPluginJson(import_path10.default.join(project, file))?.enabledPlugins;
       for (const [id, value2] of Object.entries(overrides ?? {})) {
         if (typeof value2 !== "boolean") continue;
         if (value2 === false || !enabled.has(id)) enabled.set(id, value2);
@@ -1739,7 +2121,7 @@ async function listEnabledInstalledPlugins(workspace4, catalog) {
   for (const [key2, installPath] of installedMap) {
     signal?.throwIfAborted();
     if (enabled.get(key2) === false) continue;
-    if (!import_fs5.default.existsSync(installPath)) continue;
+    if (!import_fs7.default.existsSync(installPath)) continue;
     const { name, marketplace } = splitPluginId(key2);
     if (!enabled.has(key2)) {
       const manifest = await readEffectivePluginManifest(installPath, name, marketplace, catalog);
@@ -1763,9 +2145,9 @@ async function listEnabledPluginBinDirs() {
   const key2 = pluginStateKey();
   if (binDirsCache && binDirsCache.key === key2) return binDirsCache.dirs;
   const plugins = await listEnabledInstalledPlugins();
-  const dirs = plugins.map((plugin) => import_path7.default.join(plugin.installPath, "bin")).filter((binDir) => {
+  const dirs = plugins.map((plugin) => import_path10.default.join(plugin.installPath, "bin")).filter((binDir) => {
     try {
-      return import_fs5.default.statSync(binDir).isDirectory();
+      return import_fs7.default.statSync(binDir).isDirectory();
     } catch {
       return false;
     }
@@ -1777,19 +2159,19 @@ function pluginStateKey() {
   const { settings: settings3, installedPlugins } = bridgeHome();
   return [settings3, installedPlugins].map((file) => {
     try {
-      const s = import_fs5.default.statSync(file);
+      const s = import_fs7.default.statSync(file);
       return `${s.mtimeMs}:${s.size}`;
     } catch {
       return "-";
     }
   }).join("|");
 }
-var import_fs5, import_path7, binDirsCache;
+var import_fs7, import_path10, binDirsCache;
 var init_enabled = __esm({
   "../packages/host/main/plugins/enabled.ts"() {
     "use strict";
-    import_fs5 = __toESM(require("fs"), 1);
-    import_path7 = __toESM(require("path"), 1);
+    import_fs7 = __toESM(require("fs"), 1);
+    import_path10 = __toESM(require("path"), 1);
     init_effective_manifest();
     init_bridge_home();
     init_installed();
@@ -1817,11 +2199,11 @@ var init_warm_search_protocol = __esm({
 // ../packages/host/main/mcp/tools/warm-search.ts
 function findWarmSearch(env4 = process.env, execPath = process.execPath, platform = process.platform) {
   if (env4.KAMIN_SEARCH === "0") return null;
-  if (env4.KAMIN_SEARCH_PATH) return (0, import_node_fs8.existsSync)(env4.KAMIN_SEARCH_PATH) ? env4.KAMIN_SEARCH_PATH : null;
+  if (env4.KAMIN_SEARCH_PATH) return (0, import_node_fs9.existsSync)(env4.KAMIN_SEARCH_PATH) ? env4.KAMIN_SEARCH_PATH : null;
   if (platform !== "win32") return null;
-  const hostDir = (0, import_node_path8.dirname)(execPath);
-  for (const candidate of [(0, import_node_path8.join)(hostDir, "..", "kamin-search.exe"), (0, import_node_path8.join)(hostDir, "kamin-search.exe")]) {
-    if ((0, import_node_fs8.existsSync)(candidate)) return candidate;
+  const hostDir = (0, import_node_path9.dirname)(execPath);
+  for (const candidate of [(0, import_node_path9.join)(hostDir, "..", "kamin-search.exe"), (0, import_node_path9.join)(hostDir, "kamin-search.exe")]) {
+    if ((0, import_node_fs9.existsSync)(candidate)) return candidate;
   }
   return null;
 }
@@ -1833,13 +2215,13 @@ function warmSearch() {
   shared ??= new WarmSearch(findWarmSearch());
   return shared;
 }
-var import_node_child_process4, import_node_fs8, import_node_path8, DEATHS_ALLOWED, DEATH_WINDOW_MS, HEADER_LIMIT, NEWLINE, MAX_DELIVERY_MS, DELIVERY_FRACTION, WarmSearch, shared;
+var import_node_child_process4, import_node_fs9, import_node_path9, DEATHS_ALLOWED, DEATH_WINDOW_MS, HEADER_LIMIT, NEWLINE, MAX_DELIVERY_MS, DELIVERY_FRACTION, WarmSearch, shared;
 var init_warm_search = __esm({
   "../packages/host/main/mcp/tools/warm-search.ts"() {
     "use strict";
     import_node_child_process4 = require("node:child_process");
-    import_node_fs8 = require("node:fs");
-    import_node_path8 = require("node:path");
+    import_node_fs9 = require("node:fs");
+    import_node_path9 = require("node:path");
     init_warm_search_protocol();
     DEATHS_ALLOWED = 3;
     DEATH_WINDOW_MS = 6e4;
@@ -1876,8 +2258,8 @@ var init_warm_search = __esm({
       start() {
         if (!this.binary) throw new Error("Search worker unavailable");
         const windows3 = process.platform === "win32";
-        const child = (0, import_node_child_process4.spawn)(windows3 ? (0, import_node_path8.resolve)(this.binary) : this.binary, this.args, {
-          cwd: windows3 ? (0, import_node_path8.dirname)(process.execPath) : void 0,
+        const child = (0, import_node_child_process4.spawn)(windows3 ? (0, import_node_path9.resolve)(this.binary) : this.binary, this.args, {
+          cwd: windows3 ? (0, import_node_path9.dirname)(process.execPath) : void 0,
           stdio: ["pipe", "pipe", "ignore"],
           windowsHide: true
         });
@@ -2074,36 +2456,36 @@ var init_shell_prewarm = __esm({
 function initBridgeState(storageDir, options = {}) {
   stateRoot = storageDir;
   if (!options.isDefaultProfile) return;
-  const marker = import_node_path10.default.join(storageDir, migrationMarker);
+  const marker = import_node_path11.default.join(storageDir, migrationMarker);
   try {
-    if (import_node_fs10.default.existsSync(marker)) return;
-    const legacyDir = options.legacyDir ?? import_node_path10.default.join(claudeHome().root, "open-claude-bridge");
-    import_node_fs10.default.mkdirSync(storageDir, { recursive: true });
+    if (import_node_fs11.default.existsSync(marker)) return;
+    const legacyDir = options.legacyDir ?? import_node_path11.default.join(claudeHome().root, "open-claude-bridge");
+    import_node_fs11.default.mkdirSync(storageDir, { recursive: true });
     for (const name of migratedFiles) {
-      const source = import_node_path10.default.join(legacyDir, name);
-      const target = import_node_path10.default.join(storageDir, name);
-      if (import_node_fs10.default.existsSync(target) || !import_node_fs10.default.existsSync(source)) continue;
+      const source = import_node_path11.default.join(legacyDir, name);
+      const target = import_node_path11.default.join(storageDir, name);
+      if (import_node_fs11.default.existsSync(target) || !import_node_fs11.default.existsSync(source)) continue;
       try {
-        import_node_fs10.default.copyFileSync(source, target, import_node_fs10.default.constants.COPYFILE_EXCL);
+        import_node_fs11.default.copyFileSync(source, target, import_node_fs11.default.constants.COPYFILE_EXCL);
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
       }
     }
-    import_node_fs10.default.writeFileSync(marker, "1\n", "utf8");
+    import_node_fs11.default.writeFileSync(marker, "1\n", "utf8");
   } catch (error) {
     console.warn("[bridge] Home-state migration deferred:", error);
   }
 }
 function bridgeStatePath(...parts) {
   if (!stateRoot) throw new Error("Bridge state directory has not been initialized by the host");
-  return import_node_path10.default.join(stateRoot, ...parts);
+  return import_node_path11.default.join(stateRoot, ...parts);
 }
-var import_node_fs10, import_node_path10, stateRoot, migratedFiles, migrationMarker;
+var import_node_fs11, import_node_path11, stateRoot, migratedFiles, migrationMarker;
 var init_bridge_state = __esm({
   "../packages/host/main/bridge-state.ts"() {
     "use strict";
-    import_node_fs10 = __toESM(require("node:fs"), 1);
-    import_node_path10 = __toESM(require("node:path"), 1);
+    import_node_fs11 = __toESM(require("node:fs"), 1);
+    import_node_path11 = __toESM(require("node:path"), 1);
     init_bridge_home();
     migratedFiles = ["tabs-state.json", "plugin-hook-approvals.json", "mcp-servers.json", "mcp-tool-schemas.json"];
     migrationMarker = ".home-state-migrated-v1";
@@ -2350,8 +2732,8 @@ var init_http_routes = __esm({
   "../packages/client/transport/http-routes.ts"() {
     "use strict";
     init_workspace_routes();
-    get = (path114) => ({ method: "GET", path: path114 });
-    post = (path114) => ({ method: "POST", path: path114 });
+    get = (path116) => ({ method: "GET", path: path116 });
+    post = (path116) => ({ method: "POST", path: path116 });
     HTTP_ROUTES = {
       // Dashboard sign-in
       "dashboard.session": get("/api/dashboard/auth/session"),
@@ -2523,8 +2905,8 @@ async function responseText(response, maxBytes) {
     });
   }
 }
-function withSyncAuthorization(path114, init, token) {
-  if (!path114.startsWith("/api/sync/") || !token) return init;
+function withSyncAuthorization(path116, init, token) {
+  if (!path116.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
 }
 var TOO_LARGE;
@@ -2687,10 +3069,10 @@ var init_http = __esm({
     BridgeHttp = class extends HttpClient {
       /** The request of a declared route (./http-routes.ts). */
       routeRequest(name, call) {
-        const { method, path: path114 } = routeTarget(name, ...[call.params, call.query]);
+        const { method, path: path116 } = routeTarget(name, ...[call.params, call.query]);
         const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
         return {
-          path: path114,
+          path: path116,
           init: {
             method,
             ...body !== void 0 ? { body } : {},
@@ -2701,13 +3083,13 @@ var init_http = __esm({
       }
       /** A declared route read whole, as request() reads one. */
       call(name, ...[call]) {
-        const { path: path114, init } = this.routeRequest(name, call ?? {});
-        return this.request(path114, init, call?.signal, call?.timeoutMs);
+        const { path: path116, init } = this.routeRequest(name, call ?? {});
+        return this.request(path116, init, call?.signal, call?.timeoutMs);
       }
       /** A declared route's response, for a caller that reads its headers or streams its body. */
       callResponse(name, ...[call]) {
-        const { path: path114, init } = this.routeRequest(name, call ?? {});
-        return this.fetchResponse(path114, init, call?.timeoutMs, call?.signal);
+        const { path: path116, init } = this.routeRequest(name, call ?? {});
+        return this.fetchResponse(path116, init, call?.timeoutMs, call?.signal);
       }
       /** A token named `name` (the existing one when the name is taken). Throws an
        *  HttpError: `status` with the server's error text and body, `invalid-answer`
@@ -3096,45 +3478,45 @@ var init_emit_bridge_event = __esm({
 function readJsonObject(file) {
   let raw;
   try {
-    raw = import_node_fs17.default.readFileSync(file, "utf8");
+    raw = import_node_fs18.default.readFileSync(file, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return {};
     throw error;
   }
   try {
-    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    const parsed2 = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    if (parsed2 && typeof parsed2 === "object" && !Array.isArray(parsed2)) return parsed2;
   } catch {
   }
-  throw new Error("Expected a JSON object in " + import_node_path20.default.basename(file));
+  throw new Error("Expected a JSON object in " + import_node_path21.default.basename(file));
 }
 function writeJsonAtomic(file, value2) {
-  import_node_fs17.default.mkdirSync(import_node_path20.default.dirname(file), { recursive: true });
-  const target = import_node_fs17.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs17.default.realpathSync(file) : file;
+  import_node_fs18.default.mkdirSync(import_node_path21.default.dirname(file), { recursive: true });
+  const target = import_node_fs18.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs18.default.realpathSync(file) : file;
   const tmp = target + "." + (0, import_node_crypto13.randomUUID)() + ".tmp";
   const json = JSON.stringify(value2, null, 2);
-  const fd = import_node_fs17.default.openSync(tmp, "wx", 384);
+  const fd = import_node_fs18.default.openSync(tmp, "wx", 384);
   try {
     try {
-      import_node_fs17.default.writeFileSync(fd, json);
+      import_node_fs18.default.writeFileSync(fd, json);
     } finally {
-      import_node_fs17.default.closeSync(fd);
+      import_node_fs18.default.closeSync(fd);
     }
-    import_node_fs17.default.renameSync(tmp, target);
+    import_node_fs18.default.renameSync(tmp, target);
   } catch (error) {
     try {
-      import_node_fs17.default.unlinkSync(tmp);
+      import_node_fs18.default.unlinkSync(tmp);
     } catch {
     }
     throw error;
   }
 }
-var import_node_fs17, import_node_path20, import_node_crypto13;
+var import_node_fs18, import_node_path21, import_node_crypto13;
 var init_json_settings = __esm({
   "../packages/host/main/json-settings.ts"() {
     "use strict";
-    import_node_fs17 = __toESM(require("node:fs"), 1);
-    import_node_path20 = __toESM(require("node:path"), 1);
+    import_node_fs18 = __toESM(require("node:fs"), 1);
+    import_node_path21 = __toESM(require("node:path"), 1);
     import_node_crypto13 = require("node:crypto");
   }
 });
@@ -3365,12 +3747,12 @@ function matches(pattern, text7) {
 function schemaMismatch(schema2, value2) {
   return check(schema2, value2, "", schema2, 0);
 }
-function check(schema2, value2, path114, root, depth) {
-  if (schema2 === false) return `${path114 || "/"}: no value is allowed here`;
+function check(schema2, value2, path116, root, depth) {
+  if (schema2 === false) return `${path116 || "/"}: no value is allowed here`;
   if (!object2(schema2) || depth > MAX_DEPTH) return void 0;
-  const at2 = path114 || "/";
+  const at2 = path116 || "/";
   const s = schema2;
-  const nested = (next, item, where = path114) => check(next, item, where, root, depth + 1);
+  const nested = (next, item, where = path116) => check(next, item, where, root, depth + 1);
   if (typeof s.$ref === "string") {
     const failed2 = nested(pointer(root, s.$ref), value2);
     if (failed2) return failed2;
@@ -3401,7 +3783,7 @@ function check(schema2, value2, path114, root, depth) {
     const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
     const rest = Array.isArray(s.items) ? s.additionalItems : s.items;
     for (let i = 0; i < value2.length; i++) {
-      const failed2 = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path114}/${i}`);
+      const failed2 = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path116}/${i}`);
       if (failed2) return failed2;
     }
     if (s.contains !== void 0) {
@@ -3421,7 +3803,7 @@ function check(schema2, value2, path114, root, depth) {
     const properties = object2(s.properties) ? s.properties : {};
     const patterns = object2(s.patternProperties) ? s.patternProperties : {};
     for (const key2 of keys) {
-      const where = `${path114}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      const where = `${path116}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
       if (s.propertyNames !== void 0) {
         const failed2 = nested(s.propertyNames, key2, where);
         if (failed2) return failed2;
@@ -3600,7 +3982,7 @@ async function readVersion(handle, size, signal) {
   return bytes.length === size ? bytes : null;
 }
 async function readVirtualFile(file, limit) {
-  const handle = await import_promises9.default.open(file, READ_FLAGS);
+  const handle = await import_promises8.default.open(file, READ_FLAGS);
   try {
     if (!(await handle.stat()).isFile()) throw new Error("Not a file: " + file);
     const chunks = [];
@@ -3620,7 +4002,7 @@ async function readVirtualFile(file, limit) {
 }
 async function readSnapshot(file, stat2, noFollow = false) {
   const flags = noFollow ? READ_NOFOLLOW : READ_FLAGS;
-  const handle = await import_promises9.default.open(file, flags);
+  const handle = await import_promises8.default.open(file, flags);
   try {
     const current2 = await handle.stat();
     if (current2.isFile() && sameRevision(stat2, current2)) {
@@ -3641,14 +4023,14 @@ async function writeRange(handle, previousSize, { bytes, offset, size }) {
   }
   if (size < previousSize) await handle.truncate(size);
 }
-var import_node_fs18, import_promises9, READ_FLAGS, READ_NOFOLLOW;
+var import_node_fs19, import_promises8, READ_FLAGS, READ_NOFOLLOW;
 var init_bounded_file = __esm({
   "../packages/host/bounded-file.ts"() {
     "use strict";
-    import_node_fs18 = require("node:fs");
-    import_promises9 = __toESM(require("node:fs/promises"), 1);
-    READ_FLAGS = import_node_fs18.constants.O_RDONLY | (import_node_fs18.constants.O_NONBLOCK ?? 0);
-    READ_NOFOLLOW = READ_FLAGS | (import_node_fs18.constants.O_NOFOLLOW ?? 0);
+    import_node_fs19 = require("node:fs");
+    import_promises8 = __toESM(require("node:fs/promises"), 1);
+    READ_FLAGS = import_node_fs19.constants.O_RDONLY | (import_node_fs19.constants.O_NONBLOCK ?? 0);
+    READ_NOFOLLOW = READ_FLAGS | (import_node_fs19.constants.O_NOFOLLOW ?? 0);
   }
 });
 
@@ -3699,27 +4081,27 @@ var init_text_codec = __esm({
 });
 
 // ../packages/host/main/utils/file-read-cache.ts
-function streamTail(path114, stat2) {
-  if (tail?.path !== path114) return;
-  const page = lastStreamPage(path114, stat2);
+function streamTail(path116, stat2) {
+  if (tail?.path !== path116) return;
+  const page = lastStreamPage(path116, stat2);
   if (page) return { line: page.next.line, text: tail.text };
   tail = void 0;
 }
-function lastStreamPage(path114, stat2) {
-  const entry = streamPages.get(path114);
+function lastStreamPage(path116, stat2) {
+  const entry = streamPages.get(path116);
   if (!entry) return;
   if (sameRevision(entry.stat, stat2)) return entry.page;
-  streamPages.delete(path114);
+  streamPages.delete(path116);
 }
-function rememberStreamPage(path114, stat2, page, remaining) {
+function rememberStreamPage(path116, stat2, page, remaining) {
   tail = void 0;
   if (remaining?.length) {
     const codec = page.encoding.startsWith("utf16") ? "utf16le" : "utf8";
-    tail = { path: path114, text: remaining.toString(codec, 0, 32 * 1024) };
+    tail = { path: path116, text: remaining.toString(codec, 0, 32 * 1024) };
   }
-  streamPages.delete(path114);
+  streamPages.delete(path116);
   if (streamPages.size >= 64) streamPages.delete(streamPages.keys().next().value);
-  streamPages.set(path114, { stat: stat2, page });
+  streamPages.set(path116, { stat: stat2, page });
 }
 function evictOldest() {
   const oldest = cache.keys().next().value;
@@ -3727,7 +4109,7 @@ function evictOldest() {
   dropCached(oldest);
 }
 async function readTextCached(filePath, stat2, readBytes) {
-  stat2 ??= await import_promises10.default.stat(filePath);
+  stat2 ??= await import_promises9.default.stat(filePath);
   if (!stat2.isFile()) throw new Error(`Not a file: ${filePath}`);
   if (!readBytes && process.platform === "linux" && /^\/(proc|sys)\//.test(filePath)) {
     return loadText(filePath, stat2, { readBytes: (file) => readVirtualFile(file, MAX_READ_BYTES) });
@@ -3747,14 +4129,14 @@ async function cachedRead(filePath, stat2, source) {
   }
   const active3 = pending3.get(filePath);
   if (active3 && active3.rendered === rendered && sameRevision(active3.stat, stat2)) return active3.read;
-  const read2 = loadText(filePath, stat2, source);
-  pending3.set(filePath, { stat: stat2, rendered, read: read2 });
+  const read = loadText(filePath, stat2, source);
+  pending3.set(filePath, { stat: stat2, rendered, read });
   try {
-    const entry = await read2;
-    if (pending3.get(filePath)?.read === read2) remember(filePath, entry);
+    const entry = await read;
+    if (pending3.get(filePath)?.read === read) remember(filePath, entry);
     return entry;
   } finally {
-    if (pending3.get(filePath)?.read === read2) pending3.delete(filePath);
+    if (pending3.get(filePath)?.read === read) pending3.delete(filePath);
   }
 }
 async function loadText(filePath, stat2, source) {
@@ -3810,14 +4192,14 @@ function dropCached(filePath) {
   if (e) cacheBytes -= e.bytes;
   cache.delete(filePath);
 }
-var import_promises10, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending3, cache, cacheBytes;
+var import_promises9, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending3, cache, cacheBytes;
 var init_file_read_cache = __esm({
   "../packages/host/main/utils/file-read-cache.ts"() {
     "use strict";
     init_fs_shared();
     init_bounded_file();
     init_bounded_file();
-    import_promises10 = __toESM(require("node:fs/promises"), 1);
+    import_promises9 = __toESM(require("node:fs/promises"), 1);
     init_text_codec();
     CACHE_CAP = 1024;
     CACHE_BYTES_BUDGET = 16 * 1024 * 1024;
@@ -3851,11 +4233,11 @@ async function componentResources(root, entrypoint, budget, previous) {
   let count = 0;
   const files3 = [];
   async function walk2(dir) {
-    for (const entry of await import_node_fs19.default.promises.readdir(dir, { withFileTypes: true })) {
+    for (const entry of await import_node_fs20.default.promises.readdir(dir, { withFileTypes: true })) {
       if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
       if (dir === root && entrypoint && entry.name.toLowerCase() === entrypoint.toLowerCase()) continue;
-      const source = import_node_path21.default.join(dir, entry.name);
-      const relative = import_node_path21.default.relative(root, source).split(import_node_path21.default.sep).join("/");
+      const source = import_node_path22.default.join(dir, entry.name);
+      const relative = import_node_path22.default.relative(root, source).split(import_node_path22.default.sep).join("/");
       if (entry.isSymbolicLink() || !isPublishableResource(relative)) continue;
       if (++count > COMPONENT_MAX_ENTRIES) throw new Error(`more than ${COMPONENT_MAX_ENTRIES} entries`);
       if (entry.isDirectory()) await walk2(source);
@@ -3865,8 +4247,8 @@ async function componentResources(root, entrypoint, budget, previous) {
   try {
     await walk2(root);
     for (const relative of files3.sort()) {
-      const source = import_node_path21.default.join(root, relative);
-      const stat2 = await import_node_fs19.default.promises.lstat(source);
+      const source = import_node_path22.default.join(root, relative);
+      const stat2 = await import_node_fs20.default.promises.lstat(source);
       if (!stat2.isFile() || stat2.size > COMPONENT_MAX_FILE_BYTES) continue;
       if (previous && bytes + stat2.size > 256 * 1024) {
         await previous;
@@ -3894,16 +4276,16 @@ async function attachSkillResources(skills2, sources, budget, prefix = "skills/"
     let previous = Promise.resolve();
     for (const key2 of keys.slice(i, i + width)) {
       const file = sources[prefix + key2];
-      const root = import_node_path21.default.dirname(file);
-      const read2 = componentResources(root, import_node_path21.default.basename(file), budget, turns.at(-4));
+      const root = import_node_path22.default.dirname(file);
+      const read = componentResources(root, import_node_path22.default.basename(file), budget, turns.at(-4));
       previous = previous.then(async () => {
-        const { files: files3, bytes } = await read2;
+        const { files: files3, bytes } = await read;
         const entries3 = Object.entries(files3);
         if (!budget.reserve(bytes, entries3.length)) {
           skippedComponent(`resources of ${root}`, "publication resource budget exhausted");
           return;
         }
-        const dir = import_node_path21.default.posix.dirname(key2);
+        const dir = import_node_path22.default.posix.dirname(key2);
         const added = [];
         for (const [relative, resource2] of entries3) {
           const target = dir + "/" + relative;
@@ -3919,12 +4301,12 @@ async function attachSkillResources(skills2, sources, budget, prefix = "skills/"
     await previous;
   }
 }
-var import_node_fs19, import_node_path21;
+var import_node_fs20, import_node_path22;
 var init_component_resources = __esm({
   "../packages/host/main/sync/component-resources.ts"() {
     "use strict";
-    import_node_fs19 = __toESM(require("node:fs"), 1);
-    import_node_path21 = __toESM(require("node:path"), 1);
+    import_node_fs20 = __toESM(require("node:fs"), 1);
+    import_node_path22 = __toESM(require("node:path"), 1);
     init_publication_budget();
     init_file_read_cache();
     init_component_limits();
@@ -3941,7 +4323,7 @@ async function walkComponentTree(root, recursive, visit) {
     const dirs = pending6.splice(-WIDTH);
     const batches = await Promise.all(dirs.map(async (dir) => {
       try {
-        return await import_node_fs20.default.promises.readdir(dir, { withFileTypes: true });
+        return await import_node_fs21.default.promises.readdir(dir, { withFileTypes: true });
       } catch (error) {
         if (error.code !== "ENOENT") skippedComponent(dir, error);
         return [];
@@ -3952,7 +4334,7 @@ async function walkComponentTree(root, recursive, visit) {
     async function worker() {
       for (const entry of entries3) {
         if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
-        const full = import_node_path22.default.join(entry.parentPath, entry.name);
+        const full = import_node_path23.default.join(entry.parentPath, entry.name);
         if (recursive && entry.isDirectory()) {
           pending6.push(full);
           continue;
@@ -3967,12 +4349,12 @@ async function walkComponentTree(root, recursive, visit) {
     await Promise.all(Array.from({ length: Math.min(WIDTH, batch.length) }, worker));
   }
 }
-var import_node_fs20, import_node_path22, WIDTH;
+var import_node_fs21, import_node_path23, WIDTH;
 var init_component_walk = __esm({
   "../packages/host/main/sync/component-walk.ts"() {
     "use strict";
-    import_node_fs20 = __toESM(require("node:fs"), 1);
-    import_node_path22 = __toESM(require("node:path"), 1);
+    import_node_fs21 = __toESM(require("node:fs"), 1);
+    import_node_path23 = __toESM(require("node:path"), 1);
     init_component_resources();
     WIDTH = 16;
   }
@@ -3980,11 +4362,11 @@ var init_component_walk = __esm({
 
 // ../packages/host/main/sync/plugin-files.ts
 function isInside(root, candidate) {
-  const rel = import_path9.default.relative(import_path9.default.resolve(root), import_path9.default.resolve(candidate));
-  return rel === "" || !rel.startsWith(".." + import_path9.default.sep) && rel !== ".." && !import_path9.default.isAbsolute(rel);
+  const rel = import_path12.default.relative(import_path12.default.resolve(root), import_path12.default.resolve(candidate));
+  return rel === "" || !rel.startsWith(".." + import_path12.default.sep) && rel !== ".." && !import_path12.default.isAbsolute(rel);
 }
 function safeResolve(root, ref2) {
-  const resolved2 = import_path9.default.isAbsolute(ref2) ? import_path9.default.resolve(ref2) : import_path9.default.resolve(root, ref2);
+  const resolved2 = import_path12.default.isAbsolute(ref2) ? import_path12.default.resolve(ref2) : import_path12.default.resolve(root, ref2);
   return isInside(root, resolved2) ? resolved2 : null;
 }
 function manifestPathRefs(value2) {
@@ -3994,9 +4376,9 @@ function manifestPathRefs(value2) {
 }
 async function readText(filePath, component = false) {
   try {
-    const stat2 = await import_fs8.default.promises.stat(filePath);
+    const stat2 = await import_fs10.default.promises.stat(filePath);
     if (!stat2.isFile() || stat2.size > MAX_TEXT_FILE_BYTES) return void 0;
-    return component ? await componentText(filePath, stat2) : await import_fs8.default.promises.readFile(filePath, "utf-8");
+    return component ? await componentText(filePath, stat2) : await import_fs10.default.promises.readFile(filePath, "utf-8");
   } catch {
     return void 0;
   }
@@ -4008,67 +4390,95 @@ async function walkFiles(root, accept) {
   });
   return out.sort();
 }
-var import_fs8, import_path9, MAX_TEXT_FILE_BYTES;
+var import_fs10, import_path12, MAX_TEXT_FILE_BYTES;
 var init_plugin_files = __esm({
   "../packages/host/main/sync/plugin-files.ts"() {
     "use strict";
-    import_fs8 = __toESM(require("fs"), 1);
-    import_path9 = __toESM(require("path"), 1);
+    import_fs10 = __toESM(require("fs"), 1);
+    import_path12 = __toESM(require("path"), 1);
     init_component_resources();
     init_component_walk();
     MAX_TEXT_FILE_BYTES = 1e5;
   }
 });
 
-// ../packages/host/main/sync/plugin-hooks.ts
-function mergeHooks(target, source) {
+// ../packages/host/main/plugins/hook-declarations.ts
+function append(target, source) {
   if (!source || typeof source !== "object" || Array.isArray(source)) return;
-  const obj = source;
-  const hooks = obj.hooks && typeof obj.hooks === "object" && !Array.isArray(obj.hooks) ? obj.hooks : obj;
-  for (const [event, matchers] of Object.entries(hooks)) {
-    if (!Array.isArray(matchers)) continue;
-    target[event] = [...target[event] ?? [], ...matchers];
+  const { hooks } = source;
+  const events2 = hooks && typeof hooks === "object" && !Array.isArray(hooks) ? hooks : source;
+  for (const [event, groups] of Object.entries(events2)) {
+    if (Array.isArray(groups)) target[event] = [...target[event] ?? [], ...groups];
   }
 }
-async function readHookFile(filePath) {
-  const raw = await readText(filePath);
-  if (raw === void 0) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-async function collectPluginHooks(pluginRoot, manifest) {
+function declared(pluginRoot, files3, spec, read) {
   const out = {};
   const seen = /* @__PURE__ */ new Set();
-  const addPath = async (ref2) => {
-    const filePath = safeResolve(pluginRoot, ref2);
-    if (!filePath || seen.has(filePath)) return;
-    seen.add(filePath);
-    mergeHooks(out, await readHookFile(filePath));
-  };
-  await addPath("hooks/hooks.json");
-  await addPath("hooks.json");
-  await addPath(".claude-plugin/hooks.json");
-  const spec = manifest.hooks;
-  if (typeof spec === "string") await addPath(spec);
-  else if (Array.isArray(spec)) {
-    for (const item of spec) {
-      if (typeof item === "string") await addPath(item);
-      else mergeHooks(out, item);
+  for (const item of [...files3, ...Array.isArray(spec) ? spec : [spec]]) {
+    if (typeof item !== "string") {
+      append(out, item);
+      continue;
     }
-  } else {
-    mergeHooks(out, spec);
+    const file = safeResolve(pluginRoot, item);
+    if (!file || seen.has(file)) continue;
+    seen.add(file);
+    append(out, read(import_node_path24.default.relative(pluginRoot, file).replaceAll("\\", "/")));
   }
   return out;
 }
+function marked(settings3, other, engines, shared2) {
+  const out = {};
+  for (const [event, groups] of Object.entries(settings3)) {
+    const kept2 = groups.flatMap((group) => {
+      const handlers = handlersOf(group);
+      const same = (other[event] ?? []).filter((row) => row?.matcher === group?.matcher).flatMap(handlersOf);
+      const common = handlers.filter((handler2) => same.some((one) => (0, import_node_util3.isDeepStrictEqual)(one, handler2)));
+      const own = handlers.filter((handler2) => !common.includes(handler2));
+      return [
+        ...shared2 && common.length ? [{ ...group, hooks: common }] : [],
+        ...own.length ? [{ ...group, hooks: own, engines }] : []
+      ];
+    });
+    if (kept2.length) out[event] = kept2;
+  }
+  return out;
+}
+function collectPluginHooks(pluginRoot, manifest, read = pluginFileReader(pluginRoot)) {
+  const hooks = declared(pluginRoot, [DEFAULT_FILE, ...LEGACY_FILES], manifest.hooks, read);
+  const codex = codexPluginManifest(read)?.manifest;
+  if (!codex) return hooks;
+  const own = declared(pluginRoot, codex.hooks === void 0 ? [DEFAULT_FILE] : [], codex.hooks, read);
+  const out = marked(hooks, own, OTHERS, true);
+  for (const [event, groups] of Object.entries(marked(own, hooks, CODEX2, false))) out[event] = [...out[event] ?? [], ...groups];
+  return out;
+}
+var import_node_path24, import_node_util3, CODEX2, OTHERS, DEFAULT_FILE, LEGACY_FILES, handlersOf;
+var init_hook_declarations = __esm({
+  "../packages/host/main/plugins/hook-declarations.ts"() {
+    "use strict";
+    import_node_path24 = __toESM(require("node:path"), 1);
+    import_node_util3 = require("node:util");
+    init_plugin_manifest();
+    init_plugin_files();
+    init_manifest_file();
+    CODEX2 = ["codex"];
+    OTHERS = ["claude", "antigravity"];
+    DEFAULT_FILE = "hooks/hooks.json";
+    LEGACY_FILES = ["hooks.json", ".claude-plugin/hooks.json"];
+    handlersOf = (group) => {
+      const hooks = group?.hooks;
+      return Array.isArray(hooks) ? hooks : [];
+    };
+  }
+});
+
+// ../packages/host/main/sync/plugin-hooks.ts
 function hashPluginHook(event, matcher, handler2) {
   return import_crypto2.default.createHash("sha256").update(JSON.stringify({ event, matcher, handler: handler2 })).digest("hex").slice(0, 16);
 }
 function approvedHashes(owner2) {
   try {
-    const store2 = JSON.parse(import_fs9.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
+    const store2 = JSON.parse(import_fs11.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
     const hashes = Object.prototype.hasOwnProperty.call(store2, owner2) ? store2[owner2] : void 0;
     return Array.isArray(hashes) ? hashes : void 0;
   } catch {
@@ -4101,7 +4511,7 @@ async function scopedToolHookPlugins(cwd) {
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
       const hooks = rewritePluginMcpMatchers(
         plugin.name,
-        filterApprovedHooks(plugin.key, await collectPluginHooks(plugin.installPath, manifest))
+        filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest))
       );
       return { id: plugin.key, sourceRoot: plugin.installPath, hooks };
     })
@@ -4138,24 +4548,24 @@ function rewritePluginMcpMatchers(pluginName, hooks) {
   }
   return out;
 }
-var import_crypto2, import_fs9, bridgeOnlyMatcher;
+var import_crypto2, import_fs11, bridgeOnlyMatcher;
 var init_plugin_hooks = __esm({
   "../packages/host/main/sync/plugin-hooks.ts"() {
     "use strict";
     import_crypto2 = __toESM(require("crypto"), 1);
-    import_fs9 = __toESM(require("fs"), 1);
+    import_fs11 = __toESM(require("fs"), 1);
     init_client_tools();
     init_bridge_state();
     init_effective_manifest();
     init_enabled();
-    init_plugin_files();
+    init_hook_declarations();
     bridgeOnlyMatcher = new RegExp("\\b(" + toolsForRoute("bridge").join("|") + ")\\b", "g");
   }
 });
 
 // ../packages/host/main/sync/project-hooks.ts
 function projectHookOwner(projectPath) {
-  const folder = import_node_path23.default.resolve(projectPath);
+  const folder = import_node_path25.default.resolve(projectPath);
   return OWNER + (process.platform === "win32" ? folder[0].toUpperCase() + folder.slice(1) : folder);
 }
 function projectOfOwner(owner2) {
@@ -4165,9 +4575,9 @@ async function settings(projectPath, file) {
   const dir = projectClaudeDir(projectPath);
   if (!dir) return {};
   try {
-    const text7 = await import_promises11.default.readFile(import_node_path23.default.join(dir, file), "utf-8");
-    const parsed = JSON.parse(text7.replace(/^\uFEFF/, ""));
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const text7 = await import_promises10.default.readFile(import_node_path25.default.join(dir, file), "utf-8");
+    const parsed2 = JSON.parse(text7.replace(/^\uFEFF/, ""));
+    return parsed2 && typeof parsed2 === "object" ? parsed2 : {};
   } catch {
     return {};
   }
@@ -4215,12 +4625,12 @@ function withoutHooks(text7) {
     return text7;
   }
 }
-var import_promises11, import_node_path23, OWNER, FILES, openedProjects, opened;
+var import_promises10, import_node_path25, OWNER, FILES, openedProjects, opened;
 var init_project_hooks = __esm({
   "../packages/host/main/sync/project-hooks.ts"() {
     "use strict";
-    import_promises11 = __toESM(require("node:fs/promises"), 1);
-    import_node_path23 = __toESM(require("node:path"), 1);
+    import_promises10 = __toESM(require("node:fs/promises"), 1);
+    import_node_path25 = __toESM(require("node:path"), 1);
     init_bridge_home();
     init_plugin_hooks();
     OWNER = "project:";
@@ -4337,32 +4747,32 @@ var init_user_hooks = __esm({
 // ../packages/host/main/plugins/monitors/declarations.ts
 function declaration(value2) {
   const { name, command, description, when } = fields2(value2);
-  if (!text4(name) || !text4(command)) return void 0;
-  return { name: text4(name), command: text4(command), description: text4(description), when: text4(when) || "always" };
+  if (!text5(name) || !text5(command)) return void 0;
+  return { name: text5(name), command: text5(command), description: text5(description), when: text5(when) || "always" };
 }
 async function monitorDeclarations(pluginRoot, manifest) {
   const readFile4 = async (ref2) => {
-    const file = import_path10.default.resolve(pluginRoot, ref2);
-    const relative = import_path10.default.relative(pluginRoot, file);
-    if (relative === ".." || relative.startsWith(".." + import_path10.default.sep) || import_path10.default.isAbsolute(relative)) return [];
+    const file = import_path13.default.resolve(pluginRoot, ref2);
+    const relative = import_path13.default.relative(pluginRoot, file);
+    if (relative === ".." || relative.startsWith(".." + import_path13.default.sep) || import_path13.default.isAbsolute(relative)) return [];
     try {
-      const parsed = JSON.parse(await import_fs10.default.promises.readFile(file, "utf-8"));
-      return Array.isArray(parsed) ? parsed : [];
+      const parsed2 = JSON.parse(await import_fs12.default.promises.readFile(file, "utf-8"));
+      return Array.isArray(parsed2) ? parsed2 : [];
     } catch {
       return [];
     }
   };
-  const declared2 = fields2(manifest.experimental).monitors ?? manifest.monitors ?? "monitors/monitors.json";
-  const listed = Array.isArray(declared2) ? declared2 : typeof declared2 === "string" ? [declared2] : [];
+  const declared3 = fields2(manifest.experimental).monitors ?? manifest.monitors ?? "monitors/monitors.json";
+  const listed = Array.isArray(declared3) ? declared3 : typeof declared3 === "string" ? [declared3] : [];
   const rows2 = await Promise.all(listed.map((item) => typeof item === "string" ? readFile4(item) : [item]));
   return rows2.flat().flatMap((row) => declaration(row) ?? []);
 }
 async function buildMonitorTriggerHooks(pluginRoot, manifest, pluginId) {
   const hooks = [];
-  for (const declared2 of await monitorDeclarations(pluginRoot, manifest)) {
-    const skill = skillOf(declared2);
+  for (const declared3 of await monitorDeclarations(pluginRoot, manifest)) {
+    const skill = skillOf(declared3);
     if (!skill) continue;
-    const token = [pluginId, declared2.name, skill].map((value2) => Buffer.from(value2).toString("base64url")).join(":");
+    const token = [pluginId, declared3.name, skill].map((value2) => Buffer.from(value2).toString("base64url")).join(":");
     hooks.push({ type: "command", command: TRIGGER_COMMAND + token, host: "local", timeout: 5 });
   }
   return hooks.length ? { PreToolUse: [{ matcher: "Skill", hooks }] } : {};
@@ -4371,18 +4781,18 @@ function monitorTrigger(command, payload) {
   const [pluginId, name, skill, ...rest] = command.slice(TRIGGER_COMMAND.length).split(":").map((value2) => Buffer.from(value2, "base64url").toString("utf-8"));
   if (!pluginId || !name || !skill || rest.length) return void 0;
   const input = fields2(payload.tool_input);
-  const invoked = [input.skill, input.name, input.command].map(text4).find(Boolean);
+  const invoked = [input.skill, input.name, input.command].map(text5).find(Boolean);
   if (invoked !== skill && invoked?.slice(invoked.lastIndexOf(":") + 1) !== skill) return void 0;
-  return { pluginId, starts: (declared2) => declared2.name === name && skillOf(declared2) === skill };
+  return { pluginId, starts: (declared3) => declared3.name === name && skillOf(declared3) === skill };
 }
-var import_fs10, import_path10, fields2, text4, ON_SKILL, skillOf, TRIGGER_COMMAND, isMonitorTrigger;
+var import_fs12, import_path13, fields2, text5, ON_SKILL, skillOf, TRIGGER_COMMAND, isMonitorTrigger;
 var init_declarations = __esm({
   "../packages/host/main/plugins/monitors/declarations.ts"() {
     "use strict";
-    import_fs10 = __toESM(require("fs"), 1);
-    import_path10 = __toESM(require("path"), 1);
+    import_fs12 = __toESM(require("fs"), 1);
+    import_path13 = __toESM(require("path"), 1);
     fields2 = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : {};
-    text4 = (value2) => typeof value2 === "string" ? value2 : "";
+    text5 = (value2) => typeof value2 === "string" ? value2 : "";
     ON_SKILL = "on-skill-invoke:";
     skillOf = ({ when }) => when.startsWith(ON_SKILL) ? when.slice(ON_SKILL.length).trim() : "";
     TRIGGER_COMMAND = "__bridge_monitor_start__:";
@@ -4429,7 +4839,7 @@ var init_options = __esm({
 // ../packages/host/main/utils/working-directory.ts
 function isDirectory(candidate) {
   try {
-    return import_node_fs21.default.statSync(candidate).isDirectory();
+    return import_node_fs22.default.statSync(candidate).isDirectory();
   } catch {
     return false;
   }
@@ -4441,16 +4851,16 @@ function resolveWorkingDirectory(...candidates) {
   return import_node_os5.default.homedir();
 }
 function resolveToolPath(target, workingDirectory) {
-  if (import_node_path25.default.isAbsolute(target)) return target;
-  return import_node_path25.default.resolve(resolveWorkingDirectory(workingDirectory), target);
+  if (import_node_path27.default.isAbsolute(target)) return target;
+  return import_node_path27.default.resolve(resolveWorkingDirectory(workingDirectory), target);
 }
-var import_node_fs21, import_node_os5, import_node_path25;
+var import_node_fs22, import_node_os5, import_node_path27;
 var init_working_directory = __esm({
   "../packages/host/main/utils/working-directory.ts"() {
     "use strict";
-    import_node_fs21 = __toESM(require("node:fs"), 1);
+    import_node_fs22 = __toESM(require("node:fs"), 1);
     import_node_os5 = __toESM(require("node:os"), 1);
-    import_node_path25 = __toESM(require("node:path"), 1);
+    import_node_path27 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -4509,8 +4919,8 @@ function captureEnv(key2, probe2) {
     let env4 = "unusable";
     if (r.outcome === "success" && r.exitCode === 0) {
       try {
-        const parsed = JSON.parse(r.stdout);
-        if (parsed && typeof parsed === "object") env4 = parsed;
+        const parsed2 = JSON.parse(r.stdout);
+        if (parsed2 && typeof parsed2 === "object") env4 = parsed2;
       } catch {
       }
     }
@@ -4665,7 +5075,7 @@ function localizeHookPayload(payload, cacheDir = process.env.KAMIN_CACHE_DIR) {
   for (const key2 of ["transcript_path", "agent_transcript_path"]) {
     const remotePath = localized[key2];
     if (typeof remotePath === "string" && remotePath.length > 0) {
-      localized[key2] = import_node_path26.default.join(cacheDir, "transcripts", portableBasename(remotePath));
+      localized[key2] = import_node_path28.default.join(cacheDir, "transcripts", portableBasename(remotePath));
     }
   }
   return localized;
@@ -4688,7 +5098,7 @@ function shellPluginEnvValue(value2, shell2) {
   return shell2.kind === "bash" || shell2.kind === "sh" || shell2.kind === "zsh" ? toPosixShellPath(value2) : value2;
 }
 function powerShellEnvPlaceholders(command) {
-  return command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, "${env:CLAUDE_PLUGIN_ROOT}").replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, "${env:CLAUDE_PLUGIN_DATA}").replace(/\$\{CLAUDE_PROJECT_DIR\}/g, "${env:CLAUDE_PROJECT_DIR}");
+  return command.replace(/\$\{(CLAUDE_PROJECT_DIR|(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA))\}/g, "${env:$1}");
 }
 function warmHookShell(shell2, scriptPath, cwd, env4) {
   if (shell2.kind !== "bash") return null;
@@ -4719,7 +5129,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   if (shell2?.kind === "powershell") command = powerShellEnvPlaceholders(command);
   if (req.pluginId) {
     const pluginRoot = execution.verifiedPluginRoot ?? installedPluginPaths().get(req.pluginId);
-    if (!pluginRoot || !import_node_fs22.default.existsSync(pluginRoot)) {
+    if (!pluginRoot || !import_node_fs23.default.existsSync(pluginRoot)) {
       return {
         stdout: "",
         stderr: `Plugin ${req.pluginId} is not installed on the client host`,
@@ -4731,7 +5141,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
     const options = loadPluginOptions(req.pluginId);
     const dataDir = pluginDataDir(req.pluginId);
     try {
-      import_node_fs22.default.mkdirSync(dataDir, { recursive: true });
+      import_node_fs23.default.mkdirSync(dataDir, { recursive: true });
     } catch {
     }
     if (!execForm && /\$\{user_config\.[^}]+\}/.test(command)) {
@@ -4752,8 +5162,12 @@ async function executeHook(req, fallbackCwd, execution = {}) {
     }
     pluginEnv.CLAUDE_PLUGIN_ROOT = shell2 ? shellPluginEnvValue(pluginRoot, shell2) : pluginRoot;
     pluginEnv.CLAUDE_PLUGIN_DATA = shell2 ? shellPluginEnvValue(dataDir, shell2) : dataDir;
-    const pluginBin = import_node_path26.default.join(pluginRoot, "bin");
-    if (import_node_fs22.default.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${import_node_path26.default.delimiter}${process.env.PATH ?? ""}`;
+    if (req.engine === "codex" || !import_node_fs23.default.existsSync(import_node_path28.default.join(pluginRoot, ".claude-plugin", "plugin.json"))) {
+      pluginEnv.PLUGIN_ROOT = pluginEnv.CLAUDE_PLUGIN_ROOT;
+      pluginEnv.PLUGIN_DATA = pluginEnv.CLAUDE_PLUGIN_DATA;
+    }
+    const pluginBin = import_node_path28.default.join(pluginRoot, "bin");
+    if (import_node_fs23.default.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${import_node_path28.default.delimiter}${process.env.PATH ?? ""}`;
   }
   pluginEnv.CLAUDE_PROJECT_DIR = shell2 ? shellPluginEnvValue(cwd, shell2) : cwd;
   const hookEnv = { ...process.env, ...req.env ?? {}, ...pluginEnv, CLAUDE_BRIDGE_HOOK: "1" };
@@ -4768,7 +5182,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   }
   if (execForm) {
     const expand = (value2) => value2.replace(
-      /\$\{(CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT|CLAUDE_PLUGIN_DATA)\}/g,
+      /\$\{(CLAUDE_PROJECT_DIR|(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA))\}/g,
       (match, key2) => pluginEnv[key2] ?? match
     );
     command = nativeNodeCommand(expand(command));
@@ -4806,13 +5220,13 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   }
   return collectHookResult(proc, payload, start, timeoutMs);
 }
-var import_node_child_process5, import_node_fs22, import_node_path26, DEFAULT_TIMEOUT_MS;
+var import_node_child_process5, import_node_fs23, import_node_path28, DEFAULT_TIMEOUT_MS;
 var init_executor = __esm({
   "../packages/host/main/hooks/executor.ts"() {
     "use strict";
     import_node_child_process5 = require("node:child_process");
-    import_node_fs22 = __toESM(require("node:fs"), 1);
-    import_node_path26 = __toESM(require("node:path"), 1);
+    import_node_fs23 = __toESM(require("node:fs"), 1);
+    import_node_path28 = __toESM(require("node:path"), 1);
     init_enabled();
     init_options();
     init_plugin_id();
@@ -5402,7 +5816,7 @@ var require_parse = __commonJS({
   "node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse3 = (version2, options, throwErrors = false) => {
+    var parse2 = (version2, options, throwErrors = false) => {
       if (version2 instanceof SemVer) {
         return version2;
       }
@@ -5415,7 +5829,7 @@ var require_parse = __commonJS({
         throw er;
       }
     };
-    module2.exports = parse3;
+    module2.exports = parse2;
   }
 });
 
@@ -5423,9 +5837,9 @@ var require_parse = __commonJS({
 var require_valid = __commonJS({
   "node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var valid = (version2, options) => {
-      const v = parse3(version2, options);
+      const v = parse2(version2, options);
       return v ? v.version : null;
     };
     module2.exports = valid;
@@ -5436,9 +5850,9 @@ var require_valid = __commonJS({
 var require_clean = __commonJS({
   "node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var clean = (version2, options) => {
-      const s = parse3(version2.trim().replace(/^[=v]+/, ""), options);
+      const s = parse2(version2.trim().replace(/^[=v]+/, ""), options);
       return s ? s.version : null;
     };
     module2.exports = clean;
@@ -5473,10 +5887,10 @@ var require_inc = __commonJS({
 var require_diff = __commonJS({
   "node_modules/semver/functions/diff.js"(exports2, module2) {
     "use strict";
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var diff = (version1, version2) => {
-      const v1 = parse3(version1, null, true);
-      const v2 = parse3(version2, null, true);
+      const v1 = parse2(version1, null, true);
+      const v2 = parse2(version2, null, true);
       const comparison = v1.compare(v2);
       if (comparison === 0) {
         return null;
@@ -5547,10 +5961,10 @@ var require_patch = __commonJS({
 var require_prerelease = __commonJS({
   "node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var prerelease = (version2, options) => {
-      const parsed = parse3(version2, options);
-      return parsed && parsed.prerelease.length ? parsed.prerelease : null;
+      const parsed2 = parse2(version2, options);
+      return parsed2 && parsed2.prerelease.length ? parsed2.prerelease : null;
     };
     module2.exports = prerelease;
   }
@@ -5605,7 +6019,7 @@ var require_sort = __commonJS({
   "node_modules/semver/functions/sort.js"(exports2, module2) {
     "use strict";
     var compareBuild = require_compare_build();
-    var sort = (list, loose) => list.sort((a, b) => compareBuild(a, b, loose));
+    var sort = (list2, loose) => list2.sort((a, b) => compareBuild(a, b, loose));
     module2.exports = sort;
   }
 });
@@ -5615,7 +6029,7 @@ var require_rsort = __commonJS({
   "node_modules/semver/functions/rsort.js"(exports2, module2) {
     "use strict";
     var compareBuild = require_compare_build();
-    var rsort = (list, loose) => list.sort((a, b) => compareBuild(b, a, loose));
+    var rsort = (list2, loose) => list2.sort((a, b) => compareBuild(b, a, loose));
     module2.exports = rsort;
   }
 });
@@ -5735,7 +6149,7 @@ var require_coerce = __commonJS({
   "node_modules/semver/functions/coerce.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var { safeRe: re, t } = require_re();
     var coerce = (version2, options) => {
       if (version2 instanceof SemVer) {
@@ -5770,7 +6184,7 @@ var require_coerce = __commonJS({
       const patch = match[4] || "0";
       const prerelease = options.includePrerelease && match[5] ? `-${match[5]}` : "";
       const build = options.includePrerelease && match[6] ? `+${match[6]}` : "";
-      return parse3(`${major}.${minor}.${patch}${prerelease}${build}`, options);
+      return parse2(`${major}.${minor}.${patch}${prerelease}${build}`, options);
     };
     module2.exports = coerce;
   }
@@ -5780,7 +6194,7 @@ var require_coerce = __commonJS({
 var require_truncate = __commonJS({
   "node_modules/semver/functions/truncate.js"(exports2, module2) {
     "use strict";
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var constants2 = require_constants();
     var SemVer = require_semver();
     var truncate2 = (version2, truncation, options) => {
@@ -5792,7 +6206,7 @@ var require_truncate = __commonJS({
     };
     var cloneInputVersion = (version2, options) => {
       const versionStringToParse = version2 instanceof SemVer ? version2.version : version2;
-      return parse3(versionStringToParse, options);
+      return parse2(versionStringToParse, options);
     };
     var doTruncation = (version2, truncation) => {
       if (isPrerelease(truncation)) {
@@ -7027,7 +7441,7 @@ var require_semver2 = __commonJS({
     var constants2 = require_constants();
     var SemVer = require_semver();
     var identifiers = require_identifiers();
-    var parse3 = require_parse();
+    var parse2 = require_parse();
     var valid = require_valid();
     var clean = require_clean();
     var inc = require_inc();
@@ -7066,7 +7480,7 @@ var require_semver2 = __commonJS({
     var simplifyRange = require_simplify();
     var subset = require_subset();
     module2.exports = {
-      parse: parse3,
+      parse: parse2,
       valid,
       clean,
       inc,
@@ -7130,14 +7544,14 @@ function canonicalResource(serverUrl) {
 function metadataCandidates(issuerOrMetadataUrl) {
   if (/\.well-known\/(oauth-authorization-server|openid-configuration)/.test(issuerOrMetadataUrl)) return [issuerOrMetadataUrl];
   const issuer = new URL(issuerOrMetadataUrl);
-  const path114 = issuer.pathname.replace(/\/$/, "");
-  if (!path114) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
+  const path116 = issuer.pathname.replace(/\/$/, "");
+  if (!path116) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
   return [
-    `${issuer.origin}/.well-known/oauth-authorization-server${path114}`,
-    `${issuer.origin}/.well-known/openid-configuration${path114}`,
-    `${issuer.origin}${path114}/.well-known/openid-configuration`,
+    `${issuer.origin}/.well-known/oauth-authorization-server${path116}`,
+    `${issuer.origin}/.well-known/openid-configuration${path116}`,
+    `${issuer.origin}${path116}/.well-known/openid-configuration`,
     // Not in the specification's list; what this client used before, kept for servers that relied on it.
-    `${issuer.origin}${path114}/.well-known/oauth-authorization-server`
+    `${issuer.origin}${path116}/.well-known/oauth-authorization-server`
   ];
 }
 var init_oauth_resource = __esm({
@@ -7213,8 +7627,8 @@ async function fetchArchive(arch, proxy, mirror) {
   const asset = releases[arch];
   const agent = downloadAgent(proxy);
   const signal = AbortSignal.timeout(9e4);
-  const path114 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
-  let url = new URL(path114, mirror ?? "https://github.com/");
+  const path116 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
+  let url = new URL(path116, mirror ?? "https://github.com/");
   try {
     for (let hop = 0; hop < 4; hop++) {
       const res = await request(url, agent, signal).catch((error) => {
@@ -7308,7 +7722,7 @@ function githubExecutable(zip) {
     if (zip.readUInt32LE(offset) !== 33639248) break;
     const nameSize = zip.readUInt16LE(offset + 28);
     const name = zip.toString("utf8", offset + 46, offset + 46 + nameSize);
-    if (import_node_path27.default.posix.basename(name) === executable) {
+    if (import_node_path29.default.posix.basename(name) === executable) {
       const local = zip.readUInt32LE(offset + 42);
       const method = zip.readUInt16LE(offset + 10);
       if (zip.readUInt32LE(local) !== 67324752 || method !== 8 && method !== 0) break;
@@ -7328,19 +7742,19 @@ async function install(proxy, mirror) {
     throw new Error("The GitHub MCP preset requires Windows x64, ARM64 or x86");
   const image = githubExecutable(await downloadGithubArchive(arch, proxy, mirror));
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
-  await import_promises12.default.mkdir(directory, { recursive: true });
-  const target = import_node_path27.default.join(directory, executable);
-  const temp = import_node_path27.default.join(directory, (0, import_node_crypto17.randomUUID)() + ".tmp");
-  await import_promises12.default.writeFile(temp, image, { flag: "wx" });
+  await import_promises11.default.mkdir(directory, { recursive: true });
+  const target = import_node_path29.default.join(directory, executable);
+  const temp = import_node_path29.default.join(directory, (0, import_node_crypto17.randomUUID)() + ".tmp");
+  await import_promises11.default.writeFile(temp, image, { flag: "wx" });
   try {
     try {
-      await import_promises12.default.link(temp, target);
+      await import_promises11.default.link(temp, target);
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      if (!(await import_promises12.default.readFile(target)).equals(image)) throw new Error("Existing GitHub MCP binary differs from release");
+      if (!(await import_promises11.default.readFile(target)).equals(image)) throw new Error("Existing GitHub MCP binary differs from release");
     }
   } finally {
-    await import_promises12.default.unlink(temp);
+    await import_promises11.default.unlink(temp);
   }
   return target;
 }
@@ -7357,13 +7771,13 @@ function installGitHubMcp(env4, mirror = null) {
   pending5 = { proxy, mirror, result };
   return result;
 }
-var import_node_crypto17, import_promises12, import_node_path27, import_node_zlib, executable, pending5;
+var import_node_crypto17, import_promises11, import_node_path29, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
     "use strict";
     import_node_crypto17 = require("node:crypto");
-    import_promises12 = __toESM(require("node:fs/promises"), 1);
-    import_node_path27 = __toESM(require("node:path"), 1);
+    import_promises11 = __toESM(require("node:fs/promises"), 1);
+    import_node_path29 = __toESM(require("node:path"), 1);
     import_node_zlib = require("node:zlib");
     init_bridge_state();
     init_github_release();
@@ -7752,15 +8166,15 @@ function migrateLegacyStore(resolver) {
   } catch {
     return 0;
   }
-  let parsed;
+  let parsed2;
   try {
-    parsed = JSON.parse(raw);
+    parsed2 = JSON.parse(raw);
   } catch {
     return 0;
   }
-  if (!parsed || typeof parsed !== "object") return 0;
+  if (!parsed2 || typeof parsed2 !== "object") return 0;
   let moved2 = 0;
-  for (const [, blob] of Object.entries(parsed)) {
+  for (const [, blob] of Object.entries(parsed2)) {
     if (typeof blob !== "string") continue;
     let plain = null;
     if (blob.startsWith("enc:") && safeStorage.isEncryptionAvailable()) {
@@ -7881,17 +8295,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key2, node, visitor, path114) {
-      const ctrl = callVisitor(key2, node, visitor, path114);
+    function visit_(key2, node, visitor, path116) {
+      const ctrl = callVisitor(key2, node, visitor, path116);
       if (identity2.isNode(ctrl) || identity2.isPair(ctrl)) {
-        replaceNode(key2, path114, ctrl);
-        return visit_(key2, ctrl, visitor, path114);
+        replaceNode(key2, path116, ctrl);
+        return visit_(key2, ctrl, visitor, path116);
       }
       if (typeof ctrl !== "symbol") {
         if (identity2.isCollection(node)) {
-          path114 = Object.freeze(path114.concat(node));
+          path116 = Object.freeze(path116.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path114);
+            const ci = visit_(i, node.items[i], visitor, path116);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -7902,13 +8316,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity2.isPair(node)) {
-          path114 = Object.freeze(path114.concat(node));
-          const ck = visit_("key", node.key, visitor, path114);
+          path116 = Object.freeze(path116.concat(node));
+          const ck = visit_("key", node.key, visitor, path116);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path114);
+          const cv = visit_("value", node.value, visitor, path116);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -7929,17 +8343,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key2, node, visitor, path114) {
-      const ctrl = await callVisitor(key2, node, visitor, path114);
+    async function visitAsync_(key2, node, visitor, path116) {
+      const ctrl = await callVisitor(key2, node, visitor, path116);
       if (identity2.isNode(ctrl) || identity2.isPair(ctrl)) {
-        replaceNode(key2, path114, ctrl);
-        return visitAsync_(key2, ctrl, visitor, path114);
+        replaceNode(key2, path116, ctrl);
+        return visitAsync_(key2, ctrl, visitor, path116);
       }
       if (typeof ctrl !== "symbol") {
         if (identity2.isCollection(node)) {
-          path114 = Object.freeze(path114.concat(node));
+          path116 = Object.freeze(path116.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path114);
+            const ci = await visitAsync_(i, node.items[i], visitor, path116);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -7950,13 +8364,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity2.isPair(node)) {
-          path114 = Object.freeze(path114.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path114);
+          path116 = Object.freeze(path116.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path116);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path114);
+          const cv = await visitAsync_("value", node.value, visitor, path116);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -7983,23 +8397,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key2, node, visitor, path114) {
+    function callVisitor(key2, node, visitor, path116) {
       if (typeof visitor === "function")
-        return visitor(key2, node, path114);
+        return visitor(key2, node, path116);
       if (identity2.isMap(node))
-        return visitor.Map?.(key2, node, path114);
+        return visitor.Map?.(key2, node, path116);
       if (identity2.isSeq(node))
-        return visitor.Seq?.(key2, node, path114);
+        return visitor.Seq?.(key2, node, path116);
       if (identity2.isPair(node))
-        return visitor.Pair?.(key2, node, path114);
+        return visitor.Pair?.(key2, node, path116);
       if (identity2.isScalar(node))
-        return visitor.Scalar?.(key2, node, path114);
+        return visitor.Scalar?.(key2, node, path116);
       if (identity2.isAlias(node))
-        return visitor.Alias?.(key2, node, path114);
+        return visitor.Alias?.(key2, node, path116);
       return void 0;
     }
-    function replaceNode(key2, path114, node) {
-      const parent = path114[path114.length - 1];
+    function replaceNode(key2, path116, node) {
+      const parent = path116[path116.length - 1];
       if (identity2.isCollection(parent)) {
         parent.items[key2] = node;
       } else if (identity2.isPair(parent)) {
@@ -8611,10 +9025,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity2 = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema2, path114, value2) {
+    function collectionFromPath(schema2, path116, value2) {
       let v = value2;
-      for (let i = path114.length - 1; i >= 0; --i) {
-        const k = path114[i];
+      for (let i = path116.length - 1; i >= 0; --i) {
+        const k = path116[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -8633,7 +9047,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path114) => path114 == null || typeof path114 === "object" && !!path114[Symbol.iterator]().next().done;
+    var isEmptyPath = (path116) => path116 == null || typeof path116 === "object" && !!path116[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema2) {
         super(type);
@@ -8663,11 +9077,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path114, value2) {
-        if (isEmptyPath(path114))
+      addIn(path116, value2) {
+        if (isEmptyPath(path116))
           this.add(value2);
         else {
-          const [key2, ...rest] = path114;
+          const [key2, ...rest] = path116;
           const node = this.get(key2, true);
           if (identity2.isCollection(node))
             node.addIn(rest, value2);
@@ -8681,8 +9095,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path114) {
-        const [key2, ...rest] = path114;
+      deleteIn(path116) {
+        const [key2, ...rest] = path116;
         if (rest.length === 0)
           return this.delete(key2);
         const node = this.get(key2, true);
@@ -8696,8 +9110,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path114, keepScalar) {
-        const [key2, ...rest] = path114;
+      getIn(path116, keepScalar) {
+        const [key2, ...rest] = path116;
         const node = this.get(key2, true);
         if (rest.length === 0)
           return !keepScalar && identity2.isScalar(node) ? node.value : node;
@@ -8715,8 +9129,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path114) {
-        const [key2, ...rest] = path114;
+      hasIn(path116) {
+        const [key2, ...rest] = path116;
         if (rest.length === 0)
           return this.has(key2);
         const node = this.get(key2, true);
@@ -8726,8 +9140,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path114, value2) {
-        const [key2, ...rest] = path114;
+      setIn(path116, value2) {
+        const [key2, ...rest] = path116;
         if (rest.length === 0) {
           this.set(key2, value2);
         } else {
@@ -11242,9 +11656,9 @@ var require_Document = __commonJS({
           this.contents.add(value2);
       }
       /** Adds a value to the document. */
-      addIn(path114, value2) {
+      addIn(path116, value2) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path114, value2);
+          this.contents.addIn(path116, value2);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -11319,14 +11733,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path114) {
-        if (Collection.isEmptyPath(path114)) {
+      deleteIn(path116) {
+        if (Collection.isEmptyPath(path116)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path114) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path116) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -11341,10 +11755,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path114, keepScalar) {
-        if (Collection.isEmptyPath(path114))
+      getIn(path116, keepScalar) {
+        if (Collection.isEmptyPath(path116))
           return !keepScalar && identity2.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity2.isCollection(this.contents) ? this.contents.getIn(path114, keepScalar) : void 0;
+        return identity2.isCollection(this.contents) ? this.contents.getIn(path116, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -11355,10 +11769,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path114) {
-        if (Collection.isEmptyPath(path114))
+      hasIn(path116) {
+        if (Collection.isEmptyPath(path116))
           return this.contents !== void 0;
-        return identity2.isCollection(this.contents) ? this.contents.hasIn(path114) : false;
+        return identity2.isCollection(this.contents) ? this.contents.hasIn(path116) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -11375,13 +11789,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path114, value2) {
-        if (Collection.isEmptyPath(path114)) {
+      setIn(path116, value2) {
+        if (Collection.isEmptyPath(path116)) {
           this.contents = value2;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path114), value2);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path116), value2);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path114, value2);
+          this.contents.setIn(path116, value2);
         }
       }
       /**
@@ -13342,9 +13756,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path114) => {
+    visit.itemAtPath = (cst, path116) => {
       let item = cst;
-      for (const [field2, index] of path114) {
+      for (const [field2, index] of path116) {
         const tok = item?.[field2];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -13353,23 +13767,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path114) => {
-      const parent = visit.itemAtPath(cst, path114.slice(0, -1));
-      const field2 = path114[path114.length - 1][0];
+    visit.parentCollection = (cst, path116) => {
+      const parent = visit.itemAtPath(cst, path116.slice(0, -1));
+      const field2 = path116[path116.length - 1][0];
       const coll = parent?.[field2];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path114, item, visitor) {
-      let ctrl = visitor(item, path114);
+    function _visit(path116, item, visitor) {
+      let ctrl = visitor(item, path116);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field2 of ["key", "value"]) {
         const token = item[field2];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path114.concat([[field2, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path116.concat([[field2, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -13380,10 +13794,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field2 === "key")
-            ctrl = ctrl(item, path114);
+            ctrl = ctrl(item, path116);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path114) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path116) : ctrl;
     }
     exports2.visit = visit;
   }
@@ -14118,15 +14532,15 @@ var require_parser = __commonJS({
     var node_process = require("process");
     var cst = require_cst();
     var lexer = require_lexer();
-    function includesToken(list, type) {
-      for (let i = 0; i < list.length; ++i)
-        if (list[i].type === type)
+    function includesToken(list2, type) {
+      for (let i = 0; i < list2.length; ++i)
+        if (list2[i].type === type)
           return true;
       return false;
     }
-    function findNonEmptyIndex(list) {
-      for (let i = 0; i < list.length; ++i) {
-        switch (list[i].type) {
+    function findNonEmptyIndex(list2) {
+      for (let i = 0; i < list2.length; ++i) {
+        switch (list2[i].type) {
           case "space":
           case "comment":
           case "newline":
@@ -15034,7 +15448,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse3(src, reviver, options) {
+    function parse2(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -15075,7 +15489,7 @@ var require_public_api = __commonJS({
         return value2.toString(options);
       return new Document.Document(value2, _replacer, options).toString(options);
     }
-    exports2.parse = parse3;
+    exports2.parse = parse2;
     exports2.parseAllDocuments = parseAllDocuments;
     exports2.parseDocument = parseDocument;
     exports2.stringify = stringify2;
@@ -15145,8 +15559,8 @@ function firstBodyLine(content, fallback = "") {
 }
 function parseFrontmatter(block) {
   try {
-    const parsed = import_yaml.default.parse(block);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    const parsed2 = import_yaml.default.parse(block);
+    return parsed2 && typeof parsed2 === "object" && !Array.isArray(parsed2) ? parsed2 : {};
   } catch {
     return parseEachField(block);
   }
@@ -15181,12 +15595,12 @@ function listOf(value2) {
 }
 function frontmatterFields(content) {
   const fields4 = parseFrontmatter(extractFrontmatter(content) ?? "");
-  const read2 = (as) => (...names2) => {
+  const read = (as) => (...names2) => {
     const name = names2.find((candidate) => fields4[candidate] !== void 0 && fields4[candidate] !== null);
     const value2 = name === void 0 ? void 0 : fields4[name];
     return value2 === void 0 || value2 === "" ? void 0 : as(value2);
   };
-  return { text: read2(textOf), flag: read2(flagOf), count: read2(countOf), list: read2(listOf) };
+  return { text: read(textOf), flag: read(flagOf), count: read(countOf), list: read(listOf) };
 }
 var import_yaml, WORDS;
 var init_frontmatter = __esm({
@@ -15270,7 +15684,7 @@ ${codeblock}`, options);
         if ((c = ctx.s.charCodeAt(ctx.p += 2)) === 10) ctx.p++;
         else if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10) ctx.p += 2;
       }
-      let parsed = "";
+      let parsed2 = "";
       let sliceStart = ctx.p;
       let state = 0;
       for (; ctx.p < ctx.s.length; ctx.p++) {
@@ -15284,13 +15698,13 @@ ${codeblock}`, options);
           }
           if (!state) {
             let s = ctx.s.slice(sliceStart, ctx.p);
-            parsed = parsed ? parsed + s : s;
+            parsed2 = parsed2 ? parsed2 + s : s;
           }
           ctx.p += isMultiline ? 3 : 1;
-          return parsed;
+          return parsed2;
         } else if (!state) {
           if (!isLiteral2 && c === 92) {
-            parsed += ctx.s.slice(sliceStart, sliceStart = ctx.p);
+            parsed2 += ctx.s.slice(sliceStart, sliceStart = ctx.p);
             state = 1;
           }
         } else if (state === 1) {
@@ -15305,19 +15719,19 @@ ${codeblock}`, options);
               value2 = value2 << 4 | digit;
             }
             if (value2 < 0 || value2 > 1114111 || value2 >= 55296 && value2 <= 57343) TomlError2.x("invalid unicode escape", ctx, errPtr);
-            parsed += String.fromCodePoint(value2);
+            parsed2 += String.fromCodePoint(value2);
             sliceStart = ctx.p--;
             state = 0;
           } else if (isMultiline && (c === 32 || c === 9)) state = 2;
           else {
-            if (c === 98) parsed += "\b";
-            else if (c === 116) parsed += "	";
-            else if (c === 110) parsed += "\n";
-            else if (c === 102) parsed += "\f";
-            else if (c === 114) parsed += "\r";
-            else if (c === 101) parsed += "\x1B";
-            else if (c === 34) parsed += '"';
-            else if (c === 92) parsed += "\\";
+            if (c === 98) parsed2 += "\b";
+            else if (c === 116) parsed2 += "	";
+            else if (c === 110) parsed2 += "\n";
+            else if (c === 102) parsed2 += "\f";
+            else if (c === 114) parsed2 += "\r";
+            else if (c === 101) parsed2 += "\x1B";
+            else if (c === 34) parsed2 += '"';
+            else if (c === 92) parsed2 += "\\";
             else TomlError2.x("unrecognised escape sequence", ctx);
             sliceStart = ctx.p + 1;
             state = 0;
@@ -15591,26 +16005,26 @@ ${codeblock}`, options);
     function parseKey(ctx, end = 61) {
       let startPtr;
       let state = 0;
-      let parsed = [];
+      let parsed2 = [];
       let sliceStart;
       let c = ctx.s.charCodeAt(startPtr = ctx.p);
       do
         if (c === end) {
           if (!state) TomlError2.x("unexpected end of key", ctx);
-          if (state === 1) parsed.push(ctx.s.slice(sliceStart, ctx.p));
-          return ctx.p++, parsed;
+          if (state === 1) parsed2.push(ctx.s.slice(sliceStart, ctx.p));
+          return ctx.p++, parsed2;
         } else if (c === 46) {
           if (!state) TomlError2.x("illegal empty bare key", ctx);
-          if (state === 1) parsed.push(ctx.s.slice(sliceStart, ctx.p));
+          if (state === 1) parsed2.push(ctx.s.slice(sliceStart, ctx.p));
           state = 0;
         } else if (!state && (c === 34 || c === 39)) {
           if (c === ctx.s.charCodeAt(ctx.p + 1) && c === ctx.s.charCodeAt(ctx.p + 2)) TomlError2.x("illegal quoted key: multiline strings are not allowed", ctx);
-          parsed.push(parseString(ctx));
+          parsed2.push(parseString(ctx));
           state = 2;
           ctx.p--;
         } else if (c === 32 || c === 9) {
           if (state === 1) {
-            parsed.push(ctx.s.slice(sliceStart, ctx.p));
+            parsed2.push(ctx.s.slice(sliceStart, ctx.p));
             state = 2;
           }
         } else if (state === 2 || c < 48 && c !== 45 || c > 57 && c < 65 || c > 90 && c < 97 && c !== 95 || c > 122) TomlError2.x("illegal character in key", ctx);
@@ -15749,7 +16163,7 @@ ${codeblock}`, options);
     function validateTablePeek(ctx, peek, ptr) {
       if (peek === null || ctx.uk === 2) TomlError2.x(peek === null ? "trying to redefine an already defined table or value" : "document contains an unsafe property", ctx, ptr);
     }
-    function parse3(toml, options = {}) {
+    function parse2(toml, options = {}) {
       let ctx = {
         s: toml,
         p: 0,
@@ -15934,7 +16348,7 @@ ${tables}` : preamble || tables;
       return str;
     }
     var src_default = {
-      parse: parse3,
+      parse: parse2,
       stringify: stringify2,
       TomlDate,
       TomlError: TomlError2
@@ -15942,7 +16356,7 @@ ${tables}` : preamble || tables;
     exports2.TomlDate = TomlDate;
     exports2.TomlError = TomlError2;
     exports2.default = src_default;
-    exports2.parse = parse3;
+    exports2.parse = parse2;
     exports2.stringify = stringify2;
   }
 });
@@ -16142,19 +16556,19 @@ var init_monitor = __esm({
     lines = 0;
     PluginMonitor = class {
       /** Throws when the declared command must not run. */
-      constructor(id, tabId, plugin, declared2, { projectCwd, notifyClaude }) {
+      constructor(id, tabId, plugin, declared3, { projectCwd, notifyClaude }) {
         this.id = id;
         this.tabId = tabId;
         this.plugin = plugin;
-        this.declared = declared2;
+        this.declared = declared3;
         this.cwd = resolveWorkingDirectory(projectCwd);
         this.env = {
           CLAUDE_PLUGIN_ROOT: plugin.installPath,
           CLAUDE_PLUGIN_DATA: pluginDataDir(plugin.key),
           CLAUDE_PROJECT_DIR: this.cwd
         };
-        this.command = resolveCommand(declared2.command, this.env);
-        this.notifications = notifyClaude && new MonitorNotifications((text7) => notifyClaude(plugin.key, declared2.name, text7));
+        this.command = resolveCommand(declared3.command, this.env);
+        this.notifications = notifyClaude && new MonitorNotifications((text7) => notifyClaude(plugin.key, declared3.name, text7));
       }
       id;
       tabId;
@@ -16206,8 +16620,8 @@ var init_monitor = __esm({
         return false;
       }
       summary() {
-        const { id, tabId, plugin, declared: declared2, command, status, startedAt, exitCode } = this;
-        const { name: monitorName, description } = declared2;
+        const { id, tabId, plugin, declared: declared3, command, status, startedAt, exitCode } = this;
+        const { name: monitorName, description } = declared3;
         return {
           ...{ id, tabId, pluginId: plugin.key, pluginName: plugin.name, monitorName, description },
           ...{ command, status, startedAt, exitCode }
@@ -16330,9 +16744,9 @@ var init_plugin_monitors = __esm({
         const started2 = [];
         if (this.context !== context3) return started2;
         for (const plugin of await listEnabledInstalledPlugins()) {
-          const declared2 = await declaredBy(plugin);
+          const declared3 = await declaredBy(plugin);
           if (this.context !== context3) break;
-          for (const monitor of declared2) if (monitor.when === "always") started2.push(...this.launch(plugin, monitor, context3));
+          for (const monitor of declared3) if (monitor.when === "always") started2.push(...this.launch(plugin, monitor, context3));
         }
         return started2;
       }
@@ -16342,8 +16756,8 @@ var init_plugin_monitors = __esm({
         if (!context3 || !wanted || wanted.pluginId !== sourcePluginId) return;
         await this.stopping;
         const plugin = (await listEnabledInstalledPlugins()).find(({ key: key2 }) => key2 === sourcePluginId);
-        const declared2 = plugin && (await declaredBy(plugin)).find(wanted.starts);
-        if (declared2 && this.context === context3) this.launch(plugin, declared2, context3);
+        const declared3 = plugin && (await declaredBy(plugin)).find(wanted.starts);
+        if (declared3 && this.context === context3) this.launch(plugin, declared3, context3);
       }
       /** Settles once every process has ended, or would not. */
       stop() {
@@ -16353,16 +16767,16 @@ var init_plugin_monitors = __esm({
         });
         return this.stopping = Promise.all([this.stopping, ...ends]);
       }
-      launch(plugin, declared2, context3) {
-        const id = `${this.tabId}/${plugin.key}/${declared2.name}`;
+      launch(plugin, declared3, context3) {
+        const id = `${this.tabId}/${plugin.key}/${declared3.name}`;
         if (this.running.has(id)) return [];
         let monitor;
         try {
-          monitor = new PluginMonitor(id, this.tabId, plugin, declared2, context3);
+          monitor = new PluginMonitor(id, this.tabId, plugin, declared3, context3);
         } catch (thrown) {
           const error = thrown instanceof Error ? thrown.message : String(thrown);
-          console.warn(`[plugin-monitor] Cannot start ${plugin.key}/${declared2.name}: ${error}`);
-          broadcast("monitor:error", { tabId: this.tabId, pluginId: plugin.key, monitorName: declared2.name, error });
+          console.warn(`[plugin-monitor] Cannot start ${plugin.key}/${declared3.name}: ${error}`);
+          broadcast("monitor:error", { tabId: this.tabId, pluginId: plugin.key, monitorName: declared3.name, error });
           return [];
         }
         this.running.set(id, monitor);
@@ -16376,11 +16790,11 @@ var init_plugin_monitors = __esm({
 });
 
 // ../packages/host/main/plugin-lsp-documents.ts
-var import_promises14, import_node_crypto22, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises13, import_node_crypto22, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "../packages/host/main/plugin-lsp-documents.ts"() {
     "use strict";
-    import_promises14 = __toESM(require("node:fs/promises"), 1);
+    import_promises13 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto22 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
@@ -16435,7 +16849,7 @@ var init_plugin_lsp_documents = __esm({
       }
       async readFile(file, uri, signal, reuse = true) {
         signal?.throwIfAborted();
-        const handle = await import_promises14.default.open(file, READ_FLAGS);
+        const handle = await import_promises13.default.open(file, READ_FLAGS);
         let stamp;
         try {
           const stat2 = await handle.stat({ bigint: true });
@@ -16532,8 +16946,8 @@ var init_plugin_lsp_documents = __esm({
 
 // ../packages/host/main/plugin-lsp-config.ts
 function isInside3(root, candidate) {
-  const rel = import_node_path39.default.relative(import_node_path39.default.resolve(root), import_node_path39.default.resolve(candidate));
-  return rel === "" || rel !== ".." && !rel.startsWith(".." + import_node_path39.default.sep) && !import_node_path39.default.isAbsolute(rel);
+  const rel = import_node_path41.default.relative(import_node_path41.default.resolve(root), import_node_path41.default.resolve(candidate));
+  return rel === "" || rel !== ".." && !rel.startsWith(".." + import_node_path41.default.sep) && !import_node_path41.default.isAbsolute(rel);
 }
 function readJson(filePath) {
   try {
@@ -16553,12 +16967,12 @@ async function discoverPluginLspConfigs() {
   for (const plugin of await listEnabledInstalledPlugins()) {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
     const rawMap = {};
-    collectConfigMap(rawMap, readJson(import_node_path39.default.join(plugin.installPath, ".lsp.json")));
-    const declared2 = manifest.lspServers;
-    const declarations2 = Array.isArray(declared2) ? declared2 : declared2 === void 0 ? [] : [declared2];
+    collectConfigMap(rawMap, readJson(import_node_path41.default.join(plugin.installPath, ".lsp.json")));
+    const declared3 = manifest.lspServers;
+    const declarations2 = Array.isArray(declared3) ? declared3 : declared3 === void 0 ? [] : [declared3];
     for (const item of declarations2) {
       if (typeof item === "string") {
-        const resolved2 = import_node_path39.default.resolve(plugin.installPath, item);
+        const resolved2 = import_node_path41.default.resolve(plugin.installPath, item);
         if (isInside3(plugin.installPath, resolved2)) collectConfigMap(rawMap, readJson(resolved2));
       } else {
         collectConfigMap(rawMap, item);
@@ -16605,12 +17019,12 @@ function matchLspLanguage(extensionToLanguage, file) {
   }
   return null;
 }
-var import_node_fs35, import_node_path39;
+var import_node_fs35, import_node_path41;
 var init_plugin_lsp_config = __esm({
   "../packages/host/main/plugin-lsp-config.ts"() {
     "use strict";
     import_node_fs35 = __toESM(require("node:fs"), 1);
-    import_node_path39 = __toESM(require("node:path"), 1);
+    import_node_path41 = __toESM(require("node:path"), 1);
     init_effective_manifest();
     init_enabled();
     init_options();
@@ -16811,25 +17225,25 @@ function lspCommandExists(command, env4, cwd, platform = process.platform) {
   const candidates = (base) => extensions.flatMap((ext) => [base + ext, base + ext.toLowerCase()]);
   const separators = windows3 ? /[\\/]/ : /\//;
   if (separators.test(command))
-    return candidates(import_node_path40.default.resolve(cwd, command)).some(isFile);
+    return candidates(import_node_path42.default.resolve(cwd, command)).some(isFile);
   const dirs = (variable(env4, "PATH") ?? "").split(windows3 ? ";" : ":").filter(Boolean);
   if (windows3) dirs.unshift(cwd);
-  return dirs.some((dir) => candidates(import_node_path40.default.join(dir, command)).some(isFile));
+  return dirs.some((dir) => candidates(import_node_path42.default.join(dir, command)).some(isFile));
 }
-var import_node_fs36, import_node_path40;
+var import_node_fs36, import_node_path42;
 var init_plugin_lsp_command = __esm({
   "../packages/host/main/plugin-lsp-command.ts"() {
     "use strict";
     import_node_fs36 = __toESM(require("node:fs"), 1);
-    import_node_path40 = __toESM(require("node:path"), 1);
+    import_node_path42 = __toESM(require("node:path"), 1);
   }
 });
 
 // ../packages/host/main/plugin-lsp-process.ts
 function fileUri(filePath) {
-  return (0, import_node_url.pathToFileURL)(import_node_path41.default.resolve(filePath)).href;
+  return (0, import_node_url.pathToFileURL)(import_node_path43.default.resolve(filePath)).href;
 }
-var import_node_child_process6, import_node_fs37, import_node_path41, import_node_url, LspProcess;
+var import_node_child_process6, import_node_fs37, import_node_path43, import_node_url, LspProcess;
 var init_plugin_lsp_process = __esm({
   "../packages/host/main/plugin-lsp-process.ts"() {
     "use strict";
@@ -16837,7 +17251,7 @@ var init_plugin_lsp_process = __esm({
     init_plugin_lsp_requests();
     import_node_child_process6 = require("node:child_process");
     import_node_fs37 = __toESM(require("node:fs"), 1);
-    import_node_path41 = __toESM(require("node:path"), 1);
+    import_node_path43 = __toESM(require("node:path"), 1);
     import_node_url = require("node:url");
     init_plugin_lsp_documents();
     init_stop_peer();
@@ -16909,17 +17323,17 @@ var init_plugin_lsp_process = __esm({
         import_node_fs37.default.mkdirSync(dataDir, { recursive: true });
         let cwd = this.projectRoot;
         if (this.config.workspaceFolder) {
-          const requested = import_node_path41.default.resolve(this.projectRoot, this.substitute(this.config.workspaceFolder));
+          const requested = import_node_path43.default.resolve(this.projectRoot, this.substitute(this.config.workspaceFolder));
           if (isInside3(this.projectRoot, requested)) cwd = requested;
         }
-        const pluginBin = import_node_path41.default.join(this.config.pluginRoot, "bin");
+        const pluginBin = import_node_path43.default.join(this.config.pluginRoot, "bin");
         const env4 = {
           ...process.env,
           ...Object.fromEntries(Object.entries(this.config.env).map(([k, v]) => [k, this.substitute(v)])),
           CLAUDE_PLUGIN_ROOT: this.config.pluginRoot,
           CLAUDE_PLUGIN_DATA: dataDir,
           CLAUDE_PROJECT_DIR: this.projectRoot,
-          PATH: [import_node_fs37.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path41.default.delimiter)
+          PATH: [import_node_fs37.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path43.default.delimiter)
         };
         this.error = void 0;
         const command = this.substitute(this.config.command);
@@ -16964,7 +17378,7 @@ var init_plugin_lsp_process = __esm({
         await this.requests.send("initialize", {
           processId: process.pid,
           rootUri,
-          workspaceFolders: [{ uri: rootUri, name: import_node_path41.default.basename(this.projectRoot) }],
+          workspaceFolders: [{ uri: rootUri, name: import_node_path43.default.basename(this.projectRoot) }],
           capabilities: {
             workspace: { workspaceFolders: true, configuration: true },
             textDocument: {
@@ -17031,7 +17445,7 @@ var init_plugin_lsp_process = __esm({
             result = items.map(() => this.config.settings ?? null);
           } else if (message.method === "workspace/workspaceFolders") {
             const uri = fileUri(this.projectRoot);
-            result = [{ uri, name: import_node_path41.default.basename(this.projectRoot) }];
+            result = [{ uri, name: import_node_path43.default.basename(this.projectRoot) }];
           } else if (message.method === "workspace/applyEdit") {
             result = { applied: false, failureReason: "Plugin LSP edits are not applied automatically by the bridge" };
           }
@@ -17074,18 +17488,18 @@ var init_plugin_lsp_process = __esm({
 function setPluginLspProjectResolver(resolver) {
   resolveProject = resolver;
 }
-var import_node_path42, resolveProject, PluginLspManager, pluginLspManager;
+var import_node_path44, resolveProject, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "../packages/host/main/plugin-lsp.ts"() {
     "use strict";
-    import_node_path42 = __toESM(require("node:path"), 1);
+    import_node_path44 = __toESM(require("node:path"), 1);
     init_plugin_lsp_documents();
     init_plugin_lsp_config();
     init_plugin_lsp_process();
     init_plugin_lsp_frames();
     init_plugin_lsp_config();
     init_plugin_lsp_documents();
-    resolveProject = (_tabId, file) => import_node_path42.default.dirname(file);
+    resolveProject = (_tabId, file) => import_node_path44.default.dirname(file);
     PluginLspManager = class {
       definitions = [];
       instances = /* @__PURE__ */ new Map();
@@ -17132,12 +17546,12 @@ var init_plugin_lsp = __esm({
         signal?.throwIfAborted();
         if (this.definitions.length === 0) await this.refresh();
         signal?.throwIfAborted();
-        const projectRoot = resolveProject(tabId, file) ?? import_node_path42.default.dirname(file);
+        const projectRoot = resolveProject(tabId, file) ?? import_node_path44.default.dirname(file);
         const errors = [];
         for (const config of this.definitions) {
           const languageId = matchLspLanguage(config.extensionToLanguage, file);
           if (!languageId) continue;
-          const instanceKey = `${config.id}::${import_node_path42.default.resolve(projectRoot)}`;
+          const instanceKey = `${config.id}::${import_node_path44.default.resolve(projectRoot)}`;
           if (tabId && !this.ownInstance(tabId, instanceKey)) return void 0;
           let process2 = this.instances.get(instanceKey);
           if (!process2) {
@@ -17932,8 +18346,8 @@ function readDenyRulesFromFile(file) {
     }
     const prev = cached3?.stat;
     if (prev && prev.ino === stat2.ino && prev.dev === stat2.dev && prev.ctimeMs === stat2.ctimeMs && prev.mtimeMs === stat2.mtimeMs && prev.size === stat2.size) return cached3.rules;
-    const parsed = JSON.parse(import_node_fs41.default.readFileSync(file, "utf8"));
-    const deny = parsed?.permissions?.deny;
+    const parsed2 = JSON.parse(import_node_fs41.default.readFileSync(file, "utf8"));
+    const deny = parsed2?.permissions?.deny;
     const rules = Array.isArray(deny) ? deny.filter((r) => typeof r === "string" && r.trim().length > 0) : [];
     files2.set(file, { stat: stat2, rules });
     if (files2.size > MAX_SETTINGS_FILES) files2.delete(files2.keys().next().value);
@@ -17980,7 +18394,7 @@ function resolveTarget(p, base, homeDir, windowsNames = false) {
   const expanded = p === "~" || p.startsWith("~/") || p.startsWith("~\\") ? homeDir + p.slice(1) : p;
   const clean = (q) => windowsNames ? q.split("/").map(windowsSegment).join("/") : q;
   const local = (q) => windowsNames ? localWindowsPath(q) : q;
-  return import_node_path48.default.posix.resolve(base ? clean(normalizePath(local(base))) : "/", clean(normalizePath(local(expanded))));
+  return import_node_path50.default.posix.resolve(base ? clean(normalizePath(local(base))) : "/", clean(normalizePath(local(expanded))));
 }
 function nativePath(posixPath) {
   return process.platform === "win32" && /^\/[a-z](\/|$)/i.test(posixPath) ? `${posixPath[1]}:${posixPath.slice(2) || "/"}` : posixPath;
@@ -17991,11 +18405,11 @@ function realTarget(posixPath) {
   for (let guard = 0; guard < 256; guard++) {
     try {
       const real = normalizePath(import_node_fs42.default.realpathSync.native(current2));
-      return tail3.length > 0 ? import_node_path48.default.posix.join(real, ...tail3) : real;
+      return tail3.length > 0 ? import_node_path50.default.posix.join(real, ...tail3) : real;
     } catch {
-      const parent = import_node_path48.default.dirname(current2);
+      const parent = import_node_path50.default.dirname(current2);
       if (parent === current2) return null;
-      tail3.unshift(import_node_path48.default.basename(current2));
+      tail3.unshift(import_node_path50.default.basename(current2));
       current2 = parent;
     }
   }
@@ -18097,25 +18511,25 @@ function realRoot(root) {
   return realRoots.get(root) ?? null;
 }
 function expandShellGlob(target, ignoreCase, dotNames = true) {
-  const dir = import_node_path48.default.posix.dirname(target);
-  const base = import_node_path48.default.posix.basename(target);
+  const dir = import_node_path50.default.posix.dirname(target);
+  const base = import_node_path50.default.posix.basename(target);
   if (!GLOB_CHARS.test(base) || GLOB_CHARS.test(dir)) return [target];
   const nativeDir = /^\/[a-z](\/|$)/i.test(dir) && process.platform === "win32" ? `${dir[1]}:${dir.slice(2) || "/"}` : dir;
   try {
     const re = pathGlobRegex(base, ignoreCase);
     const names2 = import_node_fs42.default.readdirSync(nativeDir).filter((name) => re.test(name) && (dotNames || !name.startsWith(".") || base.startsWith(".")));
-    return [target, ...names2.map((name) => import_node_path48.default.posix.join(dir, name))];
+    return [target, ...names2.map((name) => import_node_path50.default.posix.join(dir, name))];
   } catch {
     return [target];
   }
 }
-var import_node_fs42, import_node_os9, import_node_path48, WINDOWS_DRIVE, GLOB_CHARS, LOCAL_HOSTS, realRoots;
+var import_node_fs42, import_node_os9, import_node_path50, WINDOWS_DRIVE, GLOB_CHARS, LOCAL_HOSTS, realRoots;
 var init_user_deny_paths = __esm({
   "../packages/host/main/mcp/user-deny-paths.ts"() {
     "use strict";
     import_node_fs42 = __toESM(require("node:fs"), 1);
     import_node_os9 = __toESM(require("node:os"), 1);
-    import_node_path48 = __toESM(require("node:path"), 1);
+    import_node_path50 = __toESM(require("node:path"), 1);
     WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
     GLOB_CHARS = /[*?[]/;
     LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "::1", "[::1]", import_node_os9.default.hostname().toLowerCase()]);
@@ -18708,7 +19122,7 @@ function shellFileUse(command, dialect, depth = 0) {
     const expanded = dialect === "bash" ? argumentWords.flatMap(expandBraces) : argumentWords;
     for (const word of expanded) {
       const kind = word.value === words[0]?.value ? "read" : kindOf(word.value);
-      for (const path114 of mentions2(word, dialect)) accesses.push({ path: path114, kind });
+      for (const path116 of mentions2(word, dialect)) accesses.push({ path: path116, kind });
     }
   }
   return { accesses, directories };
@@ -18810,9 +19224,9 @@ function normalizeToolName(name) {
   return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name;
 }
 function anchorFor(file, cwd, homeDir) {
-  const dir = import_node_path49.default.dirname(file);
-  if (import_node_path49.default.resolve(file) === import_node_path49.default.resolve(bridgeHome(homeDir).settings)) return dir;
-  return import_node_path49.default.basename(dir) === ".claude" ? cwd ?? import_node_path49.default.dirname(dir) : dir;
+  const dir = import_node_path51.default.dirname(file);
+  if (import_node_path51.default.resolve(file) === import_node_path51.default.resolve(bridgeHome(homeDir).settings)) return dir;
+  return import_node_path51.default.basename(dir) === ".claude" ? cwd ?? import_node_path51.default.dirname(dir) : dir;
 }
 function parseRule(raw, anchorDir) {
   const open = raw.indexOf("(");
@@ -18824,7 +19238,7 @@ function collectDenyRules(cwd, homeDir, options) {
   const project = cwd ? projectClaudeDir(cwd, homeDir) : null;
   const files3 = options?.settingsFiles ?? [
     bridgeHome(homeDir).settings,
-    ...project ? [import_node_path49.default.join(project, "settings.json"), import_node_path49.default.join(project, "settings.local.json")] : []
+    ...project ? [import_node_path51.default.join(project, "settings.json"), import_node_path51.default.join(project, "settings.local.json")] : []
   ];
   const rules = [];
   for (const file of files3) {
@@ -18904,7 +19318,7 @@ function fileAccesses(tool2, input, cwd, homeDir, windowsNames) {
   const paths2 = ["file_path", "notebook_path", "path"].flatMap((key2) => stringInput(input, key2) ?? []);
   const base = stringInput(input, "path") ?? cwd;
   const pattern = tool2 === "Glob" ? stringInput(input, "pattern") : tool2 === "Grep" ? stringInput(input, "glob") : void 0;
-  if (pattern) paths2.push(base ? import_node_path49.default.join(base, pattern) : pattern);
+  if (pattern) paths2.push(base ? import_node_path51.default.join(base, pattern) : pattern);
   return paths2.flatMap((p) => targetSpellings(p, cwd, homeDir, windowsNames).map((target) => ({ target, kind })));
 }
 function webSpecifierMatches(specifier, url) {
@@ -18993,14 +19407,14 @@ function userReadDenyFilter(cwd, options) {
     return denied;
   };
 }
-var import_node_os10, import_node_path49, BRIDGE_PREFIX, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
+var import_node_os10, import_node_path51, BRIDGE_PREFIX, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
 var init_user_deny_rules = __esm({
   "../packages/host/main/mcp/user-deny-rules.ts"() {
     "use strict";
     init_user_deny_settings();
     init_user_deny_settings();
     import_node_os10 = __toESM(require("node:os"), 1);
-    import_node_path49 = __toESM(require("node:path"), 1);
+    import_node_path51 = __toESM(require("node:path"), 1);
     init_bridge_home();
     init_user_deny_paths();
     init_user_deny_shell_commands();
@@ -19071,14 +19485,14 @@ async function withPathAccess(file, mode, task, cancel) {
   }
 }
 function pathKey(file) {
-  const absolute = import_node_path50.default.resolve(file);
+  const absolute = import_node_path52.default.resolve(file);
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
-var import_node_path50, active2;
+var import_node_path52, active2;
 var init_file_access = __esm({
   "../packages/host/file-access.ts"() {
     "use strict";
-    import_node_path50 = __toESM(require("node:path"), 1);
+    import_node_path52 = __toESM(require("node:path"), 1);
     active2 = /* @__PURE__ */ new Map();
   }
 });
@@ -19272,7 +19686,7 @@ function literalEdit(raw, start, before, after, all2) {
   return { bytes, offset: index, size };
 }
 async function commitFileChange(file, handle, stat2, change2, signal) {
-  if (!sameRevision(stat2, await import_promises18.default.stat(file))) throw changed();
+  if (!sameRevision(stat2, await import_promises17.default.stat(file))) throw changed();
   signal?.throwIfAborted();
   try {
     await writeRange(handle, stat2.size, change2);
@@ -19281,10 +19695,10 @@ async function commitFileChange(file, handle, stat2, change2, signal) {
   }
 }
 async function createFile2(file, text7, signal) {
-  await import_promises18.default.mkdir(import_node_path51.default.dirname(file), { recursive: true });
+  await import_promises17.default.mkdir(import_node_path53.default.dirname(file), { recursive: true });
   signal?.throwIfAborted();
   try {
-    await import_promises18.default.writeFile(file, text7, { flag: "wx" });
+    await import_promises17.default.writeFile(file, text7, { flag: "wx" });
   } finally {
     invalidateFileCache(file);
   }
@@ -19292,7 +19706,7 @@ async function createFile2(file, text7, signal) {
 async function writeContents(file, text7, signal) {
   let handle;
   try {
-    handle = await import_promises18.default.open(file, "r+");
+    handle = await import_promises17.default.open(file, "r+");
   } catch (err) {
     if (err?.code !== "ENOENT") throw err;
     await createFile2(file, text7, signal);
@@ -19313,7 +19727,7 @@ async function writeContents(file, text7, signal) {
 async function editExistingFile(file, stat2, before, after, all2, signal) {
   if (!stat2.isFile()) return errorResult("Not a file: " + file);
   signal?.throwIfAborted();
-  const handle = await import_promises18.default.open(file, "r+");
+  const handle = await import_promises17.default.open(file, "r+");
   try {
     if (!sameRevision(stat2, await handle.stat())) throw changed();
     const raw = await readVersion(handle, stat2.size, signal);
@@ -19339,14 +19753,14 @@ async function editExistingFile(file, stat2, before, after, all2, signal) {
     await handle.close();
   }
 }
-var import_node_path51, import_node_buffer, import_promises18, changed;
+var import_node_path53, import_node_buffer, import_promises17, changed;
 var init_file_mutation = __esm({
   "../packages/host/main/mcp/tools/file-mutation.ts"() {
     "use strict";
     init_bounded_file();
-    import_node_path51 = __toESM(require("node:path"), 1);
+    import_node_path53 = __toESM(require("node:path"), 1);
     import_node_buffer = require("node:buffer");
-    import_promises18 = __toESM(require("node:fs/promises"), 1);
+    import_promises17 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_edit_text();
@@ -19462,7 +19876,7 @@ function skipLines(bytes, pos, wanted, width) {
 }
 async function readLineWindow(filePath, offset, limit, countAll, signal, expected) {
   signal?.throwIfAborted();
-  const file = await import_promises19.default.open(filePath, READ_FLAGS);
+  const file = await import_promises18.default.open(filePath, READ_FLAGS);
   try {
     const stat2 = await file.stat();
     if (!stat2.isFile()) throw new Error("Not a file: " + filePath);
@@ -19484,19 +19898,19 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     const { lines: lines2 } = window10;
     let carry;
     let used = 0;
-    let read2 = from.byte;
+    let read = from.byte;
     let index = from.line;
     for (; ; ) {
       signal?.throwIfAborted();
-      if (read2 === MAX_READ_BYTES && stat2.size > read2) {
+      if (read === MAX_READ_BYTES && stat2.size > read) {
         throw new RangeError("Range exceeds the Read scan limit. Use Bash with tail or sed for later lines.");
       }
-      if (read2 !== from.byte && read2 < stat2.size && buffer.length < CHUNK) buffer = Buffer.allocUnsafe(CHUNK);
-      const size = Math.min(buffer.length, stat2.size - read2, MAX_READ_BYTES - read2);
-      let bytes = await readInto(file, buffer, size, read2, signal);
+      if (read !== from.byte && read < stat2.size && buffer.length < CHUNK) buffer = Buffer.allocUnsafe(CHUNK);
+      const size = Math.min(buffer.length, stat2.size - read, MAX_READ_BYTES - read);
+      let bytes = await readInto(file, buffer, size, read, signal);
       if (bytes.length !== size) throw new Error("File changed during Read. Read it again.");
       let pos = 0;
-      if (!read2) {
+      if (!read) {
         encoding = detectEncoding(bytes);
         if (looksBinary(bytes, encoding)) return null;
         if (encoding === "utf8bom") pos = 3;
@@ -19505,8 +19919,8 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       const swap = encoding === "utf16be";
       const width = swap || encoding === "utf16le" ? 2 : 1;
       const codec = width === 2 ? "utf16le" : "utf8";
-      const base = read2;
-      read2 += size;
+      const base = read;
+      read += size;
       if (width === 2 && size % 2) bytes = bytes.subarray(0, size - 1);
       if (swap) bytes.swap16();
       const bytesRead = bytes.length;
@@ -19555,13 +19969,13 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     await file.close();
   }
 }
-var import_promises19, ReadLines, CHUNK, PREFIX_BYTES;
+var import_promises18, ReadLines, CHUNK, PREFIX_BYTES;
 var init_read_range = __esm({
   "../packages/host/main/mcp/tools/read-range.ts"() {
     "use strict";
     init_bounded_file();
     init_read_seek();
-    import_promises19 = __toESM(require("node:fs/promises"), 1);
+    import_promises18 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_text_codec();
@@ -19635,7 +20049,7 @@ function outputParts(output) {
 ${body}` }];
   if (output.output_type === "stream") return text7(`[Output: ${String(output.name || "stdout")}]`, joined(output.text));
   if (output.output_type === "error") {
-    const trace = Array.isArray(output.traceback) ? "\n" + (0, import_node_util4.stripVTControlCharacters)(output.traceback.join("\n")) : "";
+    const trace = Array.isArray(output.traceback) ? "\n" + (0, import_node_util5.stripVTControlCharacters)(output.traceback.join("\n")) : "";
     return [{ type: "text", text: `[Error: ${String(output.ename)}] ${String(output.evalue)}${trace}` }];
   }
   if (output.output_type !== "execute_result" && output.output_type !== "display_data") return [];
@@ -19684,11 +20098,11 @@ function withinLimit(blocks2, limit = Infinity) {
     return block;
   });
 }
-var import_node_util4, joined;
+var import_node_util5, joined;
 var init_notebook_render = __esm({
   "../packages/host/main/mcp/tools/notebook-render.ts"() {
     "use strict";
-    import_node_util4 = require("node:util");
+    import_node_util5 = require("node:util");
     init_read_format();
     joined = (value2) => Array.isArray(value2) ? value2.join("") : typeof value2 === "string" ? value2 : "";
   }
@@ -19696,7 +20110,7 @@ var init_notebook_render = __esm({
 
 // ../packages/host/main/mcp/tools/notebook.ts
 async function notebookStat(file) {
-  const stat2 = await import_promises20.default.stat(file);
+  const stat2 = await import_promises19.default.stat(file);
   if (!stat2.isFile()) throw new Error("Not a file: " + file);
   if (stat2.size > MAX_READ_BYTES) throw new Error("Notebook too large (50 MB cap)");
   return stat2;
@@ -19714,7 +20128,7 @@ async function parseNotebook(handle, stat2, signal) {
 async function mutateNotebook(file, signal, visit) {
   const stat2 = await notebookStat(file);
   signal?.throwIfAborted();
-  const handle = await import_promises20.default.open(file, "r+");
+  const handle = await import_promises19.default.open(file, "r+");
   try {
     const { notebook, raw, encoding } = await parseNotebook(handle, stat2, signal);
     const result = visit(notebook);
@@ -19745,7 +20159,7 @@ async function notebookRead(input, context3) {
     const stat2 = await notebookStat(notebookPath);
     signal?.throwIfAborted();
     const rendered = await readNotebookCached(notebookPath, stat2, async () => {
-      const handle = await import_promises20.default.open(notebookPath, "r");
+      const handle = await import_promises19.default.open(notebookPath, "r");
       try {
         const { notebook } = await parseNotebook(handle, stat2);
         return JSON.stringify(renderNotebook(notebookPath, notebook));
@@ -19815,11 +20229,11 @@ async function notebookEdit(input, context3) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises20, import_node_buffer2, import_node_crypto24;
+var import_promises19, import_node_buffer2, import_node_crypto24;
 var init_notebook = __esm({
   "../packages/host/main/mcp/tools/notebook.ts"() {
     "use strict";
-    import_promises20 = __toESM(require("node:fs/promises"), 1);
+    import_promises19 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
     import_node_crypto24 = require("node:crypto");
@@ -19834,7 +20248,7 @@ var init_notebook = __esm({
 });
 
 // ../packages/host/main/mcp/tools/read-image.ts
-async function readImage(path114, ext, stat2, context3) {
+async function readImage(path116, ext, stat2, context3) {
   const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/" + ext.slice(1);
   const block = { type: "image", data: "", mimeType };
   const result = { content: [block] };
@@ -19844,7 +20258,7 @@ async function readImage(path114, ext, stat2, context3) {
   }
   const signal = context3?.signal;
   signal?.throwIfAborted();
-  const file = await import_node_fs43.promises.open(path114, READ_FLAGS);
+  const file = await import_node_fs43.promises.open(path116, READ_FLAGS);
   try {
     const changed2 = () => errorResult("Image changed during Read. Read it again.");
     const current2 = await file.stat();
@@ -19889,9 +20303,9 @@ var init_file_input = __esm({
 
 // ../packages/host/main/mcp/tools/search-paths.ts
 function searchPathDisplay(cwd) {
-  if (!cwd || !import_node_path52.default.isAbsolute(cwd)) return (line) => line;
-  const base = import_node_path52.default.normalize(cwd);
-  const prefix = base.endsWith(import_node_path52.default.sep) ? base : base + import_node_path52.default.sep;
+  if (!cwd || !import_node_path54.default.isAbsolute(cwd)) return (line) => line;
+  const base = import_node_path54.default.normalize(cwd);
+  const prefix = base.endsWith(import_node_path54.default.sep) ? base : base + import_node_path54.default.sep;
   const windows3 = process.platform === "win32";
   const folded = windows3 ? prefix.toLowerCase() : prefix;
   return (line) => {
@@ -19899,11 +20313,11 @@ function searchPathDisplay(cwd) {
     return inside4 ? line.slice(prefix.length) : line;
   };
 }
-var import_node_path52;
+var import_node_path54;
 var init_search_paths = __esm({
   "../packages/host/main/mcp/tools/search-paths.ts"() {
     "use strict";
-    import_node_path52 = __toESM(require("node:path"), 1);
+    import_node_path54 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -19958,7 +20372,7 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
   for (const file of rest()) {
     if (denied?.(file)) {
       if (++skipped % 256 === 0) {
-        await (0, import_promises21.setImmediate)();
+        await (0, import_promises20.setImmediate)();
         signal?.throwIfAborted();
       }
       continue;
@@ -19978,7 +20392,7 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
     const elapsed = performance.now() - start;
     if (elapsed < 2) continue;
     onProgress?.();
-    await (0, import_promises21.setImmediate)();
+    await (0, import_promises20.setImmediate)();
     signal?.throwIfAborted();
     if (elapsed >= 8) asyncIO = true;
     start = performance.now();
@@ -19987,12 +20401,12 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
   signal?.throwIfAborted();
   return newest.paths();
 }
-var import_node_fs44, import_promises21, NewestFiles;
+var import_node_fs44, import_promises20, NewestFiles;
 var init_file_order = __esm({
   "../packages/host/main/mcp/tools/file-order.ts"() {
     "use strict";
     import_node_fs44 = __toESM(require("node:fs"), 1);
-    import_promises21 = require("node:timers/promises");
+    import_promises20 = require("node:timers/promises");
     init_fs_shared();
     NewestFiles = class {
       constructor(limit) {
@@ -20001,10 +20415,10 @@ var init_file_order = __esm({
       limit;
       entries = [];
       heap = false;
-      add(path114, mtime) {
+      add(path116, mtime) {
         const entries3 = this.entries;
         if (!this.limit || entries3.length < this.limit) {
-          entries3.push({ path: path114, mtime });
+          entries3.push({ path: path116, mtime });
           return;
         }
         if (!this.heap) {
@@ -20012,8 +20426,8 @@ var init_file_order = __esm({
           this.heap = true;
         }
         const worst = entries3[0];
-        if (mtime < worst.mtime || mtime === worst.mtime && path114 >= worst.path) return;
-        worst.path = path114;
+        if (mtime < worst.mtime || mtime === worst.mtime && path116 >= worst.path) return;
+        worst.path = path116;
         worst.mtime = mtime;
         this.sift(0);
       }
@@ -20040,12 +20454,12 @@ var init_file_order = __esm({
 // ../packages/host/main/mcp/tools/search-read-counter.ts
 async function searchBytesRead(pid, signal) {
   if (process.platform === "linux") {
-    const data = await (0, import_promises22.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
+    const data = await (0, import_promises21.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
     return Number(/^rchar:\s*(\d+)/m.exec(data)?.[1]);
   }
   const root = process.env.SystemRoot;
   if (process.platform !== "win32" || !root || !Number.isSafeInteger(pid) || pid <= 0) return NaN;
-  const exe = import_node_path53.default.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const exe = import_node_path55.default.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const command = `(Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId=${pid}' -Property ReadTransferCount).ReadTransferCount`;
   return new Promise((resolve2) => {
     (0, import_node_child_process8.execFile)(
@@ -20056,13 +20470,13 @@ async function searchBytesRead(pid, signal) {
     );
   });
 }
-var import_node_child_process8, import_promises22, import_node_path53;
+var import_node_child_process8, import_promises21, import_node_path55;
 var init_search_read_counter = __esm({
   "../packages/host/main/mcp/tools/search-read-counter.ts"() {
     "use strict";
     import_node_child_process8 = require("node:child_process");
-    import_promises22 = require("node:fs/promises");
-    import_node_path53 = __toESM(require("node:path"), 1);
+    import_promises21 = require("node:fs/promises");
+    import_node_path55 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -20338,19 +20752,19 @@ function checkSearchRoot(root) {
     if (stat2?.isFIFO()) throw new SearchFifo(root);
     if (!stat2?.isDirectory()) return;
     for (const name of [".ignore", ".rgignore", ".gitignore"]) {
-      const file = import_node_path54.default.join(root, name);
+      const file = import_node_path56.default.join(root, name);
       if (import_node_fs46.default.statSync(file, { throwIfNoEntry: false })?.isFIFO()) throw new SearchFifo(file);
     }
   } catch (error) {
     if (error instanceof SearchFifo) throw error;
   }
 }
-var import_node_fs46, import_node_path54, SearchFifo;
+var import_node_fs46, import_node_path56, SearchFifo;
 var init_search_fifo = __esm({
   "../packages/host/main/mcp/tools/local-search/search-fifo.ts"() {
     "use strict";
     import_node_fs46 = __toESM(require("node:fs"), 1);
-    import_node_path54 = __toESM(require("node:path"), 1);
+    import_node_path56 = __toESM(require("node:path"), 1);
     SearchFifo = class extends Error {
       constructor(file) {
         super(`Cannot search a FIFO without waiting for a writer: ${file}`);
@@ -20364,7 +20778,7 @@ function defaultBudget(now = performance.now()) {
   return { entries: 4e3, bytes: 4 * 1024 * 1024, deadline: now + (process.platform === "win32" ? 25 : 6) };
 }
 function skipWalk(key2, now) {
-  const prefix = key2.endsWith(import_node_path55.default.sep) ? key2 : key2 + import_node_path55.default.sep;
+  const prefix = key2.endsWith(import_node_path57.default.sep) ? key2 : key2 + import_node_path57.default.sep;
   for (const [known2, hint] of hints) {
     if (hint.until <= now) {
       if (!hint.retryMs || now - hint.until >= MAX_RETRY_MS2) hints.delete(known2);
@@ -20387,31 +20801,31 @@ function rememberLimit(key2, now, error, quick) {
   hints.set(key2, { until: now + (retryMs || SIZE_TTL_MS), retryMs });
   if (hints.size > HINT_LIMIT) hints.delete(hints.keys().next().value);
 }
-function joinShown(base, name, sep = import_node_path55.default.sep) {
+function joinShown(base, name, sep = import_node_path57.default.sep) {
   return base.endsWith(sep) || base.endsWith("/") ? base + name : base + sep + name;
 }
 function checkTime(deadline2) {
   if (performance.now() > deadline2) throw new WalkBudgetExceeded("time");
 }
-function sortNames(list) {
-  if (list.some((entry) => supplementary.test(entry.name))) {
-    const bytes = new Map(list.map((entry) => [entry, Buffer.from(entry.name)]));
-    list.sort((a, b) => Buffer.compare(bytes.get(a), bytes.get(b)));
+function sortNames(list2) {
+  if (list2.some((entry) => supplementary.test(entry.name))) {
+    const bytes = new Map(list2.map((entry) => [entry, Buffer.from(entry.name)]));
+    list2.sort((a, b) => Buffer.compare(bytes.get(a), bytes.get(b)));
   } else {
-    list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    list2.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   }
 }
 function boundedDirectory(dir, remaining, deadline2, sortByPath) {
   checkTime(deadline2);
-  const list = [];
+  const list2 = [];
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1);
   try {
     const handle = import_node_fs47.default.opendirSync(dir, { bufferSize });
     try {
       for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
-        if (list.length >= remaining) throw new WalkBudgetExceeded("entries");
-        list.push(entry);
-        if (list.length % DIRECTORY_BATCH === 0) checkTime(deadline2);
+        if (list2.length >= remaining) throw new WalkBudgetExceeded("entries");
+        list2.push(entry);
+        if (list2.length % DIRECTORY_BATCH === 0) checkTime(deadline2);
       }
     } finally {
       handle.closeSync();
@@ -20421,19 +20835,19 @@ function boundedDirectory(dir, remaining, deadline2, sortByPath) {
     throw new WalkAbort();
   }
   checkTime(deadline2);
-  if (sortByPath || process.platform !== "win32") sortNames(list);
-  return list;
+  if (sortByPath || process.platform !== "win32") sortNames(list2);
+  return list2;
 }
 function walk(root, budget, visitor) {
   let entries3 = 0;
   let stopped = false;
   const visit = (dir, relDir) => {
-    const list = boundedDirectory(dir, budget.entries - entries3, budget.deadline, visitor.sortByPath);
-    entries3 += list.length;
-    visitor.enter?.(dir, relDir, list.map((d) => d.name));
-    for (let i = 0; i < list.length; i++) {
+    const list2 = boundedDirectory(dir, budget.entries - entries3, budget.deadline, visitor.sortByPath);
+    entries3 += list2.length;
+    visitor.enter?.(dir, relDir, list2.map((d) => d.name));
+    for (let i = 0; i < list2.length; i++) {
       if (i % DIRECTORY_BATCH === 0) checkTime(budget.deadline);
-      const d = list[i];
+      const d = list2[i];
       const abs = joinShown(dir, d.name);
       const rel = relDir ? `${relDir}/${d.name}` : d.name;
       if (d.isSymbolicLink()) throw new WalkAbort();
@@ -20456,12 +20870,12 @@ function walk(root, budget, visitor) {
     throw err;
   }
 }
-var import_node_fs47, import_node_path55, WalkAbort, WalkBudgetExceeded, SIZE_TTL_MS, NORMAL_RETRY_MS, MAX_RETRY_MS2, HINT_LIMIT, hints, DIRECTORY_BATCH, supplementary;
+var import_node_fs47, import_node_path57, WalkAbort, WalkBudgetExceeded, SIZE_TTL_MS, NORMAL_RETRY_MS, MAX_RETRY_MS2, HINT_LIMIT, hints, DIRECTORY_BATCH, supplementary;
 var init_walk = __esm({
   "../packages/host/main/mcp/tools/local-search/walk.ts"() {
     "use strict";
     import_node_fs47 = __toESM(require("node:fs"), 1);
-    import_node_path55 = __toESM(require("node:path"), 1);
+    import_node_path57 = __toESM(require("node:path"), 1);
     WalkAbort = class extends Error {
     };
     WalkBudgetExceeded = class extends WalkAbort {
@@ -20564,7 +20978,7 @@ function dirRules(dir, useGit, names2) {
       kinds.push(null);
       continue;
     }
-    const r = readRules(import_node_path56.default.join(dir, name));
+    const r = readRules(import_node_path58.default.join(dir, name));
     if (r === void 0) return void 0;
     kinds.push(r);
   }
@@ -20575,12 +20989,12 @@ function exists(p) {
 }
 function globalExcludes() {
   const home = import_node_os11.default.homedir();
-  const xdg = process.env.XDG_CONFIG_HOME || import_node_path56.default.join(home, ".config");
-  for (const cfg of [import_node_path56.default.join(home, ".gitconfig"), import_node_path56.default.join(xdg, "git", "config")]) {
+  const xdg = process.env.XDG_CONFIG_HOME || import_node_path58.default.join(home, ".config");
+  for (const cfg of [import_node_path58.default.join(home, ".gitconfig"), import_node_path58.default.join(xdg, "git", "config")]) {
     const text7 = configText(cfg);
     if (text7 === void 0 || text7 && /excludesfile/i.test(text7)) return void 0;
   }
-  const rules = readRules(import_node_path56.default.join(xdg, "git", "ignore"));
+  const rules = readRules(import_node_path58.default.join(xdg, "git", "ignore"));
   if (rules === void 0) return void 0;
   return rules ?? [];
 }
@@ -20588,21 +21002,21 @@ function ignoreContext(root) {
   const chain = [];
   for (let d = root; ; ) {
     chain.push(d);
-    const up = import_node_path56.default.dirname(d);
+    const up = import_node_path58.default.dirname(d);
     if (up === d) break;
     d = up;
   }
-  const repoIdx = chain.findIndex((d) => exists(import_node_path56.default.join(d, ".git")));
+  const repoIdx = chain.findIndex((d) => exists(import_node_path58.default.join(d, ".git")));
   if (repoIdx !== -1) {
     try {
-      if (!import_node_fs49.default.statSync(import_node_path56.default.join(chain[repoIdx], ".git")).isDirectory()) return null;
+      if (!import_node_fs49.default.statSync(import_node_path58.default.join(chain[repoIdx], ".git")).isDirectory()) return null;
     } catch {
       return null;
     }
   }
   const useGit = repoIdx !== -1;
   for (const d of chain.slice(useGit ? repoIdx + 1 : 1)) {
-    if (KINDS.some((k) => exists(import_node_path56.default.join(d, k)))) return null;
+    if (KINDS.some((k) => exists(import_node_path58.default.join(d, k)))) return null;
   }
   const global2 = useGit ? globalExcludes() : [];
   if (global2 === void 0) return null;
@@ -20615,7 +21029,7 @@ function ignoreContext(root) {
   let exclude = null;
   if (useGit) {
     const repo = chain[repoIdx];
-    const rules = readRules(import_node_path56.default.join(repo, ".git", "info", "exclude"));
+    const rules = readRules(import_node_path58.default.join(repo, ".git", "info", "exclude"));
     if (rules === void 0) return null;
     if (rules && rules.length) exclude = { dir: repo, rules };
   }
@@ -20623,13 +21037,13 @@ function ignoreContext(root) {
 }
 function cwdRel(abs) {
   const cwd = process.cwd();
-  const prefix = cwd.endsWith(import_node_path56.default.sep) ? cwd : cwd + import_node_path56.default.sep;
+  const prefix = cwd.endsWith(import_node_path58.default.sep) ? cwd : cwd + import_node_path58.default.sep;
   const under = abs.startsWith(prefix);
   if (!under && abs.toLowerCase().startsWith(prefix.toLowerCase())) throw new WalkAbort();
-  return (under ? abs.slice(prefix.length) : abs).split(import_node_path56.default.sep).join("/");
+  return (under ? abs.slice(prefix.length) : abs).split(import_node_path58.default.sep).join("/");
 }
 function relTo(dir, abs) {
-  return import_node_path56.default.relative(dir, abs).split(import_node_path56.default.sep).join("/");
+  return import_node_path58.default.relative(dir, abs).split(import_node_path58.default.sep).join("/");
 }
 function ignoreVerdict(chain, ctx, abs, isDir) {
   for (let k = 0; k < KINDS.length; k++) {
@@ -20643,13 +21057,13 @@ function ignoreVerdict(chain, ctx, abs, isDir) {
   const exclude = ctx.exclude ? matchRules(ctx.exclude.rules, relTo(ctx.exclude.dir, abs), isDir) : null;
   return exclude ?? (ctx.global.length ? matchRules(ctx.global, cwdRel(abs), isDir) : null);
 }
-var import_node_fs49, import_node_os11, import_node_path56, import_node_buffer3, Overrides, KINDS;
+var import_node_fs49, import_node_os11, import_node_path58, import_node_buffer3, Overrides, KINDS;
 var init_rg_ignore = __esm({
   "../packages/host/main/mcp/tools/local-search/rg-ignore.ts"() {
     "use strict";
     import_node_fs49 = __toESM(require("node:fs"), 1);
     import_node_os11 = __toESM(require("node:os"), 1);
-    import_node_path56 = __toESM(require("node:path"), 1);
+    import_node_path58 = __toESM(require("node:path"), 1);
     import_node_buffer3 = require("node:buffer");
     init_rg_glob();
     init_search_fifo();
@@ -20694,7 +21108,7 @@ function baseIsItsOwnRealPath(base) {
   }
 }
 function localGlobFiles(q, budget = defaultBudget()) {
-  if (!import_node_path57.default.isAbsolute(q.base) || !baseIsItsOwnRealPath(q.base)) return null;
+  if (!import_node_path59.default.isAbsolute(q.base) || !baseIsItsOwnRealPath(q.base)) return null;
   const overrides = Overrides.compile([q.pattern, ...q.skipped.map((d) => `!${d}`)]);
   if (!overrides) return null;
   const files3 = [];
@@ -20708,12 +21122,12 @@ function localGlobFiles(q, budget = defaultBudget()) {
   if (!done) return null;
   return process.platform === "win32" ? files3.map((f) => f.replace(/\\/g, "/")) : files3;
 }
-var import_node_fs50, import_node_path57;
+var import_node_fs50, import_node_path59;
 var init_local_glob = __esm({
   "../packages/host/main/mcp/tools/local-search/local-glob.ts"() {
     "use strict";
     import_node_fs50 = __toESM(require("node:fs"), 1);
-    import_node_path57 = __toESM(require("node:path"), 1);
+    import_node_path59 = __toESM(require("node:path"), 1);
     init_rg_ignore();
     init_walk();
   }
@@ -20868,7 +21282,7 @@ var require_path = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.convertPosixPathToPattern = exports2.convertWindowsPathToPattern = exports2.convertPathToPattern = exports2.escapePosixPath = exports2.escapeWindowsPath = exports2.escape = exports2.removeLeadingDotSegment = exports2.makeAbsolute = exports2.unixify = void 0;
     var os15 = require("os");
-    var path114 = require("path");
+    var path116 = require("path");
     var IS_WINDOWS_PLATFORM = os15.platform() === "win32";
     var LEADING_DOT_SEGMENT_CHARACTERS_COUNT = 2;
     var POSIX_UNESCAPED_GLOB_SYMBOLS_RE = /(\\?)([()*?[\]{|}]|^!|[!+@](?=\()|\\(?![!()*+?@[\]{|}]))/g;
@@ -20880,7 +21294,7 @@ var require_path = __commonJS({
     }
     exports2.unixify = unixify;
     function makeAbsolute(cwd, filepath) {
-      return path114.resolve(cwd, filepath);
+      return path116.resolve(cwd, filepath);
     }
     exports2.makeAbsolute = makeAbsolute;
     function removeLeadingDotSegment(entry) {
@@ -21684,7 +22098,7 @@ var require_expand = __commonJS({
     var fill = require_fill_range();
     var stringify2 = require_stringify2();
     var utils = require_utils();
-    var append = (queue = "", stash = "", enclose = false) => {
+    var append2 = (queue = "", stash = "", enclose = false) => {
       const result = [];
       queue = [].concat(queue);
       stash = [].concat(stash);
@@ -21695,12 +22109,12 @@ var require_expand = __commonJS({
       for (const item of queue) {
         if (Array.isArray(item)) {
           for (const value2 of item) {
-            result.push(append(value2, stash, enclose));
+            result.push(append2(value2, stash, enclose));
           }
         } else {
           for (let ele of stash) {
             if (enclose === true && typeof ele === "string") ele = `{${ele}}`;
-            result.push(Array.isArray(ele) ? append(item, ele, enclose) : item + ele);
+            result.push(Array.isArray(ele) ? append2(item, ele, enclose) : item + ele);
           }
         }
       }
@@ -21717,11 +22131,11 @@ var require_expand = __commonJS({
           q = p.queue;
         }
         if (node.invalid || node.dollar) {
-          q.push(append(q.pop(), stringify2(node, options)));
+          q.push(append2(q.pop(), stringify2(node, options)));
           return;
         }
         if (node.type === "brace" && node.invalid !== true && node.nodes.length === 2) {
-          q.push(append(q.pop(), ["{}"]));
+          q.push(append2(q.pop(), ["{}"]));
           return;
         }
         if (node.nodes && node.ranges > 0) {
@@ -21733,7 +22147,7 @@ var require_expand = __commonJS({
           if (range.length === 0) {
             range = stringify2(node, options);
           }
-          q.push(append(q.pop(), range));
+          q.push(append2(q.pop(), range));
           node.nodes = [];
           return;
         }
@@ -21752,11 +22166,11 @@ var require_expand = __commonJS({
             continue;
           }
           if (child.type === "close") {
-            q.push(append(q.pop(), queue, enclose));
+            q.push(append2(q.pop(), queue, enclose));
             continue;
           }
           if (child.value && child.type !== "open") {
-            queue.push(append(queue.pop(), child.value));
+            queue.push(append2(queue.pop(), child.value));
             continue;
           }
           if (child.nodes) {
@@ -21906,7 +22320,7 @@ var require_parse2 = __commonJS({
       CHAR_NO_BREAK_SPACE,
       CHAR_ZERO_WIDTH_NOBREAK_SPACE
     } = require_constants2();
-    var parse3 = (input, options = {}) => {
+    var parse2 = (input, options = {}) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected a string");
       }
@@ -22106,7 +22520,7 @@ var require_parse2 = __commonJS({
       push({ type: "eos" });
       return ast;
     };
-    module2.exports = parse3;
+    module2.exports = parse2;
   }
 });
 
@@ -22117,7 +22531,7 @@ var require_braces = __commonJS({
     var stringify2 = require_stringify2();
     var compile = require_compile();
     var expand = require_expand();
-    var parse3 = require_parse2();
+    var parse2 = require_parse2();
     var braces = (input, options = {}) => {
       let output = [];
       if (Array.isArray(input)) {
@@ -22137,7 +22551,7 @@ var require_braces = __commonJS({
       }
       return output;
     };
-    braces.parse = (input, options = {}) => parse3(input, options);
+    braces.parse = (input, options = {}) => parse2(input, options);
     braces.stringify = (input, options = {}) => {
       if (typeof input === "string") {
         return stringify2(braces.parse(input, options), options);
@@ -22177,7 +22591,7 @@ var require_braces = __commonJS({
 var require_constants3 = __commonJS({
   "node_modules/picomatch/lib/constants.js"(exports2, module2) {
     "use strict";
-    var path114 = require("path");
+    var path116 = require("path");
     var WIN_SLASH = "\\\\/";
     var WIN_NO_SLASH = `[^${WIN_SLASH}]`;
     var DEFAULT_MAX_EXTGLOB_RECURSION = 0;
@@ -22351,7 +22765,7 @@ var require_constants3 = __commonJS({
       /* | */
       CHAR_ZERO_WIDTH_NOBREAK_SPACE: 65279,
       /* \uFEFF */
-      SEP: path114.sep,
+      SEP: path116.sep,
       /**
        * Create EXTGLOB_CHARS
        */
@@ -22378,7 +22792,7 @@ var require_constants3 = __commonJS({
 var require_utils2 = __commonJS({
   "node_modules/picomatch/lib/utils.js"(exports2) {
     "use strict";
-    var path114 = require("path");
+    var path116 = require("path");
     var win32 = process.platform === "win32";
     var {
       REGEX_BACKSLASH,
@@ -22407,7 +22821,7 @@ var require_utils2 = __commonJS({
       if (options && typeof options.windows === "boolean") {
         return options.windows;
       }
-      return win32 === true || path114.sep === "\\";
+      return win32 === true || path116.sep === "\\";
     };
     exports2.escapeLast = (input, char, lastIdx) => {
       const idx = input.lastIndexOf(char, lastIdx);
@@ -22425,8 +22839,8 @@ var require_utils2 = __commonJS({
     };
     exports2.wrapOutput = (input, state = {}, options = {}) => {
       const prepend = options.contains ? "" : "^";
-      const append = options.contains ? "" : "$";
-      let output = `${prepend}(?:${input})${append}`;
+      const append2 = options.contains ? "" : "$";
+      let output = `${prepend}(?:${input})${append2}`;
       if (state.negated === true) {
         output = `(?:^(?!${output}).*$)`;
       }
@@ -23001,7 +23415,7 @@ var require_parse3 = __commonJS({
       }
       return { risky: false };
     };
-    var parse3 = (input, options) => {
+    var parse2 = (input, options) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected a string");
       }
@@ -23076,7 +23490,7 @@ var require_parse3 = __commonJS({
         state.consumed += value3;
         state.index += num;
       };
-      const append = (token) => {
+      const append2 = (token) => {
         state.output += token.output != null ? token.output : token.value;
         consume(token.value);
       };
@@ -23117,7 +23531,7 @@ var require_parse3 = __commonJS({
         if (extglobs.length && tok.type !== "paren") {
           extglobs[extglobs.length - 1].inner += tok.value;
         }
-        if (tok.value || tok.output) append(tok);
+        if (tok.value || tok.output) append2(tok);
         if (prev && prev.type === "text" && tok.type === "text") {
           prev.value += tok.value;
           prev.output = (prev.output || "") + tok.value;
@@ -23172,7 +23586,7 @@ var require_parse3 = __commonJS({
             output = token.close = `)$))${extglobStar}`;
           }
           if (token.inner.includes("*") && (rest = remaining()) && /^\.[^\\/.]+$/.test(rest)) {
-            const expression = parse3(rest, { ...options, fastpaths: false }).output;
+            const expression = parse2(rest, { ...options, fastpaths: false }).output;
             output = token.close = `)${expression})${extglobStar})`;
           }
           if (token.prev.type === "bos") {
@@ -23294,13 +23708,13 @@ var require_parse3 = __commonJS({
             value2 = "^";
           }
           prev.value += value2;
-          append({ value: value2 });
+          append2({ value: value2 });
           continue;
         }
         if (state.quotes === 1 && value2 !== '"') {
           value2 = utils.escapeRegex(value2);
           prev.value += value2;
-          append({ value: value2 });
+          append2({ value: value2 });
           continue;
         }
         if (value2 === '"') {
@@ -23358,7 +23772,7 @@ var require_parse3 = __commonJS({
             value2 = `/${value2}`;
           }
           prev.value += value2;
-          append({ value: value2 });
+          append2({ value: value2 });
           if (opts.literalBrackets === false || utils.hasRegexChars(prevValue)) {
             continue;
           }
@@ -23697,7 +24111,7 @@ var require_parse3 = __commonJS({
       }
       return state;
     };
-    parse3.fastpaths = (input, options) => {
+    parse2.fastpaths = (input, options) => {
       const opts = { ...options };
       const max = typeof opts.maxLength === "number" ? Math.min(MAX_LENGTH, opts.maxLength) : MAX_LENGTH;
       const len = input.length;
@@ -23763,7 +24177,7 @@ var require_parse3 = __commonJS({
       }
       return source;
     };
-    module2.exports = parse3;
+    module2.exports = parse2;
   }
 });
 
@@ -23771,9 +24185,9 @@ var require_parse3 = __commonJS({
 var require_picomatch = __commonJS({
   "node_modules/picomatch/lib/picomatch.js"(exports2, module2) {
     "use strict";
-    var path114 = require("path");
+    var path116 = require("path");
     var scan2 = require_scan();
-    var parse3 = require_parse3();
+    var parse2 = require_parse3();
     var utils = require_utils2();
     var constants2 = require_constants3();
     var isObject4 = (val) => val && typeof val === "object" && !Array.isArray(val);
@@ -23856,12 +24270,12 @@ var require_picomatch = __commonJS({
     };
     picomatch.matchBase = (input, glob, options, posix = utils.isWindows(options)) => {
       const regex = glob instanceof RegExp ? glob : picomatch.makeRe(glob, options);
-      return regex.test(path114.basename(input));
+      return regex.test(path116.basename(input));
     };
     picomatch.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     picomatch.parse = (pattern, options) => {
       if (Array.isArray(pattern)) return pattern.map((p) => picomatch.parse(p, options));
-      return parse3(pattern, { ...options, fastpaths: false });
+      return parse2(pattern, { ...options, fastpaths: false });
     };
     picomatch.scan = (input, options) => scan2(input, options);
     picomatch.compileRe = (state, options, returnOutput = false, returnState = false) => {
@@ -23870,8 +24284,8 @@ var require_picomatch = __commonJS({
       }
       const opts = options || {};
       const prepend = opts.contains ? "" : "^";
-      const append = opts.contains ? "" : "$";
-      let source = `${prepend}(?:${state.output})${append}`;
+      const append2 = opts.contains ? "" : "$";
+      let source = `${prepend}(?:${state.output})${append2}`;
       if (state && state.negated === true) {
         source = `^(?!${source}).*$`;
       }
@@ -23885,14 +24299,14 @@ var require_picomatch = __commonJS({
       if (!input || typeof input !== "string") {
         throw new TypeError("Expected a non-empty string");
       }
-      let parsed = { negated: false, fastpaths: true };
+      let parsed2 = { negated: false, fastpaths: true };
       if (options.fastpaths !== false && (input[0] === "." || input[0] === "*")) {
-        parsed.output = parse3.fastpaths(input, options);
+        parsed2.output = parse2.fastpaths(input, options);
       }
-      if (!parsed.output) {
-        parsed = parse3(input, options);
+      if (!parsed2.output) {
+        parsed2 = parse2(input, options);
       }
-      return picomatch.compileRe(parsed, options, returnOutput, returnState);
+      return picomatch.compileRe(parsed2, options, returnOutput, returnState);
     };
     picomatch.toRegex = (source, options) => {
       try {
@@ -23929,9 +24343,9 @@ var require_micromatch = __commonJS({
       const index = v.indexOf("{");
       return index > -1 && v.indexOf("}", index) > -1;
     };
-    var micromatch2 = (list, patterns, options) => {
+    var micromatch2 = (list2, patterns, options) => {
       patterns = [].concat(patterns);
-      list = [].concat(list);
+      list2 = [].concat(list2);
       let omit = /* @__PURE__ */ new Set();
       let keep = /* @__PURE__ */ new Set();
       let items = /* @__PURE__ */ new Set();
@@ -23946,7 +24360,7 @@ var require_micromatch = __commonJS({
         let isMatch = picomatch(String(patterns[i]), { ...options, onResult }, true);
         let negated = isMatch.state.negated || isMatch.state.negatedExtglob;
         if (negated) negatives++;
-        for (let item of list) {
+        for (let item of list2) {
           let matched = isMatch(item, true);
           let match = negated ? !matched.isMatch : matched.isMatch;
           if (!match) continue;
@@ -23974,7 +24388,7 @@ var require_micromatch = __commonJS({
     micromatch2.matcher = (pattern, options) => picomatch(pattern, options);
     micromatch2.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     micromatch2.any = micromatch2.isMatch;
-    micromatch2.not = (list, patterns, options = {}) => {
+    micromatch2.not = (list2, patterns, options = {}) => {
       patterns = [].concat(patterns).map(String);
       let result = /* @__PURE__ */ new Set();
       let items = [];
@@ -23982,7 +24396,7 @@ var require_micromatch = __commonJS({
         if (options.onResult) options.onResult(state);
         items.push(state.output);
       };
-      let matches2 = new Set(micromatch2(list, patterns, { ...options, onResult }));
+      let matches2 = new Set(micromatch2(list2, patterns, { ...options, onResult }));
       for (let item of items) {
         if (!matches2.has(item)) {
           result.add(item);
@@ -24016,8 +24430,8 @@ var require_micromatch = __commonJS({
       for (let key2 of keys) res[key2] = obj[key2];
       return res;
     };
-    micromatch2.some = (list, patterns, options) => {
-      let items = [].concat(list);
+    micromatch2.some = (list2, patterns, options) => {
+      let items = [].concat(list2);
       for (let pattern of [].concat(patterns)) {
         let isMatch = picomatch(String(pattern), options);
         if (items.some((item) => isMatch(item))) {
@@ -24026,8 +24440,8 @@ var require_micromatch = __commonJS({
       }
       return false;
     };
-    micromatch2.every = (list, patterns, options) => {
-      let items = [].concat(list);
+    micromatch2.every = (list2, patterns, options) => {
+      let items = [].concat(list2);
       for (let pattern of [].concat(patterns)) {
         let isMatch = picomatch(String(pattern), options);
         if (!items.every((item) => isMatch(item))) {
@@ -24083,7 +24497,7 @@ var require_pattern = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.isAbsolute = exports2.partitionAbsoluteAndRelative = exports2.removeDuplicateSlashes = exports2.matchAny = exports2.convertPatternsToRe = exports2.makeRe = exports2.getPatternParts = exports2.expandBraceExpansion = exports2.expandPatternsWithBraceExpansion = exports2.isAffectDepthOfReadingPattern = exports2.endsWithSlashGlobStar = exports2.hasGlobStar = exports2.getBaseDirectory = exports2.isPatternRelatedToParentDirectory = exports2.getPatternsOutsideCurrentDirectory = exports2.getPatternsInsideCurrentDirectory = exports2.getPositivePatterns = exports2.getNegativePatterns = exports2.isPositivePattern = exports2.isNegativePattern = exports2.convertToNegativePattern = exports2.convertToPositivePattern = exports2.isDynamicPattern = exports2.isStaticPattern = void 0;
-    var path114 = require("path");
+    var path116 = require("path");
     var globParent = require_glob_parent();
     var micromatch2 = require_micromatch();
     var GLOBSTAR = "**";
@@ -24178,7 +24592,7 @@ var require_pattern = __commonJS({
     }
     exports2.endsWithSlashGlobStar = endsWithSlashGlobStar;
     function isAffectDepthOfReadingPattern(pattern) {
-      const basename = path114.basename(pattern);
+      const basename = path116.basename(pattern);
       return endsWithSlashGlobStar(pattern) || isStaticPattern(basename);
     }
     exports2.isAffectDepthOfReadingPattern = isAffectDepthOfReadingPattern;
@@ -24236,7 +24650,7 @@ var require_pattern = __commonJS({
     }
     exports2.partitionAbsoluteAndRelative = partitionAbsoluteAndRelative;
     function isAbsolute2(pattern) {
-      return path114.isAbsolute(pattern);
+      return path116.isAbsolute(pattern);
     }
     exports2.isAbsolute = isAbsolute2;
   }
@@ -24413,8 +24827,8 @@ var require_utils3 = __commonJS({
     exports2.errno = errno;
     var fs101 = require_fs();
     exports2.fs = fs101;
-    var path114 = require_path();
-    exports2.path = path114;
+    var path116 = require_path();
+    exports2.path = path116;
     var pattern = require_pattern();
     exports2.pattern = pattern;
     var stream = require_stream();
@@ -24526,8 +24940,8 @@ var require_async = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read2(path114, settings3, callback) {
-      settings3.fs.lstat(path114, (lstatError, lstat) => {
+    function read(path116, settings3, callback) {
+      settings3.fs.lstat(path116, (lstatError, lstat) => {
         if (lstatError !== null) {
           callFailureCallback(callback, lstatError);
           return;
@@ -24536,7 +24950,7 @@ var require_async = __commonJS({
           callSuccessCallback(callback, lstat);
           return;
         }
-        settings3.fs.stat(path114, (statError, stat2) => {
+        settings3.fs.stat(path116, (statError, stat2) => {
           if (statError !== null) {
             if (settings3.throwErrorOnBrokenSymbolicLink) {
               callFailureCallback(callback, statError);
@@ -24552,7 +24966,7 @@ var require_async = __commonJS({
         });
       });
     }
-    exports2.read = read2;
+    exports2.read = read;
     function callFailureCallback(callback, error) {
       callback(error);
     }
@@ -24568,13 +24982,13 @@ var require_sync = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read2(path114, settings3) {
-      const lstat = settings3.fs.lstatSync(path114);
+    function read(path116, settings3) {
+      const lstat = settings3.fs.lstatSync(path116);
       if (!lstat.isSymbolicLink() || !settings3.followSymbolicLink) {
         return lstat;
       }
       try {
-        const stat2 = settings3.fs.statSync(path114);
+        const stat2 = settings3.fs.statSync(path116);
         if (settings3.markSymbolicLink) {
           stat2.isSymbolicLink = () => true;
         }
@@ -24586,7 +25000,7 @@ var require_sync = __commonJS({
         throw error;
       }
     }
-    exports2.read = read2;
+    exports2.read = read;
   }
 });
 
@@ -24645,17 +25059,17 @@ var require_out = __commonJS({
     var sync = require_sync();
     var settings_1 = require_settings();
     exports2.Settings = settings_1.default;
-    function stat2(path114, optionsOrSettingsOrCallback, callback) {
+    function stat2(path116, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path114, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path116, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path114, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path116, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.stat = stat2;
-    function statSync2(path114, optionsOrSettings) {
+    function statSync2(path116, optionsOrSettings) {
       const settings3 = getSettings(optionsOrSettings);
-      return sync.read(path114, settings3);
+      return sync.read(path116, settings3);
     }
     exports2.statSync = statSync2;
     function getSettings(settingsOrOptions = {}) {
@@ -24810,14 +25224,14 @@ var require_async2 = __commonJS({
     var constants_1 = require_constants4();
     var utils = require_utils4();
     var common = require_common();
-    function read2(directory, settings3, callback) {
+    function read(directory, settings3, callback) {
       if (!settings3.stats && constants_1.IS_SUPPORT_READDIR_WITH_FILE_TYPES) {
         readdirWithFileTypes(directory, settings3, callback);
         return;
       }
       readdir2(directory, settings3, callback);
     }
-    exports2.read = read2;
+    exports2.read = read;
     function readdirWithFileTypes(directory, settings3, callback) {
       settings3.fs.readdir(directory, { withFileTypes: true }, (readdirError, dirents) => {
         if (readdirError !== null) {
@@ -24871,16 +25285,16 @@ var require_async2 = __commonJS({
           return;
         }
         const tasks = names2.map((name) => {
-          const path114 = common.joinPathSegments(directory, name, settings3.pathSegmentSeparator);
+          const path116 = common.joinPathSegments(directory, name, settings3.pathSegmentSeparator);
           return (done) => {
-            fsStat.stat(path114, settings3.fsStatSettings, (error, stats) => {
+            fsStat.stat(path116, settings3.fsStatSettings, (error, stats) => {
               if (error !== null) {
                 done(error);
                 return;
               }
               const entry = {
                 name,
-                path: path114,
+                path: path116,
                 dirent: utils.fs.createDirentFromStats(name, stats)
               };
               if (settings3.stats) {
@@ -24919,13 +25333,13 @@ var require_sync2 = __commonJS({
     var constants_1 = require_constants4();
     var utils = require_utils4();
     var common = require_common();
-    function read2(directory, settings3) {
+    function read(directory, settings3) {
       if (!settings3.stats && constants_1.IS_SUPPORT_READDIR_WITH_FILE_TYPES) {
         return readdirWithFileTypes(directory, settings3);
       }
       return readdir2(directory, settings3);
     }
-    exports2.read = read2;
+    exports2.read = read;
     function readdirWithFileTypes(directory, settings3) {
       const dirents = settings3.fs.readdirSync(directory, { withFileTypes: true });
       return dirents.map((dirent) => {
@@ -24998,7 +25412,7 @@ var require_settings2 = __commonJS({
   "node_modules/@nodelib/fs.scandir/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path114 = require("path");
+    var path116 = require("path");
     var fsStat = require_out();
     var fs101 = require_fs4();
     var Settings = class {
@@ -25006,7 +25420,7 @@ var require_settings2 = __commonJS({
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
         this.fs = fs101.createFileSystemAdapter(this._options.fs);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path114.sep);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path116.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
         this.fsStatSettings = new fsStat.Settings({
@@ -25033,17 +25447,17 @@ var require_out2 = __commonJS({
     var sync = require_sync2();
     var settings_1 = require_settings2();
     exports2.Settings = settings_1.default;
-    function scandir(path114, optionsOrSettingsOrCallback, callback) {
+    function scandir(path116, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path114, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path116, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path114, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path116, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.scandir = scandir;
-    function scandirSync(path114, optionsOrSettings) {
+    function scandirSync(path116, optionsOrSettings) {
       const settings3 = getSettings(optionsOrSettings);
-      return sync.read(path114, settings3);
+      return sync.read(path116, settings3);
     }
     exports2.scandirSync = scandirSync;
     function getSettings(settingsOrOptions = {}) {
@@ -25690,7 +26104,7 @@ var require_settings3 = __commonJS({
   "node_modules/@nodelib/fs.walk/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path114 = require("path");
+    var path116 = require("path");
     var fsScandir = require_out2();
     var Settings = class {
       constructor(_options = {}) {
@@ -25700,7 +26114,7 @@ var require_settings3 = __commonJS({
         this.deepFilter = this._getValue(this._options.deepFilter, null);
         this.entryFilter = this._getValue(this._options.entryFilter, null);
         this.errorFilter = this._getValue(this._options.errorFilter, null);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path114.sep);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path116.sep);
         this.fsScandirSettings = new fsScandir.Settings({
           followSymbolicLinks: this._options.followSymbolicLinks,
           fs: this._options.fs,
@@ -25762,7 +26176,7 @@ var require_reader2 = __commonJS({
   "node_modules/fast-glob/out/readers/reader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path114 = require("path");
+    var path116 = require("path");
     var fsStat = require_out();
     var utils = require_utils3();
     var Reader = class {
@@ -25775,7 +26189,7 @@ var require_reader2 = __commonJS({
         });
       }
       _getFullEntryPath(filepath) {
-        return path114.resolve(this._settings.cwd, filepath);
+        return path116.resolve(this._settings.cwd, filepath);
       }
       _makeEntry(stats, pattern) {
         const entry = {
@@ -26191,7 +26605,7 @@ var require_provider = __commonJS({
   "node_modules/fast-glob/out/providers/provider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path114 = require("path");
+    var path116 = require("path");
     var deep_1 = require_deep();
     var entry_1 = require_entry();
     var error_1 = require_error();
@@ -26205,7 +26619,7 @@ var require_provider = __commonJS({
         this.entryTransformer = new entry_2.default(this._settings);
       }
       _getRootDirectory(task) {
-        return path114.resolve(this._settings.cwd, task.base);
+        return path116.resolve(this._settings.cwd, task.base);
       }
       _getReaderOptions(task) {
         const basePath = task.base === "." ? "" : task.base;
@@ -26553,7 +26967,7 @@ function globQuery(rawPattern, base, platform = process.platform) {
     let prefix = segments2.slice(0, i).join("/");
     if (prefix === "") prefix = "/";
     else if (/^[a-zA-Z]:$/.test(prefix)) prefix += "/";
-    base = import_node_path58.default.resolve(base, prefix);
+    base = import_node_path60.default.resolve(base, prefix);
     pattern = "/" + segments2.slice(i).join("/");
   }
   const named = `${base}/${pattern}`.replace(/\\/g, "/");
@@ -26659,7 +27073,7 @@ async function listGlob(q, limit = GLOB_LIST_LIMIT, signal, onProgress) {
     throw error;
   }
 }
-var import_node_stream, import_node_child_process9, import_node_path58, GLOB_TIMEOUT_MS, SKIPPED_DIRECTORIES, GLOB_CHARS2;
+var import_node_stream, import_node_child_process9, import_node_path60, GLOB_TIMEOUT_MS, SKIPPED_DIRECTORIES, GLOB_CHARS2;
 var init_glob_tool = __esm({
   "../packages/host/main/mcp/tools/glob-tool.ts"() {
     "use strict";
@@ -26667,7 +27081,7 @@ var init_glob_tool = __esm({
     import_node_stream = require("node:stream");
     init_search_progress();
     import_node_child_process9 = require("node:child_process");
-    import_node_path58 = __toESM(require("node:path"), 1);
+    import_node_path60 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_ripgrep_path();
     init_local_glob();
@@ -26681,8 +27095,8 @@ var init_glob_tool = __esm({
 
 // ../packages/host/main/mcp/tools/grep-links.ts
 function inside3(root, file) {
-  const relative = import_node_path59.default.relative(root, file);
-  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path59.default.sep) && !import_node_path59.default.isAbsolute(relative);
+  const relative = import_node_path61.default.relative(root, file);
+  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path61.default.sep) && !import_node_path61.default.isAbsolute(relative);
 }
 async function brokenSearchLinks(root, stderr, signal) {
   if (stderr.length > 8192) return 0;
@@ -26691,12 +27105,12 @@ async function brokenSearchLinks(root, stderr, signal) {
   for (const line of lines2) {
     signal?.throwIfAborted();
     const file = /^(?:rg: )?(.+): .+ \(os error (?:2|3)\)$/.exec(line)?.[1];
-    if (!file || !import_node_path59.default.isAbsolute(file) || !inside3(root, file)) return 0;
+    if (!file || !import_node_path61.default.isAbsolute(file) || !inside3(root, file)) return 0;
     try {
-      const target = import_node_path59.default.resolve(import_node_path59.default.dirname(file), await import_promises23.default.readlink(file));
+      const target = import_node_path61.default.resolve(import_node_path61.default.dirname(file), await import_promises22.default.readlink(file));
       if (!inside3(root, target)) return 0;
       try {
-        await import_promises23.default.lstat(target);
+        await import_promises22.default.lstat(target);
         return 0;
       } catch (err) {
         if (err.code !== "ENOENT") return 0;
@@ -26708,12 +27122,12 @@ async function brokenSearchLinks(root, stderr, signal) {
   signal?.throwIfAborted();
   return lines2.length;
 }
-var import_promises23, import_node_path59;
+var import_promises22, import_node_path61;
 var init_grep_links = __esm({
   "../packages/host/main/mcp/tools/grep-links.ts"() {
     "use strict";
-    import_promises23 = __toESM(require("node:fs/promises"), 1);
-    import_node_path59 = __toESM(require("node:path"), 1);
+    import_promises22 = __toESM(require("node:fs/promises"), 1);
+    import_node_path61 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -26868,7 +27282,7 @@ async function grepPage(stdout, partial, options, signal) {
   let inspected = 0;
   for (const line of lines2) {
     if (++inspected % (deniedLine ? 256 : 8192) === 0) {
-      await (0, import_promises24.setImmediate)();
+      await (0, import_promises23.setImmediate)();
       signal?.throwIfAborted();
     }
     if (deniedLine?.(line)) continue;
@@ -26877,11 +27291,11 @@ async function grepPage(stdout, partial, options, signal) {
   }
   return { page, available: available2 };
 }
-var import_promises24;
+var import_promises23;
 var init_grep_records = __esm({
   "../packages/host/main/mcp/tools/grep-records.ts"() {
     "use strict";
-    import_promises24 = require("node:timers/promises");
+    import_promises23 = require("node:timers/promises");
     init_file_order();
   }
 });
@@ -27095,7 +27509,7 @@ function excludedDirectory(pattern) {
 }
 function excludedSubtrees(globs) {
   if (!globs.length || process.env.RIPGREP_CONFIG_PATH) return [];
-  const cwdParts = process.cwd().toLowerCase().split(import_node_path60.default.sep);
+  const cwdParts = process.cwd().toLowerCase().split(import_node_path62.default.sep);
   const names2 = [];
   for (let i = globs.length - 1; i >= 0; i--) {
     const glob = globs[i];
@@ -27105,11 +27519,11 @@ function excludedSubtrees(globs) {
   }
   return names2.reverse();
 }
-var import_node_path60;
+var import_node_path62;
 var init_grep_globs = __esm({
   "../packages/host/main/mcp/tools/grep-globs.ts"() {
     "use strict";
-    import_node_path60 = __toESM(require("node:path"), 1);
+    import_node_path62 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -27168,7 +27582,7 @@ function searchFile(o, re, file, withName, search) {
   }
 }
 function localGrep(o, budget = defaultBudget()) {
-  if (!supported(o) || !import_node_path61.default.isAbsolute(o.searchPath)) return null;
+  if (!supported(o) || !import_node_path63.default.isAbsolute(o.searchPath)) return null;
   if (needsLinearRegex(o.pattern)) return null;
   const re = lineMatcher(o.pattern, o.caseInsensitive);
   if (!re) return null;
@@ -27234,7 +27648,7 @@ function localGrep(o, budget = defaultBudget()) {
       },
       leave: () => void chain.pop(),
       dir: (abs) => {
-        if (skipDirs.length && skipDirs.includes(import_node_path61.default.basename(abs))) return false;
+        if (skipDirs.length && skipDirs.includes(import_node_path63.default.basename(abs))) return false;
         const ov = overrides.verdict(cwdRel(abs), true);
         if (ov) return ov === "whitelist";
         return ignoreVerdict(chain, ctx, abs, true) !== "ignore";
@@ -27253,12 +27667,12 @@ function localGrep(o, budget = defaultBudget()) {
     throw err;
   }
 }
-var import_node_fs51, import_node_path61, import_node_buffer4;
+var import_node_fs51, import_node_path63, import_node_buffer4;
 var init_local_grep = __esm({
   "../packages/host/main/mcp/tools/local-search/local-grep.ts"() {
     "use strict";
     import_node_fs51 = __toESM(require("node:fs"), 1);
-    import_node_path61 = __toESM(require("node:path"), 1);
+    import_node_path63 = __toESM(require("node:path"), 1);
     import_node_buffer4 = require("node:buffer");
     init_file_order();
     init_grep_globs();
@@ -27307,11 +27721,11 @@ function rankSmallTree(regex, root, limit, globs, expired, denied) {
     route: JSON.stringify(globs),
     dir: (file) => {
       check2();
-      return !skip2.has(import_node_path62.default.basename(file));
+      return !skip2.has(import_node_path64.default.basename(file));
     },
     file: (file) => {
       check2();
-      if (VCS_DIRECTORIES.includes(import_node_path62.default.basename(file)) || denied?.(file)) return;
+      if (VCS_DIRECTORIES.includes(import_node_path64.default.basename(file)) || denied?.(file)) return;
       budget.bytes -= rank(file, budget.bytes);
     }
   });
@@ -27327,7 +27741,7 @@ function literalSlices(regex, newest, expired, probeMs) {
     if (slow) return false;
     let start = performance.now();
     if (start >= nextYield) {
-      await (0, import_promises25.setImmediate)();
+      await (0, import_promises24.setImmediate)();
       start = performance.now();
       nextYield = start + 1;
     }
@@ -27342,12 +27756,12 @@ function literalSlices(regex, newest, expired, probeMs) {
     }
   };
 }
-var import_promises25, import_node_path62, SLICE_BYTES;
+var import_promises24, import_node_path64, SLICE_BYTES;
 var init_grep_fallback_small = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-small.ts"() {
     "use strict";
-    import_promises25 = require("node:timers/promises");
-    import_node_path62 = __toESM(require("node:path"), 1);
+    import_promises24 = require("node:timers/promises");
+    import_node_path64 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_grep_globs();
     init_file_order();
@@ -27370,11 +27784,11 @@ function orderedFilter(globs, root) {
     const firstPattern = parts.findIndex((part) => !/^[\p{L}\p{M}\p{N}_. -]+$/u.test(part));
     return { prefix: parts.slice(0, firstPattern < 0 ? parts.length : firstPattern).join("/"), literal: firstPattern < 0 };
   });
-  const narrow = prefixes.every(({ prefix }) => prefix !== "") && import_node_path63.default.resolve(root) === process.cwd();
+  const narrow = prefixes.every(({ prefix }) => prefix !== "") && import_node_path65.default.resolve(root) === process.cwd();
   const rules = globs.map((glob) => {
-    const parsed = parseRgGlobLine(glob);
-    if (parsed && parsed !== "skip") {
-      const { glob: pattern2, bang } = parsed;
+    const parsed2 = parseRgGlobLine(glob);
+    if (parsed2 && parsed2 !== "skip") {
+      const { glob: pattern2, bang } = parsed2;
       const matches2 = (relative, directory) => (directory || !pattern2.dirOnly) && rgGlobMatch(pattern2, relative);
       return { include: !bang, matches: matches2 };
     }
@@ -27389,7 +27803,7 @@ function orderedFilter(globs, root) {
       relative = cwdRel(file);
     } catch (error) {
       if (!(error instanceof WalkAbort)) throw error;
-      relative = import_node_path63.default.relative(root, file).split(import_node_path63.default.sep).join("/");
+      relative = import_node_path65.default.relative(root, file).split(import_node_path65.default.sep).join("/");
     }
     if (directory && narrow && !prefixes.some(
       ({ prefix, literal }) => prefix.startsWith(relative + "/") || !literal && (relative === prefix || relative.startsWith(prefix + "/"))
@@ -27397,11 +27811,11 @@ function orderedFilter(globs, root) {
     return rules.find((rule) => rule.matches(relative, directory))?.include ?? directory;
   };
 }
-var import_node_path63, import_micromatch;
+var import_node_path65, import_micromatch;
 var init_grep_fallback_globs = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-globs.ts"() {
     "use strict";
-    import_node_path63 = __toESM(require("node:path"), 1);
+    import_node_path65 = __toESM(require("node:path"), 1);
     import_micromatch = __toESM(require_micromatch(), 1);
     init_rg_ignore();
     init_rg_glob();
@@ -27468,7 +27882,7 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
   let handle;
   try {
     signal?.throwIfAborted();
-    handle = await import_promises26.default.open(file, READ_FLAGS);
+    handle = await import_promises25.default.open(file, READ_FLAGS);
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > MAX_READ_BYTES) return null;
     const lines2 = [];
@@ -27505,12 +27919,12 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
     await handle?.close();
   }
 }
-var import_promises26, import_node_string_decoder2;
+var import_promises25, import_node_string_decoder2;
 var init_grep_fallback_file = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-file.ts"() {
     "use strict";
     init_bounded_file();
-    import_promises26 = __toESM(require("node:fs/promises"), 1);
+    import_promises25 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder2 = require("node:string_decoder");
     init_fs_shared();
     init_rg_regex();
@@ -27546,8 +27960,8 @@ function fallbackEntries(searchPath, globs, singleFile, ranked, ordered2, signal
     dot: true,
     onlyFiles: true,
     fs: searchDirectories(signal, onProgress, (dir) => {
-      const relative = import_node_path64.default.relative(searchPath, dir);
-      return relative.split(import_node_path64.default.sep).some((part) => skippedDirs.has(part)) || relative !== "" && ordered2 !== null && !ordered2(import_node_path64.default.normalize(dir), true);
+      const relative = import_node_path66.default.relative(searchPath, dir);
+      return relative.split(import_node_path66.default.sep).some((part) => skippedDirs.has(part)) || relative !== "" && ordered2 !== null && !ordered2(import_node_path66.default.normalize(dir), true);
     }),
     followSymbolicLinks: false,
     suppressErrors: true,
@@ -27597,7 +28011,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     for await (const entry of stream) {
       search.throwIfAborted();
       if (!newest && limit > 0 && results.length >= limit) break;
-      const file = singleFile ? searchPath : import_node_path64.default.normalize(entry);
+      const file = singleFile ? searchPath : import_node_path66.default.normalize(entry);
       if (denied?.(file) || ordered2 && !ordered2(file, false)) continue;
       onProgress?.();
       if (newest) {
@@ -27635,12 +28049,12 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
   signal?.throwIfAborted();
   return { results: newest ? newest.paths() : results, timedOut: expired() };
 }
-var import_node_path64, import_node_stream2, import_fast_glob, READ_AHEAD;
+var import_node_path66, import_node_stream2, import_fast_glob, READ_AHEAD;
 var init_grep_fallback_walk = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-walk.ts"() {
     "use strict";
     init_search_progress();
-    import_node_path64 = __toESM(require("node:path"), 1);
+    import_node_path66 = __toESM(require("node:path"), 1);
     import_node_stream2 = require("node:stream");
     import_fast_glob = __toESM(require_out4(), 1);
     init_grep_fallback_small();
@@ -27808,7 +28222,7 @@ async function grepFallback(o, denied, signal) {
   }
   let isFile2 = false;
   try {
-    isFile2 = (await import_promises27.default.stat(o.searchPath)).isFile();
+    isFile2 = (await import_promises26.default.stat(o.searchPath)).isFile();
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`);
   }
@@ -27875,7 +28289,7 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult((output || "No matches found.") + suffix + notice);
 }
-var import_node_fs52, import_promises27, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
+var import_node_fs52, import_promises26, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
   "../packages/host/main/mcp/tools/grep-tool.ts"() {
     "use strict";
@@ -27883,7 +28297,7 @@ var init_grep_tool = __esm({
     import_node_fs52 = __toESM(require("node:fs"), 1);
     init_file_input();
     init_grep_links();
-    import_promises27 = __toESM(require("node:fs/promises"), 1);
+    import_promises26 = __toESM(require("node:fs/promises"), 1);
     init_search_paths();
     init_grep_ripgrep();
     init_grep_records();
@@ -27909,7 +28323,7 @@ function readStat(file) {
   if (existing) return existing;
   const stat2 = Promise.resolve().then(() => {
     queuedStats.delete(file);
-    return import_promises28.default.stat(file);
+    return import_promises27.default.stat(file);
   });
   queuedStats.set(file, stat2);
   return stat2;
@@ -27924,7 +28338,7 @@ async function readFile3(input, context3) {
     return errorResult("byte_offset and byte_limit require a bridge-media:// attachment");
   if (isBlockedDevicePath(filePath)) return errorResult(`Refusing to read blocking device path: ${filePath}`);
   return withFileAccess(filePath, "read", context3?.signal, async () => {
-    const ext = import_node_path65.default.extname(filePath).toLowerCase();
+    const ext = import_node_path67.default.extname(filePath).toLowerCase();
     if (ext === ".pdf") {
       return errorResult(
         "PDF reading is not supported by this Read tool. Use the Bash tool with `pdftotext` or similar to extract PDF text."
@@ -28020,7 +28434,7 @@ async function editFile(input, context3) {
   return withFileAccess(filePath, "write", context3?.signal, async () => {
     let stat2;
     try {
-      stat2 = await import_promises28.default.stat(filePath);
+      stat2 = await import_promises27.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
@@ -28051,7 +28465,7 @@ async function globSearch(input, context3) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises28.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises27.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -28061,7 +28475,7 @@ async function globSearch(input, context3) {
     const files3 = denied ? listed.filter((file) => !denied(file)) : listed;
     const sorted = await newestPaths(files3, GLOB_SHOWN, context3?.signal, context3?.onProgress);
     const display = searchPathDisplay(input.relative_paths === true ? context3?.cwd : void 0);
-    const shown2 = sorted.map((p) => display(import_node_path65.default.normalize(p)));
+    const shown2 = sorted.map((p) => display(import_node_path67.default.normalize(p)));
     const suffix = capped ? "\n[Listing incomplete. Only the newest visible files from the scanned portion are shown. Narrow the pattern or path.]" : files3.length > GLOB_SHOWN ? `
 (Showing the ${GLOB_SHOWN} most recently modified of ${files3.length} matching files. Use a more specific pattern or path for the rest.)` : "";
     return textResult((shown2.join("\n") || "No files found") + suffix);
@@ -28069,13 +28483,13 @@ async function globSearch(input, context3) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
 }
-var import_promises28, import_node_path65, queuedStats, GLOB_SHOWN;
+var import_promises27, import_node_path67, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
   "../packages/host/main/mcp/tools/file-system.ts"() {
     "use strict";
     init_file_tool_contract();
-    import_promises28 = __toESM(require("node:fs/promises"), 1);
-    import_node_path65 = __toESM(require("node:path"), 1);
+    import_promises27 = __toESM(require("node:fs/promises"), 1);
+    import_node_path67 = __toESM(require("node:path"), 1);
     init_notebook();
     init_file_read_cache();
     init_read_format();
@@ -28112,7 +28526,7 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
   let removed = 0;
   const kept2 = [];
   for (const name of names2) {
-    const file = import_node_path66.default.join(directory, name);
+    const file = import_node_path68.default.join(directory, name);
     if (activeFiles.has(file)) continue;
     try {
       const stat2 = import_node_fs53.default.statSync(file);
@@ -28150,14 +28564,14 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto25, import_node_fs53, import_node_path66, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto25, import_node_fs53, import_node_path68, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
     "use strict";
     import_node_crypto25 = require("node:crypto");
     import_node_fs53 = __toESM(require("node:fs"), 1);
     init_shell_storage();
-    import_node_path66 = __toESM(require("node:path"), 1);
+    import_node_path68 = __toESM(require("node:path"), 1);
     import_node_string_decoder3 = require("node:string_decoder");
     INLINE_BYTES = 100 * 1024;
     HEAD_BYTES = 40 * 1024;
@@ -28223,7 +28637,7 @@ var init_shell_output = __esm({
         try {
           ensurePrivateDirectory(this.directory);
           sweepOutputDirectory(this.directory);
-          this.file = import_node_path66.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto25.randomBytes)(6).toString("hex")}.txt`);
+          this.file = import_node_path68.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto25.randomBytes)(6).toString("hex")}.txt`);
           this.fd = import_node_fs53.default.openSync(this.file, "wx", 384);
           activeFiles.add(this.file);
         } catch (err) {
@@ -28462,7 +28876,7 @@ async function shellEnv() {
   const binDirs = await listEnabledPluginBinDirs();
   return {
     ...process.env,
-    PATH: [...binDirs, process.env.PATH ?? ""].filter(Boolean).join(import_node_path67.default.delimiter),
+    PATH: [...binDirs, process.env.PATH ?? ""].filter(Boolean).join(import_node_path69.default.delimiter),
     GIT_EDITOR: "true",
     CLAUDECODE: "1"
   };
@@ -28591,14 +29005,14 @@ async function bashExecute(input, context3) {
     script.file.dispose();
   }
 }
-var import_node_path67, WINDOWS_MODAL_SHIM, expiredTask;
+var import_node_path69, WINDOWS_MODAL_SHIM, expiredTask;
 var init_shell = __esm({
   "../packages/host/main/mcp/tools/shell.ts"() {
     "use strict";
     init_shell_limits();
     init_shell_background();
     init_shell_foreground();
-    import_node_path67 = __toESM(require("node:path"), 1);
+    import_node_path69 = __toESM(require("node:path"), 1);
     init_shell_snapshot();
     init_enabled();
     init_command_runtime();
@@ -29040,28 +29454,28 @@ var require_EventTarget = __commonJS({
         if (capture3 === void 0) capture3 = false;
         if (!this._listeners) this._listeners = /* @__PURE__ */ Object.create(null);
         if (!this._listeners[type]) this._listeners[type] = [];
-        var list = this._listeners[type];
-        for (var i = 0, n = list.length; i < n; i++) {
-          var l = list[i];
+        var list2 = this._listeners[type];
+        for (var i = 0, n = list2.length; i < n; i++) {
+          var l = list2[i];
           if (l.listener === listener && l.capture === capture3)
             return;
         }
         var obj = { listener, capture: capture3 };
         if (typeof listener === "function") obj.f = listener;
-        list.push(obj);
+        list2.push(obj);
       },
       removeEventListener: function removeEventListener(type, listener, capture3) {
         if (capture3 === void 0) capture3 = false;
         if (this._listeners) {
-          var list = this._listeners[type];
-          if (list) {
-            for (var i = 0, n = list.length; i < n; i++) {
-              var l = list[i];
+          var list2 = this._listeners[type];
+          if (list2) {
+            for (var i = 0, n = list2.length; i < n; i++) {
+              var l = list2[i];
               if (l.listener === listener && l.capture === capture3) {
-                if (list.length === 1) {
+                if (list2.length === 1) {
                   this._listeners[type] = void 0;
                 } else {
-                  list.splice(i, 1);
+                  list2.splice(i, 1);
                 }
                 return;
               }
@@ -29120,12 +29534,12 @@ var require_EventTarget = __commonJS({
                 break;
             }
           }
-          var list = target._listeners && target._listeners[type];
-          if (!list) return;
-          list = list.slice();
-          for (var i2 = 0, n2 = list.length; i2 < n2; i2++) {
+          var list2 = target._listeners && target._listeners[type];
+          if (!list2) return;
+          list2 = list2.slice();
+          for (var i2 = 0, n2 = list2.length; i2 < n2; i2++) {
             if (event2._immediatePropagationStopped) return;
-            var l = list[i2];
+            var l = list2[i2];
             if (phase === Event.CAPTURING_PHASE && !l.capture || phase === Event.BUBBLING_PHASE && l.capture)
               continue;
             if (l.f) {
@@ -30494,37 +30908,37 @@ var require_DOMTokenList = __commonJS({
         return this._length;
       } },
       item: { value: function(index) {
-        var list = getList(this);
-        if (index < 0 || index >= list.length) {
+        var list2 = getList(this);
+        if (index < 0 || index >= list2.length) {
           return null;
         }
-        return list[index];
+        return list2[index];
       } },
       contains: { value: function(token) {
         token = String(token);
-        var list = getList(this);
-        return list.indexOf(token) > -1;
+        var list2 = getList(this);
+        return list2.indexOf(token) > -1;
       } },
       add: { value: function() {
-        var list = getList(this);
+        var list2 = getList(this);
         for (var i = 0, len = arguments.length; i < len; i++) {
           var token = handleErrors(arguments[i]);
-          if (list.indexOf(token) < 0) {
-            list.push(token);
+          if (list2.indexOf(token) < 0) {
+            list2.push(token);
           }
         }
-        this._update(list);
+        this._update(list2);
       } },
       remove: { value: function() {
-        var list = getList(this);
+        var list2 = getList(this);
         for (var i = 0, len = arguments.length; i < len; i++) {
           var token = handleErrors(arguments[i]);
-          var index = list.indexOf(token);
+          var index = list2.indexOf(token);
           if (index > -1) {
-            list.splice(index, 1);
+            list2.splice(index, 1);
           }
         }
-        this._update(list);
+        this._update(list2);
       } },
       toggle: { value: function toggle(token, force) {
         token = handleErrors(token);
@@ -30548,23 +30962,23 @@ var require_DOMTokenList = __commonJS({
         }
         token = handleErrors(token);
         newToken = handleErrors(newToken);
-        var list = getList(this);
-        var idx = list.indexOf(token);
+        var list2 = getList(this);
+        var idx = list2.indexOf(token);
         if (idx < 0) {
           return false;
         }
-        var idx2 = list.indexOf(newToken);
+        var idx2 = list2.indexOf(newToken);
         if (idx2 < 0) {
-          list[idx] = newToken;
+          list2[idx] = newToken;
         } else {
           if (idx < idx2) {
-            list[idx] = newToken;
-            list.splice(idx2, 1);
+            list2[idx] = newToken;
+            list2.splice(idx2, 1);
           } else {
-            list.splice(idx, 1);
+            list2.splice(idx, 1);
           }
         }
-        this._update(list);
+        this._update(list2);
         return true;
       } },
       toString: { value: function() {
@@ -30580,22 +30994,22 @@ var require_DOMTokenList = __commonJS({
         }
       },
       // Called when the setter is called from outside this interface.
-      _update: { value: function(list) {
-        if (list) {
-          fixIndex(this, list);
-          this._setString(list.join(" ").trim());
+      _update: { value: function(list2) {
+        if (list2) {
+          fixIndex(this, list2);
+          this._setString(list2.join(" ").trim());
         } else {
           fixIndex(this, getList(this));
         }
         this._lastStringValue = this._getString();
       } }
     });
-    function fixIndex(clist, list) {
+    function fixIndex(clist, list2) {
       var oldLength = clist._length;
       var i;
-      clist._length = list.length;
-      for (i = 0; i < list.length; i++) {
-        clist[i] = list[i];
+      clist._length = list2.length;
+      for (i = 0; i < list2.length; i++) {
+        clist[i] = list2[i];
       }
       for (; i < oldLength; i++) {
         clist[i] = void 0;
@@ -33656,32 +34070,32 @@ var require_URL = __commonJS({
           else
             return basepath.substring(0, lastslash + 1) + refpath;
         }
-        function remove_dot_segments(path114) {
-          if (!path114) return path114;
+        function remove_dot_segments(path116) {
+          if (!path116) return path116;
           var output = "";
-          while (path114.length > 0) {
-            if (path114 === "." || path114 === "..") {
-              path114 = "";
+          while (path116.length > 0) {
+            if (path116 === "." || path116 === "..") {
+              path116 = "";
               break;
             }
-            var twochars = path114.substring(0, 2);
-            var threechars = path114.substring(0, 3);
-            var fourchars = path114.substring(0, 4);
+            var twochars = path116.substring(0, 2);
+            var threechars = path116.substring(0, 3);
+            var fourchars = path116.substring(0, 4);
             if (threechars === "../") {
-              path114 = path114.substring(3);
+              path116 = path116.substring(3);
             } else if (twochars === "./") {
-              path114 = path114.substring(2);
+              path116 = path116.substring(2);
             } else if (threechars === "/./") {
-              path114 = "/" + path114.substring(3);
-            } else if (twochars === "/." && path114.length === 2) {
-              path114 = "/";
-            } else if (fourchars === "/../" || threechars === "/.." && path114.length === 3) {
-              path114 = "/" + path114.substring(4);
+              path116 = "/" + path116.substring(3);
+            } else if (twochars === "/." && path116.length === 2) {
+              path116 = "/";
+            } else if (fourchars === "/../" || threechars === "/.." && path116.length === 3) {
+              path116 = "/" + path116.substring(4);
               output = output.replace(/\/?[^\/]*$/, "");
             } else {
-              var segment3 = path114.match(/(\/?([^\/]*))/)[0];
+              var segment3 = path116.match(/(\/?([^\/]*))/)[0];
               output += segment3;
-              path114 = path114.substring(segment3.length);
+              path116 = path116.substring(segment3.length);
             }
           }
           return output;
@@ -33725,7 +34139,7 @@ var require_style_parser = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.hyphenate = exports2.parse = void 0;
-    function parse3(value2) {
+    function parse2(value2) {
       const styles = [];
       let i = 0;
       let parenDepth = 0;
@@ -33779,7 +34193,7 @@ var require_style_parser = __commonJS({
       }
       return styles;
     }
-    exports2.parse = parse3;
+    exports2.parse = parse2;
     function hyphenate(value2) {
       return value2.replace(/[a-z][A-Z]/g, (v) => {
         return v.charAt(0) + "-" + v.charAt(1);
@@ -33793,7 +34207,7 @@ var require_style_parser = __commonJS({
 var require_CSSStyleDeclaration = __commonJS({
   "node_modules/@mixmark-io/domino/lib/CSSStyleDeclaration.js"(exports2, module2) {
     "use strict";
-    var { parse: parse3 } = require_style_parser();
+    var { parse: parse2 } = require_style_parser();
     module2.exports = function(elt) {
       const style = new CSSStyleDeclaration(elt);
       const handler2 = {
@@ -33829,7 +34243,7 @@ var require_CSSStyleDeclaration = __commonJS({
       if (!value2) {
         return result;
       }
-      const styleValues = parse3(value2);
+      const styleValues = parse2(value2);
       if (styleValues.length < 2) {
         return result;
       }
@@ -45985,7 +46399,7 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   let bytes = 0;
   let first = true;
   for (const { value: value2, dense } of blocks(article(source))) {
-    if (!first) await (0, import_promises29.setImmediate)();
+    if (!first) await (0, import_promises28.setImmediate)();
     first = false;
     signal?.throwIfAborted();
     let text7;
@@ -46015,11 +46429,11 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   }
   return result;
 }
-var import_promises29, entities, grouped, breaks, empty2;
+var import_promises28, entities, grouped, breaks, empty2;
 var init_web_html = __esm({
   "../packages/host/main/mcp/tools/web-html.ts"() {
     "use strict";
-    import_promises29 = require("node:timers/promises");
+    import_promises28 = require("node:timers/promises");
     entities = {
       amp: "&",
       lt: "<",
@@ -46035,7 +46449,7 @@ var init_web_html = __esm({
 });
 
 // ../packages/host/main/mcp/tools/web-encoding.ts
-function declared(head3, contentType) {
+function declared2(head3, contentType) {
   if (head3[0] === 255 && head3[1] === 254) return "utf-16le";
   if (head3[0] === 254 && head3[1] === 255) return "utf-16be";
   if (head3[0] === 239 && head3[1] === 187 && head3[2] === 191) return "utf-8";
@@ -46073,7 +46487,7 @@ var init_web_encoding = __esm({
         const bytes = Buffer.concat(this.head);
         this.head = [];
         try {
-          this.decoder = new TextDecoder(declared(bytes, this.contentType) ?? "utf-8");
+          this.decoder = new TextDecoder(declared2(bytes, this.contentType) ?? "utf-8");
         } catch {
           this.decoder = new TextDecoder();
         }
@@ -46141,15 +46555,15 @@ async function resolvesToPrivate(hostname, signal) {
     signal.addEventListener("abort", stop, { once: true });
   });
   try {
-    const addrs = await Promise.race([(0, import_promises30.lookup)(host, { all: true }), aborted]);
+    const addrs = await Promise.race([(0, import_promises29.lookup)(host, { all: true }), aborted]);
     return !addrs.length || addrs.some((a) => a.family === 4 ? ipv4IsPrivate(a.address) : ipv6IsPrivate(a.address));
   } finally {
     signal.removeEventListener("abort", stop);
   }
 }
-async function blockReason(parsed, signal) {
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "non-HTTP protocol";
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+async function blockReason(parsed2, signal) {
+  if (parsed2.protocol !== "http:" && parsed2.protocol !== "https:") return "non-HTTP protocol";
+  const host = parsed2.hostname.toLowerCase().replace(/\.$/, "");
   if (host === "localhost" || host.endsWith(".localhost")) return "localhost";
   if (await resolvesToPrivate(host, signal)) return "private/internal address";
   return null;
@@ -46158,11 +46572,11 @@ function isLikelyIntranetHost(hostname) {
   if (!hostname.includes(".")) return true;
   return /\.(local|internal|lan|corp|home|intranet)$/.test(hostname);
 }
-var import_promises30, import_node_net;
+var import_promises29, import_node_net;
 var init_web_address = __esm({
   "../packages/host/main/mcp/tools/web-address.ts"() {
     "use strict";
-    import_promises30 = require("node:dns/promises");
+    import_promises29 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
   }
 });
@@ -46347,43 +46761,43 @@ async function runGitLocal(args, cwd, timeout = 3e4) {
   return stdout.replace(/\r?\n$/, "");
 }
 async function getGitRoot(cwd) {
-  if (!cwd || !import_node_path68.default.isAbsolute(cwd)) throw new Error("A project directory is required");
+  if (!cwd || !import_node_path70.default.isAbsolute(cwd)) throw new Error("A project directory is required");
   const root = await runGitLocal(["rev-parse", "--show-toplevel"], cwd, 5e3);
-  if (!import_node_path68.default.isAbsolute(root)) throw new Error("Not inside a git repository.");
-  return import_node_path68.default.resolve(root);
+  if (!import_node_path70.default.isAbsolute(root)) throw new Error("Not inside a git repository.");
+  return import_node_path70.default.resolve(root);
 }
 async function checkDirectory(dir, create = false) {
   if (create) {
     try {
-      await import_promises31.default.mkdir(dir);
+      await import_promises30.default.mkdir(dir);
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
   }
-  const stat2 = await import_promises31.default.lstat(dir);
+  const stat2 = await import_promises30.default.lstat(dir);
   if (stat2.isSymbolicLink() || !stat2.isDirectory()) throw new Error("Expected an ordinary worktree directory");
 }
 async function worktreesDirectory(root, create) {
-  const base = import_node_path68.default.join(root, ".claude");
+  const base = import_node_path70.default.join(root, ".claude");
   await checkDirectory(base, create);
-  const dir = import_node_path68.default.join(base, "worktrees");
+  const dir = import_node_path70.default.join(base, "worktrees");
   await checkDirectory(dir, create);
   return dir;
 }
 async function exitWorktree(input, context3) {
-  if (typeof input.path !== "string" || !import_node_path68.default.isAbsolute(input.path) || input.path.split(/[\\/]/).includes("..")) {
+  if (typeof input.path !== "string" || !import_node_path70.default.isAbsolute(input.path) || input.path.split(/[\\/]/).includes("..")) {
     return errorResult("An absolute worktree path is required");
   }
   if (input.force !== void 0 && typeof input.force !== "boolean") return errorResult("force must be a boolean");
-  const target = import_node_path68.default.resolve(input.path);
-  if (!validName2.test(import_node_path68.default.basename(target))) return errorResult("Invalid worktree name");
+  const target = import_node_path70.default.resolve(input.path);
+  if (!validName2.test(import_node_path70.default.basename(target))) return errorResult("Invalid worktree name");
   try {
     const root = await getGitRoot(context3?.cwd);
     const dir = await worktreesDirectory(root, false);
-    if (import_node_path68.default.relative(dir, import_node_path68.default.dirname(target)) !== "") return errorResult("Expected a worktree under .claude/worktrees");
+    if (import_node_path70.default.relative(dir, import_node_path70.default.dirname(target)) !== "") return errorResult("Expected a worktree under .claude/worktrees");
     await checkDirectory(target);
     context3?.signal?.throwIfAborted();
-    const expected = "worktree/" + import_node_path68.default.basename(target);
+    const expected = "worktree/" + import_node_path70.default.basename(target);
     const wrongBranch = "Worktree is not on the branch created by EnterWorktree";
     if (input.force === true) {
       const ref2 = await runGitLocal(["symbolic-ref", "--quiet", "HEAD"], target, 5e3);
@@ -46420,9 +46834,9 @@ async function enterWorktree(input, context3) {
   try {
     const gitRoot = await getGitRoot(context3?.cwd);
     const worktreesDir = await worktreesDirectory(gitRoot, true);
-    const worktreePath = import_node_path68.default.join(worktreesDir, name);
+    const worktreePath = import_node_path70.default.join(worktreesDir, name);
     try {
-      await import_promises31.default.lstat(worktreePath);
+      await import_promises30.default.lstat(worktreePath);
       return errorResult("Worktree already exists at " + worktreePath);
     } catch (err) {
       if (err.code !== "ENOENT") throw err;
@@ -46441,17 +46855,17 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util5, import_node_child_process12, import_node_path68, import_promises31, import_node_crypto26, git, validName2;
+var import_node_util6, import_node_child_process12, import_node_path70, import_promises30, import_node_crypto26, git, validName2;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
-    import_node_util5 = require("node:util");
+    import_node_util6 = require("node:util");
     import_node_child_process12 = require("node:child_process");
-    import_node_path68 = __toESM(require("node:path"), 1);
-    import_promises31 = __toESM(require("node:fs/promises"), 1);
+    import_node_path70 = __toESM(require("node:path"), 1);
+    import_promises30 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto26 = __toESM(require("node:crypto"), 1);
     init_tool_result();
-    git = (0, import_node_util5.promisify)(import_node_child_process12.execFile);
+    git = (0, import_node_util6.promisify)(import_node_child_process12.execFile);
     validName2 = /^[a-zA-Z0-9_-]+$/;
   }
 });
@@ -46491,15 +46905,15 @@ async function todoWrite(input, context3) {
     }
     if (typeof previous === "string") return errorResult(previous);
     const known2 = new Map(previous.map((item) => [item.taskId, item.status]));
-    const completed = [];
+    const completed2 = [];
     const created = [];
     for (const { taskId, status } of items) {
       if (!taskId) continue;
       if (!known2.has(taskId)) created.push(taskId);
-      else if (status === "completed" && known2.get(taskId) !== "completed") completed.push(taskId);
+      else if (status === "completed" && known2.get(taskId) !== "completed") completed2.push(taskId);
     }
-    if (created.length || completed.length) {
-      const reason = await context3.checkTaskChanges(completed, created);
+    if (created.length || completed2.length) {
+      const reason = await context3.checkTaskChanges(completed2, created);
       if (reason) return errorResult(reason);
       if (context3.signal?.aborted || context3.todos.revision !== revision3 || context3.todos.json !== before)
         return errorResult("TodoList changed during task check");
@@ -46556,30 +46970,30 @@ var init_preview = __esm({
 });
 
 // ../packages/host/local-metadata.ts
-var import_node_fs54, import_promises32, import_promises33, localTypes, LocalMetadata;
+var import_node_fs54, import_promises31, import_promises32, localTypes, LocalMetadata;
 var init_local_metadata = __esm({
   "../packages/host/local-metadata.ts"() {
     "use strict";
     import_node_fs54 = require("node:fs");
-    import_promises32 = __toESM(require("node:fs/promises"), 1);
-    import_promises33 = require("node:timers/promises");
+    import_promises31 = __toESM(require("node:fs/promises"), 1);
+    import_promises32 = require("node:timers/promises");
     localTypes = /* @__PURE__ */ new Set([61267, 1481003842, 2435016766, 16914836, 2035054128]);
     LocalMetadata = class {
       local = false;
       until = 0;
       async enableLocal(root) {
         if (process.platform !== "linux") return;
-        const info = await import_promises32.default.statfs(root, { bigint: true }).catch(() => null);
+        const info = await import_promises31.default.statfs(root, { bigint: true }).catch(() => null);
         this.local = !!info && localTypes.has(Number(info.type));
       }
       async beginBatch() {
         if (!this.local) return;
-        await (0, import_promises33.setImmediate)();
+        await (0, import_promises32.setImmediate)();
         this.until = performance.now() + 1;
       }
       async stat(file, bigint) {
         const start = performance.now();
-        if (!this.local || start >= this.until) return import_promises32.default.lstat(file, { bigint });
+        if (!this.local || start >= this.until) return import_promises31.default.lstat(file, { bigint });
         try {
           return (0, import_node_fs54.lstatSync)(file, { bigint });
         } finally {
@@ -46655,12 +47069,12 @@ var init_skill_metadata = __esm({
 
 // ../packages/host/main/mcp/tools/workspace-skills.ts
 function contained2(root, target) {
-  const rel = import_node_path69.default.relative(root, target);
-  return !import_node_path69.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path69.default.sep);
+  const rel = import_node_path71.default.relative(root, target);
+  return !import_node_path71.default.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + import_node_path71.default.sep);
 }
 async function skillFiles(root, refs, recursive, metadata, budget, context3) {
   context3?.signal?.throwIfAborted();
-  const realRoot2 = await import_promises34.default.realpath(root).catch(() => null);
+  const realRoot2 = await import_promises33.default.realpath(root).catch(() => null);
   if (!realRoot2) return [];
   const files3 = /* @__PURE__ */ new Set();
   const visited = /* @__PURE__ */ new Set();
@@ -46690,11 +47104,11 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
       if (!stat2?.isDirectory()) return;
       revision3 = [stat2.dev, stat2.ino, stat2.size, stat2.ctimeNs, stat2.mtimeNs].join(":");
       if (metadata.hasSingleSkill(disk, revision3)) {
-        if (takeEntry()) files3.add(import_node_path69.default.join(location, "SKILL.md"));
+        if (takeEntry()) files3.add(import_node_path71.default.join(location, "SKILL.md"));
         return;
       }
     }
-    const dir = await import_promises34.default.opendir(disk).catch(() => null);
+    const dir = await import_promises33.default.opendir(disk).catch(() => null);
     if (!dir) return;
     const leaves = [];
     async function flush() {
@@ -46708,9 +47122,9 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
       if (!takeEntry()) return;
       count++;
       canonical = entry.isFile() && entry.name === "SKILL.md";
-      const child = import_node_path69.default.join(location, entry.name);
+      const child = import_node_path71.default.join(location, entry.name);
       if (entry.isFile() && entry.name.toLowerCase() === "skill.md") files3.add(child);
-      const target = entry.isDirectory() ? child : !recursive && depth === 0 && entry.isSymbolicLink() ? await import_promises34.default.realpath(child).catch(() => null) : null;
+      const target = entry.isDirectory() ? child : !recursive && depth === 0 && entry.isSymbolicLink() ? await import_promises33.default.realpath(child).catch(() => null) : null;
       if (target && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
         if (recursive) await visit(child, depth + 1);
         else {
@@ -46728,12 +47142,12 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
       budget.incomplete = true;
       break;
     }
-    const location = import_node_path69.default.resolve(root, ref2);
+    const location = import_node_path71.default.resolve(root, ref2);
     if (!contained2(root, location)) continue;
-    const real = await import_promises34.default.realpath(location).catch(() => null);
+    const real = await import_promises33.default.realpath(location).catch(() => null);
     if (!real || !contained2(realRoot2, real)) continue;
-    const stat2 = await import_promises34.default.lstat(location).catch(() => null);
-    if (stat2?.isFile() && import_node_path69.default.basename(location).toLowerCase() === "skill.md") files3.add(location);
+    const stat2 = await import_promises33.default.lstat(location).catch(() => null);
+    if (stat2?.isFile() && import_node_path71.default.basename(location).toLowerCase() === "skill.md") files3.add(location);
     if (stat2?.isDirectory()) {
       if (!recursive) await metadata.enableLocal(location);
       await visit(location, 0);
@@ -46761,7 +47175,7 @@ function parseSummary(file, cached3) {
   if (front === null && /^---/.test(text7)) return null;
   const meta = (front ? import_yaml3.default.parse(front) : {}) ?? {};
   if (typeof meta !== "object" || Array.isArray(meta)) return null;
-  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : import_node_path69.default.basename(import_node_path69.default.dirname(file));
+  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : import_node_path71.default.basename(import_node_path71.default.dirname(file));
   const requiresNativeRuntime = ["hooks", "allowed-tools", "disallowed-tools", "context", "agent", "paths", "shell", "model", "effort"];
   if (requiresNativeRuntime.some((k) => k in meta) || /!`|^\s*```!/m.test(text7)) return { name };
   const disable = meta["disable-model-invocation"] ?? meta.disableModelInvocation;
@@ -46788,7 +47202,7 @@ async function listWorkspaceSkills(input, context3) {
       await metadata.beginBatch();
       signal?.throwIfAborted();
       const entries3 = await Promise.all(files3.slice(i, i + width).map((file) => {
-        const directory = namespace + import_node_path69.default.basename(import_node_path69.default.dirname(file));
+        const directory = namespace + import_node_path71.default.basename(import_node_path71.default.dirname(file));
         if (claimedDirectories.has(directory)) return null;
         claimedDirectories.add(directory);
         return describeSkill(file, source, metadata).catch(() => null);
@@ -46818,12 +47232,12 @@ async function listWorkspaceSkills(input, context3) {
   signal?.throwIfAborted();
   return textResult(JSON.stringify({ skills: [...skills2.values()], incomplete: budget.incomplete }));
 }
-var import_promises34, import_node_path69, import_yaml3, MAX_DEPTH4, MAX_ENTRIES, summaries;
+var import_promises33, import_node_path71, import_yaml3, MAX_DEPTH4, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "../packages/host/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
-    import_promises34 = __toESM(require("node:fs/promises"), 1);
-    import_node_path69 = __toESM(require("node:path"), 1);
+    import_promises33 = __toESM(require("node:fs/promises"), 1);
+    import_node_path71 = __toESM(require("node:path"), 1);
     import_yaml3 = __toESM(require_dist(), 1);
     init_bridge_home();
     init_scan();
@@ -47265,13 +47679,13 @@ var require_buffer_util = __commonJS({
     var { websocketMask, websocketUnmask } = require("http");
     var { EMPTY_BUFFER } = require_constants5();
     var FastBuffer = Buffer[Symbol.species];
-    function concat(list, totalLength) {
-      if (list.length === 0) return EMPTY_BUFFER;
-      if (list.length === 1) return list[0];
+    function concat(list2, totalLength) {
+      if (list2.length === 0) return EMPTY_BUFFER;
+      if (list2.length === 1) return list2[0];
       const target = Buffer.allocUnsafe(totalLength);
       let offset = 0;
-      for (let i = 0; i < list.length; i++) {
-        const buf = list[i];
+      for (let i = 0; i < list2.length; i++) {
+        const buf = list2[i];
         target.set(buf, offset);
         offset += buf.length;
       }
@@ -49070,14 +49484,14 @@ var require_sender = __commonJS({
        * @param {Function} [cb] Callback
        * @private
        */
-      sendFrame(list, cb) {
-        if (list.length === 2) {
+      sendFrame(list2, cb) {
+        if (list2.length === 2) {
           this._socket.cork();
-          this._socket.write(list[0]);
-          this._socket.write(list[1], cb);
+          this._socket.write(list2[0]);
+          this._socket.write(list2[1], cb);
           this._socket.uncork();
         } else {
-          this._socket.write(list[0], cb);
+          this._socket.write(list2[0], cb);
         }
       }
     };
@@ -49335,7 +49749,7 @@ var require_extension = __commonJS({
       if (dest[name] === void 0) dest[name] = [elem];
       else dest[name].push(elem);
     }
-    function parse3(header) {
+    function parse2(header) {
       const offers = /* @__PURE__ */ Object.create(null);
       let params = /* @__PURE__ */ Object.create(null);
       let mustUnescape = false;
@@ -49475,7 +49889,7 @@ var require_extension = __commonJS({
         }).join(", ");
       }).join(", ");
     }
-    module2.exports = { format, parse: parse3 };
+    module2.exports = { format, parse: parse2 };
   }
 });
 
@@ -49510,7 +49924,7 @@ var require_websocket = __commonJS({
     var {
       EventTarget: { addEventListener, removeEventListener }
     } = require_event_target();
-    var { format, parse: parse3 } = require_extension();
+    var { format, parse: parse2 } = require_extension();
     var { toBuffer } = require_buffer_util();
     var kAborted = /* @__PURE__ */ Symbol("kAborted");
     var protocolVersions = [8, 13];
@@ -50210,7 +50624,7 @@ var require_websocket = __commonJS({
           }
           let extensions;
           try {
-            extensions = parse3(secWebSocketExtensions);
+            extensions = parse2(secWebSocketExtensions);
           } catch (err) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
@@ -50518,7 +50932,7 @@ var require_subprotocol = __commonJS({
   "node_modules/ws/lib/subprotocol.js"(exports2, module2) {
     "use strict";
     var { tokenChars } = require_validation();
-    function parse3(header) {
+    function parse2(header) {
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
@@ -50554,7 +50968,7 @@ var require_subprotocol = __commonJS({
       protocols.add(protocol);
       return protocols;
     }
-    module2.exports = { parse: parse3 };
+    module2.exports = { parse: parse2 };
   }
 });
 
@@ -51005,15 +51419,15 @@ async function verifyCodexToolHook(req, declaration2, cwd) {
     if (plugin) {
       verifiedPluginRoot = plugin.installPath;
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
-      const actual = await collectPluginHooks(plugin.installPath, manifest);
+      const actual = collectPluginHooks(plugin.installPath, manifest);
       hooks = rewritePluginMcpMatchers(plugin.name, filterApprovedHooks(plugin.key, actual));
     }
   }
   const groups = hooks?.[req.event];
   const h = declaration2.handler;
   const maxTimeoutMs = (h?.timeout ?? 600) * 1e3;
-  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util6.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
-    (group) => group.matcher === declaration2.matcher && group.hooks?.some((handler2) => (0, import_node_util6.isDeepStrictEqual)(handler2, h))
+  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util7.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
+    (group) => group.matcher === declaration2.matcher && group.hooks?.some((handler2) => (0, import_node_util7.isDeepStrictEqual)(handler2, h))
   )) {
     throw new Error(
       "The local command hook is disabled, changed, or has not been approved in this profile. Resynchronize the session."
@@ -51021,13 +51435,14 @@ async function verifyCodexToolHook(req, declaration2, cwd) {
   }
   return verifiedPluginRoot;
 }
-var import_node_util6;
+var import_node_util7;
 var init_verify_codex_tool_hook = __esm({
   "../packages/host/main/hooks/verify-codex-tool-hook.ts"() {
     "use strict";
-    import_node_util6 = require("node:util");
+    import_node_util7 = require("node:util");
     init_effective_manifest();
     init_enabled();
+    init_hook_declarations();
     init_plugin_hooks();
     init_project_hooks();
     init_user_hooks();
@@ -51105,13 +51520,13 @@ var PermissionConsoleFocus = class {
 var kaminide10 = __toESM(require("kaminide"), 1);
 
 // src/webview-html.ts
-var import_node_fs9 = __toESM(require("node:fs"), 1);
-var import_node_path9 = __toESM(require("node:path"), 1);
+var import_node_fs10 = __toESM(require("node:fs"), 1);
+var import_node_path10 = __toESM(require("node:path"), 1);
 var PAGES_DIR = "pages";
 var ASSET_BASE = "%BRIDGE_ASSET_BASE%";
 function loadWebviewHtml(extensionPath, file, assetBase) {
   try {
-    return import_node_fs9.default.readFileSync(import_node_path9.default.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase);
+    return import_node_fs10.default.readFileSync(import_node_path10.default.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase);
   } catch {
     return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>Claude Bridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
   }
@@ -51178,11 +51593,11 @@ function savedOpening(history, conversationId) {
 
 // ../packages/host/core-ipc.ts
 init_human_window();
-var import_fs6 = __toESM(require("fs"), 1);
+var import_fs8 = __toESM(require("fs"), 1);
 
 // ../packages/host/folder-receiver.ts
-var import_promises3 = __toESM(require("node:fs/promises"), 1);
-var import_node_path11 = __toESM(require("node:path"), 1);
+var import_promises2 = __toESM(require("node:fs/promises"), 1);
+var import_node_path12 = __toESM(require("node:path"), 1);
 var import_node_crypto2 = require("node:crypto");
 
 // ../packages/host/base64.ts
@@ -51202,11 +51617,11 @@ function segment(name) {
 }
 function folderReceiver(storage) {
   const pending6 = /* @__PURE__ */ new Map();
-  const base = import_node_path11.default.join(storage, "chat-folders");
+  const base = import_node_path12.default.join(storage, "chat-folders");
   async function discard2(id, upload) {
     pending6.delete(id);
     clearTimeout(upload.timer);
-    await import_promises3.default.rm(upload.staging, { recursive: true, force: true });
+    await import_promises2.default.rm(upload.staging, { recursive: true, force: true });
   }
   function idle(id, upload) {
     upload.busy = false;
@@ -51220,12 +51635,12 @@ function folderReceiver(storage) {
     if (request2.op === "begin") {
       const name = segment(request2.name);
       const id2 = (0, import_node_crypto2.randomUUID)();
-      await import_promises3.default.mkdir(base, { recursive: true, mode: 448 });
-      const staging = await import_promises3.default.mkdtemp(import_node_path11.default.join(base, ".pending-"));
-      const root = import_node_path11.default.join(staging, name);
+      await import_promises2.default.mkdir(base, { recursive: true, mode: 448 });
+      const staging = await import_promises2.default.mkdtemp(import_node_path12.default.join(base, ".pending-"));
+      const root = import_node_path12.default.join(staging, name);
       const upload2 = { staging, root, directory: root, busy: true };
       try {
-        await import_promises3.default.mkdir(upload2.root);
+        await import_promises2.default.mkdir(upload2.root);
       } catch (error) {
         await discard2(id2, upload2);
         throw error;
@@ -51245,22 +51660,22 @@ function folderReceiver(storage) {
         return "";
       }
       if (request2.op === "finish") {
-        const target = import_node_path11.default.join(base, id);
-        await import_promises3.default.rename(upload.staging, target);
+        const target = import_node_path12.default.join(base, id);
+        await import_promises2.default.rename(upload.staging, target);
         pending6.delete(id);
-        return import_node_path11.default.join(target, import_node_path11.default.basename(upload.root));
+        return import_node_path12.default.join(target, import_node_path12.default.basename(upload.root));
       }
       if (request2.op !== "write" || !Array.isArray(request2.items) || request2.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
-        await import_promises3.default.mkdir(directory, { recursive: true });
+        await import_promises2.default.mkdir(directory, { recursive: true });
         upload.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
       for (const item of request2.items) {
         if (!Array.isArray(item.path) || !item.path.length || item.path.length > 512)
           throw new Error("Invalid folder path");
-        const file = import_node_path11.default.join(upload.root, ...item.path.map(segment));
+        const file = import_node_path12.default.join(upload.root, ...item.path.map(segment));
         if (item.data === void 0) {
           if (file !== upload.directory) await ensureDirectory(file);
           continue;
@@ -51272,11 +51687,11 @@ function folderReceiver(storage) {
         const offset = item.offset ?? 0;
         if (offset !== 0) {
           if (upload.last?.file !== file || upload.last.size !== offset) throw new Error("Unexpected folder chunk");
-          await import_promises3.default.appendFile(file, bytes);
+          await import_promises2.default.appendFile(file, bytes);
         } else {
-          const directory = import_node_path11.default.dirname(file);
+          const directory = import_node_path12.default.dirname(file);
           if (directory !== upload.directory) await ensureDirectory(directory);
-          await import_promises3.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
+          await import_promises2.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
         }
         upload.last = { file, size: offset + bytes.length };
       }
@@ -51306,21 +51721,21 @@ function draftOf(value2) {
       unrestored.push(attachmentLabel(item));
       continue;
     }
-    const { path: path114, name, ext, dataUri } = item;
-    if (paths2.has(path114)) continue;
-    paths2.add(path114);
-    kept2.push({ path: path114, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+    const { path: path116, name, ext, dataUri } = item;
+    if (paths2.has(path116)) continue;
+    paths2.add(path116);
+    kept2.push({ path: path116, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
   }
   return { draft: { text: text7, attachments: kept2 }, unrestored };
 }
 function validAttachment(item) {
-  const { path: path114, name, ext, dataUri } = item && typeof item === "object" ? item : {};
-  return typeof path114 === "string" && !!path114 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+  const { path: path116, name, ext, dataUri } = item && typeof item === "object" ? item : {};
+  return typeof path116 === "string" && !!path116 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
 }
 function attachmentLabel(item) {
-  const { name, path: path114 } = item && typeof item === "object" ? item : {};
+  const { name, path: path116 } = item && typeof item === "object" ? item : {};
   if (typeof name === "string" && name) return name;
-  if (typeof path114 === "string" && path114) return path114.split(/[\\/]/).pop() || path114;
+  if (typeof path116 === "string" && path116) return path116.split(/[\\/]/).pop() || path116;
   return "an attachment";
 }
 function unrestoredNotice(unrestored) {
@@ -51817,14 +52232,14 @@ function strings(value2) {
   if (!Array.isArray(value2)) return invalid();
   return value2.map(string);
 }
-function required(read2) {
-  return { read: read2, required: true };
+function required(read) {
+  return { read, required: true };
 }
-function optional(read2) {
-  return { read: read2, required: false };
+function optional(read) {
+  return { read, required: false };
 }
-function droppable(read2) {
-  return { read: read2, required: false, dropInvalid: true };
+function droppable(read) {
+  return { read, required: false, dropInvalid: true };
 }
 function at(key2, error) {
   if (!(error instanceof SubmissionContractError)) throw error;
@@ -52019,11 +52434,11 @@ function serializeSubmissionFrame(value2, peer = 1) {
 
 // ../packages/host/upload-image.ts
 var import_node_crypto3 = require("node:crypto");
-var import_promises4 = __toESM(require("node:fs/promises"), 1);
+var import_promises3 = __toESM(require("node:fs/promises"), 1);
 var import_node_os3 = __toESM(require("node:os"), 1);
-var import_node_path12 = __toESM(require("node:path"), 1);
+var import_node_path13 = __toESM(require("node:path"), 1);
 function imageRoot(storage, name) {
-  return imageMime(name) ? import_node_path12.default.join(storage, "chat-images") : void 0;
+  return imageMime(name) ? import_node_path13.default.join(storage, "chat-images") : void 0;
 }
 async function uploadImage(file, storage, workspace4) {
   const mime = typeof file === "string" && imageMime(file);
@@ -52032,25 +52447,25 @@ async function uploadImage(file, storage, workspace4) {
   return bytes && "data:" + mime + ";base64," + bytes.toString("base64");
 }
 async function readCommittedUpload(file, storage, workspace4) {
-  if (typeof file !== "string" || !import_node_path12.default.isAbsolute(file) || file !== import_node_path12.default.normalize(file)) return null;
-  const name = import_node_path12.default.basename(file);
-  const dir = import_node_path12.default.dirname(import_node_path12.default.dirname(file));
-  const root = import_node_path12.default.dirname(dir);
-  if (/[:\\/\x00-\x1f]/.test(name) || !/^bridge-upload-[a-f0-9]{64}$/.test(import_node_path12.default.basename(dir))) return null;
-  if (file !== import_node_path12.default.join(dir, "payload", name)) return null;
-  if (root !== imageRoot(storage, file) && root !== import_node_os3.default.tmpdir() && (!workspace4 || root !== import_node_path12.default.join(workspace4, ".bridge-uploads"))) return null;
+  if (typeof file !== "string" || !import_node_path13.default.isAbsolute(file) || file !== import_node_path13.default.normalize(file)) return null;
+  const name = import_node_path13.default.basename(file);
+  const dir = import_node_path13.default.dirname(import_node_path13.default.dirname(file));
+  const root = import_node_path13.default.dirname(dir);
+  if (/[:\\/\x00-\x1f]/.test(name) || !/^bridge-upload-[a-f0-9]{64}$/.test(import_node_path13.default.basename(dir))) return null;
+  if (file !== import_node_path13.default.join(dir, "payload", name)) return null;
+  if (root !== imageRoot(storage, file) && root !== import_node_os3.default.tmpdir() && (!workspace4 || root !== import_node_path13.default.join(workspace4, ".bridge-uploads"))) return null;
   try {
-    const meta = import_node_path12.default.join(dir, "result.json");
-    for (const location of [root, dir, import_node_path12.default.dirname(file)]) {
-      if (!(await import_promises4.default.lstat(location)).isDirectory()) return null;
+    const meta = import_node_path13.default.join(dir, "result.json");
+    for (const location of [root, dir, import_node_path13.default.dirname(file)]) {
+      if (!(await import_promises3.default.lstat(location)).isDirectory()) return null;
     }
-    const record6 = await import_promises4.default.lstat(meta);
+    const record6 = await import_promises3.default.lstat(meta);
     if (!record6.isFile() || record6.size > 2048) return null;
-    const manifest = JSON.parse(await import_promises4.default.readFile(meta, "utf8"));
+    const manifest = JSON.parse(await import_promises3.default.readFile(meta, "utf8"));
     if (manifest.name !== name) return null;
-    const info = await import_promises4.default.lstat(file);
+    const info = await import_promises3.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
-    const bytes = await import_promises4.default.readFile(file);
+    const bytes = await import_promises3.default.readFile(file);
     if ((0, import_node_crypto3.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
@@ -52059,10 +52474,10 @@ async function readCommittedUpload(file, storage, workspace4) {
 }
 
 // ../packages/host/attachments.ts
-var import_promises5 = __toESM(require("node:fs/promises"), 1);
-var import_node_fs11 = require("node:fs");
+var import_promises4 = __toESM(require("node:fs/promises"), 1);
+var import_node_fs12 = require("node:fs");
 var import_node_os4 = __toESM(require("node:os"), 1);
-var import_node_path13 = __toESM(require("node:path"), 1);
+var import_node_path14 = __toESM(require("node:path"), 1);
 var import_node_crypto4 = require("node:crypto");
 function attachmentName(name) {
   let safe = String(name || "attachment").replace(/[/\\\x00-\x1f<>:"|?*]/g, "_").replace(/[. ]+$/, "").slice(-120);
@@ -52085,13 +52500,13 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os4.default.t
     await handle.writeFile(bytes);
     return digest2;
   }, async (committed) => {
-    const record6 = JSON.parse(await import_promises5.default.readFile(import_node_path13.default.join(committed, "result.json"), "utf8"));
+    const record6 = JSON.parse(await import_promises4.default.readFile(import_node_path14.default.join(committed, "result.json"), "utf8"));
     if (record6.name !== filename || record6.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
-    const file = import_node_path13.default.join(committed, "payload", filename);
-    const info = await import_promises5.default.lstat(file);
+    const file = import_node_path14.default.join(committed, "payload", filename);
+    const info = await import_promises4.default.lstat(file);
     if (!info.isFile() || info.size !== bytes.length) throw new Error("Saved attachment has changed");
     let offset = 0;
-    for await (const part of (0, import_node_fs11.createReadStream)(file)) {
+    for await (const part of (0, import_node_fs12.createReadStream)(file)) {
       if (!bytes.subarray(offset, offset + part.length).equals(part)) throw new Error("Saved attachment has changed");
       offset += part.length;
     }
@@ -52100,8 +52515,8 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os4.default.t
   });
 }
 async function publish(root, filename, operationId, write, existing) {
-  await import_promises5.default.mkdir(root, { recursive: true });
-  const committed = operationId === void 0 ? void 0 : import_node_path13.default.join(root, "bridge-upload-" + (0, import_node_crypto4.createHash)("sha256").update(operationId).digest("hex"));
+  await import_promises4.default.mkdir(root, { recursive: true });
+  const committed = operationId === void 0 ? void 0 : import_node_path14.default.join(root, "bridge-upload-" + (0, import_node_crypto4.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
       return await existing(committed);
@@ -52109,12 +52524,12 @@ async function publish(root, filename, operationId, write, existing) {
       if (error.code !== "ENOENT") throw error;
     }
   }
-  const directory = await import_promises5.default.mkdtemp(import_node_path13.default.join(root, "bridge-upload-"));
-  const file = import_node_path13.default.join(directory, "payload", filename);
+  const directory = await import_promises4.default.mkdtemp(import_node_path14.default.join(root, "bridge-upload-"));
+  const file = import_node_path14.default.join(directory, "payload", filename);
   let retained = false;
   try {
-    await import_promises5.default.mkdir(import_node_path13.default.join(directory, "payload"));
-    const handle = await import_promises5.default.open(file, "wx", 384);
+    await import_promises4.default.mkdir(import_node_path14.default.join(directory, "payload"));
+    const handle = await import_promises4.default.open(file, "wx", 384);
     let digest2;
     try {
       digest2 = await write(handle);
@@ -52126,7 +52541,7 @@ async function publish(root, filename, operationId, write, existing) {
       retained = true;
       return file;
     }
-    const metadata = await import_promises5.default.open(import_node_path13.default.join(directory, "result.json"), "wx", 384);
+    const metadata = await import_promises4.default.open(import_node_path14.default.join(directory, "result.json"), "wx", 384);
     try {
       await metadata.writeFile(JSON.stringify({ name: filename, digest: digest2 }));
       await metadata.sync();
@@ -52134,32 +52549,32 @@ async function publish(root, filename, operationId, write, existing) {
       await metadata.close();
     }
     try {
-      await import_promises5.default.rename(directory, committed);
+      await import_promises4.default.rename(directory, committed);
     } catch (error) {
       if (!existing || !["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code ?? "")) throw error;
       return await existing(committed);
     }
-    return import_node_path13.default.join(committed, "payload", filename);
+    return import_node_path14.default.join(committed, "payload", filename);
   } finally {
-    if (!retained) await import_promises5.default.rm(directory, { recursive: true, force: true });
+    if (!retained) await import_promises4.default.rm(directory, { recursive: true, force: true });
   }
 }
 
 // ../packages/host/picked-attachments.ts
 var import_node_crypto5 = require("node:crypto");
-var import_promises6 = __toESM(require("node:fs/promises"), 1);
-var import_node_path14 = __toESM(require("node:path"), 1);
+var import_promises5 = __toESM(require("node:fs/promises"), 1);
+var import_node_path15 = __toESM(require("node:path"), 1);
 async function pickedAttachments(files3, storage, workspace4) {
   const out = [];
   for (const file of files3) {
-    const name = import_node_path14.default.basename(file);
+    const name = import_node_path15.default.basename(file);
     const mimeType = imageMime(file) ?? "";
     const uploaded = mimeType ? await readCommittedUpload(file, storage, workspace4) : null;
-    const image = mimeType ? uploaded ?? await import_promises6.default.readFile(file) : null;
+    const image = mimeType ? uploaded ?? await import_promises5.default.readFile(file) : null;
     out.push({
       path: image && !uploaded ? await saveAttachmentBytes(image, name, imageRoot(storage, file), (0, import_node_crypto5.randomUUID)()) : file,
       name,
-      ext: import_node_path14.default.extname(file).slice(1).toLowerCase(),
+      ext: import_node_path15.default.extname(file).slice(1).toLowerCase(),
       base64: image?.toString("base64") ?? "",
       mimeType,
       isImage: !!mimeType
@@ -52235,12 +52650,12 @@ function readFrame(raw, dispatch) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
     return { kind: "malformed", bytes: text7.length, error: "Not a message" };
   }
-  const read2 = readSubmissionFrame(msg);
-  if (!read2.ok) return { kind: "skipped", type: msg.type, bytes: text7.length, field: read2.refusal.field };
-  msg = read2.frame;
+  const read = readSubmissionFrame(msg);
+  if (!read.ok) return { kind: "skipped", type: msg.type, bytes: text7.length, field: read.refusal.field };
+  msg = read.frame;
   try {
     dispatch(msg);
-    return read2.dropped.length ? { kind: "ok", type: msg.type, dropped: read2.dropped } : { kind: "ok" };
+    return read.dropped.length ? { kind: "ok", type: msg.type, dropped: read.dropped } : { kind: "ok" };
   } catch (error) {
     return { kind: "failed", type: msg.type, bytes: text7.length, error: error instanceof Error ? error.message : String(error) };
   }
@@ -52290,7 +52705,7 @@ var STREAM_FRAMES = /* @__PURE__ */ new Set([
   "session:claude-permissions"
 ]);
 var HISTORY_FRAMES = /* @__PURE__ */ new Set(["jsonl:entries", "jsonl:status", "jsonl:subagent-entries"]);
-var text = (value2) => typeof value2 === "string" && value2.length > 0;
+var text2 = (value2) => typeof value2 === "string" && value2.length > 0;
 var optionalText = (value2) => value2 === void 0 || typeof value2 === "string";
 var revision = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 1;
 function malformedField(frame) {
@@ -52298,9 +52713,9 @@ function malformedField(frame) {
     case "session:created":
     case "session:started":
     case "session:restarted":
-      return text(frame.sessionId) ? void 0 : "sessionId";
+      return text2(frame.sessionId) ? void 0 : "sessionId";
     case "session:conversation-id":
-      if (!text(frame.conversationId)) return "conversationId";
+      if (!text2(frame.conversationId)) return "conversationId";
       if (!revision(frame.revision)) return "revision";
       return optionalText(frame.sessionId) ? void 0 : "sessionId";
     case "session:exit":
@@ -52310,7 +52725,7 @@ function malformedField(frame) {
     case "session:submission":
       return typeof frame.id === "string" ? void 0 : "id";
     case "mcp:call":
-      return text(frame.requestId) ? void 0 : "requestId";
+      return text2(frame.requestId) ? void 0 : "requestId";
   }
   return void 0;
 }
@@ -52322,7 +52737,7 @@ function admits(frame, gate) {
   if (malformedField(msg) !== void 0) return false;
   if (!gate.authenticated && (msg.type === "session:output" || msg.type === "session:restarted")) return false;
   if (isStreamFrame(msg)) {
-    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text(msg.sessionId) && msg.sessionId === gate.sessionId;
+    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text2(msg.sessionId) && msg.sessionId === gate.sessionId;
     if (!bound2) return false;
   }
   if (gate.held && msg.type !== "session:created" && msg.type !== "session:error") return false;
@@ -52630,6 +53045,10 @@ var SessionLink = class {
   /** Reset the backoff once the connection has stayed up STABLE_RESET_MS. */
   armStability() {
     this.retry.armStability();
+  }
+  /** The session ended before the connection proved stable: the pause keeps growing. */
+  clearStability() {
+    this.retry.clearStability();
   }
   /** Schedule the next attempt with the shared backoff. */
   scheduleReconnect() {
@@ -52958,6 +53377,7 @@ var SubmissionDesk = class {
 // ../packages/client/session/identity.ts
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
+var REFUSED_START_MS = 9e4;
 var ConversationIdentity = class {
   constructor(id, record6 = () => {
   }, now = () => Date.now()) {
@@ -52973,7 +53393,7 @@ var ConversationIdentity = class {
   holding = null;
   parkedNow = false;
   rapidExits = 0;
-  createdAt = 0;
+  startedAt = 0;
   noticeShown = false;
   announced = null;
   /** The conversation this tab is bound to. */
@@ -53019,11 +53439,12 @@ var ConversationIdentity = class {
   }
   /** The start frame went out. */
   starting() {
+    this.startedAt = 0;
     this.log(this.resumeTarget() ? "send-resume" : "send-create");
   }
-  /** session:created arrived. */
-  created() {
-    this.createdAt = this.now();
+  /** An engine runs for this tab now: a new one, or one it reattached to. */
+  running() {
+    this.startedAt = this.now();
   }
   /** session:created confirmed the identity asked for. `startedNew`: the tab
    *  left its conversation for the new one the user asked for. */
@@ -53039,11 +53460,26 @@ var ConversationIdentity = class {
     this.noticeShown = false;
     return { startedNew };
   }
-  /** session:exit. True when this was one fast resumed exit too many: the
-   *  host stops reconnecting and offers the choice. */
+  /** session:exit. True when this was one fast exit too many, of a stored
+   *  conversation or of a new chat: the host stops reconnecting. */
   exited() {
-    const alive2 = this.createdAt > 0 ? this.now() - this.createdAt : Infinity;
-    if (!this.id || alive2 >= RESUME_LOOP_ALIVE_MS) {
+    if (!this.failedStart(RESUME_LOOP_ALIVE_MS)) return false;
+    this.parkedNow = true;
+    this.log("resume-parked", { reason: "rapid-exit" });
+    return true;
+  }
+  /** The server ended the session with an error it may not repeat. True when
+   *  it was one refused start too many. A refusal before any engine ran (a
+   *  busy or restarting server) is not one: the growing pause is for those. */
+  refused() {
+    return this.failedStart(REFUSED_START_MS);
+  }
+  /** The engine ended. True when it was the last allowed one in a row to end within its start. */
+  failedStart(within) {
+    if (!this.startedAt) return false;
+    const alive2 = this.now() - this.startedAt;
+    this.startedAt = 0;
+    if (alive2 >= within) {
       this.rapidExits = 0;
       return false;
     }
@@ -53051,8 +53487,6 @@ var ConversationIdentity = class {
     this.log("rapid-exit", { count: this.rapidExits });
     if (this.rapidExits < MAX_RESUME_FAILURES_BEFORE_FRESH) return false;
     this.rapidExits = 0;
-    this.parkedNow = true;
-    this.log("resume-parked", { reason: "rapid-exit" });
     return true;
   }
   /** The server could not find the stored conversation. The id stays (a
@@ -53289,6 +53723,7 @@ var CoreBase = class {
 
 // ../packages/client/session/core.ts
 var DEFERRED_LIMIT = 256;
+var stoppedAtStart = (code) => `The engine of this chat stopped right after its start ${MAX_RESUME_FAILURES_BEFORE_FRESH} times in a row${code === void 0 ? "" : ` (exit code ${code})`}. Choose Retry to start it again.`;
 var SessionProtocol = class extends CoreBase {
   /** History frames stamped with an identity revision the tab has not adopted yet. */
   deferred = [];
@@ -53316,6 +53751,7 @@ var SessionProtocol = class extends CoreBase {
       ...bound2 ? { bound: bound2 } : {},
       holdsHistory: (held) => this.holdsHistory(held)
     })) return false;
+    this.noteEngine(frame);
     if (frame.type === "session:restarted") {
       const msg = frame;
       const id = msg.conversationId;
@@ -53366,12 +53802,35 @@ var SessionProtocol = class extends CoreBase {
     before?.();
     this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
   }
-  /** session:exit: one fast resumed exit too many parks the reconnect loop and
-   *  offers the choice; the stored id is never dropped (INC-2026-0070). */
-  exited() {
+  /** What a frame says about the chat's engine. Only an engine that runs, or a
+   *  chat that sleeps without one, may prove the connection stable: a chat shown
+   *  before its engine started may still fail to start. */
+  noteEngine(frame) {
+    const pending6 = frame.type === "session:created" && frame.cliPending === true;
+    if (!pending6 && ["session:created", "session:started", "session:restarted"].includes(frame.type)) {
+      this.identity.running();
+      this.link.armStability();
+    } else if (frame.type === "session:activity" && frame.hibernation === "asleep") this.link.armStability();
+  }
+  /** session:exit: one fast exit too many stops the reconnect loop. A stored
+   *  conversation offers the choice, its id is never dropped (INC-2026-0070);
+   *  a new chat has nothing to choose from and waits for Retry. */
+  exited(code) {
+    this.link.clearStability();
     if (!this.identity.exited()) return;
     this.link.cancelReconnect();
-    this.offer("rapid-exit");
+    if (this.identity.conversationId) this.offer("rapid-exit");
+    else this.heldRefusal = stoppedAtStart(code);
+  }
+  /** A terminal session:error. Returns whether the chat now waits for the user:
+   *  the server says the next start would be refused too, or
+   *  several starts in a row already were. */
+  refused(error, retry) {
+    this.link.clearStability();
+    const last = this.identity.refused();
+    if (retry && !last) return false;
+    this.heldRefusal = error;
+    return true;
   }
   /** A session:created that resumed (or freshly created) as requested. */
   confirmed() {
@@ -54779,7 +55238,7 @@ var LIMITS = {
   schemaBytes: 256 * 1024
 };
 var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-var text2 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
+var text3 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
 function identity(value2, type) {
   if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
   const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
@@ -54788,7 +55247,7 @@ function identity(value2, type) {
   return { id };
 }
 function httpUrl(value2) {
-  const candidate = text2(value2, LIMITS.url);
+  const candidate = text3(value2, LIMITS.url);
   if (!candidate) return void 0;
   try {
     const protocol = new URL(candidate).protocol;
@@ -54811,11 +55270,11 @@ function parseClientElicitationRequest(value2) {
   if ("error" in head3) return head3;
   const msg = value2;
   const { id } = head3;
-  const serverName = text2(msg.serverName, LIMITS.serverName);
-  const message = text2(msg.message, LIMITS.message);
+  const serverName = text3(msg.serverName, LIMITS.serverName);
+  const message = text3(msg.message, LIMITS.message);
   if (!serverName) return { error: "missing or invalid serverName", id };
   if (message === void 0) return { error: "missing or invalid message", id };
-  const elicitationId = msg.elicitationId === void 0 ? void 0 : text2(msg.elicitationId, LIMITS.elicitationId);
+  const elicitationId = msg.elicitationId === void 0 ? void 0 : text3(msg.elicitationId, LIMITS.elicitationId);
   if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
   const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
   const extra = { ...elicitationId ? { elicitationId } : {}, ...msg.reconnect === true ? { reconnect: true } : {} };
@@ -55068,9 +55527,9 @@ init_page_events();
 
 // ../packages/contracts/hook-decision.ts
 var record3 = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
-var text3 = (value2) => typeof value2 === "string" && value2 ? value2 : void 0;
+var text4 = (value2) => typeof value2 === "string" && value2 ? value2 : void 0;
 function parseHookDecision(event, result) {
-  if (result.exitCode === 2) return { verdict: "deny", reason: text3(result.stderr.trim()) ?? "blocked by the hook" };
+  if (result.exitCode === 2) return { verdict: "deny", reason: text4(result.stderr.trim()) ?? "blocked by the hook" };
   if (result.outcome !== "success" || result.exitCode !== 0)
     return { verdict: "pass", failed: `the hook failed (${result.outcome})` };
   let output = result.jsonOutput;
@@ -55097,7 +55556,7 @@ function parseHookDecision(event, result) {
   else if (permission === "ask") decision.verdict = "ask";
   else if (permission !== void 0 && permission !== "allow" || fields4.decision !== void 0 && fields4.decision !== "approve")
     return { verdict: "pass", failed: "unknown hook decision" };
-  const reason = text3(detail?.permissionDecisionReason) ?? text3(fields4.reason) ?? text3(fields4.stopReason);
+  const reason = text4(detail?.permissionDecisionReason) ?? text4(fields4.reason) ?? text4(fields4.stopReason);
   if (reason) decision.reason = reason;
   if (detail?.updatedInput !== void 0) {
     const input = record3(detail.updatedInput);
@@ -55106,7 +55565,7 @@ function parseHookDecision(event, result) {
   }
   const updated = detail?.updatedToolOutput !== void 0 ? detail.updatedToolOutput : detail?.updatedMCPToolOutput;
   if (updated !== void 0) decision.updatedOutput = updated;
-  const context3 = text3(detail?.additionalContext) ?? text3(fields4.systemMessage);
+  const context3 = text4(detail?.additionalContext) ?? text4(fields4.systemMessage);
   if (context3) decision.additionalContext = context3;
   return decision;
 }
@@ -55171,6 +55630,7 @@ async function runPostToolHooks(run2, hooks, call, result) {
         requestId: `${call.requestId}:${hook.hookId}`,
         hookId: hook.hookId,
         event,
+        ...hook.engine ? { engine: hook.engine } : {},
         command: hook.command,
         args: hook.args,
         shell: hook.shell,
@@ -56322,7 +56782,7 @@ function infoFrame(msg, ctx) {
       break;
     }
     case "session:open-requests": {
-      const ids = (list) => Array.isArray(list) ? list.filter((id) => typeof id === "string") : null;
+      const ids = (list2) => Array.isArray(list2) ? list2.filter((id) => typeof id === "string") : null;
       const elicitations = ids(msg.elicitations);
       const mcpCalls = ids(msg.mcpCalls);
       if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls });
@@ -56433,8 +56893,6 @@ function sessionFrame(msg, ctx) {
         ctx.terminateSessionWithError(wire.refusal.message, false);
         break;
       }
-      ctx.resetReconnectAttempt();
-      ctx.noteSessionCreated();
       emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
       const inputBytes = msg.inputBytes;
@@ -56488,7 +56946,7 @@ function sessionFrame(msg, ctx) {
     case "session:exit":
       emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
       ctx.setState({ status: "disconnected" });
-      ctx.noteSessionExit();
+      ctx.noteSessionExit(msg.code);
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error": {
@@ -56497,7 +56955,7 @@ function sessionFrame(msg, ctx) {
       else if (refused2.kind === "action")
         emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
       else {
-        if (!refused2.retry) ctx.holdRefusal(refused2.error);
+        ctx.noteRefusal(refused2.error, refused2.retry);
         ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
       }
       break;
@@ -56515,7 +56973,6 @@ function sessionFrame(msg, ctx) {
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     case "session:restarted": {
-      ctx.resetReconnectAttempt();
       if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
@@ -56784,14 +57241,14 @@ var SessionHelpSnapshots = class {
   cards = /* @__PURE__ */ new Map();
   /** A read `/help` receipt without its card: resolve the card, then hand the
    *  receipt with it to `redispatch`. True when the receipt waits for it. */
-  intercept(msg, info, read2, redispatch) {
+  intercept(msg, info, read, redispatch) {
     const receipt = msg;
     if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
     if (receipt.state !== "read" || receipt.localResponseTitle) return false;
-    void this.resolve(receipt, info(receipt.localResponseEngine), read2).then(redispatch);
+    void this.resolve(receipt, info(receipt.localResponseEngine), read).then(redispatch);
     return true;
   }
-  resolve(receipt, info, read2) {
+  resolve(receipt, info, read) {
     const previous = this.cards.get(receipt.id);
     if (previous) return previous;
     const card = Promise.resolve().then(async () => {
@@ -56799,7 +57256,7 @@ var SessionHelpSnapshots = class {
       let error = "";
       if (info.supportsUserCommands) {
         try {
-          skills2 = await read2();
+          skills2 = await read();
         } catch {
           error = "\n\nUser commands could not be read for this conversation. Try /help again.";
         }
@@ -57353,12 +57810,11 @@ function createHandlerCtx(host) {
     setState: (state) => core.setState(state),
     terminateSessionWithError: (error, awaitClosed) => core.terminateSessionWithError(error, awaitClosed),
     holdRefusal: (error) => core.holdRefusal(error),
+    noteRefusal: (error, retry) => core.noteRefusal(error, retry),
     rejectConfiguration: (error) => core.rejectConfiguration(error),
     setConversationId: (id, revision3, sessionId) => core.adoptConversationId(id, revision3, sessionId),
     scheduleReconnect: () => core.scheduleReconnect(),
-    resetReconnectAttempt: () => core.resetReconnectAttempt(),
-    noteSessionCreated: () => core.identityCreated(),
-    noteSessionExit: () => core.noteSessionExit(),
+    noteSessionExit: (code) => core.noteSessionExit(code),
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head3) => history.noteTranscriptFingerprint(head3),
@@ -57621,13 +58077,10 @@ function coreCtx(tab) {
     },
     adoptConversationId: (id, revision3, sessionId) => core.adopt(id, revision3, sessionId),
     scheduleReconnect: () => link.scheduleReconnect(),
-    resetReconnectAttempt: () => {
-      link.armStability();
+    noteRefusal: (error, retry) => {
+      core.refused(error, retry);
     },
-    identityCreated: () => {
-      core.identity.created();
-    },
-    noteSessionExit: () => core.exited(),
+    noteSessionExit: (code) => core.exited(code),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {
@@ -57690,6 +58143,7 @@ var CLAUDE = {
   // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
   // set_permission_mode is a control request of `claude -p` only.
   modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
+  ruleFiles: "session-files",
   network: {
     trust: "node",
     caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -57713,6 +58167,7 @@ var CODEX = {
   // Its modes (collaboration, workspace permission) are turn settings of the
   // live thread, not this chat mode selector (session-ws.ts).
   modeSwitchInPlace: false,
+  ruleFiles: "instructions",
   network: {
     trust: "native",
     caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
@@ -57740,6 +58195,7 @@ var ANTIGRAVITY = {
   // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
   // serves only gateway plan approval so far.
   modeSwitchInPlace: false,
+  ruleFiles: "session-files",
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
@@ -58346,8 +58802,8 @@ var MirrorRange = class {
         let rowStart = mid;
         while (rowStart > low) {
           const from = Math.max(low, rowStart - buf.length);
-          const read2 = await fh.read(buf, 0, rowStart - from, from);
-          const nl = buf.subarray(0, read2.bytesRead).lastIndexOf(10);
+          const read = await fh.read(buf, 0, rowStart - from, from);
+          const nl = buf.subarray(0, read.bytesRead).lastIndexOf(10);
           rowStart = nl >= 0 ? from + nl + 1 : from;
           if (nl >= 0) break;
         }
@@ -58441,11 +58897,11 @@ var TranscriptMirrorIO = class {
     if (this.resetting) return Promise.resolve(null);
     if (this.cursor) return Promise.resolve(this.cursor);
     if (this.readingCursor) return this.readingCursor;
-    const read2 = this.loadCursor(this.resetEpoch).finally(() => {
-      if (this.readingCursor === read2) this.readingCursor = void 0;
+    const read = this.loadCursor(this.resetEpoch).finally(() => {
+      if (this.readingCursor === read) this.readingCursor = void 0;
     });
-    this.readingCursor = read2;
-    return read2;
+    this.readingCursor = read;
+    return read;
   }
   readingCursor;
   resetEpoch = 0;
@@ -58453,13 +58909,13 @@ var TranscriptMirrorIO = class {
   async loadCursor(epoch) {
     try {
       const raw = await transcriptStorage().readText(this.sidecar);
-      const parsed = JSON.parse(raw);
-      if (parsed.v !== 3 || typeof parsed.pos !== "number" || !parsed.head) return null;
+      const parsed2 = JSON.parse(raw);
+      if (parsed2.v !== 3 || typeof parsed2.pos !== "number" || !parsed2.head) return null;
       const size = await transcriptStorage().size(this.file);
       if (size === 0) return null;
-      if (typeof parsed.size === "number" && size < parsed.size) return null;
+      if (typeof parsed2.size === "number" && size < parsed2.size) return null;
       if (epoch !== this.resetEpoch || this.cursor) return this.cursor;
-      this.cursor = { head: parsed.head, pos: parsed.pos, lastUuid: parsed.lastUuid, lastPos: parsed.lastPos };
+      this.cursor = { head: parsed2.head, pos: parsed2.pos, lastUuid: parsed2.lastUuid, lastPos: parsed2.lastPos };
       return this.cursor;
     } catch {
       return null;
@@ -58780,7 +59236,7 @@ async function toolUsageHistory(toolName, max = 60) {
   if (!this.trimmed || !mirror) return found;
   let before = cache2.reduce((min, { _pos }) => Math.min(min, _pos ?? Infinity), Infinity);
   let later = cache2;
-  for (let read2 = 0; read2 < TRANSCRIPT_ROWS && before < Infinity && calls(found) < max; read2 += PAGE) {
+  for (let read = 0; read < TRANSCRIPT_ROWS && before < Infinity && calls(found) < max; read += PAGE) {
     const page = await mirror.readRange(before, PAGE).catch(() => []);
     if (this.cachedJsonlEntries !== cache2) return this.toolUsageEntries(toolName, max);
     if (!page.length) break;
@@ -60258,8 +60714,8 @@ async function transcribeAudio(config, base64, mimeType) {
 init_host_compat();
 
 // ../packages/host/workspace-location.ts
-var import_promises7 = require("node:fs/promises");
-var import_node_path15 = __toESM(require("node:path"), 1);
+var import_promises6 = require("node:fs/promises");
+var import_node_path16 = __toESM(require("node:path"), 1);
 function parseWorkspaceLocation(destination) {
   if (typeof destination !== "string" || destination.length > 4096 || /[\r\n]/.test(destination)) return null;
   const url = /^file:/i.test(destination);
@@ -60284,14 +60740,14 @@ function parseWorkspaceLocation(destination) {
   return { path: file, line, column };
 }
 function contained(root, target) {
-  const relative = import_node_path15.default.relative(root, target);
-  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path15.default.sep) && !import_node_path15.default.isAbsolute(relative);
+  const relative = import_node_path16.default.relative(root, target);
+  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path16.default.sep) && !import_node_path16.default.isAbsolute(relative);
 }
 async function projectTextFile(root, file) {
-  if (!import_node_path15.default.isAbsolute(root) || !import_node_path15.default.isAbsolute(file) || !contained(root, file)) return null;
+  if (!import_node_path16.default.isAbsolute(root) || !import_node_path16.default.isAbsolute(file) || !contained(root, file)) return null;
   try {
-    const [project, target] = await Promise.all([(0, import_promises7.realpath)(root), (0, import_promises7.realpath)(file)]);
-    return contained(project, target) && (await (0, import_promises7.stat)(target)).isFile() ? target : null;
+    const [project, target] = await Promise.all([(0, import_promises6.realpath)(root), (0, import_promises6.realpath)(file)]);
+    return contained(project, target) && (await (0, import_promises6.stat)(target)).isFile() ? target : null;
   } catch {
     return null;
   }
@@ -60299,7 +60755,7 @@ async function projectTextFile(root, file) {
 async function encodedFile(root, file) {
   if (!file.includes("%")) return null;
   try {
-    return await projectTextFile(root, import_node_path15.default.resolve(root, decodeURIComponent(file)));
+    return await projectTextFile(root, import_node_path16.default.resolve(root, decodeURIComponent(file)));
   } catch {
     return null;
   }
@@ -60308,7 +60764,7 @@ async function workspaceLocation(root, destination) {
   if (process.platform !== "win32") return null;
   const location = parseWorkspaceLocation(destination);
   if (!location) return null;
-  const target = await projectTextFile(root, import_node_path15.default.resolve(root, location.path)) ?? await encodedFile(root, location.path);
+  const target = await projectTextFile(root, import_node_path16.default.resolve(root, location.path)) ?? await encodedFile(root, location.path);
   return target ? { ...location, path: target } : null;
 }
 
@@ -60415,7 +60871,7 @@ function registerCoreIpc(context3, configStore, tabs2) {
   ipcMain.on("reveal-in-explorer", revealInOs);
   ipcMain.handle("fs:path-exists", async (_e, p) => {
     try {
-      await import_fs6.default.promises.access(p);
+      await import_fs8.default.promises.access(p);
       return true;
     } catch {
       return false;
@@ -60423,7 +60879,7 @@ function registerCoreIpc(context3, configStore, tabs2) {
   });
   ipcMain.handle("fs:read-base64", async (_e, filePath) => {
     try {
-      const buf = await import_fs6.default.promises.readFile(filePath);
+      const buf = await import_fs8.default.promises.readFile(filePath);
       return { ok: true, base64: buf.toString("base64"), mimeType: imageMime(filePath) ?? "application/octet-stream" };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -60435,8 +60891,8 @@ function registerCoreIpc(context3, configStore, tabs2) {
   ipcMain.handle("bridge:server-version", async (_e, httpBase) => {
     return new BridgeHttp(httpBase).serverVersion();
   });
-  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path114, init) => {
-    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path114, init);
+  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path116, init) => {
+    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path116, init);
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
@@ -60444,7 +60900,7 @@ function registerCoreIpc(context3, configStore, tabs2) {
         defaultUri: opts.defaultName ? vscode3.Uri.file(opts.defaultName) : void 0
       });
       if (!uri) return { ok: false, error: "Cancelled" };
-      await import_fs6.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
+      await import_fs8.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
       return { ok: true, filePath: uri.fsPath };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -60515,37 +60971,37 @@ function safeScroll(raw) {
 
 // ../packages/host/incident-diagnostics.ts
 var import_node_crypto11 = require("node:crypto");
-var import_node_fs16 = require("node:fs");
-var import_node_path19 = require("node:path");
+var import_node_fs17 = require("node:fs");
+var import_node_path20 = require("node:path");
 
 // ../packages/host/rolling-log.ts
-var import_node_fs12 = require("node:fs");
-function removeIfPresent(path114) {
+var import_node_fs13 = require("node:fs");
+function removeIfPresent(path116) {
   try {
-    if ((0, import_node_fs12.existsSync)(path114)) (0, import_node_fs12.unlinkSync)(path114);
+    if ((0, import_node_fs13.existsSync)(path116)) (0, import_node_fs13.unlinkSync)(path116);
   } catch {
   }
 }
-function rotateLogFiles(path114, backups) {
+function rotateLogFiles(path116, backups) {
   if (backups <= 0) {
-    removeIfPresent(path114);
-    return !(0, import_node_fs12.existsSync)(path114);
+    removeIfPresent(path116);
+    return !(0, import_node_fs13.existsSync)(path116);
   }
-  removeIfPresent(`${path114}.${String(backups)}`);
+  removeIfPresent(`${path116}.${String(backups)}`);
   for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path114}.${String(i)}`;
-    if (!(0, import_node_fs12.existsSync)(from)) continue;
-    const to = `${path114}.${String(i + 1)}`;
+    const from = `${path116}.${String(i)}`;
+    if (!(0, import_node_fs13.existsSync)(from)) continue;
+    const to = `${path116}.${String(i + 1)}`;
     removeIfPresent(to);
     try {
-      (0, import_node_fs12.renameSync)(from, to);
+      (0, import_node_fs13.renameSync)(from, to);
     } catch {
     }
   }
-  if ((0, import_node_fs12.existsSync)(path114)) {
-    removeIfPresent(`${path114}.1`);
+  if ((0, import_node_fs13.existsSync)(path116)) {
+    removeIfPresent(`${path116}.1`);
     try {
-      (0, import_node_fs12.renameSync)(path114, `${path114}.1`);
+      (0, import_node_fs13.renameSync)(path116, `${path116}.1`);
     } catch {
       return false;
     }
@@ -60553,8 +61009,8 @@ function rotateLogFiles(path114, backups) {
   return true;
 }
 var RollingLogWriter = class {
-  constructor(path114, options) {
-    this.path = path114;
+  constructor(path116, options) {
+    this.path = path116;
     this.options = options;
     if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
       throw new Error("rolling log maxBytes must be a positive safe integer");
@@ -60562,8 +61018,8 @@ var RollingLogWriter = class {
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer");
     }
-    if (options.rotateOnOpen && (0, import_node_fs12.existsSync)(path114) && (0, import_node_fs12.statSync)(path114).size > 0) {
-      rotateLogFiles(path114, options.backups);
+    if (options.rotateOnOpen && (0, import_node_fs13.existsSync)(path116) && (0, import_node_fs13.statSync)(path116).size > 0) {
+      rotateLogFiles(path116, options.backups);
     }
     this.open();
   }
@@ -60596,7 +61052,7 @@ var RollingLogWriter = class {
     let offset = 0;
     while (offset < data.length) {
       try {
-        const written = (0, import_node_fs12.writeSync)(fd, data, offset, data.length - offset);
+        const written = (0, import_node_fs13.writeSync)(fd, data, offset, data.length - offset);
         if (written <= 0) return false;
         this.bytes += written;
         offset += written;
@@ -60619,7 +61075,7 @@ var RollingLogWriter = class {
       try {
         if (this.fd === null) this.open();
         if (this.fd === null) return;
-        const written = (0, import_node_fs12.writeSync)(this.fd, data, offset, size);
+        const written = (0, import_node_fs13.writeSync)(this.fd, data, offset, size);
         if (written <= 0) return;
         this.bytes += written;
         offset += written;
@@ -60639,7 +61095,7 @@ var RollingLogWriter = class {
   closeDescriptor() {
     if (this.fd === null) return;
     try {
-      (0, import_node_fs12.closeSync)(this.fd);
+      (0, import_node_fs13.closeSync)(this.fd);
     } catch {
     }
     this.fd = null;
@@ -60647,9 +61103,9 @@ var RollingLogWriter = class {
   open() {
     if (this.permanentlyClosed) return;
     try {
-      this.fd = (0, import_node_fs12.openSync)(this.path, "a");
+      this.fd = (0, import_node_fs13.openSync)(this.path, "a");
       try {
-        this.bytes = (0, import_node_fs12.statSync)(this.path).size;
+        this.bytes = (0, import_node_fs13.statSync)(this.path).size;
       } catch {
         this.closeDescriptor();
         this.bytes = 0;
@@ -60666,8 +61122,8 @@ var RollingLogWriter = class {
     const rotated = rotateLogFiles(this.path, this.options.backups);
     this.bytes = 0;
     try {
-      this.fd = (0, import_node_fs12.openSync)(this.path, rotated ? "a" : "w");
-      this.bytes = (0, import_node_fs12.statSync)(this.path).size;
+      this.fd = (0, import_node_fs13.openSync)(this.path, rotated ? "a" : "w");
+      this.bytes = (0, import_node_fs13.statSync)(this.path).size;
     } catch {
       this.closeDescriptor();
       this.bytes = 0;
@@ -60677,19 +61133,19 @@ var RollingLogWriter = class {
 
 // ../packages/client/node/transcript-storage.ts
 var import_node_crypto8 = require("node:crypto");
-var import_node_fs14 = __toESM(require("node:fs"), 1);
-var import_promises8 = __toESM(require("node:fs/promises"), 1);
-var import_node_path17 = __toESM(require("node:path"), 1);
+var import_node_fs15 = __toESM(require("node:fs"), 1);
+var import_promises7 = __toESM(require("node:fs/promises"), 1);
+var import_node_path18 = __toESM(require("node:path"), 1);
 
 // ../packages/client/node/transcript-file.ts
 var import_node_crypto7 = require("node:crypto");
-var import_node_fs13 = require("node:fs");
-var import_node_path16 = __toESM(require("node:path"), 1);
+var import_node_fs14 = require("node:fs");
+var import_node_path17 = __toESM(require("node:path"), 1);
 var TranscriptFile = class {
   constructor(target) {
     this.target = target;
-    this.temp = import_node_path16.default.join(import_node_path16.default.dirname(target), ".bridge-" + (0, import_node_crypto7.randomUUID)() + ".part");
-    this.stream = (0, import_node_fs13.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
+    this.temp = import_node_path17.default.join(import_node_path17.default.dirname(target), ".bridge-" + (0, import_node_crypto7.randomUUID)() + ".part");
+    this.stream = (0, import_node_fs14.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
     this.stream.once("open", () => {
       this.opened = true;
     });
@@ -60707,7 +61163,7 @@ var TranscriptFile = class {
     await this.closed;
     try {
       if (!error && this.stream.writableFinished && this.stream.bytesWritten === expected) {
-        await import_node_fs13.promises.rename(this.temp, this.target);
+        await import_node_fs14.promises.rename(this.temp, this.target);
         return {};
       }
       error ||= "Incomplete transcript";
@@ -60716,7 +61172,7 @@ var TranscriptFile = class {
     }
     if (this.opened) {
       try {
-        await import_node_fs13.promises.unlink(this.temp);
+        await import_node_fs14.promises.unlink(this.temp);
       } catch (cause) {
         error += "; temporary file cleanup failed: " + String(cause);
       }
@@ -60728,17 +61184,17 @@ var TranscriptFile = class {
 // ../packages/client/node/transcript-storage.ts
 var nodeTranscriptStorage = {
   cacheDirectory: () => process.env.KAMIN_CACHE_DIR,
-  join: (...parts) => import_node_path17.default.join(...parts),
-  basename: (file) => import_node_path17.default.basename(file),
-  makeDirectory: (dir) => void import_node_fs14.default.mkdirSync(dir, { recursive: true }),
-  open: (file) => import_promises8.default.open(file, "r"),
-  readText: (file) => import_promises8.default.readFile(file, "utf8"),
-  writeText: (file, text7) => import_promises8.default.writeFile(file, text7, "utf8"),
-  appendText: (file, text7) => import_promises8.default.appendFile(file, text7, "utf8"),
-  rename: (from, to) => import_promises8.default.rename(from, to),
-  remove: (file) => import_promises8.default.rm(file, { force: true }),
-  size: async (file) => (await import_promises8.default.stat(file)).size,
-  appendSink: (file) => import_node_fs14.default.createWriteStream(file, { flags: "a" }),
+  join: (...parts) => import_node_path18.default.join(...parts),
+  basename: (file) => import_node_path18.default.basename(file),
+  makeDirectory: (dir) => void import_node_fs15.default.mkdirSync(dir, { recursive: true }),
+  open: (file) => import_promises7.default.open(file, "r"),
+  readText: (file) => import_promises7.default.readFile(file, "utf8"),
+  writeText: (file, text7) => import_promises7.default.writeFile(file, text7, "utf8"),
+  appendText: (file, text7) => import_promises7.default.appendFile(file, text7, "utf8"),
+  rename: (from, to) => import_promises7.default.rename(from, to),
+  remove: (file) => import_promises7.default.rm(file, { force: true }),
+  size: async (file) => (await import_promises7.default.stat(file)).size,
+  appendSink: (file) => import_node_fs15.default.createWriteStream(file, { flags: "a" }),
   download: (target) => new TranscriptFile(target),
   randomId: () => (0, import_node_crypto8.randomUUID)(),
   byteLength: (text7) => Buffer.byteLength(text7)
@@ -60757,13 +61213,13 @@ function mcpDiagnostic(phase, metadata) {
 }
 
 // ../packages/client/node/journal-store.ts
-var import_node_fs15 = require("node:fs");
-var import_node_path18 = __toESM(require("node:path"), 1);
+var import_node_fs16 = require("node:fs");
+var import_node_path19 = __toESM(require("node:path"), 1);
 var import_node_crypto10 = require("node:crypto");
 var missing = (error) => error.code === "ENOENT";
 async function syncDirectory(directory) {
   if (process.platform === "win32") return;
-  const handle = await import_node_fs15.promises.open(directory, "r");
+  const handle = await import_node_fs16.promises.open(directory, "r");
   try {
     await handle.sync();
   } finally {
@@ -60771,7 +61227,7 @@ async function syncDirectory(directory) {
   }
 }
 async function removeAbandonedWrites(directory) {
-  for (const name of await import_node_fs15.promises.readdir(directory)) {
+  for (const name of await import_node_fs16.promises.readdir(directory)) {
     const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
     if (!temporary) continue;
     if (temporary[1]) {
@@ -60783,7 +61239,7 @@ async function removeAbandonedWrites(directory) {
         if (error.code !== "ESRCH") throw error;
       }
     }
-    await import_node_fs15.promises.unlink(import_node_path18.default.join(directory, name)).catch((error) => {
+    await import_node_fs16.promises.unlink(import_node_path19.default.join(directory, name)).catch((error) => {
       if (!missing(error)) throw error;
     });
   }
@@ -60791,13 +61247,13 @@ async function removeAbandonedWrites(directory) {
 function nodeJournalStore(directory) {
   return {
     open: async () => {
-      await import_node_fs15.promises.mkdir(directory, { recursive: true, mode: 448 });
+      await import_node_fs16.promises.mkdir(directory, { recursive: true, mode: 448 });
       await removeAbandonedWrites(directory);
     },
-    list: () => import_node_fs15.promises.readdir(directory),
+    list: () => import_node_fs16.promises.readdir(directory),
     read: async (name) => {
       try {
-        return await import_node_fs15.promises.readFile(import_node_path18.default.join(directory, name), "utf8");
+        return await import_node_fs16.promises.readFile(import_node_path19.default.join(directory, name), "utf8");
       } catch (error) {
         if (missing(error)) return void 0;
         throw error;
@@ -60805,17 +61261,17 @@ function nodeJournalStore(directory) {
     },
     size: async (name) => {
       try {
-        return (await import_node_fs15.promises.stat(import_node_path18.default.join(directory, name))).size;
+        return (await import_node_fs16.promises.stat(import_node_path19.default.join(directory, name))).size;
       } catch (error) {
         if (missing(error)) return void 0;
         throw error;
       }
     },
     write: async (name, json, exclusive) => {
-      const target = import_node_path18.default.join(directory, name);
+      const target = import_node_path19.default.join(directory, name);
       const temporary = target + "." + process.pid + "." + (0, import_node_crypto10.randomUUID)() + ".tmp";
       let renamed = false;
-      const file = await import_node_fs15.promises.open(temporary, "wx", 384);
+      const file = await import_node_fs16.promises.open(temporary, "wx", 384);
       try {
         try {
           await file.writeFile(json);
@@ -60825,25 +61281,25 @@ function nodeJournalStore(directory) {
         }
         if (exclusive) {
           try {
-            await import_node_fs15.promises.link(temporary, target);
+            await import_node_fs16.promises.link(temporary, target);
           } catch (error) {
             if (error.code === "EEXIST") return false;
             throw error;
           }
         } else {
-          await import_node_fs15.promises.rename(temporary, target);
+          await import_node_fs16.promises.rename(temporary, target);
           renamed = true;
         }
         await syncDirectory(directory);
         return true;
       } finally {
-        if (!renamed) await import_node_fs15.promises.unlink(temporary).catch((error) => {
+        if (!renamed) await import_node_fs16.promises.unlink(temporary).catch((error) => {
           if (!missing(error)) throw error;
         });
       }
     },
     remove: async (name) => {
-      await import_node_fs15.promises.unlink(import_node_path18.default.join(directory, name)).catch((error) => {
+      await import_node_fs16.promises.unlink(import_node_path19.default.join(directory, name)).catch((error) => {
         if (!missing(error)) throw error;
       });
       await syncDirectory(directory);
@@ -60907,7 +61363,7 @@ function nodeSocketFactory(WebSocket3) {
     return socket;
   };
 }
-function head(raw) {
+function head2(raw) {
   const first = Array.isArray(raw) ? raw[0] : raw;
   if (!first) return "";
   const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
@@ -60918,7 +61374,7 @@ function relayQuestions(relays2, WebSocket3, socket, tabId) {
     { open: () => socket.readyState === WebSocket3.OPEN, closed: () => socket.readyState === WebSocket3.CLOSED, send: (text7) => socket.send(text7) },
     tabId
   );
-  socket.on("message", (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
+  socket.on("message", (raw) => relay.frame(head2(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
   socket.once("close", () => relay.closed());
 }
 
@@ -61095,8 +61551,8 @@ function installIncidentDiagnostics(logDir, subscribe) {
   installed2 = true;
   dropMarked = false;
   try {
-    (0, import_node_fs16.mkdirSync)(logDir, { recursive: true });
-    incidentLog = new RollingLogWriter((0, import_node_path19.join)(logDir, "incident.log"), {
+    (0, import_node_fs17.mkdirSync)(logDir, { recursive: true });
+    incidentLog = new RollingLogWriter((0, import_node_path20.join)(logDir, "incident.log"), {
       maxBytes: INCIDENT_LOG_MAX_BYTES,
       backups: INCIDENT_LOG_BACKUPS,
       rotateOnOpen: true
@@ -61110,8 +61566,8 @@ function installIncidentDiagnostics(logDir, subscribe) {
 init_bridge_state();
 
 // ../packages/host/main/config/store.ts
-var import_fs7 = __toESM(require("fs"), 1);
-var import_path8 = __toESM(require("path"), 1);
+var import_fs9 = __toESM(require("fs"), 1);
+var import_path11 = __toESM(require("path"), 1);
 init_sync_namespace();
 init_settings_file();
 var defaults = { serverUrl: "ws://localhost:3456", token: "" };
@@ -61126,7 +61582,7 @@ var ConfigStore = class {
   constructor(storageDir, persistToken = true) {
     this.persistToken = persistToken;
     this.file = new SettingsFile(
-      import_path8.default.join(storageDir, "open-claude-bridge-config.json"),
+      import_path11.default.join(storageDir, "open-claude-bridge-config.json"),
       "Enter the server address and the token again in Customize \u2192 Settings."
     );
     this.data = this.load();
@@ -61273,8 +61729,8 @@ var ConfigStore = class {
     if (!this.persistToken || this.data.migratedFromElectron) return;
     const appData = process.env.APPDATA;
     const candidates = appData ? [
-      import_path8.default.join(appData, "open-claude-bridge-electron", "open-claude-bridge-config.json"),
-      import_path8.default.join(appData, "Electron", "open-claude-bridge-config.json")
+      import_path11.default.join(appData, "open-claude-bridge-electron", "open-claude-bridge-config.json"),
+      import_path11.default.join(appData, "Electron", "open-claude-bridge-config.json")
     ] : [];
     const activityMs = (s) => {
       const t = new Date(s.lastActivity).getTime();
@@ -61285,7 +61741,7 @@ var ConfigStore = class {
     for (const file of candidates) {
       let raw;
       try {
-        raw = JSON.parse(import_fs7.default.readFileSync(file, "utf8"));
+        raw = JSON.parse(import_fs9.default.readFileSync(file, "utf8"));
       } catch {
         continue;
       }
@@ -61427,7 +61883,7 @@ function editHook(hooks, draft2) {
 }
 
 // ../packages/host/main/ipc/hooks.ts
-var import_path15 = __toESM(require("path"), 1);
+var import_path18 = __toESM(require("path"), 1);
 init_bridge_home();
 init_user_hooks();
 init_json_settings();
@@ -61458,6 +61914,7 @@ function pluginStateChanged(change2) {
 }
 
 // ../packages/host/main/sync/hook-approvals.ts
+init_hook_declarations();
 init_plugin_hooks();
 init_project_hooks();
 function hookReviewMarker(hashes) {
@@ -61557,11 +62014,12 @@ function announceHookReview(pluginId) {
 // ../packages/host/main/ipc/hooks.ts
 init_effective_manifest();
 init_installed();
+init_hook_declarations();
 init_manifest_file();
 
 // ../packages/host/main/sync/sync-client.ts
-var import_fs13 = __toESM(require("fs"), 1);
-var import_path14 = __toESM(require("path"), 1);
+var import_fs15 = __toESM(require("fs"), 1);
+var import_path17 = __toESM(require("path"), 1);
 init_bridge_home();
 init_user_hooks();
 
@@ -61571,7 +62029,7 @@ init_publication_budget();
 init_sync_namespace();
 
 // ../packages/host/main/sync/home-sync.ts
-var import_node_path24 = __toESM(require("node:path"), 1);
+var import_node_path26 = __toESM(require("node:path"), 1);
 init_settings_file();
 var HOME_SYNC_CATEGORIES = [
   { id: "agents", label: "Agents" },
@@ -61584,10 +62042,10 @@ var HOME_SYNC_CATEGORIES = [
 ];
 function fileHomeSyncStore(storageDir) {
   const file = new SettingsFile(
-    import_node_path24.default.join(storageDir, "home-sync.json"),
+    import_node_path26.default.join(storageDir, "home-sync.json"),
     "Nothing is uploaded until you choose again in Customize \u2192 Synced data."
   );
-  const read2 = () => {
+  const read = () => {
     const stored = file.read();
     if (stored !== "unreadable") return stored ?? {};
     const off = { [KEY]: { enabled: false } };
@@ -61595,9 +62053,9 @@ function fileHomeSyncStore(storageDir) {
     return off;
   };
   return {
-    section: (key2) => read2()[key2],
+    section: (key2) => read()[key2],
     setSection: (key2, value2) => {
-      file.write({ ...read2(), [key2]: value2 });
+      file.write({ ...read(), [key2]: value2 });
     }
   };
 }
@@ -61777,17 +62235,18 @@ function failure(target, error) {
 init_plugin_hooks();
 
 // ../packages/host/main/sync/plugin-snapshot.ts
-var import_path13 = __toESM(require("path"), 1);
+var import_path16 = __toESM(require("path"), 1);
 init_component_limits();
 init_effective_manifest();
 init_enabled();
+init_hook_declarations();
 init_declarations();
 init_component_resources();
 init_component_walk();
 
 // ../packages/host/main/sync/plugin-components.ts
-var import_fs11 = __toESM(require("fs"), 1);
-var import_path11 = __toESM(require("path"), 1);
+var import_fs13 = __toESM(require("fs"), 1);
+var import_path14 = __toESM(require("path"), 1);
 init_installed();
 init_options();
 init_plugin_files();
@@ -61834,7 +62293,7 @@ async function collectComponentFiles(pluginRoot, refs, kind, options, componentS
   const out = {};
   const sourceSeen = /* @__PURE__ */ new Set();
   const accept = (filePath) => {
-    const lower = import_path11.default.basename(filePath).toLowerCase();
+    const lower = import_path14.default.basename(filePath).toLowerCase();
     if (kind === "skills") return lower === "skill.md";
     if (kind === "themes") return lower.endsWith(".json");
     if (kind === "workflows") return /\.(?:c|m)?js$/.test(lower);
@@ -61845,30 +62304,30 @@ async function collectComponentFiles(pluginRoot, refs, kind, options, componentS
     if (!source) continue;
     let stat2;
     try {
-      stat2 = await import_fs11.default.promises.stat(source);
+      stat2 = await import_fs13.default.promises.stat(source);
     } catch {
       continue;
     }
     const files3 = stat2.isDirectory() ? await walkFiles(source, accept) : stat2.isFile() && accept(source) ? [source] : [];
     for (const filePath of files3) {
-      const canonical = import_path11.default.resolve(filePath);
+      const canonical = import_path14.default.resolve(filePath);
       if (sourceSeen.has(canonical)) continue;
       sourceSeen.add(canonical);
       let rel;
       if (stat2.isDirectory()) {
-        rel = import_path11.default.relative(source, filePath);
-        if (kind === "skills" && !rel.includes(import_path11.default.sep)) {
-          rel = import_path11.default.join(import_path11.default.basename(source), rel);
+        rel = import_path14.default.relative(source, filePath);
+        if (kind === "skills" && !rel.includes(import_path14.default.sep)) {
+          rel = import_path14.default.join(import_path14.default.basename(source), rel);
         }
       } else if (kind === "skills") {
-        rel = import_path11.default.join(import_path11.default.basename(import_path11.default.dirname(filePath)), import_path11.default.basename(filePath));
+        rel = import_path14.default.join(import_path14.default.basename(import_path14.default.dirname(filePath)), import_path14.default.basename(filePath));
       } else {
-        rel = import_path11.default.basename(filePath);
+        rel = import_path14.default.basename(filePath);
       }
-      rel = rel.split(import_path11.default.sep).join("/");
+      rel = rel.split(import_path14.default.sep).join("/");
       if (!rel || rel.startsWith("../")) continue;
       if (out[rel] !== void 0) {
-        rel = `${import_path11.default.basename(import_path11.default.dirname(filePath))}--${rel}`;
+        rel = `${import_path14.default.basename(import_path14.default.dirname(filePath))}--${rel}`;
       }
       const raw = await readText(filePath, true);
       if (raw === void 0) continue;
@@ -61891,7 +62350,7 @@ async function addDeclaredCommands(pluginRoot, manifest, options, commands8, com
       const raw = source ? await readText(source) : typeof meta.content === "string" ? meta.content : void 0;
       if (raw === void 0) continue;
       const file = `${name}.md`;
-      const declaredIn = source ?? import_path11.default.join(pluginRoot, ".claude-plugin/plugin.json");
+      const declaredIn = source ?? import_path14.default.join(pluginRoot, ".claude-plugin/plugin.json");
       commands8[file] = substituteContent(raw, declaredIn, pluginRoot, options);
       componentSources[`commands/${file}`] = declaredIn;
     }
@@ -61903,8 +62362,8 @@ init_plugin_files();
 init_plugin_hooks();
 
 // ../packages/host/main/sync/plugin-modules.ts
-var import_fs12 = __toESM(require("fs"), 1);
-var import_path12 = __toESM(require("path"), 1);
+var import_fs14 = __toESM(require("fs"), 1);
+var import_path15 = __toESM(require("path"), 1);
 init_plugin_manifest();
 var MAX_FILE_BYTES = 512 * 1024;
 var MAX_TREE_BYTES = 4 * 1024 * 1024;
@@ -61919,11 +62378,11 @@ var SKIPPED_FILES = /* @__PURE__ */ new Set([
 ]);
 var SKIPPED_ROOT_DIRS = /* @__PURE__ */ new Set([".git", "skills", "agents", "commands", "workflows", "output-styles", "themes"]);
 function toPosix(value2) {
-  return value2.split(import_path12.default.sep).join("/");
+  return value2.split(import_path15.default.sep).join("/");
 }
 function relativeInside(root, candidate) {
-  const rel = import_path12.default.relative(import_path12.default.resolve(root), import_path12.default.resolve(candidate));
-  if (!rel || rel === ".." || rel.startsWith(".." + import_path12.default.sep) || import_path12.default.isAbsolute(rel)) return null;
+  const rel = import_path15.default.relative(import_path15.default.resolve(root), import_path15.default.resolve(candidate));
+  if (!rel || rel === ".." || rel.startsWith(".." + import_path15.default.sep) || import_path15.default.isAbsolute(rel)) return null;
   return toPosix(rel);
 }
 async function declaredModules(pluginRoot, manifest) {
@@ -61934,19 +62393,19 @@ async function declaredModules(pluginRoot, manifest) {
   }
   const modules = [];
   for (const ref2 of hookFiles) {
-    const hookFile = import_path12.default.resolve(pluginRoot, ref2);
+    const hookFile = import_path15.default.resolve(pluginRoot, ref2);
     if (!relativeInside(pluginRoot, hookFile)) continue;
-    let parsed;
+    let parsed2;
     try {
-      parsed = JSON.parse(await import_fs12.default.promises.readFile(hookFile, "utf-8"));
+      parsed2 = JSON.parse(await import_fs14.default.promises.readFile(hookFile, "utf-8"));
     } catch {
       continue;
     }
-    const declared2 = parsed?.modules;
-    if (!Array.isArray(declared2)) continue;
-    for (const item of declared2) {
+    const declared3 = parsed2?.modules;
+    if (!Array.isArray(declared3)) continue;
+    for (const item of declared3) {
       if (typeof item !== "string") continue;
-      const rel = relativeInside(pluginRoot, import_path12.default.resolve(import_path12.default.dirname(hookFile), item));
+      const rel = relativeInside(pluginRoot, import_path15.default.resolve(import_path15.default.dirname(hookFile), item));
       if (rel && !modules.includes(rel)) modules.push(rel);
     }
   }
@@ -61961,8 +62420,8 @@ function encode2(buffer) {
 }
 async function collectPluginModuleTree(pluginRoot, manifest, report2 = () => {
 }) {
-  const declared2 = await declaredModules(pluginRoot, manifest);
-  if (declared2.length === 0) return void 0;
+  const declared3 = await declaredModules(pluginRoot, manifest);
+  if (declared3.length === 0) return void 0;
   const files3 = {};
   let total2 = 0;
   let count = 0;
@@ -61970,14 +62429,14 @@ async function collectPluginModuleTree(pluginRoot, manifest, report2 = () => {
   async function walk2(dir) {
     let entries3;
     try {
-      entries3 = await import_fs12.default.promises.readdir(dir, { withFileTypes: true });
+      entries3 = await import_fs14.default.promises.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
     entries3.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries3) {
       if (refusal) return;
-      const full = import_path12.default.join(dir, entry.name);
+      const full = import_path15.default.join(dir, entry.name);
       const rel = relativeInside(pluginRoot, full);
       if (!rel) continue;
       if (entry.isDirectory()) {
@@ -61985,7 +62444,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report2 = () => {
         continue;
       }
       if (!entry.isFile() || SKIPPED_FILES.has(rel)) continue;
-      const stat2 = await import_fs12.default.promises.stat(full);
+      const stat2 = await import_fs14.default.promises.stat(full);
       if (stat2.size > MAX_FILE_BYTES) {
         refusal = `${rel} is larger than ${MAX_FILE_BYTES} bytes`;
         return;
@@ -61995,7 +62454,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report2 = () => {
         refusal = `the plugin tree exceeds ${MAX_TREE_FILES} files or ${MAX_TREE_BYTES} bytes`;
         return;
       }
-      files3[rel] = encode2(await import_fs12.default.promises.readFile(full));
+      files3[rel] = encode2(await import_fs14.default.promises.readFile(full));
     }
   }
   await walk2(pluginRoot);
@@ -62003,11 +62462,11 @@ async function collectPluginModuleTree(pluginRoot, manifest, report2 = () => {
     report2(refusal);
     return void 0;
   }
-  const modules = declared2.filter((rel) => files3[rel] !== void 0);
+  const modules = declared3.filter((rel) => files3[rel] !== void 0);
   if (modules.length === 0) return void 0;
   return {
     modules: modules.map((rel) => {
-      const fromHooks = import_path12.default.posix.relative("hooks", rel);
+      const fromHooks = import_path15.default.posix.relative("hooks", rel);
       return fromHooks.startsWith(".") ? fromHooks : `./${fromHooks}`;
     }),
     files: files3
@@ -62065,7 +62524,6 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
       workflows,
       outputStyles,
       themes,
-      hooks,
       monitorHooks,
       settings3,
       moduleTree,
@@ -62077,9 +62535,8 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
       collectComponentFiles(plugin.installPath, workflowRefs, "workflows", options),
       collectComponentFiles(plugin.installPath, outputStyleRefs, "outputStyles", options),
       collectComponentFiles(plugin.installPath, themeRefs, "themes", options),
-      collectPluginHooks(plugin.installPath, manifest),
       buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
-      readText(import_path13.default.join(plugin.installPath, "settings.json")),
+      readText(import_path16.default.join(plugin.installPath, "settings.json")),
       collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
         console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
       }),
@@ -62087,7 +62544,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
     ]);
     await addDeclaredCommands(plugin.installPath, manifest, options, commands8, componentSources);
     const pluginName = plugin.name;
-    const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
+    const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)));
     for (const [event, matchers] of Object.entries(monitorHooks)) {
       approvedHooks[event] = [...approvedHooks[event] ?? [], ...matchers];
     }
@@ -62131,7 +62588,7 @@ function annotateWithClientPath(content, absClientPath) {
     absClientPath,
     "```",
     "",
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path14.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path17.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
     ""
   ].join("\n");
   return content + footer;
@@ -62139,13 +62596,13 @@ function annotateWithClientPath(content, absClientPath) {
 async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
   const result = {};
   await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
-    const linked = entry.isSymbolicLink() ? await import_fs13.default.promises.stat(full).catch(() => null) : null;
+    const linked = entry.isSymbolicLink() ? await import_fs15.default.promises.stat(full).catch(() => null) : null;
     if (entry.isDirectory() || kind !== "commands" && linked?.isDirectory()) {
       const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
       for (const cand of candidates) {
-        const mdPath = import_path14.default.join(full, cand);
+        const mdPath = import_path17.default.join(full, cand);
         try {
-          const stat2 = await import_fs13.default.promises.stat(mdPath);
+          const stat2 = await import_fs15.default.promises.stat(mdPath);
           if (!stat2.isFile() || stat2.size > 1e5) break;
           const raw = await componentText(mdPath, stat2);
           if (raw === void 0) break;
@@ -62160,12 +62617,12 @@ async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = k
     }
     if ((entry.isFile() || linked?.isFile()) && entry.name.toLowerCase().endsWith(".md")) {
       try {
-        const file = linked ? await import_fs13.default.promises.realpath(full) : full;
-        const stat2 = linked ?? await import_fs13.default.promises.stat(file);
+        const file = linked ? await import_fs15.default.promises.realpath(full) : full;
+        const stat2 = linked ?? await import_fs15.default.promises.stat(file);
         if (stat2.size > 1e5) return;
         const raw = await componentText(file, stat2);
         if (raw === void 0) return;
-        const relative = import_path14.default.relative(baseDir, full).split(import_path14.default.sep).join("/");
+        const relative = import_path17.default.relative(baseDir, full).split(import_path17.default.sep).join("/");
         result[relative] = annotateWithClientPath(raw, full);
         componentSources[prefix + relative] = full;
       } catch (error) {
@@ -62179,7 +62636,7 @@ async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = k
 }
 async function safeReadFile(filePath) {
   try {
-    return await import_fs13.default.promises.readFile(filePath, "utf-8");
+    return await import_fs15.default.promises.readFile(filePath, "utf-8");
   } catch {
     return void 0;
   }
@@ -62195,7 +62652,7 @@ async function localSettings(file) {
   }
 }
 async function personalInstructions(folder) {
-  const texts = await Promise.all(["CLAUDE.md", "AGENTS.md"].map((name) => safeReadFile(import_path14.default.join(folder, name))));
+  const texts = await Promise.all(["CLAUDE.md", "AGENTS.md"].map((name) => safeReadFile(import_path17.default.join(folder, name))));
   const said2 = new Set(texts.flatMap((text7) => text7?.trim() ? [text7] : []));
   return said2.size ? [...said2].join("\n\n") : void 0;
 }
@@ -62227,8 +62684,8 @@ async function userData(budget) {
 async function projectData(projectPath, budget) {
   const dir = projectClaudeDir(projectPath);
   const componentSources = {};
-  const components = async (folder, kind, sources = {}, resources) => dir ? readEntrypointMd(import_path14.default.join(dir, folder), kind, sources, void 0, resources) : {};
-  const inside4 = async (file, read2 = safeReadFile) => dir ? read2(import_path14.default.join(dir, file)) : void 0;
+  const components = async (folder, kind, sources = {}, resources) => dir ? readEntrypointMd(import_path17.default.join(dir, folder), kind, sources, void 0, resources) : {};
+  const inside4 = async (file, read = safeReadFile) => dir ? read(import_path17.default.join(dir, file)) : void 0;
   const localSkills = components("skills", "skills", componentSources, budget);
   const [
     skills2,
@@ -62254,11 +62711,11 @@ async function projectData(projectPath, budget) {
     inside4("settings.json"),
     inside4("settings.local.json", localSettings),
     publishedProjectHooks(projectPath),
-    safeReadFile(import_path14.default.join(projectPath, "CLAUDE.md")),
+    safeReadFile(import_path17.default.join(projectPath, "CLAUDE.md")),
     inside4("CLAUDE.md"),
     // In the home folder Claude Code keeps the person's connectors and account in it.
-    dir ? safeReadFile(import_path14.default.join(projectPath, ".claude.json")) : void 0,
-    safeReadFile(import_path14.default.join(projectPath, "AGENTS.md")),
+    dir ? safeReadFile(import_path17.default.join(projectPath, ".claude.json")) : void 0,
+    safeReadFile(import_path17.default.join(projectPath, "AGENTS.md")),
     inside4("AGENTS.md"),
     scopedToolHookPlugins(projectPath),
     buildPluginSnapshots(projectPath, budget, localSkills)
@@ -62322,6 +62779,10 @@ function readHooksAtPath(filePath) {
     return null;
   }
 }
+function effectiveManifest(pluginId, installPath) {
+  const at2 = pluginId.lastIndexOf("@");
+  return readEffectivePluginManifestSync(installPath, at2 > 0 ? pluginId.slice(0, at2) : pluginId, at2 > 0 ? pluginId.slice(at2 + 1) : "");
+}
 function loadEnabledPluginsHost() {
   try {
     const enabledMap = pluginSwitches();
@@ -62330,51 +62791,13 @@ function loadEnabledPluginsHost() {
       if (enabledMap.get(key2) === false) continue;
       const entry = entries3[0];
       if (!entry?.installPath) continue;
-      if (!enabledMap.has(key2)) {
-        const at2 = key2.lastIndexOf("@");
-        const name = at2 > 0 ? key2.slice(0, at2) : key2;
-        const marketplace = at2 > 0 ? key2.slice(at2 + 1) : "";
-        if (readEffectivePluginManifestSync(entry.installPath, name, marketplace).defaultEnabled === false) continue;
-      }
+      if (!enabledMap.has(key2) && effectiveManifest(key2, entry.installPath).defaultEnabled === false) continue;
       out.push({ pluginId: key2, installPath: entry.installPath });
     }
     return out;
   } catch {
     return [];
   }
-}
-function readPluginHooksHost(installPath) {
-  const manifest = findPluginManifest(installPath)?.file;
-  const manifests = [...manifest ? [manifest] : [], import_path15.default.join(installPath, "plugin.json")];
-  const refs = [];
-  for (const file of [
-    ...manifests,
-    import_path15.default.join(installPath, "hooks.json"),
-    import_path15.default.join(installPath, ".claude-plugin", "hooks.json"),
-    import_path15.default.join(installPath, "hooks", "hooks.json")
-  ]) {
-    try {
-      const { hooks } = readJsonObject(file);
-      if (hooks && typeof hooks === "object" && !Array.isArray(hooks) && Object.keys(hooks).length) return hooks;
-      if (manifests.includes(file)) {
-        if (typeof hooks === "string") refs.push([hooks]);
-        else if (Array.isArray(hooks)) refs.push(hooks);
-      }
-    } catch {
-    }
-  }
-  for (const group of refs) {
-    const merged = {};
-    for (const ref2 of group) {
-      if (typeof ref2 !== "string") continue;
-      const hooks = readHooksAtPath(import_path15.default.resolve(installPath, ref2));
-      for (const [event, matchers] of Object.entries(hooks ?? {})) {
-        if (Array.isArray(matchers)) (merged[event] ??= []).push(...matchers);
-      }
-    }
-    if (Object.keys(merged).length) return merged;
-  }
-  return null;
 }
 function mergeHooksOnHost(cwd) {
   const flat = [];
@@ -62393,14 +62816,13 @@ function mergeHooksOnHost(cwd) {
   const project = cwd ? projectClaudeDir(cwd) : null;
   if (cwd && project) {
     for (const file of ["settings.json", "settings.local.json"]) {
-      const projectHooks = readHooksAtPath(import_path15.default.join(project, file));
+      const projectHooks = readHooksAtPath(import_path18.default.join(project, file));
       if (projectHooks) pushAll(projectHooks, { kind: "project", projectPath: cwd });
     }
   }
   for (const p of loadEnabledPluginsHost()) {
-    const hooks = readPluginHooksHost(p.installPath);
-    if (!hooks) continue;
-    const manifestPath = findPluginManifest(p.installPath)?.file ?? import_path15.default.join(p.installPath, ".claude-plugin", "plugin.json");
+    const manifestPath = findPluginManifest(p.installPath)?.file ?? import_path18.default.join(p.installPath, ".claude-plugin", "plugin.json");
+    const hooks = collectPluginHooks(p.installPath, effectiveManifest(p.pluginId, p.installPath));
     pushAll(hooks, { kind: "plugin", pluginId: p.pluginId, manifestPath });
   }
   return { hooks: flat };
@@ -62534,9 +62956,9 @@ function registerHooksIPC(ctx) {
     try {
       const approvalsFile = bridgeStatePath("plugin-hook-approvals.json");
       const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen);
-      const parsed = readJsonObject(approvalsFile);
-      parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...reviewMarker ? [reviewMarker] : []], seen);
-      writeJsonAtomic(approvalsFile, parsed);
+      const parsed2 = readJsonObject(approvalsFile);
+      parsed2[pluginId] = reviewedHashes(pluginId, parsed2[pluginId], [...hashes, ...reviewMarker ? [reviewMarker] : []], seen);
+      writeJsonAtomic(approvalsFile, parsed2);
       announceHookReview(pluginId);
       const cfg = ctx.configStore.get();
       if (!cfg?.serverUrl || !cfg.token) return { ok: true };
@@ -62687,287 +63109,19 @@ init_host_compat();
 init_host_compat();
 
 // ../packages/host/main/plugins/publish.ts
-var import_node_fs23 = __toESM(require("node:fs"), 1);
 init_json_settings();
-var import_path20 = __toESM(require("path"), 1);
+var import_path21 = __toESM(require("path"), 1);
 
 // ../packages/host/main/plugins/registry.ts
 var import_fs17 = __toESM(require("fs"), 1);
-var import_path19 = __toESM(require("path"), 1);
+var import_path20 = __toESM(require("path"), 1);
 var import_node_crypto15 = require("node:crypto");
 init_bridge_home();
 init_own_files();
 
 // ../packages/host/main/plugins/catalog.ts
 init_known_store();
-init_json_settings();
-init_manifest_file();
-
-// ../packages/host/main/plugins/source.ts
-var import_path17 = __toESM(require("path"), 1);
-var import_fs15 = __toESM(require("fs"), 1);
-
-// ../packages/host/main/marketplace/checkout.ts
-var import_fs14 = __toESM(require("fs"), 1);
-var import_path16 = __toESM(require("path"), 1);
-async function publishCheckout(target, populate) {
-  const parent = import_path16.default.dirname(target);
-  await import_fs14.default.promises.mkdir(parent, { recursive: true });
-  if (import_fs14.default.lstatSync(parent).isSymbolicLink()) throw new Error("Linked checkout directory");
-  if (import_fs14.default.lstatSync(target, { throwIfNoEntry: false })) throw new Error("Checkout directory already exists");
-  const temporary = await import_fs14.default.promises.mkdtemp(import_path16.default.join(parent, ".bridge-clone-"));
-  try {
-    await populate(temporary);
-    if (import_fs14.default.lstatSync(target, { throwIfNoEntry: false })) throw new Error("Checkout appeared during clone");
-    await import_fs14.default.promises.rename(temporary, target);
-  } catch (error) {
-    await import_fs14.default.promises.rm(temporary, { recursive: true, force: true });
-    throw error;
-  }
-}
-
-// ../packages/host/main/plugins/source.ts
-init_bridge_home();
-init_known_store();
-
-// ../packages/host/main/marketplace/url-auth.ts
-function applyAuthToUrl(url, auth) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return url;
-  parsed.username = encodeURIComponent(auth.username);
-  parsed.password = encodeURIComponent(auth.token);
-  return parsed.toString();
-}
-function redactUrl(url) {
-  try {
-    const u = new URL(url);
-    if (u.password) u.password = "***";
-    return u.toString();
-  } catch {
-    return redactUrlsInText(url);
-  }
-}
-function redactUrlsInText(text7) {
-  return text7.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
-}
-function sourceUrl(source = {}) {
-  if (source.source === "github" && typeof source.repo === "string") return `https://github.com/${source.repo}.git`;
-  return source.source !== "directory" && typeof source.url === "string" ? source.url : "";
-}
-function displaySource(source) {
-  return typeof source.url === "string" ? { ...source, url: redactUrl(source.url) } : source;
-}
-
-// ../packages/host/main/lib/git-async.ts
-var import_child_process2 = require("child_process");
-function runGit(args, opts = {}) {
-  const spawnOpts = {
-    cwd: opts.cwd,
-    windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: opts.env ?? {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_ASKPASS: ""
-    }
-  };
-  return new Promise((resolve2, reject) => {
-    const proc = (0, import_child_process2.spawn)("git", args, spawnOpts);
-    let stdout = "";
-    let stderr = "";
-    let timedOut = false;
-    const timeout = opts.timeoutMs ? setTimeout(() => {
-      timedOut = true;
-      try {
-        proc.kill("SIGKILL");
-      } catch {
-      }
-    }, opts.timeoutMs) : null;
-    proc.stdout?.on("data", (d) => {
-      stdout += d.toString("utf-8");
-    });
-    proc.stderr?.on("data", (d) => {
-      stderr += d.toString("utf-8");
-    });
-    proc.on("error", (err) => {
-      if (timeout) clearTimeout(timeout);
-      const e = err;
-      e.stdout = stdout;
-      e.stderr = stderr;
-      e.code = null;
-      e.signal = null;
-      reject(e);
-    });
-    proc.on("close", (code, signal) => {
-      if (timeout) clearTimeout(timeout);
-      if (timedOut) {
-        const err2 = new Error(`git ${args.join(" ")} timed out after ${opts.timeoutMs}ms`);
-        err2.stdout = stdout;
-        err2.stderr = stderr;
-        err2.code = code;
-        err2.signal = signal;
-        return reject(err2);
-      }
-      if (code === 0) return resolve2({ stdout, stderr, code: 0 });
-      const err = new Error(`git exited with code ${code}: ${stderr.slice(0, 500)}`);
-      err.stdout = stdout;
-      err.stderr = stderr;
-      err.code = code;
-      err.signal = signal;
-      reject(err);
-    });
-  });
-}
-
-// ../packages/host/main/plugins/source.ts
-var FETCH_TIMEOUT_MS = 12e4;
-var text5 = (value2) => typeof value2 === "string" ? value2.trim() : "";
-var validName = (name) => typeof name === "string" && !!name && !/[\\/:]/.test(name) && !/^[. ]+$/.test(name);
-function inside(root, folder) {
-  const dir = import_path17.default.resolve(root, folder);
-  const relative = import_path17.default.relative(root, dir);
-  return import_path17.default.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + import_path17.default.sep) ? null : dir;
-}
-function marketplaceEntries(file) {
-  const root = text5(file?.metadata?.pluginRoot);
-  const seen = /* @__PURE__ */ new Set();
-  const entries3 = [];
-  for (const row of Array.isArray(file?.plugins) ? file.plugins : []) {
-    if (typeof row?.name !== "string" || seen.has(row.name)) continue;
-    seen.add(row.name);
-    const bare = root && typeof row.source === "string" && /^[^./\\][^/\\]*$/.test(row.source);
-    entries3.push(bare ? { ...row, source: "./" + import_path17.default.posix.join(root, row.source) } : row);
-  }
-  return entries3;
-}
-function gitSource(src) {
-  const shorthand = src.source === "github" ? text5(src.repo) : text5(src.url);
-  const url = /^[\w.-]+\/[\w.-]+$/.test(shorthand) && src.source !== "url" ? `https://github.com/${shorthand}.git` : shorthand;
-  if (!url || url.startsWith("-")) return { kind: "unavailable", error: "The marketplace names no repository for this plugin" };
-  const revision3 = text5(src.revision) || text5(src.commit);
-  let ref2 = text5(src.ref) || revision3;
-  let sha = text5(src.sha);
-  const commit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
-  if (src.sha !== void 0 && !commit.test(sha)) return { kind: "unavailable", error: "The marketplace pins this plugin to an invalid commit" };
-  if (!sha && commit.test(ref2)) {
-    sha = ref2;
-    ref2 = "";
-  }
-  if (ref2.startsWith("-")) return { kind: "unavailable", error: "Invalid plugin branch or tag" };
-  const subdir = import_path17.default.posix.normalize(text5(src.path).replaceAll("\\", "/")).replace(/^\/+|\/+$/g, "") || ".";
-  if (subdir.startsWith("-") || subdir.includes(":") || subdir.split("/").includes("..")) {
-    return { kind: "unavailable", error: "Invalid plugin folder" };
-  }
-  if (src.source === "git-subdir" && subdir === ".") return { kind: "unavailable", error: "The marketplace names no folder for this plugin" };
-  return { kind: "git", url, ...ref2 ? { ref: ref2 } : {}, ...sha ? { sha: sha.toLowerCase() } : {}, ...subdir === "." ? {} : { subdir } };
-}
-function pluginSource(entry, baseDir) {
-  const src = entry?.source;
-  if (typeof src === "string") {
-    const dir = inside(baseDir, src);
-    return dir && import_fs15.default.existsSync(dir) ? { kind: "local", dir } : { kind: "unavailable", error: `Source path "${src}" not found inside marketplace` };
-  }
-  if (src === void 0) return { kind: "local", dir: baseDir };
-  if (!src || typeof src !== "object") return { kind: "unavailable", error: "The marketplace gives this plugin no readable source" };
-  if (src.source === "directory" && typeof src.path === "string") {
-    const dir = import_path17.default.resolve(baseDir, src.path);
-    return import_fs15.default.existsSync(dir) ? { kind: "local", dir } : { kind: "unavailable", error: `Directory ${src.path} does not exist` };
-  }
-  if (["url", "git", "github", "git-subdir"].includes(src.source)) return gitSource(src);
-  return { kind: "unavailable", error: `Bridge cannot download plugins of the source type "${text5(src.source) || "unknown"}"` };
-}
-var checkoutDir = (marketplace, name) => import_path17.default.join(bridgeHome().pluginSources, marketplace, name);
-function shippedDir(baseDir, name) {
-  const dir = import_path17.default.join(baseDir, "plugins", name);
-  return import_fs15.default.existsSync(dir) && !import_fs15.default.existsSync(import_path17.default.join(dir, ".git")) ? dir : null;
-}
-function presentPluginDir(entry, marketplaceName, baseDir) {
-  const source = pluginSource(entry, baseDir);
-  if (source.kind === "local") return source.dir;
-  if (source.kind !== "git" || !validName(entry.name)) return null;
-  const shipped = shippedDir(baseDir, entry.name);
-  if (shipped) return shipped;
-  if (!validName(marketplaceName)) return null;
-  const dir = import_path17.default.join(checkoutDir(marketplaceName, entry.name), source.subdir ?? "");
-  return import_fs15.default.existsSync(dir) ? dir : null;
-}
-function propagateMarketplaceAuth(pluginUrl, marketplaceName) {
-  try {
-    const plug = new URL(pluginUrl);
-    if (plug.protocol !== "http:" && plug.protocol !== "https:") return pluginUrl;
-    const mkt = new URL(sourceUrl(knownMarketplaces()[marketplaceName]?.source));
-    if (mkt.host !== plug.host) return pluginUrl;
-    if (!mkt.username && !mkt.password) return pluginUrl;
-    if (plug.username || plug.password) return pluginUrl;
-    plug.username = mkt.username;
-    plug.password = mkt.password;
-    return plug.toString();
-  } catch {
-    return pluginUrl;
-  }
-}
-var head2 = async (dir) => (await runGit(["rev-parse", "HEAD"], { cwd: dir, timeoutMs: 1e4 })).stdout.trim();
-async function checkOut(dir, source, url) {
-  const git2 = (...args) => runGit(args, { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS });
-  if (import_fs15.default.existsSync(import_path17.default.join(dir, ".git"))) await git2("remote", "set-url", "origin", url);
-  else {
-    await git2("init", "--quiet");
-    await git2("config", "core.longpaths", "true");
-    await git2("remote", "add", "origin", url);
-  }
-  const partial = source.subdir ? ["--filter=blob:none"] : [];
-  if (source.subdir) await git2("sparse-checkout", "set", "--cone", source.subdir);
-  const branch = source.ref ?? "HEAD";
-  try {
-    await git2("fetch", "--depth=1", ...partial, "origin", source.sha ?? branch);
-  } catch (error) {
-    if (!source.sha) throw error;
-    await git2("fetch", ...partial, "origin", branch);
-  }
-  await git2("checkout", "--quiet", "--detach", source.sha ?? "FETCH_HEAD");
-}
-var running = /* @__PURE__ */ new Map();
-function checkedOut(dir, source, url) {
-  const active3 = running.get(dir);
-  if (active3) return active3;
-  const work = (async () => {
-    if (!import_fs15.default.existsSync(dir)) await publishCheckout(dir, (temporary) => checkOut(temporary, source, url));
-    else if (!source.sha || await head2(dir) !== source.sha) await checkOut(dir, source, url);
-    const revision3 = await head2(dir);
-    if (source.sha && revision3 !== source.sha) throw new Error("The downloaded commit is not the one the marketplace pins");
-    return revision3;
-  })().finally(() => running.delete(dir));
-  running.set(dir, work);
-  return work;
-}
-async function resolvePluginSource(entry, marketplaceName, baseDir) {
-  const source = pluginSource(entry, baseDir);
-  if (source.kind === "local") return { dir: source.dir };
-  if (source.kind === "unavailable") return { dir: null, error: source.error };
-  if (!validName(entry.name) || !validName(marketplaceName)) return { dir: null, error: "Invalid plugin name" };
-  const shipped = shippedDir(baseDir, entry.name);
-  if (shipped) return { dir: shipped };
-  const root = checkoutDir(marketplaceName, entry.name);
-  try {
-    const revision3 = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName));
-    const dir = import_path17.default.join(root, source.subdir ?? "");
-    if (!import_fs15.default.existsSync(dir)) throw new Error(`The repository has no folder ${source.subdir}`);
-    return { dir, revision: revision3 };
-  } catch (err) {
-    const stderrRaw = typeof err?.stderr === "string" ? err.stderr : "";
-    const error = redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500);
-    const url = redactUrl(source.url);
-    console.error(`[plugins] download failed for ${entry.name} <${url}> ref=${source.sha ?? source.ref ?? "HEAD"}:`, error);
-    return { dir: null, error, url, ref: source.sha ?? source.ref };
-  }
-}
-
-// ../packages/host/main/plugins/catalog.ts
+init_marketplace_file();
 var PluginCatalog = class {
   known;
   indexes = /* @__PURE__ */ new Map();
@@ -62979,17 +63133,26 @@ var PluginCatalog = class {
   index(market) {
     const cached3 = this.indexes.get(market);
     if (cached3) return cached3;
-    const root = this.root(market);
-    const file = root ? readJsonObject(findMarketplaceFile(root) ?? "") : {};
-    const entries3 = /* @__PURE__ */ new Map();
-    for (const row of marketplaceEntries(file)) entries3.set(row.name, row);
-    const allow = file.allowCrossMarketplaceDependenciesOn;
-    const index = { entries: entries3, allowed: new Set(Array.isArray(allow) ? allow : []) };
+    const file = readMarketplace(this.root(market));
+    const allow = file?.allowCrossMarketplaceDependenciesOn;
+    const index = {
+      entries: new Map((file?.plugins ?? []).map((row) => [row.name, row])),
+      allowed: new Set(Array.isArray(allow) ? allow : [])
+    };
     this.indexes.set(market, index);
     return index;
   }
+  /** What the marketplace adds to a plugin that is installed. A marketplace that
+   *  is gone or cannot be read adds nothing: the installed copy stands alone. */
   entry(name, market) {
     return this.index(market).entries.get(name);
+  }
+  /** The plugin to take files of: a list that cannot be read is an error here. */
+  listed(name, market) {
+    const entry = this.entry(name, market);
+    const root = entry ? void 0 : this.root(market);
+    if (root) requireMarketplace(root);
+    return entry;
   }
   allows(root, target) {
     return !root || root === target || this.index(root).allowed.has(target);
@@ -62998,23 +63161,23 @@ var PluginCatalog = class {
 
 // ../packages/host/main/plugins/cache-paths.ts
 var import_fs16 = __toESM(require("fs"), 1);
-var import_path18 = __toESM(require("path"), 1);
+var import_path19 = __toESM(require("path"), 1);
 init_bridge_home();
 function cacheParent(name, marketplace) {
   for (const part of [name, marketplace]) {
     if (!part || /[\\/:]/.test(part) || /^[. ]+$/.test(part)) throw new Error("Invalid plugin cache name");
   }
   const { root, pluginCache } = bridgeHome();
-  const parent = import_path18.default.join(pluginCache, marketplace, name);
-  for (let p = parent; p !== root; p = import_path18.default.dirname(p)) {
+  const parent = import_path19.default.join(pluginCache, marketplace, name);
+  for (let p = parent; p !== root; p = import_path19.default.dirname(p)) {
     if (import_fs16.default.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("Linked plugin cache directory");
   }
   return parent;
 }
 function ownedCache(name, market, target) {
-  if (typeof target !== "string" || !import_path18.default.isAbsolute(target)) return false;
+  if (typeof target !== "string" || !import_path19.default.isAbsolute(target)) return false;
   try {
-    return import_path18.default.dirname(import_path18.default.resolve(target)) === cacheParent(name, market) && !!import_fs16.default.lstatSync(target, { throwIfNoEntry: false })?.isDirectory();
+    return import_path19.default.dirname(import_path19.default.resolve(target)) === cacheParent(name, market) && !!import_fs16.default.lstatSync(target, { throwIfNoEntry: false })?.isDirectory();
   } catch {
     return false;
   }
@@ -63037,8 +63200,8 @@ async function copyTree(source, destination) {
     if (dir.destination !== destination) await import_fs17.default.promises.mkdir(dir.destination);
     for (const entry of await import_fs17.default.promises.readdir(dir.source, { withFileTypes: true })) {
       if (skip.has(entry.name)) continue;
-      const from = import_path19.default.join(dir.source, entry.name);
-      const to = import_path19.default.join(dir.destination, entry.name);
+      const from = import_path20.default.join(dir.source, entry.name);
+      const to = import_path20.default.join(dir.destination, entry.name);
       if (entry.isDirectory()) pending6.push({ source: from, destination: to });
       else if (entry.isFile() || entry.isSymbolicLink() && (await import_fs17.default.promises.stat(from)).isFile()) {
         batch.push({ from, to });
@@ -63083,14 +63246,14 @@ var PluginRegistry = class {
     const from = await import_fs17.default.promises.realpath(source);
     if (!(await import_fs17.default.promises.stat(from)).isDirectory()) throw new Error("Expected a plugin directory");
     await import_fs17.default.promises.mkdir(parent, { recursive: true });
-    const relative = import_path19.default.relative(from, await import_fs17.default.promises.realpath(parent));
-    if (!import_path19.default.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + import_path19.default.sep)) {
+    const relative = import_path20.default.relative(from, await import_fs17.default.promises.realpath(parent));
+    if (!import_path20.default.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + import_path20.default.sep)) {
       throw new Error("Cannot copy a plugin into its own source");
     }
-    const staging = await import_fs17.default.promises.mkdtemp(import_path19.default.join(parent, ".staging-"));
+    const staging = await import_fs17.default.promises.mkdtemp(import_path20.default.join(parent, ".staging-"));
     const slot = this.pending.push(staging) - 1;
     await copyTree(from, staging);
-    const dir = import_path19.default.join(parent, "cache-" + (0, import_node_crypto15.randomUUID)());
+    const dir = import_path20.default.join(parent, "cache-" + (0, import_node_crypto15.randomUUID)());
     import_fs17.default.renameSync(staging, dir);
     this.pending[slot] = dir;
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -63181,10 +63344,14 @@ function changePlugins(run2) {
   return result;
 }
 
+// ../packages/host/main/plugins/publish.ts
+init_manifest_file();
+
 // ../packages/host/main/plugins/dependencies.ts
 var import_fs18 = __toESM(require("fs"), 1);
 var import_semver = __toESM(require_semver2(), 1);
 init_enabled();
+init_source();
 init_manifest_file();
 function pluginDependencies(manifest, marketplace) {
   if (!Array.isArray(manifest?.dependencies)) return [];
@@ -63241,8 +63408,8 @@ function resolveDependencyClosure(data, pluginId, manifestOverride) {
     visiting.add(id);
     const marketplace = id.includes("@") ? id.slice(id.lastIndexOf("@") + 1) : "";
     const pluginName = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
-    const effectiveManifest = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id));
-    for (const dependency of pluginDependencies(effectiveManifest, marketplace)) {
+    const effectiveManifest2 = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id));
+    for (const dependency of pluginDependencies(effectiveManifest2, marketplace)) {
       const depId = dependency.id;
       if (!data?.plugins?.[depId]?.[0]?.installPath) {
         throw new Error(`Missing dependency ${depId} required by ${id}. Install it first.`);
@@ -63276,8 +63443,8 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
     const at2 = id.lastIndexOf("@");
     const pluginName = at2 > 0 ? id.slice(0, at2) : id;
     const marketplace = at2 > 0 ? id.slice(at2 + 1) : "";
-    const effectiveManifest = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id));
-    for (const dependency of pluginDependencies(effectiveManifest, marketplace)) {
+    const effectiveManifest2 = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id));
+    for (const dependency of pluginDependencies(effectiveManifest2, marketplace)) {
       const depId = dependency.id;
       const depAt = depId.lastIndexOf("@");
       const depName = depAt > 0 ? depId.slice(0, depAt) : depId;
@@ -63293,7 +63460,7 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
         if (!marketplaceRoot) {
           throw new Error(`Missing dependency ${depId} required by ${id}; marketplace is not configured`);
         }
-        const catalogEntry = data.catalog.entry(depName, depMarketplace);
+        const catalogEntry = data.catalog.listed(depName, depMarketplace);
         if (!catalogEntry?.name) {
           throw new Error(`Missing dependency ${depId} required by ${id}; plugin is not in the configured marketplace`);
         }
@@ -63363,14 +63530,13 @@ async function assertCanEnablePlugins(data, pluginIds) {
 function publishPlugin(input) {
   const { source, marketplace, preserveEnabled, update } = input;
   return changePlugins(async (data) => {
-    const folder = import_path20.default.join(source, ".claude-plugin");
-    const file = import_path20.default.join(folder, "plugin.json");
-    if (!import_node_fs23.default.existsSync(file) && import_node_fs23.default.existsSync(import_path20.default.join(folder, "marketplace.json"))) {
+    const found = update ?? findPluginManifest(source);
+    if (!found && marketplaceFiles(source).length) {
       throw new Error('This folder is a marketplace. Use "Add Marketplace" and select a plugin.');
     }
-    const manifest = update?.manifest ?? readJsonObject(file);
-    const declared2 = typeof manifest.name === "string" ? manifest.name.trim() : "";
-    const pluginName = input.name ?? (declared2 || import_path20.default.basename(source));
+    const manifest = found?.manifest ?? readJsonObject(import_path21.default.join(source, ".claude-plugin", "plugin.json"));
+    const declared3 = typeof manifest.name === "string" ? manifest.name.trim() : "";
+    const pluginName = input.name ?? (declared3 || import_path21.default.basename(source));
     const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (update) {
@@ -63388,13 +63554,14 @@ function publishPlugin(input) {
 }
 
 // ../packages/host/main/plugins/declared-files.ts
-var import_path21 = __toESM(require("path"), 1);
+var import_path22 = __toESM(require("path"), 1);
 var import_fs19 = __toESM(require("fs"), 1);
+init_source();
 async function declaredFiles(name, marketplace, { download = true } = {}) {
   const catalog = new PluginCatalog();
   const root = catalog.root(marketplace);
   if (!root) throw new Error("Marketplace not found");
-  const entry = catalog.entry(name, marketplace);
+  const entry = catalog.listed(name, marketplace);
   if (entry?.source) {
     const present2 = download ? null : presentPluginDir(entry, marketplace, root);
     if (present2) return { source: present2 };
@@ -63402,13 +63569,13 @@ async function declaredFiles(name, marketplace, { download = true } = {}) {
     if (!result.dir) throw new Error(result.error ?? "Plugin source unavailable");
     return { source: result.dir, revision: result.revision };
   }
-  const child = import_path21.default.join(root, name);
+  const child = import_path22.default.join(root, name);
   return { source: import_fs19.default.existsSync(child) ? child : root };
 }
 async function filesToInstall(name, marketplace, shownPath) {
   const catalog = new PluginCatalog();
   const root = catalog.root(marketplace);
-  const entry = root ? catalog.entry(name, marketplace) : void 0;
+  const entry = root ? catalog.listed(name, marketplace) : void 0;
   if (root && entry && pluginSource(entry, root).kind !== "local") return declaredFiles(name, marketplace);
   if (!shownPath) throw new Error("Plugin files not found");
   return { source: shownPath };
@@ -63508,6 +63675,7 @@ function registerInstallHandlers(reloadMcp) {
 }
 
 // ../packages/host/main/marketplace/list.ts
+init_url_auth();
 init_known_store();
 function listMarketplaces() {
   return Object.entries(knownMarketplaces()).map(([name, info]) => ({
@@ -63525,23 +63693,11 @@ function listMarketplaces() {
 var import_fs20 = __toESM(require("fs"), 1);
 var import_path23 = __toESM(require("path"), 1);
 init_bridge_home();
-
-// ../packages/host/main/validators.ts
-var import_path22 = __toESM(require("path"), 1);
-var VALID_NAME = /^[A-Za-z0-9._-]{1,64}$/;
-var VALID_GIT_URL = /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)[A-Za-z0-9._\-\/:@+%~]{4,512}(\.git)?$/;
-function assertValidName(s, field2) {
-  if (typeof s !== "string" || /^\.+$/.test(s) || !VALID_NAME.test(s)) throw new Error(`Invalid ${field2}: ${s}`);
-}
-function assertValidGitUrl(u) {
-  if (typeof u !== "string" || !VALID_GIT_URL.test(u)) throw new Error("Invalid git URL");
-}
-function assertAbsolutePath(p, field2) {
-  if (typeof p !== "string" || !import_path22.default.isAbsolute(p)) throw new Error(`Invalid ${field2}: ${p}`);
-}
-
-// ../packages/host/main/marketplace/clone.ts
+init_validators();
+init_checkout();
+init_url_auth();
 init_known_store();
+init_git_async();
 async function cloneMarketplace({ name, rawInput, auth }) {
   assertValidName(name, "marketplace name");
   if (Object.hasOwn(knownMarketplaces(), name)) throw new Error("Marketplace already registered");
@@ -63617,16 +63773,20 @@ ${stdout}`
 }
 
 // ../packages/host/main/marketplace/refresh.ts
+init_validators();
+init_url_auth();
 init_known_store();
 
 // ../packages/host/main/plugins/sub-clone.ts
 var import_fs21 = __toESM(require("fs"), 1);
 var import_path24 = __toESM(require("path"), 1);
-init_json_settings();
+init_git_async();
 init_manifest_file();
+init_marketplace_file();
 init_installed();
+init_source();
 async function updatePluginSource(baseDir, marketplace, pluginName) {
-  const entry = marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? "")).find((row) => row.name === pluginName);
+  const entry = requireMarketplace(baseDir).plugins.find((row) => row.name === pluginName);
   if (!entry) return { pluginName, ok: true, skipped: "not-listed" };
   return updateEntry(baseDir, marketplace, entry);
 }
@@ -63650,7 +63810,7 @@ async function updateEntry(baseDir, marketplace, entry) {
 async function updateInstalledSources(baseDir, marketplace) {
   const installed3 = installedPluginRows();
   const results = [];
-  for (const entry of marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? ""))) {
+  for (const entry of requireMarketplace(baseDir).plugins) {
     const copy = installed3[`${entry.name}@${marketplace}`]?.[0];
     if (!copy) continue;
     const source = pluginSource(entry, baseDir);
@@ -63663,8 +63823,8 @@ async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, rev
   try {
     if (!revision3) throw new Error("Missing plugin revision");
     const manifest = pluginManifestObject(source) ?? {};
-    const market = manifest.version ? void 0 : readJsonObject(findMarketplaceFile(baseDir) ?? "");
-    const entry = market?.plugins?.find((p) => p.name === pluginName);
+    const market = manifest.version ? void 0 : requireMarketplace(baseDir);
+    const entry = market?.plugins.find((p) => p.name === pluginName);
     const version2 = String(manifest.version ?? entry?.version ?? "1.0.0");
     const publication = await publishPlugin({ name: pluginName, marketplace, version: version2, source, preserveEnabled: true, update: { revision: revision3, manifest } });
     return { ok: true, changed: !!publication, version: version2, publication };
@@ -63674,6 +63834,7 @@ async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, rev
 }
 
 // ../packages/host/main/marketplace/refresh.ts
+init_git_async();
 init_page_events();
 async function refreshMarketplaceOnce(name, onPublish) {
   assertValidName(name, "marketplace name");
@@ -63777,7 +63938,10 @@ async function refreshAllMarketplaces(window10, reloadPlugins, review) {
 // ../packages/host/main/marketplace/auth.ts
 var import_fs22 = __toESM(require("fs"), 1);
 var import_path25 = __toESM(require("path"), 1);
+init_validators();
+init_url_auth();
 init_known_store();
+init_git_async();
 async function setMarketplaceAuth(name, auth) {
   assertValidName(name, "marketplace name");
   const entry = knownMarketplaces()[name];
@@ -63820,6 +63984,7 @@ var import_path26 = __toESM(require("path"), 1);
 init_bridge_home();
 init_known_store();
 init_own_files();
+init_validators();
 function removeMarketplace(name) {
   assertValidName(name, "marketplace name");
   const known2 = knownMarketplaces();
@@ -64174,23 +64339,23 @@ init_page_events();
 // ../packages/host/main/sources/failure.ts
 var import_node_fs24 = __toESM(require("node:fs"), 1);
 var import_node_os6 = __toESM(require("node:os"), 1);
-var import_node_path28 = __toESM(require("node:path"), 1);
+var import_node_path30 = __toESM(require("node:path"), 1);
 var short = (file) => {
   const home = import_node_os6.default.homedir();
-  return file.startsWith(home + import_node_path28.default.sep) ? `~${file.slice(home.length).replaceAll("\\", "/")}` : file;
+  return file.startsWith(home + import_node_path30.default.sep) ? `~${file.slice(home.length).replaceAll("\\", "/")}` : file;
 };
 function inTheWay(file) {
-  for (let at2 = file; ; at2 = import_node_path28.default.dirname(at2)) {
+  for (let at2 = file; ; at2 = import_node_path30.default.dirname(at2)) {
     const there = import_node_fs24.default.statSync(at2, { throwIfNoEntry: false });
     if (there) return there.isDirectory() ? void 0 : at2;
-    if (at2 === import_node_path28.default.dirname(at2)) return void 0;
+    if (at2 === import_node_path30.default.dirname(at2)) return void 0;
   }
 }
 var blocking = (file) => {
   try {
     return inTheWay(file);
   } catch {
-    return import_node_path28.default.dirname(file) === file ? void 0 : blocking(import_node_path28.default.dirname(file));
+    return import_node_path30.default.dirname(file) === file ? void 0 : blocking(import_node_path30.default.dirname(file));
   }
 };
 var REASONS = {
@@ -64225,13 +64390,14 @@ init_bridge_home();
 
 // ../packages/host/main/sources/claude.ts
 var import_node_fs29 = __toESM(require("node:fs"), 1);
-var import_node_path34 = __toESM(require("node:path"), 1);
+var import_node_path36 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_json_settings();
+init_rebuild();
 
 // ../packages/host/main/sources/connectors.ts
 var import_node_crypto18 = require("node:crypto");
-var import_node_path29 = __toESM(require("node:path"), 1);
+var import_node_path31 = __toESM(require("node:path"), 1);
 
 // ../packages/host/main/mcp/discovery.ts
 var import_crypto6 = require("crypto");
@@ -64242,6 +64408,7 @@ init_plugin_manifest();
 init_bridge_home();
 init_own_files();
 init_manifest_file();
+init_marketplace_file();
 init_effective_manifest();
 init_enabled();
 init_options();
@@ -64261,9 +64428,9 @@ function expandHome(value2) {
   }
   return value2;
 }
-function parseMcpJson(parsed, sourcePath, pluginId) {
+function parseMcpJson(parsed2, sourcePath, pluginId) {
   const configs = [];
-  const root = parsed.mcpServers ?? parsed;
+  const root = parsed2.mcpServers ?? parsed2;
   let pluginRoot = import_path28.default.dirname(sourcePath);
   if (PLUGIN_MANIFEST_CANDIDATES.some((c) => c.path.includes("/") && c.path.split("/")[0] === import_path28.default.basename(pluginRoot))) {
     pluginRoot = import_path28.default.dirname(pluginRoot);
@@ -64331,48 +64498,31 @@ function parseMcpJson(parsed, sourcePath, pluginId) {
   }
   return configs;
 }
-async function loadMarketplaceDescriptionsAsync() {
+function marketplaceDescriptions() {
   const descriptions = /* @__PURE__ */ new Map();
-  await Promise.allSettled(Object.entries(knownMarketplaces()).map(async ([marketplace, { installLocation }]) => {
-    const manifestPath = findMarketplaceFile(installLocation) ?? "";
-    let raw;
-    try {
-      raw = await import_fs25.default.promises.readFile(manifestPath, "utf-8");
-    } catch {
-      return;
+  for (const [marketplace, { installLocation }] of Object.entries(knownMarketplaces())) {
+    for (const p of readMarketplace(installLocation)?.plugins ?? []) {
+      if (p.description) descriptions.set(`${p.name}@${marketplace}`, p.description);
     }
-    try {
-      const data = JSON.parse(raw);
-      if (!Array.isArray(data.plugins)) return;
-      for (const p of data.plugins) {
-        if (p.name && p.description) {
-          descriptions.set(`${p.name}@${marketplace}`, p.description);
-        }
-      }
-    } catch {
-    }
-  }));
+  }
   return descriptions;
 }
 async function discoverPluginConfigs(chosen) {
-  const [plugins, marketplaceDescriptions] = await Promise.all([
-    // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
-    chosen ?? listEnabledInstalledPlugins({}),
-    loadMarketplaceDescriptionsAsync()
-  ]);
+  const plugins = chosen ?? await listEnabledInstalledPlugins({});
+  const descriptions = marketplaceDescriptions();
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
     const sources = [];
     const mcpJson = import_path28.default.join(installPath, ".mcp.json");
     const mcpRaw = await import_fs25.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
     if (mcpRaw !== null) sources.push({ path: mcpJson, raw: mcpRaw });
     const manifestJson = findPluginManifest(installPath)?.file ?? import_path28.default.join(installPath, ".claude-plugin", "plugin.json");
-    const effectiveManifest = await readEffectivePluginManifest(installPath, name, marketplace);
+    const effectiveManifest2 = await readEffectivePluginManifest(installPath, name, marketplace);
     let manifestDescription;
     try {
-      if (typeof effectiveManifest.description === "string" && effectiveManifest.description.trim()) {
-        manifestDescription = effectiveManifest.description.trim();
+      if (typeof effectiveManifest2.description === "string" && effectiveManifest2.description.trim()) {
+        manifestDescription = effectiveManifest2.description.trim();
       }
-      const spec = effectiveManifest.mcpServers;
+      const spec = effectiveManifest2.mcpServers;
       const items = Array.isArray(spec) ? spec : typeof spec === "string" || spec && typeof spec === "object" && !Array.isArray(spec) ? [spec] : [];
       for (const item of items) {
         if (typeof item === "string") {
@@ -64386,6 +64536,7 @@ async function discoverPluginConfigs(chosen) {
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`);
             continue;
           }
+          if (sources.some((one) => one.path === resolved2)) continue;
           const raw = await import_fs25.default.promises.readFile(resolved2, "utf-8").catch(() => null);
           if (raw !== null) sources.push({ path: resolved2, raw });
         } else if (item && typeof item === "object" && !Array.isArray(item)) {
@@ -64395,17 +64546,17 @@ async function discoverPluginConfigs(chosen) {
     } catch {
     }
     if (sources.length === 0) return [];
-    const desc = manifestDescription || marketplaceDescriptions.get(`${name}@${marketplace}`);
+    const desc = manifestDescription || descriptions.get(`${name}@${marketplace}`);
     const pluginId = `${name}@${marketplace}`;
-    const out = [];
+    const servers = /* @__PURE__ */ new Map();
     for (const src of sources) {
-      let parsed;
+      let parsed2;
       try {
-        parsed = JSON.parse(src.raw);
+        parsed2 = JSON.parse(src.raw);
       } catch {
         continue;
       }
-      const configs = parseMcpJson(parsed, src.path, pluginId);
+      const configs = parseMcpJson(parsed2, src.path, pluginId);
       for (const config of configs) {
         const pluginServerName = config.name;
         config.name = `plugin:${name}@${marketplace}:${pluginServerName}`;
@@ -64414,10 +64565,10 @@ async function discoverPluginConfigs(chosen) {
         config.pluginServerName = pluginServerName;
         config.marketplace = marketplace;
         if (desc) config.description = desc;
+        servers.set(pluginServerName, config);
       }
-      out.push(...configs);
     }
-    return out;
+    return [...servers.values()];
   }));
   return nested.flat();
 }
@@ -64517,7 +64668,7 @@ function oneConnector({ mark, paths: paths2 }, signIns, name, entry, folder) {
     kind: "connector",
     id: folder === void 0 ? name : `${folder}/${name}`,
     name,
-    description: folder === void 0 ? String(runs) : `${runs} \u2014 for ${import_node_path29.default.basename(folder)}`,
+    description: folder === void 0 ? String(runs) : `${runs} \u2014 for ${import_node_path31.default.basename(folder)}`,
     ...paths2.ledInto(entry),
     off: entry.disabled === true || void 0,
     signInAgain: signIn.length > 0 && !signIn.some(({ mine }) => mine) || void 0,
@@ -64597,15 +64748,15 @@ function findConnectors(context3, files3) {
 
 // ../packages/host/main/sources/files.ts
 var import_node_fs27 = __toESM(require("node:fs"), 1);
-var import_node_path32 = __toESM(require("node:path"), 1);
+var import_node_path34 = __toESM(require("node:path"), 1);
 init_bridge_home();
 
 // ../packages/host/main/components/folders.ts
 var import_node_fs25 = __toESM(require("node:fs"), 1);
-var import_node_path30 = __toESM(require("node:path"), 1);
-async function presentOr(read2, missing2) {
+var import_node_path32 = __toESM(require("node:path"), 1);
+async function presentOr(read, missing2) {
   try {
-    return await read2;
+    return await read;
   } catch (error) {
     if (error.code === "ENOENT") return missing2;
     throw error;
@@ -64615,7 +64766,7 @@ var entriesOf2 = (dir) => presentOr(import_node_fs25.default.promises.readdir(di
 async function commandFiles(dir, prefix = "") {
   const nested = await Promise.all(
     (await entriesOf2(dir)).map((entry) => {
-      const full = import_node_path30.default.join(dir, entry.name);
+      const full = import_node_path32.default.join(dir, entry.name);
       const name = prefix + entry.name.replace(/\.md$/i, "");
       if (entry.isDirectory()) return commandFiles(full, `${prefix}${entry.name}/`);
       return (entry.isFile() || entry.isSymbolicLink()) && /\.md$/i.test(entry.name) ? [{ name, path: full }] : [];
@@ -64624,29 +64775,29 @@ async function commandFiles(dir, prefix = "") {
   return nested.flat();
 }
 async function markdownFiles(dir) {
-  return (await entriesOf2(dir)).filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md")).map((entry) => import_node_path30.default.join(dir, entry.name));
+  return (await entriesOf2(dir)).filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md")).map((entry) => import_node_path32.default.join(dir, entry.name));
 }
 async function skillFilesBelow(dir) {
   const nested = await Promise.all(
     (await entriesOf2(dir)).map((entry) => {
-      const full = import_node_path30.default.join(dir, entry.name);
+      const full = import_node_path32.default.join(dir, entry.name);
       if (entry.isDirectory()) return skillFilesBelow(full);
       return entry.isFile() && isSkillFile(full) ? [full] : [];
     })
   );
   return nested.flat();
 }
-var isSkillFile = (file) => import_node_path30.default.basename(file).toLowerCase() === "skill.md";
+var isSkillFile = (file) => import_node_path32.default.basename(file).toLowerCase() === "skill.md";
 async function skillFolders(dir) {
   const files3 = await Promise.all(
     (await entriesOf2(dir)).map(async (folder) => {
       if (!folder.isDirectory() && !folder.isSymbolicLink()) return [];
-      const inside4 = await import_node_fs25.default.promises.readdir(import_node_path30.default.join(dir, folder.name), { withFileTypes: true }).catch((error) => {
+      const inside4 = await import_node_fs25.default.promises.readdir(import_node_path32.default.join(dir, folder.name), { withFileTypes: true }).catch((error) => {
         if (folder.isSymbolicLink()) return [];
         throw error;
       });
       const file = inside4.find((entry) => !entry.isDirectory() && isSkillFile(entry.name));
-      return file ? [import_node_path30.default.join(dir, folder.name, file.name)] : [];
+      return file ? [import_node_path32.default.join(dir, folder.name, file.name)] : [];
     })
   );
   return files3.flat();
@@ -64658,7 +64809,7 @@ init_component_resources();
 
 // ../packages/host/main/sources/tree.ts
 var import_node_fs26 = __toESM(require("node:fs"), 1);
-var import_node_path31 = __toESM(require("node:path"), 1);
+var import_node_path33 = __toESM(require("node:path"), 1);
 var import_node_crypto19 = require("node:crypto");
 init_bridge_home();
 var MADE = /* @__PURE__ */ new Set([".git", "node_modules"]);
@@ -64672,8 +64823,8 @@ async function filesOf2(root, enter) {
     if (linked && !import_node_fs26.default.existsSync(full)) return;
     const stat2 = await import_node_fs26.default.promises.stat(full);
     if (linked) {
-      const to = import_node_path31.default.relative(top, await import_node_fs26.default.promises.realpath(full));
-      if (!import_node_path31.default.isAbsolute(to) && to.split(import_node_path31.default.sep)[0] !== "..") {
+      const to = import_node_path33.default.relative(top, await import_node_fs26.default.promises.realpath(full));
+      if (!import_node_path33.default.isAbsolute(to) && to.split(import_node_path33.default.sep)[0] !== "..") {
         files3.push({ full, relative, size: 0, link: { to, folder: stat2.isDirectory() } });
         return;
       }
@@ -64686,7 +64837,7 @@ async function filesOf2(root, enter) {
     const real = await import_node_fs26.default.promises.realpath(full);
     if (above.includes(real)) throw new Error(`A link leads back to its own folder: ${full}`);
     for (const name of (await import_node_fs26.default.promises.readdir(full)).sort()) {
-      if (enter(name)) await visit(import_node_path31.default.join(full, name), relative ? `${relative}/${name}` : name, [...above, real]);
+      if (enter(name)) await visit(import_node_path33.default.join(full, name), relative ? `${relative}/${name}` : name, [...above, real]);
     }
   }
   await visit(root, "", []);
@@ -64714,38 +64865,38 @@ async function requireSpace(folder, bytes) {
 }
 var REPLACED = ".replaced";
 var PLACE = ".place";
-var incoming = () => import_node_path31.default.join(bridgeHome().root, "incoming");
+var incoming = () => import_node_path33.default.join(bridgeHome().root, "incoming");
 async function clearIncoming() {
   const folder = incoming();
   const names2 = import_node_fs26.default.existsSync(folder) ? await import_node_fs26.default.promises.readdir(folder) : [];
   for (const name of names2.filter((one) => one.endsWith(PLACE))) {
-    const taken = import_node_path31.default.join(folder, name.slice(0, -PLACE.length) + REPLACED);
-    const to = import_node_path31.default.join(bridgeHome().root, await import_node_fs26.default.promises.readFile(import_node_path31.default.join(folder, name), "utf8"));
+    const taken = import_node_path33.default.join(folder, name.slice(0, -PLACE.length) + REPLACED);
+    const to = import_node_path33.default.join(bridgeHome().root, await import_node_fs26.default.promises.readFile(import_node_path33.default.join(folder, name), "utf8"));
     if (!import_node_fs26.default.existsSync(taken) || import_node_fs26.default.existsSync(to)) continue;
-    await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(to), { recursive: true });
+    await import_node_fs26.default.promises.mkdir(import_node_path33.default.dirname(to), { recursive: true });
     await import_node_fs26.default.promises.rename(taken, to);
   }
   await import_node_fs26.default.promises.rm(folder, { recursive: true, force: true });
 }
 async function copyTree2(from, to) {
   const files3 = await filesOf2(from, () => true);
-  const part = import_node_path31.default.join(incoming(), (0, import_node_crypto19.randomUUID)());
+  const part = import_node_path33.default.join(incoming(), (0, import_node_crypto19.randomUUID)());
   await import_node_fs26.default.promises.mkdir(incoming(), { recursive: true });
   await requireSpace(incoming(), files3.reduce((sum, { size }) => sum + size, 0));
   try {
     if ((await import_node_fs26.default.promises.stat(from)).isDirectory()) await import_node_fs26.default.promises.mkdir(part);
     for (const { full, relative, link } of files3) {
-      const target = import_node_path31.default.join(part, relative);
-      await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(target), { recursive: true });
-      if (link?.folder && windows) await import_node_fs26.default.promises.symlink(import_node_path31.default.join(to, link.to), target, "junction");
-      else if (link && !windows) await import_node_fs26.default.promises.symlink(import_node_path31.default.relative(import_node_path31.default.dirname(import_node_path31.default.join(to, relative)), import_node_path31.default.join(to, link.to)), target);
+      const target = import_node_path33.default.join(part, relative);
+      await import_node_fs26.default.promises.mkdir(import_node_path33.default.dirname(target), { recursive: true });
+      if (link?.folder && windows) await import_node_fs26.default.promises.symlink(import_node_path33.default.join(to, link.to), target, "junction");
+      else if (link && !windows) await import_node_fs26.default.promises.symlink(import_node_path33.default.relative(import_node_path33.default.dirname(import_node_path33.default.join(to, relative)), import_node_path33.default.join(to, link.to)), target);
       else await import_node_fs26.default.promises.copyFile(full, target);
     }
-    await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(to), { recursive: true });
+    await import_node_fs26.default.promises.mkdir(import_node_path33.default.dirname(to), { recursive: true });
     const replaced = part + REPLACED;
     const had = import_node_fs26.default.existsSync(to);
     if (had) {
-      await import_node_fs26.default.promises.writeFile(part + PLACE, import_node_path31.default.relative(bridgeHome().root, to));
+      await import_node_fs26.default.promises.writeFile(part + PLACE, import_node_path33.default.relative(bridgeHome().root, to));
       await import_node_fs26.default.promises.rename(to, replaced);
     }
     try {
@@ -64774,20 +64925,20 @@ async function describe(files3) {
 async function entries2(kind, folder, own) {
   const names2 = await presentOr(import_node_fs27.default.promises.readdir(folder), []);
   const places2 = await Promise.all(names2.map(async (name) => {
-    const from = import_node_path32.default.join(folder, name);
+    const from = import_node_path34.default.join(folder, name);
     const stat2 = await import_node_fs27.default.promises.stat(from).catch(() => null);
     const markdown = /\.md$/i.test(name);
     if (!stat2 || (stat2.isDirectory() ? skipComponentDirectory(name) : !markdown)) return [];
     const main = kind === "skill" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${name}.md`];
-    return [{ kind, id: name, from, to: import_node_path32.default.join(own, name), about: stat2.isDirectory() ? main.map((file) => import_node_path32.default.join(from, file)) : [from] }];
+    return [{ kind, id: name, from, to: import_node_path34.default.join(own, name), about: stat2.isDirectory() ? main.map((file) => import_node_path34.default.join(from, file)) : [from] }];
   }));
   return places2.flat();
 }
 var pages = async (kind, folder, own) => (await commandFiles(folder)).map(({ path: from }) => {
-  const id = import_node_path32.default.relative(folder, from).split(import_node_path32.default.sep).join("/");
-  return { kind, id, from, to: import_node_path32.default.join(own, id), about: [from] };
+  const id = import_node_path34.default.relative(folder, from).split(import_node_path34.default.sep).join("/");
+  return { kind, id, from, to: import_node_path34.default.join(own, id), about: [from] };
 });
-var instructionsAt = (from, id = import_node_path32.default.basename(from)) => ({ kind: "instructions", id, from, to: import_node_path32.default.join(bridgeHome().root, id), about: [from] });
+var instructionsAt = (from, id = import_node_path34.default.basename(from)) => ({ kind: "instructions", id, from, to: import_node_path34.default.join(bridgeHome().root, id), about: [from] });
 async function findFiles(context3, places2, unreadable) {
   const found = [];
   for (const { kind, id, from, to, about, off } of places2) {
@@ -64820,23 +64971,25 @@ init_found();
 // ../packages/host/main/sources/plugins.ts
 var import_node_crypto20 = require("node:crypto");
 var import_node_fs28 = __toESM(require("node:fs"), 1);
-var import_node_path33 = __toESM(require("node:path"), 1);
+var import_node_path35 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_known_store();
+init_url_auth();
 init_own_files();
 init_manifest_file();
 init_plugin_id();
-init_plugin_hooks();
+init_hook_declarations();
+init_validators();
 init_found();
 var isInside2 = (folder, file) => {
-  const relative = import_node_path33.default.relative(folder, file);
-  return relative !== "" && !import_node_path33.default.isAbsolute(relative) && relative.split(import_node_path33.default.sep)[0] !== "..";
+  const relative = import_node_path35.default.relative(folder, file);
+  return relative !== "" && !import_node_path35.default.isAbsolute(relative) && relative.split(import_node_path35.default.sep)[0] !== "..";
 };
 function findMarketplaces({ mark }, { root, marketplaces: theirs }) {
   return Object.entries(theirs).flatMap(([name, entry]) => {
     if (!isObject(entry) || !isObject(entry.source)) return [];
     const shown2 = displaySource(entry.source);
-    const own = objectOf(field(readOwn("knownMarketplaces"), name));
+    const own = objectOf(field(knownMarketplaces(), name));
     return [{
       kind: "marketplace",
       id: name,
@@ -64848,7 +65001,7 @@ function findMarketplaces({ mark }, { root, marketplaces: theirs }) {
         assertValidName(name, "marketplace name");
         const from = String(entry.installLocation ?? "");
         const copied = isInside2(root, from);
-        const to = import_node_path33.default.join(bridgeHome().marketplaces, name);
+        const to = import_node_path35.default.join(bridgeHome().marketplaces, name);
         if (copied) await copyTree2(from, to);
         updateOwnMarketplaces((known2) => put(known2, name, { ...entry, installLocation: copied ? to : from }));
         return mark(entry.source);
@@ -64866,7 +65019,7 @@ async function copyFiles(id, from, root) {
   const parent = cacheParent(name, marketplace);
   if (!isInside2(root, from)) return from;
   if (!import_node_fs28.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
-  const base = import_node_path33.default.join(parent, import_node_path33.default.basename(from));
+  const base = import_node_path35.default.join(parent, import_node_path35.default.basename(from));
   const to = import_node_fs28.default.existsSync(base) ? `${base}-${(0, import_node_crypto20.randomUUID)().slice(0, 8)}` : base;
   await copyTree2(from, to);
   return to;
@@ -64899,7 +65052,7 @@ async function onePlugin({ mark }, files3, id, rows2) {
     ...isObject(field(files3.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : [],
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files3.installed, one.id).length).map((one) => `plugin/${one.id}`)
   ];
-  const hooks = Object.keys(await collectPluginHooks(rows2[0].installPath, manifest));
+  const hooks = Object.keys(collectPluginHooks(rows2[0].installPath, manifest));
   const [here, there] = [own[0]?.version, rows2[0].version];
   return {
     kind: "plugin",
@@ -64917,7 +65070,7 @@ async function onePlugin({ mark }, files3, id, rows2) {
       for (const { installPath } of rows2)
         if (!moved2.has(installPath)) moved2.set(installPath, await copyFiles(id, installPath, files3.root));
       const data = pluginDataDir(id);
-      const theirData = import_node_path33.default.join(files3.data, import_node_path33.default.basename(data));
+      const theirData = import_node_path35.default.join(files3.data, import_node_path35.default.basename(data));
       if (import_node_fs28.default.existsSync(theirData) && !import_node_fs28.default.existsSync(data)) await copyTree2(theirData, data);
       bringValues(id, files3);
       const installed3 = readOwn("installedPlugins");
@@ -64939,7 +65092,7 @@ async function findPlugins(context3, files3) {
 }
 
 // ../packages/host/main/sources/settings.ts
-var import_node_util3 = require("node:util");
+var import_node_util4 = require("node:util");
 
 // ../packages/contracts/hook-cells.ts
 var UNIT = "unit; live not recorded in this table";
@@ -65353,7 +65506,7 @@ function addHook({ event, matcher, handler: handler2 }, replaced) {
     const groups = field(hooks, event) ?? [];
     if (!Array.isArray(groups)) throw new Error(`Expected a list of ${event} hooks in settings.json`);
     for (const group of groups) {
-      const at2 = Array.isArray(group?.hooks) ? group.hooks.findIndex((one) => (0, import_node_util3.isDeepStrictEqual)(one, replaced)) : -1;
+      const at2 = Array.isArray(group?.hooks) ? group.hooks.findIndex((one) => (0, import_node_util4.isDeepStrictEqual)(one, replaced)) : -1;
       if (replaced && at2 >= 0 && group.matcher === matcher) {
         group.hooks[at2] = handler2;
         return;
@@ -65463,14 +65616,25 @@ var claudeFolders = () => [{ root: claudeHome().root, kinds: { skills: "skill", 
 async function places() {
   const theirs = claudeHome();
   const own = bridgeHome();
-  const instructions2 = ["CLAUDE.md", "AGENTS.md"].find((name) => import_node_fs29.default.existsSync(import_node_path34.default.join(theirs.root, name)));
+  const instructions2 = ["CLAUDE.md", "AGENTS.md"].find((name) => import_node_fs29.default.existsSync(import_node_path36.default.join(theirs.root, name)));
   return [
     ...await entries2("skill", theirs.skills, own.skills),
     ...await pages("command", theirs.commands, own.commands),
     ...await entries2("agent", theirs.agents, own.agents),
     ...await pages("rule", theirs.rules, own.rules),
-    ...instructions2 ? [instructionsAt(import_node_path34.default.join(theirs.root, instructions2))] : []
+    ...instructions2 ? [instructionsAt(import_node_path36.default.join(theirs.root, instructions2))] : []
   ];
+}
+function marketplacesOf(home, installed3, failed2) {
+  try {
+    return readJsonObject(home.knownMarketplaces);
+  } catch (error) {
+    const again = marketplacesIn(home.marketplaces);
+    const lost = lostMarketplaces(Object.keys(objectOf(installed3.plugins)), again);
+    if (lost.length) failed2(home.knownMarketplaces, new Error(`The list is damaged, and these marketplaces were not found: ${lost.join(", ")}`));
+    else if (!Object.keys(again).length) failed2(home.knownMarketplaces, error);
+    return again;
+  }
 }
 async function findInClaude(context3) {
   const home = claudeHome();
@@ -65478,7 +65642,7 @@ async function findInClaude(context3) {
   const failed2 = (file, error) => {
     unreadable.push({ file, error: error instanceof Error ? error.message : String(error) });
   };
-  const read2 = (file) => {
+  const read = (file) => {
     try {
       return readJsonObject(file);
     } catch (error) {
@@ -65486,9 +65650,10 @@ async function findInClaude(context3) {
       return {};
     }
   };
-  const settings3 = read2(home.settings);
-  const [older, connectors, credentials] = [read2(import_node_path34.default.join(home.root, ".claude.json")), read2(home.connectors), read2(home.credentials)];
-  const [marketplaces, installed3] = [read2(home.knownMarketplaces), read2(home.installedPlugins)];
+  const settings3 = read(home.settings);
+  const [older, connectors, credentials] = [read(import_node_path36.default.join(home.root, ".claude.json")), read(home.connectors), read(home.credentials)];
+  const installed3 = read(home.installedPlugins);
+  const marketplaces = marketplacesOf(home, installed3, failed2);
   const all2 = { ...connectors, mcpServers: { ...objectOf(connectors.mcpServers), ...objectOf(older.mcpServers) } };
   const files3 = await places().then((all3) => findFiles(context3, all3, failed2)).catch((error) => {
     failed2(home.root, error);
@@ -65500,14 +65665,14 @@ async function findInClaude(context3) {
 
 // ../packages/host/main/sources/codex.ts
 var import_node_fs31 = __toESM(require("node:fs"), 1);
-var import_node_path36 = __toESM(require("node:path"), 1);
+var import_node_path38 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_json_settings();
 init_manifest_file();
 
 // ../packages/host/main/sources/codex-form.ts
 var import_node_fs30 = __toESM(require("node:fs"), 1);
-var import_node_path35 = __toESM(require("node:path"), 1);
+var import_node_path37 = __toESM(require("node:path"), 1);
 var import_smol_toml = __toESM(require_dist2(), 1);
 var import_yaml2 = __toESM(require_dist(), 1);
 init_found();
@@ -65627,17 +65792,17 @@ ${(textOf2(role.developer_instructions) ?? description ?? "").trim()}
 }
 async function roleFiles(folder) {
   const entries3 = await import_node_fs30.default.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => []);
-  return entries3.filter((entry) => entry.isFile() && entry.name.endsWith(".toml")).map((entry) => import_node_path35.default.join(entry.parentPath, entry.name)).sort();
+  return entries3.filter((entry) => entry.isFile() && entry.name.endsWith(".toml")).map((entry) => import_node_path37.default.join(entry.parentPath, entry.name)).sort();
 }
 
 // ../packages/host/main/sources/codex.ts
 init_found();
 var codexFolders = () => {
   const { root, skills: skills2 } = codexHome();
-  return [{ root, kinds: { skills: "skill", plugins: "plugin" } }, { root: import_node_path36.default.dirname(skills2[0]), kinds: { skills: "skill" } }];
+  return [{ root, kinds: { skills: "skill", plugins: "plugin" } }, { root: import_node_path38.default.dirname(skills2[0]), kinds: { skills: "skill" } }];
 };
 var isFolder = (at2) => import_node_fs31.default.statSync(at2, { throwIfNoEntry: false })?.isDirectory() === true;
-var foldersIn = async (folder) => (await import_node_fs31.default.promises.readdir(folder).catch(() => [])).filter((name) => isFolder(import_node_path36.default.join(folder, name)));
+var foldersIn = async (folder) => (await import_node_fs31.default.promises.readdir(folder).catch(() => [])).filter((name) => isFolder(import_node_path38.default.join(folder, name)));
 async function skills(config, stays) {
   const choices = objectOf(config.skills).config;
   const off = (Array.isArray(choices) ? choices : []).filter((choice) => isObject(choice) && choice.enabled === false);
@@ -65646,14 +65811,14 @@ async function skills(config, stays) {
     for (const place of await entries2("skill", folder, bridgeHome().skills)) {
       if (place.id.startsWith(".") || !isFolder(place.from)) continue;
       if (all2.has(place.id)) stays.push(`the skill ${place.id} in ${folder}: there is another one with this name`);
-      else all2.set(place.id, { ...place, off: off.some((one) => one.name === place.id || typeof one.path === "string" && !import_node_path36.default.relative(place.from, import_node_path36.default.dirname(one.path))) });
+      else all2.set(place.id, { ...place, off: off.some((one) => one.name === place.id || typeof one.path === "string" && !import_node_path38.default.relative(place.from, import_node_path38.default.dirname(one.path))) });
     }
   }
   return [...all2.values()];
 }
 function instructions() {
   for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
-    const file = import_node_path36.default.join(codexHome().root, name);
+    const file = import_node_path38.default.join(codexHome().root, name);
     if (import_node_fs31.default.existsSync(file) && import_node_fs31.default.readFileSync(file, "utf8").trim()) return [instructionsAt(file, "AGENTS.md")];
   }
   return [];
@@ -65661,7 +65826,7 @@ function instructions() {
 async function agents(config, failed2) {
   const home = codexHome();
   const all2 = /* @__PURE__ */ new Map();
-  const declared2 = /* @__PURE__ */ new Set();
+  const declared3 = /* @__PURE__ */ new Set();
   const add = (name, file, role) => {
     try {
       const whole = { ...role, ...file ? readToml(file) : {} };
@@ -65673,16 +65838,16 @@ async function agents(config, failed2) {
   };
   for (const [name, role] of Object.entries(objectOf(config.agents))) {
     if (!isObject(role)) continue;
-    const file = typeof role.config_file === "string" ? import_node_path36.default.resolve(home.root, role.config_file) : void 0;
-    if (file) declared2.add(file);
+    const file = typeof role.config_file === "string" ? import_node_path38.default.resolve(home.root, role.config_file) : void 0;
+    if (file) declared3.add(file);
     add(name, file, role);
   }
-  for (const file of await roleFiles(home.agents)) if (!declared2.has(file)) add(import_node_path36.default.basename(file, ".toml"), file, {});
+  for (const file of await roleFiles(home.agents)) if (!declared3.has(file)) add(import_node_path38.default.basename(file, ".toml"), file, {});
   return [...all2.values()];
 }
 function findAgents({ mark }, all2) {
   return all2.map(({ name, description, text: text7, notes }) => {
-    const to = import_node_path36.default.join(bridgeHome().agents, `${name.replace(/[^\p{L}\p{N}._-]+/gu, "-")}.md`);
+    const to = import_node_path38.default.join(bridgeHome().agents, `${name.replace(/[^\p{L}\p{N}._-]+/gu, "-")}.md`);
     return {
       kind: "agent",
       id: name,
@@ -65692,7 +65857,7 @@ function findAgents({ mark }, all2) {
       theirs: mark(text7),
       ours: import_node_fs31.default.existsSync(to) ? mark(isFolder(to) ? "" : import_node_fs31.default.readFileSync(to, "utf8")) : void 0,
       async take() {
-        await import_node_fs31.default.promises.mkdir(import_node_path36.default.dirname(to), { recursive: true });
+        await import_node_fs31.default.promises.mkdir(import_node_path38.default.dirname(to), { recursive: true });
         await import_node_fs31.default.promises.writeFile(`${to}.part`, text7);
         await import_node_fs31.default.promises.rename(`${to}.part`, to);
         return mark(text7);
@@ -65709,7 +65874,7 @@ async function pluginLists(config) {
     const local = entry.source_type === "local";
     put(marketplaces, name, {
       source: local ? { source: "directory", path: entry.source } : { source: "git", url: entry.source, ...entry.ref ? { ref: entry.ref } : {} },
-      installLocation: local ? entry.source : import_node_path36.default.join(home.marketplaces, name),
+      installLocation: local ? entry.source : import_node_path38.default.join(home.marketplaces, name),
       lastUpdated: entry.last_updated ?? ""
     });
   }
@@ -65717,12 +65882,12 @@ async function pluginLists(config) {
   const enabledPlugins = {};
   const { _default: usual, ...choices } = objectOf(config.plugins);
   for (const marketplace of await foldersIn(home.pluginCache)) {
-    for (const name of await foldersIn(import_node_path36.default.join(home.pluginCache, marketplace))) {
-      const folder = import_node_path36.default.join(home.pluginCache, marketplace, name);
+    for (const name of await foldersIn(import_node_path38.default.join(home.pluginCache, marketplace))) {
+      const folder = import_node_path38.default.join(home.pluginCache, marketplace, name);
       const versions2 = await foldersIn(folder);
       const version2 = versions2.includes("local") ? "local" : versions2.sort(byVersion.compare).at(-1);
       if (!version2) continue;
-      const installPath = import_node_path36.default.join(folder, version2);
+      const installPath = import_node_path38.default.join(folder, version2);
       const manifest = objectOf(await pluginManifestObjectAsync(installPath).catch(() => null));
       const id = `${name}@${marketplace}`;
       put(plugins, id, [{ scope: "user", installPath, version: version2 === "local" ? manifest.version ?? version2 : version2 }]);
@@ -65736,8 +65901,8 @@ function whatStays(config) {
   const has = (...names2) => names2.some((name) => config[name] !== void 0);
   const { root } = codexHome();
   return [
-    ...isFolder(import_node_path36.default.join(root, "rules")) ? ["the rules about commands (rules)"] : [],
-    ...isFolder(import_node_path36.default.join(root, "prompts")) ? ["the old prompts (prompts)"] : [],
+    ...isFolder(import_node_path38.default.join(root, "rules")) ? ["the rules about commands (rules)"] : [],
+    ...isFolder(import_node_path38.default.join(root, "prompts")) ? ["the old prompts (prompts)"] : [],
     ...has("approval_policy", "sandbox_mode", "permissions", "default_permissions") ? ["the permissions and the sandbox"] : [],
     ...has("developer_instructions", "model_instructions_file") ? ["the instructions in config.toml"] : [],
     ...has("notify") ? ["the notify command"] : []
@@ -65749,7 +65914,7 @@ async function findInCodex(context3) {
   const failed2 = (file, error) => {
     unreadable.push({ file, error: error instanceof Error ? error.message : String(error) });
   };
-  const read2 = (file, how) => {
+  const read = (file, how) => {
     try {
       return how(file);
     } catch (error) {
@@ -65757,11 +65922,11 @@ async function findInCodex(context3) {
       return {};
     }
   };
-  const config = read2(home.config, readToml);
+  const config = read(home.config, readToml);
   const stays = whatStays(config);
   const { state, ...inConfig } = objectOf(config.hooks);
   const { hooks, about, unknown } = hooksOf2(
-    [{ file: home.hooks, hooks: objectOf(read2(home.hooks, readJsonObject).hooks) }, { file: home.config, hooks: inConfig }],
+    [{ file: home.hooks, hooks: objectOf(read(home.hooks, readJsonObject).hooks) }, { file: home.config, hooks: inConfig }],
     objectOf(state)
   );
   stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in Bridge has such an event`));
@@ -65796,9 +65961,9 @@ init_ledger();
 
 // ../packages/host/main/sources/lock.ts
 var import_node_fs32 = __toESM(require("node:fs"), 1);
-var import_node_path37 = __toESM(require("node:path"), 1);
+var import_node_path39 = __toESM(require("node:path"), 1);
 var import_node_crypto21 = require("node:crypto");
-var import_promises13 = require("node:timers/promises");
+var import_promises12 = require("node:timers/promises");
 init_bridge_home();
 var BEAT_MS = 2e3;
 var DEAD_MS = 2e4;
@@ -65829,10 +65994,10 @@ function removeDead(file) {
   return dead;
 }
 async function withSourcesLock(run2) {
-  const file = import_node_path37.default.join(bridgeHome().root, "sources.lock");
+  const file = import_node_path39.default.join(bridgeHome().root, "sources.lock");
   const mine = (0, import_node_crypto21.randomUUID)();
   const held = () => textOf3(file) === mine;
-  await import_node_fs32.default.promises.mkdir(import_node_path37.default.dirname(file), { recursive: true });
+  await import_node_fs32.default.promises.mkdir(import_node_path39.default.dirname(file), { recursive: true });
   const since = Date.now();
   for (; ; ) {
     try {
@@ -65842,7 +66007,7 @@ async function withSourcesLock(run2) {
       if (!["EEXIST", "EPERM", "EBUSY"].includes(errorCode(error) ?? "")) throw error;
       if (removeDead(file)) continue;
       if (!import_node_fs32.default.existsSync(file) && Date.now() - since > DEAD_MS) throw error;
-      await (0, import_promises13.setTimeout)(200);
+      await (0, import_promises12.setTimeout)(200);
     }
   }
   const beat = setInterval(() => {
@@ -65859,7 +66024,7 @@ async function withSourcesLock(run2) {
 // ../packages/host/main/sources/moved-paths.ts
 var import_node_fs33 = __toESM(require("node:fs"), 1);
 var import_node_os7 = __toESM(require("node:os"), 1);
-var import_node_path38 = __toESM(require("node:path"), 1);
+var import_node_path40 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_found();
 var escaped = (text7) => text7.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65867,12 +66032,12 @@ function homes(folder) {
   const parts = folder.split(/[\\/]+/);
   const below = (from, rest) => [from, ...rest.map(escaped)].join("[\\\\/]+");
   const drive = /^([a-z]):$/i.exec(parts[0]);
-  const names2 = import_node_path38.default.relative(import_node_os7.default.homedir(), folder) ? [] : ["~", ...["HOME", "USERPROFILE"].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`])];
+  const names2 = import_node_path40.default.relative(import_node_os7.default.homedir(), folder) ? [] : ["~", ...["HOME", "USERPROFILE"].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`])];
   return [below(escaped(parts[0]), parts.slice(1)), ...drive ? [below(`(?:/mnt)?/${drive[1]}`, parts.slice(1))] : [], ...names2.map(escaped)].join("|");
 }
-var mentions = (text7, root) => text7.matchAll(new RegExp(`(?<![\\w.~$%-])(${homes(import_node_path38.default.dirname(root))})(["']?)([\\\\/]+)${escaped(import_node_path38.default.basename(root))}(?![\\w-]|\\.\\w)`, process.platform === "win32" ? "gi" : "g"));
+var mentions = (text7, root) => text7.matchAll(new RegExp(`(?<![\\w.~$%-])(${homes(import_node_path40.default.dirname(root))})(["']?)([\\\\/]+)${escaped(import_node_path40.default.basename(root))}(?![\\w-]|\\.\\w)`, process.platform === "win32" ? "gi" : "g"));
 function* placesIn(text7, { root, kinds }, there) {
-  const name = import_node_path38.default.basename(root);
+  const name = import_node_path40.default.basename(root);
   if (!text7.includes(name)) return;
   for (const match of mentions(text7, root)) {
     const from = match.index + match[0].length;
@@ -65883,7 +66048,7 @@ function* placesIn(text7, { root, kinds }, there) {
       const said2 = tail3.slice(0, tail3.search(stop)).replace(/[\\/]+$/, "");
       const parts = said2.split(/[\\/]+/).filter(Boolean);
       if (!/^[\\/]/.test(said2) || parts.length < 2 || !Object.hasOwn(kinds, parts[0]) || parts.includes("..")) continue;
-      if (!import_node_fs33.default.existsSync(import_node_path38.default.join(there, ...parts))) continue;
+      if (!import_node_fs33.default.existsSync(import_node_path40.default.join(there, ...parts))) continue;
       found = { ...place, end: from + said2.length, parts };
       break;
     }
@@ -65914,21 +66079,21 @@ function ledInto(value2, folders) {
   }
   return { needs: [...needs], ...leadsBack ? { leadsBack } : {} };
 }
-var namedIn = (content, { root }) => content.includes(import_node_path38.default.basename(root)) && !content.includes(0) && !mentions(content.toString("utf8"), root).next().done;
+var namedIn = (content, { root }) => content.includes(import_node_path40.default.basename(root)) && !content.includes(0) && !mentions(content.toString("utf8"), root).next().done;
 function movedText(text7, folder) {
   const root = bridgeHome().root;
-  const beside = import_node_path38.default.dirname(root) === import_node_path38.default.dirname(folder.root);
+  const beside = import_node_path40.default.dirname(root) === import_node_path40.default.dirname(folder.root);
   let out = "";
   let end = 0;
   for (const place of placesIn(text7, folder, root)) {
     if (!place.parts) continue;
     const quoted = place.start === 0 || place.quote !== "" || /["'`]/.test(text7[place.start - 1]);
-    if (beside) out += text7.slice(end, place.name) + import_node_path38.default.basename(root);
+    if (beside) out += text7.slice(end, place.name) + import_node_path40.default.basename(root);
     else if (quoted || !/\s/.test(root)) {
       const slashes = text7.slice(place.start, place.end).includes("/");
       out += text7.slice(end, place.start) + (slashes ? root.replaceAll("\\", "/") : root) + place.quote;
     } else continue;
-    end = place.name + import_node_path38.default.basename(folder.root).length;
+    end = place.name + import_node_path40.default.basename(folder.root).length;
   }
   return out + text7.slice(end);
 }
@@ -66043,8 +66208,8 @@ function takeFromSource(source, keys, progress = () => {
 
 // ../packages/host/main/sources/offer.ts
 async function toChoose(source) {
-  const list = await listSource(source);
-  return { left: list.items.filter(({ state }) => state === "new").length, list };
+  const list2 = await listSource(source);
+  return { left: list2.items.filter(({ state }) => state === "new").length, list: list2 };
 }
 async function offerFrom(source, firstUse = false) {
   const { offered, left, fresh } = readLedger(source);
@@ -66118,30 +66283,27 @@ function registerMonitorsIPC() {
 init_host_compat();
 var import_path31 = __toESM(require("path"), 1);
 var import_fs28 = __toESM(require("fs"), 1);
-var import_promises15 = require("timers/promises");
+var import_promises14 = require("timers/promises");
 init_known_store();
 
 // ../packages/host/main/ipc/plugins/plugin-metadata.ts
+init_hook_declarations();
+init_plugin_files();
 init_manifest_file();
 function fields3(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
 function pluginMetadata(dir) {
-  const file = pluginFileReader(dir);
-  const read2 = (relative) => fields3(file(relative));
-  const found = findPluginManifest(dir, file);
-  const primary = found && !found.error ? found.manifest : void 0;
-  const manifest = primary ?? read2("plugin.json");
-  let servers = Object.keys(fields3(manifest?.mcpServers) ?? {});
-  if (!servers.length) servers = Object.keys(fields3(read2(".mcp.json")?.mcpServers) ?? {});
-  let hooks = fields3(manifest?.hooks);
-  if (!hooks || !Object.keys(hooks).length) {
-    for (const name of [...primary ? ["plugin.json"] : [], "hooks.json", ".claude-plugin/hooks.json", "hooks/hooks.json"]) {
-      hooks = fields3(read2(name)?.hooks);
-      if (hooks && Object.keys(hooks).length) break;
-    }
+  const read = pluginFileReader(dir);
+  const own = pluginManifestObject(dir, read);
+  const manifest = own ?? fields3(read("plugin.json"));
+  const servers = /* @__PURE__ */ new Set();
+  const declared3 = manifest?.mcpServers;
+  for (const item of [".mcp.json", ...Array.isArray(declared3) ? declared3 : [declared3]]) {
+    const list2 = fields3(typeof item === "string" ? safeResolve(dir, item) && read(item.replace(/^\.\//, "")) : item);
+    for (const name of Object.keys(fields3(list2?.mcpServers) ?? list2 ?? {})) servers.add(name);
   }
-  return { manifest, servers, hooks, primary };
+  return { manifest, servers: [...servers], hooks: collectPluginHooks(dir, manifest ?? {}, read), primary: own };
 }
 function* hookGroups(hooks) {
   for (const [event, groups] of Object.entries(hooks ?? {})) {
@@ -66165,101 +66327,67 @@ var import_path30 = __toESM(require("path"), 1);
 var import_fs27 = __toESM(require("fs"), 1);
 init_frontmatter();
 init_installed();
+init_effective_manifest();
 init_manifest_file();
+init_marketplace_file();
 init_json_file();
-function countPluginContents(pluginDir, { marketplaceRoot, declared: declared2 } = {}) {
+init_plugin_files();
+function countPluginContents(pluginDir, { marketplaceRoot, declared: entry } = {}) {
   const counts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 };
   if (!pluginDir || !import_fs27.default.existsSync(pluginDir)) {
-    counts.lspServers = countPluginLspServers(declared2, "", void 0);
+    counts.lspServers = countPluginLspServers(entry, "", void 0);
     return counts;
   }
   try {
-    let countMdFiles2 = function(dir) {
-      let n = 0;
-      if (!import_fs27.default.existsSync(dir)) return 0;
-      for (const e of import_fs27.default.readdirSync(dir, { withFileTypes: true })) {
-        if (e.isDirectory()) n += countMdFiles2(import_path30.default.join(dir, e.name));
-        else if (e.name.endsWith(".md")) n++;
-      }
-      return n;
-    }, countSkillsRecursive2 = function(dir) {
-      let n = 0;
-      if (!import_fs27.default.existsSync(dir)) return 0;
-      for (const e of import_fs27.default.readdirSync(dir, { withFileTypes: true })) {
-        const full = import_path30.default.join(dir, e.name);
-        if (e.isDirectory()) {
-          n += countSkillsRecursive2(full);
-        } else if (e.isFile()) {
-          if (e.name.toLowerCase() === "skill.md") n++;
-        }
-      }
-      return n;
-    };
-    var countMdFiles = countMdFiles2, countSkillsRecursive = countSkillsRecursive2;
     const isSameAsMarketplaceRoot = !!marketplaceRoot && import_path30.default.resolve(pluginDir) === import_path30.default.resolve(marketplaceRoot);
     const hasPluginJson = hasPluginManifest(pluginDir);
-    const hasMarketplaceJson = findMarketplaceFile(pluginDir) !== void 0;
+    const hasMarketplaceJson = marketplaceFiles(pluginDir).length > 0;
     if (!hasPluginJson && hasMarketplaceJson && !isSameAsMarketplaceRoot) {
       counts.isBrokenMarketplace = true;
-      try {
-        const raw = import_fs27.default.readFileSync(findMarketplaceFile(pluginDir) ?? "", "utf-8");
-        const m2 = JSON.parse(raw);
-        if (Array.isArray(m2?.plugins)) counts.subPluginTotal = m2.plugins.length;
-        if (typeof m2?.name === "string") counts.nestedMarketplaceName = m2.name;
-        if (counts.nestedMarketplaceName && counts.subPluginTotal !== void 0) {
-          const suffix = `@${counts.nestedMarketplaceName}`;
-          counts.subPluginInstalled = Object.keys(installedPluginRows()).filter((id) => id.endsWith(suffix)).length;
-        }
-      } catch {
+      const nested = readMarketplace(pluginDir);
+      if (nested) counts.subPluginTotal = nested.plugins.length;
+      if (typeof nested?.name === "string") {
+        counts.nestedMarketplaceName = nested.name;
+        counts.subPluginInstalled = Object.keys(installedPluginRows()).filter((id) => id.endsWith(`@${nested.name}`)).length;
       }
       return counts;
     }
-    counts.commands = countMdFiles2(import_path30.default.join(pluginDir, "commands"));
-    counts.agents = countMdFiles2(import_path30.default.join(pluginDir, "agents"));
-    if (import_fs27.default.existsSync(import_path30.default.join(pluginDir, "SKILL.md"))) counts.skills = 1;
-    const skillsDir = import_path30.default.join(pluginDir, "skills");
-    if (import_fs27.default.existsSync(skillsDir)) {
-      counts.skills += countSkillsRecursive2(skillsDir);
-      for (const e of import_fs27.default.readdirSync(skillsDir, { withFileTypes: true })) {
-        if (e.isFile() && e.name.endsWith(".md") && e.name.toUpperCase() !== "README.MD") {
-          counts.skills++;
-        }
-      }
-    }
     const { manifest: m, primary, servers, hooks } = pluginMetadata(pluginDir);
+    const declared3 = (field2, folder) => field2 === void 0 ? [folder] : manifestPathRefs(field2);
+    const markdown = (name) => name.endsWith(".md");
+    counts.commands = filesOf3(pluginDir, declared3(m?.commands, "commands"), markdown).size + namedEntries(m?.commands);
+    counts.agents = filesOf3(pluginDir, declared3(m?.agents, "agents"), markdown).size;
+    const skillRefs = pluginSkillRefs(pluginDir, m ?? {});
+    counts.skills = filesOf3(pluginDir, skillRefs, (name) => name.toLowerCase() === "skill.md").size;
+    if (skillRefs.includes("skills")) {
+      counts.skills += filesOf3(pluginDir, ["skills"], (name, depth) => depth === 0 && markdown(name) && !/^(?:readme|skill)\.md$/i.test(name)).size;
+    }
     counts.mcpServers = servers.length;
     for (const group of hookGroups(hooks)) counts.hooks += group.handlers.length;
-    const spec = primary || typeof m?.lspServers === "object" ? m?.lspServers : void 0;
-    counts.lspServers = countPluginLspServers(declared2, pluginDir, spec);
-    try {
-      if (m) {
-        const addPaths = (field2) => {
-          if (!field2) return [];
-          if (typeof field2 === "string") return [field2];
-          if (Array.isArray(field2)) return field2.filter((x) => typeof x === "string");
-          if (typeof field2 === "object") return Object.keys(field2);
-          return [];
-        };
-        const resolvePath = (rel) => import_path30.default.isAbsolute(rel) ? rel : import_path30.default.join(pluginDir, rel);
-        for (const rel of addPaths(m?.commands)) {
-          const p = resolvePath(rel);
-          if (import_fs27.default.existsSync(p)) counts.commands += import_fs27.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
-        }
-        for (const rel of addPaths(m?.agents)) {
-          const p = resolvePath(rel);
-          if (import_fs27.default.existsSync(p)) counts.agents += import_fs27.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
-        }
-        for (const rel of addPaths(m?.skills)) {
-          const p = resolvePath(rel);
-          if (import_fs27.default.existsSync(p)) counts.skills += import_fs27.default.statSync(p).isDirectory() ? countSkillsRecursive2(p) : 1;
-        }
-      }
-    } catch {
-    }
+    counts.lspServers = countPluginLspServers(entry, pluginDir, primary || typeof m?.lspServers === "object" ? m?.lspServers : void 0);
   } catch (error) {
     console.warn(`[plugins] the contents of ${pluginDir} were not counted: ${error.message}`);
   }
   return counts;
+}
+function filesOf3(root, refs, accept) {
+  const files3 = /* @__PURE__ */ new Set();
+  const walk2 = (dir, depth) => {
+    for (const entry of import_fs27.default.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk2(import_path30.default.join(dir, entry.name), depth + 1);
+      else if (entry.isFile() && accept(entry.name, depth)) files3.add(import_path30.default.join(dir, entry.name));
+    }
+  };
+  for (const ref2 of refs) {
+    const place = safeResolve(root, ref2);
+    const stat2 = place ? import_fs27.default.statSync(place, { throwIfNoEntry: false }) : void 0;
+    if (stat2?.isDirectory()) walk2(place, 0);
+    else if (stat2?.isFile()) files3.add(place);
+  }
+  return files3;
+}
+function namedEntries(field2) {
+  return [field2].flat().reduce((sum, item) => sum + (item && typeof item === "object" ? Object.keys(item).length : 0), 0);
 }
 function countPluginLspServers(entry, pluginDir, spec) {
   if (pluginDir && import_fs27.default.existsSync(pluginDir)) {
@@ -66273,9 +66401,9 @@ function countPluginLspServers(entry, pluginDir, spec) {
       if (lsp && typeof lsp === "object" && !Array.isArray(lsp)) return Object.keys(lsp).length;
     }
   }
-  const declared2 = entry?.lspServers;
-  if (Array.isArray(declared2)) return declared2.length;
-  return declared2 && typeof declared2 === "object" ? Object.keys(declared2).length : 0;
+  const declared3 = entry?.lspServers;
+  if (Array.isArray(declared3)) return declared3.length;
+  return declared3 && typeof declared3 === "object" ? Object.keys(declared3).length : 0;
 }
 function listPluginContents(pluginDir) {
   const out = { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] };
@@ -66350,7 +66478,7 @@ function listPluginContents(pluginDir) {
 // ../packages/host/main/ipc/plugins/handlers-content.ts
 init_installed();
 init_manifest_file();
-init_json_file();
+init_marketplace_file();
 function registerContentHandlers() {
   ipcMain.handle("plugins:get-contents", (_event, pluginDir) => {
     if (typeof pluginDir !== "string" || !pluginDir) return null;
@@ -66366,27 +66494,25 @@ function registerContentHandlers() {
       const catalogues = /* @__PURE__ */ new Map();
       const declaredEntry = (marketplace, name) => {
         if (!catalogues.has(marketplace)) {
-          const root = known2[marketplace]?.installLocation;
-          const mkt = root ? readPluginJson(findMarketplaceFile(root)) : null;
-          catalogues.set(marketplace, Array.isArray(mkt?.plugins) ? mkt.plugins : []);
+          catalogues.set(marketplace, readMarketplace(known2[marketplace]?.installLocation)?.plugins ?? []);
         }
         return catalogues.get(marketplace)?.find((p) => p?.name === name) ?? null;
       };
       const rows2 = [];
       for (const [key2, entries3] of Object.entries(plugins)) {
-        await (0, import_promises15.setImmediate)();
+        await (0, import_promises14.setImmediate)();
         const [name = "", marketplace] = key2.split("@");
-        const declared2 = marketplace ? declaredEntry(marketplace, name) : null;
+        const declared3 = marketplace ? declaredEntry(marketplace, name) : null;
         const entry = entries3[0];
         let description = "";
         let rawDeps = null;
         if (entry?.installPath) {
-          const manifest = readPluginJson(findPluginManifest(entry.installPath)?.file);
+          const manifest = findPluginManifest(entry.installPath)?.manifest;
           description = manifest?.description || "";
           rawDeps = manifest?.dependencies;
-          if (!description && declared2) {
-            description = declared2.description || "";
-            if (!rawDeps) rawDeps = declared2.dependencies;
+          if (!description && declared3) {
+            description = declared3.description || "";
+            if (!rawDeps) rawDeps = declared3.dependencies;
           }
         }
         const installPath = entry?.installPath || "";
@@ -66405,7 +66531,7 @@ function registerContentHandlers() {
             }
           }
         }
-        const counts = countPluginContents(contentDir, { declared: declared2 });
+        const counts = countPluginContents(contentDir, { declared: declared3 });
         const depList = [];
         if (Array.isArray(rawDeps)) {
           for (const rawDep of rawDeps) {
@@ -66563,12 +66689,13 @@ function registerOptionsHandlers(reloadRuntime) {
 init_host_compat();
 var import_path32 = __toESM(require("path"), 1);
 var import_fs29 = __toESM(require("fs"), 1);
-var import_promises16 = require("timers/promises");
+var import_promises15 = require("timers/promises");
 init_known_store();
-init_json_file();
+init_source();
 init_page_events();
 init_installed();
 init_manifest_file();
+init_marketplace_file();
 function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
   const key2 = `${p.name}@${marketplace}`;
   const installPath = installed3[key2]?.[0]?.installPath;
@@ -66598,7 +66725,7 @@ function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
       ...typeof p.source === "string" ? { declaredSourcePath: p.source } : {}
     };
   }
-  const manifest = pluginDir ? readPluginJson(findPluginManifest(pluginDir)?.file) : null;
+  const manifest = pluginDir ? findPluginManifest(pluginDir)?.manifest : null;
   let keywords = Array.isArray(manifest?.keywords) ? manifest.keywords : [];
   if (!keywords.length && Array.isArray(p.keywords)) keywords = p.keywords;
   if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords];
@@ -66619,25 +66746,21 @@ function registerBrowseHandlers() {
   ipcMain.handle("plugins:browse-marketplace", async (event, marketplaceName) => {
     try {
       let scanPluginDir2 = function(dir, pluginDirName) {
-        const manifestPath = findPluginManifest(dir)?.file ?? "";
+        const manifest = findPluginManifest(dir)?.manifest;
         const commandsDir = import_path32.default.join(dir, "commands");
-        const hasManifest = import_fs29.default.existsSync(manifestPath);
         const hasCommands = import_fs29.default.existsSync(commandsDir) && import_fs29.default.statSync(commandsDir).isDirectory();
-        if (!hasManifest && !hasCommands) return;
+        if (!manifest && !hasCommands) return;
         let name = pluginDirName;
         let version2 = "";
         let description = "";
         let author = "";
         let keywords = [];
-        if (hasManifest) {
-          const manifest = readPluginJson(manifestPath);
-          if (manifest) {
-            name = manifest.name || pluginDirName;
-            version2 = manifest.version || "";
-            description = manifest.description || "";
-            author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
-            keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
-          }
+        if (manifest) {
+          name = manifest.name || pluginDirName;
+          version2 = manifest.version || "";
+          description = manifest.description || "";
+          author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
+          keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
         }
         const key2 = `${name}@${marketplaceName}`;
         const counts = countPluginContents(dir, { marketplaceRoot: baseDir });
@@ -66667,16 +66790,16 @@ function registerBrowseHandlers() {
       const installedPluginsMap = installedPluginRows();
       const installedKeys = new Set(Object.keys(installedPluginsMap));
       const results = [];
-      const mktData = readPluginJson(findMarketplaceFile(baseDir));
+      const mktData = readMarketplace(baseDir);
       if (mktData) {
         try {
-          if (Array.isArray(mktData.plugins)) {
-            const plugins = marketplaceEntries(mktData);
+          if (mktData.plugins.length) {
+            const { plugins } = mktData;
             const total2 = plugins.length;
             const progress = (done, current2) => emitPageEvent(event.sender, "plugins:browse-progress", { marketplace: marketplaceName, done, total: total2, current: current2 });
             for (const [index, p] of plugins.entries()) {
               if (index % 16 === 0) progress(index, p.name);
-              await (0, import_promises16.setImmediate)();
+              await (0, import_promises15.setImmediate)();
               results.push(declaredPluginRow(p, marketplaceName, baseDir, mktData.owner?.name, installedPluginsMap));
             }
             progress(total2, null);
@@ -66695,7 +66818,7 @@ function registerBrowseHandlers() {
       if (!import_fs29.default.existsSync(scanDir)) return results;
       const entries3 = import_fs29.default.readdirSync(scanDir, { withFileTypes: true }).filter((e) => e.isDirectory());
       for (const entry of entries3) {
-        await (0, import_promises16.setImmediate)();
+        await (0, import_promises15.setImmediate)();
         const entryPath = import_path32.default.join(scanDir, entry.name);
         const hasManifest = hasPluginManifest(entryPath);
         const hasCommands = import_fs29.default.existsSync(import_path32.default.join(entryPath, "commands"));
@@ -66721,23 +66844,18 @@ function registerBrowseHandlers() {
   ipcMain.handle("plugins:browse-nested-marketplace", async (_event, pluginPath) => {
     try {
       if (!pluginPath || !import_fs29.default.existsSync(pluginPath)) return [];
-      const mktData = readPluginJson(findMarketplaceFile(pluginPath));
+      const mktData = readMarketplace(pluginPath);
       if (!mktData) return [];
-      const nestedName = typeof mktData?.name === "string" ? mktData.name : import_path32.default.basename(pluginPath);
-      const plugins = Array.isArray(mktData?.plugins) ? mktData.plugins : [];
+      const nestedName = typeof mktData.name === "string" ? mktData.name : import_path32.default.basename(pluginPath);
       const installed3 = installedPluginRows();
       const installedKeys = new Set(Object.keys(installed3));
       const results = [];
-      for (const p of plugins) {
-        await (0, import_promises16.setImmediate)();
-        const name = p.name || "unknown";
-        let childDir = null;
-        const src = p.source;
-        if (typeof src === "string") childDir = import_path32.default.isAbsolute(src) ? src : import_path32.default.join(pluginPath, src);
-        else if (src && typeof src === "object" && src.source === "directory" && typeof src.path === "string") {
-          childDir = import_path32.default.isAbsolute(src.path) ? src.path : import_path32.default.join(pluginPath, src.path);
-        }
-        if (!childDir || !import_fs29.default.existsSync(childDir)) {
+      for (const p of mktData.plugins) {
+        await (0, import_promises15.setImmediate)();
+        const name = p.name;
+        const source = p.source === void 0 ? void 0 : pluginSource(p, pluginPath);
+        let childDir = source?.kind === "local" ? source.dir : null;
+        if (!childDir) {
           const guess = import_path32.default.join(pluginPath, "plugins", name);
           if (import_fs29.default.existsSync(guess)) childDir = guess;
         }
@@ -66771,10 +66889,17 @@ function registerBrowseHandlers() {
 }
 
 // ../packages/host/main/ipc/plugins/handlers-source.ts
+var import_fs30 = __toESM(require("fs"), 1);
 init_host_compat();
+init_installed();
 init_known_store();
+init_source();
 function registerSourceHandlers(reloadMcp) {
-  ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => declaredFiles(name, marketplace, { download: false }).then((files3) => files3.source, () => null));
+  ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => declaredFiles(name, marketplace, { download: false }).then((files3) => files3.source, (error) => {
+    const copy = installedPluginDir(`${name}@${marketplace}`);
+    if (copy && import_fs30.default.existsSync(copy)) return copy;
+    throw error;
+  }));
   ipcMain.handle("plugins:sync-cache", async (_event, name, marketplace) => {
     const files3 = await declaredFiles(name, marketplace);
     const { version: version2, cacheDir } = await installPluginCache({ name, marketplace, ...files3, preserveEnabled: true });
@@ -66786,7 +66911,7 @@ function registerSourceHandlers(reloadMcp) {
       const catalog = new PluginCatalog();
       const base = catalog.root(marketplace);
       if (!base) return { ok: false, error: "Marketplace not found" };
-      const plugin = catalog.entry(pluginName, marketplace);
+      const plugin = catalog.listed(pluginName, marketplace);
       if (!plugin) return { ok: false, error: "Plugin no longer listed" };
       const result = await resolvePluginSource(plugin, marketplace, base);
       return result.dir ? { ok: true } : { ok: false, error: result.error ?? "Source unavailable" };
@@ -66852,8 +66977,8 @@ var CompatibilityReports = class {
     if (ask.read !== "ready") while (!kept2.current) await this.read(kept2);
     return kept2.current && kept2.read ? this.answer(kept2.read, ask.version) : { reading: true };
   }
-  answer(read2, version2) {
-    const state = { ...read2, mcp: this.sources.servers().filter((server) => server.pluginName) };
+  answer(read, version2) {
+    const state = { ...read, mcp: this.sources.servers().filter((server) => server.pluginName) };
     const now = (0, import_node_crypto23.createHash)("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16);
     return now === version2 ? { version: now, unchanged: true } : { version: now, state };
   }
@@ -66928,7 +67053,7 @@ init_bridge_home();
 
 // ../packages/host/main/components/agents.ts
 var import_node_fs40 = __toESM(require("node:fs"), 1);
-var import_node_path44 = __toESM(require("node:path"), 1);
+var import_node_path46 = __toESM(require("node:path"), 1);
 init_bridge_home();
 
 // ../packages/host/main/ipc/catalog-read.ts
@@ -66957,11 +67082,11 @@ init_enabled();
 
 // ../packages/host/main/components/declared.ts
 var import_node_fs39 = __toESM(require("node:fs"), 1);
-var import_node_path43 = __toESM(require("node:path"), 1);
+var import_node_path45 = __toESM(require("node:path"), 1);
 function insidePlugin(pluginRoot, ref2) {
-  const resolved2 = import_node_path43.default.resolve(pluginRoot, ref2);
-  const relative = import_node_path43.default.relative(import_node_path43.default.resolve(pluginRoot), resolved2);
-  return relative === ".." || relative.startsWith(`..${import_node_path43.default.sep}`) || import_node_path43.default.isAbsolute(relative) ? null : resolved2;
+  const resolved2 = import_node_path45.default.resolve(pluginRoot, ref2);
+  const relative = import_node_path45.default.relative(import_node_path45.default.resolve(pluginRoot), resolved2);
+  return relative === ".." || relative.startsWith(`..${import_node_path45.default.sep}`) || import_node_path45.default.isAbsolute(relative) ? null : resolved2;
 }
 async function declaredPaths(pluginRoot, refs) {
   const found = [];
@@ -67008,7 +67133,7 @@ function present(row) {
 init_frontmatter();
 function parseAgent(file, source, content, named) {
   const fields4 = frontmatterFields(content);
-  const fileName = import_node_path44.default.basename(file);
+  const fileName = import_node_path46.default.basename(file);
   return present({
     name: named ?? fields4.text("name") ?? fileName.replace(/\.md$/i, ""),
     fileName,
@@ -67040,7 +67165,7 @@ var agentsIn = async (dir, source) => readAgents(await markdownFiles(dir), sourc
 async function pluginAgents({ name, marketplace, installPath: root }) {
   const { agents: field2 } = await readEffectivePluginManifest(root, name, marketplace);
   const source = `plugin:${name}`;
-  if (field2 === void 0) return agentsIn(import_node_path44.default.join(root, "agents"), source);
+  if (field2 === void 0) return agentsIn(import_node_path46.default.join(root, "agents"), source);
   const items = declarations(field2);
   const files3 = /* @__PURE__ */ new Set();
   for (const { path: at2, folder } of await declaredPaths(root, items))
@@ -67049,7 +67174,7 @@ async function pluginAgents({ name, marketplace, installPath: root }) {
   for (const entry of declaredEntries(root, items)) {
     const content = await entryText(entry);
     if (content === null) continue;
-    const row = parseAgent(entry.source ?? import_node_path44.default.join(root, `${entry.name}.md`), source, content, entry.name);
+    const row = parseAgent(entry.source ?? import_node_path46.default.join(root, `${entry.name}.md`), source, content, entry.name);
     rows2.push({ ...row, ...stated(entry.meta, { description: "description", model: "model", color: "color" }) });
   }
   return rows2;
@@ -67067,7 +67192,7 @@ async function scanAgents(cwd, projects) {
   const [project, user2, plugins] = await Promise.all([
     Promise.all([...projects].map((folder) => {
       const dir = projectClaudeDir(folder);
-      return dir ? agentsIn(import_node_path44.default.join(dir, "agents"), "project") : [];
+      return dir ? agentsIn(import_node_path46.default.join(dir, "agents"), "project") : [];
     })),
     agentsIn(bridgeHome().agents, "user"),
     listEnabledInstalledPlugins({ cwd: cwd ?? void 0 }).then((installed3) => Promise.all(installed3.map(pluginAgents)))
@@ -67076,7 +67201,7 @@ async function scanAgents(cwd, projects) {
 }
 
 // ../packages/host/main/components/output-styles.ts
-var import_node_path45 = __toESM(require("node:path"), 1);
+var import_node_path47 = __toESM(require("node:path"), 1);
 init_frontmatter();
 init_effective_manifest();
 init_enabled();
@@ -67089,7 +67214,7 @@ async function readStyles(files3, source) {
   const rows2 = await Promise.all(
     files3.map(async (file) => {
       const description = await descriptionOf(file);
-      return description === null ? null : { name: import_node_path45.default.basename(file, ".md"), description, path: file, source };
+      return description === null ? null : { name: import_node_path47.default.basename(file, ".md"), description, path: file, source };
     })
   );
   return rows2.filter((row) => row !== null);
@@ -67097,14 +67222,14 @@ async function readStyles(files3, source) {
 async function pluginStyles({ name, marketplace, installPath: root }) {
   const { outputStyles: field2 } = await readEffectivePluginManifest(root, name, marketplace);
   const source = `plugin:${name}`;
-  if (field2 === void 0) return readStyles(await markdownFiles(import_node_path45.default.join(root, "output-styles")), source);
+  if (field2 === void 0) return readStyles(await markdownFiles(import_node_path47.default.join(root, "output-styles")), source);
   const items = declarations(field2);
   const files3 = [];
   for (const { path: at2, folder } of await declaredPaths(root, items)) files3.push(...folder ? await markdownFiles(at2) : [at2]);
   const rows2 = await readStyles(files3, source);
   for (const entry of declaredEntries(root, items)) {
     const description = stated(entry.meta, { description: "description" }).description ?? (entry.source && await descriptionOf(entry.source)) ?? "";
-    rows2.push({ name: entry.name, description, path: entry.source ?? import_node_path45.default.join(root, `${entry.name}.md`), source });
+    rows2.push({ name: entry.name, description, path: entry.source ?? import_node_path47.default.join(root, `${entry.name}.md`), source });
   }
   return rows2;
 }
@@ -67122,7 +67247,7 @@ async function scanOutputStyles() {
 }
 
 // ../packages/host/main/components/skills.ts
-var import_node_path46 = __toESM(require("node:path"), 1);
+var import_node_path48 = __toESM(require("node:path"), 1);
 init_frontmatter();
 init_effective_manifest();
 init_enabled();
@@ -67146,37 +67271,37 @@ function parseSkill({ path: file, fileName, source, content, command }) {
     disableModelInvocation: fields4.flag("disable-model-invocation", "disableModelInvocation")
   });
 }
-async function rowsOf2(items, read2) {
-  return (await Promise.all(items.map(read2))).filter((row) => row !== null);
+async function rowsOf2(items, read) {
+  return (await Promise.all(items.map(read))).filter((row) => row !== null);
 }
 var readSkills = (files3, source) => rowsOf2(files3, async (file) => {
   const content = await readCatalogText(file);
-  return content === null ? null : parseSkill({ path: file, fileName: import_node_path46.default.basename(import_node_path46.default.dirname(file)), source, content });
+  return content === null ? null : parseSkill({ path: file, fileName: import_node_path48.default.basename(import_node_path48.default.dirname(file)), source, content });
 });
 var readCommands = (files3, source) => rowsOf2(files3, async ({ name, path: file }) => {
   const content = await readCatalogText(file);
-  return content === null ? null : parseSkill({ path: file, fileName: import_node_path46.default.basename(file), source, content, command: name });
+  return content === null ? null : parseSkill({ path: file, fileName: import_node_path48.default.basename(file), source, content, command: name });
 });
 async function ownSkills(folder, source) {
   const [skills2, commands8] = await Promise.all([
-    skillFolders(import_node_path46.default.join(folder, "skills")).then((files3) => readSkills(files3, source)),
-    commandFiles(import_node_path46.default.join(folder, "commands")).then((files3) => readCommands(files3, source))
+    skillFolders(import_node_path48.default.join(folder, "skills")).then((files3) => readSkills(files3, source)),
+    commandFiles(import_node_path48.default.join(folder, "commands")).then((files3) => readCommands(files3, source))
   ]);
   return [...skills2, ...commands8];
 }
 async function pluginCommands(root, field2, source) {
-  if (field2 === void 0) return readCommands(await commandFiles(import_node_path46.default.join(root, "commands")), source);
+  if (field2 === void 0) return readCommands(await commandFiles(import_node_path48.default.join(root, "commands")), source);
   const items = declarations(field2);
   const files3 = /* @__PURE__ */ new Map();
   for (const { path: at2, folder } of await declaredPaths(root, items)) {
-    const found = folder ? await commandFiles(at2) : [{ name: import_node_path46.default.basename(at2, ".md"), path: at2 }];
+    const found = folder ? await commandFiles(at2) : [{ name: import_node_path48.default.basename(at2, ".md"), path: at2 }];
     for (const file of found) if (!files3.has(file.path)) files3.set(file.path, file.name);
   }
   const named = await rowsOf2(declaredEntries(root, items), async (entry) => {
     const content = await entryText(entry);
     if (content === null) return null;
-    const file = entry.source ?? import_node_path46.default.join(root, `${entry.name}.md`);
-    const row = parseSkill({ path: file, fileName: import_node_path46.default.basename(file), source, content, command: entry.name });
+    const file = entry.source ?? import_node_path48.default.join(root, `${entry.name}.md`);
+    const row = parseSkill({ path: file, fileName: import_node_path48.default.basename(file), source, content, command: entry.name });
     const said2 = { description: "description", argumentHint: "argument-hint", shell: "shell", version: "version" };
     return row && { ...row, ...stated(entry.meta, said2) };
   });
@@ -67206,7 +67331,7 @@ async function scanSkills(cwd, roots) {
 
 // ../packages/host/main/ipc/skill-files.ts
 var import_path33 = __toESM(require("path"), 1);
-var import_fs30 = __toESM(require("fs"), 1);
+var import_fs31 = __toESM(require("fs"), 1);
 init_frontmatter();
 function skillSlug(name) {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/, "");
@@ -67225,7 +67350,7 @@ function refuseLinkedAncestors(directory) {
   let current2 = import_path33.default.resolve(directory);
   for (; ; ) {
     try {
-      if (import_fs30.default.lstatSync(current2).isSymbolicLink()) throw new Error("Linked skill ancestors are not writable");
+      if (import_fs31.default.lstatSync(current2).isSymbolicLink()) throw new Error("Linked skill ancestors are not writable");
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
@@ -67240,15 +67365,15 @@ function createSkillFile(roots, name, content) {
   const skillsDir = import_path33.default.join(roots.projectClaudeDir ?? roots.userDir, "skills");
   const skillDir = import_path33.default.join(skillsDir, slug);
   refuseLinkedAncestors(skillsDir);
-  import_fs30.default.mkdirSync(skillsDir, { recursive: true });
+  import_fs31.default.mkdirSync(skillsDir, { recursive: true });
   try {
-    import_fs30.default.mkdirSync(skillDir);
+    import_fs31.default.mkdirSync(skillDir);
   } catch (error) {
     if (error.code === "EEXIST") throw new Error(`Skill "${slug}" already exists`);
     throw error;
   }
   const filePath = import_path33.default.join(skillDir, "SKILL.md");
-  import_fs30.default.writeFileSync(filePath, withSkillFrontmatter(slug, content), "utf-8");
+  import_fs31.default.writeFileSync(filePath, withSkillFrontmatter(slug, content), "utf-8");
   return { name: slug, fileName: slug, path: filePath };
 }
 function deleteSkillFile(roots, skillPath) {
@@ -67257,19 +67382,19 @@ function deleteSkillFile(roots, skillPath) {
   const skillsRoots = [roots.projectClaudeDir, roots.userDir].filter((dir) => dir !== null).map((dir) => import_path33.default.resolve(dir, "skills"));
   if (import_path33.default.basename(target).toLowerCase() === "skill.md" && skillsRoots.includes(import_path33.default.dirname(parent))) {
     refuseLinkedAncestors(import_path33.default.dirname(parent));
-    if (import_fs30.default.lstatSync(parent).isSymbolicLink()) {
-      import_fs30.default.unlinkSync(parent);
+    if (import_fs31.default.lstatSync(parent).isSymbolicLink()) {
+      import_fs31.default.unlinkSync(parent);
       return;
     }
-    if (!import_fs30.default.lstatSync(target).isFile()) throw new Error("Expected a skill file");
-    import_fs30.default.rmSync(parent, { recursive: true, force: true });
+    if (!import_fs31.default.lstatSync(target).isFile()) throw new Error("Expected a skill file");
+    import_fs31.default.rmSync(parent, { recursive: true, force: true });
     return;
   }
   if (roots.projectClaudeDir && target.toLowerCase().endsWith(".md")) {
     const relative = import_path33.default.relative(import_path33.default.join(roots.projectClaudeDir, "commands"), target);
     if (relative && !import_path33.default.isAbsolute(relative) && !relative.startsWith(".." + import_path33.default.sep)) {
       refuseLinkedAncestors(parent);
-      import_fs30.default.unlinkSync(target);
+      import_fs31.default.unlinkSync(target);
       return;
     }
   }
@@ -67415,7 +67540,7 @@ function saveTabsState(tabs2, token) {
   try {
     const saved = readJsonFile(file);
     if (saved?.version === 1 && Array.isArray(saved.tabs))
-      others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list) => list.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs3 }) => ({ tokenHash: tokenHash2, tabs: tabs3 }));
+      others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list2) => list2.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs3 }) => ({ tokenHash: tokenHash2, tabs: tabs3 }));
   } catch {
   }
   const payload = { version: 1, tokenHash: own, tabs: tabs2, ...others.length && { others } };
@@ -67424,10 +67549,10 @@ function saveTabsState(tabs2, token) {
 function loadTabsState(token) {
   if (!token) return null;
   const file = bridgeStatePath("tabs-state.json");
-  let parsed;
+  let parsed2;
   try {
-    parsed = readJsonFile(file);
-    if (parsed !== void 0 && (!parsed || typeof parsed !== "object" || parsed.version === 1 && parsed.tokenHash === hashToken(token) && !Array.isArray(parsed.tabs))) {
+    parsed2 = readJsonFile(file);
+    if (parsed2 !== void 0 && (!parsed2 || typeof parsed2 !== "object" || parsed2.version === 1 && parsed2.tokenHash === hashToken(token) && !Array.isArray(parsed2.tabs))) {
       throw new UnreadableStateError(file, new Error("unexpected content"));
     }
   } catch (error) {
@@ -67435,9 +67560,9 @@ function loadTabsState(token) {
     console.warn(`[bridge] Saved tabs could not be read${kept2 ? `; kept as ${kept2}` : ""}:`, error instanceof Error ? error.message : error);
     throw error;
   }
-  if (!parsed || parsed.version !== 1) return null;
+  if (!parsed2 || parsed2.version !== 1) return null;
   const own = hashToken(token);
-  return parsed.tokenHash === own ? parsed.tabs : parsed.others?.find((list) => list.tokenHash === own)?.tabs ?? null;
+  return parsed2.tokenHash === own ? parsed2.tabs : parsed2.others?.find((list2) => list2.tokenHash === own)?.tabs ?? null;
 }
 
 // ../packages/host/main/ipc/console.ts
@@ -67510,20 +67635,20 @@ function registerSessionEngineIpc(ctx) {
 }
 
 // ../packages/host/main/ipc/session-export.ts
-var import_fs31 = __toESM(require("fs"), 1);
+var import_fs32 = __toESM(require("fs"), 1);
 init_page_events();
 init_host_compat();
 
 // ../packages/host/main/export-transcripts.ts
-var import_node_path47 = __toESM(require("node:path"), 1);
-var import_promises17 = require("node:stream/promises");
+var import_node_path49 = __toESM(require("node:path"), 1);
+var import_promises16 = require("node:stream/promises");
 async function exportTranscripts2(serverUrl, token, dir, report2) {
   const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
   const http2 = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
   const result = await exportTranscripts(http2, token, async (state, ranges) => {
-    const file = new TranscriptFile(import_node_path47.default.join(dir, state.conversationId + ".jsonl"));
+    const file = new TranscriptFile(import_node_path49.default.join(dir, state.conversationId + ".jsonl"));
     try {
-      await (0, import_promises17.pipeline)(ranges, file.stream);
+      await (0, import_promises16.pipeline)(ranges, file.stream);
       return file.finish(state.size);
     } catch (error) {
       return file.finish(state.size, error instanceof Error ? error.message : String(error));
@@ -67578,7 +67703,7 @@ function registerSessionExportIpc(ctx) {
       filters: [{ name: "JSON", extensions: ["json"] }]
     });
     if (canceled || !filePath) return { success: false, error: "Cancelled" };
-    await import_fs31.default.promises.writeFile(filePath, content, "utf-8");
+    await import_fs32.default.promises.writeFile(filePath, content, "utf-8");
     return { success: true, filePath };
   });
 }
@@ -68074,8 +68199,8 @@ function chatMenu(table) {
 }
 
 // ../packages/contracts/session-commands.ts
-function skillCommands(list) {
-  return list.map((r) => {
+function skillCommands(list2) {
+  return list2.map((r) => {
     const source = typeof r.source === "string" ? r.source : "user";
     const isPlugin = source.startsWith("plugin:");
     const pluginName = isPlugin ? source.slice("plugin:".length) : "";
@@ -69160,9 +69285,9 @@ var ReturnMarker = class _ReturnMarker {
   }
 };
 var PendingReturns = class extends Map {
-  constructor(read2) {
+  constructor(read) {
     super();
-    this.read = read2;
+    this.read = read;
   }
   read;
   track(tabId) {
@@ -69178,12 +69303,12 @@ var PendingReturns = class extends Map {
 
 // ../packages/host/draft-state.ts
 var import_node_fs58 = __toESM(require("node:fs"), 1);
-var import_node_path72 = __toESM(require("node:path"), 1);
+var import_node_path74 = __toESM(require("node:path"), 1);
 var import_node_crypto30 = require("node:crypto");
 
 // ../packages/host/atomic-state.ts
 var import_node_fs56 = __toESM(require("node:fs"), 1);
-var import_node_path70 = __toESM(require("node:path"), 1);
+var import_node_path72 = __toESM(require("node:path"), 1);
 var import_node_crypto28 = require("node:crypto");
 function syncDirectory2(directory) {
   if (process.platform === "win32" || !import_node_fs56.default.existsSync(directory)) return;
@@ -69209,17 +69334,17 @@ function replaceState(file, data) {
     import_node_fs56.default.rmSync(temp, { force: true });
     throw error;
   }
-  syncDirectory2(import_node_path70.default.dirname(file));
+  syncDirectory2(import_node_path72.default.dirname(file));
 }
 
 // ../packages/host/draft-files.ts
 var import_node_fs57 = __toESM(require("node:fs"), 1);
-var import_node_path71 = __toESM(require("node:path"), 1);
+var import_node_path73 = __toESM(require("node:path"), 1);
 var DAMAGED = ".damaged";
 var UNUSED_FOR_MS = 24 * 60 * 6e4;
 function setAside(file, error) {
   console.warn(
-    "[bridge] A saved draft could not be read; its file is kept as " + import_node_path71.default.basename(file) + DAMAGED,
+    "[bridge] A saved draft could not be read; its file is kept as " + import_node_path73.default.basename(file) + DAMAGED,
     error instanceof Error ? error.message : error
   );
   try {
@@ -69233,7 +69358,7 @@ function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
     if (import_node_fs57.default.existsSync(drafts) && import_node_fs57.default.readdirSync(drafts).some((name) => name.endsWith(DAMAGED))) return;
     for (const name of import_node_fs57.default.readdirSync(manifests)) {
       if (used.has(name.replace(/\.json$/, ""))) continue;
-      const file = import_node_path71.default.join(manifests, name);
+      const file = import_node_path73.default.join(manifests, name);
       if (now - import_node_fs57.default.statSync(file).mtimeMs > UNUSED_FOR_MS) import_node_fs57.default.rmSync(file, { force: true });
     }
   } catch (error) {
@@ -69276,17 +69401,17 @@ var WorkspaceDrafts = class {
   sizes = /* @__PURE__ */ new Map();
   persisted = /* @__PURE__ */ new Set();
   constructor(storage, root, server, token) {
-    this.legacy = import_node_path72.default.join(storage, "workspace-drafts.json");
+    this.legacy = import_node_path74.default.join(storage, "workspace-drafts.json");
     this.scope = workspaceScope(root, server, token);
-    this.manifests = import_node_path72.default.join(storage, "workspace-draft-manifests", this.scope);
-    this.directory = import_node_path72.default.join(storage, "workspace-drafts", this.scope);
+    this.manifests = import_node_path74.default.join(storage, "workspace-draft-manifests", this.scope);
+    this.directory = import_node_path74.default.join(storage, "workspace-drafts", this.scope);
     this.legacyPresent = import_node_fs58.default.existsSync(this.legacy);
     const loaded = /* @__PURE__ */ new Map();
     const readManifest = (hash) => {
       if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid draft manifest");
       let attachments = loaded.get(hash);
       if (!attachments) {
-        const file = import_node_path72.default.join(this.manifests, hash + ".json");
+        const file = import_node_path74.default.join(this.manifests, hash + ".json");
         if (import_node_fs58.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
         const json = import_node_fs58.default.readFileSync(file, "utf8");
         if ((0, import_node_crypto30.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
@@ -69330,7 +69455,7 @@ var WorkspaceDrafts = class {
     }
     const files3 = import_node_fs58.default.existsSync(this.directory) ? import_node_fs58.default.readdirSync(this.directory).filter((name) => name.endsWith(".json")) : [];
     for (const name of files3) {
-      const file = import_node_path72.default.join(this.directory, name);
+      const file = import_node_path74.default.join(this.directory, name);
       try {
         const physical = import_node_fs58.default.statSync(file).size;
         if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
@@ -69433,7 +69558,7 @@ var WorkspaceDrafts = class {
     return target ? this.wire(state, true) : void 0;
   }
   drop(id) {
-    import_node_fs58.default.rmSync(import_node_path72.default.join(this.directory, this.fileName(id)), { force: true });
+    import_node_fs58.default.rmSync(import_node_path74.default.join(this.directory, this.fileName(id)), { force: true });
     delete this.states[id];
     this.sizes.delete(id);
   }
@@ -69449,7 +69574,7 @@ var WorkspaceDrafts = class {
     this.writeManifest(state.value, manifest);
     this.migrate();
     import_node_fs58.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
-    replaceState(import_node_path72.default.join(this.directory, this.fileName(id)), data);
+    replaceState(import_node_path74.default.join(this.directory, this.fileName(id)), data);
     this.states[id] = state;
     this.sizes.set(id, size);
   }
@@ -69462,7 +69587,7 @@ var WorkspaceDrafts = class {
       return;
     }
     import_node_fs58.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
-    const file = import_node_path72.default.join(this.manifests, manifest.hash + ".json");
+    const file = import_node_path74.default.join(this.manifests, manifest.hash + ".json");
     if (!import_node_fs58.default.existsSync(file) || (0, import_node_crypto30.createHash)("sha256").update(import_node_fs58.default.readFileSync(file)).digest("hex") !== manifest.hash)
       replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
     this.persisted.add(manifest.hash);
@@ -69475,11 +69600,11 @@ var WorkspaceDrafts = class {
     for (const [id, state] of Object.entries(this.states)) {
       this.writeManifest(state.value, this.manifest(state.value.attachments));
       const data = this.record(id, state);
-      replaceState(import_node_path72.default.join(this.directory, this.fileName(id)), data);
+      replaceState(import_node_path74.default.join(this.directory, this.fileName(id)), data);
       this.sizes.set(id, { bytes: this.sizes.get(id).bytes, physical: Buffer.byteLength(data) });
     }
     import_node_fs58.default.rmSync(this.legacy, { force: true });
-    syncDirectory2(import_node_path72.default.dirname(this.legacy));
+    syncDirectory2(import_node_path74.default.dirname(this.legacy));
     this.legacyPresent = false;
   }
 };
@@ -69759,7 +69884,7 @@ function registerDraftsIPC(ctx) {
 
 // ../packages/host/main/native-submissions.ts
 var import_node_fs60 = __toESM(require("node:fs"), 1);
-var import_node_path74 = __toESM(require("node:path"), 1);
+var import_node_path76 = __toESM(require("node:path"), 1);
 
 // ../packages/host/presentation.ts
 var import_node_crypto32 = require("node:crypto");
@@ -70207,7 +70332,7 @@ var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in
 function sentDraft(value2) {
   const checked = draftOf(value2);
   if (!checked) return void 0;
-  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path114, name, ext }) => ({ path: path114, name, ext })) };
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path116, name, ext }) => ({ path: path116, name, ext })) };
 }
 var WorkspacePresentation = class {
   constructor(publish2, entries3 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS, returned) {
@@ -70434,7 +70559,7 @@ var WorkspacePresentation = class {
 // ../packages/host/submission-state.ts
 var import_node_crypto33 = require("node:crypto");
 var import_node_fs59 = __toESM(require("node:fs"), 1);
-var import_node_path73 = __toESM(require("node:path"), 1);
+var import_node_path75 = __toESM(require("node:path"), 1);
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
@@ -70447,7 +70572,7 @@ var WorkspaceSubmissionState = class {
   file;
   scope;
   constructor(storage, root, serverUrl, token) {
-    this.file = import_node_path73.default.join(storage, "workspace-submissions.json");
+    this.file = import_node_path75.default.join(storage, "workspace-submissions.json");
     this.scope = workspaceScope(root, serverUrl, token);
   }
   load() {
@@ -70475,7 +70600,7 @@ var WorkspaceSubmissionState = class {
     }
     import_node_fs59.default.renameSync(temporary, this.file);
     if (process.platform !== "win32") {
-      const directory = import_node_fs59.default.openSync(import_node_path73.default.dirname(this.file), "r");
+      const directory = import_node_fs59.default.openSync(import_node_path75.default.dirname(this.file), "r");
       try {
         import_node_fs59.default.fsyncSync(directory);
       } finally {
@@ -70583,9 +70708,9 @@ var ChatFiledStorage = class {
       try {
         this.dormant = file.load();
       } catch (error) {
-        const kept2 = `${import_node_path74.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
+        const kept2 = `${import_node_path76.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
         try {
-          import_node_fs60.default.renameSync(import_node_path74.default.join(this.ctx.storageDir(), STATE_FILE), kept2);
+          import_node_fs60.default.renameSync(import_node_path76.default.join(this.ctx.storageDir(), STATE_FILE), kept2);
         } catch {
         }
         console.warn("[bridge] Could not read the message delivery state; kept aside as", kept2, error);
@@ -70649,15 +70774,15 @@ var NativeSubmissions = class {
     return sent;
   }
   settleFromDisk(tabId) {
-    const read2 = this.ctx.transcriptOnDisk;
-    if (!read2 || !this.presentation.restored.awaitsDisk(tabId)) return;
+    const read = this.ctx.transcriptOnDisk;
+    if (!read || !this.presentation.restored.awaitsDisk(tabId)) return;
     const settle2 = (entries3) => {
       this.presentation.restored.settle(tabId, entries3);
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
     let pending6;
     try {
-      pending6 = read2(tabId);
+      pending6 = read(tabId);
     } catch {
       pending6 = Promise.resolve([]);
     }
@@ -71062,9 +71187,9 @@ function resyncParts(tabId) {
 function catchUp(host, views, parts, sink) {
   const tabs2 = host.getTabManager();
   const send = sink ?? host.catchUpSink(views, parts.bracket?.syncId);
-  const list = parts.list || parts.bracket ? tabs2.tabListSnapshot() : void 0;
-  if (parts.bracket) send("workspace:snapshot-start", list.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
-  if (list) send("tab:list-changed", list.tabs, list.revision);
+  const list2 = parts.list || parts.bracket ? tabs2.tabListSnapshot() : void 0;
+  if (parts.bracket) send("workspace:snapshot-start", list2.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
+  if (list2) send("tab:list-changed", list2.tabs, list2.revision);
   if (parts.switched) {
     const { tabId, seq, generation: generation3 } = tabs2.activeSwitch();
     send("tab:switched", tabId, seq, generation3);
@@ -72365,7 +72490,7 @@ var PageHost = class {
 };
 
 // ../packages/host/plugin-runtime.ts
-var import_node_path76 = __toESM(require("node:path"), 1);
+var import_node_path78 = __toESM(require("node:path"), 1);
 var vscode5 = __toESM(require("vscode"), 1);
 init_plugin_lsp();
 init_plugin_monitors();
@@ -72373,13 +72498,13 @@ init_page();
 
 // ../packages/host/main/plugins/unused-copies.ts
 var import_node_fs61 = __toESM(require("node:fs"), 1);
-var import_node_path75 = __toESM(require("node:path"), 1);
+var import_node_path77 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_json_settings();
 init_installed();
 var KEPT_MS = 7 * 24 * 60 * 6e4;
 var MARK = ".kbridge-unused";
-var foldersIn2 = async (folder) => (await import_node_fs61.default.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => import_node_path75.default.join(folder, name));
+var foldersIn2 = async (folder) => (await import_node_fs61.default.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => import_node_path77.default.join(folder, name));
 var CACHE = "/plugins/cache/";
 function inCache(file) {
   const all2 = `${file.replaceAll("\\", "/").toLowerCase()}/`;
@@ -72387,7 +72512,7 @@ function inCache(file) {
   return at2 < 0 ? [] : [all2.slice(at2 + CACHE.length)];
 }
 async function settle(copy, named) {
-  const mark = import_node_path75.default.join(copy, MARK);
+  const mark = import_node_path77.default.join(copy, MARK);
   const since = import_node_fs61.default.statSync(mark, { throwIfNoEntry: false })?.mtimeMs;
   if (named) await import_node_fs61.default.promises.rm(mark, { force: true });
   else if (since === void 0) await import_node_fs61.default.promises.writeFile(mark, "");
@@ -72476,8 +72601,8 @@ var PluginRuntime = class {
   projectOf(tabId, file) {
     const own = tabId ? this.tabs.getTab(tabId)?.config.cwd : void 0;
     if (own) return own;
-    const resolved2 = import_node_path76.default.resolve(file);
-    return this.tabs.getDistinctCwds().map((cwd) => import_node_path76.default.resolve(cwd)).filter((cwd) => resolved2 === cwd || resolved2.startsWith(cwd + import_node_path76.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const resolved2 = import_node_path78.default.resolve(file);
+    return this.tabs.getDistinctCwds().map((cwd) => import_node_path78.default.resolve(cwd)).filter((cwd) => resolved2 === cwd || resolved2.startsWith(cwd + import_node_path78.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
   }
 };
 
@@ -73095,16 +73220,16 @@ function report(ctx, state, kind, error) {
 }
 async function refreshCatalog(ctx, id, state, kind) {
   const current2 = begin(state, kind);
-  const list = (method, key2) => collectMcpList((name, params) => ctx.rpcRequest(id, name, params), method, key2).catch((error) => {
+  const list2 = (method, key2) => collectMcpList((name, params) => ctx.rpcRequest(id, name, params), method, key2).catch((error) => {
     if (kind !== "tools" && isUnknownMethod(error)) return [];
     throw error;
   });
-  const reads = kind !== "resources" ? [list(`${kind}/list`, kind)] : [list("resources/list", "resources"), list("resources/templates/list", "resourceTemplates")];
+  const reads = kind !== "resources" ? [list2(`${kind}/list`, kind)] : [list2("resources/list", "resources"), list2("resources/templates/list", "resourceTemplates")];
   const [main, templates] = await Promise.allSettled(reads);
   if (!current2() || state.status === "disconnected" || state.status === "error") return false;
   if (main?.status === "fulfilled") apply(state, kind, main.value);
   if (templates?.status === "fulfilled") state.resourceTemplates = templates.value.map(template).filter((item) => item.uriTemplate);
-  report(ctx, state, kind, [main, templates].find((read2) => read2?.status === "rejected"));
+  report(ctx, state, kind, [main, templates].find((read) => read?.status === "rejected"));
   return main?.status === "fulfilled" || templates?.status === "fulfilled";
 }
 async function loadContent(ctx, id, state) {
@@ -73220,8 +73345,8 @@ function handleServerNotification(ctx, serverId, msg) {
 }
 
 // ../packages/host/main/mcp/server-frames.ts
-function mcpFrames(parsed) {
-  return (Array.isArray(parsed) ? parsed : [parsed]).filter((m) => !!m && typeof m === "object" && !Array.isArray(m));
+function mcpFrames(parsed2) {
+  return (Array.isArray(parsed2) ? parsed2 : [parsed2]).filter((m) => !!m && typeof m === "object" && !Array.isArray(m));
 }
 function handleServerFrame(ctx, serverId, frame, sendResponse, signal) {
   for (const message of mcpFrames(frame)) handleServerMessage2(ctx, serverId, message, sendResponse, signal);
@@ -73286,13 +73411,13 @@ async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
       continue;
     }
     if (event !== "message" || !data) continue;
-    let parsed;
+    let parsed2;
     try {
-      parsed = JSON.parse(data);
+      parsed2 = JSON.parse(data);
     } catch {
       continue;
     }
-    for (const msg of mcpFrames(parsed)) {
+    for (const msg of mcpFrames(parsed2)) {
       if (msg.method) {
         ctx.handleServerMessage(id, msg, (reply) => {
           if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
@@ -73500,7 +73625,7 @@ function mcpHeaderValue(value2) {
 function mirroredParams(schema2) {
   const params = [];
   const seen = /* @__PURE__ */ new Set();
-  const walk2 = (node, path114) => {
+  const walk2 = (node, path116) => {
     for (const [key2, property] of Object.entries(record5(node?.properties) ?? {})) {
       const prop = record5(property);
       const name = prop?.["x-mcp-header"];
@@ -73509,9 +73634,9 @@ function mirroredParams(schema2) {
         if (seen.has(name.toLowerCase())) return `x-mcp-header "${name}" is repeated`;
         if (!["string", "integer", "boolean"].includes(prop?.type)) return `x-mcp-header "${name}" is on a ${String(prop?.type ?? "untyped")} property`;
         seen.add(name.toLowerCase());
-        params.push([name, [...path114, key2]]);
+        params.push([name, [...path116, key2]]);
       }
-      const nested = walk2(prop, [...path114, key2]);
+      const nested = walk2(prop, [...path116, key2]);
       if (nested) return nested;
     }
     return void 0;
@@ -73528,8 +73653,8 @@ function statelessHeaders(state, body) {
   const name = method === "resources/read" ? params?.uri : method === "tools/call" || method === "prompts/get" ? params?.name : void 0;
   if (typeof name === "string") headers["Mcp-Name"] = mcpHeaderValue(name);
   const mirrored = method === "tools/call" && typeof name === "string" ? mirroredParams(state.toolSchemas.get(name)?.inputSchema) : void 0;
-  for (const [header, path114] of mirrored && "params" in mirrored ? mirrored.params : []) {
-    const value2 = path114.reduce((node, key2) => record5(node)?.[key2], params?.arguments);
+  for (const [header, path116] of mirrored && "params" in mirrored ? mirrored.params : []) {
+    const value2 = path116.reduce((node, key2) => record5(node)?.[key2], params?.arguments);
     if (typeof value2 === "string" || typeof value2 === "boolean" || Number.isSafeInteger(value2)) {
       headers[`Mcp-Param-${header}`] = mcpHeaderValue(String(value2));
     }
@@ -73701,8 +73826,8 @@ async function httpFailure(state, res) {
   const text7 = await res.text();
   if (res.status === 400 && isStateless(state)) {
     try {
-      const parsed = JSON.parse(text7);
-      if (typeof parsed?.error?.code === "number") return { error: parsed.error };
+      const parsed2 = JSON.parse(text7);
+      if (typeof parsed2?.error?.code === "number") return { error: parsed2.error };
     } catch {
     }
   }
@@ -73877,13 +74002,13 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
     try {
       for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
         for await (const { data } of sseEvents(stream, cursor)) {
-          let parsed;
+          let parsed2;
           try {
-            parsed = JSON.parse(data);
+            parsed2 = JSON.parse(data);
           } catch {
             continue;
           }
-          for (const message of mcpFrames(parsed)) {
+          for (const message of mcpFrames(parsed2)) {
             if (message.method) {
               if (method === "tools/call" && body.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body.id) ctx.onProgress?.();
               if (message.method === "elicitation/create") prompts ??= new AbortController();
@@ -73928,14 +74053,14 @@ async function tryDiscoverOAuthFrom401(ctx, id, res) {
     if (!Array.isArray(authServers) || authServers.length === 0) return null;
     const asRaw = authServers[0];
     if (typeof asRaw !== "string") return null;
-    let parsed;
+    let parsed2;
     try {
-      parsed = new URL(asRaw);
+      parsed2 = new URL(asRaw);
     } catch {
       return null;
     }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    const asUrl = parsed.toString().replace(/\/$/, "");
+    if (parsed2.protocol !== "http:" && parsed2.protocol !== "https:") return null;
+    const asUrl = parsed2.toString().replace(/\/$/, "");
     const scopes = Array.isArray(prm.scopes_supported) ? prm.scopes_supported : void 0;
     ctx.setDiscoveredOAuthMetadata(id, asUrl, scopes);
     return asUrl;
@@ -73951,7 +74076,7 @@ init_stop_peer();
 
 // ../packages/host/main/mcp/transports/stdio-launch.ts
 var import_node_fs62 = __toESM(require("node:fs"), 1);
-var import_node_path77 = __toESM(require("node:path"), 1);
+var import_node_path79 = __toESM(require("node:path"), 1);
 init_script_file();
 function envValue2(env4, name) {
   const key2 = Object.keys(env4).find((key3) => key3.toLowerCase() === name.toLowerCase());
@@ -73959,9 +74084,9 @@ function envValue2(env4, name) {
 }
 function windowsCommand(command, cwd, env4) {
   const directories = /[\\/]/.test(command) ? [""] : [cwd, ...(envValue2(env4, "PATH") ?? "").split(";")];
-  const extensions = import_node_path77.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
+  const extensions = import_node_path79.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
   for (const directory of directories) {
-    const base = import_node_path77.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
+    const base = import_node_path79.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
     for (const extension of extensions) {
       const file = base + extension;
       try {
@@ -74329,13 +74454,13 @@ function connectFailure(state, error) {
 
 // ../packages/host/main/mcp/state-persistence.ts
 var import_path36 = __toESM(require("path"), 1);
-var import_fs32 = __toESM(require("fs"), 1);
+var import_fs33 = __toESM(require("fs"), 1);
 init_bridge_state();
 var McpLegacyStore = class {
   constructor(file) {
     this.file = file;
     try {
-      this.data = JSON.parse(import_fs32.default.readFileSync(this.file, "utf8"));
+      this.data = JSON.parse(import_fs33.default.readFileSync(this.file, "utf8"));
       if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = [];
     } catch {
       this.data = { mcpServers: [] };
@@ -74349,10 +74474,10 @@ var McpLegacyStore = class {
   set(key2, value2) {
     this.data[key2] = value2;
     try {
-      import_fs32.default.mkdirSync(import_path36.default.dirname(this.file), { recursive: true });
+      import_fs33.default.mkdirSync(import_path36.default.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.tmp`;
-      import_fs32.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
-      import_fs32.default.renameSync(tmp, this.file);
+      import_fs33.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
+      import_fs33.default.renameSync(tmp, this.file);
     } catch {
     }
   }
@@ -74366,10 +74491,10 @@ function getMcpStore() {
 function loadToolSchemaCache() {
   try {
     const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    const parsed = JSON.parse(import_fs32.default.readFileSync(toolSchemaCacheFile, "utf8"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const parsed2 = JSON.parse(import_fs33.default.readFileSync(toolSchemaCacheFile, "utf8"));
+    if (parsed2 && typeof parsed2 === "object" && !Array.isArray(parsed2)) {
       const valid = /* @__PURE__ */ Object.create(null);
-      for (const [key2, tools] of Object.entries(parsed)) {
+      for (const [key2, tools] of Object.entries(parsed2)) {
         if (Array.isArray(tools) && tools.length && tools.every(
           (t) => t && typeof t.name === "string" && t.name.trim() && typeof t.description === "string" && t.inputSchema && typeof t.inputSchema === "object" && !Array.isArray(t.inputSchema)
         )) valid[key2] = tools;
@@ -74384,10 +74509,10 @@ function loadToolSchemaCache() {
 function saveToolSchemaCache(cache2) {
   try {
     const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    import_fs32.default.mkdirSync(import_path36.default.dirname(toolSchemaCacheFile), { recursive: true });
+    import_fs33.default.mkdirSync(import_path36.default.dirname(toolSchemaCacheFile), { recursive: true });
     const tmp = `${toolSchemaCacheFile}.tmp`;
-    import_fs32.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
-    import_fs32.default.renameSync(tmp, toolSchemaCacheFile);
+    import_fs33.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
+    import_fs33.default.renameSync(tmp, toolSchemaCacheFile);
   } catch (error) {
     console.warn("[MCP] The tool schemas were not kept; their connectors start with the next launch:", error);
   }
@@ -74456,31 +74581,31 @@ var LazyTools = class {
 };
 
 // ../packages/host/main/mcp/plugin-bootstrap.ts
-var import_promises35 = __toESM(require("node:fs/promises"), 1);
-var import_node_path78 = __toESM(require("node:path"), 1);
+var import_promises34 = __toESM(require("node:fs/promises"), 1);
+var import_node_path80 = __toESM(require("node:path"), 1);
 var import_node_crypto35 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
-  const root = import_node_path78.default.resolve(import_node_path78.default.dirname(c.args[0]));
-  if (!import_node_path78.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path78.default.basename(root)) || import_node_path78.default.basename(c.args[0]) !== "boot.cjs" || import_node_path78.default.resolve(c.sourcePath) !== import_node_path78.default.join(root, ".mcp.json")) return;
-  const modules = import_node_path78.default.join(root, "node_modules");
+  const root = import_node_path80.default.resolve(import_node_path80.default.dirname(c.args[0]));
+  if (!import_node_path80.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path80.default.basename(root)) || import_node_path80.default.basename(c.args[0]) !== "boot.cjs" || import_node_path80.default.resolve(c.sourcePath) !== import_node_path80.default.join(root, ".mcp.json")) return;
+  const modules = import_node_path80.default.join(root, "node_modules");
   const failure3 = state.permanentFailure?.replaceAll("\\", "/");
   const missing2 = failure3?.match(/Cannot find module ['"]([^'"]+)['"]/)?.[1];
-  if (!missing2 || !import_node_path78.default.isAbsolute(missing2)) return;
-  const relative = import_node_path78.default.relative(modules, missing2);
-  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path78.default.sep) || import_node_path78.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises35.default.lstat(import_node_path78.default.join(root, file)).catch(() => null))?.isFile();
+  if (!missing2 || !import_node_path80.default.isAbsolute(missing2)) return;
+  const relative = import_node_path80.default.relative(modules, missing2);
+  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path80.default.sep) || import_node_path80.default.isAbsolute(relative)) return;
+  const regular = async (file) => (await import_promises34.default.lstat(import_node_path80.default.join(root, file)).catch(() => null))?.isFile();
   if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
-  if (!(await import_promises35.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  if (!(await import_promises34.default.lstat(modules).catch(() => null))?.isDirectory()) return;
   try {
-    await import_promises35.default.lstat(missing2);
+    await import_promises34.default.lstat(missing2);
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
   }
   try {
-    await import_promises35.default.lstat(import_node_path78.default.join(modules, ".package-lock.json"));
+    await import_promises34.default.lstat(import_node_path80.default.join(modules, ".package-lock.json"));
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
@@ -74496,8 +74621,8 @@ async function connectPluginStdio(ctx, id, signal) {
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto35.randomUUID)();
-    await import_promises35.default.rename(modules, backup);
-    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path78.default.basename(backup));
+    await import_promises34.default.rename(modules, backup);
+    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path80.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
     teardownServer(state);
     beginStart(state);
@@ -74511,7 +74636,7 @@ async function connectPluginStdio(ctx, id, signal) {
 }
 
 // ../packages/host/main/mcp/project-consent.ts
-var import_node_path79 = __toESM(require("node:path"), 1);
+var import_node_path81 = __toESM(require("node:path"), 1);
 init_toast_window();
 
 // ../packages/host/main/mcp/saved-keys.ts
@@ -74584,9 +74709,9 @@ var ProjectConsent = class {
       if (this.asked.get(folder) === question) continue;
       if (this.asked.has(folder)) this.forget(folder);
       this.asked.set(folder, question);
-      const list = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
-      const project = `The project ${import_node_path79.default.basename(folder) || folder}`;
-      const text7 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list}`;
+      const list2 = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
+      const project = `The project ${import_node_path81.default.basename(folder) || folder}`;
+      const text7 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list2}`;
       const whole = text7.length <= MAX_QUESTION;
       const shown2 = showOwnedNotice(
         ownerOf(folder),
@@ -74784,50 +74909,50 @@ async function announce(state, over, error) {
 }
 
 // ../packages/host/main/mcp/project-plugins.ts
-var import_node_path81 = __toESM(require("node:path"), 1);
+var import_node_path83 = __toESM(require("node:path"), 1);
 init_enabled();
 
 // ../packages/host/main/mcp/project-scope.ts
 var import_node_crypto36 = require("node:crypto");
 var import_node_fs63 = __toESM(require("node:fs"), 1);
-var import_node_path80 = __toESM(require("node:path"), 1);
+var import_node_path82 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_own_files();
 var isObject3 = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
 async function readObject(file) {
   try {
-    const parsed = JSON.parse(await import_node_fs63.default.promises.readFile(file, "utf-8"));
-    return isObject3(parsed) ? parsed : void 0;
+    const parsed2 = JSON.parse(await import_node_fs63.default.promises.readFile(file, "utf-8"));
+    return isObject3(parsed2) ? parsed2 : void 0;
   } catch {
     return void 0;
   }
 }
 function upwards(folder) {
-  const all2 = [import_node_path80.default.resolve(folder)];
+  const all2 = [import_node_path82.default.resolve(folder)];
   for (; ; ) {
-    const up = import_node_path80.default.dirname(all2[all2.length - 1]);
+    const up = import_node_path82.default.dirname(all2[all2.length - 1]);
     if (up === all2[all2.length - 1]) return all2;
     all2.push(up);
   }
 }
 var sameFolder = (folder) => {
-  const full = import_node_path80.default.resolve(folder);
+  const full = import_node_path82.default.resolve(folder);
   return process.platform === "win32" ? full.toLowerCase() : full;
 };
 async function repository(folders) {
   for (const [at2, folder] of folders.entries()) {
-    const git2 = import_node_path80.default.join(folder, ".git");
+    const git2 = import_node_path82.default.join(folder, ".git");
     const found = await import_node_fs63.default.promises.stat(git2).catch(() => null);
     if (!found) continue;
     const link = found.isFile() ? await import_node_fs63.default.promises.readFile(git2, "utf-8").catch(() => "") : "";
     const main = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(link)?.[1];
-    return { inside: folders.slice(0, at2 + 1), ...main ? { main: import_node_path80.default.resolve(folder, main) } : {} };
+    return { inside: folders.slice(0, at2 + 1), ...main ? { main: import_node_path82.default.resolve(folder, main) } : {} };
   }
   return { inside: folders.slice(0, 1) };
 }
 var names = (settings3, field2) => {
-  const list = settings3?.[field2];
-  return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
+  const list2 = settings3?.[field2];
+  return Array.isArray(list2) ? list2.filter((name) => typeof name === "string") : [];
 };
 async function projectScope(folder, own, user2) {
   const folders = upwards(folder);
@@ -74842,7 +74967,7 @@ async function projectScope(folder, own, user2) {
   const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf3(at2)?.hasTrustDialogAccepted === true);
   const local = await Promise.all(inside4.map((at2) => {
     const dir = projectClaudeDir(at2);
-    return dir ? readObject(import_node_path80.default.join(dir, "settings.local.json")) : void 0;
+    return dir ? readObject(import_node_path82.default.join(dir, "settings.local.json")) : void 0;
   }));
   const agreed = [user2, project, ...trusted ? local : []];
   const allowed = new Set(agreed.flatMap((settings3) => names(settings3, "enabledMcpjsonServers")));
@@ -74851,20 +74976,20 @@ async function projectScope(folder, own, user2) {
   const found = /* @__PURE__ */ new Map();
   const mine = isObject3(project?.mcpServers) ? ownConfigs(project.mcpServers) : [];
   for (const config of mine) {
-    found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path80.default.basename(projectFolder)}` });
+    found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path82.default.basename(projectFolder)}` });
   }
-  const files3 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path80.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path80.default.join(at2, ".mcp.json")) })));
-  for (const { at: at2, file, parsed } of files3) {
-    if (!parsed) continue;
-    const entries3 = isObject3(parsed.mcpServers) ? parsed.mcpServers : parsed;
-    for (const config of parseMcpJson(parsed, file)) {
+  const files3 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path82.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path82.default.join(at2, ".mcp.json")) })));
+  for (const { at: at2, file, parsed: parsed2 } of files3) {
+    if (!parsed2) continue;
+    const entries3 = isObject3(parsed2.mcpServers) ? parsed2.mcpServers : parsed2;
+    for (const config of parseMcpJson(parsed2, file)) {
       if (found.has(config.name) || refused2.has(config.name)) continue;
       const key2 = (0, import_node_crypto36.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
       found.set(config.name, {
         ...config,
         sourceType: "project",
         projectRoot: at2,
-        description: `From ${import_node_path80.default.basename(at2) || at2}/.mcp.json`,
+        description: `From ${import_node_path82.default.basename(at2) || at2}/.mcp.json`,
         consent: { key: key2, given: everything || allowed.has(config.name) }
       });
     }
@@ -74872,7 +74997,7 @@ async function projectScope(folder, own, user2) {
   return [...found.values()];
 }
 async function discoverProjectScopes(folders) {
-  const absolute = [...folders].filter((folder) => import_node_path80.default.isAbsolute(folder));
+  const absolute = [...folders].filter((folder) => import_node_path82.default.isAbsolute(folder));
   if (!absolute.length) return /* @__PURE__ */ new Map();
   const [own, user2] = [readOwn("connectors"), readOwn("settings")];
   return new Map(await Promise.all(absolute.map(async (folder) => [folder, await projectScope(folder, own, user2)])));
@@ -74886,8 +75011,8 @@ async function discoverFolders(folders) {
   if (!scopes.size) return { scopes, hidden };
   const common = await listEnabledInstalledPlugins({});
   const same = (plugins) => {
-    const known2 = new Set(plugins.map((plugin) => JSON.stringify([plugin.key, import_node_path81.default.resolve(plugin.installPath)])));
-    return (plugin) => known2.has(JSON.stringify([plugin.key, import_node_path81.default.resolve(plugin.installPath)]));
+    const known2 = new Set(plugins.map((plugin) => JSON.stringify([plugin.key, import_node_path83.default.resolve(plugin.installPath)])));
+    return (plugin) => known2.has(JSON.stringify([plugin.key, import_node_path83.default.resolve(plugin.installPath)]));
   };
   await Promise.all([...scopes].map(async ([folder, configs]) => {
     const plugins = await listEnabledInstalledPlugins({ cwd: folder });
@@ -76464,7 +76589,7 @@ function sessionDraftChats(tabToSession, tm) {
 }
 
 // src/native-respawn-state.ts
-var import_fs33 = __toESM(require("fs"), 1);
+var import_fs34 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
 var import_crypto14 = require("crypto");
 var NativeRespawnState = class {
@@ -76493,7 +76618,7 @@ var NativeRespawnState = class {
    *  names a tab of that run (tab ids are new at every cold start). */
   previousTabs() {
     try {
-      const saved = JSON.parse(import_fs33.default.readFileSync(this.file, "utf8"));
+      const saved = JSON.parse(import_fs34.default.readFileSync(this.file, "utf8"));
       return new Map(
         (Array.isArray(saved.tabs) ? saved.tabs : []).filter((tab) => typeof tab?.id === "string" && typeof tab.nativeId === "string").map((tab) => [tab.id, tab.nativeId])
       );
@@ -76506,7 +76631,7 @@ var NativeRespawnState = class {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
-      saved = JSON.parse(import_fs33.default.readFileSync(this.file, "utf8"));
+      saved = JSON.parse(import_fs34.default.readFileSync(this.file, "utf8"));
     } catch {
       return false;
     }
@@ -76582,9 +76707,9 @@ var NativeRespawnState = class {
     const data = JSON.stringify(snapshot2);
     if (data === this.lastSaved) return;
     try {
-      import_fs33.default.mkdirSync(import_path37.default.dirname(this.file), { recursive: true });
-      import_fs33.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
-      import_fs33.default.renameSync(`${this.file}.tmp`, this.file);
+      import_fs34.default.mkdirSync(import_path37.default.dirname(this.file), { recursive: true });
+      import_fs34.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
+      import_fs34.default.renameSync(`${this.file}.tmp`, this.file);
       this.lastSaved = data;
     } catch {
     }
@@ -76675,7 +76800,7 @@ var SessionIndicators = class {
 // src/session-menu.ts
 var kaminide6 = __toESM(require("kaminide"), 1);
 var import_node_child_process13 = require("node:child_process");
-var import_node_path82 = require("node:path");
+var import_node_path84 = require("node:path");
 async function sessionMenu(id, action) {
   const session = kaminide6.sessions.all.find((s) => s.id === id);
   if (!session) return { ok: false, error: "Session no longer available." };
@@ -76687,16 +76812,16 @@ async function sessionMenu(id, action) {
     return updated?.pinned === pinned ? { ok: true, pinned } : { ok: false, error: "Could not update pinned state." };
   }
   if (action !== "terminal" && action !== "explorer") return { ok: false, error: "Unknown session action." };
-  if (!cwd || !(0, import_node_path82.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
+  if (!cwd || !(0, import_node_path84.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
   const windows3 = process.env.SystemRoot || "C:\\Windows";
   const terminal = action === "terminal";
   const launchConsole = process.platform === "win32" && terminal;
-  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path82.join)(windows3, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
+  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path84.join)(windows3, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     'Start-Process -FilePath "$PSHOME\\powershell.exe" -ArgumentList "-NoProfile" -WorkingDirectory $PWD.ProviderPath -ErrorAction Stop'
-  ]] : [(0, import_node_path82.join)(windows3, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
+  ]] : [(0, import_node_path84.join)(windows3, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
   return new Promise((resolve2) => {
     const child = (0, import_node_child_process13.spawn)(program, args, { cwd, detached: !launchConsole, windowsHide: launchConsole, stdio: "ignore", shell: false });
     child.once("error", (error) => resolve2({ ok: false, error: error.message }));

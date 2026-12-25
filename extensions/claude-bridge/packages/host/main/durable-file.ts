@@ -24,7 +24,8 @@ export function writeFileDurably(file: string, data: string): void {
 }
 
 export class UnreadableStateError extends Error {
-  constructor(readonly file: string, cause: unknown) {
+  /** `damaged`: it was read, and what is in it is no state. */
+  constructor(readonly file: string, cause: unknown, readonly damaged = false) {
     super(`${path.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`)
     this.name = 'UnreadableStateError'
   }
@@ -41,7 +42,7 @@ export function readJsonFile(file: string): unknown {
   }
   // An editor on Windows may put a byte order mark before the text.
   // The parser quotes the text around the error, and a file may hold secrets.
-  try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch { throw new UnreadableStateError(file, new Error('it is not valid JSON')) }
+  try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch { throw new UnreadableStateError(file, new Error('it is not valid JSON'), true) }
 }
 
 /** Moves an unreadable file aside (kept as evidence) so a later write cannot

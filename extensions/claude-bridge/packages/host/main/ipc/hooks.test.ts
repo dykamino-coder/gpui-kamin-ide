@@ -144,12 +144,12 @@ it('does not announce a synced review when plugin uploads are disabled', async (
 
 it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', async array => {
   const dir = path.join(root, '.kbridge', 'plugins')
-  fs.mkdirSync(dir)
+  fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true })
   const plugin = 'fixture@local'
   fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { [plugin]: true } }))
   fs.writeFileSync(path.join(dir, 'installed_plugins.json'), JSON.stringify({ plugins: { [plugin]: [{ installPath: dir }] } }))
   const refs = ['one.json', 'two.json']
-  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ hooks: array ? refs : refs[0] }))
+  fs.writeFileSync(path.join(dir, '.claude-plugin/plugin.json'), JSON.stringify({ hooks: array ? refs : refs[0] }))
   for (const command of refs) {
     const hooks = { PostToolUse: [{ hooks: [{ type: 'command', command }] }] }
     fs.writeFileSync(path.join(dir, command), JSON.stringify({ hooks }))

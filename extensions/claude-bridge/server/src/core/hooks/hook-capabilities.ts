@@ -152,14 +152,20 @@ export function selectEngineHooks(
   const hooks: HookSettings = {}
   const sourceByMatcher = new Map<HookMatcher, HookSource>()
   const notices: HookNotice[] = []
+  /** What a plugin declares for other engines: nothing is missing here, so there is no notice. */
+  const elsewhere = new Map<HookHandler, AgentEngineId[]>()
   for (const [name, groups] of Object.entries(
     settings && typeof settings === 'object' ? settings : { PreToolUse: [{ hooks: [null] }] },
   )) {
     const event = name as HookEvent
     const known = isHookEvent(name)
     for (const value of Array.isArray(groups) ? groups : [{ hooks: [groups] }]) {
-      const group = value && typeof value === 'object' ? value : { hooks: [value] }
+      const { engines, ...group }: HookMatcher = value && typeof value === 'object' ? value : { hooks: [value] }
       const source = (typeof sourceFn === 'function' ? sourceFn(value) : sourceFn) ?? { kind: 'user' }
+      if (source.kind === 'plugin' && Array.isArray(engines) && !engines.includes(engine)) {
+        for (const handler of [group.hooks].flat()) elsewhere.set(handler, engines)
+        continue
+      }
       const accepted: HookHandler[] = []
       let matcher = group.matcher
       let matcherReason: string | undefined
@@ -211,7 +217,7 @@ export function selectEngineHooks(
       }
     }
   }
-  return { hooks, sourceByMatcher, notices }
+  return { hooks, sourceByMatcher, notices, elsewhere }
 }
 
 function malformedHandler(value: unknown): string | undefined {
