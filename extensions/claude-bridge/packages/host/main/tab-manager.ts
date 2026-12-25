@@ -32,6 +32,10 @@ export class TabManager {
    *  without a conversation ID. Used to clean up tab-owned background work;
    *  callers may also inspect the optional session metadata. */
   onTabClosing: ((tab: Tab) => void) | null = null
+  /** Fires once the tab's session has ended, before the views hear that it closed. */
+  onTabClosed: ((tab: Tab) => void) | null = null
+  /** The server deleted a conversation: nothing kept for it is needed. */
+  onConversationDeleted: ((conversationId: string) => void) | null = null
   /** Fires right after a tab is created and registered. Used to start
    *  per-tab background work — plugin monitors, etc. — that needs to die
    *  when the tab closes. */
@@ -178,6 +182,7 @@ export class TabManager {
     this.onTabClosing?.(tab)
     // Only a permanent close releases the tab’s local subscriptions and history.
     tab.connection.dispose({ endSession: true })
+    this.onTabClosed?.(tab)
     // Every notice this tab owns ends with it (a pending choice settles
     // `undefined`, so nothing acts on the closed tab afterwards).
     closeOwnedNotices(tabNoticeOwner(tabId))

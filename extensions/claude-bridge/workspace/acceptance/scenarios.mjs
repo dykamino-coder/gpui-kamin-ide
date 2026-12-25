@@ -117,11 +117,11 @@ Grep path="/workspace" pattern="${after}" glob="${name}" output_mode="files_with
       await poll(async () => (await raw(page, 'restoreTabsState')).some(t => t.id === tab && t.pinned), { code: 'SHELL_PIN' })
       await page.getByRole('button', { name: 'bottom panel menu', exact: true }).click()
       await page.getByRole('button', { name: 'Move to right', exact: true }).click()
-      await page.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
+      await page.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
       const second = await context.newPage()
       try {
         const events = await openPeer(second, owned.origin, tab)
-        await second.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
+        await second.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
         await verifyPeerServices(page, second, tab)
         await verifySharedState(page, second, tab, events)
         await verifyFileServices(owned, page, second)
@@ -130,7 +130,7 @@ Grep path="/workspace" pattern="${after}" glob="${name}" output_mode="files_with
         const command = second.getByRole('combobox', { name: 'Type a command', exact: true })
         await command.fill('layout.restore')
         await command.press('Enter')
-        await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
+        await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
       } finally { await second.close() }
       await current.getByRole('button', { name: 'Unpin tab', exact: true }).click()
       await poll(async () => (await raw(page, 'restoreTabsState')).some(t => t.id === tab && !t.pinned), { code: 'SHELL_UNPIN' })

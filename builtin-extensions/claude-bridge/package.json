@@ -18,7 +18,7 @@
         { "id": "claudeBridgeTodos", "title": "Bridge Todos", "icon": "checklist" },
         { "id": "claudeBridgeAgents", "title": "Bridge Agents", "icon": "organization" },
         { "id": "claudeBridgeToolsUsage", "title": "Bridge Tools", "icon": "tools" },
-        { "id": "claudeBridgeConsole", "title": "Bridge Console", "icon": "terminal" }
+        { "id": "claudeBridgeConsole", "title": "KBridge Console", "icon": "terminal" }
       ],
       "customize": [
         { "id": "claudeBridgeCustomize", "title": "KBridge", "icon": "comment-discussion" }
@@ -66,7 +66,7 @@
     "themes": [
       {
         "id": "claude-bridge-dark",
-        "label": "Claude Bridge Dark",
+        "label": "KBridge Dark",
         "uiTheme": "vs-dark",
         "path": "./themes/claude-bridge-dark.json"
       }

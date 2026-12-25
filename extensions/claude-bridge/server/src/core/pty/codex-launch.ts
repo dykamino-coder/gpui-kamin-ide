@@ -33,7 +33,7 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
   }
 }
 import { codexBinding, saveCodexChoice } from './codex-bindings'
-import { choiceFile } from './codex-choice'
+import { choiceFile, codexResumeSettings } from './codex-choice'
 import { codexEffort } from './codex-effort'
 import { codexModel, effectiveEffort } from './codex-session-context'
 import { codexTranscriptPath } from './codex-transcript-state'
@@ -73,6 +73,7 @@ export const codexDriver: EngineDriver = {
   },
   navigationBusy: (session) => codexBinding(session)?.navigation.blocked ?? false,
   resume: 'native',
+  resumeSettings: codexResumeSettings,
   switchTurn: {
     working: (session) => codexBinding(session)?.agent.running ?? false,
     interrupt: async (session) => {

@@ -13,6 +13,7 @@ import { repairAntigravityJournal } from './antigravity-journal-repair'
 import { AGY_PERMISSION_MODES, interactiveModeFlags } from './antigravity-launch-modes'
 import { AGY_EFFORTS, agyEffortOf, agyVariant } from './antigravity-models'
 import { knownAgyWindow } from './antigravity-usage-row'
+import type { ResumeSettings } from './engine-driver'
 import { modelForResumeWithSelection } from './model-selection'
 import { restoredEngineMode } from './permission-selections'
 import { cliDebugLogPath } from './session-plugin-args'
@@ -71,12 +72,16 @@ export async function antigravityCommandLine(
  *  reconnect: the client's resume names none), by the rule Claude chats
  *  follow: the model last picked in it, or the one that answered after
  *  that pick. Its id names the effort variant, so the level comes back too. */
+export function antigravityResumeSettings(settingsDir: string, nativeId: string): ResumeSettings {
+  const answered = lastModelEntryFromJsonlTail(nativeTranscriptPath({ settingsDir, nativeId })!, 'antigravity')
+  const model = modelForResumeWithSelection(nativeId, answered) ?? undefined
+  return { model, effort: model && agyEffortOf(model)?.level }
+}
+
 function restoreModel(chat: AntigravityChat): void {
   const { config, settingsDir } = chat.launch
   const { resumeConversationId: nativeId } = config
-  if (config.model || !nativeId) return
-  const answered = lastModelEntryFromJsonlTail(nativeTranscriptPath({ settingsDir, nativeId })!, 'antigravity')
-  config.model = modelForResumeWithSelection(nativeId, answered) ?? undefined
+  if (!config.model && nativeId) config.model = antigravityResumeSettings(settingsDir, nativeId).model
 }
 
 /** Never type /effort into a starting terminal: its tail can reach the model as the first message. A level asked
