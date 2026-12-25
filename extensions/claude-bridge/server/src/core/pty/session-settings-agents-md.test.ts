@@ -60,6 +60,30 @@ afterEach(() => {
 })
 
 describe('AGENTS.md sync', () => {
+  it('replaces synced text that has top-level headings of its own', () => {
+    write(syncRoots.user, 'CLAUDE.md', '# Mine\n\nold user rule')
+    write(syncRoots.project, 'CLAUDE.md', '# Project\n\nold project rule')
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    write(syncRoots.user, 'CLAUDE.md', '# Mine\n\nnew user rule')
+    write(syncRoots.project, 'CLAUDE.md', '# Project\n\nnew project rule')
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    expect(read(settingsDir, 'CLAUDE.md')).toBe(
+      '# Bridge session\n\n# User Instructions (synced)\n\n# Mine\n\nnew user rule\n\n# Project Instructions (synced)\n\n# Project\n\nnew project rule\n',
+    )
+  })
+
+  it('tells Claude of the rules that come with the files they are for', () => {
+    write(syncRoots.user, 'rules/py.md', '---\npaths: "**/*.py"\n---\nUse tabs')
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    const session = read(settingsDir, 'CLAUDE.md')
+    expect(session).toContain('# Rules for certain files (synced)')
+    expect(session).toContain('- user, rules/py.md: `**/*.py`')
+    expect(session).not.toContain('Use tabs')
+    fs.rmSync(path.join(syncRoots.user, 'rules'), { recursive: true })
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    expect(read(settingsDir, 'CLAUDE.md')).toBe('# Bridge session\n')
+  })
+
   it('installs one full standing prompt even without a user working directory', () => {
     writeSessionClaudeMd(settingsDir)
     write(syncRoots.user, 'CLAUDE.md', 'user-rule')

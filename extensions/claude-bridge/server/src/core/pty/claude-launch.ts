@@ -137,7 +137,7 @@ export async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     const { bearerHash, cwd } = config
     const settings = writeSessionSettings(sessionId, settingsDir, mcpToken, cwd, bearerHash, mcpEndpoint, config)
     // Before the files: see syncedInstructionsBaseline.
-    const syncedBaseline = syncedInstructionsBaseline(bearerHash, cwd || '')
+    const syncedBaseline = syncedInstructionsBaseline(bearerHash, cwd || '', 'claude')
     writeSessionClaudeMd(settingsDir, config.host)
     await applyUserData(launch)
     signal?.throwIfAborted()

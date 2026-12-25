@@ -35,7 +35,12 @@ export class LiveView {
   bytes = 0
   events = 0
 
-  constructor(opts: NativeMitmOptions, subagentId: string | undefined, compacting: boolean) {
+  constructor(
+    private readonly opts: NativeMitmOptions,
+    subagentId: string | undefined,
+    compacting: boolean,
+    private readonly rules = new Set<string>(),
+  ) {
     this.synth = new EntrySynthesizer({
       ptySessionId: opts.ptySessionId,
       cliConversationId: opts.cliConversationId,
@@ -86,6 +91,9 @@ export class LiveView {
       const events = this.parser.push(this.decoder.write(chunk))
       if (events.length > 0) {
         this.events += events.length
+        for (const event of events)
+          if (event.type === 'content_block_start' && event.content_block.type === 'tool_use')
+            this.opts.onToolUse?.(event.content_block.id, this.rules)
         this.synth.feed(events)
       }
       if (this.parser.overflowed) {

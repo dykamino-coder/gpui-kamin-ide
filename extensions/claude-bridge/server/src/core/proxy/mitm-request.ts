@@ -75,7 +75,7 @@ export async function handleRequest(
   }
   const agent = requestingAgent(req)
   const compacting = body.compacts() || !!opts.compaction?.()?.covers(agent)
-  new SseDelivery(exchange, upstream.body, new LiveView(opts, agent, compacting))
+  new SseDelivery(exchange, upstream.body, new LiveView(opts, agent, compacting, body.rules))
 }
 
 /** Aborts the upstream request when the CLI hangs up: destroying the Node

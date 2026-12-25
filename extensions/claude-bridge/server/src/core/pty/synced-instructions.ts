@@ -6,7 +6,10 @@
 // AGENTS.md; the project's CLAUDE.md pair, else its AGENTS.md pair. An engine
 // without rule files of its own gets `rules/*.md` here too: each owner's rules
 // after that owner's instructions, the project's last. Of a rule for certain
-// files only its name and paths are here; tool-rules.ts brings its text.
+// files only its name and paths are here, on every engine to which tool-rules.ts
+// brings its text.
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import fs from 'fs'
 import path from 'path'
 import { warnLog } from '../logging'
@@ -36,6 +39,7 @@ function ruleBlocks(rules: readonly RuleFile[], owner: RuleFile['owner']): strin
     .flatMap((rule) => block(`${TITLES[owner]} (synced, rules/${rule.name})`, rule.text))
 }
 
+/** Tells the model of these rules beforehand, so that it takes their text in a tool's result for the person's. */
 function rulesForFiles(rules: readonly RuleFile[]): string[] {
   const listed = rules
     .filter((rule) => rule.patterns.length)
@@ -49,14 +53,23 @@ function rulesForFiles(rules: readonly RuleFile[]): string[] {
   )
 }
 
+/** The rules for certain files as a part of a session's CLAUDE.md; '' when there are none. */
+export function fileRulesNotice(tokenHash: string, userCwd: string | undefined): string {
+  return rulesForFiles(syncedRules(tokenHash, userCwd)).join('')
+}
+
 export function syncedInstructions(
   tokenHash: string | undefined,
   userCwd: string | undefined,
-  withRules = false,
+  engine?: AgentEngineId,
 ): string {
   if (!tokenHash) return ''
   try {
-    const rules = withRules ? syncedRules(tokenHash, userCwd) : []
+    const ways = capabilitiesOf(engine)
+    const inFull = ways?.ruleFiles === 'instructions'
+    const forFiles = ways?.fileRules === 'tool-result'
+    const all = inFull || forFiles ? syncedRules(tokenHash, userCwd) : []
+    const rules = inFull ? all : []
     const parts = block('User Instructions (synced)', primaryOrFallback(getUserSyncDir(tokenHash)))
     parts.push(...ruleBlocks(rules, 'user'))
     if (userCwd) {
@@ -67,7 +80,7 @@ export function syncedInstructions(
       parts.push(...block('Project Instructions (synced)', read(path.join(projDir, name))))
       parts.push(...block('Project Instructions (synced, .claude)', read(path.join(projDir, '.claude', name))))
     }
-    parts.push(...ruleBlocks(rules, 'project'), ...rulesForFiles(rules))
+    parts.push(...ruleBlocks(rules, 'project'), ...(forFiles ? rulesForFiles(all) : []))
     return parts.join('\n\n')
   } catch (err) {
     // As for a Claude session: unreadable sync data never blocks the chat.

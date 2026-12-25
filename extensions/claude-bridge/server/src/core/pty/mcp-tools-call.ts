@@ -81,7 +81,7 @@ export async function handleToolsCall(context: McpRequestContext): Promise<Respo
     finish: async (result, onUnmodified) => {
       const output = hooks ? await hooks.after(result) : result
       if (output === result) onUnmodified?.()
-      const context = driver.callContext?.(params)
+      const context = driver.callContext?.(params, session)
       return jsonRpcResponse(body.id, withToolRules(session, { name, input, context }, output))
     },
     log: (status, timed = {}) =>
