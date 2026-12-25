@@ -55,7 +55,6 @@ function settings() {
 // One metadata snapshot per mutation. New payloads are private until publication.
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
-  readonly catalog = new PluginCatalog()
   private readonly installed = bridgeHome().installedPlugins
   private readonly before: string
   private readonly initial: Record<string, any>
@@ -65,7 +64,7 @@ export class PluginRegistry {
   private readonly staged = new Set<string>()
   private readonly pending: string[] = []
 
-  constructor() {
+  constructor(readonly catalog = new PluginCatalog()) {
     this.before = revision(this.installed)
     this.initial = readOwn('installedPlugins')
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
@@ -170,9 +169,9 @@ export class PluginRegistry {
 
 // Serialize only registry work. File pickers and runtime reloads stay outside.
 let tail = Promise.resolve()
-export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>): Promise<T> {
+export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>, catalog?: PluginCatalog): Promise<T> {
   const result = tail.then(async () => {
-    const registry = new PluginRegistry()
+    const registry = new PluginRegistry(catalog)
     try { return await run(registry) } finally {
       await registry.discard()
       pluginStateChanged('changed')
