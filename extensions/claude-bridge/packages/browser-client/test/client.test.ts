@@ -419,6 +419,9 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
     { ok: true, effectiveHost: 'local', result: {} },
   )
   await call(client.hooks.remove('Stop', 0, 0), 'hooks:delete', ['Stop', 0, 0], { ok: true })
+  assert.deepEqual(await call(client.hooks.others(), 'hooks:list', [], { hooks: {}, others: [{ id: 'h' }] }), [{ id: 'h' }])
+  await call(client.hooks.setEnabled('h', false), 'hooks:set-enabled', ['h', false], { ok: true })
+  await call(client.hooks.copy('h'), 'hooks:copy', ['h'], { ok: true })
   await call(client.hooks.pendingPluginApprovals(), 'hooks:list-pending-plugin-approvals', [], [])
   await call(client.hooks.pluginApproval('p@m'), 'hooks:get-plugin-approval', ['p@m'], { approved: false, hashes: [] })
   const review = { pluginId: 'p@m', hooks: [{ event: 'Stop', handler, hash: 'h1' }], approvedHashes: ['h0'] }

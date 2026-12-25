@@ -2,6 +2,7 @@
 // (Sprint 5 / Stage E1).
 
 import type { JSX } from 'preact'
+import type { ExtensionSource } from '@kamin/bridge-contracts/extension-source'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { HookEventSupport } from './HookEventSupport'
 import { eventDescription, matchDescription } from './hook-display'
@@ -26,7 +27,9 @@ export interface FlatHook {
   matcherIdx: number
   matcher?: string
   handler: FlatHookHandler
-  source: { kind: string; pluginId?: string; manifestPath?: string; projectPath?: string }
+  source: { kind: string; from?: ExtensionSource; pluginId?: string; manifestPath?: string; projectPath?: string }
+  /** Turned off: no chat runs it. */
+  off?: boolean
 }
 
 interface Props {
@@ -36,6 +39,8 @@ interface Props {
   onToggleTest: () => void
   onEdit: () => void
   onDelete: () => void
+  /** A hook of Claude Code, which Bridge only reads. */
+  foreign?: { enabled: boolean; onToggle: () => void; onCopy: () => void }
 }
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }): JSX.Element {
@@ -47,20 +52,23 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
   )
 }
 
+const FOREIGN_BUTTON = 'padding:8px 16px;background:var(--bg-surface);color:var(--text-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-weight:600'
+
 /** Why Edit and Delete are off, and where the hook can be changed. */
-function readOnlyReason(source: FlatHook['source']): string {
+function readOnlyReason(source: FlatHook['source'], foreign: boolean): string {
+  if (foreign) return 'This hook comes from Claude Code. Copy it to Bridge to edit it, or turn it off here.'
   if (source.kind === 'plugin') return 'Read-only: this hook comes from a plugin. Edit its source file or uninstall the plugin.'
   if (source.kind === 'project') return 'Read-only: this hook comes from the project. Edit its source file.'
   if (source.kind === 'user') return 'Read-only: this hook is not in the user settings loaded here.'
   return 'Read-only: this hook comes with Bridge.'
 }
 
-export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDelete }: Props): JSX.Element {
+export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDelete, foreign }: Props): JSX.Element {
   const handler = fh.handler
   const summary = handler.command || handler.prompt || handler.url || '(no body)'
   const sourceLabel = fh.source.pluginId ? `Plugin: ${fh.source.pluginId}`
     : fh.source.projectPath ? `Project: ${fh.source.projectPath}`
-    : fh.source.kind === 'user' ? 'User-global (~/.claude/settings.json)'
+    : fh.source.kind === 'user' ? (foreign ? 'Claude Code (~/.claude/settings.json)' : 'User-global (~/.kbridge/settings.json)')
     : fh.source.kind === 'bridge' ? 'Bridge built-in'
     : fh.source.kind === 'library' ? 'Library template'
     : fh.source.kind
@@ -107,22 +115,30 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
 
       {!editable && (
         <div data-hook-read-only style="font-size:var(--fs-sm);color:var(--text-secondary);line-height:var(--lh-base)">
-          <i class="fas fa-lock" style="margin-right:6px" />{readOnlyReason(fh.source)}
+          <i class="fas fa-lock" style="margin-right:6px" />{readOnlyReason(fh.source, !!foreign)}
         </div>
       )}
 
-      <div style="display:flex;gap:var(--space-2)">
+      <div style="display:flex;flex-wrap:wrap;gap:var(--space-2)">
         <button type="button" onClick={onToggleTest} style={`padding:8px 16px;background:${showTest ? 'var(--accent-yellow)' : 'var(--bg-surface)'};color:${showTest ? 'var(--bg-mantle)' : 'var(--accent-yellow)'};border:none;border-radius:var(--radius-sm);cursor:pointer;font-weight:600`}>
           <i class={`fas ${showTest ? 'fa-chevron-up' : 'fa-play'}`} /> {showTest ? 'Hide test' : 'Test'}
         </button>
-        <button type="button" onClick={onEdit} disabled={!editable}
+        {foreign && (
+          <>
+            <button type="button" onClick={foreign.onCopy} style={FOREIGN_BUTTON}><i class="fas fa-copy" /> Copy to Bridge</button>
+            <button type="button" onClick={foreign.onToggle} style={FOREIGN_BUTTON}>
+              <i class="fas fa-power-off" /> {foreign.enabled ? 'Turn off' : 'Turn on'}
+            </button>
+          </>
+        )}
+        {!foreign && <><button type="button" onClick={onEdit} disabled={!editable}
           style={`padding:8px 16px;background:${editable ? 'var(--accent-primary)' : 'var(--bg-surface)'};color:${editable ? 'var(--bg-mantle)' : 'var(--text-disabled)'};border:none;border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
           <i class="fas fa-pen" /> Edit
         </button>
         <button type="button" onClick={onDelete} disabled={!editable}
           style={`margin-left:auto;padding:8px 16px;background:transparent;color:${editable ? 'var(--accent-red)' : 'var(--text-disabled)'};border:1px solid ${editable ? 'var(--accent-red)' : 'var(--bg-surface)'};border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
           <i class="fas fa-trash" /> Delete
-        </button>
+        </button></>}
       </div>
     </div>
   )

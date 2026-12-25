@@ -22,7 +22,7 @@ const draft = { event: 'Stop', handler: { type: 'command', command: 'echo done' 
 const invoke = (name: string, ...args: unknown[]) => handlers.get('hooks:' + name)!({}, ...args)
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-hook-config-'))
-  settings = path.join(root, '.claude', 'settings.json')
+  settings = path.join(root, '.kbridge', 'settings.json')
   fs.mkdirSync(path.dirname(settings))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   vi.resetModules()
@@ -43,10 +43,12 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-it.each(['{"keep":', '[]', '{"hooks":[]}'])('preserves an unreadable configuration %s', async text => {
+it.each([['{"keep":', true], ['[]', true], ['{"hooks":[]}', false]])('preserves an unreadable configuration %s', async (text, ok) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   fs.writeFileSync(settings, text)
-  expect((await invoke('save', draft)).ok).toBe(false)
-  expect(fs.readFileSync(settings, 'utf8')).toBe(text)
+  expect((await invoke('save', draft)).ok).toBe(ok)
+  const kept = fs.readdirSync(path.dirname(settings)).find(name => ok ? name.includes('.unreadable-') : name === 'settings.json')!
+  expect(fs.readFileSync(path.join(path.dirname(settings), kept), 'utf8')).toBe(text)
 })
 
 it('keeps unrelated fields in a UTF-8 BOM file', async () => {
@@ -144,7 +146,7 @@ it('does not announce a synced review when plugin uploads are disabled', async (
 
 it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', async array => {
   const dir = path.join(root, '.claude', 'plugins')
-  fs.mkdirSync(dir)
+  fs.mkdirSync(dir, { recursive: true })
   const plugin = 'fixture@local'
   fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { [plugin]: true } }))
   fs.writeFileSync(path.join(dir, 'installed_plugins.json'), JSON.stringify({ plugins: { [plugin]: [{ installPath: dir }] } }))

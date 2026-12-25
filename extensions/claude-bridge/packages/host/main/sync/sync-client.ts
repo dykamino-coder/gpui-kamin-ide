@@ -7,6 +7,7 @@ import path from 'path'
 import { claudeHome } from '../bridge-home'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
+import { userSettingsText } from '../hooks/user-hooks'
 import { scopedToolHookPlugins } from './plugin-hooks'
 import { buildPluginSnapshots } from './plugin-snapshot'
 import { publishedProjectHooks, withoutHooks } from './project-hooks'
@@ -132,7 +133,7 @@ async function userData(budget: ResourceBudget): Promise<SyncUserData> {
     readEntrypointMd(home.agents, 'agents'),
     readEntrypointMd(home.commands, 'commands', componentSources),
     buildPluginSnapshots(undefined, budget, localSkills),
-    safeReadFile(home.settings),
+    userSettingsText(),
     safeReadFile(path.join(home.root, 'CLAUDE.md')),
     safeReadFile(path.join(home.root, 'AGENTS.md')),
     scopedToolHookPlugins(),

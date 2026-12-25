@@ -3,6 +3,7 @@
 // list-row rendering are in sibling modules to keep this thin.
 
 import type { JSX } from 'preact'
+import type { ForeignHook } from '@kamin/bridge-contracts/api-hooks'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../../signals/tabs'
 import { useBridge } from '../../../hooks/useBridge'
@@ -16,24 +17,14 @@ import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { showToast } from '../../../signals/toasts'
-import { HookDetail } from './HookDetail'
-import type { FlatHook } from './HookDetail'
+import { HookDetail, type FlatHook, type FlatHookHandler } from './HookDetail'
+import { foreignOf, withTurnedOff } from './foreign-hooks'
 import { ProjectHooksReview } from './ProjectHooksReview'
 import { hookKey, filterHooks, groupHooks, HookListRow } from './hooks-list-builder'
 
-interface HookHandler {
-  type: string
-  command?: string
-  prompt?: string
-  url?: string
-  host?: string
-  if?: string
-  timeout?: number
-  shell?: string
-}
 interface HookMatcher {
   matcher?: string
-  hooks: HookHandler[]
+  hooks: FlatHookHandler[]
 }
 type HooksByEvent = Record<string, HookMatcher[]>
 
@@ -61,6 +52,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   const bridge = useBridge()
   const [flatHooks, setFlatHooks] = useState<FlatHook[]>([])
   const [userHooks, setUserHooks] = useState<HooksByEvent>({})
+  const [others, setOthers] = useState<ForeignHook[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [editor, setEditor] = useState<{ event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } } | null>(null)
@@ -84,8 +76,10 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
       const flat = (active?.hooks ?? []) as unknown as FlatHook[]
       const user = (settingsList?.hooks ?? {}) as unknown as HooksByEvent
       setFlatHooks(flat)
+      const foreign = settingsList?.others ?? []
       setUserHooks(user)
-      if (sessionId) writePanelCache('hooks.active.v2', { sessionId, flat, user })
+      setOthers(foreign)
+      if (sessionId) writePanelCache('hooks.active.v2', { sessionId, flat, user, others: foreign })
     } catch {
       // Surface the failure so a broken load reads as "couldn't load" (PanelError
       // + Retry) instead of silently falling through to the "No hooks" empty state.
@@ -97,11 +91,12 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   useEffect(() => {
     // Cache-first: paint the last-known hooks instantly (clears the spinner),
     // then revalidate in the background WITHOUT re-showing the spinner.
-    const cached = readPanelCache<{ sessionId: string; flat: FlatHook[]; user: HooksByEvent }>('hooks.active.v2')
+    const cached = readPanelCache<{ sessionId: string; flat: FlatHook[]; user: HooksByEvent; others?: ForeignHook[] }>('hooks.active.v2')
     const canUseCache = cached && sessionId && cached.sessionId === sessionId
     if (canUseCache) {
       setFlatHooks(cached.flat)
       setUserHooks(cached.user)
+      setOthers(cached.others ?? [])
       setLoading(false)
     }
     void refresh(!canUseCache)
@@ -122,9 +117,23 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
     return null
   }
 
-  const filtered = filterHooks(flatHooks, filter)
+  /** Runs a change of the person's hooks and shows why it failed. */
+  async function change(title: string, run: () => Promise<{ ok: boolean; error?: string }>): Promise<void> {
+    try {
+      const result = await run()
+      if (!result.ok) throw new Error(result.error ?? 'Hook not found')
+      setSelectedKey(current => current === selectedKey ? null : current)
+    } catch (error) {
+      showToast({ type: 'error', title, message: error instanceof Error ? error.message : String(error), duration: 5000 })
+    }
+    void refresh()
+  }
+
+  const allHooks = withTurnedOff(flatHooks, others)
+  const filtered = filterHooks(allHooks, filter)
   const selected = filtered.find((fh, idx) => hookKey(fh, idx) === selectedKey) ?? null
   const sortedGroups = groupHooks(filtered)
+  const foreign = selected ? foreignOf(selected, others) : undefined
 
   return (
     <ThreeColumnPanel>
@@ -147,7 +156,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
-            title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
+            title={!sessionId ? 'No connected chat.' : allHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
           />
         )}
         {sortedGroups.map(([gkey, g]) => (
@@ -176,6 +185,11 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
             <HookDetail
               fh={selected}
               editable={!!findUserIndex(selected)}
+              foreign={foreign && {
+                enabled: foreign.enabled,
+                onToggle: () => void change('Hook was not changed', () => bridge.hooksSetEnabled(foreign.id, !foreign.enabled)),
+                onCopy: () => void change('Hook was not copied', () => bridge.hooksCopy(foreign.id)),
+              }}
               showTest={showTest}
               onToggleTest={() => setShowTest(s => !s)}
               onEdit={() => {
@@ -191,14 +205,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
                   { confirmLabel: 'Delete', isDanger: true },
                 )
                 if (!ok) return
-                try {
-                  const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
-                  if (!result.ok) throw new Error(result.error ?? 'Hook not found')
-                  setSelectedKey(current => current === selectedKey ? null : current)
-                } catch (error) {
-                  showToast({ type: 'error', title: 'Delete failed', message: String(error), duration: 5000 })
-                }
-                refresh()
+                await change('Delete failed', () => bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx))
               }}
             />
             {showTest && (

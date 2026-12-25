@@ -739,6 +739,17 @@
     }
   },
   {
+    "id": "api:hooksCopy",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:hooks:copy"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
     "id": "api:hooksDelete",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -832,6 +843,17 @@
     "provider": "routes",
     "routes": [
       "invoke:hooks:save"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:hooksSetEnabled",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:hooks:set-enabled"
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1

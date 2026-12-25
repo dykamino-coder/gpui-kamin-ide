@@ -34,7 +34,9 @@ export function groupHooks(filtered: FlatHook[]): Array<[string, Group]> {
   const groups: Record<string, Group> = {}
   filtered.forEach((fh, idx) => {
     let key: string, title: string, order: number
-    if (fh.source.kind === 'plugin' && fh.source.pluginId) {
+    if (fh.off) {
+      key = 'off'; title = 'Turned off'; order = 500
+    } else if (fh.source.kind === 'plugin' && fh.source.pluginId) {
       key = `plugin:${fh.source.pluginId}`
       title = prettifyPluginName(fh.source.pluginId.split('@')[0] || fh.source.pluginId)
       order = 100

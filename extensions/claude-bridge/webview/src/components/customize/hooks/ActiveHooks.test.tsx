@@ -103,3 +103,34 @@ it('separates a matcher from a script, searches arguments and shows the register
     expect(container.textContent).toContain('Arguments')
   }
 })
+
+it('turns a hook of Claude Code off and on, and copies it', async () => {
+  const handler = { type: 'command', command: 'their check' }
+  let other = { id: 'h1', event: 'Stop', handler, from: 'claude', enabled: true }
+  const setEnabled = vi.fn(async (_id: string, enabled: boolean) => { other = { ...other, enabled }; return { ok: true } })
+  const copy = vi.fn(async () => ({ ok: true }))
+  window.kaminBridge = {
+    hooksList: async () => ({ hooks: {}, others: [other] }),
+    hooksActive: async () => ({ hooks: other.enabled ? [{ event: 'Stop', matcherIdx: 0, handler, source: { kind: 'user' } }] : [] }),
+    hooksSetEnabled: setEnabled, hooksCopy: copy,
+  } as unknown as typeof window.kaminBridge
+  tabs.value = [{ id: 'tab', status: 'connected', sessionId: 'first' } as TabInfo]
+  activeTabId.value = 'tab'
+  await act(async () => { render(<ActiveHooks />, container) })
+  const press = async (text: string) => {
+    await vi.waitFor(() => expect(container.textContent).toContain(text))
+    const button = [...container.querySelectorAll('button')].find(node => node.textContent!.includes(text))!
+    await act(async () => { button.click() })
+  }
+  await press('their check')
+  expect(container.querySelector('[data-hook-read-only]')!.textContent).toContain('comes from Claude Code')
+  await press('Copy to Bridge')
+  expect(copy).toHaveBeenCalledWith('h1')
+  await press('their check')
+  await press('Turn off')
+  expect(setEnabled).toHaveBeenLastCalledWith('h1', false)
+  await vi.waitFor(() => expect(container.textContent).toContain('Turned off'))
+  await press('their check')
+  await press('Turn on')
+  expect(setEnabled).toHaveBeenLastCalledWith('h1', true)
+})

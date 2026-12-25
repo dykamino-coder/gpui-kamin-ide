@@ -29,8 +29,9 @@ test('workspace hooks retain settings, execute locally and report rejected clear
   const evidence = fixtureEvidence('hooks', {
     edit: {
       ids: ['api:getCwd', 'invoke:get-cwd', 'api:hooksList', 'invoke:hooks:list', 'api:hooksListAll', 'invoke:hooks:list-all',
-        'api:hooksSave', 'invoke:hooks:save', 'api:hooksDelete', 'invoke:hooks:delete'],
-      assertion: 'Create, update and delete preserve unrelated settings, distinguish three sources and reject stale indices',
+        'api:hooksSave', 'invoke:hooks:save', 'api:hooksDelete', 'invoke:hooks:delete',
+        'api:hooksSetEnabled', 'invoke:hooks:set-enabled', 'api:hooksCopy', 'invoke:hooks:copy'],
+      assertion: 'Create, update and delete preserve unrelated settings, distinguish three sources and reject stale indices; a hook of Claude Code is turned off and copied without a change of its file',
     },
     local: {
       ids: ['api:hooksTest', 'invoke:hooks:test'],
@@ -88,8 +89,20 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     assert.equal((await call('hooksDelete', 'Stop', 0, 0)).ok, true)
     assert.equal((await call('hooksSave', { ...draft, index })).ok, false)
     assert.deepEqual((await call('hooksList')).hooks, {})
-    const stored = JSON.parse(await readFile(path.join(cwd, 'home/.claude/settings.json'), 'utf8'))
-    assert.deepEqual(stored.enabledPlugins, { [pluginId]: true })
+    const settings = path.join(cwd, 'home/.claude/settings.json')
+    const theirs = { enabledPlugins: { [pluginId]: true }, hooks: { Stop: [{ hooks: [{ ...handler, command: 'echo theirs' }] }] } }
+    await writeFile(settings, JSON.stringify(theirs))
+    const other = async () => (await call('hooksList')).others[0]
+    const { id } = await other()
+    assert.equal((await call('hooksSetEnabled', id, false)).ok, true)
+    assert.equal((await other()).enabled, false)
+    assert.equal((await call('hooksSetEnabled', id, true)).ok, true)
+    assert.equal((await call('hooksCopy', id)).ok, true)
+    assert.equal((await call('hooksList')).hooks.Stop[0].hooks[0].command, 'echo theirs')
+    assert.equal((await call('hooksDelete', 'Stop', 0, 0)).ok, true)
+    assert.equal((await other()).enabled, false)
+    assert.deepEqual(JSON.parse(await readFile(settings, 'utf8')), theirs)
+    await writeFile(settings, JSON.stringify({ enabledPlugins: theirs.enabledPlugins }))
   })
   await evidence.prove('local', async () => {
     const reply = await call('hooksTest', { event: 'Stop', handler })

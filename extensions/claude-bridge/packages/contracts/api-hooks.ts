@@ -1,3 +1,5 @@
+import type { ExtensionSource } from './extension-source.js'
+
 /** A ready hook from the server's library. */
 export interface HookTemplate<Handler = Record<string, unknown>> {
   id: string
@@ -9,6 +11,17 @@ export interface HookTemplate<Handler = Record<string, unknown>> {
   rationale: string
   category: string
   recommendedHost?: string
+}
+
+/** A hook in the settings of another program, which Bridge only reads. */
+export interface ForeignHook {
+  /** The same as long as the hook is not changed. */
+  id: string
+  event: string
+  matcher?: string
+  handler: Record<string, unknown>
+  from: ExtensionSource
+  enabled: boolean
 }
 
 /** One hook run in the server's audit log. */
@@ -31,8 +44,14 @@ export interface HookLogEntry {
 export interface HooksApi {
   // Hooks
   hooksList(): Promise<{
+    /** The person's own, which can be edited. */
     hooks: Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>>
+    /** Hooks of another program, like Claude Code: they can be turned off or copied. */
+    others: ForeignHook[]
   }>
+  hooksSetEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; error?: string }>
+  /** Makes an own copy, to edit it; the original is turned off. */
+  hooksCopy(id: string): Promise<{ ok: boolean; error?: string }>
   hooksListAll(cwd?: string): Promise<{
     hooks: Array<{
       event: string
@@ -41,6 +60,7 @@ export interface HooksApi {
       handler: Record<string, unknown>
       source: {
         kind: string
+        from?: ExtensionSource
         pluginId?: string
         manifestPath?: string
         projectPath?: string

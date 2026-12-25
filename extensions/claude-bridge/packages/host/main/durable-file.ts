@@ -39,7 +39,8 @@ export function readJsonFile(file: string): unknown {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw new UnreadableStateError(file, error)
   }
-  try { return JSON.parse(raw) } catch (error) { throw new UnreadableStateError(file, error) }
+  // An editor on Windows may put a byte order mark before the text.
+  try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch (error) { throw new UnreadableStateError(file, error) }
 }
 
 /** Moves an unreadable file aside (kept as evidence) so a later write cannot

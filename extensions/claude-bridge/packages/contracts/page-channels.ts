@@ -47,6 +47,8 @@ export const INVOKE = {
   hooksActive: 'hooks:active',
   hooksInstallTemplate: 'hooks:install-template',
   hooksDelete: 'hooks:delete',
+  hooksSetEnabled: 'hooks:set-enabled',
+  hooksCopy: 'hooks:copy',
   hooksSave: 'hooks:save',
   hooksTest: 'hooks:test',
   hooksGetPluginApproval: 'hooks:get-plugin-approval',

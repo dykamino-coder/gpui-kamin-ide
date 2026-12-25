@@ -1,10 +1,15 @@
 // The hooks of the workspace and their approval.
+import type { ForeignHook } from '@kamin/bridge-contracts/api-hooks'
 import type { ChannelPort } from './connection'
 import type { HookDraft, HookEntry, HooksByEvent, HookTemplate, HookTestResult, PendingPluginHookApproval, RestartResult, ShownHookReview } from './types'
 
 export interface HooksApi {
   /** User hooks; positions in the result address save() and remove(). */
   list(): Promise<HooksByEvent>
+  /** Hooks of another program, like Claude Code: to turn off or copy. */
+  others(): Promise<ForeignHook[]>
+  setEnabled(id: string, enabled: boolean): Promise<RestartResult>
+  copy(id: string): Promise<RestartResult>
   /** User, project and plugin hooks with their source. */
   listAll(cwd?: string): Promise<HookEntry[]>
   library(): Promise<HookTemplate[]>
@@ -21,6 +26,9 @@ export interface HooksApi {
 
 export const hooksApi = (host: ChannelPort): HooksApi => ({
   list: async () => (await host.invoke<{ hooks?: HooksByEvent }>('hooks:list'))?.hooks ?? {},
+  others: async () => (await host.invoke<{ others?: ForeignHook[] }>('hooks:list'))?.others ?? [],
+  setEnabled: (id, enabled) => host.invoke<RestartResult>('hooks:set-enabled', id, enabled),
+  copy: (id) => host.invoke<RestartResult>('hooks:copy', id),
   listAll: async (cwd) =>
     (await host.invoke<{ hooks?: HookEntry[] }>('hooks:list-all', ...(cwd ? [cwd] : [])))?.hooks ?? [],
   library: async () => (await host.invoke<{ templates?: HookTemplate[] }>('hooks:get-library'))?.templates ?? [],
