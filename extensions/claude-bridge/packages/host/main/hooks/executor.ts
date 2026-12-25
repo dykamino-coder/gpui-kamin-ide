@@ -7,7 +7,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadInstalledPluginsMap, loadPluginOptions, substituteUserConfig } from '../plugin-helpers'
+import { loadInstalledPluginsMap } from '../plugins/enabled'
+import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
 import {
   powerShellSingleQuote,
   resolveHookShell,

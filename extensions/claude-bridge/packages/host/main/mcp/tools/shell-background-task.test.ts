@@ -21,7 +21,7 @@ vi.mock('./shell-snapshot', () => ({
   wrapCommandWithSnapshot: (s: string) => s,
   shouldUseLoginShell: () => false,
 }))
-vi.mock('../../plugin-helpers', () => ({
+vi.mock('../../plugins/enabled', () => ({
   listEnabledPluginBinDirs: mock.bins,
 }))
 vi.mock('../../utils/command-runtime', async (importOriginal) => ({

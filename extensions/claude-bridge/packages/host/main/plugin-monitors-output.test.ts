@@ -15,8 +15,10 @@ vi.mock('os', async load => {
   const real = await load<typeof import('os')>()
   return { ...real, default: { ...real, homedir: () => stub.home } }
 })
-vi.mock('./plugin-helpers', () => ({
+vi.mock('./plugins/enabled', () => ({
   listEnabledInstalledPlugins: async () => [{ key: 'sample@local', name: 'sample', installPath: stub.home }],
+}))
+vi.mock('./plugins/effective-manifest', () => ({
   readEffectivePluginManifest: async () => manifest(),
 }))
 function manifest() {

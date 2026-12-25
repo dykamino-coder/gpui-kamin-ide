@@ -5,12 +5,9 @@ import os from 'os'
 import path from 'path'
 import { bridgeStatePath } from '../bridge-state'
 import type { SyncPluginData } from '../../shared/sync-types'
-import {
-  listEnabledInstalledPlugins,
-  pluginSkillRefs,
-  readEffectivePluginManifest,
-  substituteUserConfig,
-} from '../plugin-helpers'
+import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { listEnabledInstalledPlugins } from '../plugins/enabled'
+import { substituteUserConfig } from '../plugins/options'
 import { buildMonitorTriggerHooks } from '../plugin-monitors'
 import { collectPluginModuleTree } from './plugin-modules'
 import { orderedFiles, walkComponentTree } from './component-walk'

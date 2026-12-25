@@ -16,7 +16,9 @@ import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
-import { type InstalledPlugin, listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
+import { readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
+import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
  *  The `:-default` form matches POSIX `${var:-default}` expansion: when the

@@ -11,12 +11,8 @@ import {
   LspFrameDecoder,
   matchLspLanguage,
 } from './plugin-lsp'
-import {
-  assertUniqueEnabledPluginNames,
-  mergePluginDeclarations,
-  selectPluginNamespaceWinners,
-  type InstalledPlugin,
-} from './plugin-helpers'
+import { mergePluginDeclarations } from './plugins/effective-manifest'
+import { assertUniqueEnabledPluginNames, selectPluginNamespaceWinners, type InstalledPlugin } from './plugins/enabled'
 
 const tempDirs: string[] = []
 

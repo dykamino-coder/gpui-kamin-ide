@@ -62,3 +62,9 @@ export function stated<K extends string>(meta: Record<string, unknown>, fields: 
   }
   return out
 }
+
+/** The row without the fields that have no value: they do not cross to a page. */
+export function present<T extends object>(row: T): T {
+  for (const key in row) if (row[key] === undefined) delete row[key]
+  return row
+}

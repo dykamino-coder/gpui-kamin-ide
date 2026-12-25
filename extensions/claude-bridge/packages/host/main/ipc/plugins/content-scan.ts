@@ -3,7 +3,7 @@ import { hookGroups, hookSummary, pluginMetadata } from './plugin-metadata'
 export type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
 import path from 'path'
 import fs from 'fs'
-import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
+import { frontmatterFields } from '../../frontmatter'
 import { installedPluginsFile } from '../../plugins/installed'
 import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 import { readPluginJson } from '../../plugins/json-file'
@@ -177,50 +177,6 @@ export function listPluginContents(pluginDir: string): PluginContentList {
   const out: PluginContentList = { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] }
   if (!pluginDir || !fs.existsSync(pluginDir)) return out
 
-  /** Targeted extraction of a single frontmatter field. Used as a fallback
-   *  when the yaml package's full-document parse fails on a syntactically
-   *  invalid sibling field — common in the wild because plugin authors
-   *  routinely write things like `tags: [audit, 000-jeremy]` (the `000-`
-   *  trips yaml's number-parsing strictness) that wreck the entire parse,
-   *  leaving every OTHER field blank too. Handles plain, quoted, and
-   *  block scalar (`|` / `>`) forms — enough to cover ~99% of real
-   *  skill/agent/command files. */
-  function extractFmField(fm: string, key: string): string | undefined {
-    const lines = fm.replace(/\r/g, '').split('\n')
-    const re = new RegExp(`^(\\s*)${key}:\\s*(.*)$`)
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      if (line === undefined) continue
-      const m = line.match(re)
-      if (!m) continue
-      const baseIndent = (m[1] ?? '').length
-      const valPart = (m[2] ?? '').trim()
-      const block = valPart.match(/^([|>])([+-]?)\s*$/)
-      if (block) {
-        // Block scalar — gather indented continuation lines until we
-        // see one at-or-below baseIndent (next sibling field).
-        const style = block[1]
-        const collected: string[] = []
-        for (let j = i + 1; j < lines.length; j++) {
-          const ln = lines[j]
-          if (ln === undefined) break
-          if (ln.trim() === '') { collected.push(''); continue }
-          const ind = (ln.match(/^(\s*)/)?.[1]?.length) ?? 0
-          if (ind <= baseIndent) break
-          collected.push(ln.trim())
-        }
-        while (collected.length && collected[collected.length - 1] === '') collected.pop()
-        // Folded `>` joins paragraphs with a space, literal `|` keeps
-        // newlines. For preview purposes we collapse anyway.
-        return (style === '>' ? collected.join(' ') : collected.join('\n')).trim()
-      }
-      // Plain or quoted scalar — strip surrounding quotes if present.
-      const stripped = valPart.replace(/^"|"$/g, '').replace(/^'|'$/g, '')
-      return stripped
-    }
-    return undefined
-  }
-
   function readDescription(filePath: string): string | undefined {
     try {
       // Cap read at 16KB — frontmatter + a small body cushion. Block
@@ -236,23 +192,8 @@ export function listPluginContents(pluginDir: string): PluginContentList {
         fs.closeSync(fd)
       }
       const head = buf.toString('utf8', 0, n)
-      const fm = extractFrontmatter(head)
-      if (!fm) return undefined
-
-      // Try the yaml-package parser first (clean handling of all the
-      // edge cases). When it fails (one bad sibling field aborts the
-      // whole parse), fall back to a targeted single-field extractor
-      // that does NOT need the full document to be valid.
-      let raw: unknown
-      try {
-        const obj = parseFrontmatter(fm)
-        raw = obj['description']
-      } catch { /* parseFrontmatter swallows internally — won't reach */ }
-      if (raw == null) raw = extractFmField(fm, 'description')
-
-      if (raw == null) return undefined
-      const text = typeof raw === 'string' ? raw : String(raw)
-      return text.replace(/\s+/g, ' ').trim().slice(0, 200)
+      const text = frontmatterFields(head).text('description')
+      return text?.replace(/\s+/g, ' ').trim().slice(0, 200)
     } catch { return undefined }
   }
 

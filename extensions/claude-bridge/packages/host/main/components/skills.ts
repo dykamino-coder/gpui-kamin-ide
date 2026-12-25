@@ -4,15 +4,12 @@ import path from 'node:path'
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { readCatalogText } from '../ipc/catalog-read'
 import type { SkillRoots } from '../ipc/skill-files'
-import {
-  firstBodyLine,
-  listEnabledInstalledPlugins,
-  pluginSkillRefs,
-  readEffectivePluginManifest,
-  type InstalledPlugin,
-} from '../plugin-helpers'
+import { firstBodyLine } from '../frontmatter'
+import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
-import { frontmatterFields, present } from './fields'
+import { frontmatterFields } from '../frontmatter'
+import { present } from './declared'
 import { commandFiles, isSkillFile, skillFilesBelow, skillFolders } from './folders'
 
 interface SkillText {
@@ -27,10 +24,7 @@ interface SkillText {
 function parseSkill({ path: file, fileName, source, content, command }: SkillText): SkillItem | null {
   const fields = frontmatterFields(content)
   if (fields.flag('user-invocable', 'userInvocable') === false) return null
-  const given = fields
-    .raw('name')
-    ?.trim()
-    .replace(/^["']|["']$/g, '')
+  const given = fields.text('name')?.trim()
   return present({
     name: command ?? (given || fileName.replace(/\.md$/i, '')),
     fileName,

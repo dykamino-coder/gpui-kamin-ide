@@ -1,14 +1,11 @@
 // The output styles the enabled plugins ship.
 import path from 'node:path'
 import { readCatalogText } from '../ipc/catalog-read'
-import {
-  firstBodyLine,
-  listEnabledInstalledPlugins,
-  readEffectivePluginManifest,
-  type InstalledPlugin,
-} from '../plugin-helpers'
+import { firstBodyLine } from '../frontmatter'
+import { readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { declarations, declaredEntries, declaredPaths, stated } from './declared'
-import { frontmatterFields } from './fields'
+import { frontmatterFields } from '../frontmatter'
 import { markdownFiles } from './folders'
 
 export interface OutputStyle {
@@ -20,7 +17,7 @@ export interface OutputStyle {
 
 async function descriptionOf(file: string): Promise<string | null> {
   const content = await readCatalogText(file)
-  return content === null ? null : frontmatterFields(content).raw('description') || firstBodyLine(content, '')
+  return content === null ? null : frontmatterFields(content).text('description') ?? firstBodyLine(content, '')
 }
 
 async function readStyles(files: readonly string[], source: string): Promise<OutputStyle[]> {

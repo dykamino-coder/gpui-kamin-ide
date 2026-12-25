@@ -5,15 +5,13 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
 import { readCatalogText } from '../ipc/catalog-read'
-import {
-  firstBodyLine,
-  listEnabledInstalledPlugins,
-  readEffectivePluginManifest,
-  type InstalledPlugin,
-} from '../plugin-helpers'
+import { firstBodyLine } from '../frontmatter'
+import { readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { installedPluginsFile } from '../plugins/installed'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
-import { frontmatterFields, present } from './fields'
+import { frontmatterFields } from '../frontmatter'
+import { present } from './declared'
 import { markdownFiles, presentOr } from './folders'
 
 /** `named`: the manifest's name for it wins over the front matter. */

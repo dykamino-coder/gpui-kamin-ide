@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { registerInstallHandlers, installPluginCache } from './handlers-install'
 import { registerSourceHandlers } from './handlers-source'
-import { readPluginManifest } from '../../plugin-helpers'
+import { pluginManifestObject } from '../../plugins/manifest-file'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<any>>())
 const git = vi.hoisted(() => vi.fn())
@@ -260,7 +260,7 @@ it('rejects marketplace folders and reads BOM-prefixed local metadata consistent
   fs.writeFileSync(path.join(dir, 'plugin.json'), '\uFEFF{"name":"picked-plugin","version":"2.1.0"}')
   const plugin = await call('install-local')
   expect(plugin).toMatchObject({ name: 'picked-plugin', version: '2.1.0' })
-  expect(await readPluginManifest(plugin.installPath)).toEqual({
+  expect(pluginManifestObject(plugin.installPath)).toEqual({
     name: 'picked-plugin',
     version: '2.1.0',
   })

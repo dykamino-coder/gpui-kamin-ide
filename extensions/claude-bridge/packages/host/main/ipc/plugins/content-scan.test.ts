@@ -47,3 +47,8 @@ it('closes a markdown file when its description cannot be read', () => {
   expect(listPluginContents(root).skills).toHaveLength(1)
   expect(close).toHaveBeenCalledTimes(1)
 })
+
+it('describes a skill whose other field is not valid YAML', () => {
+  fs.writeFileSync(path.join(root, 'SKILL.md'), '---\ntags: *none\ndescription: "Closes #12: now"\n---\nBody')
+  expect(listPluginContents(root).skills).toMatchObject([{ description: 'Closes #12: now' }])
+})

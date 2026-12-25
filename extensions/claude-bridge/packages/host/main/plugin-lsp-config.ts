@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from './plugin-helpers'
+import { readEffectivePluginManifest } from './plugins/effective-manifest'
+import { listEnabledInstalledPlugins } from './plugins/enabled'
+import { loadPluginOptions, substituteUserConfig } from './plugins/options'
 
 export interface PluginLspConfig {
   id: string

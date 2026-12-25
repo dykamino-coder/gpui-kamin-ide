@@ -12,9 +12,12 @@ vi.mock('os', async importOriginal => {
   return { ...original, default: { ...original, homedir: () => fixture.home }, homedir: () => fixture.home }
 })
 vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => fixture.handlers.set(name, handler) } }))
-vi.mock('./plugin-helpers', async importOriginal => ({
-  ...await importOriginal<typeof import('./plugin-helpers')>(),
+vi.mock('./plugins/enabled', async importOriginal => ({
+  ...await importOriginal<typeof import('./plugins/enabled')>(),
   listEnabledInstalledPlugins: async () => [{ key: 'sample@local', name: 'sample', marketplace: 'local', installPath: fixture.pluginRoot }],
+}))
+vi.mock('./plugins/effective-manifest', async importOriginal => ({
+  ...await importOriginal<typeof import('./plugins/effective-manifest')>(),
   readEffectivePluginManifest: async () => ({ hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'synthetic-guard' }] }] } }),
 }))
 vi.mock('./plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))

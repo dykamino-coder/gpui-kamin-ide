@@ -9,7 +9,7 @@ const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<un
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<unknown>) => handlers.set(name, handler) },
 }))
-vi.mock('../plugin-helpers', () => ({
+vi.mock('../plugins/effective-manifest', () => ({
   readEffectivePluginManifest: async () => ({ userConfig: { legacy: { type: 'string', sensitive: true } } }),
 }))
 

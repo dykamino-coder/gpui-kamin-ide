@@ -26,10 +26,8 @@ import { resolveWorkingDirectory } from './utils/working-directory'
 import { endProcessTree } from '../process-tree'
 import { assertCmdLineFits } from './utils/script-file'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import {
-  listEnabledInstalledPlugins,
-  readEffectivePluginManifest,
-} from './plugin-helpers'
+import { readEffectivePluginManifest } from './plugins/effective-manifest'
+import { listEnabledInstalledPlugins } from './plugins/enabled'
 import { MonitorLog, type MonitorLine } from '@kamin/bridge-contracts/monitor-log'
 import { emitPageEvent, type PageEventArgs, type PageEventChannel } from '@kamin/bridge-contracts/page-events'
 
