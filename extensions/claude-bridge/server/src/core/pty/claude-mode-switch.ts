@@ -29,8 +29,8 @@ export { claudeScreenMode }
 
 /** Steps a Claude mode cycle has at most: its five modes and the step out of Don't Ask. */
 const CYCLE_PRESSES = 6
-/** A console this high shows the mode. At 11 rows Claude Code 2.1.354 leaves out the
- *  line that names it; at 17 it is there. */
+/** A console this high shows the mode. Claude Code 2.1.354 leaves out the line that
+ *  names it below 12 rows with an empty editor; a draft or a queue takes more. */
 const MODE_ROWS = 24
 const controls = new WeakMap<PtySession, { control: NativeModeControl; pty: ViewportPty }>()
 const switching = new WeakSet<PtySession>()
