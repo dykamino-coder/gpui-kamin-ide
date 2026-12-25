@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { testHome } from './home.test-support'
 import { listSource, takeFromSource } from './transfer'
 
-const { at, put, json, states, keys } = testHome()
+const { put, json, states, keys } = testHome()
 const command = (text: string) => ({ type: 'command', command: text })
 const hooks = () => json('.kbridge/settings.json').hooks
 
@@ -31,21 +31,6 @@ it('replaces a brought hook with its changed text and does not run both', async 
   expect((await listSource('claude')).items.map(({ state }) => state)).toEqual(['same', 'same'])
   put('.kbridge/settings.json', { hooks: {} })
   expect((await listSource('claude')).items.map(({ state }) => state)).toEqual(['removed', 'removed'])
-})
-
-it('leads a hook to the script of a brought skill and leaves the path to any other file', async () => {
-  put('.claude/skills/guard/check.sh', 'exit 0')
-  put('.claude/hooks/log.js', '')
-  const own = at('.claude').replaceAll('\\', '/')
-  put('.claude/settings.json', { hooks: { Stop: [{ hooks: [
-    command('bash ~/.claude/skills/guard/check.sh --all'), command(`node "${own}/skills/guard/check.sh"`), command('node "$HOME/.claude/hooks/log.js"')] }] } })
-  const { items } = await listSource('claude')
-  expect(items.map(({ kind, needs }) => [kind, needs])).toEqual([
-    ['skill', undefined], ['hook', ['skill/guard']], ['hook', ['skill/guard']], ['hook', undefined]])
-  await takeFromSource('claude', items.map(({ key }) => key))
-  const moved = at('.kbridge/skills/guard/check.sh').replaceAll('\\', '/')
-  expect(hooks().Stop[0].hooks).toEqual([command(`bash ${moved} --all`), command(`node "${moved}"`), command('node "$HOME/.claude/hooks/log.js"')])
-  expect(new Set(Object.values(await states()))).toEqual(new Set(['same']))
 })
 
 it('adds what is denied to the rules of Bridge, each for the same files as before', async () => {

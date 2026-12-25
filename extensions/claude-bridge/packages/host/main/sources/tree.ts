@@ -5,6 +5,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { bridgeHome } from '../bridge-home'
 import type { Context } from './found'
+import { namesClaudeHome } from './moved-paths'
 
 interface TreeFile { full: string; relative: string; size: number }
 
@@ -30,10 +31,16 @@ async function filesOf(root: string, enter: (name: string) => boolean): Promise<
   return files
 }
 
-export async function fingerprintTree(root: string, mark: Context['mark']): Promise<string> {
+/** `leadsBack`: a file of it names the folder of Claude Code. */
+export async function readTree(root: string, mark: Context['mark']): Promise<{ print: string; leadsBack?: boolean }> {
   const lines: [string, string][] = []
-  for (const { full, relative } of await filesOf(root, (name) => !MADE.has(name))) lines.push([relative, mark(await fs.promises.readFile(full))])
-  return mark(lines)
+  let leadsBack = false
+  for (const { full, relative } of await filesOf(root, (name) => !MADE.has(name))) {
+    const content = await fs.promises.readFile(full)
+    lines.push([relative, mark(content)])
+    leadsBack ||= namesClaudeHome(content)
+  }
+  return { print: mark(lines), ...(leadsBack ? { leadsBack } : {}) }
 }
 
 const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1024 / 1024)} MB`

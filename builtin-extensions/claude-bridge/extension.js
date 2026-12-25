@@ -1899,9 +1899,9 @@ var init_warm_search = __esm({
       }
       start() {
         if (!this.binary) throw new Error("Search worker unavailable");
-        const windows2 = process.platform === "win32";
-        const child = (0, import_node_child_process4.spawn)(windows2 ? (0, import_node_path8.resolve)(this.binary) : this.binary, this.args, {
-          cwd: windows2 ? (0, import_node_path8.dirname)(process.execPath) : void 0,
+        const windows = process.platform === "win32";
+        const child = (0, import_node_child_process4.spawn)(windows ? (0, import_node_path8.resolve)(this.binary) : this.binary, this.args, {
+          cwd: windows ? (0, import_node_path8.dirname)(process.execPath) : void 0,
           stdio: ["pipe", "pipe", "ignore"],
           windowsHide: true
         });
@@ -15832,14 +15832,14 @@ function variable(env4, name) {
 }
 function lspCommandExists(command, env4, cwd, platform = process.platform) {
   if (!command.trim()) return false;
-  const windows2 = platform === "win32";
-  const extensions = windows2 ? ["", ...(variable(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)] : [""];
+  const windows = platform === "win32";
+  const extensions = windows ? ["", ...(variable(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)] : [""];
   const candidates = (base) => extensions.flatMap((ext) => [base + ext, base + ext.toLowerCase()]);
-  const separators = windows2 ? /[\\/]/ : /\//;
+  const separators = windows ? /[\\/]/ : /\//;
   if (separators.test(command))
     return candidates(import_node_path36.default.resolve(cwd, command)).some(isFile);
-  const dirs = (variable(env4, "PATH") ?? "").split(windows2 ? ";" : ":").filter(Boolean);
-  if (windows2) dirs.unshift(cwd);
+  const dirs = (variable(env4, "PATH") ?? "").split(windows ? ";" : ":").filter(Boolean);
+  if (windows) dirs.unshift(cwd);
   return dirs.some((dir) => candidates(import_node_path36.default.join(dir, command)).some(isFile));
 }
 var import_node_fs30, import_node_path36;
@@ -17613,7 +17613,7 @@ var init_user_deny_shell_commands = __esm({
 function commandName(word, dialect) {
   return dialect === "powershell" ? canonicalPowerShellCommand(word).toLowerCase() : programName(word);
 }
-function mentions(word, dialect) {
+function mentions2(word, dialect) {
   const out = /* @__PURE__ */ new Set([word.value]);
   for (const m of word.raw.matchAll(QUOTED)) out.add(m[1] ?? m[2] ?? "");
   if (dialect === "powershell") for (const part of word.value.split(/[(),]/)) out.add(part);
@@ -17678,7 +17678,7 @@ function shellFileUse(command, dialect, depth = 0) {
     const expanded = dialect === "bash" ? argumentWords.flatMap(expandBraces) : argumentWords;
     for (const word of expanded) {
       const kind = word.value === words[0]?.value ? "read" : kindOf(word.value);
-      for (const path111 of mentions(word, dialect)) accesses.push({ path: path111, kind });
+      for (const path111 of mentions2(word, dialect)) accesses.push({ path: path111, kind });
     }
   }
   return { accesses, directories };
@@ -18129,12 +18129,12 @@ function isCrlfFile(content) {
 }
 function locate(content, old, crlf) {
   const lf = old.replaceAll("\r\n", "\n");
-  const windows2 = lf.replaceAll("\n", "\r\n");
+  const windows = lf.replaceAll("\n", "\r\n");
   const variants = [];
-  if (crlf && windows2 !== old) variants.push([windows2, "\r\n"]);
+  if (crlf && windows !== old) variants.push([windows, "\r\n"]);
   variants.push([old, crlf ? "\r\n" : "\n"]);
   if (lf !== old) variants.push([lf, "\n"]);
-  if (!crlf && windows2 !== old && windows2 !== lf) variants.push([windows2, "\r\n"]);
+  if (!crlf && windows !== old && windows !== lf) variants.push([windows, "\r\n"]);
   for (const [needle, eol] of variants) {
     const index = content.indexOf(needle);
     if (index !== -1) return { old: needle, eol, index };
@@ -18861,10 +18861,10 @@ function searchPathDisplay(cwd) {
   if (!cwd || !import_node_path49.default.isAbsolute(cwd)) return (line) => line;
   const base = import_node_path49.default.normalize(cwd);
   const prefix = base.endsWith(import_node_path49.default.sep) ? base : base + import_node_path49.default.sep;
-  const windows2 = process.platform === "win32";
-  const folded = windows2 ? prefix.toLowerCase() : prefix;
+  const windows = process.platform === "win32";
+  const folded = windows ? prefix.toLowerCase() : prefix;
   return (line) => {
-    const inside4 = windows2 ? line.slice(0, prefix.length).replaceAll("/", "\\").toLowerCase() === folded : line.startsWith(prefix);
+    const inside4 = windows ? line.slice(0, prefix.length).replaceAll("/", "\\").toLowerCase() === folded : line.startsWith(prefix);
     return inside4 ? line.slice(prefix.length) : line;
   };
 }
@@ -63564,39 +63564,69 @@ var import_node_fs24 = __toESM(require("node:fs"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
 init_bridge_home();
 var KINDS = { skills: "skill", commands: "command", agents: "agent", rules: "rule", plugins: "plugin" };
-var windows = process.platform === "win32";
 var escaped = (text7) => text7.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function spellings(root) {
-  const slashes = root.replaceAll("\\", "/");
-  const drive = /^([a-z]):\//i.exec(slashes);
-  const own = [root, slashes, ...drive ? [`/${drive[1].toLowerCase()}/${slashes.slice(3)}`] : []];
-  return [...own, ...["~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE"].flatMap((home) => [`${home}/.claude`, `${home}\\.claude`])];
+function homes() {
+  const parts = import_node_path28.default.dirname(claudeHome().root).split(/[\\/]+/);
+  const below = (from, rest) => [from, ...rest.map(escaped)].join("[\\\\/]+");
+  const drive = /^([a-z]):$/i.exec(parts[0]);
+  const names2 = ["HOME", "USERPROFILE"].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`]);
+  return [below(escaped(parts[0]), parts.slice(1)), ...drive ? [below(`(?:/mnt)?/${drive[1]}`, parts.slice(1))] : [], ...["~", ...names2].map(escaped)].join("|");
 }
-var pathsInto = (text7) => text7.matchAll(new RegExp(
-  `(${spellings(claudeHome().root).map(escaped).join("|")})([\\\\/]+)(${Object.keys(KINDS).join("|")})((?:[\\\\/]+[^\\\\/"'\\s;|&<>]+)*)`,
-  windows ? "gi" : "g"
-));
-function neededBy(value2) {
-  const needs = /* @__PURE__ */ new Set();
-  for (const [, , , folder, rest] of pathsInto(JSON.stringify(value2 ?? "").replaceAll("\\\\", "\\"))) {
-    const parts = rest.split(/[\\/]+/).filter(Boolean);
-    const kind = KINDS[folder.toLowerCase()];
-    if (kind === "plugin") {
-      if (parts[0] === "cache" && parts[2]) needs.add(`plugin/${parts[2]}@${parts[1]}`);
-    } else if (parts[0]) needs.add(`${kind}/${kind === "command" || kind === "rule" ? parts.join("/") : parts[0]}`);
+var mentions = (text7) => text7.matchAll(new RegExp(`(?<![\\w.~$%-])(${homes()})(["']?)([\\\\/]+)\\.claude(?![\\w-]|\\.\\w)`, process.platform === "win32" ? "gi" : "g"));
+function* placesIn(text7, root) {
+  if (!text7.includes(".claude")) return;
+  for (const match of mentions(text7)) {
+    const from = match.index + match[0].length;
+    const tail3 = text7.slice(from);
+    const place = { start: match.index, name: from - ".claude".length, home: match[1], quote: match[2] };
+    let found = { ...place, end: from };
+    for (const stop of [/["'`\r\n]|$/, /[\s"'`;|&<>]|$/]) {
+      const said2 = tail3.slice(0, tail3.search(stop)).replace(/[\\/]+$/, "");
+      const parts = said2.split(/[\\/]+/).filter(Boolean);
+      if (!/^[\\/]/.test(said2) || parts.length < 2 || !Object.hasOwn(KINDS, parts[0]) || parts.includes("..")) continue;
+      if (!import_node_fs24.default.existsSync(import_node_path28.default.join(root, ...parts))) continue;
+      found = { ...place, end: from + said2.length, parts };
+      break;
+    }
+    yield found;
   }
-  return [...needs];
 }
+function* textsOf(value2) {
+  if (typeof value2 === "string") yield value2;
+  else if (value2 && typeof value2 === "object") for (const inner of Object.values(value2)) yield* textsOf(inner);
+}
+function keyOf2([folder, ...rest]) {
+  const kind = KINDS[folder];
+  if (kind !== "plugin") return `${kind}/${kind === "command" || kind === "rule" ? rest.join("/") : rest[0]}`;
+  return rest[0] === "cache" && rest[2] ? `plugin/${rest[2]}@${rest[1]}` : void 0;
+}
+function ledInto(value2) {
+  const needs = /* @__PURE__ */ new Set();
+  let leadsBack = false;
+  for (const text7 of textsOf(value2)) {
+    for (const { parts } of placesIn(text7, claudeHome().root)) {
+      const key2 = parts && keyOf2(parts);
+      if (key2) needs.add(key2);
+      else leadsBack = true;
+    }
+  }
+  return { needs: [...needs], ...leadsBack ? { leadsBack } : {} };
+}
+var namesClaudeHome = (content) => content.includes(".claude") && !content.includes(0) && !mentions(content.toString("utf8")).next().done;
 function movedText(text7) {
+  const root = bridgeHome().root;
+  const beside = import_node_path28.default.dirname(root) === import_node_path28.default.dirname(claudeHome().root);
   let out = "";
   let end = 0;
-  for (const match of pathsInto(text7)) {
-    const [whole, , separator, folder, rest] = match;
-    const parts = rest.split(/[\\/]+/).filter(Boolean);
-    const target = import_node_path28.default.join(bridgeHome().root, folder, ...parts);
-    if (!parts.length || !import_node_fs24.default.existsSync(target)) continue;
-    out += text7.slice(end, match.index) + (separator.includes("/") ? target.replaceAll("\\", "/") : target);
-    end = match.index + whole.length;
+  for (const place of placesIn(text7, root)) {
+    if (!place.parts) continue;
+    const quoted = place.start === 0 || place.quote !== "" || /["'`]/.test(text7[place.start - 1]);
+    if (beside) out += text7.slice(end, place.name) + import_node_path28.default.basename(root);
+    else if (quoted || !/\s/.test(root)) {
+      const slashes = text7.slice(place.start, place.end).includes("/");
+      out += text7.slice(end, place.start) + (slashes ? root.replaceAll("\\", "/") : root) + place.quote;
+    } else continue;
+    end = place.name + ".claude".length;
   }
   return out + text7.slice(end);
 }
@@ -63650,7 +63680,7 @@ function oneConnector({ mark }, signIns, name, entry, folder) {
     id: folder === void 0 ? name : `${folder}/${name}`,
     name,
     description: folder === void 0 ? String(runs) : `${runs} \u2014 for ${import_node_path29.default.basename(folder)}`,
-    needs: neededBy(entry),
+    ...ledInto(entry),
     off: entry.disabled === true || void 0,
     signInAgain: signIn.length > 0 && !signIn.some(({ mine }) => mine) || void 0,
     theirs: mark(entry),
@@ -63813,10 +63843,15 @@ async function filesOf2(root, enter) {
   await visit(root, "", []);
   return files3;
 }
-async function fingerprintTree(root, mark) {
+async function readTree(root, mark) {
   const lines2 = [];
-  for (const { full, relative } of await filesOf2(root, (name) => !MADE.has(name))) lines2.push([relative, mark(await import_node_fs26.default.promises.readFile(full))]);
-  return mark(lines2);
+  let leadsBack = false;
+  for (const { full, relative } of await filesOf2(root, (name) => !MADE.has(name))) {
+    const content = await import_node_fs26.default.promises.readFile(full);
+    lines2.push([relative, mark(content)]);
+    leadsBack ||= namesClaudeHome(content);
+  }
+  return { print: mark(lines2), ...leadsBack ? { leadsBack } : {} };
 }
 var megabytes = (bytes) => `${Math.ceil(bytes / 1024 / 1024)} MB`;
 async function requireSpace(folder, bytes) {
@@ -63894,16 +63929,18 @@ async function findFiles({ mark }, unreadable) {
   const found = [];
   for (const { kind, id, from, to, about } of places) {
     try {
+      const { print: theirPrint, leadsBack } = await readTree(from, mark);
       found.push({
         kind,
         id,
         name: kind === "instructions" ? id : id.replace(/\.md$/i, ""),
         description: await describe(about),
-        theirs: await fingerprintTree(from, mark),
-        ours: import_node_fs27.default.existsSync(to) ? await fingerprintTree(to, mark) : void 0,
+        theirs: theirPrint,
+        leadsBack,
+        ours: import_node_fs27.default.existsSync(to) ? (await readTree(to, mark)).print : void 0,
         async take() {
           await copyTree2(from, to);
-          return fingerprintTree(to, mark);
+          return (await readTree(to, mark)).print;
         }
       });
     } catch (error) {
@@ -63967,7 +64004,7 @@ function findHooks({ mark, taken }, theirs) {
       theirs: id,
       name: hook.matcher ? `${hook.event} \xB7 ${hook.matcher}` : hook.event,
       description: whatRuns(hook.handler),
-      needs: neededBy(hook.handler),
+      ...ledInto(hook.handler),
       off: theirs.disableAllHooks === true || void 0,
       ours: own.has(id) ? id : kept2 && own.has(kept2.ours) ? kept2.ours : before?.ours,
       was: before?.id,
@@ -64016,7 +64053,7 @@ function findValue({ mark }, theirs, id, name, description) {
     id,
     name,
     description,
-    needs: neededBy(value2),
+    ...ledInto(value2),
     theirs: mark(value2),
     ours: own === void 0 ? void 0 : mark(own),
     take() {
@@ -64142,16 +64179,16 @@ function stateOf({ theirs, ours }, taken) {
   if (ours === taken.ours) return there ? "changed" : "same";
   return there ? "both" : "kept";
 }
-var keyOf2 = (kind, id) => `${kind}/${id}`;
+var keyOf3 = (kind, id) => `${kind}/${id}`;
 async function look(source, ledger, keep) {
   const context3 = { mark: fingerprinter(keep), taken: ledger.taken };
   const { found, unreadable } = await SOURCES[source](context3);
   return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), unreadable };
 }
-var takenOf = ({ kind, id, was }, { taken }) => taken[keyOf2(kind, was ?? id)];
+var takenOf = ({ kind, id, was }, { taken }) => taken[keyOf3(kind, was ?? id)];
 function shown(found, ledger) {
   const { id, kind, theirs: _theirs, ours: _ours, was: _was, take: _take, needs, ...rest } = found;
-  const key2 = keyOf2(kind, id);
+  const key2 = keyOf3(kind, id);
   return {
     ...rest,
     kind,
@@ -64173,16 +64210,16 @@ function takeFromSource(source, keys, progress = () => {
     const chosen = new Set(keys);
     const ledger = readLedger(source);
     const { found } = await look(source, ledger, true);
-    const items = found.filter(({ kind, id }) => chosen.has(keyOf2(kind, id)));
+    const items = found.filter(({ kind, id }) => chosen.has(keyOf3(kind, id)));
     const result = { brought: [], failed: [] };
     for (const [done, item] of items.entries()) {
-      const key2 = keyOf2(item.kind, item.id);
+      const key2 = keyOf3(item.kind, item.id);
       chosen.delete(key2);
       progress({ source, done, total: items.length, name: item.name });
       try {
         const ours = stateOf(item, takenOf(item, ledger)) === "same" ? item.ours : await item.take();
         changeLedger(source, ({ taken, failed: failed2 }) => {
-          if (item.was) delete taken[keyOf2(item.kind, item.was)];
+          if (item.was) delete taken[keyOf3(item.kind, item.was)];
           taken[key2] = { theirs: item.theirs, ours };
           delete failed2[key2];
         });
@@ -73629,14 +73666,14 @@ function migrateLegacyTokens(servers) {
 }
 
 // ../packages/host/main/mcp/switched-off.ts
-var keyOf3 = (config) => JSON.stringify([config.sourceType ?? "claude-config", config.name, ...config.projectRoot ? [config.projectRoot] : []]);
+var keyOf4 = (config) => JSON.stringify([config.sourceType ?? "claude-config", config.name, ...config.projectRoot ? [config.projectRoot] : []]);
 var SwitchedOff = class {
   saved = new SavedKeys("mcp-switched-off.json");
   has(config) {
-    return this.saved.has(keyOf3(config));
+    return this.saved.has(keyOf4(config));
   }
   set(config, off) {
-    this.saved.set(keyOf3(config), off);
+    this.saved.set(keyOf4(config), off);
   }
 };
 
@@ -74915,15 +74952,15 @@ async function sessionMenu(id, action) {
   }
   if (action !== "terminal" && action !== "explorer") return { ok: false, error: "Unknown session action." };
   if (!cwd || !(0, import_node_path78.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
-  const windows2 = process.env.SystemRoot || "C:\\Windows";
+  const windows = process.env.SystemRoot || "C:\\Windows";
   const terminal = action === "terminal";
   const launchConsole = process.platform === "win32" && terminal;
-  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path78.join)(windows2, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
+  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path78.join)(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     'Start-Process -FilePath "$PSHOME\\powershell.exe" -ArgumentList "-NoProfile" -WorkingDirectory $PWD.ProviderPath -ErrorAction Stop'
-  ]] : [(0, import_node_path78.join)(windows2, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
+  ]] : [(0, import_node_path78.join)(windows, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
   return new Promise((resolve2) => {
     const child = (0, import_node_child_process13.spawn)(program, args, { cwd, detached: !launchConsole, windowsHide: launchConsole, stdio: "ignore", shell: false });
     child.once("error", (error) => resolve2({ ok: false, error: error.message }));
