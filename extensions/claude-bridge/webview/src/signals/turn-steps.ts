@@ -89,11 +89,3 @@ export function toggleTurnSteps(key: string): void {
   rememberStepChoice(next, stepChoiceKey(key), !isTurnStepsOpen(key))
   turnStepsOpen.value = next
 }
-
-export function resetTurnStepsState(): void {
-  turnStepsRevision.value++
-  showSystemLines.value = false
-  userChose = false
-  turnStepsMode.value = readStoredTurnSteps()
-  turnStepsOpen.value = new Map()
-}
