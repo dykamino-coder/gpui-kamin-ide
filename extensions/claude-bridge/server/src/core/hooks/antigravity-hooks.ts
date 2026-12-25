@@ -1,4 +1,4 @@
-import { dispatchHook } from './dispatcher'
+import { callHook, takeWake } from './background-hooks'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'
@@ -8,7 +8,7 @@ import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
 import type { PtySession } from '../types/pty'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
-import { hookBlockedReason, hookCapability, selectEngineHooks } from './hook-capabilities'
+import { hookBlockedReason, hookCapability, runsInBackground, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
@@ -144,6 +144,13 @@ function output(result: HookExecutionResult): Record<string, unknown> {
   }
 }
 
+/** The event does not go on without its hooks. */
+function stopped(event: HookEvent, reason: string): Record<string, unknown> {
+  if (event === 'PreToolUse') return { decision: 'deny', reason }
+  if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
+  return { terminationBehavior: 'terminate' }
+}
+
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
  * No user command or hook id is ever written to the account's shared hooks.json. */
 export async function antigravityUserHooks(
@@ -199,6 +206,7 @@ export async function antigravityUserHooks(
   const rawName = typeof call.name === 'string' ? call.name : ''
   const bareName = rawName.startsWith('mcp_bridge_') ? rawName.slice('mcp_bridge_'.length) : rawName
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
+  const woken = end !== null && takeWake(session)
   const payload: HookInputPayload = {
     ...basePayload(session, event, native.conversationId),
     transcript_path:
@@ -208,7 +216,7 @@ export async function antigravityUserHooks(
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
     ...(event === 'SessionStart' ? { source: session.launchConfig?.resumeConversationId ? 'resume' : 'startup' } : {}),
     ...(event === 'UserPromptSubmit' ? { prompt: typedPrompt(String(native.lastUserInput ?? '')) } : {}),
-    ...(event === 'Stop' ? { stop_hook_active: native.continuationActive === true } : {}),
+    ...(event === 'Stop' ? { stop_hook_active: woken || native.continuationActive === true } : {}),
     ...(rawName ? { tool_name: toolName, tool_input: call.args, tool_use_id: call.id } : {}),
     ...(end?.event === 'StopFailure' ? stopFailureInput(end) : native.error ? { error: native.error } : {}),
   }
@@ -241,23 +249,16 @@ export async function antigravityUserHooks(
     }
     if ((hook.handler.once && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
     if (session.launchConfig?.codexHookProtocol !== 1) {
-      const reason = 'Hooks require a trusted protocol-v1 client'
-      if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
-      if (event === 'PreToolUse') return { decision: 'deny', reason }
-      return { terminationBehavior: 'terminate' }
+      if (runsInBackground(hook.handler)) continue
+      return stopped(event, 'Hooks require a trusted protocol-v1 client')
     }
     const previous = runningOnce.get(hook)
     if (hook.handler.once && previous) {
       await previous
-      if (version !== (policyVersions.get(session) ?? 0)) {
-        const reason = 'Hook policy changed; retry the call'
-        if (event === 'PreToolUse') return { decision: 'deny', reason }
-        if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
-        return { terminationBehavior: 'terminate' }
-      }
+      if (version !== (policyVersions.get(session) ?? 0)) return stopped(event, 'Hook policy changed; retry the call')
       if (executedOnce.has(hook)) continue
     }
-    const execution = dispatchHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
+    const execution = callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
       cwd: session.cwd,
     })
       .then((result) => {
@@ -271,12 +272,8 @@ export async function antigravityUserHooks(
     if (
       version !== (policyVersions.get(session) ?? 0) ||
       callIdentity !== JSON.stringify([conversation, call.id, call.name, call.args])
-    ) {
-      const reason = 'Hook policy or tool call changed while awaiting the client; retry the tool call'
-      if (event === 'PreToolUse') return { decision: 'deny', reason }
-      if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
-      return { terminationBehavior: 'terminate' }
-    }
+    )
+      return stopped(event, 'Hook policy or tool call changed while awaiting the client; retry the tool call')
     if (event === 'StopFailure') continue // output and exit code are ignored, as in Claude Code
     if (event === 'SessionStart') reportMissingStartupFile(session, hook, result)
     const decision = parseHookDecision(event, result) // the shared reading; what follows is agy's adapter

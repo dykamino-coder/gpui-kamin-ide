@@ -5,7 +5,8 @@ vi.mock('../config', () => ({ config: { port: 3030 } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
 import { appendExecution } from './audit-log'
-import { dispatchHook, expandedHttpHeaders, handleLocalHookResponse } from './dispatcher'
+import { expandedHttpHeaders } from './dispatch-http'
+import { dispatchHook, handleLocalHookResponse } from './dispatcher'
 import { conditionForCli, conditionHolds, parseRule } from './hook-condition'
 import { httpHookAnswer } from './http-hook-answer'
 import { rewriteHooksForCli } from './proxy-rewriter'

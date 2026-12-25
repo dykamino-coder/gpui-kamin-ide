@@ -7,11 +7,13 @@ import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { codexSubagentHooks } from './codex-subagent-hooks'
+import * as background from './background-hooks'
 import type { HookSettings } from './types'
 
 const state = vi.hoisted(() => ({ dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
 
+const takeWake = vi.spyOn(background, 'takeWake')
 const ok = { stdout: '', stderr: '', exitCode: 0, outcome: 'success' as const, durationMs: 1 }
 const session = { id: 'lifecycle', cwd: '/work', tokenId: 'token' } as unknown as PtySession
 const command = (name: string) => ({ type: 'command' as const, command: name })
@@ -55,6 +57,15 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     state.dispatch.mockClear()
     await runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
     expect(ran()).toHaveLength(2)
+  })
+
+  it('ChatGPT: the Stop hooks of a turn a hook asked for are told so, once', async () => {
+    register('codex')
+    state.dispatch.mockResolvedValue(ok)
+    takeWake.mockReturnValueOnce(true)
+    await runObservedLifecycle(session, { event: 'Stop' })
+    await runObservedLifecycle(session, { event: 'Stop' })
+    expect(ran().map((payload) => payload.stop_hook_active)).toEqual([true, false])
   })
 
   it.each(['claude', 'antigravity'] as AgentEngineId[])(

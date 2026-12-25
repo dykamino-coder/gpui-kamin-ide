@@ -6,6 +6,8 @@ import {
   isPeerMessage,
   PEER_PREFIX,
 } from '@kamin/bridge-contracts/transcript-roles'
+import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
+import { wakeText } from '../core/hooks/background-hooks'
 import { deriveTitleFromEntries } from '../core/pty/session-rename'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { extractTranscriptTitle, acceptSessionTitle, carrySessionTitle } from '../core/pty/session-title'
@@ -49,6 +51,12 @@ const user = (content: unknown, extra: Record<string, unknown> = {}) =>
   ({ type: 'user', uuid: 'u', message: { role: 'user', content }, ...extra }) as JsonlEntry
 
 describe('transcript roles', () => {
+  it('does not take a hook that wakes the chat for the user, on any engine', () => {
+    const wake = wakeText('Stop', 'The build is red: a < b')
+    expect(isMainChatUserEntry(user(wake))).toBe(false)
+    expect(conversationRecordKind(user(wake) as never)).toBe('task')
+    expect(isMainChatUserEntry(user(`${wake}\nWhat does this mean?`))).toBe(true)
+  })
   it('keeps the first native user title when the chat moves to another engine', () => {
     const first = JSON.parse(
       readFileSync(new URL('../core/pty/fixtures/claude-cli-lines.jsonl', import.meta.url), 'utf8').split('\n')[0]!,

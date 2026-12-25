@@ -6,6 +6,7 @@
 import { isRecord as record } from '../utils/is-record'
 import type { PtySession } from '../types/pty'
 import { typedPrompt } from './hook-context'
+import { takeWake } from './background-hooks'
 import {
   basePayload,
   bridgeHooks,
@@ -57,14 +58,14 @@ function matchValue(observed: ObservedLifecycle): string {
 }
 
 /** The event's own input fields, named as Claude Code names them. */
-function eventInput(observed: ObservedLifecycle): Record<string, unknown> {
+function eventInput(observed: ObservedLifecycle, woken: boolean): Record<string, unknown> {
   switch (observed.event) {
     case 'SessionStart':
       return { source: observed.source }
     case 'StopFailure':
       return stopFailureInput(observed)
     case 'Stop':
-      return { stop_hook_active: false }
+      return { stop_hook_active: woken }
     case 'PreCompact':
       return { trigger: observed.trigger, custom_instructions: '' }
     case 'PostCompact':
@@ -111,9 +112,10 @@ export function runObservedLifecycle(
   display?: (text: string) => void,
 ): Promise<void> {
   if (!observed) return Promise.resolve()
+  const woken = (observed.event === 'Stop' || observed.event === 'StopFailure') && takeWake(session)
   const hooks = bridgeHooks(session, observed.event, matchValue(observed))
   if (!hooks.length) return Promise.resolve()
-  const payload: HookInputPayload = { ...basePayload(session, observed.event), ...eventInput(observed) }
+  const payload: HookInputPayload = { ...basePayload(session, observed.event), ...eventInput(observed, woken) }
   return Promise.all(
     hooks.map(async (hook) => {
       if (hook.handler.once) {

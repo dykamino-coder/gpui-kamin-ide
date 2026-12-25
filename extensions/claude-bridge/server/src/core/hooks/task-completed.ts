@@ -2,7 +2,7 @@ import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseTodos } from '@kamin/bridge-contracts/todos'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'
-import { dispatchHook } from './dispatcher'
+import { callHook } from './background-hooks'
 import { listSession, registeredBy } from './registry'
 import { matcherAccepts } from './tool-names'
 import type { RegisteredHook } from './types'
@@ -93,7 +93,7 @@ export async function writeWithTaskHooks(
         if (hook.event !== event || consumed.has(hook)) continue
         const timeoutMs = Math.floor(deadline - performance.now())
         if (timeoutMs < 1 || changed() || writing.get(session) !== gate) return cancelled
-        const result = await dispatchHook(
+        const result = await callHook(
           session.id,
           hook.id,
           {

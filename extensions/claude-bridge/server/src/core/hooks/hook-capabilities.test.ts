@@ -88,6 +88,22 @@ describe('hook portability never rejects a chat', () => {
     ['project', { type: 'command', command: 'echo ok' }, true],
     ['condition', { type: 'command', command: 'echo ok', if: 'unsupported(???' }, false],
   ]
+  it.each(engines)(
+    '%s: a background hook runs wherever a plain one does, and guards nothing when it cannot',
+    (engine) => {
+      const select = (event: string, handler: HookHandler) =>
+        selectEngineHooks(engine, { [event]: [{ hooks: [handler] }] }, { kind: 'user', client: true })
+      const plain: HookHandler = { type: 'command', command: 'echo ok' }
+      for (const mark of [{ async: true }, { asyncRewake: true }])
+        for (const event of [...CLI_HOOK_EVENTS, ...BRIDGE_HOOK_EVENTS]) {
+          const kept = (handler: HookHandler) => select(event, handler).hooks[event]?.length
+          expect(kept({ ...plain, ...mark }), event).toBe(kept(plain))
+        }
+      const broken = select('PreToolUse', { ...plain, async: true, if: 'unsupported(???' })
+      expect(broken.hooks.PreToolUse).toBeUndefined()
+      expect(broken.notices).toEqual([expect.objectContaining({ reason: 'the condition cannot be evaluated safely' })])
+    },
+  )
   for (const engine of engines)
     for (const event of [...CLI_HOOK_EVENTS, ...BRIDGE_HOOK_EVENTS])
       it(`${engine}/${event}: all incompatible declarations have an explicit outcome`, () => {
