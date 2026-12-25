@@ -5,12 +5,6 @@ import type {
 } from '@kamin/bridge-contracts/dashboard-engines'
 export type TerminalEngine = DashboardEngineId
 export type QuickCommand = EngineConsoleCommand | { label: string; icon: string; exit: true }
-export const STATUS_LABEL = {
-  idle: 'Terminal',
-  connecting: 'Connecting...',
-  connected: 'Running',
-  disconnected: 'Disconnected',
-}
 
 // The dashboard's block-letter banner, composed from the selected registry title.
 const bannerLetters: Record<string, string> = {
