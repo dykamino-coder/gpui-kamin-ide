@@ -4,7 +4,7 @@ import type { SubmissionQueue } from './cli-submission-queue'
 import type { Submission } from './cli-submission-state'
 import { getSessionInputSnapshot, sessionInputPanelOpen } from './session-input-coordinator'
 import { LINK_NOTICE_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
-import { BEHIND_EARLIER, TURN_WAIT } from './submission-cut-in'
+import { BEHIND_EARLIER, TURN_WAIT, mayCutIn } from './submission-cut-in'
 import { logSubmissionHold } from './submission-hold-log'
 import { hasPendingTerminalCommand } from './terminal-command-receipts'
 
@@ -30,7 +30,7 @@ export class SubmissionHolds {
     if (mod.holdsWhileBusy && !steering && !this.promptTakesLine(item)) return 'held'
     if (hasPendingTerminalCommand(session))
       return this.hold(item, 'Waiting for the CLI to finish the previous command.')
-    if (this.queue.dispatching)
+    if (this.queue.onWay().length && !(steering && this.queue.mayJoin()))
       return this.hold(
         item,
         'Waiting for the CLI to confirm an earlier message. Check its delivery status in the chat.',
@@ -46,7 +46,13 @@ export class SubmissionHolds {
 
   private hold(item: Submission, warning: string): 'held' {
     if (item.warning !== warning) {
-      item.warning = logSubmissionHold(this.queue.session, item.id, warning, this.queue.handOffAt, this.queue.sent())
+      item.warning = logSubmissionHold(
+        this.queue.session,
+        item.id,
+        warning,
+        this.queue.handOffAt,
+        this.queue.onWay()[0],
+      )
       this.queue.emit(item)
     }
     return 'held'
@@ -69,11 +75,13 @@ export class SubmissionHolds {
 
   /** Queued until the turn (or its interruption) ends and the prompt takes a line again: then at once. */
   private promptTakesLine(item: Submission): boolean {
-    const { mod, busy, handOffAt, dispatching } = this.queue
+    const { mod, busy, handOffAt } = this.queue
+    const ahead = this.queue.onWay()[0]
     const now = Date.now()
     const notReady = mod.promptWait?.(handOffAt)
     if (busy()) {
-      if (notReady) this.hold(item, notReady === TURN_WAIT && this.queue.sent()?.cutIn ? BEHIND_EARLIER : notReady)
+      if (notReady)
+        this.hold(item, notReady === TURN_WAIT && ahead?.cutIn && mayCutIn(item) ? BEHIND_EARLIER : notReady)
       // A turn status that outlives the prompt's return is stuck: say so.
       this.promptBackSince = mod.promptWait && !notReady ? (this.promptBackSince ?? now) : undefined
       // The prompt's own wait starts when the turn has ended.
@@ -87,7 +95,7 @@ export class SubmissionHolds {
     }
     this.promptBackSince = undefined
     // A message in flight waits for its own receipt (admit).
-    if (notReady && !dispatching) {
+    if (notReady && !ahead) {
       // Not on every hand-off's short wait: only a prompt that stays away.
       this.promptWaitSince ??= now
       if (now - this.promptWaitSince >= PROMPT_NOTICE_MS) this.hold(item, notReady)

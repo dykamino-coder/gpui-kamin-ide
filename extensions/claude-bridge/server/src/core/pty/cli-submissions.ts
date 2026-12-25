@@ -146,7 +146,7 @@ export class CliSubmissions {
     if (this.mod.holdsWhileBusy) return
     const nativeQueue = [...this.queue.items.values()].some((item) => item.state === 'native')
     // Idle history/picker navigation (also a chat command's picker) cannot edit a queued message.
-    if ((nativeQueue && /\x1b(?:\[A|OA)/.test(data)) || this.queue.dispatching) this.disableReceipts()
+    if ((nativeQueue && /\x1b(?:\[A|OA)/.test(data)) || this.queue.onWay().length) this.disableReceipts()
   }
 
   disableReceipts(): void {
@@ -211,15 +211,17 @@ export class CliSubmissions {
   private drainOnce(): void {
     const { queue } = this
     queue.refreshDialog()
-    const sent = queue.sent()
-    const overdue = sent && overdueDelivery(this.session, sent, this.mod, this.busy(), queue.handOffAt)
-    if (overdue && 'waiting' in overdue) queue.waiting(overdue.waiting)
-    else if (overdue && 'notSent' in overdue) return dropped(queue, sent, overdue.notSent)
-    else if (overdue) {
-      releasePrepared(sent)
-      untrackTerminalCommand(this.session, sent.id)
-      queue.dispatching = undefined
-      queue.unconfirm(sent, overdue.unconfirmed)
+    for (const sent of queue.onWay()) {
+      const overdue = overdueDelivery(this.session, sent, this.mod, this.busy(), queue.handOffAt)
+      if (!overdue) continue
+      if ('waiting' in overdue) queue.waiting(overdue.waiting)
+      else if ('notSent' in overdue) return dropped(queue, sent, overdue.notSent)
+      else {
+        releasePrepared(sent)
+        untrackTerminalCommand(this.session, sent.id)
+        queue.letGo(sent)
+        queue.unconfirm(sent, overdue.unconfirmed)
+      }
     }
     const queued = [...queue.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]
@@ -233,6 +235,9 @@ export class CliSubmissions {
     const refusal = launchRefusal(this.session) ?? terminalCommandAdmission(this.session, item.userText)
     if (refusal) return queue.refuse(item, refusal)
     const way = this.holds.admit(item)
-    if (way !== 'held') deliver(queue, item, way === 'steer')
+    if (way === 'held') return
+    deliver(queue, item, way === 'steer')
+    // The next one may go into the same turn.
+    if (way === 'steer') this.owed = true
   }
 }
