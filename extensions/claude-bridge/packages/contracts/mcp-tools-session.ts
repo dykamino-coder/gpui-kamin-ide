@@ -1,7 +1,6 @@
 // The session tools of the Bridge MCP catalog: preview panels, the web fetch,
 // worktrees, questions to the person, notifications, widgets and the todo list.
-import { TODO_STATUSES } from './client-tools.js'
-import { TODO_ID } from './todos.js'
+import { TODO_ID, TODO_STATUSES } from './todos.js'
 import { READ_ONLY } from './mcp-tool-annotations.js'
 
 export const PREVIEW_TOOLS = [

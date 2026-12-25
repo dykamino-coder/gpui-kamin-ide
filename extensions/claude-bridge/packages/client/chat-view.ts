@@ -49,3 +49,9 @@ export {
   addAgentRecords, agentTranscriptFile, agentTranscriptKey, agentTranscriptSelection, findAgentTranscript, isAgentFile, sameAgentFile,
   type AgentTranscript, type AgentTranscriptRecord, type AgentTranscripts,
 } from './view/agents/agent-transcripts.js'
+
+// The plan and the todo list of the chat.
+export { createPlanReader, type PlanSnapshot, type PlanTask, type PlanTaskStatus } from './view/tasks/plan.js'
+export { createTodoReader, type TodoSnapshot } from './view/tasks/todos.js'
+export type { TaskHistory, TaskReader, TaskSource } from './view/tasks/task-reader.js'
+export { projectTaskRows } from './view/tasks/task-rows.js'

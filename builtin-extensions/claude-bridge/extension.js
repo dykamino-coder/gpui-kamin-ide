@@ -2600,6 +2600,796 @@ var init_host_compat = __esm({
   }
 });
 
+// ../packages/submission-contract/bridge-context.ts
+function withoutBridgeContext(text7) {
+  const start = text7.indexOf(OPEN);
+  if (start < 0) return text7;
+  const end = text7.lastIndexOf(CLOSE);
+  if (end < start) return text7;
+  return `${text7.slice(0, start)}
+${text7.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+}
+var OPEN, CLOSE, SIGNATURE;
+var init_bridge_context = __esm({
+  "../packages/submission-contract/bridge-context.ts"() {
+    "use strict";
+    OPEN = "<bridge-context>";
+    CLOSE = "</bridge-context>";
+    SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+  }
+});
+
+// ../packages/submission-contract/prompt-text.ts
+function withoutPasteWrapper(text7) {
+  if (!text7.includes("<pasted_content")) return text7;
+  const unwrapped = text7.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text7 ? text7 : unwrapped.trim();
+}
+function normalizePrompt(text7) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text7)).trim();
+  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
+}
+function isMainTranscriptRow(row) {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
+}
+function mainPromptText(row) {
+  if (!isMainTranscriptRow(row)) return;
+  if (row.type === "attachment") {
+    const attachment = row.attachment;
+    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
+    return;
+  }
+  if (row.type !== "user") return;
+  const content = row.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return;
+  const texts = [];
+  for (const block of content) {
+    if (block?.type === "tool_result") return;
+    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+  }
+  if (texts.length) return texts.join("\n");
+}
+function messageFilePrompt(entry) {
+  const row = entry;
+  if (!row || row.sentAsFile) return;
+  const text7 = mainPromptText(row);
+  return text7?.includes("<!-- bridge-message-file:") ? text7 : void 0;
+}
+var WRAPPED, LONG_MESSAGE_FILE_BYTES;
+var init_prompt_text = __esm({
+  "../packages/submission-contract/prompt-text.ts"() {
+    "use strict";
+    init_bridge_context();
+    WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+    LONG_MESSAGE_FILE_BYTES = 20 * 1024;
+  }
+});
+
+// ../packages/submission-contract/submission-match.ts
+function queueWatermark(entries3) {
+  return entries3.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
+}
+function queueRowIdentity(row) {
+  if (row.uuid) return `uuid:${row.uuid}`;
+  if (typeof row._ord === "number") return `ord:${row._ord}`;
+}
+function attachmentOnly(content) {
+  const lines2 = content.trim().split(/\r?\n/);
+  return lines2.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
+}
+function typedCommand(text7) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text7);
+  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
+}
+function recordedCommand(text7) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text7)?.[1];
+  if (!name) return void 0;
+  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text7)?.[1] ?? "")}`;
+}
+function firstEligible(rows, cursor, item, used) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = lo + hi >>> 1;
+    if (rows[mid].position < cursor) lo = mid + 1;
+    else hi = mid;
+  }
+  for (; lo < rows.length; lo++) {
+    const row = rows[lo];
+    if (used.has(row.position)) continue;
+    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
+    if (item.requireUuid && !row.entry.uuid) continue;
+    if (item.uuid && row.entry.uuid !== item.uuid) continue;
+    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
+    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
+    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
+    return row;
+  }
+}
+function matchSubmissionQueue(items, entries3, consumed) {
+  if (!items.length) return [];
+  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
+  const rows = /* @__PURE__ */ new Map();
+  const commands8 = /* @__PURE__ */ new Map();
+  const attachments = [];
+  const pending6 = items.map((item) => {
+    const text7 = item.uuid ? "" : normalizePrompt(item.content);
+    const command = item.uuid ? void 0 : typedCommand(item.content);
+    rows.set(text7, []);
+    if (command !== void 0) commands8.set(command, []);
+    return { item, text: text7, command };
+  });
+  const textLengths = new Set([...rows.keys()].map((text7) => text7.length));
+  const identities = /* @__PURE__ */ new Map();
+  for (const { item } of pending6) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
+  const textFallback = items.some((item) => !item.uuid);
+  const seen = /* @__PURE__ */ new Set();
+  for (const [position3, entry] of entries3.entries()) {
+    const identity2 = queueRowIdentity(entry);
+    if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
+    if (identity2) seen.add(identity2);
+    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
+    if (ord <= oldest) continue;
+    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
+    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
+    if (direct && mainPromptText(entry) !== void 0) {
+      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      continue;
+    }
+    if (entry.submissionId || !textFallback) continue;
+    let text7;
+    let command;
+    let repeated;
+    if (entry.type === "attachment") {
+      const prompt2 = mainPromptText(entry);
+      if (prompt2 === void 0) continue;
+      text7 = normalizePrompt(prompt2);
+    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+      text7 = normalizePrompt(entry.content);
+      command = recordedCommand(entry.content);
+    } else if (entry.type === "user") {
+      const content = entry.message?.content;
+      const raw = mainPromptText(entry);
+      if (raw === void 0) continue;
+      const visible = withoutBridgeContext(raw);
+      if (COMMAND_OUTPUT.test(visible)) continue;
+      command = recordedCommand(visible);
+      text7 = normalizePrompt(visible);
+      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
+        repeated = normalizePrompt(content[0].text);
+      }
+    } else continue;
+    const exact = textLengths.has(text7.length) ? rows.get(text7) : void 0;
+    const echo = command && commands8.get(command);
+    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated);
+    const image = !command && IMAGE_PLACEHOLDER.test(text7);
+    if (!exact && !echo && !duplicate && !image) continue;
+    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    exact?.push(row);
+    if (echo) echo.push(row);
+    if (duplicate && duplicate !== exact) duplicate.push(row);
+    if (image) attachments.push(row);
+  }
+  const matches2 = [];
+  let cursor = 0;
+  const used = /* @__PURE__ */ new Set();
+  const directMatches = /* @__PURE__ */ new Map();
+  for (const { item } of pending6) {
+    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
+    const match = firstEligible(candidates, 0, item, used);
+    if (match) {
+      directMatches.set(item, match);
+      used.add(match.position);
+    }
+  }
+  for (const { item, text: text7, command } of pending6) {
+    let match = directMatches.get(item);
+    if (!match && !item.uuid) match = firstEligible(rows.get(text7), cursor, item, used);
+    if (!match && !item.uuid && command !== void 0) {
+      const echo = firstEligible(commands8.get(command), cursor, item, used);
+      if (echo) match = echo;
+    }
+    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
+      match = firstEligible(attachments, cursor, item, used);
+    if (match) {
+      matches2.push({ item, entry: match.entry });
+      used.add(match.position);
+      if (!directMatches.has(item)) cursor = match.position + 1;
+    }
+  }
+  return matches2;
+}
+var IMAGE_PLACEHOLDER, COMMAND_OUTPUT;
+var init_submission_match = __esm({
+  "../packages/submission-contract/submission-match.ts"() {
+    "use strict";
+    init_bridge_context();
+    init_prompt_text();
+    IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
+    COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
+  }
+});
+
+// ../packages/submission-contract/submission-queue.ts
+function retainDeliveryProgress(previous, receipt) {
+  if (previous?.committed) receipt.committed = true;
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
+}
+function mergeFallbackQueue(previous, update) {
+  if (!previous) return update;
+  return {
+    ...previous,
+    ...update,
+    ...previous.consumed ? { consumed: true } : {},
+    ...previous.dismissed ? { dismissed: true } : {}
+  };
+}
+function receiptForView(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text7, restore: _restore, ...rest } = update;
+  if (typeof text7 !== "string") return rest;
+  const shown2 = withoutBridgeContext(text7);
+  return shown2.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown2.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown2 };
+}
+function eventForView(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView(args[1]), ...args.slice(2)];
+}
+function unresolvedReceipt(receipt) {
+  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
+}
+function lostAfterSnapshot(receipt, known) {
+  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
+}
+function needsTextMatch(receipt, owner2) {
+  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
+  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
+}
+function matchReceiptsToTranscript(receipts, entries3, consumed, owner2) {
+  const items = [];
+  for (const receipt of receipts) {
+    const queue = receipt.fallbackQueue;
+    if (!needsTextMatch(receipt, owner2)) continue;
+    if (queue && receipt.state === "fallback") {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text ?? "",
+        afterOrd: queue.afterOrd,
+        enqueuedAt: queue.enqueuedAt
+      });
+    } else {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text,
+        enqueuedAt: 0,
+        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
+        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
+      });
+    }
+  }
+  return matchSubmissionQueue(items, entries3, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
+}
+var SERVER_OWNED, RECEIPT_PREVIEW_CHARS, LOST_RECEIPT_WARNING;
+var init_submission_queue = __esm({
+  "../packages/submission-contract/submission-queue.ts"() {
+    "use strict";
+    init_bridge_context();
+    init_submission_match();
+    SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+    RECEIPT_PREVIEW_CHARS = 4096;
+    LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
+  }
+});
+
+// ../packages/submission-contract/submission-lifecycle.ts
+function endSubmission(receipt, how) {
+  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
+  switch (how.end) {
+    case "delivered":
+      return { ...receipt, committed: true, actions: [] };
+    case "returned":
+      return {
+        ...receipt,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        actions: [],
+        warning: how.warning,
+        ...how.restore ? { restore: how.restore } : {}
+      };
+    case "unconfirmed":
+      return {
+        ...receipt,
+        state: "uncertain",
+        cancelable: !!how.cancel,
+        actions: [
+          ...how.retry ? ["push"] : [],
+          ...how.cancel ? ["cancel"] : [],
+          ...!how.retry && !how.cancel ? ["dismiss"] : []
+        ],
+        ...how.retry ? { retryable: true } : {},
+        warning: how.warning
+      };
+    case "withdrawn":
+      return {
+        ...receipt,
+        state: "cancelled",
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: void 0
+      };
+  }
+}
+function obsoleteSubmission(previous, next) {
+  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
+  if (previous.committed || previous.fallbackQueue?.consumed) {
+    if (next.rejected || next.state === "cancelled") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
+      return true;
+  }
+  if (previous.rejected || previous.state === "cancelled") return true;
+  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
+}
+function reconcileReturn(receipt, kind) {
+  if (!kind || receipt.committed) return;
+  if (kind === "queue") {
+    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+  } else {
+    receipt.state = "cancelled";
+    receipt.rejected = true;
+    receipt.kept = null;
+  }
+}
+function withReturned(draft2, returned, block) {
+  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
+  const head3 = continues ? block.text : "";
+  let rest = draft2.text.slice(head3.length);
+  if (head3 && rest.startsWith("\n")) rest = rest.slice(1);
+  const at2 = continues ? block.attachments : 0;
+  let attachments = draft2.attachments;
+  if (returned.attachments.length) {
+    const held = new Set(attachments.map((item) => item.path));
+    const fresh = returned.attachments.filter((item) => {
+      if (held.has(item.path)) return false;
+      held.add(item.path);
+      return true;
+    });
+    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
+  }
+  const text7 = join4(head3, returned.text);
+  return {
+    draft: { text: join4(text7, rest), attachments },
+    block: {
+      text: text7,
+      attachments: at2 + (attachments.length - draft2.attachments.length)
+    }
+  };
+}
+function returnInto(draft2, returned, block, asked, unedited = false) {
+  if (!asked) {
+    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
+    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
+    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
+    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
+  }
+  return { verdict: "put", ...withReturned(draft2, returned, block) };
+}
+var join4, sameFiles, NEWER_INPUT, ReturnOnce;
+var init_submission_lifecycle = __esm({
+  "../packages/submission-contract/submission-lifecycle.ts"() {
+    "use strict";
+    join4 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+    sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
+    NEWER_INPUT = "the input holds what was written after this message was sent";
+    ReturnOnce = class {
+      constructor(limit = 4096) {
+        this.limit = limit;
+      }
+      limit;
+      taken = /* @__PURE__ */ new Map();
+      /** True the first time this owner sees this return. */
+      take(owner2, id) {
+        const key2 = JSON.stringify([owner2, id]);
+        if (this.taken.has(key2)) return false;
+        this.taken.set(key2, owner2);
+        if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
+        return true;
+      }
+      /** The owner is gone (its tab closed): its ids may be used again. */
+      forget(owner2) {
+        for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
+      }
+    };
+  }
+});
+
+// ../packages/submission-contract/receipt-identities.ts
+function confirmedReceiptIds(entries3, receipts, consumed) {
+  const blocked = new Set(
+    receipts.filter((item) => item.committed).flatMap(
+      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
+    )
+  );
+  const wanted = /* @__PURE__ */ new Map();
+  for (const item of receipts) {
+    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
+  }
+  const confirmed = /* @__PURE__ */ new Set();
+  for (let index = entries3.length - 1; index >= 0 && wanted.size; index--) {
+    const entry = entries3[index];
+    const item = entry.uuid && wanted.get(entry.uuid);
+    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
+    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
+    if (mainPromptText(entry) === void 0) continue;
+    confirmed.add(item.id);
+    wanted.delete(entry.uuid);
+  }
+  return confirmed;
+}
+var init_receipt_identities = __esm({
+  "../packages/submission-contract/receipt-identities.ts"() {
+    "use strict";
+    init_prompt_text();
+  }
+});
+
+// ../packages/submission-contract/navigation.ts
+function parseNavigationDraft(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const d = value2;
+  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
+    return void 0;
+  if (d.attachments.some(
+    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
+  ))
+    return void 0;
+  return {
+    text: d.text,
+    attachments: d.attachments.map((a) => ({
+      path: a.path,
+      name: a.name,
+      ext: a.ext
+    }))
+  };
+}
+var init_navigation = __esm({
+  "../packages/submission-contract/navigation.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/submission-contract/wire-validation.ts
+function invalid(kind = "shape") {
+  throw new SubmissionContractError("", kind);
+}
+function object(value2) {
+  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
+  return value2;
+}
+function string(value2) {
+  return typeof value2 === "string" ? value2 : invalid();
+}
+function boolean(value2) {
+  return typeof value2 === "boolean" ? value2 : invalid();
+}
+function timestamp(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
+}
+function oneOf(...values2) {
+  return (value2) => values2.includes(value2) ? value2 : invalid("value");
+}
+function strings(value2) {
+  if (!Array.isArray(value2)) return invalid();
+  return value2.map(string);
+}
+function required(read) {
+  return { read, required: true };
+}
+function optional(read) {
+  return { read, required: false };
+}
+function droppable(read) {
+  return { read, required: false, dropInvalid: true };
+}
+function at(key2, error) {
+  if (!(error instanceof SubmissionContractError)) throw error;
+  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
+}
+function shape(value2, schema2, dropped) {
+  const source = object(value2);
+  const result = {};
+  for (const key2 of Object.keys(schema2)) {
+    const rule = schema2[key2];
+    const item = source[key2];
+    if (item === void 0) {
+      if (rule.required) throw new SubmissionContractError(key2);
+      continue;
+    }
+    try {
+      result[key2] = rule.read(item);
+    } catch (error) {
+      const failure3 = at(key2, error);
+      if (rule.required) throw failure3;
+      if (dropped) dropped.push(failure3.field);
+      else if (!rule.dropInvalid) throw failure3;
+    }
+  }
+  return result;
+}
+var SubmissionContractError;
+var init_wire_validation = __esm({
+  "../packages/submission-contract/wire-validation.ts"() {
+    "use strict";
+    SubmissionContractError = class extends Error {
+      constructor(field2 = "", kind = "shape") {
+        super(field2 ? `Invalid submission contract: ${field2}` : "Invalid submission contract");
+        this.field = field2;
+        this.kind = kind;
+        this.name = "SubmissionContractError";
+      }
+      field;
+      kind;
+    };
+  }
+});
+
+// ../packages/submission-contract/wire-version.ts
+function peerSubmissionWire(stated2) {
+  return typeof stated2 === "number" && Number.isInteger(stated2) && stated2 >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
+}
+var SUBMISSION_WIRE, SUBMISSION_WIRE_VALUES, STATE_FALLBACK;
+var init_wire_version = __esm({
+  "../packages/submission-contract/wire-version.ts"() {
+    "use strict";
+    SUBMISSION_WIRE = 1;
+    SUBMISSION_WIRE_VALUES = {
+      1: {
+        state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
+        action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
+        localResponseKind: ["session-help"]
+      }
+    };
+    STATE_FALLBACK = {};
+  }
+});
+
+// ../packages/submission-contract/submission-validation.ts
+function draft(value2) {
+  return parseNavigationDraft(value2) ?? invalid();
+}
+function context(value2) {
+  return shape(value2, { original: optional(draft) });
+}
+function navigation(value2) {
+  return shape(value2, {
+    id: optional(string),
+    title: required(string),
+    detail: required(string),
+    cancel: optional(string),
+    choices: optional((v) => {
+      if (!Array.isArray(v)) return invalid();
+      return v.map(
+        (choice) => shape(choice, {
+          label: required(string),
+          command: required(string)
+        })
+      );
+    }),
+    restore: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft),
+        acknowledge: required(string)
+      })
+    ),
+    restoreGrant: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft)
+      })
+    )
+  });
+}
+function parseSubmissionRequest(value2) {
+  return shape(value2, requestSchema);
+}
+function parseSubmissionAction(value2) {
+  return shape(value2, actionSchema);
+}
+function readSubmissionFrame(value2) {
+  const frame = object(value2);
+  try {
+    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
+    if (frame.type === "session:submission-action")
+      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
+    if (frame.type === "session:submission") {
+      const dropped = [];
+      return {
+        ok: true,
+        frame: shape(frame, receiptSchema, dropped),
+        dropped
+      };
+    }
+  } catch (error) {
+    if (!(error instanceof SubmissionContractError)) throw error;
+    return { ok: false, refusal: refusalOf(frame, error) };
+  }
+  return { ok: true, frame: value2, dropped: [] };
+}
+function refusalOf(frame, error) {
+  const type = frame.type;
+  const id = type === "session:submitText" ? frame.submissionId : frame.id;
+  return {
+    type,
+    ...typeof id === "string" ? { id } : {},
+    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
+    field: error.field,
+    reason: error.field === "wireVersion" ? "version" : error.kind
+  };
+}
+function encodeSubmissionFrame(value2, peer = 1) {
+  const frame = object(value2);
+  const known = SUBMISSION_WIRE_VALUES[peer];
+  const dropped = [];
+  let out = value2;
+  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
+  else if (frame.type === "session:submission-action") {
+    const action = parseSubmissionAction(frame);
+    if (!known.action.includes(action.action))
+      throw new SubmissionContractError("action", "value");
+    out = action;
+  } else if (frame.type === "session:submission") {
+    const receipt = shape(frame, receiptSchema, dropped);
+    if (receipt.state && !known.state.includes(receipt.state))
+      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
+    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
+      delete receipt.localResponseKind;
+      dropped.push("localResponseKind");
+    }
+    out = receipt;
+  }
+  return { json: JSON.stringify(out), dropped };
+}
+function serializeSubmissionFrame(value2, peer = 1) {
+  return encodeSubmissionFrame(value2, peer).json;
+}
+var values, version, requestSchema, actionSchema, receiptSchema;
+var init_submission_validation = __esm({
+  "../packages/submission-contract/submission-validation.ts"() {
+    "use strict";
+    init_navigation();
+    init_wire_validation();
+    init_wire_version();
+    init_wire_validation();
+    values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
+    version = optional(oneOf(SUBMISSION_WIRE));
+    requestSchema = {
+      type: required(oneOf("session:submitText")),
+      wireVersion: version,
+      data: required(string),
+      submissionId: optional(string),
+      submissionContext: droppable(context)
+    };
+    actionSchema = {
+      type: required(oneOf("session:submission-action")),
+      wireVersion: version,
+      id: required(string),
+      action: required(oneOf(...values.action)),
+      dialogEpoch: optional(string)
+    };
+    receiptSchema = {
+      type: required(oneOf("session:submission")),
+      sessionId: optional(string),
+      wireVersion: version,
+      id: required(string),
+      text: optional(string),
+      state: optional(oneOf(...values.state)),
+      uuid: optional(string),
+      cancelable: optional(boolean),
+      retryable: optional(boolean),
+      actions: optional((v) => {
+        if (!Array.isArray(v)) return invalid();
+        return v.map(oneOf(...values.action));
+      }),
+      warning: optional(string),
+      notice: optional(string),
+      sentAsFile: optional(boolean),
+      capable: optional(boolean),
+      createdAt: optional(timestamp),
+      known: optional(strings),
+      navigation: optional(navigation),
+      actionRejected: optional(boolean),
+      localResponse: optional(string),
+      localResponseKind: optional(oneOf(...values.localResponseKind)),
+      localResponseEngine: optional(string),
+      localResponseTitle: optional(string),
+      receiptMissing: optional(boolean),
+      dialogEpoch: optional(string),
+      rejected: optional(boolean),
+      restore: optional(draft),
+      snapshot: optional(boolean),
+      committed: optional(boolean),
+      cutIn: optional(boolean)
+    };
+  }
+});
+
+// ../packages/submission-contract/index.ts
+var init_submission_contract = __esm({
+  "../packages/submission-contract/index.ts"() {
+    "use strict";
+    init_bridge_context();
+    init_prompt_text();
+    init_submission_match();
+    init_submission_queue();
+    init_submission_lifecycle();
+    init_receipt_identities();
+    init_submission_validation();
+    init_submission_validation();
+    init_wire_version();
+  }
+});
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries3, engine, position3) {
+  if (!entries3) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries3.length - 1; i >= 0; i--) {
+    const entry = entries3[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position3?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
+}
+var init_model_label = __esm({
+  "../packages/client/session/model-label.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/streaming-delta.ts
+function appendStreamingText(frame, delta) {
+  const entry = frame;
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (typeof content === "string") {
+    if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
+    entry.message = { ...entry.message, content: content + delta.appendText };
+    return true;
+  }
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
+}
+var STREAM_STUB_TTL_MS;
+var init_streaming_delta = __esm({
+  "../packages/client/session/streaming-delta.ts"() {
+    "use strict";
+    STREAM_STUB_TTL_MS = 2e4;
+  }
+});
+
 // ../packages/client/transport/wire-versions.ts
 function peerWire(value2) {
   if (value2 === void 0 || value2 === null) return 1;
@@ -2657,6 +3447,86 @@ var init_wire_versions = __esm({
   }
 });
 
+// ../packages/client/session/agent-retention.ts
+function compareAgentRows(a, b) {
+  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
+  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
+  return 0;
+}
+function agentReplayFloor(rows, limit) {
+  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
+}
+var AGENT_RETENTION;
+var init_agent_retention = __esm({
+  "../packages/client/session/agent-retention.ts"() {
+    "use strict";
+    AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+  }
+});
+
+// ../packages/client/session/chat-stored-entries.ts
+function isChatStoredEntry(entry) {
+  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+}
+var CHAT_STORED_ENTRY_TYPES;
+var init_chat_stored_entries = __esm({
+  "../packages/client/session/chat-stored-entries.ts"() {
+    "use strict";
+    CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
+      "user",
+      "assistant",
+      "system",
+      "attachment",
+      "mode",
+      "permission-mode",
+      "queue-operation"
+    ]);
+  }
+});
+
+// ../packages/client/session/jsonl-cache-order.ts
+function cachePosition(e) {
+  if (typeof e._pos === "number") return e._pos;
+  if (typeof e._ord === "number") return e._ord;
+  return void 0;
+}
+function cacheFileOrderRanks(entries3) {
+  const ranks = new Float64Array(entries3.length);
+  let maxTagged = -1;
+  for (const e of entries3) {
+    const t = cachePosition(e);
+    if (t !== void 0 && t > maxTagged) maxTagged = t;
+  }
+  for (let i = 0; i < entries3.length; i++) {
+    const t = cachePosition(entries3[i]);
+    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
+  }
+  return ranks;
+}
+function cacheFileOrder(entries3) {
+  const ranks = cacheFileOrderRanks(entries3);
+  const idx = Array.from({ length: entries3.length }, (_, i) => i);
+  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
+  return idx;
+}
+function cacheReorderIfNeeded(entries3) {
+  return inCacheFileOrder(entries3) ? void 0 : cacheFileOrder(entries3);
+}
+function inCacheFileOrder(entries3) {
+  let prior = -Infinity;
+  for (const row of entries3) {
+    const rank = cachePosition(row) ?? Infinity;
+    if (rank < prior) return false;
+    prior = rank;
+  }
+  return true;
+}
+var init_jsonl_cache_order = __esm({
+  "../packages/client/session/jsonl-cache-order.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/contracts/call-end.ts
 var CALL_SESSION_ENDED;
 var init_call_end = __esm({
@@ -2681,6 +3551,16 @@ function tabEventPublisher(target, tabId) {
 }
 var init_page_events = __esm({
   "../packages/contracts/page-events.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/compaction-progress.ts
+function endsCompaction(row) {
+  return row.type === "system" && row.subtype === "compact_boundary" || row.isCompactSummary === true;
+}
+var init_compaction_progress = __esm({
+  "../packages/client/session/compaction-progress.ts"() {
     "use strict";
   }
 });
@@ -3263,6 +4143,133 @@ var init_transcript_export = __esm({
   }
 });
 
+// ../packages/client/session/resume-not-found.ts
+var RESUME_NOT_FOUND;
+var init_resume_not_found = __esm({
+  "../packages/client/session/resume-not-found.ts"() {
+    "use strict";
+    RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
+  }
+});
+
+// ../packages/client/session/mcp-tool-name.ts
+function stripMcpPrefix(raw) {
+  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
+  return m ? m[1] : raw;
+}
+var init_mcp_tool_name = __esm({
+  "../packages/client/session/mcp-tool-name.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/recent-tool-usage.ts
+function recentToolUsage(entries3, name, limit, order = cacheReorderIfNeeded(entries3) ?? null) {
+  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
+  const selected = /* @__PURE__ */ new Set();
+  const ids = /* @__PURE__ */ new Set();
+  let start = entries3.length;
+  for (let i = entries3.length - 1; i >= 0 && selected.size < limit; i--) {
+    const row = entries3[order?.[i] ?? i];
+    if (row.type !== "assistant") continue;
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
+      const block = content[j];
+      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
+      if (block.id && ids.has(block.id)) continue;
+      if (block.id) ids.add(block.id);
+      selected.add(block);
+      start = i;
+    }
+  }
+  const out = [];
+  for (let i = start; i < entries3.length; i++) {
+    const row = entries3[order?.[i] ?? i];
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
+    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
+  }
+  return out;
+}
+var init_recent_tool_usage = __esm({
+  "../packages/client/session/recent-tool-usage.ts"() {
+    "use strict";
+    init_mcp_tool_name();
+    init_jsonl_cache_order();
+  }
+});
+
+// ../packages/client/session/tools-projection.ts
+function hasMarker(content) {
+  if (typeof content === "string") return MARKERS.test(content);
+  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
+}
+function assistant(entry, content, agentsOnly = false) {
+  const calls3 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
+  if (!calls3.length) return void 0;
+  const slim = calls3.map((b) => {
+    const tool2 = stripMcpPrefix(String(b.name ?? ""));
+    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
+    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
+      const { name, description, team_name, subagent_type } = b.input;
+      return { ...b, input: { name, description, team_name, subagent_type } };
+    }
+    return b;
+  });
+  return { ...entry, message: { ...entry.message, content: slim } };
+}
+function user(entry, content) {
+  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
+  if (!Array.isArray(content)) return void 0;
+  const kept2 = [];
+  for (const b of content) {
+    if (b?.type === "tool_result") {
+      const { content: result2, ...rest } = b;
+      if (!hasMarker(result2)) kept2.push(rest);
+      else if (Array.isArray(result2)) {
+        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
+        kept2.push({ ...rest, content: content2 });
+      } else kept2.push(b);
+    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
+  }
+  if (!kept2.length) return void 0;
+  const result = entry.toolUseResult;
+  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
+  const { toolUseResult: _drop, ...base } = entry;
+  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
+}
+function needsReplayPage(records2) {
+  return records2.some((raw) => {
+    const entry = raw;
+    const content = entry?.message?.content;
+    if (entry?.type !== "assistant") return !!messageFilePrompt(raw);
+    return Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
+  });
+}
+function projectForTools(entries3) {
+  const out = [];
+  for (const raw of entries3) {
+    const entry = raw;
+    const content = entry?.message?.content;
+    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
+    if (kept2) out.push(kept2);
+  }
+  return out;
+}
+var AGENT_TOOLS, INPUT_TOOLS, MARKERS;
+var init_tools_projection = __esm({
+  "../packages/client/session/tools-projection.ts"() {
+    "use strict";
+    init_submission_contract();
+    init_mcp_tool_name();
+    AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
+    INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
+    MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
+  }
+});
+
 // ../packages/host/session-activation.ts
 function setSessionActivateHandler(fn) {
   handler = fn;
@@ -3539,7 +4546,7 @@ function isCatalogRelay(name) {
 function toolsForRoute(route) {
   return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route);
 }
-var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
+var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS;
 var init_client_tools = __esm({
   "../packages/contracts/client-tools.ts"() {
     "use strict";
@@ -3578,7 +4585,6 @@ var init_client_tools = __esm({
       LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
       LspReferences: tool("lsp", "bridge", LONG_CALL_MS)
     };
-    TODO_STATUSES = ["pending", "in_progress", "completed"];
   }
 });
 
@@ -17095,7 +18101,170 @@ var init_ui_tools = __esm({
   }
 });
 
-// ../packages/contracts/todos.ts
+// ../packages/client/session/question-ledger.ts
+function uniqueQuestionOwner(candidates, owns) {
+  let owner2;
+  for (const candidate of candidates) {
+    if (!owns(candidate)) continue;
+    if (owner2 !== void 0) return void 0;
+    owner2 = candidate;
+  }
+  return owner2;
+}
+function questionKey(channel, tabId, requestId) {
+  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
+}
+var QUESTIONS, ANSWERS, RECEIPTS, UNDELIVERED, QUESTION_CHANNELS, QuestionLedger;
+var init_question_ledger = __esm({
+  "../packages/client/session/question-ledger.ts"() {
+    "use strict";
+    QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
+    ANSWERS = {
+      "permission-response": { question: "permission-request", tabArg: 2 },
+      "elicitation-response": { question: "elicitation-request", tabArg: 3 },
+      "ask-user-response": { question: "ask-user-question", tabArg: 2 }
+    };
+    RECEIPTS = {
+      "permission-resolved": "permission-request",
+      "elicitation-resolved": "elicitation-request",
+      "ask-user-resolved": "ask-user-question"
+    };
+    UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
+    QUESTION_CHANNELS = QUESTIONS;
+    QuestionLedger = class {
+      /** `resolved`: a card left the ledger (its receipt, its tab closed). */
+      constructor(resolved2 = () => {
+      }) {
+        this.resolved = resolved2;
+      }
+      resolved;
+      questions = /* @__PURE__ */ new Map();
+      /** Every host→page event passes here. */
+      observe(channel, args) {
+        if (QUESTIONS.has(channel)) {
+          const global2 = channel === "mcp-elicitation-request";
+          const request2 = global2 ? args[0] : args[1];
+          const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
+          if (request2 && typeof request2.requestId === "string")
+            this.questions.set(
+              questionKey(channel, tabId, request2.requestId),
+              { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
+            );
+        }
+        const data = args[1];
+        const tab = typeof args[0] === "string" ? args[0] : null;
+        if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
+        const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
+        if (reopens && typeof data?.requestId === "string") {
+          const question = this.questions.get(questionKey(reopens, tab, data.requestId));
+          if (question) question.answered = false;
+        }
+        if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
+          this.resolve(questionKey("permission-request", args[0], data.requestId));
+        if (channel === "tab:closed") this.forgetTab(args[0]);
+        if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
+      }
+      /** A page answered. The first answer to a pending question goes to its
+       *  recipient and keeps the card out of later replays until the receipt; a
+       *  repeated answer, from this page or another, returns false. Without a tab
+       *  (an older client) the answer belongs to the one question of that id.
+       *  Channels that answer nothing return true. */
+      answer(channel, args) {
+        if (ANSWERS[channel]) {
+          const { question, tabArg } = ANSWERS[channel];
+          return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
+        }
+        if (channel.startsWith("mcp-elicitation-response:"))
+          return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
+        return true;
+      }
+      /** The cards still waiting for an answer, oldest first. */
+      open() {
+        return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
+      }
+      forgetTab(tabId) {
+        for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
+      }
+      // Disconnecting chats leaves global prompts owned by live MCP servers.
+      forgetSessions() {
+        for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
+      }
+      mark(kind, tabId, requestId) {
+        if (typeof requestId !== "string") return false;
+        const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
+        if (!question || question.answered) return false;
+        question.answered = true;
+        return true;
+      }
+      resolve(key2) {
+        const question = this.questions.get(key2);
+        if (!question) return;
+        this.questions.delete(key2);
+        this.resolved(question.requestId, question.tabId, question.kind);
+      }
+    };
+  }
+});
+
+// ../packages/client/session/transcript-claims.ts
+function trimClaims(sizes2, discard2) {
+  if (sizes2.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
+  const order = sizes2.map((_, i) => i).sort((a, b) => sizes2[a] - sizes2[b]);
+  let remaining = MAX_CLAIM_ROWS;
+  for (const [i, index] of order.entries()) {
+    const size = sizes2[index];
+    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
+    if (keep < size) discard2(index, size - keep);
+    remaining -= keep;
+  }
+}
+function boundClaims(groups) {
+  const recent = groups.slice(-MAX_CLAIM_TABS);
+  trimClaims(recent.map(([, rows]) => rows.length), (index, count) => {
+    const [tab, rows] = recent[index];
+    recent[index] = [tab, rows.slice(count)];
+  });
+  return recent;
+}
+var MAX_CLAIM_TABS, MAX_CLAIM_ROWS, TranscriptClaims;
+var init_transcript_claims = __esm({
+  "../packages/client/session/transcript-claims.ts"() {
+    "use strict";
+    init_submission_contract();
+    MAX_CLAIM_TABS = 500;
+    MAX_CLAIM_ROWS = 1e4;
+    TranscriptClaims = class extends Map {
+      remember(tab, matches2) {
+        this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
+      }
+      rememberIdentities(tab, identities) {
+        const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
+        for (const id of identities) if (id) rows.add(id);
+        if (rows.size) this.set(tab, rows);
+      }
+      // Native tabs are restored individually, interleaved with new submissions.
+      set(tab, rows) {
+        this.delete(tab);
+        super.set(tab, rows);
+        if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
+        const groups = [...this.values()];
+        trimClaims(groups.map((group) => group.size), (index, count) => {
+          const group = groups[index];
+          for (const key2 of group) {
+            group.delete(key2);
+            if (--count === 0) break;
+          }
+        });
+        return this;
+      }
+      snapshot() {
+        return Array.from(this, ([id, rows]) => [id, [...rows]]);
+      }
+    };
+  }
+});
+
+// ../packages/client/session/todo-list.ts
 function parseTodos(input) {
   if (!Array.isArray(input)) return "todos must be an array";
   const seen = /* @__PURE__ */ new Set();
@@ -17119,12 +18288,23 @@ function parseTodos(input) {
   }
   return items;
 }
-var TODO_ID;
-var init_todos = __esm({
-  "../packages/contracts/todos.ts"() {
+var TODO_STATUSES, TODO_ID;
+var init_todo_list = __esm({
+  "../packages/client/session/todo-list.ts"() {
     "use strict";
-    init_client_tools();
+    TODO_STATUSES = ["pending", "in_progress", "completed"];
     TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
+  }
+});
+
+// ../packages/client/transcript.ts
+var init_transcript = __esm({
+  "../packages/client/transcript.ts"() {
+    "use strict";
+    init_question_ledger();
+    init_transcript_claims();
+    init_tools_projection();
+    init_todo_list();
   }
 });
 
@@ -17135,7 +18315,7 @@ function serializeTodos(items) {
 var init_todo_view = __esm({
   "../packages/contracts/todo-view.ts"() {
     "use strict";
-    init_todos();
+    init_transcript();
   }
 });
 
@@ -50999,688 +52179,12 @@ function clipboardImageName(mime) {
   return name;
 }
 
-// ../packages/submission-contract/bridge-context.ts
-var OPEN = "<bridge-context>";
-var CLOSE = "</bridge-context>";
-function withoutBridgeContext(text7) {
-  const start = text7.indexOf(OPEN);
-  if (start < 0) return text7;
-  const end = text7.lastIndexOf(CLOSE);
-  if (end < start) return text7;
-  return `${text7.slice(0, start)}
-${text7.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
-}
-var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
-
-// ../packages/submission-contract/prompt-text.ts
-var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-function withoutPasteWrapper(text7) {
-  if (!text7.includes("<pasted_content")) return text7;
-  const unwrapped = text7.replace(WRAPPED, (_all, _id, inner) => inner);
-  return unwrapped === text7 ? text7 : unwrapped.trim();
-}
-function normalizePrompt(text7) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text7)).trim();
-  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
-}
-function isMainTranscriptRow(row) {
-  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
-}
-function mainPromptText(row) {
-  if (!isMainTranscriptRow(row)) return;
-  if (row.type === "attachment") {
-    const attachment = row.attachment;
-    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
-    return;
-  }
-  if (row.type !== "user") return;
-  const content = row.message?.content;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return;
-  const texts = [];
-  for (const block of content) {
-    if (block?.type === "tool_result") return;
-    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
-  }
-  if (texts.length) return texts.join("\n");
-}
-function messageFilePrompt(entry) {
-  const row = entry;
-  if (!row || row.sentAsFile) return;
-  const text7 = mainPromptText(row);
-  return text7?.includes("<!-- bridge-message-file:") ? text7 : void 0;
-}
-var LONG_MESSAGE_FILE_BYTES = 20 * 1024;
-
-// ../packages/submission-contract/submission-match.ts
-function queueWatermark(entries3) {
-  return entries3.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
-}
-function queueRowIdentity(row) {
-  if (row.uuid) return `uuid:${row.uuid}`;
-  if (typeof row._ord === "number") return `ord:${row._ord}`;
-}
-function attachmentOnly(content) {
-  const lines2 = content.trim().split(/\r?\n/);
-  return lines2.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
-}
-var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
-function typedCommand(text7) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text7);
-  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
-}
-function recordedCommand(text7) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text7)?.[1];
-  if (!name) return void 0;
-  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text7)?.[1] ?? "")}`;
-}
-var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
-function firstEligible(rows, cursor, item, used) {
-  let lo = 0, hi = rows.length;
-  while (lo < hi) {
-    const mid = lo + hi >>> 1;
-    if (rows[mid].position < cursor) lo = mid + 1;
-    else hi = mid;
-  }
-  for (; lo < rows.length; lo++) {
-    const row = rows[lo];
-    if (used.has(row.position)) continue;
-    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
-    if (item.requireUuid && !row.entry.uuid) continue;
-    if (item.uuid && row.entry.uuid !== item.uuid) continue;
-    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
-    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
-    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
-    return row;
-  }
-}
-function matchSubmissionQueue(items, entries3, consumed) {
-  if (!items.length) return [];
-  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
-  const rows = /* @__PURE__ */ new Map();
-  const commands8 = /* @__PURE__ */ new Map();
-  const attachments = [];
-  const pending6 = items.map((item) => {
-    const text7 = item.uuid ? "" : normalizePrompt(item.content);
-    const command = item.uuid ? void 0 : typedCommand(item.content);
-    rows.set(text7, []);
-    if (command !== void 0) commands8.set(command, []);
-    return { item, text: text7, command };
-  });
-  const textLengths = new Set([...rows.keys()].map((text7) => text7.length));
-  const identities = /* @__PURE__ */ new Map();
-  for (const { item } of pending6) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
-  const textFallback = items.some((item) => !item.uuid);
-  const seen = /* @__PURE__ */ new Set();
-  for (const [position3, entry] of entries3.entries()) {
-    const identity2 = queueRowIdentity(entry);
-    if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
-    if (identity2) seen.add(identity2);
-    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
-    if (ord <= oldest) continue;
-    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
-    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
-    if (direct && mainPromptText(entry) !== void 0) {
-      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
-      continue;
-    }
-    if (entry.submissionId || !textFallback) continue;
-    let text7;
-    let command;
-    let repeated;
-    if (entry.type === "attachment") {
-      const prompt2 = mainPromptText(entry);
-      if (prompt2 === void 0) continue;
-      text7 = normalizePrompt(prompt2);
-    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
-      text7 = normalizePrompt(entry.content);
-      command = recordedCommand(entry.content);
-    } else if (entry.type === "user") {
-      const content = entry.message?.content;
-      const raw = mainPromptText(entry);
-      if (raw === void 0) continue;
-      const visible = withoutBridgeContext(raw);
-      if (COMMAND_OUTPUT.test(visible)) continue;
-      command = recordedCommand(visible);
-      text7 = normalizePrompt(visible);
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
-        repeated = normalizePrompt(content[0].text);
-      }
-    } else continue;
-    const exact = textLengths.has(text7.length) ? rows.get(text7) : void 0;
-    const echo = command && commands8.get(command);
-    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text7);
-    if (!exact && !echo && !duplicate && !image) continue;
-    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
-    exact?.push(row);
-    if (echo) echo.push(row);
-    if (duplicate && duplicate !== exact) duplicate.push(row);
-    if (image) attachments.push(row);
-  }
-  const matches2 = [];
-  let cursor = 0;
-  const used = /* @__PURE__ */ new Set();
-  const directMatches = /* @__PURE__ */ new Map();
-  for (const { item } of pending6) {
-    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
-    const match = firstEligible(candidates, 0, item, used);
-    if (match) {
-      directMatches.set(item, match);
-      used.add(match.position);
-    }
-  }
-  for (const { item, text: text7, command } of pending6) {
-    let match = directMatches.get(item);
-    if (!match && !item.uuid) match = firstEligible(rows.get(text7), cursor, item, used);
-    if (!match && !item.uuid && command !== void 0) {
-      const echo = firstEligible(commands8.get(command), cursor, item, used);
-      if (echo) match = echo;
-    }
-    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(attachments, cursor, item, used);
-    if (match) {
-      matches2.push({ item, entry: match.entry });
-      used.add(match.position);
-      if (!directMatches.has(item)) cursor = match.position + 1;
-    }
-  }
-  return matches2;
-}
-
-// ../packages/submission-contract/submission-queue.ts
-function retainDeliveryProgress(previous, receipt) {
-  if (previous?.committed) receipt.committed = true;
-  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
-}
-function mergeFallbackQueue(previous, update) {
-  if (!previous) return update;
-  return {
-    ...previous,
-    ...update,
-    ...previous.consumed ? { consumed: true } : {},
-    ...previous.dismissed ? { dismissed: true } : {}
-  };
-}
-var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
-var RECEIPT_PREVIEW_CHARS = 4096;
-function receiptForView(update) {
-  if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text7, restore: _restore, ...rest } = update;
-  if (typeof text7 !== "string") return rest;
-  const shown2 = withoutBridgeContext(text7);
-  return shown2.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown2.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown2 };
-}
-function eventForView(channel, args) {
-  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
-  return [args[0], receiptForView(args[1]), ...args.slice(2)];
-}
-var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
-function unresolvedReceipt(receipt) {
-  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
-}
-function lostAfterSnapshot(receipt, known) {
-  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
-}
-function needsTextMatch(receipt, owner2) {
-  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
-  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
-}
-function matchReceiptsToTranscript(receipts, entries3, consumed, owner2) {
-  const items = [];
-  for (const receipt of receipts) {
-    const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner2)) continue;
-    if (queue && receipt.state === "fallback") {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text ?? "",
-        afterOrd: queue.afterOrd,
-        enqueuedAt: queue.enqueuedAt
-      });
-    } else {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text,
-        enqueuedAt: 0,
-        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
-        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
-      });
-    }
-  }
-  return matchSubmissionQueue(items, entries3, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
-}
-
-// ../packages/submission-contract/submission-lifecycle.ts
-function endSubmission(receipt, how) {
-  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
-  switch (how.end) {
-    case "delivered":
-      return { ...receipt, committed: true, actions: [] };
-    case "returned":
-      return {
-        ...receipt,
-        state: "cancelled",
-        rejected: true,
-        cancelable: false,
-        retryable: false,
-        actions: [],
-        warning: how.warning,
-        ...how.restore ? { restore: how.restore } : {}
-      };
-    case "unconfirmed":
-      return {
-        ...receipt,
-        state: "uncertain",
-        cancelable: !!how.cancel,
-        actions: [
-          ...how.retry ? ["push"] : [],
-          ...how.cancel ? ["cancel"] : [],
-          ...!how.retry && !how.cancel ? ["dismiss"] : []
-        ],
-        ...how.retry ? { retryable: true } : {},
-        warning: how.warning
-      };
-    case "withdrawn":
-      return {
-        ...receipt,
-        state: "cancelled",
-        retryable: false,
-        cancelable: false,
-        actions: [],
-        warning: void 0
-      };
-  }
-}
-function obsoleteSubmission(previous, next) {
-  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
-  if (previous.committed || previous.fallbackQueue?.consumed) {
-    if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
-      return true;
-  }
-  if (previous.rejected || previous.state === "cancelled") return true;
-  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
-}
-function reconcileReturn(receipt, kind) {
-  if (!kind || receipt.committed) return;
-  if (kind === "queue") {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-  } else {
-    receipt.state = "cancelled";
-    receipt.rejected = true;
-    receipt.kept = null;
-  }
-}
-var join4 = (a, b) => a && b ? `${a}
-${b}` : a || b;
-function withReturned(draft2, returned, block) {
-  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
-  const head3 = continues ? block.text : "";
-  let rest = draft2.text.slice(head3.length);
-  if (head3 && rest.startsWith("\n")) rest = rest.slice(1);
-  const at2 = continues ? block.attachments : 0;
-  let attachments = draft2.attachments;
-  if (returned.attachments.length) {
-    const held = new Set(attachments.map((item) => item.path));
-    const fresh = returned.attachments.filter((item) => {
-      if (held.has(item.path)) return false;
-      held.add(item.path);
-      return true;
-    });
-    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
-  }
-  const text7 = join4(head3, returned.text);
-  return {
-    draft: { text: join4(text7, rest), attachments },
-    block: {
-      text: text7,
-      attachments: at2 + (attachments.length - draft2.attachments.length)
-    }
-  };
-}
-var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
-var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft2, returned, block, asked, unedited = false) {
-  if (!asked) {
-    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
-    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
-    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
-    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
-    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
-  }
-  return { verdict: "put", ...withReturned(draft2, returned, block) };
-}
-var ReturnOnce = class {
-  constructor(limit = 4096) {
-    this.limit = limit;
-  }
-  limit;
-  taken = /* @__PURE__ */ new Map();
-  /** True the first time this owner sees this return. */
-  take(owner2, id) {
-    const key2 = JSON.stringify([owner2, id]);
-    if (this.taken.has(key2)) return false;
-    this.taken.set(key2, owner2);
-    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
-    return true;
-  }
-  /** The owner is gone (its tab closed): its ids may be used again. */
-  forget(owner2) {
-    for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
-  }
-};
-
-// ../packages/submission-contract/receipt-identities.ts
-function confirmedReceiptIds(entries3, receipts, consumed) {
-  const blocked = new Set(
-    receipts.filter((item) => item.committed).flatMap(
-      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
-    )
-  );
-  const wanted = /* @__PURE__ */ new Map();
-  for (const item of receipts) {
-    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
-  }
-  const confirmed = /* @__PURE__ */ new Set();
-  for (let index = entries3.length - 1; index >= 0 && wanted.size; index--) {
-    const entry = entries3[index];
-    const item = entry.uuid && wanted.get(entry.uuid);
-    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
-    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
-    if (mainPromptText(entry) === void 0) continue;
-    confirmed.add(item.id);
-    wanted.delete(entry.uuid);
-  }
-  return confirmed;
-}
-
-// ../packages/submission-contract/navigation.ts
-function parseNavigationDraft(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const d = value2;
-  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
-    return void 0;
-  if (d.attachments.some(
-    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
-  ))
-    return void 0;
-  return {
-    text: d.text,
-    attachments: d.attachments.map((a) => ({
-      path: a.path,
-      name: a.name,
-      ext: a.ext
-    }))
-  };
-}
-
-// ../packages/submission-contract/wire-validation.ts
-var SubmissionContractError = class extends Error {
-  constructor(field2 = "", kind = "shape") {
-    super(field2 ? `Invalid submission contract: ${field2}` : "Invalid submission contract");
-    this.field = field2;
-    this.kind = kind;
-    this.name = "SubmissionContractError";
-  }
-  field;
-  kind;
-};
-function invalid(kind = "shape") {
-  throw new SubmissionContractError("", kind);
-}
-function object(value2) {
-  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
-  return value2;
-}
-function string(value2) {
-  return typeof value2 === "string" ? value2 : invalid();
-}
-function boolean(value2) {
-  return typeof value2 === "boolean" ? value2 : invalid();
-}
-function timestamp(value2) {
-  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
-}
-function oneOf(...values2) {
-  return (value2) => values2.includes(value2) ? value2 : invalid("value");
-}
-function strings(value2) {
-  if (!Array.isArray(value2)) return invalid();
-  return value2.map(string);
-}
-function required(read) {
-  return { read, required: true };
-}
-function optional(read) {
-  return { read, required: false };
-}
-function droppable(read) {
-  return { read, required: false, dropInvalid: true };
-}
-function at(key2, error) {
-  if (!(error instanceof SubmissionContractError)) throw error;
-  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
-}
-function shape(value2, schema2, dropped) {
-  const source = object(value2);
-  const result = {};
-  for (const key2 of Object.keys(schema2)) {
-    const rule = schema2[key2];
-    const item = source[key2];
-    if (item === void 0) {
-      if (rule.required) throw new SubmissionContractError(key2);
-      continue;
-    }
-    try {
-      result[key2] = rule.read(item);
-    } catch (error) {
-      const failure3 = at(key2, error);
-      if (rule.required) throw failure3;
-      if (dropped) dropped.push(failure3.field);
-      else if (!rule.dropInvalid) throw failure3;
-    }
-  }
-  return result;
-}
-
-// ../packages/submission-contract/wire-version.ts
-var SUBMISSION_WIRE = 1;
-var SUBMISSION_WIRE_VALUES = {
-  1: {
-    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
-    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
-    localResponseKind: ["session-help"]
-  }
-};
-var STATE_FALLBACK = {};
-function peerSubmissionWire(stated2) {
-  return typeof stated2 === "number" && Number.isInteger(stated2) && stated2 >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
-}
-
-// ../packages/submission-contract/submission-validation.ts
-function draft(value2) {
-  return parseNavigationDraft(value2) ?? invalid();
-}
-function context(value2) {
-  return shape(value2, { original: optional(draft) });
-}
-function navigation(value2) {
-  return shape(value2, {
-    id: optional(string),
-    title: required(string),
-    detail: required(string),
-    cancel: optional(string),
-    choices: optional((v) => {
-      if (!Array.isArray(v)) return invalid();
-      return v.map(
-        (choice) => shape(choice, {
-          label: required(string),
-          command: required(string)
-        })
-      );
-    }),
-    restore: optional(
-      (v) => shape(v, {
-        requestId: required(string),
-        draft: required(draft),
-        acknowledge: required(string)
-      })
-    ),
-    restoreGrant: optional(
-      (v) => shape(v, {
-        requestId: required(string),
-        draft: required(draft)
-      })
-    )
-  });
-}
-var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
-var version = optional(oneOf(SUBMISSION_WIRE));
-var requestSchema = {
-  type: required(oneOf("session:submitText")),
-  wireVersion: version,
-  data: required(string),
-  submissionId: optional(string),
-  submissionContext: droppable(context)
-};
-var actionSchema = {
-  type: required(oneOf("session:submission-action")),
-  wireVersion: version,
-  id: required(string),
-  action: required(oneOf(...values.action)),
-  dialogEpoch: optional(string)
-};
-var receiptSchema = {
-  type: required(oneOf("session:submission")),
-  sessionId: optional(string),
-  wireVersion: version,
-  id: required(string),
-  text: optional(string),
-  state: optional(oneOf(...values.state)),
-  uuid: optional(string),
-  cancelable: optional(boolean),
-  retryable: optional(boolean),
-  actions: optional((v) => {
-    if (!Array.isArray(v)) return invalid();
-    return v.map(oneOf(...values.action));
-  }),
-  warning: optional(string),
-  notice: optional(string),
-  sentAsFile: optional(boolean),
-  capable: optional(boolean),
-  createdAt: optional(timestamp),
-  known: optional(strings),
-  navigation: optional(navigation),
-  actionRejected: optional(boolean),
-  localResponse: optional(string),
-  localResponseKind: optional(oneOf(...values.localResponseKind)),
-  localResponseEngine: optional(string),
-  localResponseTitle: optional(string),
-  receiptMissing: optional(boolean),
-  dialogEpoch: optional(string),
-  rejected: optional(boolean),
-  restore: optional(draft),
-  snapshot: optional(boolean),
-  committed: optional(boolean),
-  cutIn: optional(boolean)
-};
-function parseSubmissionRequest(value2) {
-  return shape(value2, requestSchema);
-}
-function parseSubmissionAction(value2) {
-  return shape(value2, actionSchema);
-}
-function readSubmissionFrame(value2) {
-  const frame = object(value2);
-  try {
-    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
-    if (frame.type === "session:submission-action")
-      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
-    if (frame.type === "session:submission") {
-      const dropped = [];
-      return {
-        ok: true,
-        frame: shape(frame, receiptSchema, dropped),
-        dropped
-      };
-    }
-  } catch (error) {
-    if (!(error instanceof SubmissionContractError)) throw error;
-    return { ok: false, refusal: refusalOf(frame, error) };
-  }
-  return { ok: true, frame: value2, dropped: [] };
-}
-function refusalOf(frame, error) {
-  const type = frame.type;
-  const id = type === "session:submitText" ? frame.submissionId : frame.id;
-  return {
-    type,
-    ...typeof id === "string" ? { id } : {},
-    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
-    field: error.field,
-    reason: error.field === "wireVersion" ? "version" : error.kind
-  };
-}
-function encodeSubmissionFrame(value2, peer = 1) {
-  const frame = object(value2);
-  const known = SUBMISSION_WIRE_VALUES[peer];
-  const dropped = [];
-  let out = value2;
-  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
-  else if (frame.type === "session:submission-action") {
-    const action = parseSubmissionAction(frame);
-    if (!known.action.includes(action.action))
-      throw new SubmissionContractError("action", "value");
-    out = action;
-  } else if (frame.type === "session:submission") {
-    const receipt = shape(frame, receiptSchema, dropped);
-    if (receipt.state && !known.state.includes(receipt.state))
-      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
-    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
-      delete receipt.localResponseKind;
-      dropped.push("localResponseKind");
-    }
-    out = receipt;
-  }
-  return { json: JSON.stringify(out), dropped };
-}
-function serializeSubmissionFrame(value2, peer = 1) {
-  return encodeSubmissionFrame(value2, peer).json;
-}
-
 // ../packages/client/session/engine-description.ts
 var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 function isAgentEngine(value2) {
   return typeof value2 === "string" && ENGINE_ID.test(value2);
 }
 var LEGACY_ENGINE = "claude";
-
-// ../packages/client/session/model-label.ts
-function historyModel(entries3, engine, position3) {
-  if (!entries3) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries3.length - 1; i >= 0; i--) {
-    const entry = entries3[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position3?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid) continue;
-    result = !foreign && valid ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
-  }
-  return result;
-}
 
 // ../packages/host/upload-image.ts
 var import_node_crypto3 = require("node:crypto");
@@ -51878,6 +52382,7 @@ var SOCKET_CONNECTING = 0;
 var SOCKET_OPEN = 1;
 
 // ../packages/client/transport/frames.ts
+init_submission_contract();
 function encodeFrame(frame, peer = 1) {
   return serializeSubmissionFrame(frame, peer);
 }
@@ -52320,6 +52825,9 @@ var SessionLink = class {
     this.host.closed(code, reason, this.intentional);
   }
 };
+
+// ../packages/client/session/desk.ts
+init_submission_contract();
 
 // ../packages/client/session/handoff.ts
 var SubmissionLedger = class {
@@ -53214,26 +53722,8 @@ var SessionActivity = class {
   }
 };
 
-// ../packages/client/session/streaming-delta.ts
-var STREAM_STUB_TTL_MS = 2e4;
-function appendStreamingText(frame, delta) {
-  const entry = frame;
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (typeof content === "string") {
-    if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
-    entry.message = { ...entry.message, content: content + delta.appendText };
-    return true;
-  }
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
-}
-
 // ../packages/client/session/start.ts
+init_submission_contract();
 init_wire_versions();
 
 // ../packages/client/session/history.ts
@@ -53586,68 +54076,8 @@ var ConfigHandshake = class {
   }
 };
 
-// ../packages/client/session/agent-retention.ts
-function compareAgentRows(a, b) {
-  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
-  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
-  return 0;
-}
-function agentReplayFloor(rows, limit) {
-  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
-}
-var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
-
-// ../packages/client/session/chat-stored-entries.ts
-var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
-  "user",
-  "assistant",
-  "system",
-  "attachment",
-  "mode",
-  "permission-mode",
-  "queue-operation"
-]);
-function isChatStoredEntry(entry) {
-  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
-
-// ../packages/client/session/jsonl-cache-order.ts
-function cachePosition(e) {
-  if (typeof e._pos === "number") return e._pos;
-  if (typeof e._ord === "number") return e._ord;
-  return void 0;
-}
-function cacheFileOrderRanks(entries3) {
-  const ranks = new Float64Array(entries3.length);
-  let maxTagged = -1;
-  for (const e of entries3) {
-    const t = cachePosition(e);
-    if (t !== void 0 && t > maxTagged) maxTagged = t;
-  }
-  for (let i = 0; i < entries3.length; i++) {
-    const t = cachePosition(entries3[i]);
-    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
-  }
-  return ranks;
-}
-function cacheFileOrder(entries3) {
-  const ranks = cacheFileOrderRanks(entries3);
-  const idx = Array.from({ length: entries3.length }, (_, i) => i);
-  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
-  return idx;
-}
-function cacheReorderIfNeeded(entries3) {
-  return inCacheFileOrder(entries3) ? void 0 : cacheFileOrder(entries3);
-}
-function inCacheFileOrder(entries3) {
-  let prior = -Infinity;
-  for (const row of entries3) {
-    const rank = cachePosition(row) ?? Infinity;
-    if (rank < prior) return false;
-    prior = rank;
-  }
-  return true;
-}
+// ../packages/client/host.ts
+init_jsonl_cache_order();
 
 // ../packages/client/host/mcp-calls.ts
 init_call_end();
@@ -55420,6 +55850,8 @@ var McpTaskExecutor = class {
 };
 
 // ../packages/client/session/chat-replay-window.ts
+init_chat_stored_entries();
+init_jsonl_cache_order();
 var REPLAY_TAIL_MAX = 4500;
 var position2 = (row) => cachePosition(row) ?? Infinity;
 var keyOf = (row) => row.uuid || row._pos;
@@ -55491,12 +55923,9 @@ var ChatReplayWindow = class {
   }
 };
 
-// ../packages/client/session/compaction-progress.ts
-function endsCompaction(row) {
-  return row.type === "system" && row.subtype === "compact_boundary" || row.isCompactSummary === true;
-}
-
 // ../packages/client/host/live-stream-cache.ts
+init_compaction_progress();
+init_streaming_delta();
 function writableStream(entry) {
   const content = entry.message?.content;
   if (typeof content === "string") return { ...entry };
@@ -55610,6 +56039,9 @@ var LiveStreamCache = class {
     return entries3;
   }
 };
+
+// ../packages/client/host/subagent-cache.ts
+init_agent_retention();
 
 // ../packages/client/host/transcript-storage.ts
 var installed;
@@ -56383,6 +56815,8 @@ function transcriptFrame(msg, ctx) {
 }
 
 // ../packages/client/host/transcript-trim.ts
+init_chat_stored_entries();
+init_jsonl_cache_order();
 var TRANSCRIPT_ROWS = 2e4;
 var TRANSCRIPT_ROWS_SLACK = 1e3;
 function trimJsonlCache(cached3, rows = cached3.length - TRANSCRIPT_ROWS < TRANSCRIPT_ROWS_SLACK ? Infinity : TRANSCRIPT_ROWS, bytes = Infinity, sizeOf2 = () => 0) {
@@ -57147,11 +57581,7 @@ var OpenTurn = class {
 
 // ../packages/client/host/tab-core-host.ts
 init_page_events();
-
-// ../packages/client/session/resume-not-found.ts
-var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
-
-// ../packages/client/host/tab-core-host.ts
+init_resume_not_found();
 function tabCoreHost(tab) {
   const { tabId, connection, history } = tab;
   const { notices: notices2 } = tab.ports;
@@ -57466,6 +57896,8 @@ function capabilitiesOf(engine) {
 init_page_events();
 
 // ../packages/client/session/tab-engine.ts
+init_model_label();
+init_jsonl_cache_order();
 var TabEngine = class {
   constructor(host, config) {
     this.host = host;
@@ -57857,42 +58289,12 @@ var TabPermissions = class {
   }
 };
 
-// ../packages/client/session/mcp-tool-name.ts
-function stripMcpPrefix(raw) {
-  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
-  return m ? m[1] : raw;
-}
+// ../packages/client/host/chat-history-store.ts
+init_jsonl_cache_order();
+init_recent_tool_usage();
 
-// ../packages/client/session/recent-tool-usage.ts
-function recentToolUsage(entries3, name, limit, order = cacheReorderIfNeeded(entries3) ?? null) {
-  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
-  const selected = /* @__PURE__ */ new Set();
-  const ids = /* @__PURE__ */ new Set();
-  let start = entries3.length;
-  for (let i = entries3.length - 1; i >= 0 && selected.size < limit; i--) {
-    const row = entries3[order?.[i] ?? i];
-    if (row.type !== "assistant") continue;
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
-      const block = content[j];
-      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
-      if (block.id && ids.has(block.id)) continue;
-      if (block.id) ids.add(block.id);
-      selected.add(block);
-      start = i;
-    }
-  }
-  const out = [];
-  for (let i = start; i < entries3.length; i++) {
-    const row = entries3[order?.[i] ?? i];
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
-    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
-  }
-  return out;
-}
+// ../packages/client/host/chat-history-mirror.ts
+init_chat_stored_entries();
 
 // ../packages/client/host/mirror-records.ts
 var MAX_APPEND_GAP_BYTES = 256 * 1024;
@@ -58393,6 +58795,7 @@ async function loadOlderPage(beforePos, count, range) {
 }
 
 // ../packages/client/host/chat-history-memory.ts
+init_recent_tool_usage();
 var MB = 1024 * 1024;
 var TRANSCRIPT_MEMORY = { chat: 16 * MB, total: 64 * MB, tail: 2 * MB };
 var past = (bytes, limit) => bytes > limit + limit / 8;
@@ -59012,68 +59415,9 @@ function tabHistory(tab) {
   });
 }
 
-// ../packages/client/session/tools-projection.ts
-var AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
-var INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
-var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
-function hasMarker(content) {
-  if (typeof content === "string") return MARKERS.test(content);
-  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
-}
-function assistant(entry, content, agentsOnly = false) {
-  const calls3 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
-  if (!calls3.length) return void 0;
-  const slim = calls3.map((b) => {
-    const tool2 = stripMcpPrefix(String(b.name ?? ""));
-    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
-    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
-      const { name, description, team_name, subagent_type } = b.input;
-      return { ...b, input: { name, description, team_name, subagent_type } };
-    }
-    return b;
-  });
-  return { ...entry, message: { ...entry.message, content: slim } };
-}
-function user(entry, content) {
-  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
-  if (!Array.isArray(content)) return void 0;
-  const kept2 = [];
-  for (const b of content) {
-    if (b?.type === "tool_result") {
-      const { content: result2, ...rest } = b;
-      if (!hasMarker(result2)) kept2.push(rest);
-      else if (Array.isArray(result2)) {
-        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
-        kept2.push({ ...rest, content: content2 });
-      } else kept2.push(b);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
-  }
-  if (!kept2.length) return void 0;
-  const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
-  const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
-}
-function needsReplayPage(records2) {
-  return records2.some((raw) => {
-    const entry = raw;
-    const content = entry?.message?.content;
-    if (entry?.type !== "assistant") return !!messageFilePrompt(raw);
-    return Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
-  });
-}
-function projectForTools(entries3) {
-  const out = [];
-  for (const raw of entries3) {
-    const entry = raw;
-    const content = entry?.message?.content;
-    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept2) out.push(kept2);
-  }
-  return out;
-}
-
 // ../packages/client/host/tab-start.ts
+init_chat_stored_entries();
+init_tools_projection();
 var TabStart = class {
   constructor(tab) {
     this.tab = tab;
@@ -59898,6 +60242,9 @@ function openSessionRecord(tabs2, base, record6, creation = {}) {
   };
   return record6.conversationId ? tabs2.resumeSession({ ...config, conversationId: record6.conversationId, sessionLabel: record6.title }, opts) : tabs2.createTab(config, opts);
 }
+
+// ../packages/client/host.ts
+init_mcp_tool_name();
 
 // ../packages/host/transcription.ts
 async function transcribeAudio(config, base64, mimeType) {
@@ -67342,157 +67689,8 @@ var TabActs = class {
   }
 };
 
-// ../packages/client/session/question-ledger.ts
-var QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
-var ANSWERS = {
-  "permission-response": { question: "permission-request", tabArg: 2 },
-  "elicitation-response": { question: "elicitation-request", tabArg: 3 },
-  "ask-user-response": { question: "ask-user-question", tabArg: 2 }
-};
-var RECEIPTS = {
-  "permission-resolved": "permission-request",
-  "elicitation-resolved": "elicitation-request",
-  "ask-user-resolved": "ask-user-question"
-};
-var UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
-var QUESTION_CHANNELS = QUESTIONS;
-var QuestionLedger = class {
-  /** `resolved`: a card left the ledger (its receipt, its tab closed). */
-  constructor(resolved2 = () => {
-  }) {
-    this.resolved = resolved2;
-  }
-  resolved;
-  questions = /* @__PURE__ */ new Map();
-  /** Every host→page event passes here. */
-  observe(channel, args) {
-    if (QUESTIONS.has(channel)) {
-      const global2 = channel === "mcp-elicitation-request";
-      const request2 = global2 ? args[0] : args[1];
-      const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
-      if (request2 && typeof request2.requestId === "string")
-        this.questions.set(
-          questionKey(channel, tabId, request2.requestId),
-          { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
-        );
-    }
-    const data = args[1];
-    const tab = typeof args[0] === "string" ? args[0] : null;
-    if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
-    const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
-    if (reopens && typeof data?.requestId === "string") {
-      const question = this.questions.get(questionKey(reopens, tab, data.requestId));
-      if (question) question.answered = false;
-    }
-    if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
-      this.resolve(questionKey("permission-request", args[0], data.requestId));
-    if (channel === "tab:closed") this.forgetTab(args[0]);
-    if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
-  }
-  /** A page answered. The first answer to a pending question goes to its
-   *  recipient and keeps the card out of later replays until the receipt; a
-   *  repeated answer, from this page or another, returns false. Without a tab
-   *  (an older client) the answer belongs to the one question of that id.
-   *  Channels that answer nothing return true. */
-  answer(channel, args) {
-    if (ANSWERS[channel]) {
-      const { question, tabArg } = ANSWERS[channel];
-      return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
-    }
-    if (channel.startsWith("mcp-elicitation-response:"))
-      return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
-    return true;
-  }
-  /** The cards still waiting for an answer, oldest first. */
-  open() {
-    return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
-  }
-  forgetTab(tabId) {
-    for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
-  }
-  // Disconnecting chats leaves global prompts owned by live MCP servers.
-  forgetSessions() {
-    for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
-  }
-  mark(kind, tabId, requestId) {
-    if (typeof requestId !== "string") return false;
-    const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
-    if (!question || question.answered) return false;
-    question.answered = true;
-    return true;
-  }
-  resolve(key2) {
-    const question = this.questions.get(key2);
-    if (!question) return;
-    this.questions.delete(key2);
-    this.resolved(question.requestId, question.tabId, question.kind);
-  }
-};
-function uniqueQuestionOwner(candidates, owns) {
-  let owner2;
-  for (const candidate of candidates) {
-    if (!owns(candidate)) continue;
-    if (owner2 !== void 0) return void 0;
-    owner2 = candidate;
-  }
-  return owner2;
-}
-function questionKey(channel, tabId, requestId) {
-  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
-}
-
-// ../packages/client/session/transcript-claims.ts
-var MAX_CLAIM_TABS = 500;
-var MAX_CLAIM_ROWS = 1e4;
-function trimClaims(sizes2, discard2) {
-  if (sizes2.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
-  const order = sizes2.map((_, i) => i).sort((a, b) => sizes2[a] - sizes2[b]);
-  let remaining = MAX_CLAIM_ROWS;
-  for (const [i, index] of order.entries()) {
-    const size = sizes2[index];
-    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
-    if (keep < size) discard2(index, size - keep);
-    remaining -= keep;
-  }
-}
-function boundClaims(groups) {
-  const recent = groups.slice(-MAX_CLAIM_TABS);
-  trimClaims(recent.map(([, rows]) => rows.length), (index, count) => {
-    const [tab, rows] = recent[index];
-    recent[index] = [tab, rows.slice(count)];
-  });
-  return recent;
-}
-var TranscriptClaims = class extends Map {
-  remember(tab, matches2) {
-    this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
-  }
-  rememberIdentities(tab, identities) {
-    const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
-    for (const id of identities) if (id) rows.add(id);
-    if (rows.size) this.set(tab, rows);
-  }
-  // Native tabs are restored individually, interleaved with new submissions.
-  set(tab, rows) {
-    this.delete(tab);
-    super.set(tab, rows);
-    if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
-    const groups = [...this.values()];
-    trimClaims(groups.map((group) => group.size), (index, count) => {
-      const group = groups[index];
-      for (const key2 of group) {
-        group.delete(key2);
-        if (--count === 0) break;
-      }
-    });
-    return this;
-  }
-  snapshot() {
-    return Array.from(this, ([id, rows]) => [id, [...rows]]);
-  }
-};
-
 // ../packages/host/main/tabs/tab-questions.ts
+init_transcript();
 init_page_events();
 var TabQuestions = class {
   constructor(open) {
@@ -68126,6 +68324,7 @@ var WorkspaceDrafts = class {
 };
 
 // ../packages/host/refusal-restores.ts
+init_submission_contract();
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce2, notice = () => {
@@ -68401,11 +68600,15 @@ function registerDraftsIPC(ctx) {
 // ../packages/host/main/native-submissions.ts
 var import_node_fs58 = __toESM(require("node:fs"), 1);
 var import_node_path74 = __toESM(require("node:path"), 1);
+init_transcript();
 
 // ../packages/host/presentation.ts
 var import_node_crypto32 = require("node:crypto");
+init_transcript();
+init_submission_contract();
 
 // ../packages/host/restored-submissions.ts
+init_submission_contract();
 var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
 function track(tabs2, tabId, id) {
   const ids = tabs2.get(tabId);
@@ -68539,7 +68742,11 @@ var RestoredSubmissions = class {
   }
 };
 
+// ../packages/host/submission-journal.ts
+init_transcript();
+
 // ../packages/host/submission-window.ts
+init_submission_contract();
 var DEFAULT_WINDOW_LIMITS = {
   open: 1e3,
   openBytes: 16 * 1024 * 1024,
@@ -68784,6 +68991,7 @@ var SubmissionJournal = class {
 };
 
 // ../packages/host/transcript-receipts.ts
+init_submission_contract();
 function claimedRows(receipts, used) {
   const claimed = new Set(used);
   for (const receipt of receipts) if (receipt.uuid) claimed.add(`uuid:${receipt.uuid}`);
@@ -69076,6 +69284,7 @@ var WorkspacePresentation = class {
 var import_node_crypto33 = require("node:crypto");
 var import_node_fs57 = __toESM(require("node:fs"), 1);
 var import_node_path73 = __toESM(require("node:path"), 1);
+init_transcript();
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
@@ -69447,6 +69656,7 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
 
 // ../packages/host/page-host.ts
 init_host_compat();
+init_transcript();
 
 // ../packages/contracts/chat-preview.ts
 var KEEP_PREFIX = 16384;
@@ -69499,6 +69709,9 @@ function projectForChat(rows) {
   }
   return copy ?? rows;
 }
+
+// ../packages/host/attached-views.ts
+init_transcript();
 
 // ../packages/host/view-channels.ts
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
@@ -70197,6 +70410,9 @@ function afterStart({ page, hasChat, catchUp: catchUp2, requestReplay }, tabId, 
   });
 }
 
+// ../packages/host/view-feed.ts
+init_transcript();
+
 // ../packages/host/folder-change.ts
 init_page_events();
 var FOLDER_CHANGED = "workspace:folder-changed";
@@ -70509,6 +70725,7 @@ function partsOf(json, partChars = PART_CHARS) {
 }
 
 // ../packages/host/view-transport.ts
+init_submission_contract();
 var ACK_WAIT_MS = 9e3;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var ViewTransport = class {

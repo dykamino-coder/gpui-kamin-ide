@@ -117,6 +117,12 @@ const TRANSCRIPT = [
   'FileReceiptIndex',
   'replayKeys',
   'rowKey',
+  'parseTodos',
+  'todoCounts',
+  'TODO_ID',
+  'TODO_STATUSES',
+  'TodoItem',
+  'TodoStatus',
   'QUESTION_CHANNELS',
   'QuestionLedger',
   'uniqueQuestionOwner',
@@ -339,7 +345,9 @@ const CHAT_VIEW = [
   'joinFinishedAgents', 'takeFinishedAgents', 'isActiveAgent', 'partitionAgents', 'AgentPartition',
   'PartitionSide', 'TeamView', 'addAgentRecords', 'agentTranscriptFile', 'agentTranscriptKey',
   'agentTranscriptSelection', 'findAgentTranscript', 'isAgentFile', 'sameAgentFile', 'AgentTranscript',
-  'AgentTranscriptRecord', 'AgentTranscripts',
+  'AgentTranscriptRecord', 'AgentTranscripts', 'createPlanReader', 'PlanSnapshot', 'PlanTask',
+  'PlanTaskStatus', 'createTodoReader', 'TodoSnapshot', 'TaskHistory', 'TaskReader',
+  'TaskSource', 'projectTaskRows',
 ]
 
 // One program for every check: building it takes seconds on a loaded machine.
