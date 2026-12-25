@@ -4,7 +4,7 @@ interface Props {
   groupClass: string
   buttonClass: string
   label: string
-  tabs: { id: string; icon: string; label: string }[]
+  tabs: { id: string; icon?: string; label: string }[]
   active: string
   onSelect: (id: string) => void
 }
@@ -21,7 +21,7 @@ export function CardTabBar({ groupClass, buttonClass, label, tabs, active, onSel
           class={buttonClass}
           onClick={() => onSelect(tab.id)}
         >
-          <i class={`fas ${tab.icon}`} aria-hidden="true" />
+          {tab.icon && <i class={`fas ${tab.icon}`} aria-hidden="true" />}
           {tab.label}
         </button>
       ))}

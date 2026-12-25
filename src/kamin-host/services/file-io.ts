@@ -234,12 +234,6 @@ export async function movePath(srcAbs: string, dstAbs: string, overwrite = true)
   await rename(srcAbs, dstAbs)
 }
 
-/** Reveal a path in the OS file manager, selected (Windows Explorer). */
-export async function revealInOS(absPath: string): Promise<void> {
-  // explorer.exe exits non-zero even on success, so ignore the exit code.
-  await execFileAsync("explorer.exe", [`/select,${absPath}`]).catch(() => { /* expected */ })
-}
-
 /** Open a URL / path in its associated default application (Windows). Path goes
  *  via an env var so it never lands in the script as code (see trashPath).
  *  Guarded: web/mail schemes and ordinary documents are fine, but an extension

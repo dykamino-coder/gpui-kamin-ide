@@ -1,8 +1,7 @@
-// The hooks a plugin declares, and for which engines. A plugin with a manifest
-// for Claude and another for Codex means each one's hooks for that program only;
-// a hook that both declare is one hook of every engine.
+// The hooks a plugin declares. They run on every engine. A plugin with a manifest
+// for Claude and another for Codex describes the same work twice, so the second
+// one adds only the events that the first lacks, and these for ChatGPT chats.
 import path from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
 import { codexPluginManifest } from '@kamin/bridge-contracts/plugin-manifest'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { safeResolve } from '../sync/plugin-files'
@@ -10,10 +9,7 @@ import { pluginFileReader } from './manifest-file'
 
 export type HookSettings = Record<string, unknown[]>
 type FileReader = (relative: string) => unknown
-type Group = { hooks?: unknown[]; matcher?: unknown; engines?: AgentEngineId[] }
 
-const CODEX: AgentEngineId[] = ['codex']
-const OTHERS: AgentEngineId[] = ['claude', 'antigravity']
 const DEFAULT_FILE = 'hooks/hooks.json'
 /** Read by older builds of Bridge. */
 const LEGACY_FILES = ['hooks.json', '.claude-plugin/hooks.json']
@@ -41,38 +37,13 @@ function declared(pluginRoot: string, files: readonly string[], spec: unknown, r
   return out
 }
 
-const handlersOf = (group: unknown): unknown[] => {
-  const hooks = (group as Group | null)?.hooks
-  return Array.isArray(hooks) ? hooks : []
-}
-
-/** The groups of `settings`, each handler that `other` lacks marked with the engines it is for. */
-function marked(settings: HookSettings, other: HookSettings, engines: AgentEngineId[], shared: boolean): HookSettings {
-  const out: HookSettings = {}
-  for (const [event, groups] of Object.entries(settings)) {
-    const kept = groups.flatMap(group => {
-      const handlers = handlersOf(group)
-      const same = (other[event] ?? []).filter(row => (row as Group | null)?.matcher === (group as Group | null)?.matcher).flatMap(handlersOf)
-      const common = handlers.filter(handler => same.some(one => isDeepStrictEqual(one, handler)))
-      const own = handlers.filter(handler => !common.includes(handler))
-      return [
-        ...(shared && common.length ? [{ ...(group as Group), hooks: common }] : []),
-        ...(own.length ? [{ ...(group as Group), hooks: own, engines }] : []),
-      ]
-    })
-    if (kept.length) out[event] = kept
-  }
-  return out
-}
-
 /** `manifest`: the effective one (effective-manifest.ts). A group with `engines` is for these only. */
 export function collectPluginHooks(pluginRoot: string, manifest: Record<string, unknown>, read = pluginFileReader(pluginRoot)): HookSettings {
   const hooks = declared(pluginRoot, [DEFAULT_FILE, ...LEGACY_FILES], manifest.hooks, read)
-  const codex = codexPluginManifest(read)?.manifest
-  if (!codex) return hooks
-  // As Codex does: what its manifest names replaces the default file.
-  const own = declared(pluginRoot, codex.hooks === undefined ? [DEFAULT_FILE] : [], codex.hooks, read)
-  const out = marked(hooks, own, OTHERS, true)
-  for (const [event, groups] of Object.entries(marked(own, hooks, CODEX, false))) out[event] = [...(out[event] ?? []), ...groups]
-  return out
+  // As Codex does: what its manifest names replaces the default file, which is read above.
+  const codex = declared(pluginRoot, [], codexPluginManifest(read)?.manifest.hooks, read)
+  for (const [event, groups] of Object.entries(codex)) {
+    if (!Object.hasOwn(hooks, event)) hooks[event] = groups.map(group => ({ ...(group as object), engines: ['codex'] satisfies AgentEngineId[] }))
+  }
+  return hooks
 }

@@ -4,10 +4,17 @@ import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS 
 
 describe('hook portability never rejects a chat', () => {
   const engines = ['claude', 'codex', 'antigravity'] as const
-  it('keeps the hooks a plugin declares for other engines out without a notice', () => {
+  it('keeps the hooks a plugin declares for one engine out of the others without a notice', () => {
     const handler = { type: 'command' as const, command: 'node start.mjs' }
-    const settings = { SessionStart: [{ hooks: [handler], engines: ['codex' as const] }] }
-    const plugin = { kind: 'plugin' as const, pluginId: 'both@shop', manifestPath: 'plugin.json', client: true as const }
+    const engines = ['codex' as const]
+    const settings = { SessionStart: [{ hooks: [handler], engines }] }
+    const plugin = {
+      kind: 'plugin' as const,
+      pluginId: 'both@shop',
+      manifestPath: 'plugin.json',
+      client: true as const,
+      engines,
+    }
     const [codex, claude] = [
       selectEngineHooks('codex', settings, plugin),
       selectEngineHooks('claude', settings, plugin),

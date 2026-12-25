@@ -1,6 +1,6 @@
 // Plugin manifests. A plugin can carry one for each program. Bridge reads it by
-// the one for Claude, whose parts it runs on every engine, and gives ChatGPT the
-// hooks of the one for Codex (codexPluginManifest). Pure: callers read the files.
+// the one for Claude, whose parts it runs on every engine, and takes from the one
+// for Codex (codexPluginManifest) what the first one lacks. Pure: callers read the files.
 
 export type PluginManifestFormat = 'agent-plugins' | 'codex' | 'claude' | 'cursor'
 

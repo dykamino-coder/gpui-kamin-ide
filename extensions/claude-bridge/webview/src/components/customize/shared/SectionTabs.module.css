@@ -32,7 +32,6 @@
 .tab[aria-pressed="true"] {
   color: var(--text-primary);
   background: var(--bg-surface);
-  box-shadow: inset 0 -2px var(--accent-action);
 }
 
 .tab:focus-visible {

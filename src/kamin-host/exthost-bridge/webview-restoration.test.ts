@@ -71,7 +71,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
   const host = await startExtHost({
     builtinDir: join(root, "empty"), userExtDir: join(root, "extensions"), broadcast: (_method, payload) => { publications.push(payload) },
     showMessage: () => Promise.resolve(undefined), closeMessages: () => undefined, showInputBox: () => Promise.resolve(undefined), showQuickPick: (items) => { choices.push(items); return Promise.resolve([0]) },
-    showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
+    showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false), revealPath: path => Promise.reject(new Error(`There is no such file or folder: ${path}`)),
     readClipboard: () => Promise.resolve(""), readClipboardFiles: () => Promise.resolve([]), emitOutputEvent: () => undefined,
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
     sessionsHost: buildSessionsHost(deps),
@@ -93,6 +93,8 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
       if (!handler) throw new Error(`Unknown fixture parent method ${method}`)
       return handler(...params)
     }
+    // The one that clicked learns why nothing opened.
+    await expect(host.executeCommand("revealFileInOS", { fsPath: "C:\\gone" })).rejects.toThrow("no such file or folder: C:\\gone")
     await call("kamin:webview:restore")
     if (activation === "startup") await host.executeCommand("audit.register")
     await expect.poll(() => publications).toContainEqual(expect.objectContaining({ html: "restored-without-command" }))

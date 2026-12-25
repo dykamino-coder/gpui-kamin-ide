@@ -12,7 +12,7 @@ import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { onClientLoss } from './client-loss'
-import { getHook, hookEngine } from './registry'
+import { getHook, onlyEngine } from './registry'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
 import { debugLog, warnLog } from '../logging'
 import { appendExecution } from './audit-log'
@@ -191,7 +191,7 @@ async function dispatchLocal(
         requestId,
         sessionId: reg.sessionId,
         hookId: reg.id,
-        engine: hookEngine(reg),
+        engine: onlyEngine(reg),
         event: reg.event,
         command: (reg.handler as { command: string }).command,
         args: (reg.handler as { args?: string[] }).args,

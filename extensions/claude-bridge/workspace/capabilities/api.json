@@ -2113,7 +2113,7 @@
     "reason": "KaminIDE host feature, not Bridge",
     "evidence": "packages/host/core-ipc.ts",
     "routes": [
-      "send:open-folder"
+      "invoke:open-folder"
     ],
     "sources": {
       "packages/contracts/api-plugins.ts": 1
@@ -2564,18 +2564,6 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
-    }
-  },
-  {
-    "id": "api:revealInExplorer",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "packages/host/core-ipc.ts",
-    "routes": [
-      "send:reveal-in-explorer"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
     }
   },
   {

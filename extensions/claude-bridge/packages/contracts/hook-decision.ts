@@ -100,7 +100,7 @@ export function foldDecisions(decisions: readonly { decision: HookDecision; requ
  *  the machine (`hook:execute` fields; the payload lacks the result). */
 export interface PostHookCall {
   hookId: string
-  /** The engine whose hook this is; an older server does not say. */
+  /** The engine the plugin declares this hook for, when it is for that one only. */
   engine?: string
   event: 'PostToolUse' | 'PostToolUseFailure'
   command: string

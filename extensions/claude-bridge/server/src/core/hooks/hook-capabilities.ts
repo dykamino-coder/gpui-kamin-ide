@@ -160,10 +160,10 @@ export function selectEngineHooks(
     const event = name as HookEvent
     const known = isHookEvent(name)
     for (const value of Array.isArray(groups) ? groups : [{ hooks: [groups] }]) {
-      const { engines, ...group }: HookMatcher = value && typeof value === 'object' ? value : { hooks: [value] }
+      const group: HookMatcher = value && typeof value === 'object' ? value : { hooks: [value] }
       const source = (typeof sourceFn === 'function' ? sourceFn(value) : sourceFn) ?? { kind: 'user' }
-      if (source.kind === 'plugin' && Array.isArray(engines) && !engines.includes(engine)) {
-        for (const handler of [group.hooks].flat()) elsewhere.set(handler, engines)
+      if (source.kind === 'plugin' && source.engines && !source.engines.includes(engine)) {
+        for (const handler of [group.hooks].flat()) elsewhere.set(handler, source.engines)
         continue
       }
       const accepted: HookHandler[] = []
@@ -211,7 +211,7 @@ export function selectEngineHooks(
         } else accepted.push(handler)
       }
       if (accepted.length) {
-        const selected = { ...group, matcher, hooks: accepted }
+        const selected = { ...group, engines: undefined, matcher, hooks: accepted }
         ;(hooks[event] ??= []).push(selected)
         sourceByMatcher.set(selected, source)
       }
