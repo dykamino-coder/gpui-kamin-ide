@@ -153,7 +153,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
 
   it('tells a chat whose agy never finishes starting with a token so, and keeps the account state', async () => {
     const home = await import('./antigravity-home')
-    const launch = await import('./antigravity-launch')
+    const launch = await import('./antigravity-startup-limits')
     signIn()
     vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
     controlStartupDeadlines()
@@ -192,7 +192,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
 
   it('refuses at once, as signed out, an agy that is authenticating without a token in the shared home', async () => {
     const home = await import('./antigravity-home')
-    const launch = await import('./antigravity-launch')
+    const launch = await import('./antigravity-startup-limits')
     vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
     // A long limit: the refusal must not wait for it.
     launch.setAntigravitySignInGraceForTests(60_000)
@@ -213,7 +213,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
   }, 40000)
 
   it('keeps a started chat that stays quiet, also when a late authenticating status arrives', async () => {
-    const launch = await import('./antigravity-launch')
+    const launch = await import('./antigravity-startup-limits')
     signIn()
     controlStartupDeadlines()
     launch.setAntigravitySignInGraceForTests(1500)

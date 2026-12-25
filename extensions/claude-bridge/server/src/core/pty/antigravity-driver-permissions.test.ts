@@ -115,7 +115,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     const id = cli.session.cliConversationId!
     const app = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli')
     await expect.poll(() => fs.existsSync(path.join(app, 'brain', id)), { timeout: 15000 }).toBe(true)
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     const other = '00000000-0000-4000-8000-000000000000'
     fs.mkdirSync(path.join(app, 'brain', other), { recursive: true })
     // Not this directory's conversation: nothing is run.
@@ -143,7 +143,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     const app = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli')
     await expect.poll(() => fs.existsSync(path.join(app, 'conversations', `${id}.db`)), { timeout: 15000 }).toBe(true)
     vi.stubEnv('FAKE_AGY_CLEAN_FAIL', '1')
-    const { antigravityDriver } = await import('./antigravity-launch')
+    const { antigravityDriver } = await import('./antigravity-driver')
     await expect(antigravityDriver.forgetNative!(cli.session.settingsDir, id)).rejects.toThrow(
       'Antigravity could not delete this conversation',
     )

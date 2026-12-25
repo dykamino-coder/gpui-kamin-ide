@@ -24,7 +24,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       return seen
     }
     const withLimit = async (ms: number, body: () => Promise<void>) => {
-      const launch = await import('./antigravity-launch')
+      const launch = await import('./antigravity-startup-limits')
       controlStartupDeadlines()
       launch.setAntigravityMcpLoadLimitForTests(ms)
       try {
@@ -210,7 +210,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
 
   it('refuses as signed out an agy that reports "Sign in required" without a token in the shared home', async () => {
     const home = await import('./antigravity-home')
-    const launch = await import('./antigravity-launch')
+    const launch = await import('./antigravity-startup-limits')
     vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
     vi.stubEnv('FAKE_AGY_SIGNING_IN_BLOCKED', '1')
     launch.setAntigravitySignInGraceForTests(60_000)

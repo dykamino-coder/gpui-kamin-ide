@@ -26,7 +26,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
         '--add-dir',
         '/fake/extra',
       ])
-      const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
+      const { AGY_PERMISSION_MODES } = await import('./antigravity-launch-modes')
       expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
       const { publishClaudePermissions } = await import('./claude-permissions')
       publishClaudePermissions(cli.session)

@@ -227,11 +227,6 @@
       "count": 2
     }
   },
-  "src/core/pty/antigravity-launch.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/pty/antigravity-projection-tools.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
