@@ -23,7 +23,6 @@
       "vitest": ["./node_modules/vitest/dist/index.d.ts"],
       "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
       "@kamin/bridge-ui/*": ["../packages/ui/*.ts"],
-      "@kamin/bridge-agent-journal/*": ["../packages/agent-journal/*.ts"],
       "@kamin/bridge-runtime/*": ["../packages/runtime/*.ts"],
       "@kamin/bridge-host/*": ["../packages/host/*.ts"],
       "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],

@@ -229,7 +229,7 @@ function startJsonlWatcher(
       session,
       conversationCostPublisher(session),
       pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
-      VERSION + '/4',
+      VERSION + '/5',
       publishTitle,
     )
   jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)

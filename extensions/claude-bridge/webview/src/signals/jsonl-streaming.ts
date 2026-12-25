@@ -1,12 +1,11 @@
 // Answers as they stream: whole snapshots and the text appended between them.
+import { answerIndex, growAnswer, isStub, renewStubs, showSnapshot } from '@kamin/bridge-client/chat-view'
 import { appendStreamingText, type StreamingTextDelta } from '@kamin/bridge-client/transcript'
 import type { JsonlEntryData } from '../types/jsonl'
-import { answerIndex, carryWindow, findByMsgIdFromTail } from './answer-index'
 import { heldConversation } from './archived-view'
 import { noteCompactionStream } from './compaction'
 import { setGeneratingImage } from './image-generation'
 import { heldRows, jsonlEntriesByTab, seenRows, showRows } from './jsonl-store'
-import { isStub, newestCanonicalTs } from './stream-stub'
 import { watchStubs } from './stub-sweep'
 
 const MAX_STOPPED = 100
@@ -32,50 +31,21 @@ export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void 
   if (!msgId || isStopped(tabId, msgId)) return
   const held = heldConversation(tabId)
   if (held) held.stream(msgId, entry)
-  else showStream(tabId, entry, msgId)
+  else showStream(tabId, entry)
 }
 
 /** Shows a snapshot. One held under an archived view was accepted before a
  *  possible Stop there, so the caller decides whether a stopped answer may show. */
-export function showStream(tabId: string, entry: JsonlEntryData, msgId: string): void {
-  const rows = heldRows(tabId)
-  const idx = findByMsgIdFromTail(rows, msgId)
-  const prev = rows[idx]
-  // Canonical always wins: once the watcher delivered the real entry
-  // (`__streaming` stripped by mergeAssistantEntry), a late throttle flush of
-  // the proxy stub must NOT resurrect it — the next watcher merge saw the
-  // stub marker, reset the content base and wiped the already-merged blocks
-  // (their uuids are burned in the seen-set, so they never came back).
-  if (prev && !isStub(prev)) return
-  // Stamp LAST-ACTIVITY time so the TTL sweep can retire an orphaned stub — one
-  // whose canonical JSONL entry never arrives (API abort → CLI retries with a
-  // new msg_id; or a subagent turn whose canonical goes to the subagent store,
-  // not this one). Refresh it on EVERY write (not first-seen): otherwise a long
-  // answer that streams past STUB_TTL_MS is swept WHILE STILL STREAMING — the
-  // text vanishes mid-turn and later deltas drop (no stub) until the final
-  // snapshot recreates it (#73). A truly orphaned stub stops being written and
-  // ages out normally.
-  const stamped: JsonlEntryData = {
-    ...entry,
-    __streamStartedAt: Date.now(),
-    __streamAnchorTs: prev?.__streamAnchorTs ?? newestCanonicalTs(rows),
-    // Canonical rows held under the stub (holdStreamedProse) survive a snapshot.
-    ...(prev?.__assistantParts ? { __assistantParts: prev.__assistantParts, __uuids: prev.__uuids } : {}),
-  }
-  const next = rows.slice()
-  if (prev) next[idx] = stamped
-  else next.push(stamped)
+export function showStream(tabId: string, entry: JsonlEntryData): void {
+  const shown = showSnapshot(heldRows(tabId), entry, Date.now())
+  if (!shown) return
   // A snapshot can change the block count: always a change of shape.
-  showRows(tabId, next, prev ? idx : Infinity)
+  showRows(tabId, shown.rows, shown.from)
   watchStubs(tabId)
   if (entry.uuid) seenRows(tabId).uuids.add(entry.uuid)
 }
 
-/** Apply an incremental text/thinking append to an existing streaming stub
- *  (protocol>=1). The opening boundary snapshot (content_block_start) always
- *  precedes a block's deltas, so a missing stub or missing block means the
- *  entry was already canonicalized (watcher won) or suppressed (side-quest /
- *  thinking filter) — drop the delta; the next boundary snapshot self-heals. */
+/** Apply an incremental text/thinking append to an answer on screen (protocol>=1). */
 export function applyStreamingDelta(tabId: string, d: StreamingTextDelta): void {
   if (isStopped(tabId, d.msgId)) return
   const held = heldConversation(tabId)
@@ -86,8 +56,7 @@ export function applyStreamingDelta(tabId: string, d: StreamingTextDelta): void 
     if (stub && appendStreamingText(stub, d)) stub.__streamStartedAt = Date.now()
     return
   }
-  const rows = heldRows(tabId)
-  if (!appendStreamingText(rows[findByMsgIdFromTail(rows, d.msgId)], d)) return
+  if (!growAnswer(heldRows(tabId), d)) return
   let grown = grownStubs.get(tabId)
   if (!grown) grownStubs.set(tabId, (grown = new Set()))
   grown.add(d.msgId)
@@ -121,7 +90,7 @@ function flush(): void {
   const next = new Map(jsonlEntriesByTab.peek())
   let changed = false
   for (const [tabId, msgIds] of grownStubs) {
-    const rows = renewStubs(heldRows(tabId), msgIds)
+    const rows = renewStubs(heldRows(tabId), msgIds, Date.now())
     if (!rows) continue
     next.set(tabId, rows)
     changed = true
@@ -130,26 +99,6 @@ function flush(): void {
   grownStubs.clear()
   // The text grew, the shape did not: no structure version changes.
   if (changed) jsonlEntriesByTab.value = next
-}
-
-/** Fresh refs ONLY for the stubs whose text grew, so Preact re-renders them;
- *  every other row — canonical or a stub that did not change — keeps its object. */
-function renewStubs(rows: readonly JsonlEntryData[], msgIds: ReadonlySet<string>): JsonlEntryData[] | undefined {
-  let renewed: JsonlEntryData[] | undefined
-  for (const msgId of msgIds) {
-    const i = findByMsgIdFromTail(rows, msgId)
-    const e = rows[i]
-    if (!e?.message || !isStub(e)) continue
-    const { content } = e.message
-    renewed ??= rows.slice()
-    renewed[i] = {
-      ...e,
-      message: { ...e.message, content: Array.isArray(content) ? content.slice() : content },
-      __streamStartedAt: Date.now(),
-    }
-  }
-  if (renewed) carryWindow(rows, renewed) // same rows, same positions, same keys
-  return renewed
 }
 
 /** The rows were wiped: nothing of them waits for a frame. */

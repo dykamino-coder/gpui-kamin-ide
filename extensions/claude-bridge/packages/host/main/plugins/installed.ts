@@ -1,5 +1,7 @@
 // What is installed in Bridge, with its switches and options.
+import fs from 'node:fs'
 import { bridgeHome } from '../bridge-home'
+import { presentOr } from '../components/folders'
 import { readPluginJson } from './json-file'
 
 export interface InstalledRow {
@@ -25,6 +27,16 @@ export function installedPluginRows(): Record<string, InstalledRow[]> {
     .map(([id, entries]) => [id, entries.map(fields)]))
 }
 
+/** For a list that must not just miss the plugins of a file it cannot read. */
+export async function requirePluginList(): Promise<void> {
+  const raw = await presentOr(fs.promises.readFile(bridgeHome().installedPlugins, 'utf-8'), '{}')
+  try {
+    JSON.parse(raw)
+  } catch (error) {
+    throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 /** Folder of one installed plugin; empty when it is not installed. */
 export const installedPluginDir = (id: string): string => installedPluginRows()[id]?.[0]?.installPath || ''
 
@@ -33,6 +45,10 @@ export function pluginSwitches(): Map<string, boolean> {
   return new Map(Object.entries(fields(readPluginJson(bridgeHome().settings)?.enabledPlugins))
     .filter((one): one is [string, boolean] => typeof one[1] === 'boolean'))
 }
+
+/** A plugin option that says nothing. */
+export const emptyOption = (value: unknown): boolean =>
+  value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)
 
 /** The options a person gave a plugin. `read` throws where a value that cannot
  *  be read must not count as none. */

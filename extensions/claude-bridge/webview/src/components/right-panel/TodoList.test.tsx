@@ -6,7 +6,7 @@ import { TodoList } from './TodoList'
 import { TodoWriteRender } from '../jsonl-viewer/tool-renderers/TodoWriteRender'
 import { activeTabId } from '../../signals/tabs'
 import { appendJsonlEntries, forgetJsonlTab } from '../../signals/jsonl'
-import type { TodoItem } from '../../signals/todos'
+import type { TodoItem } from '@kamin/bridge-client/transcript'
 
 const root = document.createElement('div')
 const tab = 'todo-panel'

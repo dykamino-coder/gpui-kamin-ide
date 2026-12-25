@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../types/jsonl'
 import { appendJsonlEntries, clearJsonlEntries, getJsonlEntries, getJsonlStructureVersion, prependJsonlEntries, replaceWindowWithSegment } from './jsonl'
 import { orderEntries } from '@kamin/bridge-client/session/order-entries'
-import { getRenderModel } from '../components/jsonl-viewer/derived-cache'
+import { getRenderModel } from './render-models'
 import { selectDrawableWindow } from '../components/jsonl-viewer/render-window'
 
 const TAB = 'transcript-reconcile'

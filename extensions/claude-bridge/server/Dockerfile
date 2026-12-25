@@ -1,5 +1,5 @@
 # =============================================================================
-# Open Claude Bridge — Docker/Podman container (multi-stage)
+# KBridge — Docker/Podman container (multi-stage)
 # =============================================================================
 # Stage 1 (builder): apt build tools + dev deps + dashboard and server builds.
 # Stage 2 (runtime): slim Node + Claude CLI + only prod node_modules + dist.

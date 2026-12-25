@@ -117,6 +117,12 @@ const TRANSCRIPT = [
   'FileReceiptIndex',
   'replayKeys',
   'rowKey',
+  'parseTodos',
+  'todoCounts',
+  'TODO_ID',
+  'TODO_STATUSES',
+  'TodoItem',
+  'TodoStatus',
   'QUESTION_CHANNELS',
   'QuestionLedger',
   'uniqueQuestionOwner',
@@ -179,6 +185,7 @@ const TRANSCRIPT = [
   'agentReplayFloor',
   'appendInOrder',
   'bundledModelName',
+  'childJournalModel',
   'carryOrder',
   'compareAgentRows',
   'diagnosticPreview',
@@ -229,6 +236,8 @@ const PROTOCOL = [
   'AGENT_ENGINES',
   'AgentEngine',
   'AgentEngineInfo',
+  'EngineModelInfo',
+  'LEGACY_ENGINE',
   'AgentSetDefaultEngineFrame',
   'ChatPermissionPolicy',
   'ClientMessage',
@@ -313,8 +322,37 @@ const PROTOCOL = [
   'workspacePermission',
 ]
 
+/** The ./chat-view entry: the rows a chat shows. */
+const CHAT_VIEW = [
+  'ChatBlock', 'ChatRow', 'ChatRowMessage', 'MessageUsage', 'RenderModels',
+  'archiveModel', 'RenderModel', 'displayRows', 'DisplayRows', 'TurnBoundaryContext',
+  'buildToolResultMap', 'foldToolResultsInto', 'resultChars', 'ToolResults', 'PrependedSince',
+  'ToolResult', 'ToolResultMap', 'entryIsVisible', 'groupChatSegment', 'isApiErrorEntry',
+  'isInterruptUserEntry', 'isSkippedUserEntry', 'CompactSegmentRange', 'VisibilityCtx', 'groupConsecutiveToolCalls',
+  'mergeAssistantEntriesByMessageId', 'surfaceNarrationThinking', 'isCommandAnswer', 'mergeConsecutiveCliEntries', 'foldTurnSteps',
+  'isTurnSteps', 'workedMs', 'TURN_STEPS', 'CardWaits', 'FoldOptions',
+  'TurnSteps', 'TurnStepsEntry', 'rowBlocks', 'isPromptRow', 'members',
+  'stepLabel', 'toolUses', 'workedText', 'contentWithThinkingDuration', 'separateThinkingRows',
+  'isCaveatOnlyEntry', 'isSyntheticUserText', 'isToolOnlyAssistantEntry', 'isToolResultEntry', 'isVisibleAttachment',
+  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'assistantHasVisibleContent',
+  'compactSummaryText', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
+  'TurnEndNotice', 'turnRetry', 'TurnRetry', 'mergeRows', 'MergedRows',
+  'RepeatedRow', 'SeenRows', 'answerOf', 'joinAnswer', 'joinAnswers',
+  'answerIndex', 'growAnswer', 'isStub', 'renewStubs', 'retireStubs',
+  'showSnapshot', 'stubHasContent', 'stubSuperseded', 'RetiredStub', 'agentBaseName',
+  'agentIdentity', 'createAgentTree', 'findAgentByName', 'agentOfTranscript', 'AgentInfo',
+  'AgentTree', 'ChildAgentRecord', 'TeamInfo', 'readAgentRecords', 'adoptChildIndex',
+  'adoptChildTranscript', 'archivedAgents', 'AgentReplays', 'AGENT_REPLAY_STAGE_MAX', 'endSilentAgents',
+  'joinFinishedAgents', 'takeFinishedAgents', 'isActiveAgent', 'partitionAgents', 'AgentPartition',
+  'PartitionSide', 'TeamView', 'addAgentRecords', 'agentTranscriptFile', 'agentTranscriptKey',
+  'agentTranscriptSelection', 'findAgentTranscript', 'isAgentFile', 'sameAgentFile', 'AgentTranscript',
+  'AgentTranscriptRecord', 'AgentTranscripts', 'createPlanReader', 'PlanSnapshot', 'PlanTask',
+  'PlanTaskStatus', 'createTodoReader', 'TodoSnapshot', 'TaskHistory', 'TaskReader',
+  'TaskSource', 'projectTaskRows',
+]
+
 // One program for every check: building it takes seconds on a loaded machine.
-let built: { names: string[]; http: string[]; transcript: string[]; protocol: string[]; composer: string[]; local: string[]; errors: string[]; views: Record<string, string[]> } | undefined
+let built: { names: string[]; http: string[]; transcript: string[]; protocol: string[]; composer: string[]; chatView: string[]; local: string[]; errors: string[]; views: Record<string, string[]> } | undefined
 function entry() {
   return (built ??= program())
 }
@@ -322,12 +360,12 @@ function entry() {
 function program() {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root)
-  const entries = ['index.ts', 'http.ts', 'transcript.ts', 'protocol.ts', 'composer.ts'].map((file) => path.join(root, file))
+  const entries = ['index.ts', 'http.ts', 'transcript.ts', 'protocol.ts', 'composer.ts', 'chat-view.ts'].map((file) => path.join(root, file))
   // The fixture is what a program writes against the typed options: it must compile.
   const program = ts.createProgram([...entries, path.join(root, 'runtime.d.ts'), path.join(root, 'test/typed-options.fixture.ts')], { ...options, noEmit: true })
   const checker = program.getTypeChecker()
   const modules = entries.map((entry) => checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(entry)!)!))
-  const [names, http, transcript, protocol, composer] = modules.map((symbols) => symbols.map((s) => s.name))
+  const [names, http, transcript, protocol, composer, chatView] = modules.map((symbols) => symbols.map((s) => s.name))
   // What a program reaches through the session's nested objects.
   const session = checker.getDeclaredTypeOfSymbol(modules[0]!.find((s) => s.name === 'BridgeSession')!)
   const members = (property: string) =>
@@ -337,7 +375,7 @@ function program() {
     .getSourceFiles()
     .map((f) => path.relative(root, f.fileName).replaceAll('\\', '/'))
     .filter((f) => !f.startsWith('..') && !f.includes('node_modules'))
-  return { names: names!, http: http!, transcript: transcript!, protocol: protocol!, composer: composer!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
+  return { names: names!, http: http!, transcript: transcript!, protocol: protocol!, composer: composer!, chatView: chatView!, local, views, errors: ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')) }
 }
 
 it('exports exactly the public contract and its API version', { timeout: 60_000 }, () => {
@@ -360,11 +398,19 @@ it('exports the portable composer contract from ./composer', () => {
     'clipboardImageName', 'isUploadPath', 'isFolderUploadPath', 'isUploadedImage', 'canRestorePreview', 'ShownMessage',
     'wholeDraft', 'DraftStatus', 'WorkspaceDraftCalls', 'WorkspaceDraftClient', 'connectWorkspaceDrafts',
     'DraftTransport', 'DraftEvents', 'WorkspaceDrafts',
+    'CLAUDE_MODELS', 'DEFAULT_MODEL_ID', 'isPreviousClaudeModel', 'previousClaudeFamily',
+    'modelOption', 'modelOptions', 'modelsOf', 'pickedModel', 'planModelSelection', 'selectedOption', 'ModelOption', 'ModelSelection',
+    'AUTO_EFFORT', 'EFFORT_OPTIONS', 'effortMenuOptions', 'effortShown', 'levelOption', 'reportedEffortOptions', 'variantEffortOf',
+    'EffortOption',
   ].sort())
 })
 
 it('exports exactly the transcript model from ./transcript', { timeout: 60_000 }, () => {
   expect([...entry().transcript].sort()).toEqual([...TRANSCRIPT].sort())
+})
+
+it('exports exactly the rows of a chat from ./chat-view', { timeout: 60_000 }, () => {
+  expect([...entry().chatView].sort()).toEqual([...CHAT_VIEW].sort())
 })
 
 it('exports the wire contracts from ./protocol', { timeout: 60_000 }, () => {

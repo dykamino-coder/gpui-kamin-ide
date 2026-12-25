@@ -3,7 +3,8 @@ const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { effortShown } from '../components/dropdown/effort-state'
+import { effortShown } from '@kamin/bridge-client/composer'
+import { engineInfo } from '../signals/agent'
 import { tabs } from '../signals/tabs'
 import type { KaminBridgeApi, SessionRestarted, TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -24,11 +25,11 @@ it('stops showing the old effort when the new model runs without one', () => {
   const report = openChat()
   report({ sessionId: 's2', model: 'claude-sonnet-5', effort: null })
   expect(tabs.value[0]!.model).toBe('claude-sonnet-5')
-  expect(effortShown(tabs.value[0], undefined).name).toBe('Auto')
+  expect(effortShown(engineInfo(tabs.value[0]!.engine), tabs.value[0], undefined).name).toBe('Auto')
 })
 
 it('keeps the effort when a report leaves it out', () => {
   const report = openChat()
   report({ sessionId: 's2', model: 'gemini-4-neon-high' })
-  expect(effortShown(tabs.value[0], undefined).name).toBe('High')
+  expect(effortShown(engineInfo(tabs.value[0]!.engine), tabs.value[0], undefined).name).toBe('High')
 })

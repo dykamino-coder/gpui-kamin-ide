@@ -68,7 +68,7 @@ describe('context chip: one reading for every engine', () => {
       },
     ])
     expect(chip().textContent).toBe('ctx4%43.6K')
-    expect(chip().getAttribute('title')).toBe('Context: 43.6K / 1.0M')
+    expect(chip().getAttribute('title')).toBe('Context: 43.6K / 1M')
   })
 
   it('shows a codex journal by its own count (total tokens of the last response)', () => {
@@ -84,7 +84,7 @@ describe('context chip: one reading for every engine', () => {
       },
     ])
     expect(chip().textContent).toBe('ctx5%21.5K')
-    expect(chip().getAttribute('title')).toBe('Context: 21.5K / 475.0K')
+    expect(chip().getAttribute('title')).toBe('Context: 21.5K / 475K')
   })
 
   // Owner plan task 5: missing statistics show as no data, not as zero cost.
@@ -99,7 +99,7 @@ describe('context chip: one reading for every engine', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)('%s: a live count shows the same chip', (engine) => {
     show(engine, [], snapshot(engine, { tokens: 30681, window: 1048576 }))
     expect(chip().textContent).toBe('ctx3%30.7K')
-    expect(chip().getAttribute('title')).toBe('Context: 30.7K / 1.0M')
+    expect(chip().getAttribute('title')).toBe('Context: 30.7K / 1M')
   })
 
   it.each(['claude', 'codex', 'antigravity'] as const)('%s: zero is shown as zero, unknown never as zero', (engine) => {

@@ -8,7 +8,6 @@ import { warnLog } from '../logging'
 import { compactionMarker } from './compaction-request'
 import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import type { NativeMitmOptions } from './mitm-options'
-import type { MitmRequestBody } from './mitm-request-body'
 import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 
 /** Between two counts of a summary that is being written. */
@@ -17,13 +16,13 @@ const COMPACTION_COUNT_MS = 1000
 type Callbacks = ConstructorParameters<typeof EntrySynthesizer>[0]['callbacks']
 
 /** The agent that asked. The CLI stamps `x-claude-code-agent-id`
- *  (`<name>-<n>@<team>`) on every teammate/subagent request and NOTHING on the
+ *  (`<name>-<n>@<team>`, or the id of the agent) on every teammate/subagent request and NOTHING on the
  *  main agent's. A teammate runs on a non-Haiku model, so the response-side
  *  side-quest heuristics can't tell its stream from a main turn: marking its
  *  entry sidechain from the first byte keeps it out of the main chat. */
-export function requestingAgent(req: http.IncomingMessage, body: MitmRequestBody): string | undefined {
+export function requestingAgent(req: http.IncomingMessage): string | undefined {
   const header = req.headers['x-claude-code-agent-id']
-  return (Array.isArray(header) ? header[0] : header) || body.subagentId()
+  return (Array.isArray(header) ? header[0] : header) || undefined
 }
 
 export class LiveView {
@@ -36,7 +35,12 @@ export class LiveView {
   bytes = 0
   events = 0
 
-  constructor(opts: NativeMitmOptions, subagentId: string | undefined, compacting: boolean) {
+  constructor(
+    private readonly opts: NativeMitmOptions,
+    subagentId: string | undefined,
+    compacting: boolean,
+    private readonly rules = new Set<string>(),
+  ) {
     this.synth = new EntrySynthesizer({
       ptySessionId: opts.ptySessionId,
       cliConversationId: opts.cliConversationId,
@@ -87,6 +91,9 @@ export class LiveView {
       const events = this.parser.push(this.decoder.write(chunk))
       if (events.length > 0) {
         this.events += events.length
+        for (const event of events)
+          if (event.type === 'content_block_start' && event.content_block.type === 'tool_use')
+            this.opts.onToolUse?.(event.content_block.id, this.rules)
         this.synth.feed(events)
       }
       if (this.parser.overflowed) {

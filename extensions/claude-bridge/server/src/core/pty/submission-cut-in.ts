@@ -11,17 +11,29 @@
 // row is published again with the reason and the actions that work now.
 
 import { getSettingBool } from '../config/settings'
-import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import type { PtySession } from '../types/pty'
+import { parseTerminalCommand } from '../../shared/terminal-command'
+import { engineDriver } from './engine-drivers'
 
 /** Whether a message sent during a turn goes into it without a click. */
 export function cutInByDefault(): boolean {
   return getSettingBool('sendCutIn')
 }
 
-/** A message that may go into a running turn: not a terminal command, not one
- *  the user asked to interrupt for, and not one the engine already turned away. */
-export function mayCutIn(item: { userText: string; interrupt?: boolean; steerRefused?: string }): boolean {
-  return !item.interrupt && !item.steerRefused && !TERMINAL_COMMAND.test(item.userText)
+/** A command that the CLI itself would keep until the turn ends. */
+export function waitsForTurn(session: PtySession, text: string): boolean {
+  const command = parseTerminalCommand(text)
+  return !!command && !engineDriver(session.engine ?? 'claude').turnCommands?.has(command.name)
+}
+
+/** A message that may go into a running turn: not a command that waits for its
+ *  end, not one the user asked to interrupt for, and not one the engine already
+ *  turned away. */
+export function mayCutIn(
+  session: PtySession,
+  item: { userText: string; interrupt?: boolean; steerRefused?: string },
+): boolean {
+  return !item.interrupt && !item.steerRefused && !waitsForTurn(session, item.userText)
 }
 
 /** Why an action the client asked for did not run now. */

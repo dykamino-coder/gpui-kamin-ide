@@ -3,7 +3,7 @@
 // stay, bounded by the number of records and by their size.
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../types/jsonl'
-import { segmentIndexByTab } from './all-segments'
+import { dropSegmentIndex, segmentIndexByTab, setSegmentIndex } from './all-segments'
 import { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab, setArchivedView, STORE_WINDOW } from './jsonl'
 import { MARGIN_CHARS, MARGIN_ROWS, recordChars, restingStart, restTab, TURN_CHARS } from './resting-tail'
 import { tabScrollMemory } from './scroll-memory'
@@ -25,6 +25,7 @@ const heldChars = () => held().reduce((sum, entry) => sum + recordChars(entry), 
 beforeEach(() => {
   forgetJsonlTab(TAB)
   segmentIndexByTab.value = new Map()
+  dropSegmentIndex(TAB)
   tabScrollMemory.clear()
   activeTabId.value = TAB
   pos = 0
@@ -104,6 +105,20 @@ describe('letting go', () => {
     const index = { boundaries: [], counts: [], lists: { rows: [plan], end: plan._pos! + 1 } }
     segmentIndexByTab.value = new Map([[TAB, index]])
     expect(restTab(TAB)).toBe(true)
+  })
+
+  it('INC-2026-0227: a failed call does not hold the history until the lists change', () => {
+    const failed = row('user', [{ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'No such tool available' }])
+    const rows = [...turns(1, 9), failed, ...turns(100, 9)]
+    appendJsonlEntries(TAB, rows)
+    const index = { boundaries: [], counts: [] }
+    setSegmentIndex(TAB, { ...index, lists: { rows: [], end: 1 } })
+    expect(restTab(TAB)).toBe(false)
+    const published = segmentIndexByTab.value
+    setSegmentIndex(TAB, { ...index, listsReadTo: pos })
+    expect(restTab(TAB)).toBe(true)
+    expect(held()).toHaveLength(MARGIN_ROWS + 10)
+    expect(segmentIndexByTab.value, 'the panels are not told of a place').toBe(published)
   })
 
   it('leaves an archived part the reader opened alone', () => {

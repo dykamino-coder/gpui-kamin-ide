@@ -1,5 +1,5 @@
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
-import { useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { EngineIcon } from '../../components/common/EngineIcon'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
@@ -10,19 +10,25 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const opener = useRef<HTMLElement | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   useEscapeLayer(menu !== null, escapePriority.menu, () => { setMenu(null); opener.current?.focus() }, () => menuRef.current)
+  const strip = useRef<HTMLDivElement>(null)
+  const active = activeTabId.value
+  useLayoutEffect(() => {
+    strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [active, tabs.value.length])
   const order = topTabsOrder.value
   const list = [...tabs.value].sort((a, b) => {
     const ai = order.indexOf(a.id), bi = order.indexOf(b.id)
     return (ai < 0 ? 100000 : ai) - (bi < 0 ? 100000 : bi) || a.createdAt.localeCompare(b.createdAt)
   })
-  return <div class="ws-session-tabs" role="tablist" aria-label="Open sessions">
+  return <div ref={strip} class="ws-session-tabs" role="tablist" aria-label="Open sessions"
+    onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
     {ghostPinnedTabs.value.map(g => <button class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
       title={g.cwd} onClick={() => void wakeSession(g)}
       onContextMenu={e => { e.preventDefault(); ghostPinnedTabs.value = ghostPinnedTabs.value.filter(p => p.id !== g.id); scheduleSaveTabsState() }}>
       <i class="fas fa-thumbtack" /><EngineIcon engine={g.engine} /><span>{g.title || g.cwd.split('/').pop() || 'Session'}</span>
     </button>)}
-    {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (activeTabId.value === tab.id ? ' selected' : '')}
-      role="tab" aria-selected={activeTabId.value === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
+    {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (active === tab.id ? ' selected' : '')}
+      role="tab" aria-selected={active === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
       draggable onDragStart={e => { e.dataTransfer?.setData('application/x-workspace-session', tab.id) }}
       onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
       onDrop={e => { e.preventDefault(); const id = e.dataTransfer?.getData('application/x-workspace-session'); if (id) moveTopTab(id, tab.id) }}

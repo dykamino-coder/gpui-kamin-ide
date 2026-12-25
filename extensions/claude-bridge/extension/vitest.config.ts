@@ -18,7 +18,6 @@ export default {
       ...Object.entries(bridgeHostDependencies(dir)).map(([find, replacement]) => ({ find, replacement })),
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       { find: /^@kamin\/bridge-contracts\/(.+)$/, replacement: path.resolve(dir, '../packages/contracts') + '/$1.ts' },
-      { find: /^@kamin\/bridge-agent-journal\/(.+)$/, replacement: path.resolve(dir, '../packages/agent-journal') + '/$1.ts' },
       { find: /^@kamin\/bridge-runtime\/(.+)$/, replacement: path.resolve(dir, '../packages/runtime') + '/$1.ts' },
       { find: /^@kamin\/bridge-browser-client\/(.+)$/, replacement: path.resolve(dir, '../packages/browser-client/src') + '/$1.ts' },
       { find: /^@kamin\/bridge-host\/(.+)$/, replacement: path.resolve(dir, '../packages/host') + '/$1.ts' },
@@ -27,7 +26,7 @@ export default {
       { find: '@kamin/bridge-elicitation', replacement: path.resolve(dir, '../packages/elicitation-contract/index.ts') },
       { find: '@kamin/bridge-submissions/fixtures', replacement: path.resolve(dir, '../packages/submission-contract/fixtures.ts') },
       { find: '@kamin/bridge-submissions', replacement: path.resolve(dir, '../packages/submission-contract/index.ts') },
-      { find: /^@kamin\/bridge-client\/(host|node|http|protocol|composer|transcript)$/, replacement: path.resolve(dir, '../packages/client') + '/$1.ts' },
+      { find: /^@kamin\/bridge-client\/(host|node|http|protocol|composer|transcript|chat-view)$/, replacement: path.resolve(dir, '../packages/client') + '/$1.ts' },
       { find: /^@kamin\/bridge-client\/(session|host|transport)\/(.+)$/, replacement: path.resolve(dir, '../packages/client') + '/$1/$2' },
       { find: /^@kamin\/bridge-client$/, replacement: path.resolve(dir, '../packages/client/index.ts') },
     ],

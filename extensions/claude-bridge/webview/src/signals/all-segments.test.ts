@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest'
 import { dropSegmentIndex, segmentIndexByTab, setSegmentIndex } from './all-segments'
-import type { ChildAgentRecord } from './agent-tree-types'
+import type { ChildAgentRecord } from '@kamin/bridge-client/chat-view'
 
 const child = (state: string): ChildAgentRecord[] => [{ id: 'a1', parent: null, call: 'toolu_A', state }] as ChildAgentRecord[]
 // Each announcement arrives parsed afresh from the wire: equal, never the same objects.

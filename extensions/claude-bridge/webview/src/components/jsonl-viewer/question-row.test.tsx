@@ -4,8 +4,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ToolGroupEntry } from './ToolGroupEntry'
-import { foldTurnSteps, isTurnSteps } from './turn-steps'
-import { groupConsecutiveToolCalls } from './utils'
+import { foldTurnSteps, isTurnSteps, groupConsecutiveToolCalls } from '@kamin/bridge-client/chat-view'
 
 let clock = 0
 const at = () => new Date(Date.UTC(2026, 11, 23, 12, 0, clock++)).toISOString()

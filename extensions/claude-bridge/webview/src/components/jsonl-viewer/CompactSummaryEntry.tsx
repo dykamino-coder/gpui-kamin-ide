@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { renderMarkdown } from '../../utils/render-markdown'
-import { compactSummaryText } from './entry-draws'
+import { compactSummaryText } from '@kamin/bridge-client/chat-view'
 
 export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false)

@@ -61,7 +61,8 @@ export async function advanceInput($, delivery, state) {
     // Unlike OSC negotiation, fill consults the CLI's actual dialog store.
     // Empty insert asks for readiness without replacing the user's draft.
     if (job.phase === 'ready') {
-      const canSteer = job.command.kind === 'steer' && input.isFilled && input.refusal !== 'dialog'
+      const joins = job.command.kind === 'steer' || !!job.command.duringTurn
+      const canSteer = joins && input.isFilled && input.refusal !== 'dialog'
       if (!ready && !canSteer) {
         if (input.refusal !== 'dialog' && state.turnId === null && !state.commands) {
           job.since ??= now
@@ -81,7 +82,7 @@ export async function advanceInput($, delivery, state) {
         return // Known user/turn wait has no lost-signal timeout.
       }
       job.since = undefined
-      if (job.command.kind !== 'steer') state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
+      if (!joins) state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
       if (job.command.kind === 'arm') complete()
       else {
         // Turn-start may take time; heartbeat/abort must keep working meanwhile.

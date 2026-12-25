@@ -5,7 +5,7 @@ import { engineDrivers } from '../pty/engine-drivers'
 import { engineEnabled } from '../engine/engine-enablement'
 import { getProjectSyncDir, getUserSyncDir, publishedProjects } from './storage'
 import { warnLog } from '../logging'
-import type { SyncUserData } from '../types/pty'
+import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { forget, renamedTree, treeFingerprint as fingerprint } from './content-identity'
 
 export interface ConfigurationRejection {
@@ -31,6 +31,26 @@ function cache<T>(entries: Map<string, T>, key: string, value: T) {
   if (entries.size > 4096) entries.delete(entries.keys().next().value!)
 }
 
+const destinationOf = (tokenHash: string, cwd?: string) =>
+  cwd ? getProjectSyncDir(tokenHash, cwd) : getUserSyncDir(tokenHash)
+
+/** The tree at `destination`, when `upload` built it last and nothing touched it since. */
+async function builtBy(destination: string, upload: string | undefined): Promise<string | undefined> {
+  const last = upload === undefined ? undefined : published.get(destination)
+  if (!last || last.upload !== upload || !fs.existsSync(destination)) return
+  return (await fingerprint(destination)) === last.tree ? last.tree : undefined
+}
+
+/** A transaction that only reports the verdicts of what is published, when
+ *  `upload` is what built it; undefined when its content has to be sent. */
+export async function repeatedTransaction(tokenHash: string, cwd: string | undefined, upload: string) {
+  const destination = destinationOf(tokenHash, cwd)
+  const tree = await builtBy(destination, upload)
+  return tree === undefined
+    ? undefined
+    : transactionOn({ tokenHash, cwd, upload, destination, candidate: destination, tree })
+}
+
 /** The caller owns the per-user snapshot lock throughout this transaction.
  *  `upload` identifies the request content: the same upload onto the tree it
  *  built last is `unchanged`, needs no copy and no writes (the caller skips
@@ -41,13 +61,11 @@ export async function configurationTransaction(
   upload?: string,
   replacement?: Partial<Pick<SyncUserData, 'skills' | 'rules'>>,
 ) {
-  const destination = cwd ? getProjectSyncDir(tokenHash, cwd) : getUserSyncDir(tokenHash)
+  const destination = destinationOf(tokenHash, cwd)
   await fsp.mkdir(path.dirname(destination), { recursive: true })
-  const last = upload === undefined ? undefined : published.get(destination)
-  const unchanged =
-    !!last && last.upload === upload && fs.existsSync(destination) && (await fingerprint(destination)) === last.tree
+  const tree = await builtBy(destination, upload)
   let candidate = destination
-  if (!unchanged) {
+  if (tree === undefined) {
     candidate = await fsp.mkdtemp(`${destination}.candidate-`)
     try {
       if (fs.existsSync(destination)) {
@@ -66,6 +84,20 @@ export async function configurationTransaction(
       throw error
     }
   }
+  return transactionOn({ tokenHash, cwd, upload, destination, candidate, tree })
+}
+
+/** `tree` is the published content when the upload repeats it. */
+function transactionOn(on: {
+  tokenHash: string
+  cwd: string | undefined
+  upload: string | undefined
+  destination: string
+  candidate: string
+  tree: string | undefined
+}) {
+  const { tokenHash, cwd, upload, destination, candidate, tree } = on
+  const unchanged = tree !== undefined
   let committed = unchanged
   const checks = new Map<string, 'accepted' | 'rejected'>()
   const revisions = new Map<string, string>()
@@ -78,7 +110,7 @@ export async function configurationTransaction(
     unchanged,
     configurationErrors,
     async commit() {
-      const candidateContent = unchanged ? last.tree : await fingerprint(candidate)
+      const candidateContent = tree ?? (await fingerprint(candidate))
       const changed = !unchanged && (await fingerprint(destination)) !== candidateContent
       const projects = new Set<string>(cwd ? [cwd] : [''])
       if (!cwd) {

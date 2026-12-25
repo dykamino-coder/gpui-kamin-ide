@@ -14,6 +14,7 @@ vi.mock('preact/compat', () => ({
   useEffect: vi.fn(),
   useRef: () => ({ current: 0 }),
 }))
+vi.mock('./signals/users-column', () => ({ usersInColumn: { value: true } }))
 vi.mock('./router', () => ({ navigateToConsole: vi.fn() }))
 vi.mock('./signals/ui', async () => {
   const { signal } = await import('@preact/signals')

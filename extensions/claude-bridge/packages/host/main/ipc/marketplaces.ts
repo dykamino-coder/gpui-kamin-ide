@@ -1,5 +1,5 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import { reviewPublication } from './plugins/handlers-install'
+import { reviewPublication } from '../plugins/operations'
 import { listMarketplaces } from '../marketplace/list'
 import { cloneMarketplace } from '../marketplace/clone'
 import { refreshMarketplaceOnce, refreshAllMarketplaces } from '../marketplace/refresh'

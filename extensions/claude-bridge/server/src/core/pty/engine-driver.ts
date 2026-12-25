@@ -1,6 +1,5 @@
-// Session core owns admission, settings, the transcript chain and switching.
-// Each driver starts its own process, repairs native history and supplies
-// resume parameters. Its PtySession owns the process through the pty handle.
+// The core owns admission, settings, the transcript chain and switching. A driver starts its
+// process, repairs native history and gives resume parameters; its PtySession owns the process.
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
@@ -29,8 +28,7 @@ export interface EngineLaunch {
   ws: WS
   userName: string
   tokenId: string
-  /** The chat's launch config; `resumeConversationId` is the native id to
-   *  continue (only for a driver with native resume). */
+  /** The chat's launch config; `resumeConversationId`: the native id to continue (native resume only). */
   config: SessionConfig
   /** Id for a session the core placed (its fresh directory is named by it). */
   sessionId: string
@@ -78,13 +76,15 @@ export interface EngineDriver {
   readonly inputGrammar?: TerminalInputGrammar
   /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
   toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
-  /** Names the model context a Bridge tool call came from. Another agent has
-   *  another one, and so has the same agent after a compaction. */
-  callContext?(params: unknown): string | undefined
+  /** The model context a Bridge tool call came from: its name (one per agent and
+   *  compaction), or the ids of the rules it already has. */
+  callContext?(params: unknown, session: PtySession): string | Set<string> | undefined
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
+  /** Commands the CLI runs at once while a turn goes on; it keeps every other one until the turn ends. */
+  readonly turnCommands?: ReadonlySet<string>
   /** With no argument these commands open a picker, without a completion event. */
   readonly terminalCommandRequiresArgument?: readonly string[]
   /** A fresh ready prompt without a completion closes these commands as refused. */

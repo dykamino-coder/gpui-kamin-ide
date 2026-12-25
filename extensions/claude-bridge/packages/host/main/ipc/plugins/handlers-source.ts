@@ -9,7 +9,7 @@ import { knownMarketplaces } from '../../marketplace/known-store'
 import { declaredFiles } from '../../plugins/declared-files'
 import { resolvePluginSource } from '../../plugins/source'
 import { updatePluginSource, syncPluginCacheFromSubClone } from '../../plugins/sub-clone'
-import { installPluginCache, reviewPublication } from './handlers-install'
+import { installPluginCache, reviewPublication } from '../../plugins/operations'
 
 export function registerSourceHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:get-source-path', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) =>

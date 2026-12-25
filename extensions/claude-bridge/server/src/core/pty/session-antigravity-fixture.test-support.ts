@@ -191,7 +191,7 @@ const upload = async (token: string, kind: string, data: Record<string, unknown>
 const chat = async (cwd: string, token = 'tok-a') => {
   const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)
   const { getProjectSyncDir } = await import('../sync/storage')
-  if (!fs.existsSync(path.join(getProjectSyncDir(hash, cwd), 'plugins.json')))
+  if (!fs.existsSync(path.join(getProjectSyncDir(hash, cwd), '_projectPath.txt')))
     await upload(token, 'project', { projectPath: cwd, plugins: {} })
   const client = await Client.open(port)
   client.send({

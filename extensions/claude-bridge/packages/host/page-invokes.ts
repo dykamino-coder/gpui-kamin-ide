@@ -110,7 +110,8 @@ export class PageInvokes {
       })
     } catch (err) {
       trace.handler('rejected')
-      await reply({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      const code = (err as { code?: unknown } | null | undefined)?.code
+      await reply({ ok: false, error: err instanceof Error ? err.message : String(err), ...(typeof code === 'string' ? { errorCode: code } : {}) })
     }
   }
 

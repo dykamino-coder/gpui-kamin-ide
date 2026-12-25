@@ -4,6 +4,7 @@ import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { scanAgents } from '../components/agents'
 import { scanOutputStyles } from '../components/output-styles'
 import { scanSkills } from '../components/skills'
+import { extensionsTouched } from '../extensions/changes'
 import { resetSyncTimers } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import { readCatalogText } from './catalog-read'
@@ -25,6 +26,7 @@ export function invalidateSkillsCache(): void {
 function skillsChanged(): void {
   invalidateSkillsCache()
   resetSyncTimers()
+  extensionsTouched()
 }
 
 function skillRoots(cwd: string | null): SkillRoots {

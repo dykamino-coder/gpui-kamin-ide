@@ -6,7 +6,7 @@
 // replaces its earlier copy instead of keeping it.
 import path from 'node:path'
 import { SettingsFile } from '../settings-file'
-import type { SyncProjectData, SyncUserData } from '../../shared/sync-types'
+import type { SyncProjectData, SyncUserData } from '@kamin/bridge-contracts/sync-types'
 
 export const HOME_SYNC_CATEGORIES = [
   { id: 'agents', label: 'Agents' },

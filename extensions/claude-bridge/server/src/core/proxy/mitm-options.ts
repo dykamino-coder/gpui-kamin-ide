@@ -15,6 +15,8 @@ export interface NativeMitmOptions {
   compaction?: () => CompactionWindow | undefined
   /** Учёт не зависит от видимости side-calls и версии UI-протокола. */
   onUsage?: (entry: SynthAssistantEntry) => void
+  /** The answer calls a tool; `rules`: what the context it came from has (rule-marks.ts). */
+  onToolUse?: (id: string, rules: Set<string>) => void
   onEntryUpdate: (entry: SynthAssistantEntry, isSideQuest: boolean) => void
   /** Rate-limit / overload surfaced to the client so the chat can show
    *  "retrying in Ns" instead of stalling silently during CLI backoff. */

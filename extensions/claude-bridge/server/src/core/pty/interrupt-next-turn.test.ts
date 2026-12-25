@@ -13,6 +13,7 @@ interface Row {
   warning?: string
   actions?: string[]
   cutIn?: boolean
+  committed?: boolean
 }
 
 let session: PtySession
@@ -32,7 +33,7 @@ function chat(steersQueue = true) {
     pty: { write() {}, onData: () => ({ dispose() {} }) },
     ws: { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) },
   } as unknown as PtySession
-  const steer = vi.fn<(text: string) => boolean>(() => true)
+  const steer = vi.fn<NonNullable<CliModTransport['steer']>>(() => true)
   const mod = {
     holdsWhileBusy: true,
     steersQueue,
@@ -61,6 +62,7 @@ function chat(steersQueue = true) {
     stored,
     send: (...texts: string[]) => texts.forEach((text) => control.submit(text, text)),
     states: (id: string) => frames.filter((frame) => frame.id === id).map((frame) => frame.state),
+    steer,
     steered: () => steer.mock.calls.map(([text]) => text),
     row: (id: string) => frames.findLast((frame) => frame.type === 'session:submission' && frame.id === id),
   }
@@ -108,6 +110,30 @@ describe('a CLI with a queue of its own', () => {
     vi.advanceTimersByTime(2000)
     expect(f.row('first')).toMatchObject({ state: 'uncertain' })
     expect(f.row('second')).toMatchObject({ state: 'uncertain' })
+  })
+
+  it('gets a command that it runs beside the turn at once, and keeps one that waits for the end', () => {
+    const f = chat()
+    f.send('first', '/cost')
+    expect(f.steered()).toEqual(['first', '/cost'])
+    expect(f.row('/cost')).toMatchObject({ state: 'sending' })
+    expect(f.row('/cost')?.cutIn).toBeUndefined()
+    f.steer.mock.calls[1]![1]()
+    expect(f.row('/cost')).toMatchObject({ state: 'fallback', committed: true })
+    f.send('second', '/compact')
+    expect(f.steered()).toEqual(['first', '/cost', 'second'])
+    expect(f.row('/compact')).toMatchObject({ state: 'queued' })
+  })
+
+  it('takes a command back into the queue when a dialog opened before it was typed', () => {
+    const f = chat()
+    f.send('/cost')
+    f.control.nativeStatus('blocked')
+    f.steer.mock.calls[0]![4]!()
+    expect(f.row('/cost')).toMatchObject({ state: 'queued' })
+    f.control.nativeStatus('working')
+    f.control.replay()
+    expect(f.steered()).toEqual(['/cost', '/cost'])
   })
 
   it('holds sixteen at most; the next one waits where it can be cancelled', () => {

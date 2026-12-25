@@ -48,7 +48,7 @@ it.each(['codex', 'claude', 'antigravity'] as const)(
     expect(other.type).toBe('session:created')
     fs.writeFileSync(path.join(user, 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [hook] }] } }))
     claudeMonitor.record({ loggedIn: true })
-    fs.writeFileSync(path.join(project, 'plugins.json'), '{}')
+    fs.writeFileSync(path.join(project, '_projectPath.txt'), cwd)
     const start = performance.now()
     let promptMs: number | undefined
     a.ws.on('message', (raw) => {

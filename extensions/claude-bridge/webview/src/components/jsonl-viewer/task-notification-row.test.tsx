@@ -4,7 +4,7 @@ import { act } from 'preact/test-utils'
 import { expect, it } from 'vitest'
 import { prepareJsonlRow } from './JsonlEntry'
 import { isMainChatUserEntry } from '../../lib/transcript-roles'
-import { isPromptRow } from './turn-steps'
+import { isPromptRow } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 const id = 'ab12cd34-5678-4abc-9def-012345678901'

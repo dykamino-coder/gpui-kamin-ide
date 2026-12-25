@@ -65,6 +65,12 @@ test('local marketplace installs dependencies and refreshes without replacing an
       ids: ['api:getPluginOptionsSchema', 'invoke:plugins:get-options-schema', 'api:savePluginOptions', 'invoke:plugins:save-options'],
       assertion: 'Only the public value returns to the renderer and the synthetic private value stays out of settings',
     },
+    extensions: {
+      ids: ['api:listExtensions', 'invoke:extensions:list', 'api:checkExtensions', 'invoke:extensions:check',
+        'api:onExtensionsChanged', 'event:extensions:changed',
+        ...['install', 'update', 'enable', 'disable', 'remove'].flatMap(name => [`api:${name}Extension`, `invoke:extensions:${name}`])],
+      assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id',
+    },
     refresh: {
       ids: ['api:setPluginEnabled', 'invoke:plugins:set-enabled', 'api:syncPluginCache', 'invoke:plugins:sync-cache',
         'api:uninstallPlugin', 'invoke:plugins:uninstall'],
@@ -161,6 +167,35 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.deepEqual(options.values, { label: 'public' })
     assert.deepEqual(options.sensitiveKeys, ['privateValue'])
     assert.ok(!(await readFile(path.join(fixture.root, 'home/.kbridge/settings.json'), 'utf8')).includes('test-only-private'))
+  })
+  await evidence.prove('extensions', async () => {
+    const plugin = `plugin/${id}`
+    const { version, items } = await call('listExtensions')
+    const listed = items.find(item => item.id === plugin)
+    assert.ok(listed.enabled && listed.problems.some(problem => problem.code === 'hooks-wait'))
+    assert.ok(items.some(item => item.id === `${plugin}/command/demo` && item.from === `plugin:${id}`))
+    await page.evaluate(() => {
+      window.lists = []
+      window.kaminBridge.onExtensionsChanged(version => window.lists.push(version))
+    })
+    assert.equal((await call('setPluginEnabled', id, false)).ok, true)
+    await page.waitForFunction(version => window.lists.some(next => next !== version), version)
+    const checked = await call('checkExtensions', { id: plugin })
+    assert.equal(checked.items.find(item => item.id === plugin).enabled, false)
+    assert.ok(!checked.items.some(item => item.id.startsWith(`${plugin}/`)))
+    await assert.rejects(call('checkExtensions', { id: 'skill/none' }), /no extension/)
+    assert.equal((await call('enableExtension', plugin)).item.enabled, true)
+    assert.equal((await call('updateExtension', plugin)).item.enabled, true)
+    const file = path.join(fixture.root, 'home/.kbridge/skills/tidy/SKILL.md')
+    const skill = await call('installExtension', { skill: { name: 'Tidy', text: 'Clean the folder' } })
+    assert.ok(skill.item.id === 'skill/tidy' && skill.item.enabled && skill.server.state)
+    await assert.rejects(call('installExtension', { skill: { name: 'tidy', text: 'Another' } }), /already skill\/tidy/)
+    assert.equal((await call('disableExtension', 'skill/tidy')).item.enabled, false)
+    assert.match(await readFile(file, 'utf8'), /Clean the folder/)
+    assert.equal((await call('removeExtension', 'skill/tidy')).item, null)
+    await assert.rejects(readFile(file), { code: 'ENOENT' })
+    // The steps below know the copy that is installed now.
+    previous = (await call('listInstalledPlugins')).find(p => p.name === 'sample').installPath
   })
   await evidence.prove('refresh', async () => {
     assert.equal((await call('setPluginEnabled', 'base@fixture', false)).ok, false)

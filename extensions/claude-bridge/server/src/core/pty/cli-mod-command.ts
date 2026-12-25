@@ -1,7 +1,7 @@
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
-  | { id: number; kind: 'arm'; submissionId: string }
+  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true }
 export type Pending = {
   command: Command
   claimed: boolean
@@ -38,4 +38,19 @@ export function promptCommand(
   submissionId?: string,
 ): Pending {
   return { command: { id, kind, text, ...(submissionId ? { submissionId } : {}) }, claimed: false, fallback, accepted }
+}
+
+/** Types the text into the composer, which an arm has found free. */
+export function typing(
+  terminal: { send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void },
+  text: string,
+  ends: { accepted?: () => void; dropped?: () => void; deferred?: () => void },
+  stopped?: boolean,
+): () => void {
+  return () =>
+    terminal.send(
+      text,
+      (sent) => (sent === 'waiting' ? ends.deferred?.() : sent ? ends.accepted?.() : ends.dropped?.()),
+      stopped,
+    )
 }

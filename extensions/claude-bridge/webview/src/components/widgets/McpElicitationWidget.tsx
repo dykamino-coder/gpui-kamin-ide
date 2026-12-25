@@ -3,14 +3,13 @@
 // the whole renderer thread until dismissed. Reuses the same schema-form
 // primitives as the CLI ElicitationWidget but responds over the MCP channel
 // (`respondMcpElicitation`, action accept|cancel) instead of respondElicitation.
-import { useRef, useEffect } from 'preact/hooks'
 import { formDraft } from './question-draft'
 import { settleQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
-import { schemaAnswer, schemaDefault, schemaField } from './schema-answer'
-import { WidgetSchemaField } from './WidgetSchemaField'
+import { schemaAnswer, schemaProperties } from './schema-answer'
+import { WidgetSchemaForm } from './WidgetSchemaForm'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
 import styles from './ElicitationWidget.module.css'
@@ -24,27 +23,21 @@ export interface McpElicitationData {
 
 export function McpElicitationWidget({ data }: { data: McpElicitationData }) {
   const bridge = useBridge()
-  const firstInputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
 
-  const schema = data.requestedSchema
-  const properties = schema && typeof schema === 'object'
-    ? ((schema as any).properties as Record<string, any> | undefined)
-    : undefined
-  const fieldKeys = properties ? Object.keys(properties) : []
-  const { fieldValues, simpleResponse } = formDraft(data)
-
-  useEffect(() => { firstInputRef.current?.focus() }, [])
+  const properties = schemaProperties(data.requestedSchema)
+  const hasFields = Object.keys(properties ?? {}).length > 0
+  const draft = formDraft(data)
 
   function dismissCard() {
     settleQuestion('', data.requestId, 'mcpElicitation')
   }
 
   function handleAccept() {
-    const content = schemaAnswer(properties, fieldValues.value)
-    if (!fieldKeys.length) {
+    const content = schemaAnswer(properties, draft.fieldValues.value)
+    if (!hasFields) {
       // No schema → free-text under a conventional `answer` key (mirrors the
       // former prompt's JSON-or-string fallback).
-      content['answer'] = simpleResponse.value
+      content['answer'] = draft.simpleResponse.value
     }
     bridge.respondMcpElicitation(data.requestId, { action: 'accept', content })
     dismissCard()
@@ -62,30 +55,7 @@ export function McpElicitationWidget({ data }: { data: McpElicitationData }) {
       <WidgetHeader icon="fas fa-plug" title={title} typeBadge="Input" />
       <WidgetBody>
         <div class="widget-message">{data.message || 'The MCP server is requesting input'}</div>
-
-        {properties && fieldKeys.map((key) => {
-          return (
-            <WidgetSchemaField
-              key={key}
-              {...schemaField(key, properties[key])}
-              value={fieldValues.value[key] ?? schemaDefault(properties[key])}
-              onChange={val => { fieldValues.value = { ...fieldValues.value, [key]: val } }}
-            />
-          )
-        })}
-
-        {fieldKeys.length === 0 && (
-          <div class="widget-schema-field">
-            <input
-              ref={firstInputRef as any}
-              type="text"
-              placeholder="Type your response..."
-              value={simpleResponse.value}
-              onInput={e => { simpleResponse.value = (e.target as HTMLInputElement).value }}
-              onKeyDown={e => { if (e.key === 'Enter') handleAccept() }}
-            />
-          </div>
-        )}
+        <WidgetSchemaForm properties={properties} draft={draft} onSubmit={handleAccept} />
       </WidgetBody>
       <WidgetActions>
         <WidgetButton variant="accept" label="Submit" onClick={handleAccept} />

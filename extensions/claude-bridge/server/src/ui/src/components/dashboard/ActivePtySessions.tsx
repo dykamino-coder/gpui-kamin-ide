@@ -1,3 +1,4 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
 import { Card, SectionHeader } from '../shared'
@@ -22,8 +23,6 @@ function readPreferences(): { expanded: string[]; sort: SessionSort } {
     return { expanded: [], sort: 'activity' }
   }
 }
-const compact = (n: number) =>
-  n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n)
 const memory = (n: number | null | undefined) =>
   typeof n !== 'number' ? '—' : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)}G` : `${Math.round(n / 1024 ** 2)}M`
 const cpu = (n: number | null | undefined) => (typeof n === 'number' ? `${Math.round(n * 10) / 10}%` : '—')
@@ -143,8 +142,8 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
                     <td>{g.userMessages}</td>
                     <td>{g.assistantMessages}</td>
                     <td>{g.mcpCallCount}</td>
-                    <td>{compact(g.contextTokens)}</td>
-                    <td>{compact(g.totalTokens)}</td>
+                    <td>{compactNumber(g.contextTokens)}</td>
+                    <td>{compactNumber(g.totalTokens)}</td>
                     <td>—</td>
                     <td>{cpu(g.cpuPercent)}</td>
                     <td>{memory(g.memBytes)}</td>
@@ -184,8 +183,8 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
                         <td>{s.userMessages ?? 0}</td>
                         <td>{s.assistantMessages ?? 0}</td>
                         <td>{s.mcpCallCount}</td>
-                        <td>{compact(s.contextTokens ?? 0)}</td>
-                        <td>{compact(s.totalTokens ?? 0)}</td>
+                        <td>{compactNumber(s.contextTokens ?? 0)}</td>
+                        <td>{compactNumber(s.totalTokens ?? 0)}</td>
                         <td>
                           {s.engineCosts && Object.keys(s.engineCosts).length
                             ? Object.entries(s.engineCosts).map(([engine, cost]) => (

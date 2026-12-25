@@ -112,6 +112,33 @@ local edits and `resolve(id, false)` loads the host copy. For a returned
 submission, `settleReturned(id, true)` prepends the message to current typing.
 `whole` returns undefined if the host cannot recover a truncated message.
 
+## The model and effort selectors
+
+The same entry holds what a model selector lists and what a pick does. The
+page draws the options and keeps the choice; these functions hold no state.
+
+```ts
+import { effortMenuOptions, effortShown, modelOptions, modelsOf, planModelSelection, selectedOption } from '@kamin/bridge-client/composer'
+import { entryOf } from '@kamin/bridge-client/transcript'
+
+const models = modelsOf(engine.id, listed)        // the engine's reply to engine:models, once it came
+const options = modelOptions(models, engine)      // in menu order, without superseded versions
+const shown = selectedOption(chat.model, models, engine)
+const entry = entryOf(chat.model, models)
+const level = effortShown(engine, chat, lastPicked, entry)
+const levels = effortMenuOptions(entry, engine, level)
+const action = planModelSelection(chat.engine, options[0].value, engine.id)
+```
+
+`engine` is an `AgentEngineInfo` from the server's registry. `selectedOption`
+returns a model missing from the list as it is, so an open chat never changes
+its model by itself. `effortShown` reads the level the engine reports, then the
+level its model variant encodes, then the catalog default, and answers Auto if
+none is known. An engine that reports no level shows `lastPicked`, else High.
+`planModelSelection` says whether a pick changes the model, switches the engine,
+opens a chat or is remembered for the next one. `pickedModel` keeps the chat's
+level when the new model has a variant for it.
+
 ## Installing
 
 The package is distributed only as an asset of each GitHub Release of this
@@ -137,7 +164,7 @@ package, `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`, stages the
 `kaminide-bridge-client-<version>.tgz` (version: the Bridge server version by
 default) with both dependencies bundled, installs that one file offline into a
 clean project, type-checks and compiles `examples/headless.ts` there against the
-public entry, runs the `./http` and `./transcript` probes, bundles
+public entry, runs the `./http`, `./transcript` and `./chat-view` probes, bundles
 `examples/browser.ts` for the browser from the installed package, and checks
 that an internal name does not type-check. The server suite runs that project's
 example as its own process against a real Bridge server
@@ -359,7 +386,121 @@ function agentCards(records: readonly JsonlEntry[]) {
 }
 ```
 
-The same entry provides `lineEngine` and `historyModel` for model labels,
+### The rows a chat shows
+
+`@kamin/bridge-client/chat-view` turns stored records into the rows a chat shows; Bridge's own
+page draws exactly these. The records of one message become one row, calls in a row one burst,
+rows only the model reads are left out, and the steps of each turn fold into one row that knows
+how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
+
+```ts
+import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'
+import { orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
+
+const models = new RenderModels() // one for all the chats of a view
+
+function chatRows(chat: string, records: readonly JsonlEntry[], version: number, working: boolean): ChatRow[] {
+  const rows: ChatRow[] = orderEntries([...records])
+  return displayRows(models.get(chat, rows, [], 0, version), rows, undefined, working, {}).rows
+}
+
+function stepsLine(row: ChatRow, now: number): string | undefined {
+  return isTurnSteps(row) ? `${row._turnSteps.steps} steps, ${workedText(workedMs(row._turnSteps, now) ?? 0)}` : undefined
+}
+```
+
+Raise `version` when a record is added, removed or replaced, not when a streaming answer grows by
+text. The steps a row stands for are its `_stepEntries`. For a compacted chat pass its parts
+(`{ from, to }`) and the index of the shown one in place of `[]` and `0`. Call
+`models.drop(chat)` when the chat closes. `foldTurnSteps` folds rows you grouped yourself;
+`turnEndNotice` reads why an engine ended a turn, `turnRetry` what to send again.
+
+To add records to the rows you hold, and to show an answer while it streams:
+
+```ts
+import { growAnswer, mergeRows, renewStubs, retireStubs, showSnapshot, type ChatRow, type SeenRows } from '@kamin/bridge-client/chat-view'
+import type { StreamingTextDelta } from '@kamin/bridge-client/transcript'
+
+let rows: readonly ChatRow[] = []
+const seen: SeenRows = { uuids: new Set(), keys: new Set() }
+
+/** Stored records: repeated ones are left out, the parts of one answer join. */
+function onStored(batch: readonly ChatRow[]) {
+  rows = mergeRows(rows, batch, { seen, older: false, onRepeat: () => {} })?.rows ?? rows
+}
+
+/** The `entry` of a `streaming:entry` frame: a snapshot opens each block. */
+function onSnapshot(snapshot: ChatRow) {
+  rows = showSnapshot(rows, snapshot, Date.now())?.rows ?? rows
+}
+
+/** `streaming:delta` frames: the text between the snapshots. */
+const grown = new Set<string>()
+function onDelta(delta: StreamingTextDelta) {
+  if (growAnswer(rows, delta)) grown.add(delta.msgId)
+}
+
+/** Once for each frame you draw, for any number of deltas. */
+function onFrame() {
+  rows = renewStubs(rows, grown, Date.now()) ?? rows
+  grown.clear()
+}
+
+/** Every few seconds while something streams: drops an answer the engine gave up on. */
+function onTick() {
+  rows = retireStubs(rows, Date.now()).kept ?? rows
+}
+```
+
+The stored record of an answer takes the place of the streamed one by itself. When you remove rows,
+rebuild `seen` from what is left, or a replay cannot bring them back.
+
+The same entry keeps the agents and teams of a chat, on every engine:
+
+```ts
+import { createAgentTree, joinFinishedAgents, partitionAgents, readAgentRecords, takeFinishedAgents, type AgentInfo } from '@kamin/bridge-client/chat-view'
+
+const tree = createAgentTree() // one for each chat
+let finished: AgentInfo[] = []
+
+function onRecords(records: readonly unknown[]) {
+  readAgentRecords(tree, records)
+  const { active, completed } = partitionAgents(tree, finished)
+  return { running: active.count, done: completed.count }
+}
+
+// Finished agents stay in the tree until you take them.
+function settle() {
+  finished = joinFinishedAgents(finished, takeFinishedAgents(tree).finished)
+}
+```
+
+`readAgentRecords` needs the records in order. For a replay, whose batches come newest first, use
+`AgentReplays`: `begin`, `stage` each batch, then `finish` gives the whole tree. `adoptChildIndex`
+adds what the server's index of children knows (their models, their own agents, how they ended), and
+`adoptChildTranscript` the same from an open child transcript. `addAgentRecords` keeps the recent
+part of the agents' own files within a fixed budget. An agent that ended because the chat moved to
+another engine says so in `endReason`; pass `createAgentTree` a function that names the engines.
+
+And the plan and the todo list the model keeps:
+
+```ts
+import { createPlanReader, createTodoReader, type ChatRow, type TaskHistory } from '@kamin/bridge-client/chat-view'
+
+const plan = createPlanReader() // one of each for each chat
+const todos = createTodoReader()
+
+function lists(rows: readonly ChatRow[], history: TaskHistory | undefined, unchanged: number) {
+  return { plan: plan.read({ rows, history, unchanged }), todos: todos.read({ rows, history, unchanged }) }
+}
+```
+
+`unchanged` says how many of the first rows are those of the last read; without it everything is read
+again. `history` is `lists` of the server's segment index: a list written long ago is not among the
+rows of a long chat. A change shows at once and is taken back when its result is an error.
+`projectTaskRows` cuts rows to what these readers need, for a view that shows only the lists.
+
+The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
 to restore unanswered cards when a tab reconnects.
 

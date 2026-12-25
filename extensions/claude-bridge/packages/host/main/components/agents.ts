@@ -1,6 +1,5 @@
 // The subagents the CLI can run: the projects', the person's and those of the
 // enabled plugins.
-import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
@@ -8,10 +7,12 @@ import { readCatalogText } from '../ipc/catalog-read'
 import { firstBodyLine } from '../frontmatter'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
+import { requirePluginList } from '../plugins/installed'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
-import { markdownFiles, presentOr } from './folders'
+import { markdownFiles } from './folders'
+import { switchedOff } from './switched-off'
 
 /** `named`: the manifest's name for it wins over the front matter. */
 function parseAgent(file: string, source: string, content: string, named?: string): AgentInfo {
@@ -67,17 +68,11 @@ async function pluginAgents({ name, marketplace, installPath: root }: InstalledP
   return rows
 }
 
-/** A broken list of plugins is an error here: without it their agents would just be missing. */
-async function requirePluginList(): Promise<void> {
-  const raw = await presentOr(fs.promises.readFile(bridgeHome().installedPlugins, 'utf-8'), '{}')
-  try {
-    JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+/** Its place in the id of an extension. */
+export const agentPlace = ({ path: file }: Pick<AgentInfo, 'path'>): string => path.basename(file).replace(/\.md$/i, '')
 
-export async function scanAgents(cwd: string | null, projects: Iterable<string>): Promise<AgentInfo[]> {
+/** Every agent there is, also the person's that are off. */
+export async function scanAgentRows(cwd: string | null, projects: Iterable<string>): Promise<AgentInfo[]> {
   await requirePluginList()
   const [project, user, plugins] = await Promise.all([
     Promise.all([...projects].map((folder) => {
@@ -88,4 +83,10 @@ export async function scanAgents(cwd: string | null, projects: Iterable<string>)
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginAgents))),
   ])
   return [...project.flat(), ...user, ...plugins.flat()]
+}
+
+/** Those a chat can use. */
+export async function scanAgents(cwd: string | null, projects: Iterable<string>): Promise<AgentInfo[]> {
+  const off = switchedOff()
+  return (await scanAgentRows(cwd, projects)).filter((agent) => agent.source !== 'user' || !off.has(`agent/${agentPlace(agent)}`))
 }

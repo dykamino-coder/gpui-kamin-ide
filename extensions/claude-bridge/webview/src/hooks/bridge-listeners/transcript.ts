@@ -3,9 +3,8 @@ import { noteCompactionRows } from '../../signals/compaction'
 import { activeTabId } from '../../signals/tabs'
 import { reconnectNonce } from '../../signals/connection'
 import { tabJsonlLive, clearLiveHistory, ingestAgentEntries } from '../../signals/agents'
-import { parseAgentEntries, markAllAgentsExited, scheduleCleanup } from '../useAgentTree'
-import { childEntriesArrived, childIndexArrived } from '../child-agents'
-import { beginAgentReplay, stageAgentEntries, publishAgentReplay, abandonAgentReplay } from '../../signals/agent-replay'
+import { childEntriesArrived, childIndexArrived, parseAgentEntries, markAllAgentsExited, scheduleCleanup } from '../../signals/agent-lifecycle'
+import { agentReplays, publishAgentReplay } from '../../signals/agent-replay'
 import {
   clearRefillDebt,
   appendJsonlEntries,
@@ -42,7 +41,7 @@ export function createReplays() {
   function dropReplay(tabId: string): void {
     replayCompletions.delete(tabId)
     const generation = replayGeneration.get(tabId)
-    if (generation !== undefined) abandonAgentReplay(tabId, generation)
+    if (generation !== undefined) agentReplays.abandon(tabId, generation)
     replayGeneration.delete(tabId)
   }
 
@@ -52,7 +51,7 @@ export function createReplays() {
     dropReplay,
     dispose: () => {
       replayCompletions.clear()
-      for (const [tabId, generation] of replayGeneration) abandonAgentReplay(tabId, generation)
+      for (const [tabId, generation] of replayGeneration) agentReplays.abandon(tabId, generation)
       replayGeneration.clear()
     },
   }
@@ -88,7 +87,7 @@ export function listenToTranscript(
       // Mid-replay batches are STAGED and published as one snapshot on
       // replayComplete (BR-26): the panel keeps its last consistent tree
       // instead of flashing empty → partial → rebuilt.
-      if (stageAgentEntries(tabId, entries)) return
+      if (agentReplays.stage(tabId, entries)) return
       if (parseAgentEntries(tabId, entries)) scheduleCleanup(tabId)
     }
   }))
@@ -107,7 +106,7 @@ export function listenToTranscript(
       clearLiveHistory(tabId)
       // Open a replay generation: the published tree stays as it is until
       // this generation completes; a newer replay supersedes it.
-      if (agentData) replayGeneration.set(tabId, beginAgentReplay(tabId))
+      if (agentData) replayGeneration.set(tabId, agentReplays.begin(tabId))
       // Реплей начнётся с нуля — счётчики тулов тоже (дедуп по id их
       // восстановит без задвоения).
       resetToolUsage(tabId)
@@ -175,8 +174,8 @@ export function listenToTranscript(
   // Compact index for the chat strip; agents and lists older than the page's rows.
   const unsubBoundaries = !agentData && !lists ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
     if (isClosedTab(tabId)) return
-    if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists }); return }
-    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], left: p.left, agentRows: p.agentRows, lists: p.lists, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
+    if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists, listsReadTo: p.listsReadTo }); return }
+    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], left: p.left, agentRows: p.agentRows, lists: p.lists, listsReadTo: p.listsReadTo, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
   }) ?? (() => {})
 
   // One archived compact segment loaded from the mirror → REPLACE the window

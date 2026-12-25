@@ -243,3 +243,29 @@ it('uploads nothing of Claude Code as project files for a chat in the home folde
     [claudeJson, settings, localSettings, dotClaudeMd, dotAgentsMd, ...[skills, agents, commands, rules].map(all => Object.keys(all)[0])].filter(Boolean)
   expect(bodies.map(body => sent(body).length)).toEqual([0, 9])
 })
+
+it('sends plugins with a project only where it has other ones than the person', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-shared-plugins-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  const write = (file: string, data: unknown) => {
+    fs.mkdirSync(path.dirname(path.join(root!, file)), { recursive: true })
+    fs.writeFileSync(path.join(root!, file), JSON.stringify(data))
+  }
+  const row = (name: string, more = {}) => ({ installPath: path.join(root!, name), ...more })
+  for (const name of ['one', 'two']) write(`${name}/.claude-plugin/plugin.json`, { name })
+  write('.kbridge/settings.json', { enabledPlugins: { 'one@m': true, 'two@m': true } })
+  write('.kbridge/plugins/installed_plugins.json', { version: 2, plugins: {
+    'one@m': [row('one')], 'two@m': [row('two', { projectPath: path.join(root, 'own') })],
+  } })
+  write('off/.claude/settings.json', { enabledPlugins: { 'one@m': false } })
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith('/published')) return new Response('{"ok":false}')
+    sent = JSON.parse(String(options.body))
+    return new Response('{}')
+  }))
+  let sent: any
+  for (const [folder, shared] of [['plain', true], ['own', false], ['off', false]] as const) {
+    await syncProjectData('ws://test', root, path.join(root, folder), { force: true })
+    expect([folder, sent.userPlugins, 'plugins' in sent]).toEqual([folder, shared || undefined, !shared])
+  }
+})

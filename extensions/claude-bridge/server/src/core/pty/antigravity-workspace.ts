@@ -37,7 +37,7 @@ export async function prepareAntigravityWorkspace(
   assertAntigravitySnapshot(config)
   fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
   // Before GEMINI.md and its generation: see syncedInstructionsBaseline.
-  const syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '')
+  const syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '', 'antigravity')
   writeLaunchInstructions(settingsDir, config)
   const { bearerHash } = config
   if (bearerHash)

@@ -26,6 +26,7 @@ export const RailMarks = memo(function RailMarks({ segs, first, end, current, on
             type="button"
             data-seg-key={seg.key}
             data-tooltip={label}
+            data-tooltip-side="right"
             aria-label={label}
             aria-current={seg.key === current ? 'true' : undefined}
             onClick={() => onPick(seg)}
@@ -59,6 +60,7 @@ export const RailGroup = memo(function RailGroup({ segs, first, current, onPick,
         type="button"
         class={styles.head}
         data-tooltip={label}
+        data-tooltip-side="right"
         aria-label={label}
         aria-expanded={open}
         aria-current={current && !open ? 'true' : undefined}

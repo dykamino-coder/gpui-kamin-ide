@@ -29,7 +29,7 @@ it.each([
 
 it.each([
   ['the pointer', POINTER],
-  ['the full text', bridgeClaudeMd()],
+  ['the full text', bridgeClaudeMd().replace('# KBridge', '# Open Claude Bridge')],
   ['the first full text', '# Open Claude Bridge — Remote Session\n\nYou are in a container.\n'],
 ])('takes back what Bridge left there: %s', (_name, text) => {
   fs.writeFileSync(file, text)

@@ -10,8 +10,9 @@ import { activeTabId, tabs } from '../signals/tabs'
 import { boundTabId } from '../signals/session-binding'
 import { mcpLoading, tabPromptReady } from '../signals/connection'
 import { snapshot } from '../lib/command-state'
-import { tabJsonlLive, tabAgentTrees, tabAgentHistory, findAgentByName } from '../signals/agents'
-import { stagedAgentEntryCount, isAgentReplayStaging } from '../signals/agent-replay'
+import { tabJsonlLive, tabAgentTrees, tabAgentHistory } from '../signals/agents'
+import { findAgentByName } from '@kamin/bridge-client/chat-view'
+import { agentReplays } from '../signals/agent-replay'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 const boundaries = vi.fn()
@@ -78,7 +79,7 @@ describe('INC-2026-0009 actual status listener completion', () => {
     listeners.get('onJsonlEntries')!('a', [agent('old')])
     status(true)
     listeners.get('onJsonlEntries')!('a', [agent('live')])
-    expect(stagedAgentEntryCount('a')).toBe(0)
+    expect(agentReplays.staged('a')).toBe(0)
     expect(findAgentByName(tabAgentTrees.value.get('a'), 'live')?.status).toBe('running')
     await Promise.resolve()
     expect(boundaries).toHaveBeenCalledOnce()
@@ -94,20 +95,20 @@ describe('INC-2026-0009 actual status listener completion', () => {
     status(true)
     await Promise.resolve()
     expect(tabJsonlLive.value.has('a')).toBe(true)
-    expect(stagedAgentEntryCount('a')).toBe(0)
+    expect(agentReplays.staged('a')).toBe(0)
     expect(tabAgentTrees.value.has('a')).toBe(true)
     expect(findAgentByName(tabAgentTrees.value.get('a'), 'new')).toBeDefined()
     expect(boundaries).toHaveBeenCalledTimes(1)
     listeners.get('onJsonlEntries')!('a', [agent('live')])
     expect(findAgentByName(tabAgentTrees.value.get('a'), 'live')?.status).toBe('running')
-    expect(stagedAgentEntryCount('a')).toBe(0)
+    expect(agentReplays.staged('a')).toBe(0)
   })
   it('publishes the newest generation when both completions are queued', async () => {
     status(false); status(true); status(false); status(true)
     await Promise.resolve()
     expect(tabJsonlLive.value.has('a')).toBe(true)
     expect(tabAgentTrees.value.has('a')).toBe(true)
-    expect(stagedAgentEntryCount('a')).toBe(0)
+    expect(agentReplays.staged('a')).toBe(0)
   })
   it('cannot resurrect a closed tab or mutate after listener cleanup', async () => {
     status(false); status(true)
@@ -118,7 +119,7 @@ describe('INC-2026-0009 actual status listener completion', () => {
     for (const cleanup of effects.splice(0)) cleanup()
     await Promise.resolve()
     expect(tabJsonlLive.value.has('a')).toBe(false)
-    expect(stagedAgentEntryCount('a')).toBe(0)
+    expect(agentReplays.staged('a')).toBe(0)
   })
 })
 
@@ -138,7 +139,7 @@ describe('INC-0067 metadata must not start another agent replay', () => {
     meta({}) // the host sends boundaries separately; this status has no completion flag
     entries('a', ['one', 'two', 'three', 'four'].map(idle))
     expect(tabJsonlLive.value.has('a')).toBe(true)
-    expect(isAgentReplayStaging('a')).toBe(false)
+    expect(agentReplays.open('a')).toBe(false)
     const workers = tabAgentTrees.value.get('a')!.teams.get('test')!.agents
     expect([...workers.values()].filter(a => a.status === 'running').map(a => a.name)).toEqual(['five'])
   })
@@ -153,7 +154,7 @@ describe('INC-0067 metadata must not start another agent replay', () => {
     expect(tabJsonlLive.value.has('a')).toBe(true)
     expect(findAgentByName(tabAgentTrees.value.get('a'), 'first')).toBeDefined()
     expect(findAgentByName(tabAgentTrees.value.get('a'), 'second')).toBeDefined()
-    expect(stagedAgentEntryCount('a')).toBe(0)
+    expect(agentReplays.staged('a')).toBe(0)
   })
   it('preserves another parent while the same-name child completes in this tab', async () => {
     await hydrate()

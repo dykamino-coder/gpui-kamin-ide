@@ -2,7 +2,8 @@
 
 import type { ComponentChildren } from 'preact'
 import { asEngine, EngineBadge } from './engine'
-import { fmtNum, folderName, shortModel } from './stats-format'
+import { compactNumber, shortModel } from '@kamin/bridge-contracts/number-format'
+import { folderName } from './stats-format'
 import type { SessionRow } from './token-sessions'
 
 export const cellStyle = { padding: '8px 12px', fontSize: 12, verticalAlign: 'middle' as const }
@@ -90,13 +91,13 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
         color="var(--accent-purple)"
         title="Real conversation text: sum of every compact snapshot + current context"
       >
-        {fmtNum(s.contextTokens)}
+        {compactNumber(s.contextTokens)}
       </NumberCell>
       <NumberCell
         color="var(--text-secondary)"
         title="Cumulative API throughput: input + cache_read + cache_write + output across all turns"
       >
-        {fmtNum(s.inTokens + s.cacheReadTokens + s.cacheWriteTokens + s.outTokens)}
+        {compactNumber(s.inTokens + s.cacheReadTokens + s.cacheWriteTokens + s.outTokens)}
       </NumberCell>
       <td style={{ ...cellStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>
         <button

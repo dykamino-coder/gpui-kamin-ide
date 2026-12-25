@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { localDay } from '../../../utils/stats-local'
-import { formatDate, formatNum, shortModel, type OnHover } from './stats-format'
+import { compactNumber, shortModel } from '@kamin/bridge-contracts/number-format'
+import { formatDate, type OnHover } from './stats-format'
 import type { ModelTotal } from './useStatsOverview'
 
 interface ModelsViewProps {
@@ -73,7 +74,7 @@ export function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JS
             <g key={i}>
               <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--bg-surface)" stroke-width="1" />
               <text x={PAD_L - 6} y={y + 3} text-anchor="end" font-size="10" fill="var(--text-muted)" font-family="var(--font-sans)">
-                {formatNum(t)}
+                {compactNumber(t)}
               </text>
             </g>
           )
@@ -105,7 +106,7 @@ export function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JS
                       onHover({
                         x: r.left + r.width / 2,
                         y: r.top - 6,
-                        label: `${formatDate(d.date)} · ${shortModel(m.name)} ${formatNum(v)}`,
+                        label: `${formatDate(d.date)} · ${shortModel(m.name)} ${compactNumber(v)}`,
                       })
                     }}
                     onMouseLeave={() => onHover(null)}
@@ -133,7 +134,7 @@ export function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JS
             </span>
             <span />
             <span style="color:var(--text-muted);font-variant-numeric:tabular-nums">
-              {formatNum(m.in)} in · {formatNum(m.out)} out
+              {compactNumber(m.in)} in · {compactNumber(m.out)} out
             </span>
             <span style="color:var(--text-primary);font-weight:700;min-width:50px;text-align:right;font-variant-numeric:tabular-nums">
               {m.pct.toFixed(1)}%

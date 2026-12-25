@@ -2,7 +2,7 @@
 // the ones it refused.
 import { diagnosticRow, TranscriptDiagnostics } from '@kamin/bridge-client/transcript'
 import { getJsonlEntries, jsonlSeenUuidsByTab } from './jsonl-store'
-import { isStub } from './stream-stub'
+import { isStub } from '@kamin/bridge-client/chat-view'
 
 export const transcriptDrops = new TranscriptDiagnostics()
 
