@@ -166,10 +166,11 @@ export class WorkspaceRefusalRestores {
     // together they exceed what a draft holds). The refused message is not
     // dropped: the host keeps it whole and the views offer it back.
     this.kept?.keep(tabId, update.id, checked.draft)
+    const refused = typeof update.warning === 'string' && update.warning ? update.warning.replace(/[^.!?]$/, '$&.') + ' ' : ''
     const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.`
       : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`
     this.kept?.notice(tabId, { id: update.id, state: 'cancelled', rejected: true, cancelable: false,
       kept: { bytes: Buffer.byteLength(value.text) },
-      warning: `The refused message (${formatBytes(Buffer.byteLength(value.text))}) was not put back into the input${why}` })
+      warning: `${refused}The refused message (${formatBytes(Buffer.byteLength(value.text))}) was not put back into the input${why}` })
   }
 }

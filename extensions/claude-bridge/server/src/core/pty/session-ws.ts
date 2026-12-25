@@ -52,7 +52,7 @@ function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDis
  *  moved to the other engine: it is not sent on, the user decides. */
 const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
-  'Check the chat; your text is back in the input.'
+  'Check the chat before you send it again.'
 
 /** Transcript download chunk size, in bytes. Small enough that each frame
  *  serialises quickly and progress moves visibly; large enough that a 36MB

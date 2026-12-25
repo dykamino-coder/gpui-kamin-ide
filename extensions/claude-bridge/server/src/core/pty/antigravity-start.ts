@@ -19,7 +19,7 @@ export const ANTIGRAVITY_SIGN_IN_UNVERIFIED =
  *  and asked nothing Bridge could read: its setup on the server is unfinished. */
 export const ANTIGRAVITY_SETUP_UNFINISHED =
   'Not sent: Antigravity has not shown its prompt since this chat started, so its setup on this Bridge server ' +
-  'is not finished. Your message is back in the input. Try again in a moment; if it repeats, ask an ' +
+  'is not finished. Try again in a moment; if it repeats, ask an ' +
   'administrator to finish the Antigravity CLI setup in the server console.'
 
 /** agy answers its first prompt within seconds; twice its own start limit

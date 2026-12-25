@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { firstConversation } from './fixtures/host-read.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
-import { heldFrames, waitReturned } from './fixtures/refused-send.mjs'
+import { heldFrames, noticeShots, waitReturned } from './fixtures/refused-send.mjs'
 
 test('an idle Codex send precedes a fast answer before and after the receipt', { timeout: 45000 }, async t => {
   const fixture = await previewFixture(t, { conversations: true })
@@ -39,6 +39,40 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
     if (busy) await frames.releaseAfter('"returned"')
     await waitReturned(page, text)
   }
+  const back = page.getByRole('alert').filter({ hasText: 'Hook refused' })
+  await back.filter({ hasText: 'Your message is back in the input.' }).waitFor()
+  assert.equal(await page.getByText('Message delivery: Hook refused').count(), 0)
+  await noticeShots(page, 'back')
+  // Another page writes the draft: the reason does not hide the choice.
+  const { revision } = await page.evaluate(id => window.kaminBridge.invoke('workspace:draft:get', id), tab.id)
+  frames.hold()
+  await page.evaluate(([id, base]) => {
+    void window.kaminBridge.invoke('workspace:draft:update', id, base, { text: 'other page', attachments: [] })
+  }, [tab.id, revision])
+  await input.fill('typed here')
+  await frames.releaseAfter('other page')
+  await back.filter({ hasText: 'Draft changed in another page.' }).waitFor()
+  await noticeShots(page, 'conflict')
+  await back.getByRole('button', { name: 'Keep this draft', exact: true }).click()
+  await back.waitFor({ state: 'detached' })
+  assert.equal(await input.inputValue(), 'typed here')
+  // Typed on before the refusal came: one notice says why and puts it back.
+  frames.hold()
+  await input.fill('refuse-later')
+  await input.press('Enter')
+  await input.fill('typed after')
+  const late = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'refuse-later')
+  send({ type: 'session:submission', id: late.submissionId, state: 'cancelled',
+    rejected: true, text: late.data, warning: 'Hook refused', restore: { text: late.data, attachments: [] } })
+  await frames.releaseAfter('"returned"')
+  const offer = page.getByRole('alert').filter({ hasText: 'Hook refused' })
+  await offer.filter({ hasText: 'refuse-later' }).waitFor()
+  assert.doesNotMatch(await offer.innerText(), /back in the input/)
+  await noticeShots(page, 'offer')
+  assert.equal(await input.inputValue(), 'typed after')
+  await offer.getByRole('button', { name: 'Put it back in front', exact: true }).click()
+  await waitReturned(page, 'refuse-later\ntyped after')
+  await offer.waitFor({ state: 'detached' })
   await input.fill('hello-early')
   await input.press('Enter')
   const submitted = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'hello-early')

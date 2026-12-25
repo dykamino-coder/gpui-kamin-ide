@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 // The page's socket to its host, with the host's frames held back on request:
 // a page that is busy drawing takes them later, all at once and in order.
 /** Call before the page opens. */
@@ -41,4 +43,16 @@ export async function waitReturned(page, text) {
   } catch (error) {
     throw new Error(`The refused message did not come back: ${JSON.stringify(await state())}`, { cause: error })
   }
+}
+
+/** Pictures of the draft notice in a narrow and a wide window, for review. */
+export async function noticeShots(page, name) {
+  const file = process.env.BRIDGE_BROWSER_SCREENSHOT
+  if (!file) return
+  const before = page.viewportSize()
+  for (const [size, width] of [['narrow', 420], ['wide', 1280]]) {
+    await page.setViewportSize({ width, height: 720 })
+    await page.screenshot({ path: path.join(path.dirname(file), `draft-notice-${name}-${size}.png`) })
+  }
+  await page.setViewportSize(before)
 }
