@@ -437,7 +437,7 @@
   }
  },
  "browser-client": {
-  "packed": 43008,
+  "packed": 44032,
   "jsGzip": 19456,
   "modules": {
    "index.js: client/transport/http-client.ts": 3665,
