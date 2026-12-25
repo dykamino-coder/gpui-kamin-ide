@@ -41,6 +41,8 @@ export const INVOKE = {
   readUploadImage: 'attachment:image',
   saveDroppedFile: 'save-dropped-file',
   readFileAsBase64: 'fs:read-base64',
+  listSource: 'sources:list',
+  takeFromSource: 'sources:take',
   hooksList: 'hooks:list',
   hooksListAll: 'hooks:list-all',
   hooksGetLibrary: 'hooks:get-library',

@@ -9,6 +9,7 @@ import type { BridgeClient, BridgeClientOptions } from './api'
 import { hostConnection } from './connection'
 import { sessionStorageIdentity } from './file-view'
 import { hooksApi } from './hooks'
+import { sourcesApi } from './sources'
 import { mcpApi } from './mcp'
 import { monitorsApi } from './monitors'
 import { agentsApi, pluginsApi, skillsApi } from './plugins'
@@ -222,6 +223,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     agents: agentsApi(connection),
     plugins: pluginsApi(connection),
     hooks: hooksApi(connection),
+    sources: sourcesApi(connection),
 
     preview: {
       state: () => preview && structuredClone(preview),

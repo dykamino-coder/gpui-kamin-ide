@@ -9,6 +9,8 @@ const LOST = {
   credentials: 'Enter the secrets of your plugins again.',
   installedPlugins: 'Install again the plugins you added in Bridge.',
   knownMarketplaces: 'Add again the marketplaces you added in Bridge.',
+  connectors: 'Add your connectors again.',
+  sources: 'The list of what you can bring from other programs starts anew.',
 }
 type OwnFile = keyof typeof LOST
 
