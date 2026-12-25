@@ -240,10 +240,11 @@ export class CliSubmissions {
   }
 
   private read(item: Submission, uuid: string): void {
-    if (!this.capable || final(item) || this.items.get(item.id) !== item) return
+    const late = item.state === 'uncertain' // its row is the answer its sender was told to look for
+    if (!this.capable || (final(item) && !late) || this.items.get(item.id) !== item) return
     this.consumeAccepted(item)
+    if (late || item.warning === UNSETTLED) item.warning = undefined
     item.state = 'read'
-    if (item.warning === UNSETTLED) item.warning = undefined
     item.uuid = uuid
     if (this.dispatching === item.id) this.dispatching = undefined
     this.emit(item)
