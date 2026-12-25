@@ -144,7 +144,7 @@ function submitExpanded(
   let deliveryText = invocation?.input ?? preparedFileText ?? text
   if (invocation?.notice && submissionId) setSubmissionNotice(session, submissionId, invocation.notice)
   // The first turn of an engine that joined the conversation carries the
-  // history as a hidden block (conversation/conversation.ts, handoff.ts).
+  // history as a hidden block (conversation/turn-context.ts, handoff.ts).
   // Receipts keep the user's own text: it is the client's submission
   // identity (the browser workspace persists it with its digest), and the
   // block is the engine's input only.
@@ -192,7 +192,7 @@ function submitExpanded(
         // Only accepted user input supplies a blank chat's fallback title.
         const title = !command && !session.sessionTitle ? titleSnippet(text) : null
         if (title) publishSessionTitle(session, title, 'fallback')
-        if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
+        if (ref && handoff) acknowledgeTurnContext(ref, handoff)
         for (const note of notes) note?.accepted()
       },
       released: () => {

@@ -48,7 +48,7 @@ it('gives the pending history to one of two messages prepared together, then to 
   expect(peekTurnContext(ref, 'first')).toBe('history')
   releaseTurnContext(ref, 'first')
   expect(peekTurnContext(ref, 'second')).toBe('history')
-  acknowledgeTurnContext(ref, 'history', 'second')
+  acknowledgeTurnContext(ref, 'history')
   expect(peekTurnContext(ref, 'third')).toBeNull()
 })
 
