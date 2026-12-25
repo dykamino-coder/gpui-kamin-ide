@@ -102,6 +102,41 @@ it.each([
   t.chat.close()
 })
 
+it('a start that worked clears the failed ones before it', () => {
+  const t = chatWith('claude')
+  const run = (alive: number) => {
+    const { socket, sessionId } = t.start()
+    vi.advanceTimersByTime(alive)
+    socket.frame({ type: 'session:exit', sessionId, code: 1 })
+    return socket
+  }
+  for (const alive of [500, 500, 60_000, 500, 500]) t.next(run(alive))
+  run(500)
+  expect(t.chat.state.status).toBe('error')
+  t.chat.close()
+})
+
+it('a message written between the starts goes out once, after Retry', () => {
+  const t = chatWith('claude', 'A')
+  const sent = () => t.net.sockets.flatMap((socket) => socket.sent).filter((frame) => frame.type === 'session:submitText')
+  for (let i = 1; i <= LIMIT; i++) {
+    const { socket, sessionId } = t.start({ cliPending: true })
+    socket.frame({ type: 'session:conversation-id', sessionId, conversationId: 'A', revision: 1 })
+    socket.frame({ type: 'session:started', sessionId, engine: 'claude' })
+    vi.advanceTimersByTime(500)
+    socket.frame({ type: 'session:exit', sessionId, code: 1 })
+    if (i === 1) t.chat.submit('hello')
+    if (i < LIMIT) t.next(socket)
+  }
+  const left = t.net.latest()
+  t.chat.conversation.retry()
+  t.next(left)
+  t.start()
+  vi.advanceTimersByTime(60_000)
+  expect(sent()).toHaveLength(1)
+  t.chat.close()
+})
+
 it('a message sent to an engine that dies is not sent twice and stays with the user', () => {
   const t = chatWith('claude')
   const sent = () => t.net.sockets.flatMap((socket) => socket.sent).filter((frame) => frame.type === 'session:submitText')
@@ -118,5 +153,13 @@ it('a message sent to an engine that dies is not sent twice and stays with the u
   expect(t.chat.state.status).toBe('error')
   expect(sent()).toHaveLength(1)
   expect(t.receipts.at(-1)).toMatchObject({ text: 'hello', state: 'uncertain', retryable: true })
+  // After Retry it still waits for the user's word, and then goes once.
+  const left = t.net.latest()
+  t.chat.conversation.retry()
+  t.next(left)
+  t.start()
+  expect(sent()).toHaveLength(1)
+  t.chat.action(t.receipts.at(-1)!.id!, 'push')
+  expect(sent()).toHaveLength(2)
   t.chat.close()
 })
