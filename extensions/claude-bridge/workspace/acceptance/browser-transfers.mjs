@@ -42,7 +42,7 @@ export async function verifyBrowserTransfers(page, src, prove = (name, run) =>
     }, file)
     assert.deepEqual(values, [true, false, { ok: true, base64: data, mimeType: 'image/webp' }, false, src])
   })
-  const action = page.getByRole('dialog', { name: 'Bridge workspace action' })
+  const action = page.getByRole('dialog', { name: 'KBridge action' })
   const button = name => action.getByRole('button', { name, exact: true })
   await prove('picker', async () => {
     const [[image]] = await Promise.all([

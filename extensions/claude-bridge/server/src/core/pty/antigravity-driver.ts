@@ -2,6 +2,7 @@
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import { observedCapacity } from '../engine/native-capacity'
 import { invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
+import { antigravityResumeSettings } from './antigravity-command-line'
 import { antigravityContinuation } from './antigravity-journal'
 import { launchAntigravity } from './antigravity-launch'
 import { changeAntigravityMode } from './antigravity-mode-control'
@@ -43,6 +44,7 @@ export const antigravityDriver: EngineDriver = {
     refresh: refreshAntigravityUserConfiguration,
   },
   resume: 'native',
+  resumeSettings: antigravityResumeSettings,
   switchTurn: {
     working: (session) => {
       const state = getSessionInputSnapshot(session)

@@ -12,7 +12,7 @@ export function registerDocumentation(app: Hono): void {
       }
       await next()
     })
-    if (result?.status === 401) c.header('WWW-Authenticate', 'Basic realm="Bridge API"')
+    if (result?.status === 401) c.header('WWW-Authenticate', 'Basic realm="KBridge API"')
     return result
   }
   app.get('/api/openapi.json', administrator, (c) => c.json(createSpecification(app)))

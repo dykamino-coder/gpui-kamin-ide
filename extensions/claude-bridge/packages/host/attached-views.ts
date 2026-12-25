@@ -52,6 +52,11 @@ export class AttachedViews {
     return this.attached.keys()
   }
 
+  /** The pages that show a transcript. */
+  chats(): vscode.Webview[] {
+    return [...this.attached].filter(([, page]) => page.role === 'chat').map(([view]) => view)
+  }
+
   has(view: vscode.Webview): boolean {
     return this.attached.has(view)
   }

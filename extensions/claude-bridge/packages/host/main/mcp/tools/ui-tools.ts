@@ -6,7 +6,7 @@ import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { askInTab, closeQuestionCards, openQuestionCards, planWaits, type QuestionChats } from './question-cards'
 import { PLAN_APPROVED, PLAN_REJECTED, approvedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
-import type { AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
+import type { AskUserQuestionCard, AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
 
 let mainWindow: BrowserWindow | null = null
 let activeTab: (() => string | null) | undefined
@@ -97,6 +97,18 @@ function normalizeQuestions(input: Record<string, unknown>): Question[] | null {
 
 const STOPPED = 'The question was withdrawn before the user answered it.'
 
+/** The answer to a question whose call ended. */
+function questionMessage(questions: readonly Question[], answer: string): string | null {
+  return answer ? `${questions.map(q => `You asked: ${q.question}`).join('\n')}\nMy answer: ${answer}` : null
+}
+
+/** Shows again a card that was open when the last tab of its chat closed. */
+export function reopenQuestion(tabId: string, { requestId, ...card }: AskUserQuestionCard & { requestId: string }): void {
+  const message = (answer: string) => card.isPlanApproval ? planMessage(tabId, card.plan ?? '', answer)
+    : questionMessage(card.questions ?? [{ question: card.question }], answer)
+  void askInTab(tabId, card, { signal: undefined, message }, requestId)
+}
+
 export async function askUserQuestion(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
   if (context?.signal?.aborted) return errorResult(STOPPED)
   const questionsList = normalizeQuestions(input)
@@ -117,10 +129,7 @@ export async function askUserQuestion(input: Record<string, unknown>, context?: 
     question: first.header ? first.header + '\n\n' + first.question : first.question,
     options: first.options,
     questions: questionsList,
-  }, {
-    signal: context?.signal,
-    message: (answer) => answer ? `${questionsList.map(q => `You asked: ${q.question}`).join('\n')}\nMy answer: ${answer}` : null,
-  })
+  }, { signal: context?.signal, message: (answer) => questionMessage(questionsList, answer) })
   if (answer === null) return errorResult(STOPPED)
   if (!answer) return textResult('The user dismissed the question without answering.')
   return textResult(`The user answered: ${answer}`)

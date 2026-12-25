@@ -4,6 +4,7 @@
 // durable executor, or through the results outbox) and what a session change
 // does to them. The host runs the tools and shows the activity (McpCallsPort).
 import { CALL_SESSION_ENDED } from '@kamin/bridge-contracts/call-end'
+import { clientTool } from '@kamin/bridge-contracts/client-tools'
 import type { McpCall, McpCallsPort, McpExecutor, McpOutcome } from './mcp-types.js'
 import { receiveMcpFrame } from './mcp-frames.js'
 
@@ -201,6 +202,21 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
       const call = this.calls.get(id)
       if (!open.has(id) && !call?.taskOwner) resolve('disconnected')
     }
+  }
+
+  /** Another client took the session over. The server asks the person there what
+   *  this one still asked, so these calls end here without an outcome; if the
+   *  chat comes back, the server offers them anew. What runs already goes on. */
+  taken(): void {
+    for (const [id, call] of [...this.calls]) {
+      const ask = this.permissions.get(id)
+      if (call.executorId || (!ask && clientTool(call.toolName)?.timeoutMs !== null)) continue
+      this.calls.delete(id)
+      this.recent.delete(id)
+      call.controller?.abort()
+      ask?.('cancelled')
+    }
+    this.port.commandsChanged?.()
   }
 
   /** The socket went away (`terminal`: the session ended for good). */
