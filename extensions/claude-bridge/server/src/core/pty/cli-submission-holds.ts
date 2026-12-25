@@ -4,6 +4,7 @@ import type { SubmissionQueue } from './cli-submission-queue'
 import type { Submission } from './cli-submission-state'
 import { getSessionInputSnapshot, sessionInputPanelOpen } from './session-input-coordinator'
 import { LINK_NOTICE_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
+import { BEHIND_EARLIER, TURN_WAIT } from './submission-cut-in'
 import { logSubmissionHold } from './submission-hold-log'
 import { hasPendingTerminalCommand } from './terminal-command-receipts'
 
@@ -45,7 +46,7 @@ export class SubmissionHolds {
 
   private hold(item: Submission, warning: string): 'held' {
     if (item.warning !== warning) {
-      item.warning = logSubmissionHold(this.queue.session, item.id, warning, this.queue.handOffAt)
+      item.warning = logSubmissionHold(this.queue.session, item.id, warning, this.queue.handOffAt, this.queue.sent())
       this.queue.emit(item)
     }
     return 'held'
@@ -72,7 +73,7 @@ export class SubmissionHolds {
     const now = Date.now()
     const notReady = mod.promptWait?.(handOffAt)
     if (busy()) {
-      if (notReady) this.hold(item, notReady)
+      if (notReady) this.hold(item, notReady === TURN_WAIT && this.queue.sent()?.cutIn ? BEHIND_EARLIER : notReady)
       // A turn status that outlives the prompt's return is stuck: say so.
       this.promptBackSince = mod.promptWait && !notReady ? (this.promptBackSince ?? now) : undefined
       // The prompt's own wait starts when the turn has ended.
