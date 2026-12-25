@@ -102,7 +102,7 @@ function timerViolations(files: readonly string[], fixtures: Record<string, stri
         // Socket idle deadlines are native socket state, not JS intervals.
         // This exact CONNECT-only site is inventoried in runtime diagnostics.
         if (
-          path.relative(SRC, file).split(path.sep).join('/') === 'core/proxy/native-mitm.ts' &&
+          path.relative(SRC, file).split(path.sep).join('/') === 'core/proxy/mitm-tunnel.ts' &&
           ts.isPropertyAccessExpression(node.expression) &&
           node.expression.getText(tree) === 'clientSock.setTimeout'
         )
