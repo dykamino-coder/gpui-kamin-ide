@@ -7,25 +7,30 @@ import type { RequestInit } from 'undici'
 import { warnLog } from '../logging'
 import { CompactionRequestScanner, isCompactionRequestBody } from './compaction-request'
 import { isMessagesPost } from './mitm-exchange'
+import { RuleMarks } from './rule-marks'
 
 export interface MitmRequestBody {
   /** What undici sends; a web stream unless the request diagnostic is on. */
   upstream: RequestInit['body']
   /** The request asked for a compaction (compaction-request.ts); known once the body went through. */
   compacts(): boolean
+  /** The rules for certain files in its context (rule-marks.ts); whole once the body went through. */
+  rules: Set<string>
   /** The agent that asked, when the CLI names it only in the body. */
   subagentId(): string | undefined
 }
 
 export async function readRequestBody(req: http.IncomingMessage, sessionId: string): Promise<MitmRequestBody> {
-  const none = { compacts: () => false, subagentId: () => undefined }
+  const none = { compacts: () => false, rules: new Set<string>(), subagentId: () => undefined }
   if (req.method === 'GET' || req.method === 'HEAD') return { upstream: undefined, ...none }
   if (!isMessagesPost(req)) return { upstream: Readable.toWeb(req) as RequestInit['body'], ...none }
   if (process.env.KAMIN_MITM_REQDIAG) return bufferedBody(req, sessionId)
-  const scan = new CompactionRequestScanner()
+  const marks = new RuleMarks()
+  const scan = new CompactionRequestScanner((chunk) => marks.push(chunk))
   return {
     upstream: Readable.toWeb(pipeline(req, scan, () => {})) as RequestInit['body'],
     compacts: () => scan.matched,
+    rules: marks.ids,
     subagentId: () => undefined,
   }
 }
@@ -39,6 +44,8 @@ async function bufferedBody(req: http.IncomingMessage, sessionId: string): Promi
   const body = Buffer.concat(chunks)
   const request = parsed(body)
   const parent = request && parentSession(request)
+  const marks = new RuleMarks()
+  marks.push(body)
   if (request) {
     const messages = Array.isArray(request.messages) ? request.messages : []
     const first = messages[0] as { role?: unknown; content?: unknown } | undefined
@@ -57,6 +64,7 @@ async function bufferedBody(req: http.IncomingMessage, sessionId: string): Promi
   return {
     upstream: body,
     compacts: () => isCompactionRequestBody(body),
+    rules: marks.ids,
     subagentId: () => (parent ? `psid:${parent}` : undefined),
   }
 }

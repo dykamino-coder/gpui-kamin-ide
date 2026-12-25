@@ -76,9 +76,13 @@ export function isCompactionRequestBody(body: Buffer | string): boolean {
   return scan.matched
 }
 
-/** Pass-through that records whether the body asked for a compaction. */
+/** Pass-through that records whether the body asked for a compaction. `also` reads the same bytes. */
 export class CompactionRequestScanner extends Transform {
   private readonly scan = new CompactionScan()
+
+  constructor(private readonly also?: (chunk: Buffer) => void) {
+    super()
+  }
 
   get matched(): boolean {
     return this.scan.matched
@@ -86,6 +90,7 @@ export class CompactionRequestScanner extends Transform {
 
   override _transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
     this.scan.push(chunk)
+    this.also?.(chunk)
     done(null, chunk)
   }
 }

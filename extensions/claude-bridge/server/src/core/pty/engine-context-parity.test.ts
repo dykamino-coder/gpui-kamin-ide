@@ -273,7 +273,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
       bearerHash,
       launchConfig: { cwd: '/work', bearerHash },
     } as unknown as PtySession
-    recordInitialSyncedInstructions(claude, syncedInstructionsBaseline(bearerHash, '/work'))
+    recordInitialSyncedInstructions(claude, syncedInstructionsBaseline(bearerHash, '/work', 'claude'))
     expect(noteSyncedInstructionsUpdated(claude)).toBe(false)
 
     const codexInitial = startedContext(sessionInstructions({ cwd: '/work', bearerHash }, 'codex'), 'Model: gpt-5.4')
@@ -305,7 +305,7 @@ describe('synced instructions note: only a real change after the launch baseline
     const settingsDir = path.join(tmp, 'agy-synced')
     const config = { cwd: '/work', bearerHash }
     // Launch order (antigravity-launch.ts): baseline, GEMINI.md, generation, session.
-    const baseline = syncedInstructionsBaseline(bearerHash, '/work')
+    const baseline = syncedInstructionsBaseline(bearerHash, '/work', 'claude')
     fs.mkdirSync(settingsDir, { recursive: true })
     writeLaunchInstructions(settingsDir, config)
     const launchView = { id: 'launch', settingsDir, bearerHash, cwd: '/work', launchConfig: config }
@@ -383,7 +383,7 @@ describe('synced instructions note: only a real change after the launch baseline
       state: 'running',
       launchConfig: { cwd: '/work', bearerHash },
     } as unknown as PtySession
-    recordInitialSyncedInstructions(woken, syncedInstructionsBaseline(bearerHash, '/work'))
+    recordInitialSyncedInstructions(woken, syncedInstructionsBaseline(bearerHash, '/work', 'claude'))
     const refresh = claudeDriver.userConfiguration!.refresh!
     refresh(woken)
     expect(countNotes(woken)).toBe(0)

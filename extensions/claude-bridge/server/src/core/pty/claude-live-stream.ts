@@ -13,6 +13,7 @@ import { getStreamingSettings, type StreamingSettings } from '../proxy/streaming
 import { registeredTimers } from '../utils/registered-timers'
 import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
+import { noteToolContext } from './claude-call-context'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 
@@ -136,6 +137,7 @@ export async function startLiveStream(launch: EngineLaunch, source: LiveStreamSo
           // Without it the side-quest heuristic hides every Haiku turn of the main thread.
           mainModel: config.model,
           compaction: source.compaction,
+          onToolUse: (id, rules) => noteToolContext(source.session(), id, rules),
           ...new LiveAnswerFrames(sessionId, source.session, settings).handlers,
         }),
       (started) => started.stop(),
