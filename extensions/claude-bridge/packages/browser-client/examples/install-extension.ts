@@ -40,7 +40,7 @@ function filesOf(place: string): ExtensionFiles {
 export async function installExtension(client: BridgeClient, place: string, replace = false): Promise<ExtensionChange> {
   const change = await client.extensions.install(filesOf(place), {
     replace,
-    onProgress: ({ sentBytes, totalBytes }) => console.log(`Sent ${sentBytes} of ${totalBytes} bytes`),
+    onProgress: ({ done, total }) => console.log(`Sent ${done} of ${total} bytes`),
   })
   const { item, server } = change
   console.log(`${item?.id}: ${item?.enabled ? 'on' : 'off'}, server: ${server.state}${server.reason ? ` (${server.reason})` : ''}`)

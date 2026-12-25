@@ -1,14 +1,14 @@
 // Plugins, skills, agents, commands and connectors of the host as one list.
 import type { ExtensionAsk, ExtensionChange, ExtensionInstallOptions, ExtensionList, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
 import type { ChannelPort } from './connection'
-import { sendExtension, type ExtensionFiles, type SendProgress } from './extension-files'
+import { sendExtension, type ExtensionFiles, type InstallProgress } from './extension-files'
 import type { Dispose } from './transport'
 
 /** A plugin or a skill can also come as files: see `ExtensionFiles`. */
 export type InstallSource = Exclude<ExtensionSource, { folder: string }> | ExtensionFiles
 export interface InstallOptions extends ExtensionInstallOptions {
-  /** How much of the files is on the host. */
-  onProgress?: (progress: SendProgress) => void
+  /** In bytes. */
+  onProgress?: (progress: InstallProgress) => void
 }
 
 export interface ExtensionsApi {

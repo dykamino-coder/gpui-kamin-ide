@@ -242,7 +242,7 @@ embedding deployment decides what persists by what it mounts.
 
   ```ts
   await client.extensions.install({ zip: input.files[0] }, {
-    onProgress: ({ sentBytes, totalBytes }) => { /* … */ },
+    onProgress: ({ done, total }) => { /* bytes */ },
   })
   ```
 

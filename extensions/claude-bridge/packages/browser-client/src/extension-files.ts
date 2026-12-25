@@ -13,7 +13,8 @@ export type ExtensionFiles =
   | { files: Iterable<File | ExtensionFile>; name?: string }
   | { zip: Blob; name?: string }
 
-export interface SendProgress { sentBytes: number; totalBytes: number }
+/** How much of 	otal has arrived at the host. */
+export interface InstallProgress { done: number; total: number }
 
 /** What the host would leave out of a plugin, and what systems add on their own. */
 const SKIPPED = new Set(['node_modules', '.git', '__pycache__', '.venv', '__MACOSX', '.DS_Store', 'Thumbs.db', 'desktop.ini'])
@@ -51,7 +52,7 @@ function base64(bytes: Uint8Array): string {
 
 /** Answers with the id of the folder on the host. */
 export async function sendExtension(
-  source: ExtensionFiles, send: (request: FolderRequest) => Promise<string>, onProgress?: (progress: SendProgress) => void,
+  source: ExtensionFiles, send: (request: FolderRequest) => Promise<string>, onProgress?: (progress: InstallProgress) => void,
 ): Promise<string> {
   const picked = 'files' in source && [...source.files].some((file) => !('data' in file) && file.webkitRelativePath)
   const members = ('zip' in source ? await fromZip(source.zip) : [...source.files].map(fromFile))
@@ -62,21 +63,21 @@ export async function sendExtension(
   // A picked folder is the first part of every path.
   if (picked) for (const member of members) member.path.shift()
 
-  const totalBytes = members.reduce((sum, { size }) => sum + size, 0)
+  const total = members.reduce((sum, { size }) => sum + size, 0)
   // Before an archive is unpacked: it says how large it will be.
   if (members.length > EXTENSION_MAX_FILES) throw new Error(`There are more than ${EXTENSION_MAX_FILES} files.`)
-  if (totalBytes > EXTENSION_MAX_BYTES) throw new Error(`The files are larger than ${EXTENSION_MAX_BYTES / 1024 / 1024} MB together.`)
-  let sentBytes = 0
+  if (total > EXTENSION_MAX_BYTES) throw new Error(`The files are larger than ${EXTENSION_MAX_BYTES / 1024 / 1024} MB together.`)
+  let done = 0
   const id = await send({ op: 'begin', name })
   let items: FolderItem[] = []
   let waiting = 0
   const flush = async () => {
     if (!items.length) return
     await send({ op: 'write', id, items })
-    sentBytes += waiting
+    done += waiting
     items = []
     waiting = 0
-    onProgress?.({ sentBytes, totalBytes })
+    onProgress?.({ done, total })
   }
   try {
     for (const { path, size, read } of members) {

@@ -27,7 +27,7 @@ test('a zip arrives as its files, without what systems add', async () => {
   const { files, requests, send } = host()
   const archive = zip({ 'tidy/': '', 'tidy/SKILL.md': 'Clean', 'tidy/a\\b.txt': ['stored', { stored: true }], '__MACOSX/tidy/._SKILL.md': 'x', 'tidy/node_modules/x/i.js': 'x', 'tidy/link': ['/etc/passwd', { mode: 0o120777 }] })
   const seen: number[] = []
-  assert.equal(await sendExtension({ zip: new File([archive], 'tidy-main.zip') }, send, ({ sentBytes, totalBytes }) => seen.push(sentBytes / totalBytes)), 'folder-1')
+  assert.equal(await sendExtension({ zip: new File([archive], 'tidy-main.zip') }, send, ({ done, total }) => seen.push(done / total)), 'folder-1')
   assert.deepEqual([...files], [['tidy/SKILL.md', 'Clean'], ['tidy/a/b.txt', 'stored']])
   assert.deepEqual(requests[0], { op: 'begin', name: 'tidy-main' })
   assert.equal(seen.at(-1), 1)
