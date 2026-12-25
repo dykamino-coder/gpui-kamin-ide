@@ -1118,16 +1118,19 @@ var init_bridge_home = __esm({
       const root = import_path.default.join(home, ".gemini");
       const config = import_path.default.join(root, "config");
       const app2 = import_path.default.join(root, "antigravity-cli");
+      const shared2 = import_path.default.join(home, ".agents");
       return {
         root,
         config,
         /** What only its command line has. */
         app: app2,
+        /** What several programs read. */
+        shared: shared2,
         settings: import_path.default.join(app2, "settings.json"),
         /** Which plugins are off. */
         choices: import_path.default.join(config, "config.json"),
         connectors: [import_path.default.join(config, "mcp_config.json"), import_path.default.join(app2, "mcp_config.json")],
-        skills: [import_path.default.join(config, "skills"), import_path.default.join(app2, "skills"), import_path.default.join(root, "skills")],
+        skills: [import_path.default.join(config, "skills"), import_path.default.join(app2, "skills"), import_path.default.join(root, "skills"), import_path.default.join(shared2, "skills")],
         agents: import_path.default.join(config, "agents"),
         rules: import_path.default.join(config, "rules"),
         /** Saved prompts that a slash calls. */
@@ -64926,16 +64929,17 @@ async function roleFiles(folder) {
 
 // ../packages/host/main/sources/antigravity-form.ts
 init_found();
-var CONNECTOR_FIELDS2 = ["command", "args", "env", "cwd", "url", "serverUrl", "headers", "oauth", "disabled", "type"];
+var CONNECTOR_FIELDS2 = ["command", "args", "env", "cwd", "url", "serverUrl", "headers", "oauth", "disabled", "type", "variables"];
+var PLUGIN = "${CLAUDE_PLUGIN_ROOT}";
 function connectorFrom(name, server, plugin = false) {
   const { command, args, env: env4, cwd, url, serverUrl, headers, oauth, disabled } = server;
   const { clientId, clientSecret } = objectOf(oauth);
-  const folder = "${CLAUDE_PLUGIN_ROOT}";
-  const place = plugin && !import_node_path32.default.isAbsolute(String(cwd ?? "")) ? import_node_path32.default.posix.join(folder, String(cwd ?? "")) : cwd;
+  const at2 = String(cwd ?? "");
+  const place = plugin && !at2.startsWith(PLUGIN) && !import_node_path32.default.isAbsolute(at2) ? import_node_path32.default.posix.join(PLUGIN, at2) : cwd;
   const connector = connectorOf(name, {
     ...Object.fromEntries(Object.entries(server).filter(([key2]) => !CONNECTOR_FIELDS2.includes(key2))),
     // named as lost
-    ...url ?? serverUrl ? { url: url ?? serverUrl, http_headers: headers, oauth: clientId ? { client_id: clientId, client_secret: clientSecret } : void 0 } : { command, args, env: plugin ? { PLUGIN_ROOT: folder, PLUGIN_DATA: "${CLAUDE_PLUGIN_DATA}", ...objectOf(env4) } : env4, cwd: place },
+    ...url ?? serverUrl ? { url: url ?? serverUrl, http_headers: headers, oauth: clientId ? { client_id: clientId, client_secret: clientSecret } : void 0 } : { command, args, env: plugin ? { PLUGIN_ROOT: PLUGIN, PLUGIN_DATA: "${CLAUDE_PLUGIN_DATA}", ...objectOf(env4) } : env4, cwd: place },
     ...disabled === true ? { enabled: false } : {}
   });
   if (plugin) connector.entry = JSON.parse(JSON.stringify(connector.entry).replaceAll("${PLUGIN_", "${CLAUDE_PLUGIN_"));
@@ -64960,6 +64964,8 @@ var TOOLS2 = {
   read_url: ["WebFetch"]
 };
 var USUAL_TOOLS = ["read_file"];
+var toolsOf = (name) => Object.hasOwn(TOOLS2, name) ? TOOLS2[name] : /^([A-Z]|mcp__)/.test(name) ? [name] : void 0;
+var CLAUDE_MODEL = /^(haiku|sonnet|opus|claude-)/;
 var AGENT_FIELDS2 = /* @__PURE__ */ new Set(["name", "description", "tools", "subagent", "mainAgent"]);
 function agentFrom(source, fallback) {
   const fields4 = frontmatterFields(source);
@@ -64967,13 +64973,14 @@ function agentFrom(source, fallback) {
   const name = fields4.text("name")?.trim() || fallback;
   const description = fields4.text("description");
   const wanted = fields4.list("tools") ?? USUAL_TOOLS;
-  const unknown = wanted.filter((tool2) => tool2 !== "*" && !Object.hasOwn(TOOLS2, tool2));
-  const tools = [...new Set(wanted.flatMap((tool2) => Object.hasOwn(TOOLS2, tool2) ? TOOLS2[tool2] : []))];
-  const lost = Object.keys(all2).filter((key2) => !AGENT_FIELDS2.has(key2) && !(key2 === "model" && all2.model === "inherit"));
+  const unknown = wanted.filter((tool2) => tool2 !== "*" && !toolsOf(tool2));
+  const tools = [...new Set(wanted.flatMap((tool2) => toolsOf(tool2) ?? []))];
+  const model = CLAUDE_MODEL.test(String(all2.model)) ? all2.model : void 0;
+  const lost = Object.keys(all2).filter((key2) => !AGENT_FIELDS2.has(key2) && !(key2 === "model" && (model || all2.model === "inherit")));
   return {
     name,
     description,
-    text: declared2({ name, ...description ? { description } : {}, ...wanted.includes("*") ? {} : { tools: tools.join(", ") } }, body(source)),
+    text: declared2({ name, ...description ? { description } : {}, ...wanted.includes("*") ? {} : { tools: tools.join(", ") }, ...model ? { model } : {} }, body(source)),
     notes: [
       ...unknown.length ? [`Comes without the tools ${unknown.join(", ")}: Bridge has none with such names`] : [],
       ...lost.length ? [`Comes without ${lost.join(", ")}: these are settings of Antigravity`] : []
@@ -64995,14 +65002,37 @@ function ruleFrom(source) {
     notes: asked ? [`Antigravity gave it when ${asked}, in Bridge every chat gets it`] : []
   };
 }
-var MANIFESTS = ["plugin.json", ".antigravity-plugin/plugin.json"];
 var CLAUDE_MANIFEST = ".claude-plugin/plugin.json";
-var isClaudeForm = (folder) => import_node_fs26.default.existsSync(import_node_path32.default.join(folder, CLAUDE_MANIFEST));
+var MANIFESTS = ["plugin.json", ".antigravity-plugin/plugin.json", CLAUDE_MANIFEST];
 function pluginManifest(folder) {
-  const file = [CLAUDE_MANIFEST, ...MANIFESTS].map((name) => import_node_path32.default.join(folder, name)).find((one) => import_node_fs26.default.existsSync(one));
+  const file = MANIFESTS.map((name) => import_node_path32.default.join(folder, name)).find((one) => import_node_fs26.default.existsSync(one));
   return file ? readJsonObject(file) : {};
 }
-var serversOf = (folder) => Object.entries(objectOf(readJsonObject(import_node_path32.default.join(folder, "mcp_config.json")).mcpServers)).flatMap(([name, server]) => isObject(server) ? [[name, connectorFrom(name, server, true)]] : []);
+function relocated(value2, folder) {
+  if (Array.isArray(value2)) return value2.map((one) => relocated(one, folder));
+  if (isObject(value2)) return Object.fromEntries(Object.entries(value2).map(([name, one]) => [name, relocated(one, folder)]));
+  if (typeof value2 !== "string") return value2;
+  const plain = (text7) => process.platform === "win32" ? text7.replaceAll("\\", "/").toLowerCase() : text7;
+  const at2 = plain(value2).indexOf(plain(folder));
+  const rest = value2.slice(at2 + folder.length);
+  return at2 < 0 || /^[\w.-]/.test(rest) ? value2 : value2.slice(0, at2) + PLUGIN + rest.replaceAll("\\", "/");
+}
+function serversOf(folder, home = folder) {
+  const settings3 = {};
+  const servers = [];
+  for (const [name, server] of Object.entries(objectOf(readJsonObject(import_node_path32.default.join(folder, "mcp_config.json")).mcpServers))) {
+    if (!isObject(server)) continue;
+    let text7 = JSON.stringify(relocated(server, home));
+    for (const { name: key2, title, description } of Array.isArray(server.variables) ? server.variables.filter(isObject) : []) {
+      if (typeof key2 !== "string") continue;
+      put(settings3, key2, { type: "string", title: String(title ?? key2), ...description ? { description } : {}, sensitive: true, required: true });
+      text7 = text7.replaceAll(`\${${key2}}`, `\${user_config.${key2}}`);
+    }
+    servers.push([name, connectorFrom(name, JSON.parse(text7), true)]);
+  }
+  return { servers, settings: settings3 };
+}
+var asksForSettings = (folder) => Object.keys(serversOf(folder).settings).length > 0;
 var markdownIn = async (folder) => (await import_node_fs26.default.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => [])).filter((entry) => entry.isFile() && /\.md$/i.test(entry.name)).map((entry) => import_node_path32.default.join(entry.parentPath, entry.name)).sort();
 async function declarations(folder) {
   const read = async (kind, how) => Promise.all((await markdownIn(import_node_path32.default.join(folder, kind))).map(async (file) => [file, how(await import_node_fs26.default.promises.readFile(file, "utf8"), file)]));
@@ -65010,23 +65040,31 @@ async function declarations(folder) {
 }
 var agentName = (file) => /^agent\.md$/i.test(import_node_path32.default.basename(file)) ? import_node_path32.default.basename(import_node_path32.default.dirname(file)) : import_node_path32.default.basename(file).replace(/\.md$/i, "");
 async function pluginNotes(folder) {
-  if (isClaudeForm(folder)) return [];
+  const { servers, settings: settings3 } = serversOf(folder);
   return [.../* @__PURE__ */ new Set([
     ...import_node_fs26.default.existsSync(import_node_path32.default.join(folder, "hooks.json")) ? ["Comes without its hooks: they are written for the calls of Antigravity"] : [],
-    ...serversOf(folder).flatMap(([name, { notes }]) => notes.map((note) => `${name}: ${note}`)),
+    ...Object.keys(settings3).length ? [`Asks for ${Object.keys(settings3).join(", ")} again: enter them in its settings`] : [],
+    ...servers.flatMap(([name, { notes }]) => notes.map((note) => `${name}: ${note}`)),
     ...(await declarations(folder)).flatMap(([file, { notes }]) => notes.map((note) => `${import_node_path32.default.basename(file)}: ${note}`))
   ])];
 }
-async function intoClaudeForm(copy) {
-  if (isClaudeForm(copy)) return;
-  const { name, version: version2, description } = pluginManifest(copy);
+async function intoClaudeForm(copy, from) {
+  const { name, version: version2, description, dependencies } = pluginManifest(copy);
+  const { servers, settings: settings3 } = serversOf(copy, from);
   const mcpServers = {};
-  for (const [server, { entry }] of serversOf(copy)) put(mcpServers, server, entry);
+  for (const [server, { entry }] of servers) put(mcpServers, server, entry);
   for (const [file, { text: text7 }] of await declarations(copy)) await import_node_fs26.default.promises.writeFile(file, text7);
   await import_node_fs26.default.promises.mkdir(import_node_path32.default.join(copy, ".claude-plugin"), { recursive: true });
   await import_node_fs26.default.promises.writeFile(
     import_node_path32.default.join(copy, CLAUDE_MANIFEST),
-    JSON.stringify({ name, version: version2, description, ...Object.keys(mcpServers).length ? { mcpServers } : {} }, null, 2)
+    JSON.stringify({
+      name,
+      version: version2,
+      description,
+      dependencies,
+      ...Object.keys(settings3).length ? { userConfig: settings3 } : {},
+      ...servers.length ? { mcpServers } : {}
+    }, null, 2)
   );
 }
 
@@ -65672,7 +65710,7 @@ async function copyFiles(id, from, { root, form }) {
   if (!import_node_fs30.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
   const base = import_node_path37.default.join(parent, import_node_path37.default.basename(from));
   const to = import_node_fs30.default.existsSync(base) ? `${base}-${(0, import_node_crypto20.randomUUID)().slice(0, 8)}` : base;
-  await copyTree2(from, to, form?.change);
+  await copyTree2(from, to, form && ((copy) => form.change(copy, from)));
   return to;
 }
 function bringValues(id, { settings: settings3, credentials }) {
@@ -65746,8 +65784,8 @@ async function findPlugins(context3, files3) {
 
 // ../packages/host/main/sources/antigravity.ts
 var antigravityFolders = () => {
-  const { config, app: app2 } = antigravityHome();
-  return [{ root: config, kinds: { skills: "skill" } }, { root: app2, kinds: { skills: "skill" } }];
+  const { config, app: app2, shared: shared2 } = antigravityHome();
+  return [config, app2, shared2].map((root) => ({ root, kinds: { skills: "skill" } }));
 };
 var hasAntigravity = () => {
   const { config, app: app2 } = antigravityHome();
@@ -65809,7 +65847,8 @@ async function pluginLists(choices, failed2) {
       const { version: version2 } = pluginManifest(installPath);
       const id = `${entry.name}@${MARKETPLACE}`;
       put(plugins, id, [{ scope: "user", installPath, ...version2 ? { version: version2 } : {} }]);
-      put(enabledPlugins, id, objectOf(field(choices, entry.name)).enabled !== false);
+      const chosen = objectOf(field(choices, entry.name)).enabled;
+      put(enabledPlugins, id, typeof chosen === "boolean" ? chosen : !asksForSettings(installPath));
     } catch (error) {
       failed2(installPath, error);
     }

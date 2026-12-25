@@ -8,19 +8,20 @@ import { readJsonObject } from '../json-settings'
 import { connectorOf } from './codex-form'
 import { isObject, objectOf, put, type Json } from './found'
 
-const CONNECTOR_FIELDS = ['command', 'args', 'env', 'cwd', 'url', 'serverUrl', 'headers', 'oauth', 'disabled', 'type']
+const CONNECTOR_FIELDS = ['command', 'args', 'env', 'cwd', 'url', 'serverUrl', 'headers', 'oauth', 'disabled', 'type', 'variables']
+const PLUGIN = '${CLAUDE_PLUGIN_ROOT}'
 
 /** `plugin`: a server of a plugin runs in the folder of the plugin, and is told of it. */
 export function connectorFrom(name: string, server: Json, plugin = false): ReturnType<typeof connectorOf> {
   const { command, args, env, cwd, url, serverUrl, headers, oauth, disabled } = server
   const { clientId, clientSecret } = objectOf(oauth)
-  const folder = '${CLAUDE_PLUGIN_ROOT}'
-  const place = plugin && !path.isAbsolute(String(cwd ?? '')) ? path.posix.join(folder, String(cwd ?? '')) : cwd
+  const at = String(cwd ?? '')
+  const place = plugin && !at.startsWith(PLUGIN) && !path.isAbsolute(at) ? path.posix.join(PLUGIN, at) : cwd
   const connector = connectorOf(name, {
     ...Object.fromEntries(Object.entries(server).filter(([key]) => !CONNECTOR_FIELDS.includes(key))), // named as lost
     ...(url ?? serverUrl
       ? { url: url ?? serverUrl, http_headers: headers, oauth: clientId ? { client_id: clientId, client_secret: clientSecret } : undefined }
-      : { command, args, env: plugin ? { PLUGIN_ROOT: folder, PLUGIN_DATA: '${CLAUDE_PLUGIN_DATA}', ...objectOf(env) } : env, cwd: place }),
+      : { command, args, env: plugin ? { PLUGIN_ROOT: PLUGIN, PLUGIN_DATA: '${CLAUDE_PLUGIN_DATA}', ...objectOf(env) } : env, cwd: place }),
     ...(disabled === true ? { enabled: false } : {}),
   })
   if (plugin) connector.entry = JSON.parse(JSON.stringify(connector.entry).replaceAll('${PLUGIN_', '${CLAUDE_PLUGIN_'))
@@ -40,6 +41,10 @@ const TOOLS: Record<string, string[]> = {
 }
 /** What Antigravity gives an agent that names no tools. */
 const USUAL_TOOLS = ['read_file']
+/** An agent that Antigravity imported keeps the names of Claude Code. */
+const toolsOf = (name: string): string[] | undefined =>
+  Object.hasOwn(TOOLS, name) ? TOOLS[name] : /^([A-Z]|mcp__)/.test(name) ? [name] : undefined
+const CLAUDE_MODEL = /^(haiku|sonnet|opus|claude-)/
 const AGENT_FIELDS = new Set(['name', 'description', 'tools', 'subagent', 'mainAgent'])
 
 export function agentFrom(source: string, fallback: string): Converted {
@@ -48,12 +53,13 @@ export function agentFrom(source: string, fallback: string): Converted {
   const name = fields.text('name')?.trim() || fallback
   const description = fields.text('description')
   const wanted = fields.list('tools') ?? USUAL_TOOLS
-  const unknown = wanted.filter((tool) => tool !== '*' && !Object.hasOwn(TOOLS, tool))
-  const tools = [...new Set(wanted.flatMap((tool) => Object.hasOwn(TOOLS, tool) ? TOOLS[tool]! : []))]
-  const lost = Object.keys(all).filter((key) => !AGENT_FIELDS.has(key) && !(key === 'model' && all.model === 'inherit'))
+  const unknown = wanted.filter((tool) => tool !== '*' && !toolsOf(tool))
+  const tools = [...new Set(wanted.flatMap((tool) => toolsOf(tool) ?? []))]
+  const model = CLAUDE_MODEL.test(String(all.model)) ? all.model : undefined
+  const lost = Object.keys(all).filter((key) => !AGENT_FIELDS.has(key) && !(key === 'model' && (model || all.model === 'inherit')))
   return {
     name, description,
-    text: declared({ name, ...(description ? { description } : {}), ...(wanted.includes('*') ? {} : { tools: tools.join(', ') }) }, body(source)),
+    text: declared({ name, ...(description ? { description } : {}), ...(wanted.includes('*') ? {} : { tools: tools.join(', ') }), ...(model ? { model } : {}) }, body(source)),
     notes: [
       ...(unknown.length ? [`Comes without the tools ${unknown.join(', ')}: Bridge has none with such names`] : []),
       ...(lost.length ? [`Comes without ${lost.join(', ')}: these are settings of Antigravity`] : []),
@@ -75,20 +81,45 @@ export function ruleFrom(source: string): Converted {
   }
 }
 
-const MANIFESTS = ['plugin.json', '.antigravity-plugin/plugin.json']
 const CLAUDE_MANIFEST = '.claude-plugin/plugin.json'
-
-/** One that was imported from Claude Code may have its form already. */
-export const isClaudeForm = (folder: string): boolean => fs.existsSync(path.join(folder, CLAUDE_MANIFEST))
+const MANIFESTS = ['plugin.json', '.antigravity-plugin/plugin.json', CLAUDE_MANIFEST]
 
 export function pluginManifest(folder: string): Json {
-  const file = [CLAUDE_MANIFEST, ...MANIFESTS].map((name) => path.join(folder, name)).find((one) => fs.existsSync(one))
+  const file = MANIFESTS.map((name) => path.join(folder, name)).find((one) => fs.existsSync(one))
   return file ? readJsonObject(file) : {}
 }
 
-const serversOf = (folder: string): Array<[string, ReturnType<typeof connectorOf>]> =>
-  Object.entries(objectOf(readJsonObject(path.join(folder, 'mcp_config.json')).mcpServers))
-    .flatMap(([name, server]) => isObject(server) ? [[name, connectorFrom(name, server, true)]] : [])
+/** An import writes the whole path of the plugin's folder into its servers. */
+function relocated<T>(value: T, folder: string): T {
+  if (Array.isArray(value)) return value.map((one) => relocated(one, folder)) as T
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, relocated(one, folder)])) as T
+  if (typeof value !== 'string') return value
+  const plain = (text: string) => process.platform === 'win32' ? text.replaceAll('\\', '/').toLowerCase() : text
+  const at = plain(value).indexOf(plain(folder))
+  const rest = value.slice(at + folder.length)
+  return (at < 0 || /^[\w.-]/.test(rest) ? value : value.slice(0, at) + PLUGIN + rest.replaceAll('\\', '/')) as T
+}
+
+interface Setting { type: 'string'; title: string; description?: string; sensitive: true; required: true }
+/** The servers of a plugin, and what a person fills in for them. */
+function serversOf(folder: string, home = folder): { servers: Array<[string, ReturnType<typeof connectorOf>]>; settings: Record<string, Setting> } {
+  const settings: Record<string, Setting> = {}
+  const servers: Array<[string, ReturnType<typeof connectorOf>]> = []
+  for (const [name, server] of Object.entries(objectOf(readJsonObject(path.join(folder, 'mcp_config.json')).mcpServers))) {
+    if (!isObject(server)) continue
+    let text = JSON.stringify(relocated(server, home))
+    for (const { name: key, title, description } of Array.isArray(server.variables) ? server.variables.filter(isObject) : []) {
+      if (typeof key !== 'string') continue
+      put(settings, key, { type: 'string', title: String(title ?? key), ...(description ? { description } : {}), sensitive: true, required: true })
+      text = text.replaceAll(`\${${key}}`, `\${user_config.${key}}`)
+    }
+    servers.push([name, connectorFrom(name, JSON.parse(text) as Json, true)])
+  }
+  return { servers, settings }
+}
+
+/** It is off until a person fills these in and turns it on. */
+export const asksForSettings = (folder: string): boolean => Object.keys(serversOf(folder).settings).length > 0
 
 const markdownIn = async (folder: string): Promise<string[]> =>
   (await fs.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => []))
@@ -107,22 +138,26 @@ export const agentName = (file: string): string =>
 
 /** What is different in Bridge about a plugin. */
 export async function pluginNotes(folder: string): Promise<string[]> {
-  if (isClaudeForm(folder)) return []
+  const { servers, settings } = serversOf(folder)
   return [...new Set([
     ...(fs.existsSync(path.join(folder, 'hooks.json')) ? ['Comes without its hooks: they are written for the calls of Antigravity'] : []),
-    ...serversOf(folder).flatMap(([name, { notes }]) => notes.map((note) => `${name}: ${note}`)),
+    ...(Object.keys(settings).length ? [`Asks for ${Object.keys(settings).join(', ')} again: enter them in its settings`] : []),
+    ...servers.flatMap(([name, { notes }]) => notes.map((note) => `${name}: ${note}`)),
     ...(await declarations(folder)).flatMap(([file, { notes }]) => notes.map((note) => `${path.basename(file)}: ${note}`)),
   ])]
 }
 
 /** Gives a copy of a plugin the form of Claude Code. */
-export async function intoClaudeForm(copy: string): Promise<void> {
-  if (isClaudeForm(copy)) return
-  const { name, version, description } = pluginManifest(copy)
+export async function intoClaudeForm(copy: string, from: string): Promise<void> {
+  const { name, version, description, dependencies } = pluginManifest(copy)
+  const { servers, settings } = serversOf(copy, from)
   const mcpServers: Json = {}
-  for (const [server, { entry }] of serversOf(copy)) put(mcpServers, server, entry)
+  for (const [server, { entry }] of servers) put(mcpServers, server, entry)
   for (const [file, { text }] of await declarations(copy)) await fs.promises.writeFile(file, text)
   await fs.promises.mkdir(path.join(copy, '.claude-plugin'), { recursive: true })
   await fs.promises.writeFile(path.join(copy, CLAUDE_MANIFEST),
-    JSON.stringify({ name, version, description, ...(Object.keys(mcpServers).length ? { mcpServers } : {}) }, null, 2))
+    JSON.stringify({
+      name, version, description, dependencies,
+      ...(Object.keys(settings).length ? { userConfig: settings } : {}), ...(servers.length ? { mcpServers } : {}),
+    }, null, 2))
 }

@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { SourceList } from '@kamin/bridge-contracts/extension-source'
 import { antigravityHome, bridgeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
-import { agentFrom, agentName, connectorFrom, intoClaudeForm, pluginManifest, pluginNotes, ruleFrom } from './antigravity-form'
+import { agentFrom, agentName, asksForSettings, connectorFrom, intoClaudeForm, pluginManifest, pluginNotes, ruleFrom } from './antigravity-form'
 import { findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, pages, written, type Place } from './files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
@@ -15,8 +15,8 @@ import { findPlugins } from './plugins'
 type Failed = (file: string, error: unknown) => void
 
 export const antigravityFolders = (): SourceFolder[] => {
-  const { config, app } = antigravityHome()
-  return [{ root: config, kinds: { skills: 'skill' } }, { root: app, kinds: { skills: 'skill' } }]
+  const { config, app, shared } = antigravityHome()
+  return [config, app, shared].map((root) => ({ root, kinds: { skills: 'skill' } }))
 }
 
 /** It shares its folder with Gemini CLI, which may be there alone. */
@@ -87,7 +87,8 @@ async function pluginLists(choices: Json, failed: Failed): Promise<{ installed: 
       const { version } = pluginManifest(installPath)
       const id = `${entry.name}@${MARKETPLACE}`
       put(plugins, id, [{ scope: 'user', installPath, ...(version ? { version } : {}) }])
-      put(enabledPlugins, id, objectOf(field(choices, entry.name)).enabled !== false)
+      const chosen = objectOf(field(choices, entry.name)).enabled
+      put(enabledPlugins, id, typeof chosen === 'boolean' ? chosen : !asksForSettings(installPath))
     } catch (error) { failed(installPath, error) }
   }
   return { installed: { version: 2, plugins }, enabledPlugins }

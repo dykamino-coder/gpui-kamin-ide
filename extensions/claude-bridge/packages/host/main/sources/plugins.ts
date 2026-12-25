@@ -31,7 +31,7 @@ export interface PluginFiles {
     /** What is different about the plugin in Bridge. */
     notes(folder: string): Promise<string[]>
     /** Changes a copy of it into the form of Claude Code. */
-    change(copy: string): Promise<void>
+    change(copy: string, from: string): Promise<void>
   }
 }
 
@@ -78,7 +78,7 @@ async function copyFiles(id: string, from: string, { root, form }: PluginFiles):
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
-  await copyTree(from, to, form?.change)
+  await copyTree(from, to, form && ((copy) => form.change(copy, from)))
   return to
 }
 

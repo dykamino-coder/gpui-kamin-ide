@@ -25,6 +25,7 @@ beforeEach(() => {
   put('.gemini/config/skills/deploy/SKILL.md', '---\nname: deploy\ndescription: Deploys\n---\nDeploy')
   put('.gemini/config/skills/deploy/server.mjs', '')
   put('.gemini/skills/deploy/SKILL.md', 'The older deploy')
+  put('.agents/skills/common/SKILL.md', 'For every program')
   put('.gemini/config/global_workflows/release.md', '---\ndescription: Releases\n---\nRelease it')
   put('.gemini/config/agents/reviewer/agent.md', '---\nname: reviewer\ndescription: Reviews\nsubagent: true\ntools: [read_file, run_command, draw]\nmodel: pro\n---\nReview it.\n')
   put('.gemini/config/agents/finder.md', '---\nname: finder\ndescription: "Finds: things"\nmodel: inherit\n---\nFind it.\n')
@@ -53,7 +54,7 @@ it('lists what there is, what is off there, and what has no place in Bridge', as
   const { items: all, stays, unreadable } = await listSource('antigravity')
   expect(unreadable).toEqual([])
   expect(Object.fromEntries(all.map(({ kind, name, off }) => [`${kind} ${name}`, off ? 'off' : 'on']))).toEqual({
-    'plugin desk': 'on', 'plugin chair': 'off', 'skill deploy': 'on', 'command release': 'on', 'agent reviewer': 'on', 'agent finder': 'on',
+    'plugin desk': 'on', 'plugin chair': 'off', 'skill deploy': 'on', 'skill common': 'on', 'command release': 'on', 'agent reviewer': 'on', 'agent finder': 'on',
     'rule style': 'on', 'rule tone': 'on', 'rule rare': 'off', 'rule GEMINI': 'on', 'instructions AGENTS.md': 'on',
     'connector tracker': 'on', 'connector docs': 'off', 'connector wiki': 'on', 'connector older': 'on',
   })
@@ -126,6 +127,37 @@ it('gives a plugin the form that Bridge runs', async () => {
   })
   expect(text(`${folder}/agents/clerk.md`)).toContain('tools: Write')
   expect((await listEnabledInstalledPlugins({})).map(({ installPath }) => installPath)).toEqual([at(folder)])
+})
+
+it('brings one that Antigravity had imported from Claude Code, with the paths and names it left in it', async () => {
+  const kit = '.gemini/config/plugins/kit'
+  put(`${kit}/plugin.json`, { name: 'kit', version: '3.0.0' })
+  put(`${kit}/.claude-plugin/plugin.json`, { name: 'kit', version: '3.0.0', hooks: './hooks/hooks.json' })
+  put(`${kit}/hooks.json`, { guard: { PreToolUse: [] } })
+  put(`${kit}/server.mjs`, '')
+  put(`${kit}/mcp_config.json`, { mcpServers: {
+    local: { command: 'node', args: [path.join(at(kit), 'server.mjs')], cwd: at(kit) },
+    web: {
+      url: 'https://kit.example.invalid/mcp', headers: { Authorization: 'Bearer ${KIT_KEY}' },
+      variables: [{ name: 'KIT_KEY', title: 'Key', description: 'The key of the service' }],
+    },
+  } })
+  put(`${kit}/agents/tester.md`, '---\nname: tester\ndescription: Tests\ntools: Read, Bash\nmodel: haiku\n---\nTest.\n')
+  expect((await items()).get('plugin kit')).toMatchObject({ off: true, notes: [
+    'Comes without its hooks: they are written for the calls of Antigravity', 'Asks for KIT_KEY again: enter them in its settings',
+  ] })
+  await bring('plugin kit')
+  const folder = '.kbridge/plugins/cache/antigravity/kit/kit'
+  const manifest = json(`${folder}/.claude-plugin/plugin.json`)
+  expect(manifest).not.toHaveProperty('hooks')
+  expect(manifest).toMatchObject({
+    userConfig: { KIT_KEY: { type: 'string', title: 'Key', description: 'The key of the service', sensitive: true } },
+    mcpServers: {
+      local: { args: ['${CLAUDE_PLUGIN_ROOT}/server.mjs'], workingDirectory: '${CLAUDE_PLUGIN_ROOT}' },
+      web: { headers: { Authorization: 'Bearer ${user_config.KIT_KEY}' } },
+    },
+  })
+  expect(text(`${folder}/agents/tester.md`)).toBe('---\nname: tester\ndescription: Tests\ntools: Read, Bash\nmodel: haiku\n---\n\nTest.\n')
 })
 
 it('is found where there is Antigravity, not where Gemini CLI is alone, and not in the image of Bridge', () => {

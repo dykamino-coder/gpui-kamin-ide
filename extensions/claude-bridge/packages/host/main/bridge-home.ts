@@ -53,16 +53,19 @@ export const antigravityHome = (home = os.homedir()) => {
   const root = path.join(home, '.gemini')
   const config = path.join(root, 'config')
   const app = path.join(root, 'antigravity-cli')
+  const shared = path.join(home, '.agents')
   return {
     root,
     config,
     /** What only its command line has. */
     app,
+    /** What several programs read. */
+    shared,
     settings: path.join(app, 'settings.json'),
     /** Which plugins are off. */
     choices: path.join(config, 'config.json'),
     connectors: [path.join(config, 'mcp_config.json'), path.join(app, 'mcp_config.json')],
-    skills: [path.join(config, 'skills'), path.join(app, 'skills'), path.join(root, 'skills')],
+    skills: [path.join(config, 'skills'), path.join(app, 'skills'), path.join(root, 'skills'), path.join(shared, 'skills')],
     agents: path.join(config, 'agents'),
     rules: path.join(config, 'rules'),
     /** Saved prompts that a slash calls. */
