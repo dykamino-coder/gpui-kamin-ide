@@ -98,6 +98,34 @@ it('reports a missing row only after a pass since the idle point found none', as
   expect(h.states('lost').at(-1)).toBe('uncertain')
 })
 
+it('closes a message as delivered when its row comes after the warning', async () => {
+  const h = fixture()
+  h.queue.submit('late', 'stored late')
+  await vi.advanceTimersByTimeAsync(5_500)
+  h.passReachedEnd()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(h.states('late').at(-1)).toBe('uncertain')
+  h.queue.transcript([prompt('row-late', 'stored late')])
+  expect(h.frames.findLast((frame) => frame.id === 'late')).toMatchObject({
+    state: 'read',
+    uuid: 'row-late',
+    warning: undefined,
+    actions: [],
+  })
+})
+
+it('leaves a warning its sender dismissed closed', async () => {
+  const h = fixture()
+  h.queue.submit('closed', 'stored late')
+  await vi.advanceTimersByTimeAsync(5_500)
+  h.passReachedEnd()
+  await vi.advanceTimersByTimeAsync(200)
+  h.queue.action('closed', 'dismiss')
+  const before = h.frames.length
+  h.queue.transcript([prompt('row-late', 'stored late')])
+  expect(h.frames.slice(before)).toEqual([])
+})
+
 it('gives a text that still stands in the composer back before the next message wipes it', async () => {
   const order: string[] = []
   const h = fixture({

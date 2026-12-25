@@ -13,7 +13,7 @@ import { agyProcessStarted } from './antigravity-forget'
 import { withGatewayViewport } from './antigravity-gateway-viewport'
 import { prepareAntigravityHome } from './antigravity-home'
 import { AntigravityHookEvents } from './antigravity-hook-events'
-import { AGY_STEER_KEY, LateSteer } from './antigravity-late-steer'
+import { LateSteer } from './antigravity-late-steer'
 import { AGY_PERMISSION_MODES } from './antigravity-launch-modes'
 import { controlAntigravityMode, observeAntigravityMode, releaseAntigravityMode } from './antigravity-mode-control'
 import { AntigravityModelReadiness } from './antigravity-model-readiness'
@@ -166,7 +166,7 @@ function connectTerminal(chat: AntigravityChat, session: PtySession, parts: Part
   chat.control = new SessionCliControl(session, undefined, undefined, {
     holdQueue: true,
     inputScreen: screen,
-    steering: { key: AGY_STEER_KEY, wait: () => footer.wait(0, true), takeBack: () => lateSteer.takeBack() },
+    steering: { key: lateSteer.key, wait: () => footer.wait(0, true), takeBack: () => lateSteer.takeBack() },
     repaint: () => footer.repaintNow(),
     programStatusApp: 'antigravity',
     promptWait: (since, turnEnded) => {

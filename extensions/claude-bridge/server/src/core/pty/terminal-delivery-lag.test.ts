@@ -67,7 +67,7 @@ function lateCli() {
   } as unknown as PtySession
   const late = new LateSteer(screen, (keys) => session.pty.write(keys))
   const repaint = vi.fn()
-  const steering = { key: AGY_STEER_KEY, wait: () => undefined, takeBack: () => late.takeBack() }
+  const steering = { key: late.key, wait: () => undefined, takeBack: () => late.takeBack() }
   const queue: CliSubmissions = new CliSubmissions(
     session,
     terminalDelivery(
@@ -163,6 +163,21 @@ it('sends a message as the next turn when the turn ends between its paste and th
   await h.read()
   await vi.advanceTimersByTimeAsync(200)
   await h.read()
+  expect(h.entered).toEqual(['one more thing'])
+})
+
+it('presses Enter when the turn is known to be over by the time the text shows', async () => {
+  const h = lateCli()
+  h.cli.turn = true
+  h.turn(true)
+  h.queue.submit('late', 'one more thing')
+  await vi.advanceTimersByTimeAsync(2_500)
+  h.cli.turn = false
+  h.turn(false)
+  await h.read()
+  await vi.advanceTimersByTimeAsync(100)
+  await h.read()
+  expect(h.written).toEqual(['\x15', paste('one more thing'), '\r'])
   expect(h.entered).toEqual(['one more thing'])
 })
 

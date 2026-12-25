@@ -37,6 +37,10 @@ export class LateSteer {
     this.unsubscribe = screen.subscribe(() => this.check())
   }
 
+  /** What sends the text that stands in the composer now: a turn known to be
+   *  over cannot take it, and what agy does with the steer key then is not known. */
+  readonly key = (): string => (this.ended ? '\r' : AGY_STEER_KEY)
+
   /** Every write to the CLI. Any other key than the steer's means the composer is no longer as the steer left it. */
   input(data: string): void {
     if (data.startsWith('\x1b]') || isTerminalResponseInput(data)) return

@@ -5,12 +5,16 @@ export function composerText(line) {
   return line.length > 80 ? '[Pasted text #1]' : line
 }
 
-// Decode one key at a time so CSI markers can span PTY reads. A bracketed
+// Decode one key at a time so CSI markers can span PTY reads and Alt+M can share one with other keys. A bracketed
 // paste is one edit, including internal line breaks, and never presses Enter.
 export function composerInput() {
   let escape = ''
   let paste = null
   return (char, line, cursor) => {
+    if (escape === '\x1b' && char === 'm' && paste === null) {
+      escape = ''
+      return '\x1bm'
+    }
     if (escape === '\x1b' && char !== '[' && char !== 'O') escape = ''
     if (escape) {
       escape += char

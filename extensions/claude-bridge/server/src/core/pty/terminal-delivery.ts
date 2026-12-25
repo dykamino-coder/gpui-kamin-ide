@@ -13,6 +13,7 @@ import type { PtySession } from '../types/pty'
 import type { CliControlOptions } from './cli-control-options'
 import type { SubmissionTransport } from './cli-submissions'
 import type { InputSurface } from './terminal-input-screen'
+import type { SubmitKey } from './session-input-guard'
 import { sessionInputAllowed, submitWithdrawableText } from './session-input-coordinator'
 
 const BLOCKED = 'Waiting for the CLI permission dialog before sending the immediate clarification.'
@@ -39,7 +40,7 @@ export function terminalDelivery(
     id: string | undefined,
     text: string,
     ended: (sent: boolean, boundary?: InputSurface) => void,
-    submitKey?: string,
+    submitKey?: SubmitKey,
   ) => {
     let over = false
     const withdraw = submitWithdrawableText(session, {
