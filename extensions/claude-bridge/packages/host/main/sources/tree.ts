@@ -51,10 +51,25 @@ async function requireSpace(folder: string, bytes: number): Promise<void> {
   if (free < bytes + SPARE_BYTES) throw new Error(`Not enough disk space: ${megabytes(bytes)} to copy, ${megabytes(free)} free`)
 }
 
+/** Beside a new copy: the one it replaces, and the place of both in Bridge's folder. */
+const REPLACED = '.replaced'
+const PLACE = '.place'
 const incoming = () => path.join(bridgeHome().root, 'incoming')
 
-/** What an interrupted transfer left. */
-export const clearIncoming = (): Promise<void> => fs.promises.rm(incoming(), { recursive: true, force: true })
+/** Removes what an interrupted transfer left. Of a copy that it had taken away
+ *  and not replaced yet there is no other: that one goes back to its place first. */
+export async function clearIncoming(): Promise<void> {
+  const folder = incoming()
+  const names = fs.existsSync(folder) ? await fs.promises.readdir(folder) : []
+  for (const name of names.filter((one) => one.endsWith(PLACE))) {
+    const taken = path.join(folder, name.slice(0, -PLACE.length) + REPLACED)
+    const to = path.join(bridgeHome().root, await fs.promises.readFile(path.join(folder, name), 'utf8'))
+    if (!fs.existsSync(taken) || fs.existsSync(to)) continue
+    await fs.promises.mkdir(path.dirname(to), { recursive: true })
+    await fs.promises.rename(taken, to)
+  }
+  await fs.promises.rm(folder, { recursive: true, force: true })
+}
 
 /** Copies a file or a folder and puts it in the place of `to`. */
 export async function copyTree(from: string, to: string): Promise<void> {
@@ -70,14 +85,18 @@ export async function copyTree(from: string, to: string): Promise<void> {
       await fs.promises.copyFile(full, target)
     }
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
-    const replaced = `${part}.replaced`
+    const replaced = part + REPLACED
     const had = fs.existsSync(to)
-    if (had) await fs.promises.rename(to, replaced)
+    if (had) {
+      await fs.promises.writeFile(part + PLACE, path.relative(bridgeHome().root, to))
+      await fs.promises.rename(to, replaced)
+    }
     try { await fs.promises.rename(part, to) } catch (error) {
       if (had) await fs.promises.rename(replaced, to)
       throw error
     }
     await fs.promises.rm(replaced, { recursive: true, force: true })
+    await fs.promises.rm(part + PLACE, { force: true })
   } finally {
     await fs.promises.rm(part, { recursive: true, force: true })
   }
