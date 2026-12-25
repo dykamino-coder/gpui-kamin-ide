@@ -45,8 +45,10 @@ spinner" class is one of these copies diverging from (1) (§10).
   them; during a replay none goes by size. `requestJsonlReplay` from the webview never reaches the
   server: the host re-sends its newest 4 500 cached rows in 150-row IPC chunks,
   then status, tree and the cached streaming stub.
-- **Older pages.** `loadOlderPage(beforePos)` → server `readHistoryPage`
-  (≤200 records before `beforePos`; `nextPos` = oldest returned `_pos`); offline
+- **Older pages.** `loadOlderPage(beforePos)` → server `readChatPage`
+  (≤200 records before `beforePos`; `nextPos` = oldest returned `_pos`). It reads
+  on past the CLI's own records and leaves out what the chat left with /rewind;
+  offline
   it reads the mirror. The mirror only receives tagged rows; live rows are tagged,
   so it follows the live session (older servers: it lagged by the whole session).
 
