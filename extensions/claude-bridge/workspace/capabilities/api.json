@@ -3026,6 +3026,17 @@
     }
   },
   {
+    "id": "api:onExtensionProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:extensions:progress"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
     "id": "api:onExtensionsChanged",
     "status": "supported-in-browser-host",
     "provider": "routes",

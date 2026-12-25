@@ -54,6 +54,7 @@
   {"id":"event:permission-resolved","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/client/host/mcp-permission.ts":1,"packages/contracts/page-events.ts":1,"packages/host/main/tabs/tab-questions.ts":1}},
   {"id":"event:plugin-hooks:awaiting-approval","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/sync/hook-approvals.ts":1}},
   {"id":"event:plugin-hooks:reviewed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/sync/hook-approvals.ts":1}},
+  {"id":"event:extensions:progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/extensions.ts":1}},
   {"id":"event:extensions:changed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/extensions.ts":1}},
   {"id":"event:plugins:compatibility-changed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/compatibility.ts":1}},
   {"id":"event:plugins:browse-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/handlers-browse.ts":1}},

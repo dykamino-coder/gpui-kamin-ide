@@ -79,7 +79,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
 | `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
 | `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
-| `extensions.install(source, { replace?, onProgress? })`, `extensions.update(id)`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:folder`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
+| `extensions.install(source, { replace?, onProgress? })`, `extensions.update(id, { onProgress? })`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:folder`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -254,6 +254,19 @@ embedding deployment decides what persists by what it mounts.
   A skill can have 2048 files and 4 MB of text. A broken archive or a refused
   folder leaves nothing on the host. A script that does all this is in
   `examples/install-extension.ts` of the repository.
+
+  From a Git repository the host downloads it itself, with `ref` for a branch, a
+  tag or a commit and `path` for one folder:
+
+  ```ts
+  await client.extensions.install({ git: 'https://github.com/owner/repository', ref: 'main', path: 'plugins/lint' })
+  ```
+
+  Only https addresses are taken, and none with a name or a token in it: Git on
+  the host signs in by its own settings. No hook of Git runs, and links that lead
+  out of the repository are left out. `onProgress` tells percent here. A plugin
+  shows its `repository` with the commit in the list, and `update(id)` takes the
+  newest commit of the same `ref`; a skill is only replaced by another install.
 
   Changes run one after another and answer with the extension as it is then.
   `server` says whether the Bridge server took it: `accepted`, `failed` with the reason,

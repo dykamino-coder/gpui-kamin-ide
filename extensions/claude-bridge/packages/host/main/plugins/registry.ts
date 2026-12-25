@@ -75,7 +75,7 @@ export class PluginRegistry {
     this.enabled = Object.fromEntries(pluginSwitches())
   }
 
-  async stage(name: string, marketplace: string, version: string, source: string, sourceRevision?: string): Promise<string> {
+  async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository }: Pick<InstalledRow, 'repository'> & { revision?: string } = {}): Promise<string> {
     const parent = cacheParent(name, marketplace)
     const from = await fs.promises.realpath(source)
     if (!(await fs.promises.stat(from)).isDirectory()) throw new Error('Expected a plugin directory')
@@ -97,6 +97,7 @@ export class PluginRegistry {
       scope: previous?.scope ?? 'user', installPath: dir, version,
       ...(previous?.projectPath ? { projectPath: previous.projectPath } : {}),
       ...(sourceRevision ? { sourceRevision } : {}),
+      ...(repository ? { repository } : {}),
       installedAt: previous?.installedAt || now, lastUpdated: now,
     }]
     this.staged.add(key)

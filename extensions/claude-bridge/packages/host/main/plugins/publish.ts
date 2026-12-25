@@ -1,5 +1,6 @@
 import { readJsonObject } from '../json-settings'
 import path from 'path'
+import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
 import { changePlugins } from './registry'
 import { ownedCache } from './cache-paths'
 import { findPluginManifest, marketplaceFiles } from './manifest-file'
@@ -15,6 +16,8 @@ export interface PluginInstall {
   refuse?: (id: string) => void
   /** The commit the source is from, when it was downloaded. */
   revision?: string
+  /** Where to look for a newer one, for a plugin of no marketplace. */
+  repository?: GitPlace
   update?: { revision: string; manifest: Record<string, unknown> }
 }
 
@@ -45,7 +48,7 @@ export function publishPlugin(input: PluginInstall) {
     const activate = (preserveEnabled ? data.enabled[key] : undefined)
       ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
-    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision ?? input.revision)
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision: update?.revision ?? input.revision, repository: input.repository })
     data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }
   })

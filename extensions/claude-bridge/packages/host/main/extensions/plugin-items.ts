@@ -72,6 +72,7 @@ export function pluginItems(files: readonly PluginFiles[], around: PluginSurroun
       id: `plugin/${id}`, kind: 'plugin', name: plugin.name, from: 'user', enabled,
       ...(plugin.description ? { description: plugin.description } : {}),
       ...(plugin.version === 'unknown' ? {} : { version: plugin.version }),
+      ...(plugin.repository ? { repository: plugin.repository } : {}),
       contents: plugin.counts,
       ...pluginEngines(reported, engines, commands + skills + mcpServers + lspServers),
       problems: [

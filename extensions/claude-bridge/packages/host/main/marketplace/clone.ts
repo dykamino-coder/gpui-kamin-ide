@@ -23,6 +23,7 @@ export interface CloneResult {
 
 export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Promise<CloneResult> {
   assertValidName(name, 'marketplace name')
+  if (name === 'local') throw new Error('The name "local" stands for plugins of no marketplace. Give this one another name.')
   if (Object.hasOwn(knownMarketplaces(), name)) throw new Error('Marketplace already registered')
   if (typeof rawInput !== 'string') throw new Error('Invalid repository input')
   const input = rawInput.trim()

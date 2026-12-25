@@ -25,6 +25,8 @@ export interface ExtensionItem {
   from: 'user' | 'project' | `plugin:${string}`
   description?: string
   version?: string
+  /** A plugin installed from a repository: `update` takes the newest commit of `ref`. */
+  repository?: GitPlace & { commit: string }
   enabled: boolean
   /** What a plugin holds. Those of a plugin that is on are items of their own too. */
   contents?: PluginContentCounts
@@ -44,6 +46,20 @@ export interface ExtensionList {
   unreadable: Array<{ kinds: ExtensionKind[]; error: string }>
 }
 
+/** Where something lies in Git. A token never belongs here: Git on the host signs in itself. */
+export interface GitPlace {
+  /** Its https address, without a name or a token in it. */
+  git: string
+  /** A branch, a tag or a commit; none: the newest commit of the main branch. */
+  ref?: string
+  /** The folder in the repository. */
+  path?: string
+}
+/** `extensions:progress`: how much of a repository has arrived. `of`: the address of the
+ *  install or the id of the update, as this client gave it. Of one folder of a
+ *  repository only the end is told: Git does not say how large it is. */
+export interface DownloadProgress { of: string; percent: number }
+
 /** What to install for the person. */
 export type ExtensionSource =
   /** A plugin of a marketplace this host knows. */
@@ -51,6 +67,8 @@ export type ExtensionSource =
   | { connector: Omit<ExternalMcpServerConfig, 'id' | 'enabled'> }
   /** A plugin or a skill as a folder sent over `extensions:folder`: the id that `begin` gave. */
   | { folder: string }
+  /** A plugin or a skill in a Git repository. */
+  | GitPlace
   /** One text file. The name of a command can hold folders: `git/undo`. */
   | { skill: ExtensionText }
   | { agent: ExtensionText }

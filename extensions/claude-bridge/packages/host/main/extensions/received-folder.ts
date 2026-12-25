@@ -1,4 +1,4 @@
-// A folder that a client sent: what it is, and where its own files begin.
+// A folder that came to this host: what it is, and where its own files begin.
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -36,6 +36,18 @@ export class ReceivedFolders {
       return await use(folder)
     } finally {
       await fs.promises.rm(path.dirname(folder), { recursive: true, force: true })
+    }
+  }
+
+  /** An empty folder for what this host downloads itself. It goes when `use` ends. */
+  async lend<T>(use: (folder: string) => Promise<T>): Promise<T> {
+    await this.dropStale()
+    await fs.promises.mkdir(this.base, { recursive: true, mode: 0o700 })
+    const folder = await fs.promises.mkdtemp(path.join(this.base, '.download-'))
+    try {
+      return await use(folder)
+    } finally {
+      await fs.promises.rm(folder, { recursive: true, force: true })
     }
   }
 

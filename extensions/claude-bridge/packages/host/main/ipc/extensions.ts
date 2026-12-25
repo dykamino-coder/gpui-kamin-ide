@@ -39,9 +39,10 @@ export function registerExtensionsIPC(context: ExtensionsContext): () => void {
     },
     sync: () => forceSync(context),
   })
-  ipcMain.handle('extensions:install', (_event: IpcMainInvokeEvent, source: ExtensionSource, options?: ExtensionInstallOptions) =>
-    operations.install(source, options))
-  ipcMain.handle('extensions:update', (_event: IpcMainInvokeEvent, id: string) => operations.update(id))
+  const arriving = ({ sender }: IpcMainInvokeEvent, of: string) => (percent: number) => emitPageEvent(sender, 'extensions:progress', { of, percent })
+  ipcMain.handle('extensions:install', (event: IpcMainInvokeEvent, source: ExtensionSource, options?: ExtensionInstallOptions) =>
+    operations.install(source, options, 'git' in source ? arriving(event, source.git) : undefined))
+  ipcMain.handle('extensions:update', (event: IpcMainInvokeEvent, id: string) => operations.update(id, arriving(event, id)))
   ipcMain.handle('extensions:enable', (_event: IpcMainInvokeEvent, id: string) => operations.enable(id))
   ipcMain.handle('extensions:disable', (_event: IpcMainInvokeEvent, id: string) => operations.disable(id))
   ipcMain.handle('extensions:remove', (_event: IpcMainInvokeEvent, id: string) => operations.remove(id))
