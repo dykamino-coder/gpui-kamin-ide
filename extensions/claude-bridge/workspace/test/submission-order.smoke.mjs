@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { firstConversation } from './fixtures/host-read.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
+import { heldFrames, waitReturned } from './fixtures/refused-send.mjs'
 
 test('an idle Codex send precedes a fast answer before and after the receipt', { timeout: 45000 }, async t => {
   const fixture = await previewFixture(t, { conversations: true })
@@ -11,6 +12,7 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   t.after(() => browser.close())
   const page = await browser.newPage()
   page.setDefaultTimeout(8000)
+  const frames = await heldFrames(page)
   await fixture.openPage(page)
   await page.getByRole('button', { name: 'No folder session', exact: true }).click()
   const tab = await firstConversation(page, 8000)
@@ -25,15 +27,18 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   const input = page.locator('#prompt-input')
   // A hook can reject a submission before the CLI ever changes its activity.
   // No further readiness event is guaranteed. The next send must still work.
-  await input.fill('refuse-this')
-  await input.press('Enter')
-  const refused = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'refuse-this')
-  send({ type: 'session:submission', id: refused.submissionId, state: 'cancelled',
-    rejected: true, text: refused.data, warning: 'Hook refused', restore: { text: refused.data, attachments: [] } })
-  await page.waitForFunction(() => {
-    const state = window.bridgeCmd.state()
-    return state.promptReady && !state.busy && document.querySelector('#prompt-input')?.value === 'refuse-this'
-  })
+  // The second time the page is busy: the refusal waits behind the answers to
+  // its own saves, so its clear of the input is still on the way.
+  for (const [text, busy] of [['refuse-this', false], ['refuse-busy', true]]) {
+    if (busy) frames.hold()
+    await input.fill(text)
+    await input.press('Enter')
+    const refused = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === text)
+    send({ type: 'session:submission', id: refused.submissionId, state: 'cancelled',
+      rejected: true, text, warning: 'Hook refused', restore: { text, attachments: [] } })
+    if (busy) await frames.releaseAfter('"returned"')
+    await waitReturned(page, text)
+  }
   await input.fill('hello-early')
   await input.press('Enter')
   const submitted = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'hello-early')
