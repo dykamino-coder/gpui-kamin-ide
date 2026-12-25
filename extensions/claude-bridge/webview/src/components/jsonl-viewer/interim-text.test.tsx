@@ -4,8 +4,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
-import { foldAssistantEntries } from '../../signals/merge-assistant'
-import { groupChatSegment, separateThinkingRows, foldTurnSteps } from '@kamin/bridge-client/chat-view'
+import { foldTurnSteps, groupChatSegment, joinAnswers, separateThinkingRows } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from './JsonlEntry'
 
 const root = document.createElement('div')
@@ -87,7 +86,7 @@ describe('Claude progress between tool calls', () => {
     const entries = [prompt, ...progress('first', 'summarized', 'The build passed.'),
       ...progress('next', 'updates', 'Checking the client.'), ...progress('last', 'summarized', 'Found a missing handler.'),
       row('reply', [text('Fixed.')])]
-    const stored = joined ? foldAssistantEntries(entries) : entries
+    const stored = joined ? joinAnswers(entries) : entries
     const original = JSON.stringify(stored)
     show(stored, true)
     const expected = ['The build passed.', 'Checking the client.', 'Found a missing handler.', 'Fixed.']
@@ -103,7 +102,7 @@ describe('Claude progress between tool calls', () => {
   it.each([true, false])('keeps the reasoning before a note, and reasoning alone, inside steps (store joined: %s)', joined => {
     const entries = [prompt, thought('both', 'summarized', 'Weighing two ways'), ...progress('both', 'summarized', 'Taking the first way.'),
       thought('alone', 'summarized', 'Only thinking'), row('alone-tool', [tool('alone')], 'alone'), row('answer', [text('Done.')])]
-    show(joined ? foldAssistantEntries(entries) : entries)
+    show(joined ? joinAnswers(entries) : entries)
     expect(prose()).toEqual(['Taking the first way.', 'Done.'])
     expect(root.querySelectorAll('.assistant-progress')).toHaveLength(1)
     expand()

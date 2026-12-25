@@ -35,7 +35,7 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
   if (!held) return
   replaceWindowWithSegment(tabId, held.window)
   appendJsonlEntries(tabId, held.arrivedRows())
-  for (const [id, entry] of held.streams) showStream(tabId, entry, id)
+  for (const entry of held.streams.values()) showStream(tabId, entry)
 }
 
 /** Wipes a tab's transcript for a new one; the tab then owes a refill. */
