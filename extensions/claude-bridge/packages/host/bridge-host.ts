@@ -127,6 +127,12 @@ export class BridgeHost extends PageHost {
     this.notices?.update()
   }
 
+  /** Whether the person can see the chat in a page that is shown and gets its events. */
+  setChatVisible(webview: vscode.Webview, visible: boolean): void {
+    this.views.coverChat(webview, !visible)
+    this.notices?.update()
+  }
+
   /** The handlers behind the pages' calls. */
   private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine }: BridgeHostOptions): void {
     const { configStore, tabManager: tabs, mcpManager: connectors } = this

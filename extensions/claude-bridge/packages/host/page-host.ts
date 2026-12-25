@@ -46,7 +46,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** Each chat's draft and the way a refused message goes back into it. */
   protected drafts?: NativeDrafts
   private readonly event: { sender: WebContents }
-  private readonly views = new AttachedViews()
+  protected readonly views = new AttachedViews()
   private readonly transport: ViewTransport
   private readonly feed: ViewFeed
   private readonly invokes: PageInvokes
@@ -113,7 +113,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (visible) void this.flushDeferredReplies(webview)
     this.feed.setVisible(webview, visible)
   }
-  protected chatVisible(): boolean { return this.views.chats().some(view => this.feed.isVisible(view) && !this.feed.isStalled(view)) }
+  protected chatVisible(): boolean { return this.views.chats(true).some(view => this.feed.isVisible(view) && !this.feed.isStalled(view)) }
 
   flushDeferredReplies(webview: vscode.Webview): Promise<void> {
     return this.invokes.flush(webview)

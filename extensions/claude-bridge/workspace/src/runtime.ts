@@ -173,6 +173,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
             snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
             return
           }
+          if (frame.kind === 'send' && frame.channel === 'workspace:chat-visible') { host.setChatVisible(webview, frame.args[0] !== false); return }
           // A network client names only drafts of the tabs this workspace has.
           if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update') &&
               (typeof frame.args[0] !== 'string' || !sessions.getConnection(frame.args[0]))) throw new Error('Unknown draft session')

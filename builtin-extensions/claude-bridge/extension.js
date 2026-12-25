@@ -72927,9 +72927,13 @@ var AttachedViews = class {
   all() {
     return this.attached.keys();
   }
-  /** The pages that show a transcript. */
-  chats() {
-    return [...this.attached].filter(([, page]) => page.role === "chat").map(([view]) => view);
+  /** The pages that show a transcript; `uncovered`: whose chat no other panel of the page covers. */
+  chats(uncovered = false) {
+    return [...this.attached].filter(([, page]) => page.role === "chat" && !(uncovered && page.chatCovered)).map(([view]) => view);
+  }
+  coverChat(view, covered) {
+    const page = this.attached.get(view);
+    if (page) page.chatCovered = covered;
   }
   has(view) {
     return this.attached.has(view);
@@ -74294,7 +74298,7 @@ var PageHost = class {
     this.feed.setVisible(webview, visible);
   }
   chatVisible() {
-    return this.views.chats().some((view) => this.feed.isVisible(view) && !this.feed.isStalled(view));
+    return this.views.chats(true).some((view) => this.feed.isVisible(view) && !this.feed.isStalled(view));
   }
   flushDeferredReplies(webview) {
     return this.invokes.flush(webview);
@@ -77891,6 +77895,11 @@ var BridgeHost = class extends PageHost {
   }
   setWebviewVisible(webview, visible) {
     super.setWebviewVisible(webview, visible);
+    this.notices?.update();
+  }
+  /** Whether the person can see the chat in a page that is shown and gets its events. */
+  setChatVisible(webview, visible) {
+    this.views.coverChat(webview, !visible);
     this.notices?.update();
   }
   /** The handlers behind the pages' calls. */
