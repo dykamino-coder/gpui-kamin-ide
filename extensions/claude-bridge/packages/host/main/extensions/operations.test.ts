@@ -115,10 +115,10 @@ it('writes a skill, an agent and a command', async () => {
 
 it('leaves the files of a failed replacement as they were', async () => {
   await operations.install({ skill: { name: 'tidy', text: 'First' } })
-  const rename = fs.renameSync
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+  const rename = fs.promises.rename
+  vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
     if (String(to).endsWith('tidy') && !String(from).endsWith('-old')) throw new Error('EBUSY')
-    rename(from, to)
+    await rename(from, to)
   })
   await expect(operations.install({ skill: { name: 'tidy', text: 'Second' } }, { replace: true })).rejects.toThrow('EBUSY')
   expect(home.text('.kbridge/skills/tidy/SKILL.md')).toContain('First')
@@ -207,6 +207,28 @@ it('refuses a folder that is nothing to install, and keeps none of it', async ()
   expect(left()).toEqual([])
   expect(fs.existsSync(home.at('.kbridge/skills'))).toBe(false)
   expect((await operations.install({ skill: { name: 'after', text: 'Fine' } })).item).toMatchObject({ enabled: true })
+})
+
+it('keeps an upload that waits for a longer change, also for one that fails', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    for (const [name, ends] of [['first', () => ({ ok: true })], ['second', () => { throw new Error('gone') }]] as const) {
+      let end = () => {}
+      sync.mockImplementationOnce(() => new Promise<void>((resolve) => { end = resolve }).then(ends))
+      const longer = operations.install({ command: { name: `slow-${name}`, text: 'Wait' } }).catch((error: Error) => error.message)
+      await vi.waitFor(() => expect(sync).toHaveBeenCalled())
+      const waiting = operations.install(await send(name, { 'SKILL.md': 'Do' }))
+      vi.advanceTimersByTime(600_000)
+      await new Promise(setImmediate)
+      end()
+      expect((await waiting).item).toMatchObject({ id: `skill/${name}`, enabled: true })
+      if (name === 'second') expect(await longer).toBe('gone')
+      sync.mockClear()
+    }
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(left()).toEqual([])
 })
 
 it('removes what a host that stopped left, once it is a day old', async () => {
