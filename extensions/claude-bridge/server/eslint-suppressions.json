@@ -202,11 +202,6 @@
       "count": 2
     }
   },
-  "src/core/proxy/native-mitm.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/proxy/streaming-settings.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

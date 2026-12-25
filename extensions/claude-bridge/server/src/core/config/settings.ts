@@ -189,7 +189,7 @@ export async function setSetting(key: SettingKey, value: string | null): Promise
   // Invalidate downstream caches that snapshot the values at startup.
   if (key === 'caCert') {
     try {
-      const { resetExtraTrustRoots } = await import('../proxy/native-mitm')
+      const { resetExtraTrustRoots } = await import('../proxy/upstream-pool')
       resetExtraTrustRoots()
       const { configureOutboundTls } = await import('../proxy/outbound-tls')
       configureOutboundTls(getSetting('caCert'))
@@ -208,7 +208,7 @@ export async function resetSettings(): Promise<void> {
   const d = await getDb()
   await d.run('DELETE FROM settings')
   for (const key of Object.keys(c)) delete c[key]
-  const { resetExtraTrustRoots } = await import('../proxy/native-mitm')
+  const { resetExtraTrustRoots } = await import('../proxy/upstream-pool')
   resetExtraTrustRoots()
   const { configureOutboundTls } = await import('../proxy/outbound-tls')
   configureOutboundTls(getSetting('caCert'))
