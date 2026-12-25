@@ -13,7 +13,8 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: {
     if (ipc.handlers.get(channel) === fn) ipc.handlers.delete(channel)
   },
 } }))
-import { askUserQuestion, cancelTabQuestions, disposeUiTools, enterPlanMode, exitPlanMode, setupUiTools } from './ui-tools'
+import { cancelTabQuestions } from './question-cards'
+import { askUserQuestion, disposeUiTools, enterPlanMode, exitPlanMode, setupUiTools } from './ui-tools'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import type { McpResult } from '../tool-result'
 

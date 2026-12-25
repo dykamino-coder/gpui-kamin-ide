@@ -3,6 +3,7 @@
 // session and task owner they belong to, their delivery (directly, through the
 // durable executor, or through the results outbox) and what a session change
 // does to them. The host runs the tools and shows the activity (McpCallsPort).
+import { CALL_SESSION_ENDED } from '@kamin/bridge-contracts/call-end'
 import type { McpCall, McpCallsPort, McpExecutor, McpOutcome } from './mcp-types.js'
 import { receiveMcpFrame } from './mcp-frames.js'
 
@@ -135,7 +136,7 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
   abandon(requestId: string): void {
     const call = this.calls.get(requestId)
     if (!call) return
-    call.controller?.abort()
+    call.controller?.abort(CALL_SESSION_ENDED)
     // Closed by the connection, not by the person: an automatic reason.
     this.permissions.get(requestId)?.('disconnected')
     // The executor must still save the actual outcome after its process exits.
