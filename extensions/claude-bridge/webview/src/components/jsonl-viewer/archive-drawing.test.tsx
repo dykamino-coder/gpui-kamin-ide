@@ -14,6 +14,8 @@ const bridge = vi.hoisted(() => ({
   },
 }))
 const drawnRows = vi.hoisted(() => [] as string[])
+/** What one row costs, in ms. */
+const clock = vi.hoisted(() => ({ now: 0, row: 0 }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 // As pure as the real one: a row whose entry stays the same is not drawn again.
 vi.mock('./JsonlEntry', async () => {
@@ -21,6 +23,7 @@ vi.mock('./JsonlEntry', async () => {
   return {
     JsonlEntry: memo(({ entry }: { entry: { uuid: string } }) => {
       drawnRows.push(entry.uuid)
+      clock.now += clock.row
       return <>{entry.uuid}</>
     }),
   }
@@ -59,6 +62,8 @@ const drawAll = (cursor: number) => {
 beforeEach(() => {
   frames = []
   drawnRows.length = 0
+  clock.row = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => clock.now)
   vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn))
   vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('IntersectionObserver', class {
@@ -74,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root))
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   dropSegmentIndex(TAB)
 })
 
@@ -108,6 +114,21 @@ it('starts with the rows next to the reader below the page', () => {
   expect(drawnRows).toHaveLength(8)
 })
 
+it('starts a page with as many rows as a frame of the page before could draw', () => {
+  clock.row = 20
+  read(5000, 4000)
+  expect(drawnRows, 'nothing is known about the rows yet').toHaveLength(8)
+  drawAll(5000)
+  drawnRows.length = 0
+  read(4000, 3000)
+  expect(drawnRows, 'the task that receives the page draws one slow row').toHaveLength(1)
+  clock.row = 0
+  drawAll(4000)
+  expect(drawnRows).toHaveLength(ROWS)
+  drawnRows.length = 0
+  read(3000, 2000)
+  expect(drawnRows, 'rows are fast again').toHaveLength(8)
+})
 it('draws no row of the shown pages again when an older page arrives', () => {
   read(5000, 4000)
   drawAll(5000)

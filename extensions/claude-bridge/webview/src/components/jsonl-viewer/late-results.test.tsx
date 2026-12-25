@@ -21,7 +21,7 @@ import { ownResults } from './row-results'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabActivity } from '../../signals/ui'
 import { appendJsonlEntries, clearJsonlEntries } from '../../signals/jsonl'
-import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
+import { setTurnStepsMode } from '../../signals/turn-steps'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 
 const TAB = 'tab-late'
@@ -46,7 +46,7 @@ beforeEach(() => {
   storage.clear()
   order = 0
   engine = undefined
-  resetTurnStepsState()
+  setTurnStepsMode('folded')
   clearJsonlEntries(TAB)
   tabs.value = [{ id: TAB, label: 'Chat', status: 'connected' } as never]
   activeTabId.value = TAB
@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root))
   tabActivity.value = new Map()
-  resetTurnStepsState()
+  setTurnStepsMode('folded')
 })
 
 const question = { questions: [{ question: 'Which color do you want?', options: [{ label: 'Red' }, { label: 'Green' }] }] }
