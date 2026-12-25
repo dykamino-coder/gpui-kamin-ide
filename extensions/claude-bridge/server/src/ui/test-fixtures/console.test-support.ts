@@ -89,6 +89,7 @@ export const xterm = {
     clear() {}
     dispose = vi.fn()
     reset = vi.fn()
+    focus = vi.fn()
     selectAll = vi.fn()
     write = vi.fn((_text: string, done?: () => void) => done?.())
     onData(callback: (data: string) => void) {

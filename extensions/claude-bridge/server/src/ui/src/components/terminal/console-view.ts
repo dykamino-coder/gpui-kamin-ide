@@ -50,6 +50,8 @@ export interface ConsoleView {
   clear(done: () => void): void
   /** Fits the terminal into its box. */
   fit(): ConsoleSize
+  /** The keyboard goes to the terminal. */
+  focus(): void
   /** Hears each time the page is shown again. */
   onShown(listener: () => void): () => void
   dispose(): void
@@ -102,6 +104,7 @@ export async function openConsoleView(
         done()
       }),
     fit,
+    focus: () => term.focus(),
     onShown(listener) {
       const changed = () => page.visibilityState === 'visible' && listener()
       page.addEventListener('visibilitychange', changed)

@@ -36,6 +36,7 @@ vi.mock('./console-view', () => ({
   openConsoleView: async () => ({
     write: () => {},
     clear: (done: () => void) => done(),
+    focus: () => {},
     fit: () => ({ cols: 80, rows: 24 }),
     onShown: () => () => {},
     dispose: () => {},

@@ -117,6 +117,8 @@ export class ServerConsole {
 
   private connect(view: ConsoleView, launch: ConsoleLaunch): void {
     this.set({ status: 'connecting' })
+    // Each run was asked for by a button, which would keep the keyboard.
+    view.focus()
     this.connection = new ConsoleConnection(view, launch, {
       opened: () => this.set({ status: 'connected' }),
       output: () => this.current.value.hasOutput || this.set({ hasOutput: true }),

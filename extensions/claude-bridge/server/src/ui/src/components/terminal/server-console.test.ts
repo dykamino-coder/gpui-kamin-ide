@@ -91,6 +91,15 @@ it('waits for the xterm parser queue before resetting and opening the next socke
   expect(state().status).toBe('connecting')
 })
 
+it('takes the keyboard when it runs something, not when it is only shown or emptied', async () => {
+  await vi.dynamicImportSettled()
+  expect(browser.term.focus).not.toHaveBeenCalled()
+  run('first')
+  expect(browser.term.focus).toHaveBeenCalledOnce()
+  terminal.exit()
+  expect(browser.term.focus).toHaveBeenCalledOnce()
+})
+
 it('an exit during that wait cancels the launch', async () => {
   await vi.dynamicImportSettled()
   const drain = holdParser()
