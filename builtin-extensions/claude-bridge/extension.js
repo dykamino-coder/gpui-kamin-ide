@@ -5423,7 +5423,7 @@ function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files3 = PUBLI
     }
   };
 }
-var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, EXTENSION_MAX_FILES, EXTENSION_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
+var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, EXTENSION_MAX_FILES, EXTENSION_MAX_BYTES, EXTENSION_LEFT_OUT, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
 var init_component_limits = __esm({
   "../packages/contracts/component-limits.ts"() {
     "use strict";
@@ -5434,6 +5434,7 @@ var init_component_limits = __esm({
     COMPONENT_MAX_BYTES = 4 * 1024 * 1024;
     EXTENSION_MAX_FILES = 16e3;
     EXTENSION_MAX_BYTES = 128 * 1024 * 1024;
+    EXTENSION_LEFT_OUT = [".git", "__pycache__"];
     PUBLICATION_RESOURCE_BYTES = 6 * 1024 * 1024;
     PUBLICATION_RESOURCE_FILES = 16e3;
     CATALOG_MAX_BYTES = 2 * SYNC_MAX_BODY_BYTES;
@@ -63877,6 +63878,7 @@ var import_path21 = __toESM(require("path"), 1);
 var import_fs17 = __toESM(require("fs"), 1);
 var import_path20 = __toESM(require("path"), 1);
 var import_node_crypto16 = require("node:crypto");
+init_component_limits();
 init_move_folder();
 init_bridge_home();
 init_own_files();
@@ -63947,7 +63949,7 @@ function ownedCache(name, market, target) {
 
 // ../packages/host/main/plugins/registry.ts
 init_installed();
-var skip = /* @__PURE__ */ new Set(["node_modules", ".git", "__pycache__", ".venv"]);
+var skip = new Set(EXTENSION_LEFT_OUT);
 async function copyTree(source, destination) {
   const pending6 = [{ source, destination }];
   const batch = [];
@@ -63965,7 +63967,7 @@ async function copyTree(source, destination) {
       const from = import_path20.default.join(dir.source, entry.name);
       const to = import_path20.default.join(dir.destination, entry.name);
       if (entry.isDirectory()) pending6.push({ source: from, destination: to });
-      else if (entry.isFile() || entry.isSymbolicLink() && (await import_fs17.default.promises.stat(from)).isFile()) {
+      else if (entry.isFile() || entry.isSymbolicLink() && (await import_fs17.default.promises.stat(from).catch(() => null))?.isFile()) {
         batch.push({ from, to });
         if (batch.length === 16) await flush();
       }
@@ -68405,6 +68407,7 @@ init_effective_manifest();
 init_manifest_file();
 init_marketplace_file();
 init_json_file();
+init_component_resources();
 init_plugin_files();
 async function countPluginContents(pluginDir, { marketplaceRoot, declared: entry } = {}) {
   const counts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 };
@@ -68458,7 +68461,7 @@ async function filesOf3(root, refs, accept, deep = true) {
     const below = [];
     for (const entry of await import_fs29.default.promises.readdir(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (deep) below.push(walk2(import_path32.default.join(dir, entry.name)));
+        if (deep && !skipComponentDirectory(entry.name)) below.push(walk2(import_path32.default.join(dir, entry.name)));
       } else if (entry.isFile() && accept(entry.name)) files3.add(import_path32.default.join(dir, entry.name));
     }
     await Promise.all(below);

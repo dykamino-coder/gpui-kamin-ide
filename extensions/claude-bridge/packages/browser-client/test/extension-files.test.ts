@@ -28,9 +28,15 @@ test('a zip arrives as its files, without what systems add', async () => {
   const archive = zip({ 'tidy/': '', 'tidy/SKILL.md': 'Clean', 'tidy/a\\b.txt': ['stored', { stored: true }], '__MACOSX/tidy/._SKILL.md': 'x', 'tidy/node_modules/x/i.js': 'x', 'tidy/link': ['/etc/passwd', { mode: 0o120777 }] })
   const seen: number[] = []
   assert.equal(await sendExtension({ zip: new File([archive], 'tidy-main.zip') }, send, ({ done, total }) => seen.push(done / total)), 'folder-1')
-  assert.deepEqual([...files], [['tidy/SKILL.md', 'Clean'], ['tidy/a/b.txt', 'stored']])
+  assert.deepEqual([...files], [['tidy/SKILL.md', 'Clean'], ['tidy/a/b.txt', 'stored'], ['tidy/node_modules/x/i.js', 'x']])
   assert.deepEqual(requests[0], { op: 'begin', name: 'tidy-main' })
   assert.equal(seen.at(-1), 1)
+})
+
+test('a path loses its empty and dot parts, and one that leads out goes to the host as it is', async () => {
+  const { files, send } = host()
+  await sendExtension({ zip: zip({ './skills/x/SKILL.md': 'Do', 'a//b/./c.txt': 'c', '../out.txt': 'o' }) }, send)
+  assert.deepEqual([...files.keys()], ['skills/x/SKILL.md', 'a/b/c.txt', '../out.txt'])
 })
 
 test('a picked folder keeps its name, and a large file goes in parts', async () => {

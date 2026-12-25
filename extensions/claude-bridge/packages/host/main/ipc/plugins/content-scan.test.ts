@@ -33,6 +33,14 @@ it.each(['plugin.json', '.claude-plugin/plugin.json'])('reads %s once per operat
   expect(preview.hooks).toEqual([{ event: 'PreToolUse', matcher: 'Read', type: 'command', summary: 'echo ok' }])
 })
 
+it('does not count what the dependencies of a plugin bring', async () => {
+  for (const place of ['skills/own', 'skills/own/node_modules/dep']) {
+    fs.mkdirSync(path.join(root, place), { recursive: true })
+    fs.writeFileSync(path.join(root, place, 'SKILL.md'), 'Do')
+  }
+  expect(await countPluginContents(root)).toMatchObject({ skills: 1 })
+})
+
 it.each(['{', '{"hooks":{}}'])('continues from incomplete manifest %s to local declarations', async text => {
   fs.writeFileSync(path.join(root, '.claude-plugin/plugin.json'), text)
   fs.writeFileSync(path.join(root, 'hooks.json'), JSON.stringify({ hooks }))

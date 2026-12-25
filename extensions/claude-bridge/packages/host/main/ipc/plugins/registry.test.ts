@@ -224,14 +224,19 @@ it('rolls back registry and staged files if the settings replacement fails', asy
   expect(fs.readdirSync(path.join(home, '.kbridge/plugins/cache/local/two'))).toEqual([])
 })
 
-it('keeps the previous copy on a failed batch and skips nested dependencies', async () => {
+it('keeps the previous copy on a failed batch, and the dependencies that a plugin brings', async () => {
   const source = fixture('test')
-  put(path.join(source, 'lib/node_modules/unused/file.json'), {})
+  put(path.join(source, 'lib/node_modules/used/file.json'), {})
+  put(path.join(source, 'lib/__pycache__/made.json'), {})
+  put(path.join(source, '.git/config.json'), {})
+  fs.symlinkSync(path.join(home, 'nowhere'), path.join(source, 'lib/node_modules/gone'), 'junction')
   put(path.join(source, 'lib/tool.json'), { keep: true })
   await call('install', 'test', 'local', source)
   const before = read(installed)
   const previous = before.plugins['test@local'][0].installPath
-  expect(fs.readdirSync(path.join(previous, 'lib'))).toEqual(['tool.json'])
+  expect(fs.readdirSync(path.join(previous, 'lib')).sort()).toEqual(['node_modules', 'tool.json'])
+  expect(fs.readdirSync(path.join(previous, 'lib/node_modules'))).toEqual(['used'])
+  expect(fs.existsSync(path.join(previous, '.git'))).toBe(false)
   vi.spyOn(fs.promises, 'copyFile').mockRejectedValueOnce(new Error('Copy failed'))
   await expect(call('install', 'test', 'local', source)).rejects.toThrow('Copy failed')
   expect(read(installed)).toEqual(before)

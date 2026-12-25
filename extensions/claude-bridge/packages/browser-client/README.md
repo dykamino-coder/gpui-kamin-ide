@@ -250,7 +250,8 @@ embedding deployment decides what persists by what it mounts.
   as `skills` and `agents`) or a skill (`SKILL.md`), also when they lie one folder
   deeper, as in the archive of a repository. Such a plugin gets the id
   `plugin/<name>@local`; to update it, install the new files with `replace`.
-  Up to 16,000 files and 128 MB are taken, without `node_modules` and `.git`.
+  Up to 16,000 files and 128 MB are taken, without `.git`. The `node_modules` of
+  a plugin come along, so its hooks and connectors start from them.
   A skill can have 2048 files and 4 MB of text. A broken archive or a refused
   folder leaves nothing on the host. A script that does all this is in
   `examples/install-extension.ts` of the repository.
