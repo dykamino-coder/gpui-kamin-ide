@@ -36,15 +36,17 @@ it('never displays unscoped persisted rows during a cold scan', async () => {
 })
 
 it('says why the skills could not be read, also above those read before', async () => {
+  bridge.readSkill.mockResolvedValue('Body')
   bridge.listSkills.mockRejectedValueOnce(new Error('The folder is locked'))
   await act(async () => { render(<SkillsPanel />, container) })
   const alert = () => container.querySelector('[role=alert]')?.textContent
-  expect(alert()).toContain('Could not load: The folder is locked')
+  await vi.waitFor(() => expect(alert()).toContain('Could not load: The folder is locked'))
   expect(container.textContent).not.toContain('No skills')
 
   bridge.listSkills.mockResolvedValueOnce(rows)
   await act(async () => { container.querySelector<HTMLElement>('[role=alert] button')!.click() })
-  expect(alert()).toBeUndefined()
+  await vi.waitFor(() => expect(alert()).toBeUndefined())
+  await vi.waitFor(() => expect(container.textContent).toContain('/first'))
   await click('/first')
   bridge.deleteSkill.mockResolvedValue(undefined)
   bridge.listSkills.mockRejectedValueOnce(new Error('KBridge did not answer in time'))
