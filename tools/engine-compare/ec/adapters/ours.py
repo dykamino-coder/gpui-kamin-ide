@@ -36,7 +36,7 @@ BOUNDS_PLAN = ('ours: one engine_bench process per page and class runs every pha
 # 2: CPU = all threads over the frame window minus the capture window; 3: one process per page (cold in the plan),
 # quiet windows converge instead of refusing, steady memory = window median, scroll fresh check first + last step;
 # 4: adaptive series (stable_mad); 5: frame minus the capture's GPU wait on a hardware GPU (gpu_wait_ms apart)
-DEF = 'ours-5'
+DEF = 'ours-6'  # 6: private bytes and the empty page
 STABLE_MAD = 0.03  # the series stop rule, the same as the browsers' repeat visits (adapters.Policy.stable)
 
 

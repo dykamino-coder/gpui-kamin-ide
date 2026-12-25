@@ -19,7 +19,7 @@ from .. import winproc as W
 from ..config import CLASSES, file_version
 from . import BLANK
 
-DEF = 'browser-4'  # 4: classify absent S before startup; 3: adaptive repeat visits (adapters.Policy); 2: probe-ec.html (stuck scroll steps skip the MozAfterPaint guard), Servo screenshots
+DEF = 'browser-5'  # 5: private bytes and the empty page; 4: classify absent S before startup; 3: adaptive repeat visits (adapters.Policy); 2: probe-ec.html (stuck scroll steps skip the MozAfterPaint guard), Servo screenshots
 # The probe's MozAfterPaint guard waits 250 ms for a paint; a scroll step that did not move the scroller paints nothing,
 # so its miss is known at once (wrap() recorded it in c.ok). Only that wait changes; every measured frame is the same.
 GUARD = 'setTimeout(function(){if(a===my){a=0;miss++;c.ok.pop();next();}},250);'
