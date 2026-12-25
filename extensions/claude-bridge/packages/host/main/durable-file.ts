@@ -40,7 +40,8 @@ export function readJsonFile(file: string): unknown {
     throw new UnreadableStateError(file, error)
   }
   // An editor on Windows may put a byte order mark before the text.
-  try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch (error) { throw new UnreadableStateError(file, error) }
+  // The parser quotes the text around the error, and a file may hold secrets.
+  try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch { throw new UnreadableStateError(file, new Error('it is not valid JSON')) }
 }
 
 /** Moves an unreadable file aside (kept as evidence) so a later write cannot

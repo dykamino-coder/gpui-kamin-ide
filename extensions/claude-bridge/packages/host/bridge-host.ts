@@ -15,6 +15,7 @@ import { registerHooksIPC } from './main/ipc/hooks'
 import { registerLogsIPC } from './main/ipc/logs'
 import { registerMarketplaceIPC } from './main/ipc/marketplaces'
 import { registerMcpIPC } from './main/ipc/mcp'
+import { registerSourcesIPC } from './main/ipc/sources'
 import { registerMonitorsIPC } from './main/ipc/monitors'
 import { registerPluginsIPC } from './main/ipc/plugins'
 import { registerSessionsIPC } from './main/ipc/sessions'
@@ -134,6 +135,7 @@ export class BridgeHost extends PageHost {
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
     })
     registerMonitorsIPC()
+    registerSourcesIPC()
     const reloadPlugins = registerPluginsIPC({
       reloadPluginRuntime: this.plugins.reload, compatibility: { config, servers: () => connectors.getServers() },
     })

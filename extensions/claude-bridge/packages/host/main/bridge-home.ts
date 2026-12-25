@@ -37,6 +37,13 @@ export const claudeHome = (home = os.homedir()) => ({
 /** Bridge's own files. */
 export const bridgeHome = () => {
   const files = filesOf(process.env.KBRIDGE_HOME || path.join(os.homedir(), '.kbridge'), 'credentials.json')
-  /** Plugins a marketplace takes from repositories of their own. */
-  return { ...files, pluginSources: path.join(files.plugins, 'sources') }
+  return {
+    ...files,
+    /** Plugins a marketplace takes from repositories of their own. */
+    pluginSources: path.join(files.plugins, 'sources'),
+    /** In the form of Claude Code's file: `mcpServers` and, by folder, `projects`. */
+    connectors: path.join(files.root, 'mcp.json'),
+    /** What was brought from other programs (sources/ledger.ts). */
+    sources: path.join(files.root, 'sources.json'),
+  }
 }

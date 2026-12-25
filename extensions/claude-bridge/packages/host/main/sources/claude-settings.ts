@@ -1,0 +1,128 @@
+// What Bridge uses of the settings of Claude Code: hooks, the status line, the
+// tools and files denied to the agent, and the switch that turns all hooks off.
+import { isDeepStrictEqual } from 'node:util'
+import { bridgeHome } from '../bridge-home'
+import { readOwn, writeOwn } from '../own-files'
+import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { ledInto, movedPaths } from './moved-paths'
+
+const changeSettings = (change: (settings: Json) => void): void => {
+  const settings = readOwn('settings')
+  change(settings)
+  writeOwn('settings', settings)
+}
+
+interface OneHook { event: string; matcher?: string; handler: Json }
+
+function* hooksOf(hooks: unknown): Generator<OneHook> {
+  for (const [event, groups] of Object.entries(objectOf(hooks))) {
+    if (!Array.isArray(groups)) continue
+    for (const group of groups) {
+      for (const handler of Array.isArray(group?.hooks) ? group.hooks : [])
+        if (isObject(handler)) yield { event, matcher: typeof group.matcher === 'string' ? group.matcher : undefined, handler }
+    }
+  }
+}
+
+/** Without eplaced, when it is given. */
+function addHook({ event, matcher, handler }: OneHook, replaced?: Json): void {
+  changeSettings((settings) => {
+    const hooks = settings.hooks ??= {}
+    if (!isObject(hooks)) throw new Error('Expected a hooks object in settings.json')
+    const groups = field(hooks, event) ?? []
+    if (!Array.isArray(groups)) throw new Error(`Expected a list of ${event} hooks in settings.json`)
+    for (const group of groups) {
+      const at = Array.isArray(group?.hooks) ? group.hooks.findIndex((one: unknown) => isDeepStrictEqual(one, replaced)) : -1
+      if (replaced && at >= 0 && group.matcher === matcher) {
+        group.hooks[at] = handler
+        return
+      }
+    }
+    const last = groups.at(-1)
+    if (last && last.matcher === matcher && Array.isArray(last.hooks)) last.hooks.push(handler)
+    else groups.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [handler] })
+    put(hooks, event, groups)
+  })
+}
+
+const whatRuns = (handler: Json): string =>
+  [handler.command ?? handler.url ?? handler.prompt ?? handler.tool, ...(Array.isArray(handler.args) ? handler.args : [])].filter(Boolean).join(' ')
+
+function findHooks({ mark, taken }: Context, theirs: Json): Found[] {
+  const markOf = ({ event, matcher, handler }: OneHook) => mark([event, matcher, handler])
+  const own = new Map([...hooksOf(readOwn('settings').hooks)].map((hook) => [markOf(hook), hook]))
+  const there = new Map([...hooksOf(theirs.hooks)].map((hook) => [markOf(hook), hook]))
+  // A hook has no name, so a changed one looks like another. It is the changed
+  // one when a brought hook for the same event and tools is there no longer.
+  const gone = Object.entries(taken).flatMap(([key, { theirs: id, ours }]) =>
+    key === `hook/${id}` && !there.has(id) && own.has(ours) ? [{ id, ours, hook: own.get(ours)! }] : [])
+  const found = new Map<string, Found>()
+  for (const [id, hook] of there) {
+    const kept = taken[`hook/${id}`]
+    const at = kept || own.has(id) ? -1 : gone.findIndex((one) => one.hook.event === hook.event && one.hook.matcher === hook.matcher)
+    const before = at < 0 ? undefined : gone.splice(at, 1)[0]
+    found.set(id, {
+      kind: 'hook', id, theirs: id,
+      name: hook.matcher ? `${hook.event} · ${hook.matcher}` : hook.event,
+      description: whatRuns(hook.handler),
+      ...ledInto(hook.handler),
+      off: theirs.disableAllHooks === true || undefined,
+      ours: own.has(id) ? id : kept && own.has(kept.ours) ? kept.ours : before?.ours,
+      was: before?.id,
+      take() {
+        const moved = { ...hook, handler: movedPaths(hook.handler) }
+        addHook(moved, before?.hook.handler)
+        return markOf(moved)
+      },
+    })
+  }
+  return [...found.values()]
+}
+
+/** `/path` in a rule for files starts at the folder of its settings file, which is another one now. */
+const movedRule = (rule: string): string => rule.replace(/^((?:Read|Grep|Glob|Edit|Write|NotebookEdit|MultiEdit)\(!?)\/(?!\/)/, '$1~/.claude/')
+
+function findDenied({ mark }: Context, theirs: Json): Found[] {
+  const listOf = (settings: Json): string[] => {
+    const deny = objectOf(settings.permissions).deny
+    return Array.isArray(deny) ? deny.filter((rule): rule is string => typeof rule === 'string' && !!rule.trim()) : []
+  }
+  const rules = listOf(theirs)
+  if (!rules.length) return []
+  const own = listOf(readOwn('settings'))
+  const whole = mark(rules)
+  const missing = (have: string[]) => rules.map(movedRule).filter((rule) => !have.includes(rule))
+  return [{
+    kind: 'setting', id: 'permissions.deny', name: 'Denied tools and files', description: rules.join(', '), theirs: whole,
+    ours: missing(own).length ? (own.length ? mark(own) : undefined) : whole,
+    take() {
+      // Bridge's own rules stay: dropping one would allow what it denies.
+      changeSettings((settings) => {
+        const have = listOf(settings)
+        settings.permissions = { ...objectOf(settings.permissions), deny: [...have, ...missing(have)] }
+      })
+      return whole
+    },
+  }]
+}
+
+function findValue({ mark }: Context, theirs: Json, id: string, name: string, description: string): Found[] {
+  const value = theirs[id]
+  if (value === undefined || value === false) return []
+  const own = readOwn('settings')[id]
+  return [{
+    kind: 'setting', id, name, description, ...ledInto(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
+    take() {
+      const moved = movedPaths(value)
+      changeSettings((settings) => { settings[id] = moved })
+      return mark(moved)
+    },
+  }]
+}
+
+export const findSettings = (context: Context, theirs: Json): Found[] => [
+  ...findHooks(context, theirs),
+  ...findDenied(context, theirs),
+  ...findValue(context, theirs, 'statusLine', 'Status line', whatRuns(objectOf(theirs.statusLine))),
+  ...findValue(context, theirs, 'disableAllHooks', 'All hooks turned off', `No hook runs while this is in ${bridgeHome().settings}`),
+]
