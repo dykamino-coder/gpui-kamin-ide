@@ -133,7 +133,6 @@ describe('plugin harness discovery', () => {
         marketplace: key.slice(at + 1),
         key,
         installPath: `/cache/${key}`,
-        source: 'claude',
       }
     }
     const duplicates = [plugin('sample@zeta'), plugin('sample@alpha')]

@@ -22,7 +22,7 @@ const draft = { event: 'Stop', handler: { type: 'command', command: 'echo done' 
 const invoke = (name: string, ...args: unknown[]) => handlers.get('hooks:' + name)!({}, ...args)
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-hook-config-'))
-  settings = path.join(root, '.claude', 'settings.json')
+  settings = path.join(root, '.kbridge', 'settings.json')
   fs.mkdirSync(path.dirname(settings))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   vi.resetModules()
@@ -143,7 +143,7 @@ it('does not announce a synced review when plugin uploads are disabled', async (
 })
 
 it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', async array => {
-  const dir = path.join(root, '.claude', 'plugins')
+  const dir = path.join(root, '.kbridge', 'plugins')
   fs.mkdirSync(dir)
   const plugin = 'fixture@local'
   fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { [plugin]: true } }))
@@ -160,10 +160,10 @@ it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', 
 
 it('lists the hooks of both project settings files', async () => {
   const cwd = path.join(root, 'project')
-  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true })
+  fs.mkdirSync(path.join(cwd, '.kbridge'), { recursive: true })
   for (const file of ['settings.json', 'settings.local.json']) {
     const hooks = { Stop: [{ hooks: [{ type: 'command', command: file }] }] }
-    fs.writeFileSync(path.join(cwd, '.claude', file), JSON.stringify({ hooks }))
+    fs.writeFileSync(path.join(cwd, '.kbridge', file), JSON.stringify({ hooks }))
   }
   const { hooks } = await invoke('list-all', cwd)
   expect(hooks.map((item: any) => [item.handler.command, item.source.kind])).toEqual([

@@ -5,7 +5,7 @@ import { bridgeHome } from './bridge-home'
 import { SettingsFile } from './settings-file'
 
 const LOST = {
-  settings: 'Turn plugins on or off and set their options again.',
+  settings: 'Turn plugins on or off, set their options and add your hooks again.',
   credentials: 'Enter the secrets of your plugins again.',
   installedPlugins: 'Install again the plugins you added in Bridge.',
   knownMarketplaces: 'Add again the marketplaces you added in Bridge.',

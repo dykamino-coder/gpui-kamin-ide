@@ -141,10 +141,3 @@ it('does not ask the repository again when the installed copy is the pinned comm
   installed()
   expect(await updateInstalledSources(market, 'fixture')).toMatchObject([{ ok: true, revision: sha }])
 })
-
-it('leaves a plugin of Claude Code to Claude Code', async () => {
-  put(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ name: 'tool', source: { source: 'url', url: url() } }] }))
-  put(path.join(root, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'tool@fixture': [{ installPath: root }] } }))
-  expect(await updateInstalledSources(market, 'fixture')).toEqual([{ pluginName: 'tool', ok: true, skipped: 'read-only' }])
-  expect(fs.existsSync(path.join(market, 'plugins'))).toBe(false)
-})

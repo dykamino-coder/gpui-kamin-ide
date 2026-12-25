@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Bridge's list of marketplaces is never replaced with an empty or stale copy,
-// and the one of Claude Code is never written.
+// Bridge's list of marketplaces is never replaced with an empty or stale copy.
 
 let release: (() => void) | undefined
 vi.mock('../lib/git-async', () => ({
@@ -46,23 +45,10 @@ describe('known marketplaces file', () => {
     expect(knownMarketplaces()).toEqual({})
     write('{ half written')
     write({ theirs: entry('theirs') }, '.claude')
-    expect(Object.keys(knownMarketplaces())).toEqual(['theirs'])
+    expect(knownMarketplaces()).toEqual({})
     updateOwnMarketplaces(known => { known.added = entry('added') })
     const kept = readdirSync(dirname(file())).find(name => name.includes('.unreadable-'))!
     expect(readFileSync(join(dirname(file()), kept), 'utf8')).toBe('{ half written')
-  })
-
-  it('shows the marketplaces of Claude Code, and its own where both have one', async () => {
-    const { knownMarketplaces } = await import('./known-store')
-    write({ shared: entry('theirs'), theirs: entry('theirs') }, '.claude')
-    write({ shared: entry('ours') })
-    const known = knownMarketplaces()
-    expect(Object.entries(known).map(([name, { from }]) => [name, from])).toEqual([['shared', 'bridge'], ['theirs', 'claude']])
-    expect(known.shared!.installLocation).toBe(join(home, 'checkouts', 'ours'))
-    write('{ half written', '.claude')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(Object.keys(knownMarketplaces())).toEqual(['shared'])
-    expect(readFileSync(file('.claude'), 'utf8')).toBe('{ half written')
   })
 
   it('is replaced whole: no temporary file is left and a failed write keeps the previous file', async () => {
