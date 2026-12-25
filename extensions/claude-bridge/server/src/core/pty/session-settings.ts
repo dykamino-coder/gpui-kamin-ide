@@ -320,7 +320,7 @@ export function applySyncData(
     // the lifetime of this CLI spawn. Plugin configuration changes require a
     // session restart (same contract as Claude Code's plugin configuration).
     // No snapshot (sync turned off) removes the earlier copy.
-    replaceSkillsOverlay(path.join(settingsDir, '.bridge-plugins'), path.join(userDir, 'plugins'), undefined, reject)
+    replaceSkillsOverlay(path.join(settingsDir, '.bridge-plugins'), snapshot.pluginRoot, undefined, reject)
     // Never mirrored to the global ~/.claude/CLAUDE.md: all tokens of a server share
     // its HOME, and one user's instructions would reach every other session. The
     // CLI reads the synced content from the session's own CLAUDE.md, its cwd.

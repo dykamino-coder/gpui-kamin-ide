@@ -79,7 +79,12 @@ export const serviceContracts: Contract[] = [
   }),
   op('POST', '/api/sync/:tokenId/project', 'Upload project customization files', s.ok, {
     ...sync,
-    body: syncBody.extend({ projectPath: s.str.min(1), rules: fileMap.optional() }),
+    body: syncBody.extend({
+      projectPath: s.str.min(1),
+      rules: fileMap.optional(),
+      userPlugins: z.literal(true).optional(),
+    }),
+    description: 'With `userPlugins` the project has the plugins of the user upload and sends none.',
   }),
   op('POST', '/api/sync/:tokenId/published', 'Ask whether an upload is published already', z.object({ ok: s.bool }), {
     ...sync,

@@ -46,7 +46,9 @@ export function publish<T extends SyncUserData | SyncProjectData>(
       debugLog('[sync] Published', { tokenId: owner, scope, project: projectPath, unchanged: transaction.unchanged })
       const telemetry = skills?.present
         ? recordSkillsSnapshot(owner, scope, projectPath, body!.skills!, skills.changed)
-        : repeatSkillsSnapshot(owner, scope, projectPath)
+        : body && !body.skills
+          ? undefined
+          : repeatSkillsSnapshot(owner, scope, projectPath)
       refreshUserConfigurations(owner, projectPath, telemetry, transaction)
       const { configurationErrors } = transaction
       return c.json({ ok: true, ...(configurationErrors.length ? { configurationErrors } : {}) })

@@ -393,6 +393,7 @@ export interface SyncUserData extends SyncScope {
 export interface SyncProjectData extends SyncScope {
   rules: Record<string, string>
   plugins?: Record<string, SyncPluginData>
+  userPlugins?: true // it has the plugins of the user's upload; `plugins` is absent
   localSettings?: string // the server's part of .claude/settings.local.json
   allowedHooks?: string // {hooks} of both files that the person allowed
   dotClaudeMd?: string // .claude/CLAUDE.md

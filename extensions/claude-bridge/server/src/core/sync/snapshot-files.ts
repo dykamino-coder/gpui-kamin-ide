@@ -46,7 +46,9 @@ async function writeShared(
   const skills = await syncSkillsSnapshot(path.join(root, 'skills'), body.skills, previousSkills)
   await writeFileMap(path.join(root, 'agents'), body.agents ?? {})
   await writeFileMap(path.join(root, 'commands'), body.commands ?? {})
-  await writePluginSnapshots(root, body.plugins ?? {})
+  // Without a list of its own a project has the plugins of the user (userConfigSnapshot).
+  if ('userPlugins' in body && body.userPlugins) await fsp.rm(path.join(root, 'plugins.json'), { force: true })
+  else await writePluginSnapshots(root, body.plugins ?? {})
   await writeOptional(path.join(root, 'settings.json'), body.settings)
   // Both instruction files are kept; the engine of a session decides which one it reads.
   await writeOptional(path.join(root, 'CLAUDE.md'), body.claudeMd)

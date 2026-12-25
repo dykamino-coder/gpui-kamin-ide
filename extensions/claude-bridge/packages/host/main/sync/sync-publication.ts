@@ -40,16 +40,16 @@ function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'syn
 /** From this size on it pays to ask first: one plugin can bring megabytes. */
 const ASK_FROM_CHARS = 64 * 1024
 
-/** Whether the server holds exactly this upload. A server that does not know
- *  the question, or cannot answer it, is sent the content. */
-async function alreadyPublished(target: SyncTarget, body: string, projectPath: string | undefined): Promise<boolean> {
-  if (body.length < ASK_FROM_CHARS) return false
+/** Whether the server holds exactly this upload; undefined from a server that
+ *  does not know the question or could not answer it. */
+async function alreadyPublished(target: SyncTarget, body: string, projectPath: string | undefined): Promise<boolean | undefined> {
   const digest = crypto.createHash('sha256').update(body).digest('hex')
   try {
     const answer = await syncCall(target, 'sync.published', JSON.stringify({ digest, projectPath }))
-    return answer.ok && (answer.data as { ok?: unknown } | null)?.ok === true
+    const ok = answer.ok ? (answer.data as { ok?: unknown } | null)?.ok : undefined
+    return typeof ok === 'boolean' ? ok : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -76,7 +76,7 @@ export function publishSync(
   target: SyncTarget,
   request: { force?: boolean } & (
     | { projectPath?: undefined; collect: (budget: PublicationBudget) => Promise<SyncUserData> }
-    | { projectPath: string; collect: (budget: PublicationBudget) => Promise<SyncProjectData> }
+    | { projectPath: string; collect: (budget: PublicationBudget, everything: boolean) => Promise<SyncProjectData> }
   ),
 ): Promise<SyncResult> {
   const { collect, projectPath, force } = request
@@ -99,18 +99,26 @@ export function publishSync(
 
     // If this update fails, an older success must not suppress the retry.
     published.delete(key)
-    const budget = new PublicationBudget()
     explainHomeSyncOnce(target.base)
-    const collected = await collect(budget)
-    const { enabled, off } = homeSyncSettings() // it may have changed while collecting
-    if (!enabled) return kept(target, user, key, now)
-    const data = withoutDisabled(collected, off)
+    const gather = async (everything = false) => {
+      const budget = new PublicationBudget()
+      const collected = await collect(budget, everything)
+      const { enabled, off } = homeSyncSettings() // it may have changed while collecting
+      return enabled ? { budget, data: withoutDisabled(collected, off) } : undefined
+    }
+    let ready = await gather()
+    if (!ready) return kept(target, user, key, now)
     const scope = user ? 'User' : 'Project'
     try {
-      const body = budget.serialize(data)
-      const resp = await alreadyPublished(target, body, projectPath)
-        ? undefined
-        : await syncCall(target, user ? 'sync.user' : 'sync.project', body)
+      let body = ready.budget.serialize(ready.data)
+      const refers = 'userPlugins' in ready.data
+      const there = refers || body.length >= ASK_FROM_CHARS ? await alreadyPublished(target, body, projectPath) : false
+      if (refers && there === undefined) {
+        ready = await gather(true)
+        if (!ready) return kept(target, user, key, now)
+        body = ready.budget.serialize(ready.data)
+      }
+      const resp = there ? undefined : await syncCall(target, user ? 'sync.user' : 'sync.project', body)
       if (resp && !resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
       published.set(key, now)
       pluginStateChanged('uploaded')

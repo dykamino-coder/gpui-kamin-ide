@@ -50,6 +50,8 @@ export interface SyncUserData {
 export interface SyncProjectData {
   componentSources?: Record<string, string>
   plugins?: Record<string, SyncPluginData>
+  /** This project has the person's own plugins: the server takes them from the user's upload. */
+  userPlugins?: true
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string>
   rules: Record<string, string>

@@ -32,8 +32,8 @@ function home() {
   const bodies: string[] = []
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url, options) => {
-      bodies.push(options.body)
+    vi.fn(async (url, options) => {
+      if (!url.endsWith('/published')) bodies.push(options.body)
       return new Response('{}')
     }),
   )
