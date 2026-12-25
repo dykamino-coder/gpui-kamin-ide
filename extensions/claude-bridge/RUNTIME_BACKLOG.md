@@ -5,7 +5,8 @@
 Release commit `751e0df2d`, published in [kaminide-v1.1.4](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.4). It ships [#2233](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2233). The candidate started eight times of eight with its chat loaded.
 
 - Done: [INC-2026-0177](runtime-issues/INC-2026-0177.md), [INC-2026-0202](runtime-issues/INC-2026-0202.md), [INC-2026-0208](runtime-issues/INC-2026-0208.md), [INC-2026-0209](runtime-issues/INC-2026-0209.md), [INC-2026-0210](runtime-issues/INC-2026-0210.md), [INC-2026-0211](runtime-issues/INC-2026-0211.md), [INC-2026-0212](runtime-issues/INC-2026-0212.md), [INC-2026-0215](runtime-issues/INC-2026-0215.md), [INC-2026-0217](runtime-issues/INC-2026-0217.md), [INC-2026-0218](runtime-issues/INC-2026-0218.md), [INC-2026-0219](runtime-issues/INC-2026-0219.md), [INC-2026-0220](runtime-issues/INC-2026-0220.md), [INC-2026-0221](runtime-issues/INC-2026-0221.md).
-- Delivered, in verify: [INC-2026-0216](runtime-issues/INC-2026-0216.md), [INC-2026-0222](runtime-issues/INC-2026-0222.md), and still [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
+- Delivered and checked on the published 1.1.4: [INC-2026-0216](runtime-issues/INC-2026-0216.md).
+- Delivered, in verify: [INC-2026-0222](runtime-issues/INC-2026-0222.md), and still [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
 - Found in the live round, for 1.1.5: questions and plans after an ordinary restart ([#2279](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2279)) and rules for certain files on Claude.
 - Not checked live: ChatGPT, whose limit is used up until 27 December, and Antigravity, which has no sign-in on the test server.
 
