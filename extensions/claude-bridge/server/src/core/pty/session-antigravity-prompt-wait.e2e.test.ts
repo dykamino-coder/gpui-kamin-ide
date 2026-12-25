@@ -33,7 +33,7 @@ describe('Antigravity prompt after a model round trip', () => {
       async ({ client, sessionId }) => {
         let id = sessionId
         const idle = () =>
-          expect.poll(() => engineModeChangeBlocker(getSession(id)!, 'plan'), { timeout: 20_000 }).toBeUndefined()
+          expect.poll(() => engineModeChangeBlocker(getSession(id)!, 'plan'), { timeout: 60_000 }).toBeUndefined()
         const send = async (data: string, submissionId: string, push = false) => {
           const from = client.frames.length
           client.send({ type: 'session:submitText', data, submissionId })

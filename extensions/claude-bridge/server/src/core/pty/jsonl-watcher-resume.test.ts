@@ -31,10 +31,10 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     dirs.push(dir)
     const resumed = join(dir, `${RESUMED}.jsonl`)
     const cleared = join(dir, `${CLEARED}.jsonl`)
-    writeFileSync(resumed, user('r1', 'history of the resumed chat'))
+    writeFileSync(resumed, user('0000001b-0000-4000-8000-000000000001', 'history of the resumed chat'))
     // The resumed file is older and untouched by the resume itself.
     utimesSync(resumed, new Date(1000), new Date(1000))
-    writeFileSync(cleared, user('c1', '/clear'))
+    writeFileSync(cleared, user('0000000c-0000-4000-8000-000000000001', '/clear'))
     const entries: JsonlEntry[] = []
     const statuses: JsonlStatus[] = []
     const ids: Array<[string, TranscriptSwitchReason | undefined]> = []
@@ -68,7 +68,9 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     expect(ids).toEqual([[RESUMED, 'resume']])
     // The client is told to drop the cleared view and receives the old history.
     expect(statuses[0]).toMatchObject({ status: 'watching', filePath: resumed, compacted: true })
-    await expect.poll(() => entries.some((e) => e.uuid === 'r1'), { timeout: 5000 }).toBe(true)
+    await expect
+      .poll(() => entries.some((e) => e.uuid === '0000001b-0000-4000-8000-000000000001'), { timeout: 5000 })
+      .toBe(true)
   })
 
   it('ignores ids that are not transcripts of this project', () => {
@@ -127,7 +129,7 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     const chat = 'cccccccc-dddd-4eee-8fff-000000000001'
     const next = join(dir, `${chat}.jsonl`)
     w.poke({ session_id: chat, source: 'clear' })
-    writeFileSync(next, user('n1', '/clear'))
+    writeFileSync(next, user('00000017-0000-4000-8000-000000000001', '/clear'))
     utimesSync(cleared, new Date(Date.now() + 5000), new Date(Date.now() + 5000))
     const { newer } = partsOf(w).succession
     const scanner = new CompactionScanner()
@@ -176,7 +178,7 @@ describe('JsonlWatcher — explicit resume handoff', () => {
       expect(newer).toEqual([])
       // A later /clear creates a fresh file: discovery still follows it.
       const next = join(dir, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl')
-      await fsp.writeFile(next, user('n1', '/clear'))
+      await fsp.writeFile(next, user('00000017-0000-4000-8000-000000000001', '/clear'))
       await expect
         .poll(async () => {
           await scanner.sweep()
@@ -201,9 +203,38 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     expect(ids).toEqual([])
     // A chat this CLI started before its report arrives is still followed.
     const fresh = join(dirname(cleared), 'cccccccc-8888-4777-8666-555555555555.jsonl')
-    writeFileSync(fresh, user('f1', '/clear'))
+    writeFileSync(fresh, user('0000000f-0000-4000-8000-000000000001', '/clear'))
     w.processStartedAt = () => Date.now() - 60_000
     found(fresh)
     await expect.poll(() => ids, { timeout: 5000 }).toEqual([['cccccccc-8888-4777-8666-555555555555', 'separate']])
+  })
+
+  // Live, CLI 2.1.354: `/branch` writes the new file 0.3-0.5 s before its
+  // SessionStart (source `fork`). The view then went back to the old file for
+  // 0.1 s, as both begin with the same record.
+  it('moves to a branch once its CLI reports it, and neither back nor to a branch made elsewhere', async () => {
+    const { dir, resumed, ids, w } = setup()
+    partsOf(w).at.filePath = resumed
+    const branch = (id: string) => {
+      const file = join(dir, `${id}.jsonl`)
+      writeFileSync(
+        file,
+        user('0000001b-0000-4000-8000-000000000001', 'history of the resumed chat') +
+          user('0000001b-0000-4000-8000-000000000002', 'said after the branch'),
+      )
+      return file
+    }
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 200))
+    w.poke({ session_id: RESUMED, source: 'startup' })
+    partsOf(w).succession.discovered(branch('dddddddd-8888-4777-8666-555555555555'))
+    const own = 'eeeeeeee-8888-4777-8666-555555555555'
+    partsOf(w).succession.discovered(branch(own))
+    await settled()
+    expect(ids).toEqual([])
+    w.poke({ session_id: own, source: 'fork' })
+    await expect.poll(() => ids, { timeout: 5000 }).toEqual([[own, 'continued']])
+    partsOf(w).succession.discovered(resumed)
+    await settled()
+    expect(ids).toEqual([[own, 'continued']])
   })
 })

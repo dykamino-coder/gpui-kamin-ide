@@ -1,5 +1,13 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.2 / Bridge 6.3.279 delivery — 2026-12-25
+
+Release commit `d91605df4`, published in [kaminide-v1.1.2](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.2). It ships [#2205](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2205), [#2206](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2206), [#2207](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2207), [#2211](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2211), [#2212](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2212), [#2213](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2213), [#2214](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2214), [#2215](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2215), [#2216](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2216), [#2217](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2217).
+
+- Done: [INC-2026-0205](runtime-issues/INC-2026-0205.md), [INC-2026-0206](runtime-issues/INC-2026-0206.md), [INC-2026-0207](runtime-issues/INC-2026-0207.md).
+- Goes out with 1.1.3: [INC-2026-0208](runtime-issues/INC-2026-0208.md), [INC-2026-0209](runtime-issues/INC-2026-0209.md), [INC-2026-0210](runtime-issues/INC-2026-0210.md).
+- Not checked live: answers from ChatGPT and anything on a real Antigravity CLI.
+
 ## KaminIDE 1.1.1 / Bridge 6.3.278 delivery — 2026-12-25
 
 Release commit `58a597dce`, published in [kaminide-v1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). It ships [#2182](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2182), [#2191](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2191), [#2195](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2195), [#2196](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2196), [#2198](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2198), [#2200](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2200), [#2201](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2201).

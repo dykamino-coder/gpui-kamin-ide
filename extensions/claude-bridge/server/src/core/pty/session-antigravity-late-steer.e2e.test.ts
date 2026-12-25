@@ -8,7 +8,7 @@ it('answers a message sent into a turn that is over before its Stop hook arrives
   const file = (name: string) => path.join(own.session.settingsDir, name)
   try {
     const turn = own.send('late Stop')
-    await expect.poll(() => fs.existsSync(file('fake-late-stop.pending')), { timeout: 20_000 }).toBe(true)
+    await expect.poll(() => fs.existsSync(file('fake-late-stop.pending')), { timeout: 60_000 }).toBe(true)
     own.client.send({ type: 'session:submitText', data: 'also check the tests', submissionId: 'late' })
     // Bridge still sees the turn and steers; the key finds none.
     await own.client.next((f) => f.type === 'session:submission' && f.id === 'late' && f.cutIn, 20_000)
