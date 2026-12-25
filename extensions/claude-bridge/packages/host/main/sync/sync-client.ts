@@ -3,6 +3,7 @@
 // ============================================================================
 
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { bridgeHome } from '../bridge-home'
 import { userSettingsText } from '../hooks/user-hooks'
@@ -182,7 +183,8 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     publishedProjectHooks(projectPath),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
     safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
-    safeReadFile(path.join(projectPath, '.claude.json')),
+    // In the home folder it is no file of a project: Claude Code keeps the person's connectors and account there.
+    path.resolve(projectPath) === path.resolve(os.homedir()) ? undefined : safeReadFile(path.join(projectPath, '.claude.json')),
     safeReadFile(path.join(projectPath, 'AGENTS.md')),
     safeReadFile(path.join(dotClaudeDir, 'AGENTS.md')),
     scopedToolHookPlugins(projectPath),

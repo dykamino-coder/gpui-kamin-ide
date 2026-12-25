@@ -70,7 +70,7 @@ describe('where a chat finds its connectors', () => {
     write(at('.mcp.json'), { mcpServers: { above: server('above') } })
     write(at('repo', '.mcp.json'), { mcpServers: { both: server('root'), mine: server('file'), root: server('root-only') } })
     write(at('repo', 'sub', '.mcp.json'), { mcpServers: { both: server('sub') } })
-    write(at('home', '.claude.json'), { projects: { [at('repo').replaceAll('\\', '/')]: { mcpServers: { mine: server('own') } } } })
+    write(at('home', '.kbridge', 'mcp.json'), { projects: { [at('repo').replaceAll('\\', '/')]: { mcpServers: { mine: server('own') } } } })
     expect(await found(at('repo', 'sub'))).toEqual([
       { name: 'mine', tool: 'own', given: undefined },
       { name: 'both', tool: 'sub', given: false },
@@ -81,23 +81,23 @@ describe('where a chat finds its connectors', () => {
 
   it('finds the connectors of the main checkout from its worktree', async () => {
     write(at('tree', '.git'), `gitdir: ${at('repo', '.git', 'worktrees', 'tree')}\n`)
-    write(at('home', '.claude.json'), { projects: { [at('repo')]: { mcpServers: { mine: server('own') } } } })
+    write(at('home', '.kbridge', 'mcp.json'), { projects: { [at('repo')]: { mcpServers: { mine: server('own') } } } })
     expect(await found(at('tree'))).toEqual([{ name: 'mine', tool: 'own', given: undefined }])
   })
 
-  it('takes the agreement of Claude Code, but a repository cannot agree for the person', async () => {
+  it('takes the agreement brought from Claude Code, but a repository cannot agree for the person', async () => {
     write(at('repo', '.mcp.json'), { mcpServers: { a: server('a'), b: server('b'), c: server('c') } })
     write(at('repo', '.claude', 'settings.local.json'), { enabledMcpjsonServers: ['a'], disabledMcpjsonServers: ['c'] })
-    write(at('home', '.claude', 'settings.json'), { enabledMcpjsonServers: ['b'] })
+    write(at('home', '.kbridge', 'settings.json'), { enabledMcpjsonServers: ['b'] })
     expect(await found(at('repo'))).toEqual([{ name: 'a', tool: 'a', given: false }, { name: 'b', tool: 'b', given: true }])
-    write(at('home', '.claude.json'), { projects: { [at('repo')]: { hasTrustDialogAccepted: true } } })
+    write(at('home', '.kbridge', 'mcp.json'), { projects: { [at('repo')]: { hasTrustDialogAccepted: true } } })
     expect(await found(at('repo'))).toEqual([{ name: 'a', tool: 'a', given: true }, { name: 'b', tool: 'b', given: true }])
   })
 })
 
 describe('what a chat sees', () => {
   it('shows a connector of a project to its chats alone, in place of a common one with the same name', async () => {
-    write(at('home', '.claude.json'), {
+    write(at('home', '.kbridge', 'mcp.json'), {
       mcpServers: { notes: server('common-notes'), other: server('other') },
       projects: { [at('repo')]: { mcpServers: { notes: server('own-notes') } } },
     })
@@ -113,14 +113,14 @@ describe('what a chat sees', () => {
   })
 
   it('starts one process for two folders of one repository', async () => {
-    write(at('home', '.claude.json'), { projects: { [at('repo')]: { mcpServers: { mine: server('own') } } } })
+    write(at('home', '.kbridge', 'mcp.json'), { projects: { [at('repo')]: { mcpServers: { mine: server('own') } } } })
     const made = await manager(at('repo'), at('repo', 'sub'))
     expect(connectStdio).toHaveBeenCalledTimes(1)
     expect(tools(made, at('repo', 'sub'))).toEqual(['own'])
   })
 
   it('finds them for a chat opened later and stops them with its last chat', async () => {
-    write(at('home', '.claude.json'), { projects: { [at('repo')]: { mcpServers: { mine: server('own') } } } })
+    write(at('home', '.kbridge', 'mcp.json'), { projects: { [at('repo')]: { mcpServers: { mine: server('own') } } } })
     const made = await manager()
     expect(made.getServers()).toEqual([])
     made.addProjectRoot(at('repo'))

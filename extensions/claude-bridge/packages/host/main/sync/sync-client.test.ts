@@ -218,3 +218,19 @@ it('publishes a linked skill with its text resources, but not what is linked ins
   expect(Object.keys(files).sort()).toEqual(['linked/SKILL.md', 'linked/references/note.md'])
   expect(sources['skills/linked/SKILL.md']).toBe(path.join(skills, 'linked', 'SKILL.md'))
 })
+
+it('does not upload the file of Claude Code for a chat in the home folder', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-home-project-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  const project = path.join(root, 'project')
+  const bodies: any[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response('{}')
+  }))
+  fs.mkdirSync(project)
+  for (const folder of [root, project]) fs.writeFileSync(path.join(folder, '.claude.json'), '{"mcpServers":{}}')
+  await syncProjectData('ws://test', root, root)
+  await syncProjectData('ws://test', root, project)
+  expect(bodies.map(({ claudeJson }) => claudeJson)).toEqual([undefined, '{"mcpServers":{}}'])
+})

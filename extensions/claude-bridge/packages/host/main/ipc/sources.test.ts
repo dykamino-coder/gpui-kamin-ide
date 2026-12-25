@@ -1,0 +1,37 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { onPluginState } from '../plugins/plugin-state'
+import { registerSourcesIPC } from './sources'
+
+const { handlers, take } = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(), take: vi.fn() }))
+vi.mock('@kaminide/host-compat', () => ({
+  ipcMain: { handle: (name: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(name, handler) },
+}))
+vi.mock('../sources/transfer', () => ({ takeFromSource: take, listSource: vi.fn() }))
+
+const reload = vi.fn(async () => {})
+const bring = () => handlers.get('sources:take')!({ sender: {} }, 'claude', ['plugin/a'])
+beforeEach(() => {
+  take.mockReset()
+  reload.mockReset()
+  registerSourcesIPC(reload)
+})
+
+it('puts what was brought to work, also when a part of it failed', async () => {
+  const changed = vi.fn()
+  const stop = onPluginState(changed)
+  const result = { brought: [], failed: [{ key: 'plugin/a', name: 'a', error: 'disk is full' }] }
+  take.mockResolvedValue(result)
+  expect(await bring()).toBe(result)
+  expect(reload).toHaveBeenCalledTimes(1)
+  take.mockRejectedValue(new Error('busy'))
+  await expect(bring()).rejects.toThrow('busy')
+  expect(reload).toHaveBeenCalledTimes(2)
+  expect(changed).toHaveBeenCalledTimes(2)
+  stop()
+})
+
+it('does not keep the page waiting for connectors that start', async () => {
+  take.mockResolvedValue({ brought: ['connector/slow'], failed: [] })
+  reload.mockReturnValue(new Promise<void>(() => {}))
+  expect(await bring()).toEqual({ brought: ['connector/slow'], failed: [] })
+})

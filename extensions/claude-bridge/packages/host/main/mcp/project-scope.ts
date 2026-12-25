@@ -1,18 +1,17 @@
-// The connectors of a chat's folder, found where Claude Code finds them. First
-// the person's own for this project (`claude mcp add`, kept under `projects` in
-// ~/.claude.json), then every .mcp.json from the folder up to the disk root, the
-// nearest first. The same name found again is not used.
+// The connectors of a chat's folder. First the person's own for this project
+// (under `projects` in Bridge's mcp.json), then every .mcp.json from the folder
+// up to the disk root, the nearest first. The same name found again is not used.
 //
 // A .mcp.json comes with the repository, so nothing in it starts until the
-// person agrees: in Bridge (project-consent.ts), in their own Claude Code
-// settings, or in the project's local settings once they trust the folder. A
-// repository can carry the local settings too, hence the trust.
+// person agrees: in Bridge (project-consent.ts), in what was brought of the
+// agreements in Claude Code, or in the project's local settings once they trust
+// the folder. A repository can carry the local settings too, hence the trust.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { claudeHome } from '../bridge-home'
+import { readOwn } from '../own-files'
 import type { ExternalMcpServerConfig } from '../../shared/types'
-import { configsFromClaudeJson, parseMcpJson } from './discovery'
+import { ownConfigs, parseMcpJson } from './discovery'
 
 type Json = Record<string, unknown>
 
@@ -63,11 +62,11 @@ const names = (settings: Json | undefined, field: string): string[] => {
   return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : []
 }
 
-async function projectScope(folder: string, home: Json | undefined, user: Json | undefined): Promise<ExternalMcpServerConfig[]> {
+async function projectScope(folder: string, own: Json, user: Json): Promise<ExternalMcpServerConfig[]> {
   const folders = upwards(folder)
   const { inside, main } = await repository(folders)
   const projectFolder = inside[inside.length - 1]!
-  const projects = new Map(Object.entries(isObject(home?.projects) ? home.projects : {}).map(([key, value]) => [sameFolder(key), value]))
+  const projects = new Map(Object.entries(isObject(own.projects) ? own.projects : {}).map(([key, value]) => [sameFolder(key), value]))
   const entryOf = (at: string): Json | undefined => {
     const entry = projects.get(sameFolder(at))
     return isObject(entry) ? entry : undefined
@@ -81,8 +80,8 @@ async function projectScope(folder: string, home: Json | undefined, user: Json |
   const refused = new Set([user, project, ...local].flatMap(settings => names(settings, 'disabledMcpjsonServers')))
 
   const found = new Map<string, ExternalMcpServerConfig>()
-  const own = isObject(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, claudeHome().connectors) : []
-  for (const config of own) {
+  const mine = isObject(project?.mcpServers) ? ownConfigs(project.mcpServers) : []
+  for (const config of mine) {
     found.set(config.name, { ...config, sourceType: 'project', projectRoot: projectFolder, description: `Yours, for ${path.basename(projectFolder)}` })
   }
   const files = await Promise.all(folders.map(async at => ({ at, file: path.join(at, '.mcp.json'), parsed: await readObject(path.join(at, '.mcp.json')) })))
@@ -106,9 +105,6 @@ async function projectScope(folder: string, home: Json | undefined, user: Json |
 export async function discoverProjectScopes(folders: Iterable<string>): Promise<ProjectScopes> {
   const absolute = [...folders].filter(folder => path.isAbsolute(folder))
   if (!absolute.length) return new Map()
-  const [home, user] = await Promise.all([
-    readObject(claudeHome().connectors),
-    readObject(claudeHome().settings),
-  ])
-  return new Map(await Promise.all(absolute.map(async folder => [folder, await projectScope(folder, home, user)] as const)))
+  const [own, user] = [readOwn('connectors'), readOwn('settings')]
+  return new Map(await Promise.all(absolute.map(async folder => [folder, await projectScope(folder, own, user)] as const)))
 }

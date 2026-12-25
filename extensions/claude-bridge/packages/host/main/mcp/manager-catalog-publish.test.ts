@@ -21,13 +21,13 @@ vi.mock('./state-persistence', () => ({
   loadToolSchemaCache: () => hoisted.cache,
   saveToolSchemaCache: vi.fn(),
 }))
-vi.mock('./claude-json', () => ({ saveEntry: vi.fn(async () => {}), removeEntry: vi.fn(async () => {}), mutateClaudeJson: vi.fn(async () => {}), configToClaudeJsonEntry: (c: unknown) => c }))
-vi.mock('./switched-off', () => ({ SwitchedOff: class { has() { return false } set() {} } }))
+vi.mock('./own-connectors', () => ({ saveConnector: vi.fn(), removeConnector: vi.fn(), addConnector: vi.fn(), migrateLegacyConnectors: vi.fn(), isOwnConnector: () => true }))
+vi.mock('./switched-off', () => ({ SwitchedOff: class { has() { return false } set() {} forget() {} } }))
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
 vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
-  discoverFromClaudeJsonAsync: vi.fn(async () => []),
+  discoverOwnConnectors: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
 vi.mock('./transports/stdio', () => ({ connectStdio: vi.fn(), callStdioTool: vi.fn(), stdioWorkingDirectory: () => '/fixture' }))
@@ -82,8 +82,8 @@ describe('MCP catalog publication after cache-only changes', () => {
     const { instance } = manager()
     const raw = 'create_branch'
     const tool = { ...cachedTool, name: raw }
-    const first = { ...dormant, name: 'Design', sourceType: 'claude-config' as const }
-    const second = { ...cold, name: 'Git', sourceType: 'claude-config' as const }
+    const first = { ...dormant, name: 'Design', sourceType: 'user' as const }
+    const second = { ...cold, name: 'Git', sourceType: 'user' as const }
     hoisted.cache[fingerprint(dormant)] = [tool]
     hoisted.cache[fingerprint(cold)] = [tool]
     vi.mocked(discoverPluginConfigs).mockResolvedValue([first, second])

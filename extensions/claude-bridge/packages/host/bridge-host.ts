@@ -135,10 +135,10 @@ export class BridgeHost extends PageHost {
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
     })
     registerMonitorsIPC()
-    registerSourcesIPC()
     const reloadPlugins = registerPluginsIPC({
       reloadPluginRuntime: this.plugins.reload, compatibility: { config, servers: () => connectors.getServers() },
     })
+    registerSourcesIPC(reloadPlugins)
     this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window))
     registerSyncIPC({ configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!ownMachine })
     registerCoreIpc(context, configStore, tabs)

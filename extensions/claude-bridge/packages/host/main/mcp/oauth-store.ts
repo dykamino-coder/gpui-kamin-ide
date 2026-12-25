@@ -1,39 +1,15 @@
-// Unified OAuth token storage — shared with Claude Code CLI.
-//
-// Previously we kept MCP OAuth tokens in `<userData>/mcp-oauth-tokens.json`
-// encrypted via Electron `safeStorage`. That isolated us from the CLI and
-// meant the user had to authorize twice. Now we read/write the same file
-// Claude Code uses: `~/.claude/.credentials.json → mcpOAuth`.
-//
-// Entry shape (matches what Claude Code writes):
-//   "mcpOAuth": {
-//     "<serverName>|<hashOfUrl>": {
-//       "serverName": "figma",
-//       "serverUrl": "https://mcp.figma.com/mcp",
-//       "accessToken": "figu_…",
-//       "refreshToken": "figur_…",
-//       "expiresAt": 1784477677168,
-//       "clientId": "…",
-//       "clientSecret": "…",
-//       "discoveryState": {
-//         "authorizationServerUrl": "https://api.figma.com",
-//         "resourceMetadataUrl": "https://mcp.figma.com/.well-known/oauth-protected-resource",
-//         "oauthMetadataFound": true
-//       }
-//     }
-//   }
-//
-// We look up entries by `serverUrl` match — that way we find tokens no matter
-// which tool produced them, regardless of how each tool hashes the URL into
-// the key suffix.
-
+// The sign-ins of connectors, in Bridge's `credentials.json` (0600):
+//   "mcpOAuth": { "<serverName>|<hash of the address>": {
+//     serverName, serverUrl, accessToken, refreshToken, expiresAt, clientId, clientSecret,
+//     discoveryState: { authorizationServerUrl, resourceMetadataUrl, oauthMetadataFound } } }
+// An entry is found by its address. One without a token keeps the client that
+// was registered for the connector: some services let only known programs register.
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { app, safeStorage } from '@kaminide/host-compat'
 import type { OAuthTokens } from './oauth-flow'
-import { claudeHome } from '../bridge-home'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { readOwn, writeOwn } from '../own-files'
 
 export interface StoredTokens extends OAuthTokens {
   /** Issuer/authorization server URL this token belongs to. */
@@ -52,7 +28,7 @@ export interface TokenContext {
   authServerUrl?: string
 }
 
-interface ClaudeCodeEntry {
+interface SignInEntry {
   serverName?: string
   serverUrl?: string
   accessToken?: string
@@ -67,27 +43,6 @@ interface ClaudeCodeEntry {
   }
 }
 
-interface CredentialsFile {
-  mcpOAuth?: Record<string, ClaudeCodeEntry>
-  [key: string]: unknown
-}
-
-const credentialsFile = () => claudeHome().credentials
-
-// The file also holds the user's Claude sign-in and the plugins' secrets. A
-// change starts from what the file really says: when it cannot be read whole
-// (the CLI is writing it), the change fails instead of leaving only our entry.
-const credsToChange = (): CredentialsFile => readJsonObject(credentialsFile())
-
-/** For lookups: an unreadable file has no tokens for us. */
-function readCreds(): CredentialsFile {
-  try { return credsToChange() } catch { return {} }
-}
-
-function writeCreds(data: CredentialsFile): void {
-  writeJsonAtomic(credentialsFile(), data)
-}
-
 function hashUrl(url: string): string {
   return crypto.createHash('sha256').update(url).digest('hex').slice(0, 16)
 }
@@ -96,9 +51,8 @@ function normalizeUrl(url: string): string {
   return url.replace(/\/$/, '')
 }
 
-/** Prefer the key an existing entry uses (so we don't collide with Claude
- *  Code's hash algorithm). Falls back to our own hash when no match. */
-function findKeyByServerUrl(map: Record<string, ClaudeCodeEntry>, serverUrl: string): string | null {
+/** The key of the entry for this address, whatever name it was saved under. */
+function findKeyByServerUrl(map: Record<string, SignInEntry>, serverUrl: string): string | null {
   const target = normalizeUrl(serverUrl)
   for (const [k, v] of Object.entries(map)) {
     const u = typeof v?.serverUrl === 'string' ? normalizeUrl(v.serverUrl) : ''
@@ -108,14 +62,14 @@ function findKeyByServerUrl(map: Record<string, ClaudeCodeEntry>, serverUrl: str
 }
 
 export function saveTokens(ctx: TokenContext, tokens: StoredTokens): void {
-  const creds = credsToChange()
+  const creds = readOwn('credentials')
   if (!creds.mcpOAuth) creds.mcpOAuth = {}
-  const mcpOAuth = creds.mcpOAuth as Record<string, ClaudeCodeEntry>
+  const mcpOAuth = creds.mcpOAuth as Record<string, SignInEntry>
   const existingKey = findKeyByServerUrl(mcpOAuth, ctx.serverUrl)
   const key = existingKey ?? `${ctx.serverName}|${hashUrl(ctx.serverUrl)}`
   const prev = mcpOAuth[key] ?? {}
 
-  const entry: ClaudeCodeEntry = {
+  const entry: SignInEntry = {
     serverName: ctx.serverName,
     serverUrl: ctx.serverUrl,
     accessToken: tokens.access_token,
@@ -131,13 +85,13 @@ export function saveTokens(ctx: TokenContext, tokens: StoredTokens): void {
   }
 
   mcpOAuth[key] = entry
-  writeCreds(creds)
+  writeOwn('credentials', creds)
 }
 
 export function loadTokens(serverUrl: string): StoredTokens | null {
-  const creds = readCreds()
+  const creds = readOwn('credentials')
   if (!creds.mcpOAuth) return null
-  const map = creds.mcpOAuth as Record<string, ClaudeCodeEntry>
+  const map = creds.mcpOAuth as Record<string, SignInEntry>
   const key = findKeyByServerUrl(map, serverUrl)
   if (!key) return null
   const e = map[key]
@@ -151,19 +105,26 @@ export function loadTokens(serverUrl: string): StoredTokens | null {
   return out
 }
 
+/** The client registered for this address. */
+export function registrationFor(serverUrl: string): { clientId: string; clientSecret?: string } | undefined {
+  const map = (readOwn('credentials').mcpOAuth ?? {}) as Record<string, SignInEntry>
+  const { clientId, clientSecret } = map[findKeyByServerUrl(map, serverUrl) ?? ''] ?? {}
+  return clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined
+}
+
 export function deleteTokens(serverUrl: string): void {
-  const creds = credsToChange()
+  const creds = readOwn('credentials')
   if (!creds.mcpOAuth) return
-  const map = creds.mcpOAuth as Record<string, ClaudeCodeEntry>
+  const map = creds.mcpOAuth as Record<string, SignInEntry>
   const key = findKeyByServerUrl(map, serverUrl)
   if (!key) return
   delete map[key]
-  writeCreds(creds)
+  writeOwn('credentials', creds)
 }
 
 /** One-shot migration from the legacy `<userData>/mcp-oauth-tokens.json`
- *  encrypted store into the shared Claude Code credentials file. Reads each
- *  entry, decrypts via `safeStorage`, and rewrites into `~/.claude/.credentials.json`.
+ *  encrypted store into `credentials.json`. Reads each
+ *  entry, decrypts via `safeStorage`, and writes it there.
  *  Safe to call repeatedly — if the source file is absent, nothing happens. */
 export function migrateLegacyStore(resolver: (tokens: StoredTokens) => TokenContext | null): number {
   const legacyPath = path.join(app.getPath('userData'), 'mcp-oauth-tokens.json')
