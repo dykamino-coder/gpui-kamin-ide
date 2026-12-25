@@ -819,11 +819,6 @@
       "count": 2
     }
   },
-  "src/index.ts": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "test-support/session-client.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 7
