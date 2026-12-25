@@ -57005,6 +57005,10 @@ var TabEngine = class {
   }
   noteSessionInfo(effort, model, frame) {
     if (effort) this.lastEffort = effort;
+    else if (effort === null) {
+      this.lastEffort = null;
+      this.host.config = { ...this.host.config, effort: void 0 };
+    }
     if (this.unsentEffort && (frame.type === "session:created" || frame.type === "session:started")) {
       if (this.unsentEffort === effort) this.unsentEffort = void 0;
       else this.changeEffort(this.unsentEffort);
@@ -65006,7 +65010,7 @@ function sessionSettings(current2, report2) {
   return {
     engine,
     model: report2.model ?? (changed2 ? void 0 : current2.model),
-    effort: report2.effort ?? (changed2 ? void 0 : current2.effort)
+    effort: report2.effort === null ? void 0 : report2.effort ?? (changed2 ? void 0 : current2.effort)
   };
 }
 
