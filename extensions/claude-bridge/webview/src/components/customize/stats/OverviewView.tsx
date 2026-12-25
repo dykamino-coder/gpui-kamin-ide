@@ -1,7 +1,8 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { aggregateLocal, DayStats } from '../../../utils/stats-local'
-import { formatDate, formatHour, formatNum, shortModel, type OnHover } from './stats-format'
+import { compactNumber, hourLabel, shortModel } from '@kamin/bridge-contracts/number-format'
+import { formatDate, type OnHover } from './stats-format'
 import type { Overview } from './useStatsOverview'
 
 const cellSize = 14
@@ -84,15 +85,15 @@ export function OverviewView({ data, local, weeks, onHover }: {
   return (
     <>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px">
-        <Metric label="Sessions" value={formatNum(data.sessions)} />
-        <Metric label="User msg" value={formatNum(data.userMessages)} />
-        <Metric label="Assistant msg" value={formatNum(data.assistantMessages)} />
-        <Metric label="Session tokens" value={formatNum(data.totalTokens)} />
+        <Metric label="Sessions" value={compactNumber(data.sessions)} />
+        <Metric label="User msg" value={compactNumber(data.userMessages)} />
+        <Metric label="Assistant msg" value={compactNumber(data.assistantMessages)} />
+        <Metric label="Session tokens" value={compactNumber(data.totalTokens)} />
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px">
         <Metric label="Active days" value={String(local.activeDays)} />
         <Metric label="Longest streak" value={`${local.longestStreak}d`} />
-        <Metric label="Peak hour" value={formatHour(local.peakHour)} />
+        <Metric label="Peak hour" value={hourLabel(local.peakHour)} />
         <Metric label="Favorite model" value={shortModel(data.favoriteModel)} />
       </div>
 
@@ -113,12 +114,12 @@ export function OverviewView({ data, local, weeks, onHover }: {
                   const modelsLine = Object.entries(cell.models)
                     .sort((a, b) => b[1] - a[1])
                     .slice(0, 3)
-                    .map(([m, t]) => `${shortModel(m)}: ${formatNum(t)}`)
+                    .map(([m, t]) => `${shortModel(m)}: ${compactNumber(t)}`)
                     .join(' · ')
                   const lines = [
                     formatDate(cell.date),
                     `Sessions ${cell.sessions} · User ${cell.userMessages} · Asst ${cell.assistantMessages}`,
-                    `Tokens ${formatNum(cell.tokens)}`,
+                    `Tokens ${compactNumber(cell.tokens)}`,
                     modelsLine,
                   ].filter(Boolean)
                   onHover({

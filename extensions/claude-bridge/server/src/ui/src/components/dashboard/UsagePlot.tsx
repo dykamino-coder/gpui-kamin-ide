@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks'
 import { nearestIndex, niceScale, smoothPath, type Point } from './chart-scale'
-import { fmtNum } from './stats-format'
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import styles from './UsageChart.module.css'
 import type { UserSeries } from './usage-series'
 
@@ -39,7 +39,7 @@ function Grid({ ticks, yAt }: { ticks: number[]; yAt: (value: number) => number 
             fill="var(--text-muted)"
             font-family="var(--font-mono)"
           >
-            {fmtNum(t)}
+            {compactNumber(t)}
           </text>
         </g>
       ))}
@@ -198,7 +198,7 @@ export function UsagePlot({ labels, series }: { labels: string[]; series: UserSe
           <div key={s.userName} class={styles.legendItem} style={{ opacity: hover && active !== i ? 0.4 : 1 }}>
             <span class={styles.legendDot} style={{ background: s.color }} />
             <span class={styles.legendName}>{s.userName}</span>
-            <span class={styles.legendValue}>{fmtNum(s.values.reduce((a, b) => a + b, 0))} tokens</span>
+            <span class={styles.legendValue}>{compactNumber(s.values.reduce((a, b) => a + b, 0))} tokens</span>
           </div>
         ))}
       </div>

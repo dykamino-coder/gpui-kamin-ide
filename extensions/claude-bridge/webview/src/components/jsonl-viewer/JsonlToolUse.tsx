@@ -1,5 +1,5 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { resultChars, type ToolResult } from '@kamin/bridge-client/chat-view'
-import { formatTokens } from './utils'
 import type { JSX } from 'preact'
 import { useStepExpansion } from './step-expansion'
 import { JsonlToolIcon } from './JsonlToolIcon'
@@ -202,7 +202,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
             </span>
             {' '}Result{' '}
             <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
-              {formatTokens(result.fullLen ?? resultChars(result.content))} chars
+              {compactNumber(result.fullLen ?? resultChars(result.content))} chars
             </span>
           </div>
           {resultExpanded && renderResultBody(shortName, result)}
