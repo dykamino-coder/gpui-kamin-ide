@@ -9,8 +9,10 @@ export const OUTPUT_BATCH_MAX_CHARS = 8192
 // We capture every match into the api_errors table for the dashboard
 // errors badge + chart. Pattern is intentionally permissive on the
 // error-type slug (CLI varies it: ConnectionRefused, Timeout, 429, etc.).
+// A word is tried from its start only: tried from every letter, one long word
+// (base64, a minified file) took seconds of the main thread.
 export const API_ERROR_RE =
-  /([\w\d_-]+)\s*·\s*(https:\/\/api\.anthropic\.com\/[^\s·]+)\s*·\s*retry in (\d+)ms\s*\(attempt\s*(\d+)\/(\d+)\)/g
+  /(?<![\w-])([\w-]+)\s*·\s*(https:\/\/api\.anthropic\.com\/[^\s·]+)\s*·\s*retry in (\d+)ms\s*\(attempt\s*(\d+)\/(\d+)\)/g
 // Non-retryable fatal errors — CLI prints `API Error: <Type> fetching "<url>"`
 // and aborts the turn without a retry-counter line. Without a separate match
 // these never make it into api_errors and the dashboard shows 0.
