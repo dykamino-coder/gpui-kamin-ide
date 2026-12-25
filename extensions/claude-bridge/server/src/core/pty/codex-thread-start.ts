@@ -75,7 +75,13 @@ export class CodexThreadStart {
     // A chat on the default model still learns which model and effort that is
     // (the catalog names the default; no model call).
     const [catalog, availableModes] = await startupStep(signal, 'Loading Codex models', () =>
-      Promise.all([runtime.recentModels().catch(() => []), collaborationModes(host)]),
+      Promise.all([
+        runtime.models.recent().then(
+          ({ list }) => list,
+          () => [],
+        ),
+        collaborationModes(host),
+      ]),
     )
     const lineModel = codexModel(saved?.model) ?? codexModel(config.model) ?? catalog.find((m) => m.isDefault)?.model
     const configuredDefault = process.env.BRIDGE_CODEX_DEFAULT_EFFORT?.trim()
@@ -85,11 +91,11 @@ export class CodexThreadStart {
       !config.conversation &&
       !config.resumeConversationId &&
       configuredDefault &&
-      runtime.knownModel(lineModel)?.reasoningEfforts.includes(configuredDefault)
+      runtime.models.known(lineModel)?.reasoningEfforts.includes(configuredDefault)
         ? configuredDefault
         : undefined
     const effort = saved?.effort ?? config.effort ?? defaultEffort
-    const line = modelLine(lineModel, effectiveEffort(lineModel, effort, runtime))
+    const line = modelLine(lineModel, effectiveEffort(lineModel, effort, runtime.models))
     const options: CodexSessionOptions = {
       host,
       workspacePermission: config.workspacePermission ?? 'readOnly',
@@ -98,7 +104,7 @@ export class CodexThreadStart {
       id: chat.id,
       cwd: settingsDir,
       model: codexModel(saved?.model) ?? codexModel(config.model),
-      effort: codexEffort(effort, runtime.knownModel(lineModel)?.reasoningEfforts),
+      effort: codexEffort(effort, runtime.models.known(lineModel)?.reasoningEfforts),
       threadConfig: chat.threadConfig,
       developerInstructions: joined(instructions, line),
       elicit: chat.elicit,
@@ -154,7 +160,7 @@ export class CodexThreadStart {
     // A chat that chose no effort runs on ONE level that the selector shows, the model line names and every
     // turn/start sends: the engine's for the thread, else the model's catalog default (a real app-server can
     // answer `reasoningEffort: null`, REAL-121). With neither, no level is sent and the chat shows none.
-    const effort = effectiveEffort(agent.model ?? this.lineModel, agent.reasoningEffort, runtime)
+    const effort = effectiveEffort(agent.model ?? this.lineModel, agent.reasoningEffort, runtime.models)
     agent.setEffort(effort)
     // A new thread's initial context holds the instructions and the start line,
     // as does that of a thread which has not run a turn yet (one Bridge wrote
@@ -189,7 +195,7 @@ export class CodexThreadStart {
     const instructions = developerInstructions(session.launchConfig ?? this.chat.config)
     const picked = codexModel(model) ?? this.options.model
     const lineModel = picked ?? this.lineModel
-    const line = modelLine(lineModel, effectiveEffort(lineModel, effort, this.chat.runtime))
+    const line = modelLine(lineModel, effectiveEffort(lineModel, effort, this.chat.runtime.models))
     const collaborationMode = threadId
       ? loadCodexChoice(settingsDir, threadId)?.collaborationMode
       : now.collaboration.selected

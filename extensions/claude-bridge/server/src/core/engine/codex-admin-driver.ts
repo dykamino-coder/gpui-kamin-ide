@@ -15,14 +15,14 @@ export async function launchCodexTerminal(command: string): Promise<EngineTermin
 }
 
 export const codexAccountDriver: EngineAccountDriver = {
-  status: (fresh) => codexRuntime().accountStatus({ fresh }),
+  status: (fresh) => codexRuntime().account.status({ fresh }),
   login: async () => {
     try {
-      const login = await codexRuntime().startDeviceLogin()
+      const login = await codexRuntime().account.startLogin()
       eventBus.emit('codex:account-updated', { engine: 'codex', pendingLogin: true })
       return login
     } catch (error) {
-      const info = await codexRuntime().explainFailure(classifyCodexError((error as Error).message))
+      const info = await codexRuntime().network.explain(classifyCodexError((error as Error).message))
       throw new EngineAccountActionError(info)
     }
   },
@@ -34,9 +34,9 @@ export const codexAccountDriver: EngineAccountDriver = {
     }
     eventBus.emit('codex:account-updated', { engine: 'codex', loggedIn: false })
   },
-  cancel: () => codexRuntime().cancelLogin(),
+  cancel: () => codexRuntime().account.cancelLogin(),
   limits: async (fresh) => {
     const runtime = codexRuntime()
-    return (await runtime.accountStatus({ fresh })).loggedIn ? runtime.rateLimits({ fresh }) : null
+    return (await runtime.account.status({ fresh })).loggedIn ? runtime.account.limits({ fresh }) : null
   },
 }

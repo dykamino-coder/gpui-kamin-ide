@@ -1,4 +1,5 @@
 import { state, port, runtimeMod, createChat } from './session-codex-fixture.test-support'
+import { codexStatus } from '../codex/availability'
 import { Client } from '../../../test-support/session-client'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -62,7 +63,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
 
   it('reports the codex version Bridge runs and the image pin on the status page', async () => {
     const runtime = runtimeMod.codexRuntime()
-    expect(await runtimeMod.codexStatus(() => runtime, { BRIDGE_CODEX_VERSION: '0.160.1' })).toEqual({
+    expect(await codexStatus(() => runtime, { BRIDGE_CODEX_VERSION: '0.160.1' })).toEqual({
       available: true,
       version: '0.160.1-fake',
       reason: null,

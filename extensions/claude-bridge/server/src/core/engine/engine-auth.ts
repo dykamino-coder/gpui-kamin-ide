@@ -243,7 +243,7 @@ export async function codexEngineAuth(runtime: CodexRuntime, probe: boolean): Pr
   if (!availability.available) {
     return { loggedIn: false, reason: `ChatGPT is unavailable: ${availability.reason ?? 'codex does not start'}` }
   }
-  const account = probe ? await runtime.accountStatus() : runtime.knownAccount()
+  const account = probe ? await runtime.account.status() : runtime.account.known()
   if (!account) return { loggedIn: null, reason: null }
   if (account.loggedIn) return { loggedIn: true, reason: null }
   // A blocked proxy or an untrusted CA is not a sign-out: a new GPT chat stays

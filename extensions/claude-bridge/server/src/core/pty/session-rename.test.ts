@@ -167,9 +167,8 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
         hostRetired: false,
       } as any,
       {
-        accountStatus: async () => ({ loggedIn: true }),
-        rateLimits: async () => null,
-        knownModel: () => undefined,
+        account: { status: async () => ({ loggedIn: true }), limits: async () => null },
+        models: { known: () => undefined },
       } as any,
       transcript,
       '/work/demo',

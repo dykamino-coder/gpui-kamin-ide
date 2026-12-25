@@ -20,7 +20,7 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
   const availability = await runtime.availability()
   if (!availability.available) return { models: [], unavailable: availability.reason }
   try {
-    const [models, account] = await Promise.all([runtime.models(), runtime.accountStatus()])
+    const [models, account] = await Promise.all([runtime.models.list(), runtime.account.status()])
     const signedOut = account.loggedIn
       ? null
       : (account.error?.message ?? 'ChatGPT is not signed in. An administrator signs in from the Bridge dashboard.')
@@ -80,7 +80,7 @@ export const codexDriver: EngineDriver = {
   },
   modelCatalog: codexModelCatalog,
   async nativeCapacity(model) {
-    const models = await codexRuntime().models()
+    const models = await codexRuntime().models.list()
     const selected = model
       ? models.find((entry) => entry.model === model || entry.id === model)
       : models.find((entry) => entry.isDefault)
@@ -139,14 +139,14 @@ export const codexDriver: EngineDriver = {
         await binding.agent.setModel(next)
         binding.modelChanged(next)
         session.model = next
-        const level = effectiveEffort(next, session.effort, codexRuntime())
+        const level = effectiveEffort(next, session.effort, codexRuntime().models)
         binding.agent.setEffort(level)
         session.effort = level ?? null
         saveCodexChoice(session, { model: next, effort: level })
       }
       return { kind: 'applied' }
     }
-    const level = codexEffort(change.effort, codexRuntime().knownModel(session.model)?.reasoningEfforts)
+    const level = codexEffort(change.effort, codexRuntime().models.known(session.model)?.reasoningEfforts)
     if (level) {
       binding.agent.setEffort(level)
       session.effort = level

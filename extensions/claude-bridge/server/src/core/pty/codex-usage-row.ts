@@ -33,14 +33,14 @@ export class CodexUsageRow {
   /** Read through the runtime's account cache; an unreadable account sends
    *  nothing and the row says it has no plan data. */
   push(): void {
-    void this.runtime
-      .rateLimits()
+    void this.runtime.account
+      .limits()
       .catch(() => null)
       .then((limits) => {
         // Without plan data a known context count still goes to the row.
         if (this.closed() || (!limits && !this.context)) return
         const model = this.session.model ?? null
-        const compactAt = this.runtime.knownModel(model)?.autoCompactAt
+        const compactAt = this.runtime.models.known(model)?.autoCompactAt
         const usage = codexPlanUsage(limits, model, this.session.effort ?? null, this.context, compactAt)
         sessionUsagePublisher(this.session).publish(usage, { deduplicate: false })
       })
