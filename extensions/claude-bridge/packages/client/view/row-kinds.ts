@@ -1,6 +1,7 @@
 // What a stored row is to the reader of a chat: which rows draw something, which
 // carry tool calls or their results, and which only the model reads.
 import { SYNTHETIC_USER_TEXTS } from '../session/transcript-noise.js'
+import { userText } from '../session/transcript-roles.js'
 import type { ChatBlock, ChatRow } from './chat-row.js'
 import { assistantBlockDraws } from './entry-draws.js'
 
@@ -14,17 +15,15 @@ export const RENDERABLE_ENTRY_TYPES: ReadonlySet<string> = new Set([
  *  Most attachments are housekeeping only the model sees (task_reminder,
  *  hook_non_blocking_error, deferred tool lists, …). Exactly two are
  *  user-visible — and only when they carry their payload: a queued_command with
- *  a non-blank prompt, an edited_text_file with a filename. JsonlEntry returns
- *  null for everything else.
- *
- *  This predicate existed in FOUR places and one of them had drifted: the burst
- *  continuer in groupConsecutiveToolCalls checked only `att.type`, so an empty
- *  queued_command read as visible, ENDED the tool burst, and drew nothing — one
- *  burst rendered as two. One definition now; the others call it.
+ *  words or a picture, an edited_text_file with a filename. The server's rows
+ *  (segment-index.ts) ask this predicate too.
  */
 export function isVisibleAttachment(entry: ChatRow): boolean {
   const att = (entry as { attachment?: { type?: string; prompt?: unknown; filename?: unknown } }).attachment
-  if (att?.type === 'queued_command') return typeof att.prompt === 'string' && att.prompt.trim().length > 0
+  if (att?.type === 'queued_command') {
+    const { prompt } = att
+    return userText(prompt).trim().length > 0 || (Array.isArray(prompt) && prompt.some((block) => block?.type === 'image'))
+  }
   if (att?.type === 'edited_text_file') return typeof att.filename === 'string'
   return false
 }

@@ -478,7 +478,7 @@
   "packed": 184320,
   "jsGzip": 81920,
   "modules": {
-   "dist/chat-view.js": 66295,
+   "dist/chat-view.js": 66365,
    "dist/chunk-3HDBNTCH.js": 1641,
    "dist/chunk-IHIT3N75.js": 2368,
    "dist/chunk-JBLZU4WC.js": 148,

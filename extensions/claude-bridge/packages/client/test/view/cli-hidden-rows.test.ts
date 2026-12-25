@@ -17,3 +17,15 @@ it.each([
 ])('hides the attachment %s', kind => {
   expect(isVisibleAttachment({ type: 'attachment', uuid: kind, attachment: { type: kind } } as unknown as ChatRow)).toBe(false)
 })
+
+it.each([
+  ['words', 'do it', true],
+  ['words with a picture', [{ type: 'text', text: '[Image #1] look' }, { type: 'image', source: {} }], true], // CLI 2.1.354
+  ['a picture alone', [{ type: 'image', source: {} }], true],
+  ['blank words', '  ', false],
+  ['blank blocks', [{ type: 'text', text: ' ' }], false],
+  ['no prompt', undefined, false],
+])('knows whether a message given to a running turn has %s', (_what, prompt, visible) => {
+  const row = { type: 'attachment', uuid: 'q', attachment: { type: 'queued_command', prompt } }
+  expect(isVisibleAttachment(row as unknown as ChatRow)).toBe(visible)
+})
