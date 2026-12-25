@@ -86,8 +86,8 @@ export async function clearIncoming(): Promise<void> {
   await fs.promises.rm(folder, { recursive: true, force: true })
 }
 
-/** Copies a file or a folder and puts it in the place of `to`. */
-export async function copyTree(from: string, to: string): Promise<void> {
+/** Copies a file or a folder and puts it in the place of `to`. `change`: what is done to the copy before. */
+export async function copyTree(from: string, to: string, change?: (copy: string) => Promise<void>): Promise<void> {
   const files = await filesOf(from, () => true)
   const part = path.join(incoming(), randomUUID())
   await fs.promises.mkdir(incoming(), { recursive: true })
@@ -102,6 +102,7 @@ export async function copyTree(from: string, to: string): Promise<void> {
       else if (link && !windows) await fs.promises.symlink(path.relative(path.dirname(path.join(to, relative)), path.join(to, link.to)), target)
       else await fs.promises.copyFile(full, target)
     }
+    await change?.(part)
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
     const replaced = part + REPLACED
     const had = fs.existsSync(to)

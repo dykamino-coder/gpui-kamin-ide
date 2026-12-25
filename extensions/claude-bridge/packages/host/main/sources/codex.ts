@@ -8,7 +8,7 @@ import { readJsonObject } from '../json-settings'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { agentOf, connectorOf, hooksOf, readToml, roleFiles, type CodexAgent } from './codex-form'
 import { findConnectors } from './connectors'
-import { entries, findFiles, instructionsAt, type Place } from './files'
+import { entries, findFiles, instructionsAt, written, type Place } from './files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
 import { findPlugins } from './plugins'
@@ -69,21 +69,8 @@ async function agents(config: Json, failed: Failed): Promise<CodexAgent[]> {
   return [...all.values()]
 }
 
-function findAgents({ mark }: Context, all: CodexAgent[]): Found[] {
-  return all.map(({ name, description, text, notes }) => {
-    const to = path.join(bridgeHome().agents, `${name.replace(/[^\p{L}\p{N}._-]+/gu, '-')}.md`)
-    return {
-      kind: 'agent', id: name, name, description, notes, theirs: mark(text),
-      ours: fs.existsSync(to) ? mark(isFolder(to) ? '' : fs.readFileSync(to, 'utf8')) : undefined,
-      async take() {
-        await fs.promises.mkdir(path.dirname(to), { recursive: true })
-        await fs.promises.writeFile(`${to}.part`, text)
-        await fs.promises.rename(`${to}.part`, to)
-        return mark(text)
-      },
-    }
-  })
-}
+const findAgents = (context: Context, all: CodexAgent[]): Found[] => all.map((agent) =>
+  written(context, { kind: 'agent', id: agent.name, to: path.join(bridgeHome().agents, `${agent.name.replace(/[^\p{L}\p{N}._-]+/gu, '-')}.md`), ...agent }))
 
 const byVersion = new Intl.Collator('en', { numeric: true })
 

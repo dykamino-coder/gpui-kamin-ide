@@ -47,6 +47,21 @@ export const pages = async (kind: 'command' | 'rule', folder: string, own: strin
 export const instructionsAt = (from: string, id = path.basename(from)): Place =>
   ({ kind: 'instructions', id, from, to: path.join(bridgeHome().root, id), about: [from] })
 
+/** A thing that gets another text in Bridge than it has in the source. */
+export function written({ mark, paths }: Context, { text, to, ...about }: Omit<Found, 'theirs' | 'ours' | 'take'> & { text: string; to: string }): Found {
+  const isFile = fs.statSync(to, { throwIfNoEntry: false })?.isFile()
+  return {
+    ...about, theirs: mark(text), leadsBack: paths.namedIn(Buffer.from(text)) || undefined,
+    ours: isFile ? mark(fs.readFileSync(to, 'utf8')) : fs.existsSync(to) ? mark('') : undefined,
+    async take() {
+      await fs.promises.mkdir(path.dirname(to), { recursive: true })
+      await fs.promises.writeFile(`${to}.part`, text)
+      await fs.promises.rename(`${to}.part`, to)
+      return mark(text)
+    },
+  }
+}
+
 export async function findFiles(context: Context, places: Place[], unreadable: (file: string, error: unknown) => void): Promise<Found[]> {
   const found: Found[] = []
   // One after another: the list is opened by hand, and a skill may be large.
