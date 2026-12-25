@@ -108,6 +108,25 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.deepEqual(names(await call('listMarketplaces')), ['fixture'])
     assert.equal(await readFile(file, 'utf8'), 'keep')
   })
+  // The chat stays in the page behind Customize, with a window of its own for such questions.
+  await call('addMarketplace', 'another', path.join(fixture.root, 'local'))
+  await page.getByRole('button', { name: 'Customize', exact: true }).click()
+  await page.locator('#sidebar-plugins-item').click()
+  await page.getByRole('button', { name: 'Personal', exact: true }).click()
+  const question = page.getByRole('dialog', { name: 'Remove marketplace?' })
+  const remove = async () => {
+    await page.getByText('···', { exact: true }).last().click()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await question.getByText('Remove the marketplace "another"').waitFor()
+  }
+  await remove()
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await question.waitFor({ state: 'detached' })
+  assert.deepEqual(names(await call('listMarketplaces')), ['another', 'fixture'])
+  await remove()
+  await question.getByRole('button', { name: 'Remove' }).click()
+  await question.waitFor({ state: 'detached' })
+  await page.waitForFunction(async () => (await window.kaminBridge.listMarketplaces()).length === 1)
   await evidence.prove('retry', async () => {
     const missing = await call('retryPluginSource', 'missing', 'fixture')
     assert.equal(missing.ok, false)
