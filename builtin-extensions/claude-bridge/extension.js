@@ -71140,8 +71140,16 @@ var CatalogPublication = class {
   timer = null;
   lastAt = 0;
   disposed = false;
+  listeners = /* @__PURE__ */ new Set();
   /** The catalog the chats were given last. */
   offered = "";
+  /** Hears every report of a change, whether or not a page is open. */
+  onDidChange = (listener) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
   /** Something about the connectors changed. */
   notifyChanged = () => {
     if (this.disposed || this.timer) return;
@@ -71149,6 +71157,7 @@ var CatalogPublication = class {
     this.timer = setTimeout(() => {
       this.timer = null;
       this.lastAt = Date.now();
+      for (const listener of this.listeners) listener();
       if (this.source.showServers()) this.offerChanged();
     }, wait2);
   };
@@ -71168,6 +71177,7 @@ var CatalogPublication = class {
   }
   dispose() {
     this.disposed = true;
+    this.listeners.clear();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
@@ -74095,6 +74105,8 @@ var McpServerManager = class {
     connecting: () => [...this.servers.values()].some((state) => state.status === "connecting"),
     offer: () => this.onToolsChanged
   });
+  /** The list, or the state of a connector in it, changed. */
+  onDidChangeServers = this.publication.onDidChange;
   connections = new Connections({
     servers: this.servers,
     ctx: () => this.ctx(),
@@ -74880,7 +74892,6 @@ function installEditorContext(host) {
 
 // src/mcp-status-bar.ts
 var vscode8 = __toESM(require("vscode"), 1);
-var MCP_STATUS_POLL_MS = 2500;
 var OPEN_MCP_COMMAND = "claude-bridge.openMcpSettings";
 var MCP_SETTINGS_VIEW = "claudeBridgeCzMcp";
 var MCP_STATUS_PRIORITY = 50;
@@ -74927,9 +74938,9 @@ function installMcpStatusBar(mgr) {
     }
   };
   refresh();
-  const timer = setInterval(refresh, MCP_STATUS_POLL_MS);
+  const stop = mgr.onDidChangeServers(refresh);
   return { dispose: () => {
-    clearInterval(timer);
+    stop();
     conn.dispose();
     err.dispose();
     cmd.dispose();
