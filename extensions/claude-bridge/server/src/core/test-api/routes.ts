@@ -11,7 +11,7 @@
 
 import { Hono } from 'hono'
 import { getAllSessions, getSession, getSessionTree, sendMcpCall } from '../pty/session-manager'
-import { getSessionWs } from '../pty/session-ws'
+import { getSessionWs } from '../pty/session-ws-sockets'
 import { sendFrameNow } from '../pty/session-wire'
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { createToken, listTokens } from '../auth/tokens'

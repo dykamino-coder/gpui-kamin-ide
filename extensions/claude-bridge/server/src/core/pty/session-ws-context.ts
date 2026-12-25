@@ -1,6 +1,6 @@
 import type { WebSocket as WS } from 'ws'
 import type { DestroyReason } from '../logging/lifecycle'
-import type { PtySession, SessionConfig } from '../types/pty'
+import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
 import type { OpeningAgentPreview } from './opening-agent-preview'
 import type { SleepingChat } from './session-wake'
@@ -42,13 +42,5 @@ export interface SocketContext {
   sessionWsMap: Map<string, WS>
   tokenWsMap: Map<string, Set<WS>>
   resumeLocks: Map<string, Promise<void>>
-  publishAttachedState(session: PtySession, title?: boolean): void
-  thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'>
-  untilInputReady(session: PtySession, limitMs: number, signal?: AbortSignal): Promise<void>
-  DOWNLOAD_CHUNK_BYTES: number
-  DOWNLOAD_DRAIN: { limit: number; pollMs: number; timeoutMs: number }
   SEGMENT_RESPONSE_MAX_BYTES: number
-  WAKE_INPUT_READY_MS: number
-  SWITCH_RETURNED_WARNING: string
-  SWITCH_SUPERSEDED: string
 }

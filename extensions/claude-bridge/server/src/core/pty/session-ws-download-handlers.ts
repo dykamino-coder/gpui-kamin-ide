@@ -3,6 +3,15 @@ import { sendTranscriptDownload } from './download-backpressure'
 import { getSession } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { subagentTranscriptPath } from './subagent-transcript-path'
+
+/** Transcript download chunk size, in bytes. Small enough that each frame
+ *  serialises quickly and progress moves visibly; large enough that a 36MB
+ *  transcript is ~36 frames rather than thousands. */
+const DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+/** A quarter of the 16 MiB per-connection cap: a download must not bring the
+ *  connection to the point where the session's own frames are DROPPED. */
+const DOWNLOAD_DRAIN = { limit: 4 * 1024 * 1024, pollMs: 25, timeoutMs: 60_000 }
+
 export async function handleJsonlDownloadRequest(
   ctx: SocketContext,
   msg: SocketMessage<'jsonl:download-request'>,
@@ -48,8 +57,8 @@ export async function handleJsonlDownloadRequest(
   // are BYTES of the open file; a short file ends with an error, every
   // frame names its transfer, and one transfer runs per connection.
   await sendTranscriptDownload(ctx.ws, filePath, {
-    chunkBytes: ctx.DOWNLOAD_CHUNK_BYTES,
-    drain: ctx.DOWNLOAD_DRAIN,
+    chunkBytes: DOWNLOAD_CHUNK_BYTES,
+    drain: DOWNLOAD_DRAIN,
     ...transfer,
   })
   return

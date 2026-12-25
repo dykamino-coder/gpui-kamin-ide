@@ -8,7 +8,7 @@ const socket = {
     this.sent.push(data)
   },
 }
-vi.mock('../pty/session-ws', () => ({ getSessionWs: (id: string) => (id === 'open' ? socket : undefined) }))
+vi.mock('../pty/session-ws-sockets', () => ({ getSessionWs: (id: string) => (id === 'open' ? socket : undefined) }))
 
 const { createTestRoutes } = await import('./routes')
 

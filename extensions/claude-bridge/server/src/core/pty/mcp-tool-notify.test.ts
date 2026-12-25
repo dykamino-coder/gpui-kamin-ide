@@ -8,7 +8,7 @@ import type { PtySession, ToolDefinition } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ sessions: new Map<string, unknown>(), emit: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: (id: string) => mocks.sessions.get(id), sendMcpCall: vi.fn() }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: mocks.emit } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))

@@ -18,6 +18,7 @@ import { INPUT_BUDGET } from './session-input-budget'
 import { createSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
+import { publishAttachedState, thinkingDisplayChoice } from './session-ws-ready'
 import { attachLiveSession, claimPreviousSession } from './session-ws-live'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
 import { startupStep } from './session-startup'
@@ -86,7 +87,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
               effort: sameEngine && typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
               ...(model ? { model } : {}),
               basePrompt: msg.basePrompt,
-              ...ctx.thinkingDisplayChoice(msg.thinkingDisplay),
+              ...thinkingDisplayChoice(msg.thinkingDisplay),
               transcriptMirrorDir: msg.transcriptMirrorDir,
               host: normalizeHostDeclaration(msg.host),
               bearerHash,
@@ -128,7 +129,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
         engine: session.engine ?? 'claude',
         ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
       })
-      ctx.publishAttachedState(session, true)
+      publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)
 
       debugLog('Session WS authenticated', {

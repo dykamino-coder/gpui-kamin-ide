@@ -5,7 +5,7 @@ import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn(), emit: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: vi.fn() }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: mocks.emit } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))

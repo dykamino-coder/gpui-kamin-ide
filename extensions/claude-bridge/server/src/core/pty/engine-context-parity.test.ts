@@ -26,7 +26,7 @@ import {
 import { sessionContextFor, startedContext } from './session-codex'
 import { engineSwitchLaunchContext } from './session-core'
 import { sessionInstructions } from './session-instructions'
-import { sleepAction } from './session-ws'
+import { sleepAction } from './session-ws-policy'
 import { buildSystemPrompt } from './system-prompt'
 import type { PtySession, SessionConfig } from '../types/pty'
 
