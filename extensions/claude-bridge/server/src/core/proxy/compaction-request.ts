@@ -89,13 +89,24 @@ export class CompactionRequestScanner extends Transform {
     done(null, chunk)
   }
 }
+/** A token is about four characters, the CLI's own estimate for text it is still receiving. */
+const CHARACTERS_PER_TOKEN = 4
+
+function tokensWritten({ content }: SynthAssistantEntry['message']): number {
+  let characters = 0
+  for (const block of content)
+    characters += block.type === 'text' ? block.text.length : block.type === 'thinking' ? block.thinking.length : 0
+  return Math.round(characters / CHARACTERS_PER_TOKEN)
+}
+
 /** What a client sees of a compaction stream: same message id and lifecycle
- *  (`__streaming` until the final snapshot), no content. */
+ *  (`__streaming` until the final snapshot), how much is written, no content. */
 export function compactionMarker(entry: SynthAssistantEntry): SynthAssistantEntry {
   return {
     ...entry,
     message: { ...entry.message, content: [] },
     __streamingActiveBlock: undefined,
     __compaction: true,
+    __compactionTokens: tokensWritten(entry.message),
   }
 }
