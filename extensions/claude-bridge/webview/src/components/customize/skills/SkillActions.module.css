@@ -51,6 +51,12 @@
   background: var(--tint-red-soft);
 }
 
+.note {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
 .error {
   flex-basis: 100%;
   color: var(--accent-red);

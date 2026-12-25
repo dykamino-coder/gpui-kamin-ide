@@ -84,6 +84,8 @@ export const INVOKE = {
   listOutputStyles: 'output-styles:list',
   createSkill: 'skills:create',
   deleteSkill: 'skills:delete',
+  setComponentEnabled: 'components:set-enabled',
+  copyComponent: 'components:copy',
   openSkill: 'skills:open',
   readSkill: 'skills:read',
   showSkillInFolder: 'skills:show-in-folder',

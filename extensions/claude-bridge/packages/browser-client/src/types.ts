@@ -115,6 +115,8 @@ export interface Skill {
   /** Absolute path of the skill file in the workspace container. */
   path: string
   source: 'project' | 'user' | `plugin:${string}`
+  from?: ExtensionSource
+  enabled?: boolean
   displayName?: string
   argumentHint?: string
   shell?: string
@@ -134,6 +136,8 @@ export interface Agent {
   tools: string[]
   path: string
   source: 'project' | 'user' | `plugin:${string}`
+  from?: ExtensionSource
+  enabled?: boolean
   color?: string
   effort?: string | number
   maxTurns?: number

@@ -3,7 +3,6 @@
 import path from 'node:path'
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { readCatalogText } from '../ipc/catalog-read'
-import type { SkillRoots } from '../ipc/skill-files'
 import { firstBodyLine } from '../frontmatter'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
@@ -11,6 +10,7 @@ import { declarations, declaredEntries, declaredPaths, entryText, stated } from 
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
 import { commandFiles, isSkillFile, skillFilesBelow, skillFolders } from './folders'
+import { ownedRows, userComponents } from './user-components'
 
 interface SkillText {
   path: string
@@ -57,17 +57,27 @@ const readCommands = (files: readonly { name: string; path: string }[], source: 
     return content === null ? null : parseSkill({ path: file, fileName: path.basename(file), source, content, command: name })
   })
 
-async function ownSkills(claudeDir: string, source: string): Promise<SkillItem[]> {
-  const [skills, commands] = await Promise.all([
-    skillFolders(path.join(claudeDir, 'skills')).then((files) => readSkills(files, source)),
-    commandFiles(path.join(claudeDir, 'commands')).then((files) => readCommands(files, source)),
-  ])
-  return [...skills, ...commands]
+const skillsIn = async (dir: string, source: string) => readSkills(await skillFolders(dir), source)
+const commandsIn = async (dir: string, source: string) => readCommands(await commandFiles(dir), source)
+
+async function projectSkills(claudeDir: string): Promise<SkillItem[]> {
+  const found = [skillsIn(path.join(claudeDir, 'skills'), 'project'), commandsIn(path.join(claudeDir, 'commands'), 'project')]
+  return (await Promise.all(found)).flat()
+}
+
+async function userSkills(): Promise<SkillItem[]> {
+  const found = (['skills', 'commands'] as const).flatMap((kind) =>
+    userComponents(kind).map(async (folder) => {
+      const rows = await (kind === 'skills' ? skillsIn : commandsIn)(folder.dir, 'user')
+      return ownedRows(rows, folder).map((row) => (folder.from === 'bridge' ? row : { ...row, canDelete: false }))
+    }),
+  )
+  return (await Promise.all(found)).flat()
 }
 
 /** Commands named in the manifest replace the plugin's own folder of them. */
 async function pluginCommands(root: string, field: unknown, source: string): Promise<SkillItem[]> {
-  if (field === undefined) return readCommands(await commandFiles(path.join(root, 'commands')), source)
+  if (field === undefined) return commandsIn(path.join(root, 'commands'), source)
   const items = declarations(field)
   const files = new Map<string, string>()
   for (const { path: at, folder } of await declaredPaths(root, items)) {
@@ -99,10 +109,11 @@ async function pluginSkills({ name, marketplace, installPath: root }: InstalledP
   return [...commands, ...skills]
 }
 
-export async function scanSkills(cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> {
+/** Those of the person that are off are in the list, marked so. */
+export async function scanSkills(cwd: string | null): Promise<SkillItem[]> {
   const [project, user, plugins] = await Promise.all([
-    roots.projectClaudeDir ? ownSkills(roots.projectClaudeDir, 'project') : [],
-    ownSkills(roots.userClaudeDir, 'user'),
+    cwd ? projectSkills(path.join(cwd, '.claude')) : [],
+    userSkills(),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginSkills))),
   ])
   return [...project, ...user, ...plugins.flat()]

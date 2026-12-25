@@ -26,7 +26,7 @@ export function SkillItem({ skill, isActive, onClick }: Props): JSX.Element {
       <div class={styles.icon}><i class={`fas ${icon}`} /></div>
       <div class={styles.info}>
         <div class={styles.name}>/{skill.name}</div>
-        <div class={styles.desc}>{skill.description}</div>
+        <div class={styles.desc}>{skill.enabled === false ? 'Turned off' : skill.description}</div>
       </div>
     </div>
   )

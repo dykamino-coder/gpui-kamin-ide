@@ -25,7 +25,7 @@ export function SkillsList({ skills, filter, selectedPath, onSelect }: Props): J
     if (s.source === 'project') {
       group = 'Project commands'
     } else if (s.source === 'user') {
-      group = 'User skills'
+      group = s.from === 'claude' ? 'Claude Code skills' : 'User skills'
     } else if (s.source.startsWith('plugin:')) {
       group = prettifyPluginName(s.source.replace('plugin:', ''))
     } else {

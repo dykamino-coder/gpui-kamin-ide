@@ -3,7 +3,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
-import { claudeHome } from '../bridge-home'
 import { readCatalogText } from '../ipc/catalog-read'
 import { firstBodyLine } from '../frontmatter'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
@@ -13,6 +12,7 @@ import { declarations, declaredEntries, declaredPaths, entryText, stated } from 
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
 import { markdownFiles, presentOr } from './folders'
+import { ownedRows, userComponents } from './user-components'
 
 /** `named`: the manifest's name for it wins over the front matter. */
 function parseAgent(file: string, source: string, content: string, named?: string): AgentInfo {
@@ -84,8 +84,8 @@ export async function scanAgents(cwd: string | null, projects: Iterable<string>)
   await requirePluginList()
   const [project, user, plugins] = await Promise.all([
     Promise.all([...projects].map((folder) => agentsIn(path.join(folder, '.claude', 'agents'), 'project'))),
-    agentsIn(claudeHome().agents, 'user'),
+    Promise.all(userComponents('agents').map(async (folder) => ownedRows(await agentsIn(folder.dir, 'user'), folder))),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginAgents))),
   ])
-  return [...project.flat(), ...user, ...plugins.flat()]
+  return [...project.flat(), ...user.flat(), ...plugins.flat()]
 }

@@ -2,7 +2,6 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
-import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
@@ -10,6 +9,7 @@ import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { AgentDescription } from './AgentDescription'
+import { SkillActions } from '../skills/SkillActions'
 import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
@@ -29,8 +29,11 @@ function agentAccent(color: string | undefined): string | null {
   return AGENT_COLORS[lower] ?? (lower.startsWith('#') ? lower : null)
 }
 
+const placeOf = (agent: AgentInfo): string => agent.from === 'claude' ? 'claude' : agent.source
+
 function sourceBadgeLabel(source: string): string {
   if (source === 'user') return 'User'
+  if (source === 'claude') return 'Claude Code'
   if (source === 'project') return 'Project'
   if (source.startsWith('plugin:')) return prettifyPluginName(source.slice('plugin:'.length))
   return source
@@ -39,6 +42,7 @@ function sourceBadgeLabel(source: string): string {
 function groupLabel(source: string): string {
   if (source === 'project') return 'Project agents'
   if (source === 'user') return 'User agents'
+  if (source === 'claude') return 'Claude Code agents'
   if (source.startsWith('plugin:')) return prettifyPluginName(source.slice('plugin:'.length))
   return 'Other'
 }
@@ -46,8 +50,9 @@ function groupLabel(source: string): string {
 function groupOrder(source: string): number {
   if (source === 'project') return 0
   if (source === 'user') return 1
-  if (source.startsWith('plugin:')) return 2
-  return 3
+  if (source === 'claude') return 2
+  if (source.startsWith('plugin:')) return 3
+  return 4
 }
 
 function AgentListItem({
@@ -71,7 +76,7 @@ function AgentListItem({
       </div>
       <div class={skillItemStyles.info}>
         <div class={skillItemStyles.name}>{agent.name}</div>
-        <div class={skillItemStyles.desc}>{agent.description || agent.fileName}</div>
+        <div class={skillItemStyles.desc}>{agent.enabled === false ? 'Turned off' : agent.description || agent.fileName}</div>
       </div>
       {agent.background && (
         <i class="fas fa-moon" data-tooltip="Background agent" style="font-size:10px;color:var(--text-muted);flex-shrink:0" />
@@ -153,15 +158,13 @@ export function AgentsPanel(): JSX.Element {
   // Group by source and sort groups so Project → User → plugins → other.
   const groupsMap = new Map<string, AgentInfo[]>()
   for (const a of filtered) {
-    const key = groupLabel(a.source)
+    const key = groupLabel(placeOf(a))
     const list = groupsMap.get(key) ?? []
     list.push(a)
     groupsMap.set(key, list)
   }
   const groups = [...groupsMap.entries()].sort((a, b) => {
-    const sa = filtered.find(x => groupLabel(x.source) === a[0])?.source ?? ''
-    const sb = filtered.find(x => groupLabel(x.source) === b[0])?.source ?? ''
-    const orderDiff = groupOrder(sa) - groupOrder(sb)
+    const orderDiff = groupOrder(placeOf(a[1][0]!)) - groupOrder(placeOf(b[1][0]!))
     if (orderDiff !== 0) return orderDiff
     return a[0].localeCompare(b[0])
   })
@@ -183,7 +186,7 @@ export function AgentsPanel(): JSX.Element {
         ) : filtered.length === 0 ? (
           <div style="padding:16px;color:var(--text-disabled);font-size:var(--fs-xs)">
             {q ? 'No agents match your search.' : 'No agents found.'}
-            {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.claude/agents in this workspace container. Plugins can also provide agents.</p>}
+            {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.kbridge/agents in this workspace container. Plugins can also provide agents.</p>}
           </div>
         ) : (
           <>
@@ -212,7 +215,7 @@ export function AgentsPanel(): JSX.Element {
             <div style="margin-bottom:12px">
               <h2 style="font-size: var(--fs-lg);font-weight:600;color:var(--text-primary);margin:0 0 4px">{selected.name}</h2>
               <div style="display:flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--text-disabled);margin-top:4px;flex-wrap:wrap">
-                <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-primary)">{sourceBadgeLabel(selected.source)}</span>
+                <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-primary)">{sourceBadgeLabel(placeOf(selected))}</span>
                 {selected.model && (
                   <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-purple)">model: {selected.model}</span>
                 )}
@@ -244,22 +247,12 @@ export function AgentsPanel(): JSX.Element {
               </div>
             )}
 
-            <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
-              {isBrowserHost() ? <ContainerPathButton path={selected.path} /> : <>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--accent-action);background:var(--accent-action);color:var(--accent-action-fg);font-weight:500;transition:opacity .15s"
-                onClick={() => bridge.openSkill(selected.path)}
-              >
-                Open in editor
-              </button>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--bg-overlay);background:var(--bg-surface);color:var(--text-secondary);transition:background .15s"
-                onClick={() => bridge.showSkillInFolder(selected.path)}
-              >
-                <i class="fas fa-folder-open" /> Show in Explorer
-              </button>
-              </>}
-            </div>
+            <SkillActions
+              key={selected.path}
+              path={selected.path}
+              canDelete={false}
+              foreign={selected.from === 'claude' && { enabled: selected.enabled !== false, onChanged: () => void refresh(), onCopied: () => void refresh() }}
+            />
 
             {selected.tools.length > 0 && (
               <>

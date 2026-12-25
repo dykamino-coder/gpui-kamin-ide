@@ -69,6 +69,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `mcp.resources(id)`, `mcp.readResource(id, uri)`, `mcp.prompts(id)`, `mcp.getPrompt(id, name, args?)` | invoke `mcp:list-resources`, `mcp:read-resource`, `mcp:list-prompts`, `mcp:get-prompt` |
 | `mcp.oauthStatus(id)`, `mcp.oauthDisconnect(id)`, `mcp.registry()`, `mcp.onActivity()` | invoke `mcp:oauth-status`, `mcp:oauth-disconnect`, `mcp:registry-list`; event `mcp-activity` |
 | `skills.list()`, `skills.create(name, content)`, `skills.read(path)`, `skills.remove(path)` | invoke `skills:list`, `skills:create`, `skills:read`, `skills:delete` |
+| `skills.setEnabled(path, enabled)`, `skills.copy(path)` | invoke `components:set-enabled`, `components:copy` |
 | `agents.list()` | invoke `agents:list` |
 | `plugins.installed()`, `plugins.contents(dir)`, `plugins.install(name, marketplace, path)`, `plugins.uninstall(name, marketplace)`, `plugins.setEnabled(id, on)` | invoke `plugins:list-installed`, `plugins:inspect`, `plugins:install`, `plugins:uninstall`, `plugins:set-enabled` |
 | `plugins.options(id)`, `plugins.saveOptions(id, values)` | invoke `plugins:get-options`, `plugins:save-options` |

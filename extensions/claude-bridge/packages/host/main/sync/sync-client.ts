@@ -7,6 +7,7 @@ import path from 'path'
 import { claudeHome } from '../bridge-home'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
+import { userComponents, type ComponentKind } from '../components/user-components'
 import { userSettingsText } from '../hooks/user-hooks'
 import { scopedToolHookPlugins } from './plugin-hooks'
 import { buildPluginSnapshots } from './plugin-snapshot'
@@ -44,16 +45,17 @@ function annotateWithClientPath(content: string, absClientPath: string): string 
   return content + footer
 }
 
-/** Publish entrypoints and bounded, non-executable text resources with client provenance. */
-export async function readEntrypointMd(
+/** Adds the entrypoints of a folder to `result`, with client provenance. */
+async function readEntries(
+  result: Record<string, string>,
   baseDir: string,
   kind: 'skills' | 'agents' | 'commands',
-  componentSources: Record<string, string> = {},
-  prefix = kind + '/',
-  budget: ResourceBudget = createResourceBudget(),
-): Promise<Record<string, string>> {
-  const result: Record<string, string> = {}
+  componentSources: Record<string, string>,
+  prefix: string,
+  skip?: (relative: string) => boolean,
+): Promise<void> {
   await walkComponentTree(baseDir, kind === 'commands', async (entry, full) => {
+    if (skip?.(path.relative(baseDir, full))) return
     // Skill installers and dotfile managers link a component into place, as
     // the native CLI allows. A linked folder of commands is not entered: its
     // links could lead back here.
@@ -95,6 +97,18 @@ export async function readEntrypointMd(
       }
     }
   })
+}
+
+/** Publish entrypoints and bounded, non-executable text resources with client provenance. */
+export async function readEntrypointMd(
+  baseDir: string,
+  kind: 'skills' | 'agents' | 'commands',
+  componentSources: Record<string, string> = {},
+  prefix = kind + '/',
+  budget: ResourceBudget = createResourceBudget(),
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {}
+  await readEntries(result, baseDir, kind, componentSources, prefix)
   const files = orderedFiles(result)
   if (kind === 'skills') await attachSkillResources(files, componentSources, budget, prefix)
   return files
@@ -122,22 +136,33 @@ async function localSettings(file: string): Promise<string | undefined> {
   }
 }
 
+/** What the person has on, of Bridge and of Claude Code together. */
+async function userEntrypoints(kind: ComponentKind, sources: Record<string, string> = {}, budget?: ResourceBudget): Promise<Record<string, string>> {
+  const result: Record<string, string> = {}
+  for (const { dir, state } of userComponents(kind)) {
+    await readEntries(result, dir, kind === 'rules' ? 'commands' : kind, sources, `${kind}/`, (relative) => state(relative) !== 'on')
+  }
+  const files = orderedFiles(result)
+  if (budget) await attachSkillResources(files, sources, budget)
+  return files
+}
+
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   const home = claudeHome()
   const componentSources: Record<string, string> = {}
 
   // User skills and plugin skills share one body, hence one resource budget.
-  const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget)
+  const localSkills = userEntrypoints('skills', componentSources, budget)
   const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
-    readEntrypointMd(home.agents, 'agents'),
-    readEntrypointMd(home.commands, 'commands', componentSources),
+    userEntrypoints('agents'),
+    userEntrypoints('commands', componentSources),
     buildPluginSnapshots(undefined, budget, localSkills),
     userSettingsText(),
     safeReadFile(path.join(home.root, 'CLAUDE.md')),
     safeReadFile(path.join(home.root, 'AGENTS.md')),
     scopedToolHookPlugins(),
-    readEntrypointMd(home.rules, 'commands'),
+    userEntrypoints('rules'),
   ])
   return {
     skills,

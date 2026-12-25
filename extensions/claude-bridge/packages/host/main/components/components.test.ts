@@ -26,7 +26,7 @@ function plugin(files: Record<string, unknown>): void {
 }
 
 const skills = () =>
-  scanSkills(project(), { projectClaudeDir: null, userClaudeDir: path.join(root, '.claude') }).then((rows) =>
+  scanSkills(project()).then((rows) =>
     rows.map(({ name, description, source }) => ({ name, description, source })),
   )
 

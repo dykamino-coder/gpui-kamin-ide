@@ -3,15 +3,18 @@ import type { JSX } from 'preact'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
+import { ForeignActions, type Foreign } from '../shared/ForeignActions'
 import styles from './SkillActions.module.css'
 
 interface Props {
   path: string
   canDelete: boolean
-  onDeleted: () => void
+  onDeleted?: () => void
+  /** It is in the folder of another program. */
+  foreign?: Foreign | false
 }
 
-export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element {
+export function SkillActions({ path, canDelete, onDeleted, foreign }: Props): JSX.Element {
   const bridge = useBridge()
 
   const [deleting, setDeleting] = useState(false)
@@ -22,7 +25,7 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
     setError('')
     try {
       await bridge.deleteSkill(path)
-      onDeleted()
+      onDeleted?.()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete this skill.')
     } finally {
@@ -40,6 +43,7 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
           <i class="fas fa-folder-open" /> Show in Explorer
         </button>
       </>}
+      {foreign && <ForeignActions path={path} {...foreign} />}
       {canDelete && (
         <button class={styles.danger} disabled={deleting} onClick={handleDelete}>Delete</button>
       )}

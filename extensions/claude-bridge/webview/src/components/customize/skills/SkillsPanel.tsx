@@ -83,7 +83,7 @@ export function SkillsPanel(): JSX.Element {
       <ThreeColumnDetail>
         {!view && <SkillDetailEmpty />}
         {view?.kind === 'detail' && selectedSkill && (
-          <SkillDetail key={selectedSkill.path} skill={selectedSkill} onDeleted={finishMutation} />
+          <SkillDetail key={selectedSkill.path} skill={selectedSkill} onDeleted={finishMutation} onChanged={() => void refresh()} />
         )}
         {view?.kind === 'add' && (
           <AddSkillForm onCancel={() => setView(null)} onSaved={finishMutation} />

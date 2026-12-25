@@ -2,9 +2,8 @@
 // Only catalog metadata crosses this call. Opening the instructions is a normal Read.
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import os from 'node:os'
 import YAML from 'yaml'
-import { claudeHome } from '../../bridge-home'
+import { userComponents } from '../../components/user-components'
 import { PluginScan } from '../../plugins/scan'
 import { textResult } from '../tool-result'
 import { SkillMetadata, rememberLeaf } from './skill-metadata'
@@ -164,10 +163,10 @@ export async function listWorkspaceSkills(input: Record<string, unknown>, contex
   const claimedDirectories = new Set<string>()
   const claimedNames = new Set<string>()
   const budget: ScanBudget = { remaining: MAX_ENTRIES, incomplete: false }
-  async function add(root: string, refs: string[], source: string, recursive: boolean): Promise<void> {
+  async function add(root: string, refs: string[], source: string, recursive: boolean, on = (_file: string) => true): Promise<void> {
     const namespace = source.startsWith('plugin:') ? source + '/' : ''
     const metadata = new SkillMetadata()
-    const files = await skillFiles(root, refs, recursive, metadata, budget, context)
+    const files = (await skillFiles(root, refs, recursive, metadata, budget, context)).filter(on)
     // Read concurrently but apply opt-outs and overrides in sorted file order.
     const width = 16
     for (let i = 0; i < files.length; i += width) {
@@ -192,7 +191,10 @@ export async function listWorkspaceSkills(input: Record<string, unknown>, contex
   // Inspect project overrides first. If a project scan was truncated it may
   // contain an opt-out, so omit the lower-priority user catalog for this call.
   if (cwd) await add(cwd, ['.claude/skills'], 'project', false)
-  if (!budget.incomplete) await add(os.homedir(), [path.relative(os.homedir(), claudeHome().skills)], 'user', false)
+  for (const { dir, state } of userComponents('skills')) {
+    if (budget.incomplete) break
+    await add(path.dirname(path.dirname(dir)), [path.join(path.basename(path.dirname(dir)), 'skills')], 'user', false, file => state(path.relative(dir, file)) === 'on')
+  }
   signal?.throwIfAborted()
   const scan = new PluginScan(signal)
   const plugins = budget.remaining > 0 ? await listEnabledInstalledPlugins({ cwd }, scan) : []

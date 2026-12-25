@@ -10,6 +10,9 @@ export interface SkillsApi {
   read(path: string): Promise<string | null>
   /** Project and user skills only. */
   remove(path: string): Promise<void>
+  /** A skill, command or agent of Claude Code, by its `path`. */
+  setEnabled(path: string, enabled: boolean): Promise<void>
+  copy(path: string): Promise<void>
 }
 
 export interface AgentsApi {
@@ -42,6 +45,8 @@ export const skillsApi = (host: ChannelPort): SkillsApi => ({
   create: (name, content) => host.invoke<CreatedSkill>('skills:create', name, content),
   read: (path) => host.invoke<string | null>('skills:read', path),
   remove: (path) => host.invoke<void>('skills:delete', path),
+  setEnabled: (path, enabled) => host.invoke<void>('components:set-enabled', path, enabled),
+  copy: (path) => host.invoke<void>('components:copy', path),
 })
 
 export const agentsApi = (host: ChannelPort): AgentsApi => ({

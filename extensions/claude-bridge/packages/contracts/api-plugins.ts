@@ -12,6 +12,10 @@ export interface PluginsApi {
   listOutputStyles(): Promise<Array<{ name: string; description: string; path: string; source: string }>>
   createSkill(name: string, content: string): Promise<{ name: string; fileName: string; path: string }>
   deleteSkill(skillPath: string): Promise<void>
+  /** Turns a skill, command or agent of Claude Code on or off in Bridge. */
+  setComponentEnabled(filePath: string, enabled: boolean): Promise<void>
+  /** Makes Bridge's own copy of one, which can be edited. */
+  copyComponent(filePath: string): Promise<void>
   openSkill(filePath: string): Promise<void>
   readSkill(filePath: string): Promise<string | null>
   showSkillInFolder(filePath: string): Promise<void>

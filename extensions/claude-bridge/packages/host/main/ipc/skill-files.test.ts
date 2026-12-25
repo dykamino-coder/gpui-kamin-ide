@@ -10,7 +10,7 @@ describe('skill files', () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'kamin-skill-files-'))
-    roots = { projectClaudeDir: path.join(root, 'project', '.claude'), userClaudeDir: path.join(root, 'home', '.claude') }
+    roots = { projectClaudeDir: path.join(root, 'project', '.claude'), userDir: path.join(root, 'home', '.kbridge') }
   })
 
   afterEach(() => {
@@ -73,7 +73,7 @@ describe('skill files', () => {
   })
 
   it.each(['project', 'user'] as const)('refuses create/delete through a %s skills root junction', scope => {
-    const claudeDir = scope === 'project' ? roots.projectClaudeDir! : roots.userClaudeDir
+    const claudeDir = scope === 'project' ? roots.projectClaudeDir! : roots.userDir
     const pluginSkills = path.join(root, 'plugins', 'p', 'skills')
     const victim = path.join(pluginSkills, 'victim')
     fs.mkdirSync(victim, { recursive: true })

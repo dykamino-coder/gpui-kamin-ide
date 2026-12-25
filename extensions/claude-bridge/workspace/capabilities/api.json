@@ -220,6 +220,28 @@
     }
   },
   {
+    "id": "api:copyComponent",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:components:copy"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
+    "id": "api:setComponentEnabled",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:components:set-enabled"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
     "id": "api:deleteSkill",
     "status": "supported-in-browser-host",
     "provider": "routes",

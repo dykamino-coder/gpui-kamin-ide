@@ -39,6 +39,10 @@ test('shared catalog honours project and user ownership across pages', { timeout
       ids: ['api:deleteSkill', 'invoke:skills:delete'],
       assertion: 'Removing the new skill and nested command invalidates the other page while preserving the user command',
     },
+    foreign: {
+      ids: ['api:setComponentEnabled', 'invoke:components:set-enabled', 'api:copyComponent', 'invoke:components:copy'],
+      assertion: 'A command of Claude Code is turned off and copied without a change of its file, and the other page sees it',
+    },
   })
   const fixture = await previewFixture(t, { prepare: seed })
   const browser = await chromium.launch()
@@ -80,6 +84,15 @@ test('shared catalog honours project and user ownership across pages', { timeout
       assert.ok(skills.some(row => row.name === 'user'))
     }
     assert.equal(await a.evaluate(file => window.kaminBridge.readSkill(file), file), null)
+  })
+  await evidence.prove('foreign', async () => {
+    const user = async () => (await list(b)).filter(row => row.name === 'user').map(row => [row.from, row.enabled !== false])
+    const file = (await list(a)).find(row => row.name === 'user').path
+    await a.evaluate(file => window.kaminBridge.setComponentEnabled(file, false), file)
+    assert.deepEqual(await user(), [['claude', false]])
+    await a.evaluate(file => window.kaminBridge.copyComponent(file), file)
+    assert.deepEqual(await user(), [['bridge', true]])
+    assert.equal(await readFile(file, 'utf8'), 'User command')
   })
   await writeFixture(t, browser, 'catalog', { checks: evidence.finish() })
 })

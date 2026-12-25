@@ -363,6 +363,8 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   })
   assert.equal(await call(client.skills.read('/p/SKILL.md'), 'skills:read', ['/p/SKILL.md'], '# body'), '# body')
   await call(client.skills.remove('/p/SKILL.md'), 'skills:delete', ['/p/SKILL.md'], undefined)
+  await call(client.skills.setEnabled('/h/SKILL.md', false), 'components:set-enabled', ['/h/SKILL.md', false], undefined)
+  await call(client.skills.copy('/h/SKILL.md'), 'components:copy', ['/h/SKILL.md'], undefined)
   await call(client.agents.list(), 'agents:list', [], [])
 
   await call(client.plugins.installed(), 'plugins:list-installed', [], [])

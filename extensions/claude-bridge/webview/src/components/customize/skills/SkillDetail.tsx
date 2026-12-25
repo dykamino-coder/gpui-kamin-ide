@@ -10,9 +10,10 @@ import styles from './SkillDetail.module.css'
 interface Props {
   skill: SkillItem
   onDeleted: () => void
+  onChanged: () => void
 }
 
-export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
+export function SkillDetail({ skill, onDeleted, onChanged }: Props): JSX.Element {
   const bridge = useBridge()
   const [content, setContent] = useState<string | null>()
 
@@ -29,7 +30,7 @@ export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
   const sourceBadge = skill.source === 'project'
     ? 'Project'
     : skill.source === 'user'
-      ? 'User'
+      ? (skill.from === 'claude' ? 'Claude Code' : 'User')
       : prettifyPluginName(skill.source.replace('plugin:', ''))
 
   return (
@@ -48,6 +49,7 @@ export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
         path={skill.path}
         canDelete={skill.canDelete}
         onDeleted={onDeleted}
+        foreign={skill.from === 'claude' && { enabled: skill.enabled !== false, onChanged, onCopied: onDeleted }}
       />
 
       {content === null && <p role="alert">Could not read this skill.</p>}

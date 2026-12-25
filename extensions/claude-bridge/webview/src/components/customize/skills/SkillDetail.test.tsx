@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SkillDetail } from './SkillDetail'
 
 const container = document.createElement('div')
-const bridge = vi.hoisted(() => ({ readSkill: vi.fn(), deleteSkill: vi.fn() }))
+const bridge = vi.hoisted(() => ({ readSkill: vi.fn(), deleteSkill: vi.fn(), setComponentEnabled: vi.fn(), copyComponent: vi.fn() }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 const onDeleted = vi.fn()
 afterEach(() => {
@@ -15,7 +15,7 @@ afterEach(() => {
 
 async function select(name: string, canDelete = true) {
   const skill = { name, source: 'user', fileName: name, path: '/' + name, description: '', canDelete }
-  await act(async () => { render(<SkillDetail skill={skill} onDeleted={onDeleted} />, container) })
+  await act(async () => { render(<SkillDetail skill={skill} onDeleted={onDeleted} onChanged={onDeleted} />, container) })
 }
 
 it('ignores an older read after changing the selected skill', async () => {
@@ -44,5 +44,25 @@ it('shows failed deletion and lets the user retry', async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Permission denied')
   expect(onDeleted).not.toHaveBeenCalled()
   await act(async () => { button.click() })
+  expect(onDeleted).toHaveBeenCalledOnce()
+})
+
+it('turns off or copies a skill of Claude Code instead of deleting it', async () => {
+  bridge.readSkill.mockResolvedValue('current')
+  bridge.copyComponent.mockRejectedValueOnce(new Error('Disk full')).mockResolvedValueOnce(undefined)
+  const onChanged = vi.fn()
+  const skill = { name: 'theirs', source: 'user', from: 'claude' as const, fileName: 'theirs', path: '/theirs', description: '', canDelete: false }
+  await act(async () => { render(<SkillDetail skill={skill} onDeleted={onDeleted} onChanged={onChanged} />, container) })
+  const press = (text: string) => act(async () => {
+    Array.from(container.querySelectorAll('button')).find(b => b.textContent!.includes(text))!.click()
+  })
+  expect(container.textContent).not.toContain('Delete')
+  await press('Turn off')
+  expect(bridge.setComponentEnabled).toHaveBeenCalledWith('/theirs', false)
+  expect(onChanged).toHaveBeenCalledOnce()
+  await press('Copy to Bridge')
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('Disk full')
+  expect(onDeleted).not.toHaveBeenCalled()
+  await press('Copy to Bridge')
   expect(onDeleted).toHaveBeenCalledOnce()
 })
