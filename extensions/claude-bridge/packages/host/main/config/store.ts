@@ -8,6 +8,7 @@
 import fs from "fs"
 import path from "path"
 import { tokenHash } from "../../sync-namespace"
+import { SettingsFile } from "../settings-file"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
@@ -54,10 +55,11 @@ function tokenKey(token: string | undefined): string {
 
 export class ConfigStore {
   private data: StoreData
-  private readonly file: string
+  private readonly file: SettingsFile
 
   constructor(storageDir: string, private readonly persistToken = true) {
-    this.file = path.join(storageDir, "open-claude-bridge-config.json")
+    this.file = new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
+      "Enter the server address and the token again in Customize → Settings.")
     this.data = this.load()
     // Container credentials come from process configuration, never this file.
     if (!persistToken) this.data.config = { ...this.data.config, token: "" }
@@ -73,25 +75,13 @@ export class ConfigStore {
       notifications: { ...notificationsDefaults },
       terminal: { ...terminalPrefsDefaults },
     }
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.file, "utf8")) as Partial<StoreData>
-      return { ...base, ...raw }
-    } catch {
-      return base
-    }
+    const raw = this.file.read()
+    return raw === 'unreadable' ? base : { ...base, ...(raw as Partial<StoreData> | undefined) }
   }
 
   private persist(): void {
-    try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true })
-      const tmp = `${this.file}.tmp`
-      const snapshot = this.persistToken ? this.data
-        : { ...this.data, config: { ...this.data.config, token: "" } }
-      fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), "utf8")
-      fs.renameSync(tmp, this.file)
-    } catch {
-      /* best-effort */
-    }
+    this.file.write(this.persistToken ? this.data
+      : { ...this.data, config: { ...this.data.config, token: "" } })
   }
 
   getTerminalPrefs(): TerminalPrefs {

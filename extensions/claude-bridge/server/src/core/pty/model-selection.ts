@@ -13,19 +13,17 @@
 // response: once the conversation actually answers with some model, that answer
 // is the better evidence of what the CLI is using.
 
-import fs from 'fs'
 import path from 'path'
 
 import { getDataDir } from '../stats/database/lifecycle'
-import { debugLog, warnLog } from '../logging'
+import { debugLog } from '../logging'
+import { readJsonStore, writeJsonStore } from '../utils/json-store'
 
 interface Selection {
   model: string
   /** ISO time of the switch, compared against the last assistant entry. */
   at: string
 }
-
-type Store = Record<string, Selection>
 
 /** Bounded: the file is rewritten whole, and a runaway number of conversations
  *  must not turn it into a multi-megabyte parse on every session start. */
@@ -35,26 +33,7 @@ function storePath(): string {
   return path.join(getDataDir(), 'model-selection.json')
 }
 
-function read(): Store {
-  try {
-    const raw = JSON.parse(fs.readFileSync(storePath(), 'utf8')) as unknown
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-    return raw as Store
-  } catch {
-    return {}
-  }
-}
-
-function write(store: Store): void {
-  try {
-    fs.mkdirSync(path.dirname(storePath()), { recursive: true })
-    const tmp = `${storePath()}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(store, null, 2))
-    fs.renameSync(tmp, storePath())
-  } catch (e) {
-    warnLog('Model selection store write failed', { error: String(e) })
-  }
-}
+const read = () => readJsonStore<Selection>(storePath())
 
 /** Remember an explicit user choice for a conversation. */
 export function rememberModelSelection(conversationId: string, model: string, at = new Date()): void {
@@ -70,7 +49,7 @@ export function rememberModelSelection(conversationId: string, model: string, at
       .slice(0, ids.length - MAX_ENTRIES)
       .forEach((id) => delete store[id])
   }
-  write(store)
+  writeJsonStore(storePath(), store)
   debugLog('Model selection remembered', { conversationId, model })
 }
 
@@ -86,7 +65,7 @@ export function forgetModelSelection(conversationId: string): void {
   const store = read()
   if (!(conversationId in store)) return
   delete store[conversationId]
-  write(store)
+  writeJsonStore(storePath(), store)
 }
 
 /**
