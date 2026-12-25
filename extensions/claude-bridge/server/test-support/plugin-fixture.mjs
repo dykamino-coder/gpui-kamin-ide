@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 export function seedPluginFixture(home, mode = 'stale-cache') {
   home = path.resolve(home)
   if (!['stale-cache', 'changed', 'disabled', 'offline'].includes(mode)) throw new Error('Unknown plugin fixture mode')
-  const base = path.join(home, '.claude', 'plugins')
+  const base = path.join(home, '.kbridge', 'plugins')
   if (
     fs.existsSync(path.join(base, 'known_marketplaces.json')) ||
     fs.existsSync(path.join(base, 'installed_plugins.json'))

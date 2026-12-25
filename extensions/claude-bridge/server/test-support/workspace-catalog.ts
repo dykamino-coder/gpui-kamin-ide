@@ -15,7 +15,7 @@ export async function verifyCatalog(home: string, session: PtySession, post: Pos
     const payload = (await response.json()) as { result: { tools: { name: string }[] } }
     return payload.result.tools.map((tool) => tool.name)
   }
-  const root = path.join(home, '.claude', 'skills')
+  const root = path.join(home, '.kbridge', 'skills')
   function seed(name: string, value: string) {
     const dir = path.join(root, name)
     fs.mkdirSync(dir, { recursive: true })
