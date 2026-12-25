@@ -24,7 +24,7 @@
 
 import type { JsonlEntryData } from '../../types/jsonl'
 import { getToolResults, dropToolResults, type ToolResultMap } from '../../lib/tool-result-cache'
-import { activeBranchIds } from '@kamin/bridge-client/transcript'
+import { branchView } from '@kamin/bridge-client/transcript'
 import {
   groupChatSegment,
   buildInterruptSkipFlags,
@@ -54,6 +54,7 @@ interface CacheEntry {
   structureVersion: number
   segFrom: number | undefined
   segTo: number | undefined
+  left: ReadonlySet<string> | undefined
   model: RenderModel
   streams: StreamPosition[] | undefined
 }
@@ -77,9 +78,10 @@ export function dropRenderModelCache(tabId: string): void {
   dropToolResults(tabId) // the heaviest part of the model — drop it too
 }
 
-/** A cold, detached archive page has no active conversation tip. */
-export function archiveModel(entries: JsonlEntryData[], map: ToolResultMap) {
-  return computeModel(entries, [], 0, { map, revision: 0 }, false)
+/** A cold, detached archive page has no active conversation tip.
+ *  `left`: its rows that the chat left with /rewind. */
+export function archiveModel(entries: JsonlEntryData[], map: ToolResultMap, left?: ReadonlySet<string>) {
+  return computeModel(entries, [{ from: 0, to: entries.length, left }], 0, { map, revision: 0 }, false)
 }
 
 function computeModel(
@@ -91,13 +93,18 @@ function computeModel(
 ): RenderModel {
   const range = segs[segIdx]
   const scopedEntries = range ? currentEntries.slice(range.from, range.to) : currentEntries
-  const merged = groupChatSegment(scopedEntries)
+  // Grouping must not join a row the person rewound away from with a kept one.
+  const branch = isLatestSegment ? branchView(scopedEntries, range?.left) : null
+  const chainUuids = branch?.active ?? null
+  // An older part has no tip to follow: what was left there is all known.
+  const gone = branch ? (chainUuids && branch.abandoned) : range?.left
+  const shownEntries = gone?.size ? scopedEntries.filter((e) => !e.uuid || !gone.has(e.uuid)) : scopedEntries
+  const merged = groupChatSegment(shownEntries)
   // toolResults stays over the FULL history — a tool_use in the active segment
   // can reference a tool_result outside it (looked up by tool_use_id). Shared
   // per tab (see getToolResults): every segment model referencing the SAME map
   // instead of building its own is what stopped the duplication.
   const toolResults = tools.map
-  const chainUuids = isLatestSegment ? activeBranchIds(scopedEntries) : null
   const visCtx = { toolResults, isLatestSegment, chainUuids }
   const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged)
 
@@ -128,7 +135,7 @@ function computeModel(
 
   const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
 
-  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows, scopedEntries) }
+  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows, shownEntries) }
 }
 
 interface StreamPosition {
@@ -200,7 +207,7 @@ export function getRenderModel(
   const tools = getToolResults(tabId, currentEntries, structureVersion)
   const slot = cache.get(key)
   const hit = slot?.get(tools)
-  if (slot && hit && hit.structureVersion === structureVersion && hit.segFrom === segFrom && hit.segTo === segTo) {
+  if (slot && hit && hit.structureVersion === structureVersion && hit.segFrom === segFrom && hit.segTo === segTo && hit.left === range?.left) {
     if (patchStubs(hit, currentEntries)) {
       cache.delete(key)
       cache.set(key, slot) // refresh LRU
@@ -210,7 +217,7 @@ export function getRenderModel(
   const model = computeModel(currentEntries, segs, segIdx, tools)
   cache.delete(key) // re-insert at the newest (last) Map position for LRU
   const streams = locateStreams(currentEntries, model, segFrom, segTo)
-  cache.set(key, new WeakMap([[tools, { structureVersion, segFrom, segTo, model, streams }]]))
+  cache.set(key, new WeakMap([[tools, { structureVersion, segFrom, segTo, left: range?.left, model, streams }]]))
   while (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next().value
     if (oldest === undefined) break

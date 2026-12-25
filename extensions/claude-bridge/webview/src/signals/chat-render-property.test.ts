@@ -10,18 +10,25 @@
 import { describe, it, expect } from 'vitest'
 import { appendJsonlEntries, clearJsonlEntries, trimTabToWindow, getJsonlEntries, tabNeedsRefill, clearRefillDebt } from './jsonl'
 import { activeTabId } from './tabs'
-import { TranscriptBuilder, asPaged, asLive, rng, type Rec } from './chat-audit/transcript'
+import { TranscriptBuilder, asPaged, asLive, asTaggedLive, rng, type Rec } from './chat-audit/transcript'
 import { cliView, chatView, isSuffix } from './chat-audit/views'
+import { setSegmentIndex, type SegmentIndex } from './all-segments'
+import { BranchSegments } from '@kamin/bridge-client/transcript'
 import type { JsonlEntryData } from '../types/jsonl'
 
-function randomTranscript(seed: number, rand: () => number): TranscriptBuilder {
+/** `acrossCompactions`: a rewind can also return to before a compaction. */
+function randomTranscript(seed: number, rand: () => number, acrossCompactions: boolean): TranscriptBuilder {
   const b = new TranscriptBuilder(`p${String(seed)}`)
   const turns = 8 + Math.floor(rand() * 40)
   let compactions = 0
-  const forks: (string | undefined)[] = []
+  // Where /rewind can return to: what each message of the current branch was sent after.
+  const forks: (string | null | undefined)[] = []
   for (let t = 0; t < turns; t++) {
+    if (t > 2 && rand() < 0.06) {
+      forks.length = Math.floor(rand() * forks.length) + 1
+      b.rewindTo(forks.pop()!)
+    }
     forks.push(b.parent)
-    if (t > 2 && rand() < 0.06) b.rewindTo(forks[Math.floor(rand() * forks.length)]!)
     b.user(`prompt ${String(seed)}.${String(t)}`)
     const k = rand()
     if (k < 0.3) b.say(`reply ${String(seed)}.${String(t)}`)
@@ -32,8 +39,7 @@ function randomTranscript(seed: number, rand: () => number): TranscriptBuilder {
     else if (k < 0.84) { b.bookkeeping(1 + Math.floor(rand() * 20), rand() < 0.5 ? 'cost-state' : 'api-request'); b.say(`after bookkeeping ${String(t)}`) }
     else if (k < 0.9) { b.sidechain(`sub ${String(t)}`); b.say(`after sub ${String(t)}`) }
     else if (k < 0.96) { b.queueOperation('enqueue', `q${String(t)}`); b.say(`busy ${String(t)}`); b.queueOperation('dequeue', `q${String(t)}`) }
-    // A rewind only reaches back inside the current conversation.
-    else if (compactions < 2) { compactions++; b.compact(`summary ${String(t)}`); forks.length = 0 }
+    else if (compactions < 2) { compactions++; b.compact(`summary ${String(t)}`); if (!acrossCompactions) forks.length = 0 }
     else b.say(`reply ${String(seed)}.${String(t)}`)
   }
   return b
@@ -44,9 +50,20 @@ function duplicates(lines: string[]): string[] {
   return lines.filter((l) => (seen.has(l) ? true : (seen.add(l), false)))
 }
 
+/** What the server's index says about the whole file: the page may hold less. */
+function indexOf(recs: readonly Rec[]): SegmentIndex {
+  const branch = new BranchSegments()
+  for (const rec of recs) branch.add(rec, rec._pos!)
+  return { boundaries: [], counts: [], left: branch.left }
+}
+
 function run(seed: number): void {
   const rand = rng(seed)
-  const b = randomTranscript(seed, rand)
+  // A server before file positions sends rows without them and no ranges a
+  // rewind left: a partial window then cannot tell a rewind across a compaction.
+  const positioned = seed % 2 === 0
+  const live = positioned ? asTaggedLive : asLive
+  const b = randomTranscript(seed, rand, positioned)
   const tab = `prop-${String(seed)}`
   activeTabId.value = tab
   clearJsonlEntries(tab)
@@ -60,7 +77,7 @@ function run(seed: number): void {
       const n = 1 + Math.floor(rand() * 30)
       const slice: Rec[] = b.recs.slice(i, i + n)
       i += n
-      const rows = rand() < 0.5 ? asLive(slice) : asPaged(slice)
+      const rows = rand() < 0.5 ? live(slice) : asPaged(slice)
       if (rand() < 0.15 && !held) { held = rows; continue } // arrives after the next batch
       appendJsonlEntries(tab, rows)
       if (rand() < 0.15) appendJsonlEntries(tab, structuredClone(rows)) // duplicate delivery
@@ -75,12 +92,13 @@ function run(seed: number): void {
     expect(duplicates(chatView(tab).all), `seed ${String(seed)}: duplicate mid-run`).toEqual([])
   }
   if (held) appendJsonlEntries(tab, held)
+  if (positioned) setSegmentIndex(tab, indexOf(b.recs))
   const before = chatView(tab)
   if (!owed) expect(before.all, `seed ${String(seed)}: no refill needed`).toEqual(cli)
   else expect(isSuffix(before.window, cli) || getJsonlEntries(tab).length === 0 || tabNeedsRefill(tab)).toBe(true)
   // The refill the viewer requests (replay on activation / reattach): the
   // whole transcript again, newest batch first, with fresh replay ords.
-  const all = asLive(b.recs).map((e, k) => ({ ...e, _ord: 10_000_000 + k }))
+  const all = live(b.recs).map((e, k) => ({ ...e, _ord: 10_000_000 + k }))
   for (let end = all.length; end > 0; end -= 37) appendJsonlEntries(tab, all.slice(Math.max(0, end - 37), end))
   expect(chatView(tab).all, `seed ${String(seed)}: after refill`).toEqual(cli)
 }
