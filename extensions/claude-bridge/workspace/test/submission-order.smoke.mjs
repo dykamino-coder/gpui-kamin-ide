@@ -41,6 +41,7 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   }
   const back = page.getByRole('alert').filter({ hasText: 'Hook refused' })
   await back.filter({ hasText: 'Your message is back in the input.' }).waitFor()
+  assert.equal(await page.getByText('Message delivery: Hook refused').count(), 0)
   await noticeShots(page, 'back')
   // Another page writes the draft: the reason does not hide the choice.
   const { revision } = await page.evaluate(id => window.kaminBridge.invoke('workspace:draft:get', id), tab.id)

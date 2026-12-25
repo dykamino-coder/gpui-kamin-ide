@@ -25,7 +25,7 @@ test('a refusal the input cannot take is kept whole and announced, the input unc
     () => assert.fail('the draft did not change'), () => {},
     { keep: (...args: unknown[]) => { kept.push(args) }, notice: (...args: unknown[]) => { notices.push(args) } })
   restores.observe({ kind: 'event', channel: 'session:submission',
-    args: ['tab', { id: 'big', state: 'cancelled', rejected: true }] })
+    args: ['tab', { id: 'big', state: 'cancelled', rejected: true, warning: 'Blocked by a hook' }] })
   assert.equal(drafts.get('tab').value.text, typed)
   assert.deepEqual(kept, [['tab', 'big', refused]])
   assert.equal(notices.length, 1)
@@ -33,7 +33,7 @@ test('a refusal the input cannot take is kept whole and announced, the input unc
   assert.equal(tab, 'tab')
   assert.deepEqual({ id: update.id, rejected: update.rejected, kept: update.kept },
     { id: 'big', rejected: true, kept: { bytes: refused.text.length } })
-  assert.match(update.warning, /\(4\.0 MB\) was not put back into the input: .* It is kept: press Put back to add it in front, or Discard\./)
+  assert.match(update.warning, /^Blocked by a hook\. The refused message \(4\.0 MB\) was not put back into the input: .* It is kept: press Put back to add it in front, or Discard\./)
   assert.equal(JSON.stringify(update).length < 1024, true, 'the notice does not carry the text')
   assert.equal(warn.mock.callCount(), 0, 'nothing is swallowed into a console warning')
 })

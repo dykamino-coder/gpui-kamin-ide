@@ -6,19 +6,11 @@ import { installInputDraftPort } from '../lib/input-draft-port'
 import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import { withReturned } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
-/** What happened to a tab's draft: why a message came back, or an attachment it
- *  could not keep. Until dismissed, or until the input is sent or emptied. */
-const notices = signal<ReadonlyMap<string, string>>(new Map())
-function setNotice(id: string, text: string | undefined): void {
-  const next = new Map(notices.peek())
-  if (text) next.set(id, text)
-  else next.delete(id)
-  notices.value = next
-}
 /** The refused message the host put into a tab's draft, while the draft still
  *  holds it: only then a notice says that it is back in the input. */
 const back = signal<ReadonlyMap<string, WorkspaceDraft>>(new Map())

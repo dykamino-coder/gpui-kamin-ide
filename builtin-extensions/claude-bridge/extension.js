@@ -66725,6 +66725,7 @@ var WorkspaceRefusalRestores = class {
       reason = error instanceof Error ? error.message : String(error);
     }
     this.kept?.keep(tabId, update.id, checked.draft);
+    const refused2 = typeof update.warning === "string" && update.warning ? update.warning.replace(/[^.!?]$/, "$&.") + " " : "";
     const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.` : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`;
     this.kept?.notice(tabId, {
       id: update.id,
@@ -66732,7 +66733,7 @@ var WorkspaceRefusalRestores = class {
       rejected: true,
       cancelable: false,
       kept: { bytes: Buffer.byteLength(value2.text) },
-      warning: `The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input${why}`
+      warning: `${refused2}The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input${why}`
     });
   }
 };
