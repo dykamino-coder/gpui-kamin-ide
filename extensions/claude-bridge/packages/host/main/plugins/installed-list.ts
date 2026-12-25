@@ -86,7 +86,7 @@ export async function installedPlugins(): Promise<InstalledPluginInfo[]> {
       installedAt: entry?.installedAt || '',
       description,
       isCached,
-      counts: countPluginContents(contentDir, { declared }),
+      counts: await countPluginContents(contentDir, { declared }),
       dependencies: dependencies(requestedNames(needs), marketplace),
     })
   }

@@ -67,8 +67,9 @@ test('local marketplace installs dependencies and refreshes without replacing an
     },
     extensions: {
       ids: ['api:listExtensions', 'invoke:extensions:list', 'api:checkExtensions', 'invoke:extensions:check',
-        'api:onExtensionsChanged', 'event:extensions:changed'],
-      assertion: 'The one list names the plugin with what it waits for and its command, and a switched off plugin reaches the page as another list',
+        'api:onExtensionsChanged', 'event:extensions:changed',
+        ...['install', 'update', 'enable', 'disable', 'remove'].flatMap(name => [`api:${name}Extension`, `invoke:extensions:${name}`])],
+      assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id',
     },
     refresh: {
       ids: ['api:setPluginEnabled', 'invoke:plugins:set-enabled', 'api:syncPluginCache', 'invoke:plugins:sync-cache',
@@ -183,7 +184,18 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.equal(checked.items.find(item => item.id === plugin).enabled, false)
     assert.ok(!checked.items.some(item => item.id.startsWith(`${plugin}/`)))
     await assert.rejects(call('checkExtensions', { id: 'skill/none' }), /no extension/)
-    assert.equal((await call('setPluginEnabled', id, true)).ok, true)
+    assert.equal((await call('enableExtension', plugin)).item.enabled, true)
+    assert.equal((await call('updateExtension', plugin)).item.enabled, true)
+    const file = path.join(fixture.root, 'home/.kbridge/skills/tidy/SKILL.md')
+    const skill = await call('installExtension', { skill: { name: 'Tidy', text: 'Clean the folder' } })
+    assert.ok(skill.item.id === 'skill/tidy' && skill.item.enabled && skill.server.state)
+    await assert.rejects(call('installExtension', { skill: { name: 'tidy', text: 'Another' } }), /already skill\/tidy/)
+    assert.equal((await call('disableExtension', 'skill/tidy')).item.enabled, false)
+    assert.match(await readFile(file, 'utf8'), /Clean the folder/)
+    assert.equal((await call('removeExtension', 'skill/tidy')).item, null)
+    await assert.rejects(readFile(file), { code: 'ENOENT' })
+    // The steps below know the copy that is installed now.
+    previous = (await call('listInstalledPlugins')).find(p => p.name === 'sample').installPath
   })
   await evidence.prove('refresh', async () => {
     assert.equal((await call('setPluginEnabled', 'base@fixture', false)).ok, false)

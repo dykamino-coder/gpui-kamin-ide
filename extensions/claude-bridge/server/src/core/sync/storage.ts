@@ -222,7 +222,7 @@ export function syncTurnedOff(hash: string | undefined): boolean {
   return !!hash && fs.existsSync(syncOffMarker(hash)) && !fs.existsSync(getUserSyncDir(hash))
 }
 
-/** A project snapshot file a protocol-v1 chat needs is missing, and the owner did not turn synchronisation off. */
-export function projectSnapshotMissing(hash: string, cwd: string, file: string): boolean {
-  return !fs.existsSync(path.join(getProjectSyncDir(hash, cwd), file)) && !syncTurnedOff(hash)
+/** The project was never uploaded, and the owner did not turn synchronisation off. */
+export function projectSnapshotMissing(hash: string, cwd: string): boolean {
+  return !fs.existsSync(path.join(getProjectSyncDir(hash, cwd), '_projectPath.txt')) && !syncTurnedOff(hash)
 }

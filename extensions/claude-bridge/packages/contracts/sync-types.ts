@@ -1,6 +1,4 @@
-// ============================================================================
-// Sync Types — shared between the VSIX bridge host and bridge server
-// ============================================================================
+// What a client uploads of a person's home and of a project (`sync.user`, `sync.project`).
 
 /** Declarative part of an enabled plugin that the remote Claude CLI can load
  *  safely. Executable components (hooks/MCP/LSP/monitors) stay on the local
@@ -35,33 +33,33 @@ export interface SyncPluginData {
   files?: Record<string, SyncPluginFile>
 }
 
-export interface SyncUserData {
+/** What a person's home and a project have in common. */
+interface SyncScope {
+  /** The publisher's original paths, by the path of the component's file here. */
   componentSources?: Record<string, string>
-  rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
-  skills: Record<string, string>   // relativePath → fileContent
+  skills: Record<string, string> // relativePath → fileContent
   agents: Record<string, string>
-  commands: Record<string, string> // ~/.kbridge/commands/*.md — custom slash commands
-  plugins: Record<string, SyncPluginData> // pluginId → namespaced proxy-plugin snapshot
-  settings?: string
-  claudeMd?: string        // CLAUDE.md and AGENTS.md of ~/.kbridge together
+  commands: Record<string, string> // custom slash commands, *.md
+  settings?: string // settings.json without what stays on the person's machine
+  claudeMd?: string // CLAUDE.md and AGENTS.md of the home together, or the project's root CLAUDE.md
+  agentsMd?: string // the project's root AGENTS.md (used only without a CLAUDE.md)
 }
 
-export interface SyncProjectData {
-  componentSources?: Record<string, string>
-  plugins?: Record<string, SyncPluginData>
-  toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
-  skills: Record<string, string>
+export interface SyncUserData extends SyncScope {
+  rules?: Record<string, string>
+  plugins: Record<string, SyncPluginData> // pluginId → namespaced proxy-plugin snapshot
+}
+
+export interface SyncProjectData extends SyncScope {
   rules: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string> // .claude/commands/*.md
-  settings?: string       // .claude/settings.json (hooks and project config)
-  localSettings?: string  // the server's part of .claude/settings.local.json
-  allowedHooks?: string   // {hooks} of both files that the person allowed
-  claudeMd?: string        // root CLAUDE.md
-  dotClaudeMd?: string     // .claude/CLAUDE.md
-  agentsMd?: string        // root AGENTS.md (CLI fallback when the project has no CLAUDE.md)
-  dotAgentsMd?: string     // .claude/AGENTS.md
-  claudeJson?: string      // .claude.json
-  projectPath: string      // for identification
+  plugins?: Record<string, SyncPluginData>
+  /** This project has the person's own plugins: the server takes them from the user's upload. */
+  userPlugins?: true
+  localSettings?: string // the server's part of .claude/settings.local.json
+  allowedHooks?: string // {hooks} of both files that the person allowed
+  dotClaudeMd?: string // .claude/CLAUDE.md
+  dotAgentsMd?: string // .claude/AGENTS.md
+  claudeJson?: string // .claude.json
+  projectPath: string // for identification
 }

@@ -1,0 +1,190 @@
+import fs from 'node:fs'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { ExternalMcpServerConfig, ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
+import { scanAgents } from '../components/agents'
+import { scanSkills } from '../components/skills'
+import { testHome } from '../sources/home.test-support'
+import * as homeSync from '../sync/home-sync'
+import { readEntrypointMd } from '../sync/sync-client'
+import { switchedOff } from '../components/switched-off'
+import { ExtensionOperations } from './operations'
+import { Extensions } from './service'
+
+vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
+vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: () => {} }))
+
+const home = testHome()
+let servers: ExternalMcpServerInfo[]
+let connected: boolean
+const sync = vi.fn(async (): Promise<{ ok: boolean; error?: string }> => ({ ok: true }))
+const restartPlugins = vi.fn(async () => {})
+const connectors = {
+  getServers: () => servers,
+  initAll: async () => {},
+  testServer: vi.fn(async (id: string) => {
+    const server = servers.find((one) => one.id === id)!
+    Object.assign(server, server.command === 'missing' ? { status: 'error', error: 'spawn missing ENOENT' } : { status: 'connected' })
+    return { ok: true, tools: [] }
+  }),
+  addServer: (config: Omit<ExternalMcpServerConfig, 'id'>) => {
+    const server: ExternalMcpServerInfo = { ...config, id: `id-${config.name}`, sourceType: 'user', status: 'disconnected', tools: [] }
+    servers.push(server)
+    return server
+  },
+  updateServer: (id: string, patch: object) => Object.assign(servers.find((one) => one.id === id)!, patch),
+  removeServer: (id: string) => { servers = servers.filter((one) => one.id !== id) },
+  toggleServer: async (id: string, enabled: boolean) => { servers.find((one) => one.id === id)!.enabled = enabled },
+}
+let operations: ExtensionOperations
+
+beforeEach(() => {
+  servers = []
+  connected = true
+  for (const mock of [sync, restartPlugins, connectors.testServer]) mock.mockClear()
+  const folder = () => home.at('site')
+  const extensions = new Extensions({ folder, connectors, report: async () => ({ report: null, error: null }), announce: () => {} })
+  operations = new ExtensionOperations({ extensions, folder, connectors, restartPlugins, connected: () => connected, sync })
+})
+
+/** A marketplace of one folder with these plugins. */
+function market(plugins: Record<string, object>) {
+  for (const [name, manifest] of Object.entries(plugins)) home.put(`market/plugins/${name}/.claude-plugin/plugin.json`, { name, version: '1.0.0', ...manifest })
+  home.put('market/.claude-plugin/marketplace.json', { name: 'shop', plugins: Object.keys(plugins).map((name) => ({ name, source: `./plugins/${name}` })) })
+  home.put('.kbridge/plugins/known_marketplaces.json', { shop: { installLocation: home.at('market'), source: { source: 'directory', path: home.at('market') } } })
+}
+const sent = async (kind: 'skills' | 'agents' | 'commands') =>
+  Object.keys(await readEntrypointMd(home.at(`.kbridge/${kind}`), kind, undefined, undefined, undefined, switchedOff()))
+
+it('installs a plugin, updates it with its switch and removes it', async () => {
+  market({ lint: {} })
+  const installed = await operations.install({ marketplace: 'shop', name: 'lint' })
+  expect(installed).toMatchObject({ item: { id: 'plugin/lint@shop', enabled: true, version: '1.0.0' }, server: { state: 'accepted' } })
+  expect([sync.mock.calls.length, restartPlugins.mock.calls.length]).toEqual([1, 1])
+  expect((await operations.disable('plugin/lint@shop')).item).toMatchObject({ enabled: false })
+
+  market({ lint: { version: '2.0.0' } })
+  expect((await operations.update('plugin/lint@shop')).item).toMatchObject({ enabled: false, version: '2.0.0' })
+  expect((await operations.install({ marketplace: 'shop', name: 'lint' })).item).toMatchObject({ enabled: false })
+  expect((await operations.enable('plugin/lint@shop')).item).toMatchObject({ enabled: true })
+  expect((await operations.remove('plugin/lint@shop')).item).toBeNull()
+})
+
+it('keeps both of two installs at once', async () => {
+  market({ lint: {}, base: {} })
+  const both = await Promise.all(['lint', 'base'].map((name) => operations.install({ marketplace: 'shop', name })))
+  expect(both.map(({ item }) => item?.enabled)).toEqual([true, true])
+  expect(Object.keys(home.json('.kbridge/plugins/installed_plugins.json').plugins)).toEqual(['lint@shop', 'base@shop'])
+  await expect(operations.install({ marketplace: 'shop', name: 'none' })).rejects.toThrow()
+  expect((await operations.disable('plugin/base@shop')).item).toMatchObject({ enabled: false })
+})
+
+it('leaves what the person has alone until it is told to replace it', async () => {
+  home.put('.kbridge/skills/tidy/notes.md', 'mine')
+  home.put('.kbridge/skills/tidy/SKILL.md', 'mine')
+  home.put('.kbridge/agents/critic.md', 'mine')
+  home.put('.kbridge/commands/git/undo.md', 'mine')
+  connectors.addServer({ name: 'db', type: 'stdio', command: 'mine', enabled: true })
+  const sources = {
+    'skill/tidy': { skill: { name: 'Tidy', text: 'New' } }, 'agent/critic': { agent: { name: 'critic', text: 'New' } },
+    'command/git/undo': { command: { name: 'git/undo', text: 'New' } }, 'connector/db': { connector: { name: 'db', type: 'stdio' as const, command: 'new' } },
+  }
+  for (const [id, source] of Object.entries(sources)) {
+    await expect(operations.install(source)).rejects.toMatchObject({ code: 'EXTENSION_EXISTS', message: `There is already ${id}; pass replace: true to put this in its place.` })
+  }
+  for (const file of ['skills/tidy/notes.md', 'skills/tidy/SKILL.md', 'agents/critic.md', 'commands/git/undo.md']) expect(home.text(`.kbridge/${file}`)).toBe('mine')
+  expect(servers[0]!.command).toBe('mine')
+  expect(sync).not.toHaveBeenCalled()
+
+  for (const [id, source] of Object.entries(sources)) expect((await operations.install(source, { replace: true })).item).toMatchObject({ id })
+  expect(fs.readdirSync(home.at('.kbridge/skills/tidy'))).toEqual(['SKILL.md'])
+  expect(home.text('.kbridge/commands/git/undo.md').trim()).toBe('New')
+  expect(servers.map(({ command }) => command)).toEqual(['new'])
+})
+
+it('writes a skill, an agent and a command', async () => {
+  expect((await operations.install({ skill: { name: 'Tidy', text: 'Clean up' } })).item).toMatchObject({ id: 'skill/tidy', name: 'tidy', description: 'Clean up' })
+  expect((await operations.install({ agent: { name: 'critic', text: 'Judge' } })).item).toMatchObject({ id: 'agent/critic' })
+  expect((await operations.install({ command: { name: 'git/undo', text: 'Undo' } })).item).toMatchObject({ id: 'command/git/undo' })
+  await expect(operations.install({ command: { name: '../out', text: 'x' } })).rejects.toThrow('needs letters or digits')
+  await expect(operations.install({ skill: { name: 'big', text: 'x'.repeat(100_001) } })).rejects.toThrow('100 KB at most')
+  expect(fs.readdirSync(home.at('.kbridge')).filter((name) => name.startsWith('.new-'))).toEqual([])
+})
+
+it('leaves the files of a failed replacement as they were', async () => {
+  await operations.install({ skill: { name: 'tidy', text: 'First' } })
+  const rename = fs.renameSync
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(to).endsWith('tidy') && !String(from).endsWith('-old')) throw new Error('EBUSY')
+    rename(from, to)
+  })
+  await expect(operations.install({ skill: { name: 'tidy', text: 'Second' } }, { replace: true })).rejects.toThrow('EBUSY')
+  expect(home.text('.kbridge/skills/tidy/SKILL.md')).toContain('First')
+})
+
+it('takes what is off out of the upload and the list of a person, and gives it back', async () => {
+  home.put('.kbridge/settings.json', { hooks: {} })
+  await operations.install({ skill: { name: 'tidy', text: 'Clean' } })
+  await operations.install({ agent: { name: 'critic', text: 'Judge' } })
+  await operations.install({ command: { name: 'git/undo', text: 'Undo' } })
+  const ids = ['skill/tidy', 'agent/critic', 'command/git/undo']
+  const all = async () => [await sent('skills'), await sent('agents'), await sent('commands')]
+  /** What the page and a chat offer. */
+  const callable = async () => [
+    ...(await scanSkills(null, { projectClaudeDir: null, userDir: home.at('.kbridge') })), ...(await scanAgents(null, [])),
+  ].map(({ name }) => name).sort()
+  const before = await all()
+  expect(before).toEqual([['tidy/SKILL.md'], ['critic.md'], ['git/undo.md']])
+  expect(await callable()).toEqual(['critic', 'git/undo', 'tidy'])
+
+  for (const id of ids) expect((await operations.disable(id)).item).toMatchObject({ id, enabled: false })
+  expect(await all()).toEqual([[], [], []])
+  expect(await callable()).toEqual([])
+  // A new version of one that is off stays off.
+  expect((await operations.install({ skill: { name: 'tidy', text: 'Better' } }, { replace: true })).item).toMatchObject({ enabled: false })
+
+  for (const id of ids) expect((await operations.enable(id)).item).toMatchObject({ enabled: true })
+  expect(await all()).toEqual(before)
+  expect(home.json('.kbridge/settings.json')).toEqual({ hooks: {} })
+
+  await operations.disable('skill/tidy')
+  expect((await operations.remove('skill/tidy')).item).toBeNull()
+  expect((await operations.install({ skill: { name: 'tidy', text: 'New' } })).item).toMatchObject({ enabled: true })
+})
+
+it('answers with why a connector did not start, and replaces it as a whole', async () => {
+  const failed = await operations.install({ connector: { name: 'db', type: 'stdio', command: 'missing', env: { KEY: 'k' } } })
+  expect(failed).toMatchObject({ item: { state: 'error', problems: [{ code: 'failed', text: 'spawn missing ENOENT' }] }, server: { state: 'not-needed' } })
+  await operations.disable('connector/db')
+  expect((await operations.install({ connector: { name: 'db', type: 'stdio', command: 'node' } }, { replace: true })).item).toMatchObject({ enabled: false })
+  expect(servers).toHaveLength(1)
+  expect(servers[0]!.env).toBeUndefined()
+  expect((await operations.enable('connector/db')).item).toMatchObject({ enabled: true })
+  expect((await operations.remove('connector/db')).item).toBeNull()
+  await expect(operations.install({ connector: { name: 'db', type: 'http' } })).rejects.toThrow('a command or an address')
+})
+
+it('says whether the server took it', async () => {
+  const install = async () => (await operations.install({ skill: { name: 'tidy', text: 'Clean' } }, { replace: true })).server
+  sync.mockResolvedValueOnce({ ok: false, error: 'User sync failed: 503' })
+  expect(await install()).toEqual({ state: 'failed', reason: 'User sync failed: 503' })
+  vi.spyOn(homeSync, 'homeSyncSettings').mockReturnValueOnce({ enabled: true, off: ['skills'], noticeShown: true })
+  expect(await install()).toEqual({ state: 'off', reason: 'Synced data leaves out skills.' })
+  connected = false
+  expect(await install()).toEqual({ state: 'off', reason: 'No Bridge server is set.' })
+})
+
+it('refuses what is not the person\'s own or is not there', async () => {
+  servers = [{ id: 's', name: 'ours', type: 'stdio', enabled: true, status: 'connected', tools: [], sourceType: 'project', projectRoot: home.at('site') }]
+  home.put('secret.md', 'x')
+  await expect(operations.remove('plugin/lint@shop/skill/check')).rejects.toThrow('part of a plugin')
+  await expect(operations.remove('project/connector/ours')).rejects.toThrow('files of the project')
+  for (const id of ['command/../../secret', 'what/ever']) await expect(operations.remove(id)).rejects.toThrow(`There is no extension ${id}.`)
+  for (const id of ['skill/none', 'connector/none']) {
+    await expect(operations.disable(id)).rejects.toThrow(`There is no extension ${id}.`)
+    expect((await operations.remove(id)).item).toBeNull()
+  }
+  await expect(operations.update('skill/tidy')).rejects.toThrow('Only a plugin')
+  expect(fs.existsSync(home.at('secret.md'))).toBe(true)
+  // The switch of a connector is Bridge's own, wherever the connector came from.
+  expect((await operations.disable('project/connector/ours')).item).toMatchObject({ enabled: false })
+})

@@ -1,7 +1,7 @@
 // IPC handlers: plugin content discovery (preview + installed list).
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { installedPlugins } from '../../plugins/installed-list'
-import { listPluginContents } from './content-scan'
+import { listPluginContents } from './content-list'
 
 export function registerContentHandlers(): void {
   ipcMain.handle('plugins:get-contents', (_event: IpcMainInvokeEvent, pluginDir: string) => {

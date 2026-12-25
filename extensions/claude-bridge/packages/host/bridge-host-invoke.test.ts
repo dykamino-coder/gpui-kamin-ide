@@ -209,6 +209,14 @@ describe('BR-24 the invoke route of a page', () => {
     await f.say({ kind: 'invoke', id: 1, channel: 'synthetic:absent', generation: 'doc' })
     expect(frames[0]).toMatchObject({ ok: false, errorCode: 'UNSUPPORTED_CHANNEL' })
   })
+  it('hands the page the code of a refusal', async () => {
+    const frames: any[] = []
+    const f = actualRouter(async frame => { frames.push(frame); return true })
+    ipc.hasHandler.mockReturnValue(true)
+    ipc.invokeHandler.mockRejectedValue(Object.assign(new Error('Taken'), { code: 'EXTENSION_EXISTS' }))
+    await f.say({ kind: 'invoke', id: 1, channel: 'synthetic:taken', generation: 'doc' })
+    expect(frames[0]).toMatchObject({ ok: false, error: 'Taken', errorCode: 'EXTENSION_EXISTS' })
+  })
   it('reserves capacity before execution and retires both deferred and running old-document replies', async () => {
     let visible = false
     const frames: any[] = []

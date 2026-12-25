@@ -11,6 +11,7 @@ import { declarations, declaredEntries, declaredPaths, entryText, stated } from 
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
 import { commandFiles, isSkillFile, skillFilesBelow, skillFolders } from './folders'
+import { switchedOff } from './switched-off'
 
 /** A skill or a command with its place. */
 export interface SkillRow {
@@ -123,5 +124,9 @@ export async function scanSkillRows(cwd: string | null, roots: SkillRoots): Prom
 }
 
 /** Those a person can call. */
-export const scanSkills = async (cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> =>
-  (await scanSkillRows(cwd, roots)).filter((row) => row.invocable).map((row) => row.item)
+export async function scanSkills(cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> {
+  const off = switchedOff()
+  return (await scanSkillRows(cwd, roots))
+    .filter(({ item, kind, place, invocable }) => invocable && !(item.source === 'user' && off.has(`${kind}/${place}`)))
+    .map(({ item }) => item)
+}
