@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
-import { compactingTabs, type RunningCompaction } from '../../signals/compaction'
+import type { RunningCompaction } from '@kamin/bridge-client/transcript'
+import { compactingTabs } from '../../signals/compaction'
 import { formatElapsed } from './compaction-time'
 import { formatTokens } from './utils'
 import styles from './CompactionProgress.module.css'

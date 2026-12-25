@@ -176,6 +176,8 @@ export interface JsonlEntry {
   isAbortedMidStream?: boolean
   /** Native thinking observations, absent when the engine supplied none. */
   thinkingDurationMs?: number
+  /** Claude CLI: how it shows thinking: `summarized`, `updates` (progress-notes.ts). */
+  thinkingDisplay?: string
   thinkingExpanded?: boolean
 
   // file-history-snapshot

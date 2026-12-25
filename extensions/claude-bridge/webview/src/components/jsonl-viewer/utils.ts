@@ -1,3 +1,4 @@
+import { progressNotes } from '@kamin/bridge-client/transcript'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
@@ -78,32 +79,13 @@ export function isToolOnlyAssistantEntry(entry: JsonlEntryData): boolean {
   return hasTool
 }
 
-/** The CLI displays these updates even when the message also has prose. */
-export function isNarrationThinkingEntry(entry: JsonlEntryData): boolean {
-  return entry.type === 'assistant' && entry.thinkingDisplay === 'updates'
-}
-
-/** Claude's notes between tool calls as prose. The display is on the thinking part, not
- *  on its tool call: read the source parts even of a joined row. The console calls a
- *  note a summary, except in the display of updates. */
+/** Claude's notes between tool calls as prose. */
 const narrationRow = stableCopy((e): JsonlEntryData => {
-  const content = e.message?.content
-  if (!Array.isArray(content) || !content.some(b => b.type === 'thinking' && b.thinking?.trim())) return e
-  let copy: ContentBlock[] | undefined
-  let index = 0
-  for (const part of e.__assistantParts ?? [e]) {
-    const blocks = part.message?.content
-    if (!Array.isArray(blocks)) continue
-    const updates = isNarrationThinkingEntry(part)
-    for (const end = index + blocks.length; index < end; index++) {
-      const block = content[index]
-      if (block?.type === 'thinking' && (updates || block.narration) && block.thinking?.trim()) {
-        copy ??= content.slice()
-        copy[index] = { type: 'text', text: block.thinking, progressSummary: !updates }
-      }
-    }
-  }
-  return copy ? { ...e, message: { ...e.message!, content: copy } } : e
+  const notes = progressNotes(e)
+  if (!notes.length || !Array.isArray(e.message?.content)) return e
+  const content = e.message.content.slice()
+  for (const { index, text, summary } of notes) content[index] = { type: 'text', text, progressSummary: summary }
+  return { ...e, message: { ...e.message, content } }
 })
 
 export function surfaceNarrationThinking(entries: JsonlEntryData[]): JsonlEntryData[] {

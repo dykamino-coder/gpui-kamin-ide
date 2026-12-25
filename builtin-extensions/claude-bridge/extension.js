@@ -55383,6 +55383,11 @@ var ChatReplayWindow = class {
   }
 };
 
+// ../packages/client/session/compaction-progress.ts
+function endsCompaction(row) {
+  return row.type === "system" && row.subtype === "compact_boundary" || row.isCompactSummary === true;
+}
+
 // ../packages/client/host/live-stream-cache.ts
 function writableStream(entry) {
   const content = entry.message?.content;
@@ -55456,7 +55461,7 @@ var LiveStreamCache = class {
   reconcile(entries3) {
     for (const [id, slot] of this.pending) {
       if (!slot.entry.__compaction) continue;
-      if (!entries3.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
+      if (!entries3.some(endsCompaction)) return;
       this.pending.delete(id);
     }
   }
