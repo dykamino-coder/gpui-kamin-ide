@@ -4,10 +4,11 @@
 
 import { useEffect, useRef } from 'preact/hooks'
 import { listenForScrollInput } from './scroll-input'
+import { watchOpenedRow } from './opened-row'
 import { createScrollMotion, ownScroll, scrollCounters } from './scroll-motion'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
-import { viewportUnfilled } from './fill-viewport'
+import { shortAbove, viewportUnfilled } from './fill-viewport'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { captureAnchor, restoreAnchor, type ScrollReader } from './scroll-anchor'
 
@@ -21,8 +22,6 @@ export const NEAR_TOP_PX = 400
 export interface ScrollPinHandle {
   reader: { current: ScrollReader | null }
   containerRef: { current: HTMLDivElement | null }
-  /** Scroll the chat surface to the bottom (manual override — re-arms stick). */
-  scrollToBottom: () => void
 }
 
 export function useChatScrollPin(
@@ -126,6 +125,9 @@ export function useChatScrollPin(
     // archive must not unpin the next page when its layout shrinks.
     let upIntentAt = -Infinity
     let dragging = false
+    // How far the end was at the last look. An older page raises scrollTop and
+    // leaves this alone: only the reader's own way down brings the end closer.
+    let lastGap = 0
     const intendsUp = (): boolean => dragging || performance.now() - upIntentAt < USER_INTENT_MS
     const markUp = (): void => {
       upIntentAt = performance.now()
@@ -138,6 +140,7 @@ export function useChatScrollPin(
     }
     const recordPosition = (top: number) => {
       const id = tabRef.current
+      lastGap = distFromBottom(h)
       if (id) {
         const rows = containerRef.current
         const sample = !stickRef.current && rows ? captureAnchor(h, rows) : null
@@ -161,8 +164,8 @@ export function useChatScrollPin(
       if (!h) return
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
-      const movedDown = top > prevTopRef.current + 1
       const gap = distFromBottom(h)
+      const movedDown = top > prevTopRef.current + 1 && gap < lastGap - 1
       const atBottom = gap < AT_BOTTOM_PX
       // Chromium can shift the anchor by a whole row when a streaming turn
       // replaces an offscreen row. Let the pending snap settle that layout.
@@ -179,10 +182,11 @@ export function useChatScrollPin(
       pin(stickRef.current, h)
       if (movedUp && stickRef.current && !restoringRef.current) scrollCounters.upJumps++
       prevTopRef.current = top
+      lastGap = gap
       if (restoringRef.current) return
       // Scrolled near the top → auto-load the next chunk of older messages
       // (replaces the "show earlier" button — plain scrolling is enough).
-      if (movedUp && top < NEAR_TOP_PX) {
+      if (movedUp && (top < NEAR_TOP_PX || shortAbove(top, h.clientHeight))) {
         onNearTopRef.current?.()
       }
       recordPosition(top)
@@ -193,8 +197,14 @@ export function useChatScrollPin(
       if (active) motion.cancel()
     })
 
+    const row = watchOpenedRow(h)
     const follow = () => {
-      if (stickRef.current && !restoringRef.current) motion.follow(false)
+      if (!stickRef.current || restoringRef.current) return
+      if (row.leavesView()) {
+        motion.cancel()
+        pin(false, h)
+        recordPosition(h.scrollTop)
+      } else motion.follow(false)
     }
     // Inner content can grow without resizing its flex box. The outer scroll
     // host shrinks when the composer gains attachments without changing rows.
@@ -226,6 +236,7 @@ export function useChatScrollPin(
       if (page.__scrollChatToBottom === jumpToEnd) delete page.__scrollChatToBottom
       h.removeEventListener('scroll', onScroll)
       detachInput()
+      row.detach()
       mo?.disconnect()
       resize?.disconnect()
     }
@@ -234,13 +245,5 @@ export function useChatScrollPin(
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })
 
-  function scrollToBottom(): void {
-    motion.cancel()
-    const el = host()
-    if (!el) return
-    el.scrollTop = el.scrollHeight
-    pin(true, el)
-  }
-
-  return { containerRef, scrollToBottom, reader }
+  return { containerRef, reader }
 }

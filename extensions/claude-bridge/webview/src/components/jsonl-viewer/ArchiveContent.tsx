@@ -47,7 +47,7 @@ export function ArchiveContent({ tab, entries, cursor, ready, above, onDrawn }: 
   const from = complete || !above ? 0 : rows.length - drawn
   const shown = complete ? rows : rows.slice(from, from + drawn)
   return (
-    <div style={!ready && above ? 'position:absolute;bottom:0;left:0;right:0' : undefined}>
+    <div style="flex-shrink:0">
       {shown.map((entry, index) => (
         <div
           key={rowKey(entry) ?? from + index}
