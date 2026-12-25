@@ -4,6 +4,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
+import { SourceLeftNotice } from '../sources/SourceLeftNotice'
 import { ConnectButton } from './ConnectButton'
 import { ExportTranscriptsButton } from './ExportTranscriptsButton'
 import { WhisperSettings } from './WhisperSettings'
@@ -78,10 +79,8 @@ export function SettingsPanel(): JSX.Element {
     return () => clearTimeout(timer)
   }, [token, serverUrl, whisperUrl, whisperModel, whisperToken])
 
-  // Resolve token → name by querying the server's dashboard API. Cheap
-  // lookup (one HTTP GET) and gives the user confirmation that the
-  // currently-saved token actually corresponds to a known account without
-  // having to click "Test Connect".
+  // Resolve token → name by querying the server's dashboard API: the user
+  // sees that the saved token belongs to a known account.
   // RETRY, don't fire-and-forget. This runs on mount, so it can race the
   // ext-host that actually performs the fetch (serverFetch → `bridge:server-fetch`
   // invoke). A lost/early invoke NEVER settles — `inv()` has no timeout — so the
@@ -174,6 +173,7 @@ export function SettingsPanel(): JSX.Element {
   if (configuredToken === null) return <div class={styles.panel} role="status">Loading settings…</div>
   return (
     <div class={styles.panel}>
+      <SourceLeftNotice />
       <SettingsSection title="Connection">
         {browserHost && <p style="font-size:var(--fs-xs);color:var(--text-muted)">The workspace host manages this connection. Agent processes and project files live in the Linux container. Start sessions from the session sidebar.</p>}
         <SettingsInput
