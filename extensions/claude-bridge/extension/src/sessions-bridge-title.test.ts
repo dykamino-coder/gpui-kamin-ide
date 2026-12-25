@@ -5,6 +5,7 @@ const updateSession = vi.hoisted(() => vi.fn())
 vi.mock('kaminide', () => ({ sessions: { updateSession } }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: {} }))
 vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({ ConnectionManager: {} }))
+import type { SessionPairs } from './session-pairs'
 import { SessionsBridge } from './sessions-bridge'
 
 describe('native title regeneration integration', () => {
@@ -15,7 +16,7 @@ describe('native title regeneration integration', () => {
     const host = { getTabManager: () => ({ getTab: () => live ? { connection: { isIdentityHeld: () => missing } } : undefined }), regenerateTitle: submit }
     const sessions = new SessionsBridge(host as unknown as BridgeHost, vi.fn())
     // Native session mappings are established by install/onActive in production.
-    Object.assign(sessions, { tabToKamin: new Map([['tab', 'native-session']]), kaminToTab: new Map([['native-session', 'tab']]) })
+    ;(sessions as unknown as { pairs: SessionPairs }).pairs.bind('native-session', 'tab')
     return { sessions, submit }
   }
 
