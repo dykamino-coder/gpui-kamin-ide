@@ -49,7 +49,7 @@ it('says why the skills could not be read, also above those read before', async 
   bridge.deleteSkill.mockResolvedValue(undefined)
   bridge.listSkills.mockRejectedValueOnce(new Error('KBridge did not answer in time'))
   await click('Delete')
-  expect(alert()).toContain('Could not load: KBridge did not answer in time')
+  await vi.waitFor(() => expect(alert()).toContain('Could not load: KBridge did not answer in time'))
   expect(container.textContent, 'what was read stays').toContain('/second')
 })
 
