@@ -1,7 +1,6 @@
 import fs from 'fs'
 import path from 'path'
 import { assertValidName } from '../validators'
-import { copyMarketplace } from './clone'
 import { redactUrlsInText, sourceUrl } from './url-auth'
 import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { runGit } from '../lib/git-async'
@@ -18,8 +17,7 @@ export interface SetAuthResult {
 // credentials (anonymise). For marketplaces cloned as `github` shortform
 // we convert to `git` with a full URL so the token has somewhere to live.
 //
-// A marketplace of another list is copied into Bridge's with the new URL.
-// Unlike the add-marketplace flow, our own is NOT re-cloned. That means an
+// Unlike the add-marketplace flow, it is NOT re-cloned. That means an
 // immediate refresh still uses the old `.git/config` origin until we
 // run `git remote set-url`. We do that right before returning so the
 // caller's next `refreshMarketplace` already hits the new URL.
@@ -51,11 +49,6 @@ export async function setMarketplaceAuth(
     newUrl = u.toString()
   } catch (err: any) {
     return { ok: false, error: 'Malformed marketplace URL' }
-  }
-
-  if (entry.from !== 'bridge') {
-    try { await copyMarketplace(name, newUrl) } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
-    return { ok: true }
   }
 
   // Rewrite source → always `git` with the authed URL. GitHub shortform

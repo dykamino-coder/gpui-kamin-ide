@@ -82,7 +82,6 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
         throw new Error('Invalid plugin configuration')
       }
     }
-    // The first save starts from what Claude Code has for this plugin.
     const { options: existingOptions, secrets: existingSecrets } = savedPluginOptions(pluginId, readJsonObject)
     for (const [key, spec] of Object.entries(schema)) {
       if (!spec || typeof spec !== 'object' || spec.required !== true) continue

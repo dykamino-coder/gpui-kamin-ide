@@ -10,7 +10,7 @@ import { readOwn, writeOwn } from '../own-files'
 import { cacheParent } from '../plugins/cache-paths'
 import { pluginDependencies } from '../plugins/dependencies'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
-import { pluginDataDirs, splitPluginId } from '../plugins/plugin-id'
+import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
 import { assertValidName } from '../validators'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 import { copyTree } from './tree'
@@ -101,8 +101,9 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
       const moved = new Map<string, string>()
       for (const { installPath } of rows)
         if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath))
-      const data = pluginDataDirs(id)
-      if (fs.existsSync(data.claude) && !fs.existsSync(data.bridge)) await copyTree(data.claude, data.bridge)
+      const data = pluginDataDir(id)
+      const theirData = path.join(claudeHome().pluginData, path.basename(data))
+      if (fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)
       bringValues(id, files)
       const installed = readOwn('installedPlugins')
       const plugins = { ...objectOf(installed.plugins) }

@@ -3,8 +3,8 @@ import path from 'path'
 import { bridgeHome } from '../bridge-home'
 import { assertValidName, assertValidGitUrl } from '../validators'
 import { publishCheckout } from './checkout'
-import { applyAuthToUrl, displaySource, redactUrlsInText, sourceUrl } from './url-auth'
-import { knownMarketplaces, updateOwnMarketplaces, type KnownMarketplace, type MarketplaceEntry } from './known-store'
+import { applyAuthToUrl, displaySource, redactUrlsInText } from './url-auth'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { runGit } from '../lib/git-async'
 
 export interface CloneInput {
@@ -70,8 +70,12 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
     sourceBlock = { source: 'git', url: authedUrl! }
   }
 
-  if (cloneUrl) await checkOut(authedUrl!, installLocation, { hasToken })
-  const { lastUpdated } = register(name, { source: sourceBlock, installLocation })
+  if (cloneUrl) await checkOut(authedUrl!, installLocation, hasToken)
+  const lastUpdated = new Date().toISOString()
+  updateOwnMarketplaces(known => {
+    if (Object.hasOwn(known, name)) throw new Error('Marketplace already registered')
+    known[name] = { source: sourceBlock, installLocation, lastUpdated }
+  })
   return {
     name,
     source: displaySource(sourceBlock),
@@ -81,36 +85,10 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
   }
 }
 
-/** Bridge's own copy of a marketplace that is in another list, which is only
- *  read. `url` replaces its address, to add or remove a token. */
-export async function copyMarketplace(name: string, url?: string): Promise<KnownMarketplace> {
-  assertValidName(name, 'marketplace name')
-  const theirs = knownMarketplaces()[name]
-  if (!theirs) throw new Error(`Marketplace "${name}" not found`)
-  if (theirs.from === 'bridge') return theirs
-  const source: Record<string, unknown> = url ? { ...theirs.source, source: 'git', url } : theirs.source
-  const flag = theirs.autoUpdate === undefined ? {} : { autoUpdate: theirs.autoUpdate }
-  if (source.source === 'directory') return register(name, { source, installLocation: theirs.installLocation, ...flag })
-  if (!['git', 'github'].includes(String(source.source))) throw new Error(`Bridge cannot download a marketplace of the source type "${source.source}"`)
-  const installLocation = path.join(bridgeHome().marketplaces, name)
-  await checkOut(sourceUrl(source), installLocation, { ref: source.ref })
-  return register(name, { source, installLocation, ...flag })
-}
-
-function register(name: string, entry: Omit<MarketplaceEntry, 'lastUpdated'>): KnownMarketplace {
-  const added = { ...entry, lastUpdated: new Date().toISOString() }
-  updateOwnMarketplaces(known => {
-    if (Object.hasOwn(known, name)) throw new Error('Marketplace already registered')
-    known[name] = added
-  })
-  return { ...added, from: 'bridge' }
-}
-
-async function checkOut(url: string, target: string, { hasToken = false, ref }: { hasToken?: boolean; ref?: unknown }): Promise<void> {
-  const branch = typeof ref === 'string' && ref && !ref.startsWith('-') ? ['--branch', ref] : []
+async function checkOut(url: string, target: string, hasToken: boolean): Promise<void> {
   try {
     await publishCheckout(target, async temporary => {
-      await runGit(['clone', '--depth=1', ...branch, '--', url, temporary], { timeoutMs: 60_000 })
+      await runGit(['clone', '--depth=1', '--', url, temporary], { timeoutMs: 60_000 })
     })
   } catch (err: any) {
     const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''

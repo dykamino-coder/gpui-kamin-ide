@@ -1,8 +1,5 @@
-/** Whose folder a plugin, a skill or a connector comes from. Bridge writes only its own. */
-export type ExtensionSource = 'bridge' | 'claude'
-
 /** Another program, whose things a person can bring into Bridge. */
-export type SourceId = Exclude<ExtensionSource, 'bridge'>
+export type SourceId = 'claude'
 
 export type SourceItemKind =
   | 'plugin' | 'marketplace' | 'hook' | 'skill' | 'command' | 'agent' | 'rule' | 'connector' | 'sign-in' | 'instructions' | 'setting'

@@ -141,7 +141,7 @@ export async function executeHook(
   const pluginEnv: Record<string, string> = {}
   if (shell?.kind === 'powershell') command = powerShellEnvPlaceholders(command)
   if (req.pluginId) {
-    const pluginRoot = execution.verifiedPluginRoot ?? installedPluginPaths().get(req.pluginId)?.installPath
+    const pluginRoot = execution.verifiedPluginRoot ?? installedPluginPaths().get(req.pluginId)
     if (!pluginRoot || !fs.existsSync(pluginRoot)) {
       return {
         stdout: '', stderr: `Plugin ${req.pluginId} is not installed on the client host`,

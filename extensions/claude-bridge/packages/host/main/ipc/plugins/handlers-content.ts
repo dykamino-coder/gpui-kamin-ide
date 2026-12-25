@@ -88,8 +88,6 @@ export function registerContentHandlers(): void {
         rows.push({
           name,
           marketplace: marketplace || '',
-          source: entry?.source,
-          alsoIn: [...new Set(entries.map(row => row.source))].filter(source => source !== entry?.source),
           enabled: enabledMap.get(key) !== false,
           version: entry?.version || 'unknown',
           scope: entry?.scope || 'user',
