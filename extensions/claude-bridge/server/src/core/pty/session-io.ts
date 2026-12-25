@@ -30,7 +30,7 @@ import { publishSessionTitle } from './session-title-publication'
 export { publishSessionTitle } from './session-title-publication'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
-import { sessionPolicyChanged } from './session-policy'
+import { sessionPolicyChanged } from './session-use'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-io')
 /** Re-send the session's current title to the attached client (e.g. on reattach or after session:created). */

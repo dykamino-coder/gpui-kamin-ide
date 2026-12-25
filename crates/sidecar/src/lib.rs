@@ -9,11 +9,12 @@ mod child;
 mod job;
 mod ready;
 mod spawn;
+mod stop;
 
 pub use ready::HostEndpoint;
 pub use spawn::{HostConfig, HostMode};
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use budget::{Decision, RestartBudget, RunSummary};
@@ -43,6 +44,8 @@ pub enum HostPhase {
 pub struct HostState {
     endpoint: Arc<Mutex<Option<HostEndpoint>>>,
     phase: Arc<Mutex<HostPhase>>,
+    stdin: Arc<Mutex<stop::HostStdin>>,
+    ended: Arc<Condvar>,
 }
 
 impl HostState {
@@ -82,10 +85,14 @@ pub fn start(
         .name("kamin-sidecar".into())
         .spawn(move || {
             let mut budget = RestartBudget::default();
-            loop {
+            while !state.stopping() {
                 state.set_phase(HostPhase::Starting);
                 let outcome = spawn::run_once(&config, &state, on_endpoint.as_ref());
+                state.host_ended();
                 eprintln!("{}", outcome.reason);
+                if state.stopping() {
+                    break;
+                }
                 let run = RunSummary {
                     ready_for: outcome.ready_for,
                 };

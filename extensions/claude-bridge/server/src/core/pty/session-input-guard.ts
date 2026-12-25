@@ -2,9 +2,12 @@ import type { PtySession } from '../types/pty'
 import type { CliControlOptions } from './cli-control-options'
 import type { ProgramStatus } from './program-status'
 
+/** A driver's key that submits at once, or what to press by the time the text stands in the composer. */
+export type SubmitKey = string | (() => string)
+
 export interface SessionInputContext {
   ownsComposer: boolean
-  submitKey?: string
+  submitKey?: SubmitKey
 }
 
 const sessionInputGuards = new WeakMap<PtySession, (context: SessionInputContext) => boolean>()

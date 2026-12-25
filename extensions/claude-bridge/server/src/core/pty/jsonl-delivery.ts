@@ -10,15 +10,18 @@ interface Delivery {
   send: (entries: JsonlEntry[]) => boolean | SendOutcome
   writable?: () => boolean
   live: () => boolean
+  /** Runs on every check while the socket takes nothing. */
+  waiting?: () => void
   delay: (ms: number) => Promise<void>
 }
 
 /** Wait until the client socket can take another frame (or the caller is no
  *  longer live). Polls a cheap probe — nothing is re-read or re-serialised. */
-async function waitWritable({ writable, live, delay }: Delivery): Promise<boolean> {
+async function waitWritable({ writable, live, waiting, delay }: Delivery): Promise<boolean> {
   let wait = DRAIN_POLL_MS
   while (live()) {
     if (!writable || writable()) return true
+    waiting?.()
     await delay(wait)
     wait = Math.min(REPLAY_BACKPRESSURE_RETRY_MS, wait * 2)
   }

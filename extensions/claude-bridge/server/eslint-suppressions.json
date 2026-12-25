@@ -405,11 +405,6 @@
       "count": 2
     }
   },
-  "src/core/pty/jsonl-watcher.ts": {
-    "no-empty": {
-      "count": 4
-    }
-  },
   "src/core/pty/launch-phase.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4

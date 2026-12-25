@@ -12,7 +12,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { freezeTurnState } from './session-publication'
 import { latestTurnMessage } from './submission-receipts'
@@ -55,7 +55,7 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
 /** Called as the shutdown starts to end a session. For one in a turn: the function
  *  that records and sends its notice once its transcript is final; else undefined. */
 export function interruptedTurn(session: PtySession): (() => void) | undefined {
-  const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+  const work = sessionWork(session)
   freezeTurnState(session.id)
   if (work !== 'turn') return undefined
   const retry = latestTurnMessage(session)

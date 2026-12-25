@@ -34,11 +34,21 @@ async function checkScrollWindow(page) {
   // previous page stays mounted after a jump to the beginning.
   await page.mouse.wheel(0, -1000000)
   await panel.getByText('Record 9970:', { exact: false }).first().waitFor({ state: 'attached' })
-  for (let step = 0; step < 32 && !(await earlier.count()); step++) {
-    const direction = await panel.evaluate(host => {
-      const first = host.querySelector('.jsonl-entry')?.textContent.match(/Record (\d+):/)
-      return first && Number(first[1]) < 9900 ? 1 : -1
+  // A step passes 1200 px of real text, under two records on the narrow page:
+  // the page used to skip several more, their heights still guessed.
+  let above = Infinity
+  for (let step = 0; step < 96 && !(await earlier.count()); step++) {
+    const [first, reading] = await panel.evaluate(host => {
+      const top = host.getBoundingClientRect().top
+      const rows = [...host.querySelectorAll('.jsonl-entry')]
+      const visible = rows.find(row => row.getBoundingClientRect().bottom > top)
+      return [rows[0], visible].map(row => Number(row?.textContent.match(/Record (\d+):/)?.[1]))
     })
+    const direction = first < 9900 ? 1 : -1
+    if (direction < 0 && reading) {
+      assert.ok(reading <= above, `the way up went back from record ${above} to ${reading}`)
+      above = reading
+    }
     await page.mouse.wheel(0, direction * 1200)
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   }

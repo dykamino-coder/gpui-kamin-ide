@@ -25,15 +25,16 @@ import { ImageProgress } from './ImageProgress'
 import { compactingTabs } from '../../signals/compaction'
 import { CompactionProgress } from './CompactionProgress'
 import { useBridge } from '../../hooks/useBridge'
-import type { ChatRowCache } from './prepare-chat-window'
+import { ChatRowCache } from './prepare-chat-window'
 import { chatRows, liveActivity } from './chat-rows'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
 import { useRestingTail } from './useRestingTail'
+import { useNearRows } from './useNearRows'
 import { anchorWindowCap } from './scroll-anchor'
 import { tabScrollMemory } from '../../signals/scroll-memory'
-import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
+import { viewportUnfilled, olderPageIsStale, olderPageOutcome, shortAbove } from './fill-viewport'
 import { getRenderModel } from './derived-cache'
-import { shouldShrinkWindow } from './shrink-window'
+import { useShrinkWindow } from './shrink-window'
 import { INITIAL_RENDER_CAP } from './render-window'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
@@ -48,13 +49,11 @@ import { HistoryLoadState } from './HistoryLoadState'
 import { clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
 
-// Cap how many (visible) entries actually mount as DOM. A large session has
-// thousands of entries; mounting them all in one synchronous render pass froze
-// the shared renderer thread for seconds (content-visibility skips paint, not
-// the vnode/DOM build). The projection grows in chunks on demand. Only a
-// sliding window of that projection is mounted around the reading position.
-// An archive click fixes the upper boundary, but the reader can keep
-// scrolling past its lower boundary into the preceding compact.
+// Only a sliding window around the reading position mounts as DOM: mounting
+// thousands of entries in one pass froze the renderer thread for seconds. The
+// projection grows in chunks on demand. An archive click fixes the upper
+// boundary, but the reader can keep scrolling past its lower boundary into the
+// preceding compact.
 function pageRange(view: ReturnType<typeof archivedRange>) {
   return view ? { fromTs: '', toTs: view.toTs } : undefined
 }
@@ -81,7 +80,7 @@ export function JsonlViewer(): JSX.Element {
   const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
-  const rowCacheRef = useRef<ChatRowCache>(new Map())
+  const rowCacheRef = useRef(new ChatRowCache())
   const displayRef = useRef<DisplayRows | undefined>(undefined)
   // Tab whose JSONL is still replaying (no entries yet). Lets us show a
   // "Loading conversation…" cue instead of the "empty session" placeholder —
@@ -97,10 +96,9 @@ export function JsonlViewer(): JSX.Element {
   // Infinite scroll-up: `hiddenCountRef` (set during render) = how many older
   // entries are windowed off; `loadingMoreRef` is a one-shot lock so a burst of
   // scroll events can't double-grow the window before the render commits.
-  // Viewport stability on prepend is left to the browser's native CSS scroll
-  // anchoring (overflow-anchor:auto, on by default) — a manual scrollHeight-delta
-  // fights it AND mis-measures, because newly-mounted off-screen rows report
-  // content-visibility's 80px placeholder height until they scroll into view.
+  // The browser's own scroll anchoring keeps the place when rows are added above.
+  // A manual scrollHeight delta would fight it, end a wheel step under way and
+  // mis-measure rows that still have a placeholder height.
   // A burst while unpinned extends the range without a user page request.
   // The next scroll must grow that range, not the old tail size.
   const projectedCap = useRef(INITIAL_RENDER_CAP)
@@ -277,45 +275,20 @@ export function JsonlViewer(): JSX.Element {
       pageCursorRef.current = null
     },
   })
+  useNearRows(containerRef, styles.entryWrapper!)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, drawnRowsRef.current)
     if (drawnRowsRef.current > 0) firstScreenShown()
   })
 
-  // Keep auto-filled rows on tall screens to avoid a grow/shrink loop.
-  useEffect(() => {
-    if (
-      !shouldShrinkWindow({
-        atBottom,
-        cap: renderCap,
-        initialCap: fillFloor.current,
-        loadingMore: loadingMoreRef.current,
-      })
-    )
-      return
-    const t = setTimeout(() => {
-      // Re-check rather than trust the 3s-old snapshot: the reader may have
-      // scrolled back up, or a scroll-up load may have started, in the meantime.
-      if (
-        !shouldShrinkWindow({
-          atBottom: chatAtBottom.peek(),
-          cap: renderCap,
-          initialCap: fillFloor.current,
-          loadingMore: loadingMoreRef.current,
-        })
-      )
-        return
-      setRenderCap(fillFloor.current)
-    }, CAP_SHRINK_DELAY_MS)
-    return () => {
-      clearTimeout(t)
-    }
-  }, [atBottom, renderCap])
-
-  // Release the load lock once the enlarged window has rendered.
+  useShrinkWindow({ atBottom, cap: renderCap, floor: fillFloor, loadingMore: loadingMoreRef, delay: CAP_SHRINK_DELAY_MS, shrink: setRenderCap })
+  // Release the load lock once the enlarged window has rendered, and go on until
+  // the reader has room to scroll.
   useEffect(() => {
     loadingMoreRef.current = false
+    const host = containerRef.current?.closest('.chat-panel')
+    if (host && !chatAtBottom.peek() && shortAbove(host.scrollTop, host.clientHeight)) onNearTop()
   }, [renderCap])
 
   useEffect(() => {
@@ -540,7 +513,7 @@ export function JsonlViewer(): JSX.Element {
           />
         </div>
       )}
-      <div ref={containerRef} class={styles.container + (renderCap > INITIAL_RENDER_CAP ? ' ' + styles.reading : '')}>
+      <div ref={containerRef} class={styles.container}>
         {deep && deep.tab === currentTabId && deep.segment === segment && deep.generation === generation && (
           <ArchivePages key={deep.before} tab={deep.tab} before={deep.before} range={pageRange(segment ?? undefined)} />
         )}

@@ -5,7 +5,7 @@ import { noteChatWindow } from './chat-window-diag'
 import type { RenderModel } from './derived-cache'
 import type { useHistoryProjection } from './history-projection'
 import type { useHistoryWindow } from './history-window'
-import { prepareChatWindow, type ChatRowCache } from './prepare-chat-window'
+import { type ChatRowCache, prepareChatWindow } from './prepare-chat-window'
 import { rowKey } from './scroll-anchor'
 import { isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import styles from './JsonlViewer.module.css'
@@ -79,6 +79,7 @@ export function chatRows(opts: {
   // Group consecutive assistant-like entries into a single container
   // — a real DOM wrapper that owns the bg + shadow, so the run reads
   // as one fused card instead of N siblings juggling merge classes.
+  const runKey = opts.cache.runs.next()
   let hasActivity = false
   let runStart = -1
   for (let i = 0; i <= prepared.length; i++) {
@@ -91,7 +92,7 @@ export function chatRows(opts: {
       const run = prepared.slice(runStart, i)
       out.push(
         <div
-          key={`asst-run-${run[0]?.entry.message?.id ?? run[0]?.entry.uuid ?? (run[0]?.entry as { _ord?: number })?._ord ?? `i${runStart}`}`}
+          key={runKey(run.map((rp, ri) => String(rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? `i${runStart + ri}`)))}
           class="asst-merge-container"
         >
           {run.map((rp, ri) => {
@@ -151,5 +152,7 @@ export function chatRows(opts: {
   const top = viewport.top(win.start)
   if (top) out.unshift(<div key="pad-top" aria-hidden="true" data-window-start={win.start} style={{ height: top }} />)
   if (viewport.bottom) out.push(<div key="pad-bottom" aria-hidden="true" data-window-end={viewport.end} style={{ height: viewport.bottom }} />)
-  return { out, hidden: win.start, drawn: prepared.length }
+  // Rows the leading spacer stands for are not hidden: a larger cap would not add them.
+  const hidden = Math.min(win.start, Math.max(0, displayedEntries.length - timeline.cap))
+  return { out, hidden, drawn: prepared.length }
 }
