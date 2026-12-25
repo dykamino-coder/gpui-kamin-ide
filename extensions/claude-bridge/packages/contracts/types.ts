@@ -4,6 +4,7 @@
 import type { AppApi } from './api-app.js'
 import type { ChatApi } from './api-chat.js'
 export type { SubmissionApi } from './api-chat.js'
+import type { ExtensionsApi } from './api-extensions.js'
 import type { FilePanelApi } from './api-file-panel.js'
 import type { HistoryApi } from './api-history.js'
 import type { HooksApi } from './api-hooks.js'
@@ -74,4 +75,5 @@ export interface KaminBridgeApi
     McpServersApi,
     PluginsApi,
     SourcesApi,
+    ExtensionsApi,
     FilePanelApi {}

@@ -1,6 +1,5 @@
 // The subagents the CLI can run: the projects', the person's and those of the
 // enabled plugins.
-import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
@@ -8,10 +7,11 @@ import { readCatalogText } from '../ipc/catalog-read'
 import { firstBodyLine } from '../frontmatter'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
+import { requirePluginList } from '../plugins/installed'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
-import { markdownFiles, presentOr } from './folders'
+import { markdownFiles } from './folders'
 
 /** `named`: the manifest's name for it wins over the front matter. */
 function parseAgent(file: string, source: string, content: string, named?: string): AgentInfo {
@@ -67,15 +67,6 @@ async function pluginAgents({ name, marketplace, installPath: root }: InstalledP
   return rows
 }
 
-/** A broken list of plugins is an error here: without it their agents would just be missing. */
-async function requirePluginList(): Promise<void> {
-  const raw = await presentOr(fs.promises.readFile(bridgeHome().installedPlugins, 'utf-8'), '{}')
-  try {
-    JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
 
 export async function scanAgents(cwd: string | null, projects: Iterable<string>): Promise<AgentInfo[]> {
   await requirePluginList()

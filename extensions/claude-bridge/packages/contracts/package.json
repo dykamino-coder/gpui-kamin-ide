@@ -59,6 +59,7 @@
     "./engine-cost-projection": "./engine-cost-projection.ts",
     "./engine-icons": "./engine-icons.ts",
     "./engine-observations": "./engine-observations.ts",
+    "./extension-item": "./extension-item.ts",
     "./extension-source": "./extension-source.ts",
     "./engine-pricing": "./engine-pricing.ts",
     "./engine-spend": "./engine-spend.ts",

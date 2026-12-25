@@ -78,6 +78,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `hooks.library()`, `hooks.installTemplate(id)` | invoke `hooks:library`, `hooks:install-template` |
 | `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
 | `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
+| `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -216,6 +217,16 @@ embedding deployment decides what persists by what it mounts.
   needs outbound HTTPS from the host and answers `{ ok: false, error, servers }`
   without it. `onActivity` reports each tool call the host executes for a
   session: `pending`, then `completed` or `denied`.
+- **All of them in one list**: `extensions.list()` returns
+  `{ version, items, unreadable }`. An item has an `id` (`skill/tidy`,
+  `project/skill/tidy`, `plugin/lint@shop`, `plugin/lint@shop/agent/judge`),
+  whether it is on, the engines it runs on and what it lacks, with the way to
+  mend it. An engine that is missing from `engines` was not checked; `unchecked`
+  says why. So far the server reports only on plugins with hooks or agents.
+  `check({ id? })` reads the files, connectors and server report anew
+  first. `onChanged` tells the new version after the first `list()`; a file
+  edited by hand sends no event. A host without this list rejects with
+  "The workspace host is older than this client".
 - **Skills**: `list()` returns project, user and plugin skills.
   `create(name, content)` writes `<project>/.claude/skills/<slug>/SKILL.md`
   and rejects when the skill exists; `read` and `remove` take the `path` of a
