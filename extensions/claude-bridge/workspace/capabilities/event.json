@@ -2,7 +2,7 @@
   {"id":"event:agent-preferences","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:agent-spawned","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:ask-user-question","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/mcp/tools/question-cards.ts":1}},
-  {"id":"event:question-undelivered","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/mcp/tools/question-cards.ts":1}},
+  {"id":"event:question-undelivered","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/tab-parts.ts":1,"packages/contracts/page-events.ts":1,"packages/host/main/mcp/tools/question-cards.ts":1}},
   {"id":"event:ask-user-resolved","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/mcp/tools/question-cards.ts":1}},
   {"id":"event:bridge:console-reset","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/tab-core-host.ts":1,"packages/contracts/page-events.ts":1,"packages/host/main/tab-manager.ts":1}},
   {"id":"event:bridge:reconnected","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/browser-client/src/socket.ts":1,"packages/client/composer/workspace.ts":1,"packages/client/host/tab-session.ts":1,"webview/src/bridge-shim.ts":1}},
