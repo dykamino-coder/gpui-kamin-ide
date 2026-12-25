@@ -22,6 +22,8 @@ import { commandsChanged } from './commands-change'
 import { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { ToolDeniedError } from './person-waits'
+import { questionLeftOpen } from './questions-left-open'
+import { planFileCall } from './claude-plan-file'
 export { mcpCallTimeoutMs } from './mcp-call-timeout'
 /** Pending MCP calls waiting for a client response. Key = requestId,
  *  shared across all sessions. */
@@ -75,13 +77,11 @@ function sendWorkspaceCall(
     lastActivityAt: session.lastActivityAt.toISOString(),
   })
 
-  if (toolName === 'Read') {
-    try {
-      const attachment = readServerAttachment(session, input)
-      if (attachment) return Promise.resolve(attachment)
-    } catch (error) {
-      return Promise.reject(error)
-    }
+  try {
+    const own = planFileCall(session, toolName, input) ?? (toolName === 'Read' && readServerAttachment(session, input))
+    if (own) return Promise.resolve(own)
+  } catch (error) {
+    return Promise.reject(error)
   }
 
   // Use the existing client Read pipeline (including allow/deny/ask and retry).
@@ -146,18 +146,9 @@ function sendWorkspaceCall(
     }
     const deadline = timeoutMs === null ? null : new InvokeDeadline(timeoutMs, expire)
 
-    // `delivered` — это «кадр ПРИНЯТ транспортом», а не «сокет был открыт».
-    // Раньше признак считался по `readyState` ДО отправки и результат
-    // `sendToClient` игнорировался, а тот возвращает `false` не только на
-    // закрытом сокете: при переполнении исходящего буфера (16 МиБ) кадр
-    // отбрасывается, состояние сокета при этом остаётся `OPEN`. Интерактивный
-    // запрос без timeout помечался доставленным, не уходил никуда, и
-    // `resendUndeliveredMcpCalls` его пропускал — пользователь не получал
-    // вопрос, а вызов инструмента вставал навсегда (INC-2026-0011).
-    //
-    // Запись кладём ДО отправки: ответ клиента приходит отдельным событием
-    // цикла и не может обогнать синхронный `sendToClient`, но порядок
-    // сохраняет запись валидной даже если это изменится.
+    // `delivered`: the transport took the frame, not just "the socket was open".
+    // A full send buffer refuses it on an open socket, and a question without a
+    // deadline would then wait forever (INC-2026-0011).
     pendingMcpCalls.set(requestId, {
       resolve,
       reject,
@@ -294,7 +285,8 @@ function interruptPendingCall(session: PtySession, requestId: string, reason: st
   if (!pending || pending.sessionId !== session.id) return false
   // An undelivered call is simply never sent; a delivered one is running on the
   // client host, which kills the process tree it started for this request.
-  if (pending.delivered) sendToClient(session.ws, { type: 'mcp:cancel', requestId })
+  if (pending.delivered && !questionLeftOpen(session, pending.toolName))
+    sendToClient(session.ws, { type: 'mcp:cancel', requestId })
   pending.deadline?.dispose()
   pending.retryWait?.()
   pendingMcpCalls.delete(requestId)

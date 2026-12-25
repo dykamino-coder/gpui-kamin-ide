@@ -8,6 +8,7 @@ import { WidgetBody } from './WidgetBody'
 import { schemaAnswer, schemaProperties } from './schema-answer'
 import { WidgetSchemaForm } from './WidgetSchemaForm'
 import { WidgetActions } from './WidgetActions'
+import { PlanText } from './PlanText'
 import { WidgetButton } from './WidgetButton'
 import { ElicitationPermission } from './ElicitationPermission'
 import styles from './ElicitationWidget.module.css'
@@ -70,7 +71,9 @@ function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidg
     <div class={styles.card}>
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
-        <div class="widget-message">{request.message || 'No message provided'}</div>
+        {isPlan
+          ? <PlanText plan={request.message} />
+          : <div class="widget-message">{request.message || 'No message provided'}</div>}
         <WidgetSchemaForm properties={properties} draft={draft} freeText={isAskUser} onSubmit={handleAccept} />
       </WidgetBody>
       <WidgetActions>

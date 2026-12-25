@@ -3546,6 +3546,21 @@ var init_call_end = __esm({
   }
 });
 
+// ../packages/contracts/plan-approval.ts
+var PLAN_APPROVED, PLAN_REJECTED, PLAN_TOOL, approvedPlanMessage;
+var init_plan_approval = __esm({
+  "../packages/contracts/plan-approval.ts"() {
+    "use strict";
+    PLAN_APPROVED = "Approved";
+    PLAN_REJECTED = "Rejected";
+    PLAN_TOOL = "ExitPlanMode";
+    approvedPlanMessage = (plan, ready) => `You proposed this plan:
+${plan}
+
+I approve the plan. ${ready ? "Carry it out." : "Request the approval again."}`;
+  }
+});
+
 // ../packages/contracts/page-events.ts
 function emitPageEvent(target, channel, ...args) {
   target.send(channel, ...args);
@@ -18690,16 +18705,6 @@ var init_question_cards = __esm({
   }
 });
 
-// ../packages/contracts/plan-approval.ts
-var PLAN_APPROVED, PLAN_REJECTED;
-var init_plan_approval = __esm({
-  "../packages/contracts/plan-approval.ts"() {
-    "use strict";
-    PLAN_APPROVED = "Approved";
-    PLAN_REJECTED = "Rejected";
-  }
-});
-
 // ../packages/host/main/mcp/tools/ui-tools.ts
 function planApprovalFor(current2) {
   const connection = current2();
@@ -18801,12 +18806,11 @@ async function enterPlanMode(_input, context3) {
 }
 function planMessage(tabId, plan, answer) {
   if (!answer || answer === PLAN_REJECTED) return null;
-  const about = `You proposed this plan:
+  if (answer !== PLAN_APPROVED) return `You proposed this plan:
 ${plan}
 
-`;
-  if (answer !== PLAN_APPROVED) return `${about}I do not approve it yet: ${answer}`;
-  return captureApproval?.(tabId)?.() ? `${about}I approve the plan. Carry it out.` : `${about}I approve the plan. Request the approval again.`;
+I do not approve it yet: ${answer}`;
+  return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true);
 }
 async function exitPlanMode(input, context3) {
   if (context3?.signal?.aborted) return errorResult(STOPPED);
@@ -55095,13 +55099,15 @@ var TabMcpCalls = class {
 };
 
 // ../packages/client/host/elicitations.ts
+init_plan_approval();
 var CONNECTION_LOST = "connection-lost";
 var TabElicitations = class {
   constructor(port) {
     this.port = port;
   }
   port;
-  pending = /* @__PURE__ */ new Set();
+  /** `chat`: where it was asked. `kept`: its session ended, the card stays. */
+  pending = /* @__PURE__ */ new Map();
   // Keep answers until the server acknowledges them or lists the question as
   // closed. A successful socket send alone cannot prove server receipt.
   answers = /* @__PURE__ */ new Map();
@@ -55110,7 +55116,10 @@ var TabElicitations = class {
   }
   asked(question) {
     if (this.answers.has(question.requestId)) return false;
-    this.pending.add(question.requestId);
+    if (question.toolName === PLAN_TOOL) {
+      for (const [id, { kept: kept2 }] of [...this.pending]) if (kept2) this.settle(id);
+    }
+    this.pending.set(question.requestId, { ...question, chat: this.port.plans?.conversation() });
     this.port.asked(question);
     return true;
   }
@@ -55122,13 +55131,32 @@ var TabElicitations = class {
   }
   /** A new server session: the old session's questions can no longer be answered. */
   withdrawAll() {
-    for (const requestId of [...this.pending]) this.close(requestId);
+    for (const [requestId, question] of [...this.pending]) {
+      if (question.toolName !== PLAN_TOOL || !question.chat || question.chat !== this.port.plans?.conversation()) this.close(requestId);
+      else this.keep(requestId, question);
+    }
+  }
+  keep(requestId, question) {
+    question.kept = true;
+    const answer = this.answers.get(requestId)?.frame;
+    this.answers.delete(requestId);
+    if (answer) this.late(requestId, answer.action, answer.content);
+  }
+  late(requestId, action, content) {
+    const { plans } = this.port;
+    if (action === "accept" && plans && !plans.approve(this.pending.get(requestId).message, content?.mode)) {
+      plans.undelivered(requestId);
+      return;
+    }
+    this.pending.delete(requestId);
+    this.port.resolved(requestId);
   }
   /** After a reattach: `open` are the questions the server still asks. Any
    *  other was ended while the socket was away and can no longer be answered. */
   reconcile(open) {
     const asked = new Set(open);
-    for (const requestId of [...this.pending]) {
+    for (const [requestId, { kept: kept2 }] of [...this.pending]) {
+      if (kept2) continue;
       if (!asked.has(requestId)) this.close(requestId);
       else this.deliver(requestId);
     }
@@ -55142,7 +55170,12 @@ var TabElicitations = class {
   /** Accept one answer locally, including while offline. Reattach retries only
    *  questions still open in the SAME server session, for every engine. */
   respond(requestId, action, content) {
-    if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
+    const question = this.pending.get(requestId);
+    if (!question || this.answers.has(requestId)) return "unknown";
+    if (question.kept) {
+      this.late(requestId, action, content);
+      return "answered";
+    }
     this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, ...content ? { content } : {} }, sent: false });
     this.deliver(requestId);
     return "answered";
@@ -58643,6 +58676,7 @@ function capabilitiesOf(engine) {
 
 // ../packages/client/host/tab-parts.ts
 init_page_events();
+init_plan_approval();
 
 // ../packages/client/session/tab-engine.ts
 init_model_label();
@@ -60089,6 +60123,20 @@ function tabElicitations(tab) {
       try {
         emitPageEvent(tab.window.webContents, "elicitation-resolved", tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
+      }
+    },
+    plans: {
+      conversation: () => tab.identity.conversationId,
+      approve: (plan, mode) => {
+        const { permissions } = tab;
+        const inPlan = !!permissions.getPermissionSelection()?.beforePlan;
+        const left = typeof mode === "string" && mode !== "plan" && permissions.selectPermissionMode(mode);
+        if (!left) permissions.finishPlanMode();
+        return tab.submitText(approvedPlanMessage(plan, left || inPlan), newId());
+      },
+      undelivered: (requestId) => {
+        const reason = "The chat is not connected yet. Answer again in a moment.";
+        emitPageEvent(tab.window.webContents, "question-undelivered", tabId, { requestId, kind: "elicitation", reason });
       }
     }
   });

@@ -11,6 +11,7 @@ import { sendToClient } from './session-io'
 import { eventBus } from '../events/bus'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { inputActivity } from './input-activity'
+import { questionLeftOpen } from './questions-left-open'
 
 export interface ChatQuestion {
   toolName: string
@@ -45,7 +46,8 @@ export function askInChat(
       signal.removeEventListener('abort', abort)
       // An answer from the chat settled its card already; any other end
       // (aborted, answered elsewhere) withdraws it there.
-      sendToClient(session.ws, { type: 'elicitation:resolved', requestId })
+      if (!questionLeftOpen(session, question.toolName))
+        sendToClient(session.ws, { type: 'elicitation:resolved', requestId })
     }
     const abort = () => {
       cleanup()

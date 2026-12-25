@@ -13,7 +13,7 @@ export function WidgetSchemaForm({ properties, draft, freeText = true, onSubmit 
   const input = useRef<HTMLInputElement>(null)
   const { fieldValues, simpleResponse } = draft
   const keys = Object.keys(properties ?? {})
-  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
 
   if (keys.length) return (
     <>

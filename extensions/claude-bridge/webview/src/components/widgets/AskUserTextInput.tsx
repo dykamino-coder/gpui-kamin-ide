@@ -13,7 +13,8 @@ export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: Ask
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    if (ref.current) ref.current.focus()
+    // A plan above the field is read from its start.
+    ref.current?.focus({ preventScroll: true })
   }, [])
 
   return (
