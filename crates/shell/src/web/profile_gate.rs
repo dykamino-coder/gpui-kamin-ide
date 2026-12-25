@@ -31,13 +31,19 @@ pub(crate) const COUNT_FLAG: &str = "--kamin-relaunch-count=";
 pub(crate) enum Gate {
     Init,
     Wait(Duration),
+    /// Still held: `initialize` would wait for it too, up to 46 s without a window,
+    /// and refuse. The window comes up without the web views instead.
+    Held,
 }
 
-/// Шаг ожидания перед `initialize`: свободно или бюджет исчерпан — звать CEF
-/// (окончательно решает он сам); иначе растущая пауза, не дальше бюджета.
+/// A step of the wait before `initialize`: a growing pause while the profile is
+/// held, within the budget.
 pub(crate) fn pre_init_step(busy: bool, waited: Duration) -> Gate {
-    if !busy || waited >= PRE_INIT_BUDGET {
+    if !busy {
         return Gate::Init;
+    }
+    if waited >= PRE_INIT_BUDGET {
+        return Gate::Held;
     }
     let step = (waited / 2).clamp(STEP_MIN, STEP_MAX);
     Gate::Wait(step.min(PRE_INIT_BUDGET - waited))
