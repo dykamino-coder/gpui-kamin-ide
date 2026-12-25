@@ -11,7 +11,7 @@ const screen = (mode: string) =>
   '\x1b[2J\x1b[H' + ['● done', '', RULE, '❯ ', RULE, `  ⏵⏵ ${mode} on (shift+tab to cycle)`].join('\r\n')
 
 it("follows the mode on the screen of the chat's own process until it exits", async () => {
-  let output = (_data: string) => {}
+  let output: (data: string) => void = () => {}
   const exits: (() => void)[] = []
   const pty = {
     cols: 84,
