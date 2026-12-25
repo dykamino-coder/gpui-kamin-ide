@@ -52,6 +52,8 @@ extensions/claude-bridge/server/.claude/
 *.jsonl
 # Sanitized codex app-server protocol traces used as test fixtures.
 !extensions/claude-bridge/server/src/core/codex/fixtures/*.jsonl
+# Claude Code journals reduced to their parent links.
+!extensions/claude-bridge/packages/client/test/fixtures/claude-rewind/*.jsonl
 
 # ── Parity-аудит: отчёты .md нужны, скриншоты и логи — нет ──
 /parity/**/*.png

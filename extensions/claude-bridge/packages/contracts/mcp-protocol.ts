@@ -180,7 +180,7 @@ export type ServerMessage =
       fileHead?: string
       fileSize?: number
       replayProgress?: { sent: number; total: number }
-      segmentIndex?: { boundaries: { ts: string; turnStart?: string }[]; counts: number[] }
+      segmentIndex?: { boundaries: { ts: string; turnStart?: string }[]; counts: number[]; left?: [number, number][] }
     }
   | {
       type: 'jsonl:segment-response'

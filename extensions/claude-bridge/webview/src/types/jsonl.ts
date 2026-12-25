@@ -61,7 +61,7 @@ export interface JsonlEntryData extends Pick<JsonlEntry, 'sentAsFile'> {
   uuid?: string
   /** parentUuid→uuid chain — used by orderEntries to keep a child after its
    *  parent, and by activeBranchIds for the active-branch membership set. */
-  parentUuid?: string
+  parentUuid?: string | null
   /** Server reverse-replay ordinal (monotonic per process); fallback
    *  for rows without timestamps/positions. Absent on live streaming stubs. */
   _ord?: number
