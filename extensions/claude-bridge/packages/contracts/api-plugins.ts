@@ -31,7 +31,8 @@ export interface PluginsApi {
   /** The kept report became another one. */
   onPluginCompatibilityChanged(cb: () => void): () => void
   syncPluginCache(pluginName: string, marketplace: string): Promise<{ version: string; cacheDir: string }>
-  getPluginSourcePath(pluginName: string, marketplace: string): Promise<string | null>
+  /** The folder the plugin is declared in, or its installed copy. Rejects with the reason when there is neither. */
+  getPluginSourcePath(pluginName: string, marketplace: string): Promise<string>
   openFolder(folderPath: string): void
   revealInExplorer(filePath: string): void
   // ─── Marketplace / Plugin Browser ────────────────────

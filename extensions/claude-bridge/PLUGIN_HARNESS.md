@@ -31,7 +31,9 @@ remain on the client host and use an authenticated relay where needed.
 | Dependencies | Marketplace plus local manifest declarations | Missing configured-marketplace dependencies install recursively; cycles and semver are validated |
 
 The effective declaration combines component fields from the marketplace entry
-and `.claude-plugin/plugin.json`. The marketplace identity is the canonical
+and the manifest for Claude. From a manifest for Codex beside it come the MCP
+servers the first one lacks, the skills when there are none for Claude, and the
+hooks of ChatGPT chats. The marketplace identity is the canonical
 plugin namespace, and its `defaultEnabled` value wins as required by the plugin
 contract.
 

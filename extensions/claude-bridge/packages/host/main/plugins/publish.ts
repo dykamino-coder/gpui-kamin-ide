@@ -1,8 +1,8 @@
-import fs from 'node:fs'
 import { readJsonObject } from '../json-settings'
 import path from 'path'
 import { changePlugins } from './registry'
 import { ownedCache } from './cache-paths'
+import { findPluginManifest, marketplaceFiles } from './manifest-file'
 import { assertCanEnablePlugins, ensureDependencyClosure, pluginDefaultEnabled } from './dependencies'
 
 export interface PluginInstall {
@@ -21,12 +21,12 @@ export interface PluginInstall {
 export function publishPlugin(input: PluginInstall) {
   const { source, marketplace, preserveEnabled, update } = input
   return changePlugins(async data => {
-    const folder = path.join(source, '.claude-plugin')
-    const file = path.join(folder, 'plugin.json')
-    if (!fs.existsSync(file) && fs.existsSync(path.join(folder, 'marketplace.json'))) {
+    const found = update ?? findPluginManifest(source)
+    if (!found && marketplaceFiles(source).length) {
       throw new Error('This folder is a marketplace. Use "Add Marketplace" and select a plugin.')
     }
-    const manifest = update?.manifest ?? readJsonObject(file)
+    // Throws for a manifest that is there and cannot be read.
+    const manifest = found?.manifest ?? readJsonObject(path.join(source, '.claude-plugin', 'plugin.json'))
     const declared = typeof manifest.name === 'string' ? manifest.name.trim() : ''
     const pluginName = input.name ?? (declared || path.basename(source))
     const version = String(input.version || manifest.version ||

@@ -281,7 +281,8 @@ it('keeps the existing cache when a declared source goes missing despite a same-
     plugins: [{ name: 'sample', source: './missing' }],
   })
   const before = read(installed)
-  expect(await call('get-source-path', 'sample', 'test')).toBeNull()
+  expect(await call('get-source-path', 'sample', 'test')).toBe(before.plugins['sample@test'][0].installPath)
+  await expect(call('get-source-path', 'absent', 'nowhere')).rejects.toThrow('Marketplace not found')
   await expect(call('sync-cache', 'sample', 'test')).rejects.toThrow('not found')
   expect(read(installed)).toEqual(before)
   expect(reload).not.toHaveBeenCalled()
