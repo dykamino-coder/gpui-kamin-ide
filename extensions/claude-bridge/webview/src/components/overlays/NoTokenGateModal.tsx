@@ -75,6 +75,14 @@ export function NoTokenGateModal(): JSX.Element | null {
   const canonicalUrl = normalizeServerUrl(serverUrl)
   const httpUrl = httpBaseFromServerUrl(serverUrl)
 
+  /** Keeps what else is configured, like the voice input. */
+  async function connect(value: string): Promise<void> {
+    await bridge.setConfig({ ...await bridge.getConfig(), serverUrl: canonicalUrl, token: value })
+    sidebarMode.value = 'sessions'
+    activeCustomizePanel.value = null
+    hasToken.value = true
+  }
+
   async function handleCreate(): Promise<void> {
     if (!machineId) { setError('Machine id unavailable'); return }
     setBusy(true); setError(null)
@@ -89,17 +97,7 @@ export function NoTokenGateModal(): JSX.Element | null {
         createToken: (httpBase: string, name: string) => Promise<{ token: string; name: string }>
       }).createToken(httpUrl, name)
       if (!data?.token) throw new Error('Server did not return a token')
-      // setConfig is fire-and-forget (ipcRenderer.send). Re-read to make sure
-      // the main process actually persisted it before we drop the gate.
-      await bridge.setConfig({ serverUrl: canonicalUrl, token: data.token })
-      for (let i = 0; i < 10; i++) {
-        const saved = await bridge.getConfig()
-        if (saved?.token === data.token) break
-        await new Promise(r => setTimeout(r, 50))
-      }
-      sidebarMode.value = 'sessions'
-      activeCustomizePanel.value = null
-      hasToken.value = true
+      await connect(data.token)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally { setBusy(false) }
@@ -109,15 +107,7 @@ export function NoTokenGateModal(): JSX.Element | null {
     if (!token.trim()) { setError('Token is required'); return }
     setBusy(true); setError(null)
     try {
-      await bridge.setConfig({ serverUrl: canonicalUrl, token: token.trim() })
-      for (let i = 0; i < 10; i++) {
-        const saved = await bridge.getConfig()
-        if (saved?.token === token.trim()) break
-        await new Promise(r => setTimeout(r, 50))
-      }
-      sidebarMode.value = 'sessions'
-      activeCustomizePanel.value = null
-      hasToken.value = true
+      await connect(token.trim())
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally { setBusy(false) }

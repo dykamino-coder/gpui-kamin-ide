@@ -36,7 +36,7 @@ function fixture(defaultEngine: 'claude' | 'codex' = 'claude') {
   }
   const host = {
     getTabManager: () => tm,
-    getConfigStore: () => ({ get: () => ({ serverUrl: 'ws://synthetic', token: 'synthetic' }), getDefaultEngine: () => defaultEngine }),
+    getConfigStore: () => ({ onDidChange: () => () => {}, get: () => ({ serverUrl: 'ws://synthetic', token: 'synthetic' }), getDefaultEngine: () => defaultEngine }),
   }
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn())
   const onActive = (s: unknown) => (bridge as unknown as { onActive: (s: unknown) => void }).onActive(s)

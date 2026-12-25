@@ -4,13 +4,14 @@ import { applyRestoredState, failTabsRestore, flushTabsState } from './tabs-pers
 
 interface ConfigBridge {
   getConfig: () => Promise<any>
-  setConfig: (config: any) => void
+  setConfig: (config: any) => Promise<void>
   restoreTabsState: () => Promise<PersistedTabState[]>
 }
 
 /** `bridge.setConfig` that also moves the pins and the order when the token
  *  changes: the host keeps a list per token, so the one of the account left is
- *  written before the change and the one of the account entered is read after. */
+ *  written before the change and the one of the account entered is read after.
+ *  Rejects when the settings were not saved; nothing has moved then. */
 export async function setConfigAndHandleTokenChange(bridge: ConfigBridge, next: any): Promise<void> {
   let prevToken = ''
   try {
@@ -18,7 +19,7 @@ export async function setConfigAndHandleTokenChange(bridge: ConfigBridge, next: 
   } catch { /* nothing to move */ }
   const moves = !!prevToken && !!next?.token && prevToken !== next.token
   if (moves) await flushTabsState()
-  bridge.setConfig(next)
+  await bridge.setConfig(next)
   if (!moves) return
   // Nothing of the previous account's pins and order stays on screen.
   pinnedTabs.value = new Set()

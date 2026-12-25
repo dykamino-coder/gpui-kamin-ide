@@ -49,7 +49,6 @@
   {"id":"send:session:escape","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1}},
   {"id":"send:session:retry-stored","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"send:session:warm","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1}},
-  {"id":"send:set-config","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/native-session-titles.ts":1,"extension/src/sessions-bridge.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/config.ts":1}},
   {"id":"send:show-notification","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"send:submission-action","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1}},
   {"id":"send:tab:close","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/browser-client/src/tab-open.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},

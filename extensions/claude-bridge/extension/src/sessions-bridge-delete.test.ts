@@ -71,6 +71,7 @@ function setup(opts: { answer?: Answer; connected?: boolean; openTab?: OpenTab }
   const host = {
     getTabManager: () => tm,
     getConfigStore: () => ({
+      onDidChange: () => () => {},
       get: () => ({ token: 'synthetic-token', serverUrl: 'ws://localhost:3456/ws/session' }),
       removeSavedSession,
     }),

@@ -84,11 +84,11 @@ export class SessionsBridge {
     })
     // The gate lives in the chat panel, so an activation before a token is
     // configured does nothing: bind the active session again once there is one.
-    this.onIpc('set-config', () => {
-      if (!this.host.getConfigStore().get().token) return
+    this.subs.push({ dispose: this.host.getConfigStore().onDidChange(({ token }) => {
+      if (!token) return
       this.onActive(kaminide.sessions.active)
       this.warm.schedule()
-    })
+    }) })
     // A draft belongs to the chat (its session), which outlives the tab ids.
     this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()))
     const respawned = this.storageDir ? this.recover(this.storageDir) : false

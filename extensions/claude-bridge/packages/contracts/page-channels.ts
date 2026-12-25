@@ -23,6 +23,7 @@ export const INVOKE = {
   downloadAllJsonl: 'jsonl:download-all',
   saveSessionDiag: 'diag:save',
   getConfig: 'get-config',
+  setConfig: 'set-config',
   getBasePrompt: 'base-prompt:get',
   setBasePrompt: 'base-prompt:set',
   forceSync: 'sync:force',
@@ -176,7 +177,6 @@ export const SEND = {
   // What the chat is ACTUALLY showing: the host repaints its session list at once,
   // while the page holds the previous transcript until its replay lands.
   reportBoundTab: 'chat:bound',
-  setConfig: 'set-config',
   setLayout: 'layout:set',
   setNotifications: 'notifications:set',
   setTheme: 'theme:set',

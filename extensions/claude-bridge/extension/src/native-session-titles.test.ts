@@ -23,7 +23,7 @@ const session = (name: string, conversationId: string, nameSetByUser?: boolean) 
 })
 function install() {
   const host = {
-    getConfigStore: () => ({ get: () => ({ serverUrl: 'ws://bridge.invalid', token: 'test-owner' }) }),
+    getConfigStore: () => ({ onDidChange: () => () => {}, get: () => ({ serverUrl: 'ws://bridge.invalid', token: 'test-owner' }) }),
     getTabManager: () => ({ hooks: {} }),
   }
   return installNativeSessionTitles(host as unknown as BridgeHost)

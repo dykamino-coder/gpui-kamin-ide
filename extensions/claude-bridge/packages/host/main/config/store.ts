@@ -56,6 +56,7 @@ function tokenKey(token: string | undefined): string {
 export class ConfigStore {
   private data: StoreData
   private readonly file: SettingsFile
+  private readonly listeners = new Set<(config: ConnectionConfig, previous: ConnectionConfig) => void>()
 
   constructor(storageDir: string, private readonly persistToken = true) {
     this.file = new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
@@ -79,9 +80,12 @@ export class ConfigStore {
     return raw === 'unreadable' ? base : { ...base, ...(raw as Partial<StoreData> | undefined) }
   }
 
+  private stored(data: StoreData): StoreData {
+    return this.persistToken ? data : { ...data, config: { ...data.config, token: "" } }
+  }
+
   private persist(): void {
-    this.file.write(this.persistToken ? this.data
-      : { ...this.data, config: { ...this.data.config, token: "" } })
+    this.file.write(this.stored(this.data))
   }
 
   getTerminalPrefs(): TerminalPrefs {
@@ -116,9 +120,25 @@ export class ConfigStore {
     return this.data.config
   }
 
+  /** Throws when the connection did not reach the disk; the previous one stays in use then. */
   set(config: ConnectionConfig): void {
+    const previous = this.data.config
+    this.file.save(this.stored({ ...this.data, config }))
+    this.data.config = config
+    for (const listener of [...this.listeners]) listener(config, previous)
+  }
+
+  /** The connection this process was started with. It comes again with every
+   *  start, so a disk that takes no writes does not stop the host. */
+  useStarted(config: ConnectionConfig): void {
     this.data.config = config
     this.persist()
+  }
+
+  /** Called after a new connection was saved, in the order of registration. */
+  onDidChange(listener: (config: ConnectionConfig, previous: ConnectionConfig) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
   }
 
   private currentKey(): string {

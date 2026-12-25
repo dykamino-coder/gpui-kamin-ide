@@ -1,5 +1,4 @@
 import * as kaminide from 'kaminide'
-import { ipcMain } from '@kaminide/host-compat'
 import type { BridgeHost } from './bridge-host'
 import { readBridgeMeta } from './agent-session'
 import { NativeTitleSync, type NativeTitle } from './native-title-sync'
@@ -23,11 +22,11 @@ export function installNativeSessionTitles(host: BridgeHost): { dispose(): void 
   const previous = hooks.onStatus
   const status: typeof previous = (...args) => { previous?.(...args); if (args[1] === 'connected') update() }
   hooks.onStatus = status
-  ipcMain.on('set-config', update)
+  const stopConfig = host.getConfigStore().onDidChange(update)
   update()
   return { dispose() {
     changed.dispose()
-    ipcMain.removeListener('set-config', update)
+    stopConfig()
     if (hooks.onStatus === status) hooks.onStatus = previous
     sync.dispose()
   } }

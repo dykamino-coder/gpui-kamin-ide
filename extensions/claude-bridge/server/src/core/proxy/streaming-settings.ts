@@ -4,7 +4,9 @@
 // new PTY-spawns pick up the latest values without restart.
 // ============================================================================
 
+import { warnLog } from "../logging"
 import { getDb } from "../stats/database/lifecycle"
+import { ReadCache } from "../utils/read-cache"
 
 export interface StreamingSettings {
   enabled: boolean
@@ -25,32 +27,29 @@ export const DEFAULT_STREAMING_SETTINGS: StreamingSettings = {
   captureRequestBodies: false,
 }
 
-const cache = new Map<string, { value: StreamingSettings; expiresAt: number }>()
-const CACHE_TTL_MS = 60_000
+const cache = new ReadCache<StreamingSettings>(60_000)
 
 export async function getStreamingSettings(tokenId: string): Promise<StreamingSettings> {
-  const hit = cache.get(tokenId)
-  if (hit && hit.expiresAt > Date.now()) return hit.value
-  let row: any = null
   try {
-    const db = await getDb()
-    const rows = (await db.runAndReadAll(
-      `SELECT streaming_enabled, show_side_quests, show_thinking_stream, capture_request_bodies
-       FROM user_token_settings WHERE token_id = ?`,
-      [tokenId],
-    )).getRowObjects()
-    row = rows[0]
-  } catch { /* fall through to defaults */ }
-  const value: StreamingSettings = row
-    ? {
+    return await cache.get(tokenId, async () => {
+      const db = await getDb()
+      const [row] = (await db.runAndReadAll(
+        `SELECT streaming_enabled, show_side_quests, show_thinking_stream, capture_request_bodies
+         FROM user_token_settings WHERE token_id = ?`,
+        [tokenId],
+      )).getRowObjects()
+      if (!row) return { ...DEFAULT_STREAMING_SETTINGS }
+      return {
         enabled: !!row.streaming_enabled,
         showSideQuests: !!row.show_side_quests,
         showThinkingStream: !!row.show_thinking_stream,
         captureRequestBodies: !!row.capture_request_bodies,
       }
-    : { ...DEFAULT_STREAMING_SETTINGS }
-  cache.set(tokenId, { value, expiresAt: Date.now() + CACHE_TTL_MS })
-  return value
+    })
+  } catch (error) {
+    warnLog("Streaming settings could not be read, using the defaults", { error: String(error) })
+    return { ...DEFAULT_STREAMING_SETTINGS }
+  }
 }
 
 export async function setStreamingSettings(tokenId: string, settings: StreamingSettings): Promise<void> {
@@ -68,10 +67,9 @@ export async function setStreamingSettings(tokenId: string, settings: StreamingS
        updated_at = excluded.updated_at`,
     [tokenId, settings.enabled, settings.showSideQuests, settings.showThinkingStream, settings.captureRequestBodies, now],
   )
-  cache.set(tokenId, { value: { ...settings }, expiresAt: Date.now() + CACHE_TTL_MS })
+  cache.set(tokenId, { ...settings })
 }
 
 export function invalidateStreamingSettingsCache(tokenId?: string): void {
-  if (tokenId) cache.delete(tokenId)
-  else cache.clear()
+  cache.forget(tokenId)
 }
