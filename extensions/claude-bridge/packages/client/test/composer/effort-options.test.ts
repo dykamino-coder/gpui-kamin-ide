@@ -4,12 +4,15 @@
 import { expect, it } from 'vitest'
 import {
   effortMenuOptions,
-  effortShown,
-  pickedEffortByTab,
-  pickedEffortFor,
+  effortShown as shownBy,
   reportedEffortOptions,
   variantEffortOf,
-} from './effort-state'
+} from '../../composer.js'
+import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
+
+/** As a chat on the engine its tab names. */
+const effortShown = (tab: { engine?: string; effort?: string | null; model?: string } | undefined, picked: string | null | undefined, entry?: Parameters<typeof shownBy>[3]) =>
+  shownBy(KNOWN_ENGINES.find((engine) => engine.id === (tab?.engine ?? 'claude'))!, tab, picked, entry)
 
 it('shows the level a ChatGPT chat reports, catalog default when known, and Auto when the engine picks its own', () => {
   expect(effortShown({ engine: 'codex', effort: 'medium' }, 'high').value).toBe('medium')
@@ -61,10 +64,4 @@ it('lists the levels advertised by each Codex model and recommends Medium indepe
     effortShown({ engine: 'codex', effort: 'high' }, null),
   )
   expect(limited.some((o) => o.recommended)).toBe(false)
-})
-
-it('a level picked in one tab is never shown on another tab after a switch', () => {
-  pickedEffortByTab.value = new Map([['tab-a', 'low']])
-  expect(effortShown({ engine: 'claude' }, pickedEffortFor('tab-a')).value).toBe('low')
-  expect(effortShown({ engine: 'claude' }, pickedEffortFor('tab-b')).value).toBe('high')
 })

@@ -1,6 +1,4 @@
-import type { AgentEngineInfo, CodexModelInfo } from '@kamin/bridge-contracts/types'
-import { currentEffort, pickedEffortByTab } from '../../signals/ui'
-import { engineInfo } from '../../signals/agent'
+import type { AgentEngineInfo, EngineModelInfo } from '../session/engine-description.js'
 
 // The CLI's `--effort` scale (`claude --help`: low, medium, high, xhigh, max).
 // Values flow to `--effort <value>` + CLAUDE_CODE_EFFORT_LEVEL, so they must match the CLI.
@@ -53,7 +51,7 @@ export function reportedEffortOptions(levels: readonly string[] | undefined): re
 /** Extract the effort level encoded by a model variant id (e.g. Antigravity `...-high`). */
 export function variantEffortOf(
   modelId: string | null | undefined,
-  entry: Pick<CodexModelInfo, 'efforts'> | undefined,
+  entry: Pick<EngineModelInfo, 'efforts'> | undefined,
 ): string | undefined {
   if (!modelId || !entry?.efforts) return undefined
   return Object.entries(entry.efforts).find(([, variant]) => variant === modelId)?.[0]
@@ -64,12 +62,12 @@ export function variantEffortOf(
  *  catalog defaultReasoningEffort → Auto. Non-reporting engines (Claude) use the tab's
  *  picked effort, falling back to High (`--effort high`). */
 export function effortShown(
-  tab: { engine?: string | null; effort?: string | null; model?: string | null } | undefined,
+  engine: Pick<AgentEngineInfo, 'reportsEffort'>,
+  tab: { effort?: string | null | undefined; model?: string | null | undefined } | undefined,
   lastPicked: string | null | undefined,
-  entry?: Pick<CodexModelInfo, 'efforts' | 'defaultReasoningEffort'>,
+  entry?: Pick<EngineModelInfo, 'efforts' | 'defaultReasoningEffort'>,
 ): EffortOption {
-  const own = engineInfo(tab?.engine).reportsEffort
-  if (own) {
+  if (engine.reportsEffort) {
     const level = tab?.effort || variantEffortOf(tab?.model, entry) || entry?.defaultReasoningEffort
     return level ? levelOption(level) : AUTO_EFFORT
   }
@@ -79,7 +77,7 @@ export function effortShown(
 
 /** Recommend Medium where available, independently of the active level and engine default. */
 export function effortMenuOptions(
-  entry: Pick<CodexModelInfo, 'efforts' | 'reasoningEfforts' | 'defaultReasoningEffort'> | undefined,
+  entry: Pick<EngineModelInfo, 'efforts' | 'reasoningEfforts' | 'defaultReasoningEffort'> | undefined,
   info: Pick<AgentEngineInfo, 'reportsEffort'>,
   current: EffortOption,
 ): readonly EffortOption[] {
@@ -90,12 +88,4 @@ export function effortMenuOptions(
       : EFFORT_OPTIONS
   const withAuto = current.value === 'auto' && !base.some((o) => o.value === 'auto') ? [AUTO_EFFORT, ...base] : base
   return withAuto.map((opt) => (opt.value === 'medium' ? { ...opt, recommended: true } : opt))
-}
-
-/** The level last picked in each tab for an engine that does not report its own. */
-export { pickedEffortByTab }
-
-/** What a tab without a reported level shows: its own pick, never another tab's. */
-export function pickedEffortFor(tabId: string | null): string | undefined {
-  return tabId ? pickedEffortByTab.value.get(tabId) : currentEffort.value
 }

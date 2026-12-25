@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { KNOWN_ENGINES, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 import {
-  FALLBACK_MODELS,
-  entryOf,
+  CLAUDE_MODELS,
   modelOptions,
   modelsOf,
   pickedModel,
   planModelSelection,
   selectedOption,
-} from './model-options'
+} from '../../composer.js'
+import { entryOf } from '../../transcript.js'
 
 const [first, second, third] = KNOWN_ENGINES
 const entry = (id: string, model: string, extra: Partial<CodexModelInfo> = {}): CodexModelInfo =>
@@ -22,7 +22,7 @@ describe('model picker choices', () => {
       'claude-haiku-5-5',
       'claude-fable-5-2',
     ])
-    expect(FALLBACK_MODELS.find(m => m.isDefault)?.model).toBe('claude-opus-5-6')
+    expect(CLAUDE_MODELS.find(m => m.isDefault)?.model).toBe('claude-opus-5-6')
     // Another engine without its list has none until the server sends it.
     expect(modelsOf(second!.id, undefined)).toEqual([])
   })
@@ -38,7 +38,7 @@ describe('model picker choices', () => {
       expect(modelOptions(catalog, engine).map(o => o.value)).toEqual([...ids, 'custom'])
       expect(catalog.find(m => m.isDefault)?.model).toBe(ids[1])
     }
-    expect(modelOptions(FALLBACK_MODELS, first!).map(o => o.name)).toEqual(['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5'])
+    expect(modelOptions(CLAUDE_MODELS, first!).map(o => o.name)).toEqual(['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5'])
   })
 
   it('hides retired versions in the trigger during a switch, with and without a catalog', () => {
@@ -52,10 +52,10 @@ describe('model picker choices', () => {
   })
 
   it('keeps a session already running on a model its engine does not list', () => {
-    // Убранный из списка выбор не стирает модель идущей сессии: она
-    // показывается как есть и молча не подменяется.
+    // A pick taken off the list does not erase the model of a running session:
+    // it is shown as it is and never replaced silently.
     for (const id of ['claude-opus-5', 'claude-fable-5-1', 'haiku']) {
-      expect(selectedOption(id, FALLBACK_MODELS, first!)).toMatchObject({ value: id, name: id })
+      expect(selectedOption(id, CLAUDE_MODELS, first!)).toMatchObject({ value: id, name: id })
     }
     expect(selectedOption(undefined, [], second!).name).toBe(second!.name)
   })

@@ -108,6 +108,33 @@ local edits and `resolve(id, false)` loads the host copy. For a returned
 submission, `settleReturned(id, true)` prepends the message to current typing.
 `whole` returns undefined if the host cannot recover a truncated message.
 
+## The model and effort selectors
+
+The same entry holds what a model selector lists and what a pick does. The
+page draws the options and keeps the choice; these functions hold no state.
+
+```ts
+import { effortMenuOptions, effortShown, modelOptions, modelsOf, planModelSelection, selectedOption } from '@kamin/bridge-client/composer'
+import { entryOf } from '@kamin/bridge-client/transcript'
+
+const models = modelsOf(engine.id, listed)        // the engine's reply to engine:models, once it came
+const options = modelOptions(models, engine)      // in menu order, without superseded versions
+const shown = selectedOption(chat.model, models, engine)
+const entry = entryOf(chat.model, models)
+const level = effortShown(engine, chat, lastPicked, entry)
+const levels = effortMenuOptions(entry, engine, level)
+const action = planModelSelection(chat.engine, options[0].value, engine.id)
+```
+
+`engine` is an `AgentEngineInfo` from the server's registry. `selectedOption`
+returns a model missing from the list as it is, so an open chat never changes
+its model by itself. `effortShown` reads the level the engine reports, then the
+level its model variant encodes, then the catalog default, and answers Auto if
+none is known. An engine that reports no level shows `lastPicked`, else High.
+`planModelSelection` says whether a pick changes the model, switches the engine,
+opens a chat or is remembered for the next one. `pickedModel` keeps the chat's
+level when the new model has a variant for it.
+
 ## Installing
 
 The package is distributed only as an asset of each GitHub Release of this
