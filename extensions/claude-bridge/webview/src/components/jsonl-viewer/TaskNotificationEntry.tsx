@@ -18,7 +18,7 @@ export function TaskNotificationEntry({ text }: { text: string }): JSX.Element {
         {task && <span class={`task-notification-status${isKnownTaskStatus(task.status) ? ` ${task.status}` : ''}`}>{task.status}</span>}
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
       </button>
-      {open && !task && <div class="task-notification-details"><JsonlToolResult content={wake!.text} initiallyExpanded /></div>}
+      {open && !task && <div class="task-notification-details"><p>{wake!.text}</p></div>}
       {open && task && <div class="task-notification-details">
         <p>{task.summary}</p>
         <code>{task.taskId}</code>
