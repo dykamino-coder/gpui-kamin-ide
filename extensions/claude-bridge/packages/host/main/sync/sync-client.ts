@@ -5,9 +5,10 @@
 import fs from 'fs'
 import path from 'path'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
+import { sharesUserPlugins } from '../plugins/enabled'
 import { userSettingsText } from '../hooks/user-hooks'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
-import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
+import type { SyncUserData, SyncProjectData } from '@kamin/bridge-contracts/sync-types'
 import { scopedToolHookPlugins } from './plugin-hooks'
 import { buildPluginSnapshots } from './plugin-snapshot'
 import { publishedProjectHooks, withoutHooks } from './project-hooks'
@@ -158,7 +159,12 @@ async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   }
 }
 
-async function projectData(projectPath: string, budget: ResourceBudget): Promise<SyncProjectData> {
+/** Plugins are sent with a project only when they are not simply the person's
+ *  own, which the user's upload brings: a copy for every folder of megabytes
+ *  that the server writes and checks again. `everything` is for a server that
+ *  does not know the reference. */
+async function projectData(projectPath: string, budget: ResourceBudget, everything: boolean): Promise<SyncProjectData> {
+  const userPlugins = !everything && await sharesUserPlugins(projectPath)
   const dir = projectClaudeDir(projectPath)
   const componentSources: Record<string, string> = {}
   const components = async (folder: string, kind: 'skills' | 'agents' | 'commands', sources = {}, resources?: ResourceBudget) =>
@@ -196,7 +202,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     safeReadFile(path.join(projectPath, 'AGENTS.md')),
     inside('AGENTS.md'),
     scopedToolHookPlugins(projectPath),
-    buildPluginSnapshots(projectPath, budget, localSkills),
+    userPlugins ? undefined : buildPluginSnapshots(projectPath, budget, localSkills),
   ])
   return {
     componentSources: orderedFiles(componentSources),
@@ -214,7 +220,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     dotAgentsMd,
     projectPath,
     toolHookPlugins,
-    plugins,
+    ...(userPlugins ? { userPlugins } : { plugins }),
   }
 }
 
@@ -225,7 +231,7 @@ export function syncUserData(serverUrl: string, token: string, options?: { force
 export function syncProjectData(
   serverUrl: string, token: string, projectPath: string, options?: { force: boolean },
 ): Promise<SyncResult> {
-  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: budget => projectData(projectPath, budget), force: options?.force })
+  return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget, everything) => projectData(projectPath, budget, everything), force: options?.force })
 }
 
 // A late refresh must see edits made during an earlier upload. Each scope

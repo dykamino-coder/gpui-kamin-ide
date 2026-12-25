@@ -122,6 +122,7 @@
     "./auto-compact": "./auto-compact.ts",
     "./plan-usage": "./plan-usage.ts",
     "./session-usage": "./session-usage.ts",
-    "./statusline": "./statusline.ts"
+    "./statusline": "./statusline.ts",
+    "./sync-types": "./sync-types.ts"
   }
 }

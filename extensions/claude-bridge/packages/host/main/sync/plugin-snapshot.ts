@@ -1,6 +1,6 @@
 import path from 'path'
 import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
-import type { SyncPluginData } from '../../shared/sync-types'
+import type { SyncPluginData } from '@kamin/bridge-contracts/sync-types'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { collectPluginHooks } from '../plugins/hook-declarations'
