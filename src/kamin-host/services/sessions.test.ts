@@ -129,7 +129,7 @@ describe("sessions service", () => {
     const choices = { bridge: { engine: "antigravity", conversationId: "c" }, bridgeModel: "gemini-4-carbon-high", bridgeEffort: "high" }
     const rows = ["active", "background", "sleeping"].map(id => ({
       id, projectId: "p", name: id, open: id !== "sleeping", pinned: true,
-      metadata: { ...choices, bridgeWorking: true, bridgeStatus: "connected" },
+      metadata: { ...choices, bridgeWorking: true, bridgeStatus: "connected", bridgeAsks: true },
     }))
     writeFileSync(join(bootDir, "sessions.json"), JSON.stringify({
       projects: [{ id: "p", name: "Project", folderPath: null }], sessions: rows,
