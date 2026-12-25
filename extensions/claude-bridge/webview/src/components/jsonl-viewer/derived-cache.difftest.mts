@@ -8,8 +8,8 @@
 // Run: from the kamin-ide repo root →  npx tsx <abs path to this file>
 // Pure logic only (no preact/DOM); tsx erases the type-only imports.
 
-import { dropRenderModelCache, getRenderModel, type RenderModel } from './derived-cache.ts'
-import type { CompactSegmentRange } from './prepare-jsonl-entries.ts'
+import { dropRenderModelCache, getRenderModel, type RenderModel } from '../../signals/render-models.ts'
+import type { CompactSegmentRange } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl.ts'
 
 let failures = 0

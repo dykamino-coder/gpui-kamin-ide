@@ -2,8 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { rowKey } from './scroll-anchor'
 import type { JsonlEntryData } from '../../types/jsonl'
 import type { CompactSegment } from '../../signals/all-segments'
-import { getRenderModel } from './derived-cache'
-import { displayRows, type DisplayRows } from './display-rows'
+import { getRenderModel } from '../../signals/render-models'
+import { displayRows, type DisplayRows } from '@kamin/bridge-client/chat-view'
 import { turnBoundaryContext } from './turn-boundary-context'
 
 // While reading, grow the fetch range with the live tail. Keep only keys

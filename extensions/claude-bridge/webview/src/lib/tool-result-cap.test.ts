@@ -6,7 +6,7 @@
 // (recent) result stays intact.
 import { describe, it, expect } from 'vitest'
 import { bumpStructureVersion, forgetStructure, getJsonlStructureVersion } from '../signals/jsonl-structure'
-import { getToolResults, dropToolResults } from './tool-result-cache'
+import { getToolResults, dropToolResults } from '../signals/render-models'
 import type { JsonlEntryData } from '../types/jsonl'
 
 // A user entry carrying one tool_result of `size` chars for `id`.

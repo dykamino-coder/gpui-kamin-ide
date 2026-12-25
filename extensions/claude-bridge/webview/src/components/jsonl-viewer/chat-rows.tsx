@@ -3,12 +3,11 @@ import { ActivityStrip } from '../chat-header/ActivityStrip'
 import { EmptyState } from '../ui/EmptyState'
 import { isAssistantRow } from './assistant-runs'
 import { noteChatWindow } from './chat-window-diag'
-import type { RenderModel } from './derived-cache'
+import { type RenderModel, isTurnSteps, type TurnStepsEntry } from '@kamin/bridge-client/chat-view'
 import type { useHistoryProjection } from './history-projection'
 import type { useHistoryWindow } from './history-window'
 import { type ChatRowCache, prepareChatWindow } from './prepare-chat-window'
 import { rowKey } from './scroll-anchor'
-import { isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import styles from './JsonlViewer.module.css'
 
 type Timeline = ReturnType<typeof useHistoryProjection>

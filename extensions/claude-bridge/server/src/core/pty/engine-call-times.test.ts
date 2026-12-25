@@ -10,7 +10,7 @@ import { CodexTranscriptProjector } from '../codex/transcript'
 
 const QUESTIONS = path.resolve(
   __dirname,
-  '../../../../webview/src/components/jsonl-viewer/__fixtures__/engine-questions.json',
+  '../../../../packages/client/test/view/fixtures/engine-questions.json',
 )
 const START = Date.UTC(2026, 11, 1)
 const ms = (s: number) => START + s * 1000

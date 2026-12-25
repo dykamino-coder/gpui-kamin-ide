@@ -5,9 +5,7 @@ import { act } from 'preact/test-utils'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
-import { groupChatSegment } from './prepare-jsonl-entries'
-import { separateThinkingRows } from './thinking-rows'
-import { foldTurnSteps } from './turn-steps'
+import { groupChatSegment, separateThinkingRows, foldTurnSteps } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from './JsonlEntry'
 
 const root = document.createElement('div')

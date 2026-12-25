@@ -1,5 +1,5 @@
 // The transcript of every open chat: the entry point for the rest of the page.
-import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
+import { dropRenderModelCache } from './render-models'
 import { closeArchive, openArchive } from './archived-view'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'

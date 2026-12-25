@@ -1,5 +1,5 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { turnRetry, type TurnRetry } from '@kamin/bridge-contracts/turn-retry'
+import { turnRetry, type TurnRetry } from '@kamin/bridge-client/chat-view'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 import { getJsonlEntries } from '../signals/jsonl'
 import { submissions } from '../signals/submissions'

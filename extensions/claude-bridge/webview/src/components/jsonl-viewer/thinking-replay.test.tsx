@@ -4,8 +4,8 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
-import { getRenderModel } from './derived-cache'
-import { displayRows } from './display-rows'
+import { getRenderModel } from '../../signals/render-models'
+import { displayRows } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from './JsonlEntry'
 
 const root = document.createElement('div')

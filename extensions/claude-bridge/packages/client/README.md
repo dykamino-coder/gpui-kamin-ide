@@ -133,7 +133,7 @@ package, `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`, stages the
 `kaminide-bridge-client-<version>.tgz` (version: the Bridge server version by
 default) with both dependencies bundled, installs that one file offline into a
 clean project, type-checks and compiles `examples/headless.ts` there against the
-public entry, runs the `./http` and `./transcript` probes, bundles
+public entry, runs the `./http`, `./transcript` and `./chat-view` probes, bundles
 `examples/browser.ts` for the browser from the installed package, and checks
 that an internal name does not type-check. The server suite runs that project's
 example as its own process against a real Bridge server
@@ -355,7 +355,36 @@ function agentCards(records: readonly JsonlEntry[]) {
 }
 ```
 
-The same entry provides `lineEngine` and `historyModel` for model labels,
+### The rows a chat shows
+
+`@kamin/bridge-client/chat-view` turns stored records into the rows a chat shows; Bridge's own
+page draws exactly these. The records of one message become one row, calls in a row one burst,
+rows only the model reads are left out, and the steps of each turn fold into one row that knows
+how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
+
+```ts
+import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'
+import { orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
+
+const models = new RenderModels() // one for all the chats of a view
+
+function chatRows(chat: string, records: readonly JsonlEntry[], version: number, working: boolean): ChatRow[] {
+  const rows: ChatRow[] = orderEntries([...records])
+  return displayRows(models.get(chat, rows, [], 0, version), rows, undefined, working, {}).rows
+}
+
+function stepsLine(row: ChatRow, now: number): string | undefined {
+  return isTurnSteps(row) ? `${row._turnSteps.steps} steps, ${workedText(workedMs(row._turnSteps, now) ?? 0)}` : undefined
+}
+```
+
+Raise `version` when a record is added, removed or replaced, not when a streaming answer grows by
+text. The steps a row stands for are its `_stepEntries`. For a compacted chat pass its parts
+(`{ from, to }`) and the index of the shown one in place of `[]` and `0`. Call
+`models.drop(chat)` when the chat closes. `foldTurnSteps` folds rows you grouped yourself;
+`turnEndNotice` reads why an engine ended a turn, `turnRetry` what to send again.
+
+The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
 to restore unanswered cards when a tab reconnects.
 

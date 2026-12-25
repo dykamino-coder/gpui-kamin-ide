@@ -1,10 +1,9 @@
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { type ToolResultMap, prettyToolName } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { useStepExpansion } from './step-expansion'
 import type { ContentBlock } from '../../types/jsonl'
 import { JsonlToolUse } from './JsonlToolUse'
 import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
-import { prettyToolName } from './utils'
 
 interface ToolUseGroupProps {
   /** Precondition (owned by the caller in ContentBlocks): a run of ≥2 blocks. */
