@@ -1,4 +1,5 @@
 import { bindModReadiness } from './cli-mod-readiness'
+import { ChatReadiness } from './chat-readiness'
 import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
 import { submissionReceiptIds } from './submission-receipts'
@@ -48,6 +49,7 @@ export class SessionCliControl {
   private modReady = false
   private modDialog = false // The mod's last word on the composer: a dialog is open. It reports changes only.
   private readonly line = new SubmittedLine()
+  private readonly readiness = new ChatReadiness()
   private readonly dialog: CliDialog
   private submissions?: CliSubmissions
   /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
@@ -280,18 +282,16 @@ export class SessionCliControl {
     inputActivity(this.session)
     sessionPolicyChanged(this.session.id)
     const hasMod = !!this.mod?.healthy() && this.modReady
-    const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      capable: receipts && (this.submissions?.capable ?? true),
+      capable: (this.mod ? hasMod : !!this.submissions) && (this.submissions?.capable ?? true),
     })
     if (!hasMod && this.osc === undefined) return
-    const waiting = !this.startRefused && this.osc === 'blocked'
-    const isWorking = this.working() || (!hasMod && waiting)
-    const surface = this.inputScreen?.current.kind
-    const promptReady = !this.startRefused && !isWorking && !waiting && surface !== 'panel' && surface !== 'busy'
+    const [screen, turnOpen, startRefused] = [this.inputScreen?.current.kind, this.modTurnWorking(), this.startRefused]
+    const facts = { turnOpen, terminal: this.osc, screen, hasMod, startRefused }
+    const { waiting, isWorking, promptReady } = this.readiness.read(this.session.id, facts)
     setSessionPromptReady(this.session, promptReady)
     sendToClient(this.session.ws, {
       type: 'session:activity',
@@ -300,7 +300,7 @@ export class SessionCliControl {
       isWorking,
       waiting,
       // The chat queue accepts the first message while the terminal guard still waits for a composer.
-      promptReady: promptReady || (this.holdQueue && surface === 'busy' && this.pristinePrompt()),
+      promptReady: promptReady || (this.holdQueue && screen === 'busy' && this.pristinePrompt()),
       rawTitle: '',
       cliMod: hasMod,
     })
