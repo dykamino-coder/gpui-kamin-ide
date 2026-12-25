@@ -1144,7 +1144,7 @@ function readJsonFile(file) {
     throw new UnreadableStateError(file, error);
   }
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (error) {
     throw new UnreadableStateError(file, error);
   }
@@ -1248,25 +1248,23 @@ var init_settings_file = __esm({
       }
       file;
       lost;
-      /** Unreadable and still in its place. */
+      /** What the last read could not read. */
       inTheWay = false;
       told = false;
       /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
       read() {
         try {
           const value2 = readJsonFile(this.file);
-          if (value2 === void 0) return void 0;
-          if (!value2 || typeof value2 !== "object" || Array.isArray(value2))
+          if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
             throw new UnreadableStateError(this.file, new Error("unexpected content"));
+          this.inTheWay = this.told = false;
           return value2;
         } catch (error) {
-          const kept2 = keepUnreadable(this.file);
-          this.inTheWay = !kept2;
-          const where = kept2 ? ` The old file is kept as ${import_path3.default.basename(kept2)}.` : "";
-          console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}${where}`);
+          this.inTheWay = true;
           if (!this.told) {
             this.told = true;
-            void tell(`Bridge could not read ${import_path3.default.basename(this.file)}. ${this.lost}${where}`).catch(() => {
+            console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`);
+            void tell(`Bridge could not read ${import_path3.default.basename(this.file)}. ${this.lost} The next change keeps the old file beside the new one.`).catch(() => {
             });
           }
           return "unreadable";
@@ -62086,9 +62084,8 @@ var PluginRegistry = class {
   staged = /* @__PURE__ */ new Set();
   pending = [];
   constructor() {
-    const before = revision2(this.installed);
+    this.before = revision2(this.installed);
     this.initial = readOwn("installedPlugins");
-    this.before = import_fs18.default.existsSync(this.installed) ? before : "";
     const plugins = this.initial.plugins === void 0 ? {} : this.initial.plugins;
     if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) throw new Error("Invalid plugin registry");
     this.own = { ...plugins };
