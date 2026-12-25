@@ -388,6 +388,46 @@ text. The steps a row stands for are its `_stepEntries`. For a compacted chat pa
 `models.drop(chat)` when the chat closes. `foldTurnSteps` folds rows you grouped yourself;
 `turnEndNotice` reads why an engine ended a turn, `turnRetry` what to send again.
 
+To add records to the rows you hold, and to show an answer while it streams:
+
+```ts
+import { growAnswer, mergeRows, renewStubs, retireStubs, showSnapshot, type ChatRow, type SeenRows } from '@kamin/bridge-client/chat-view'
+import type { StreamingTextDelta } from '@kamin/bridge-client/transcript'
+
+let rows: readonly ChatRow[] = []
+const seen: SeenRows = { uuids: new Set(), keys: new Set() }
+
+/** Stored records: repeated ones are left out, the parts of one answer join. */
+function onStored(batch: readonly ChatRow[]) {
+  rows = mergeRows(rows, batch, { seen, older: false, onRepeat: () => {} })?.rows ?? rows
+}
+
+/** The `entry` of a `streaming:entry` frame: a snapshot opens each block. */
+function onSnapshot(snapshot: ChatRow) {
+  rows = showSnapshot(rows, snapshot, Date.now())?.rows ?? rows
+}
+
+/** `streaming:delta` frames: the text between the snapshots. */
+const grown = new Set<string>()
+function onDelta(delta: StreamingTextDelta) {
+  if (growAnswer(rows, delta)) grown.add(delta.msgId)
+}
+
+/** Once for each frame you draw, for any number of deltas. */
+function onFrame() {
+  rows = renewStubs(rows, grown, Date.now()) ?? rows
+  grown.clear()
+}
+
+/** Every few seconds while something streams: drops an answer the engine gave up on. */
+function onTick() {
+  rows = retireStubs(rows, Date.now()).kept ?? rows
+}
+```
+
+The stored record of an answer takes the place of the streamed one by itself. When you remove rows,
+rebuild `seen` from what is left, or a replay cannot bring them back.
+
 The same entry keeps the agents and teams of a chat, on every engine:
 
 ```ts

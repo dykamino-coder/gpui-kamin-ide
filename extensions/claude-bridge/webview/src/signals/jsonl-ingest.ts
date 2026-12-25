@@ -7,10 +7,9 @@ import { stripBridgeContext } from '../utils/bridge-context'
 import { heldConversation } from './archived-view'
 import { trimHeavyToolResults } from './heavy-tool-result'
 import { transcriptDrops } from './jsonl-diagnostics'
-import { mergeRows } from './jsonl-merge'
+import { joinAnswers, mergeRows } from '@kamin/bridge-client/chat-view'
 import { heldRows, replaceRows, seenRows, showRows } from './jsonl-store'
 import { enforceTabCap } from './jsonl-window'
-import { foldAssistantEntries } from './merge-assistant'
 import { restInBackground } from './resting-tail'
 import { scheduleQueueReconciliation } from './queue'
 import { settleStalledStubs } from './stub-sweep'
@@ -68,7 +67,7 @@ function merge(tabId: string, rows: readonly JsonlEntryData[], older: boolean): 
 export function replaceWindowWithSegment(tabId: string, records: readonly JsonlEntryData[]): number {
   const kept = records.filter((entry) => isChatStoredEntry(entry))
   kept.forEach((e, i) => { (e as { _ord?: number })._ord = i; trimHeavyToolResults(e) })
-  const ordered = orderEntries(foldAssistantEntries(orderEntries(kept)))
+  const ordered = orderEntries(joinAnswers(orderEntries(kept)))
   dropRenderModelCache(tabId)
   replaceRows(tabId, ordered)
   return ordered.length

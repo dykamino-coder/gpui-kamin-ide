@@ -2,10 +2,10 @@
 // new answers looks each id up in O(1) instead of scanning the window per id.
 // The index belongs to the exact array it describes; it moves to the next one
 // when the rows keep their positions, and is rebuilt once otherwise.
-import { carryOrder } from '@kamin/bridge-client/transcript'
-import type { JsonlEntryData } from '../types/jsonl'
+import { carryOrder } from '../../session/order-entries.js'
+import type { ChatRow } from '../chat-row.js'
 
-type Rows = readonly JsonlEntryData[]
+type Rows = readonly ChatRow[]
 
 const indexes = new WeakMap<Rows, Map<string, number>>()
 

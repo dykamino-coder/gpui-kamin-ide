@@ -32,6 +32,12 @@ export { assistantHasVisibleContent, compactSummaryText, systemEntryDraws, toolG
 export { turnEndNotice, type TurnEndAction, type TurnEndNotice } from './view/turn-end-notice.js'
 export { turnRetry, type TurnRetry } from './view/turn-retry.js'
 
+// The rows a chat holds: stored ones join them, and an answer grows as it streams.
+export { mergeRows, type MergedRows, type RepeatedRow, type SeenRows } from './view/answers/merge-rows.js'
+export { answerOf, joinAnswer, joinAnswers } from './view/answers/answer-rows.js'
+export { answerIndex } from './view/answers/answer-index.js'
+export { growAnswer, isStub, renewStubs, retireStubs, showSnapshot, stubHasContent, stubSuperseded, type RetiredStub } from './view/answers/streamed-answer.js'
+
 // The agents and teams of the chat.
 export { agentBaseName, agentIdentity, createAgentTree, findAgentByName, agentOfTranscript, type AgentInfo, type AgentTree, type ChildAgentRecord, type TeamInfo } from './view/agents/agent-tree.js'
 export { readAgentRecords } from './view/agents/agent-records.js'

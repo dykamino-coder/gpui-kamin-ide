@@ -1,8 +1,7 @@
 import { expect, it } from 'vitest'
-import type { JsonlEntryData } from '../types/jsonl'
-import { foldAssistantEntries, foldAssistantParts, mergeAssistantEntry } from './merge-assistant'
+import { answerOf, joinAnswer, joinAnswers, type ChatRow } from '../../../chat-view.js'
 
-const row = (i: number): JsonlEntryData => ({
+const row = (i: number): ChatRow => ({
   type: 'assistant', uuid: 'u' + i, parentUuid: 'u' + (i - 1), _pos: i,
   message: { id: 'm', role: 'assistant', content: [{ type: 'text', text: String(i) }] },
 })
@@ -10,7 +9,7 @@ const row = (i: number): JsonlEntryData => ({
 it('folds reverse pages once, keeping the first slot and all aliases in arrival order', () => {
   const parts = Array.from({ length: 1200 }, (_, i) => row(1200 - i))
   const other = { type: 'system', uuid: 'notice' }
-  const [reply, notice] = foldAssistantEntries([parts[0]!, other, ...parts.slice(1)])
+  const [reply, notice] = joinAnswers([parts[0]!, other, ...parts.slice(1)])
   expect(notice).toBe(other)
   expect(reply!.uuid).toBe('u1200')
   expect(reply!.parentUuid).toBe('u0')
@@ -20,16 +19,16 @@ it('folds reverse pages once, keeping the first slot and all aliases in arrival 
 })
 
 it('preserves thinking durations, source rows, nested aliases and streamed placeholders', () => {
-  const thinking: JsonlEntryData = { ...row(1), thinkingDurationMs: 850,
+  const thinking: ChatRow = { ...row(1), thinkingDurationMs: 850,
     message: { id: 'm', role: 'assistant', content: [{ type: 'thinking', thinking: 'plan' }] } }
   const stub = { ...row(0), __streaming: true }
   for (const parts of [
     [row(3), thinking, row(2)],
     [stub, thinking, row(2)],
-    [mergeAssistantEntry(thinking, row(3)), row(2), row(4)],
+    [joinAnswer(thinking, row(3)), row(2), row(4)],
     [{ ...thinking, __uuids: ['alias', 'u1'] }, row(2), row(3)],
   ]) {
-    expect(foldAssistantParts(parts)).toEqual(parts.reduce(mergeAssistantEntry))
+    expect(answerOf(parts)).toEqual(parts.reduce(joinAnswer))
   }
-  expect(foldAssistantParts([thinking])).toBe(thinking)
+  expect(answerOf([thinking])).toBe(thinking)
 })

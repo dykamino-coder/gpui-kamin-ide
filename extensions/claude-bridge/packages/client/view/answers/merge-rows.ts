@@ -1,13 +1,14 @@
-// Merges a batch of transcript rows into the window a tab holds: repeated rows
+// Merges a batch of transcript rows into the rows a chat holds: repeated rows
 // go, the parts of one answer join, and the result is in conversation order.
-import { appendInOrder, FileReceiptIndex, orderEntries, prependInOrder, rowKey } from '@kamin/bridge-client/transcript'
-import type { JsonlEntryData } from '../types/jsonl'
-import { answerIndex, carryAppended, carryPrepended } from './answer-index'
-import { mergeAssistantEntry } from './merge-assistant'
-import { holdStreamedProse } from './stream-stub'
+import { appendInOrder, orderEntries, prependInOrder } from '../../session/order-entries.js'
+import { FileReceiptIndex, rowKey } from '../../session/replay-keys.js'
+import type { ChatRow } from '../chat-row.js'
+import { answerIndex, carryAppended, carryPrepended } from './answer-index.js'
+import { joinAnswer } from './answer-rows.js'
+import { holdStreamedProse } from './streamed-answer.js'
 
 export interface MergedRows {
-  rows: JsonlEntryData[]
+  rows: ChatRow[]
   /** The first held row that changed; Infinity when rows were only added after them. */
   from: number
   /** How many rows came before the held ones. */
@@ -19,10 +20,10 @@ export interface SeenRows {
   keys: Set<string>
 }
 
-type Repeat = 'uuid-dup' | 'pos-dup' | 'ord-dup'
+export type RepeatedRow = 'uuid-dup' | 'pos-dup' | 'ord-dup'
 
 /** Marks a row as held, or says by what it already is. */
-function admit(e: JsonlEntryData, seen: SeenRows): Repeat | undefined {
+function admit(e: ChatRow, seen: SeenRows): RepeatedRow | undefined {
   // uuid first; uuid-less rows by file position. `_ord` is re-tagged on every
   // server replay, so it is only the fallback for a row that has no position.
   if (e.uuid) {
@@ -36,14 +37,14 @@ function admit(e: JsonlEntryData, seen: SeenRows): Repeat | undefined {
   seen.keys.add(key)
 }
 
-/** Undefined when the batch brings nothing new. `older`: the batch is a page
+/** The held rows with a batch of new ones. Undefined when it brings nothing new. `older`: the batch is a page
  *  from before the held rows. */
 export function mergeRows(
-  held: readonly JsonlEntryData[],
-  batch: readonly JsonlEntryData[],
-  { seen, older, onRepeat }: { seen: SeenRows; older: boolean; onRepeat: (reason: Repeat, e: JsonlEntryData) => void },
+  held: readonly ChatRow[],
+  batch: readonly ChatRow[],
+  { seen, older, onRepeat }: { seen: SeenRows; older: boolean; onRepeat: (reason: RepeatedRow, e: ChatRow) => void },
 ): MergedRows | undefined {
-  let rows: JsonlEntryData[] | undefined // a copy of the held rows, made for the first change
+  let rows: ChatRow[] | undefined // a copy of the held rows, made for the first change
   const changing = () => (rows ??= held.slice())
   let from = Infinity
   // Several rows of a batch can carry one message id (the CLI writes a row per
@@ -69,7 +70,7 @@ export function mergeRows(
     const target = msgId ? (added.get(msgId) ?? answerIndex(held).get(msgId)) : undefined
     if (target !== undefined) {
       if (target < held.length) from = Math.min(from, target)
-      next[target] = holdStreamedProse(next[target]!, mergeAssistantEntry(next[target]!, e))
+      next[target] = holdStreamedProse(next[target]!, joinAnswer(next[target]!, e))
     } else next.push(e)
     if (msgId) added.set(msgId, target ?? next.length - 1)
   }
@@ -81,7 +82,7 @@ export function mergeRows(
  *  continuation is checked against the window's order proof (suffix only);
  *  a late row, a missing parent's arrival or a fold orders the window whole. */
 function inOrder(
-  held: readonly JsonlEntryData[], rows: JsonlEntryData[], from: number,
+  held: readonly ChatRow[], rows: ChatRow[], from: number,
   added: ReadonlyMap<string, number>, seen: SeenRows, older: boolean,
 ): MergedRows {
   if (from === Infinity) {

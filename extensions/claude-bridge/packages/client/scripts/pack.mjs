@@ -183,7 +183,7 @@ if (!grown || entry.message.content[0]!.text !== 'ab' || record.type !== 'assist
 // And ./chat-view: a program folds a turn's steps as Bridge's page does.
 writeFileSync(
   path.join(consumer, 'src', 'chat-view-probe.ts'),
-  `import { createAgentTree, displayRows, isTurnSteps, partitionAgents, readAgentRecords, RenderModels, workedMs, type ChatRow } from '@kamin/bridge-client/chat-view'
+  `import { createAgentTree, displayRows, isTurnSteps, partitionAgents, readAgentRecords, RenderModels, retireStubs, showSnapshot, workedMs, type ChatRow } from '@kamin/bridge-client/chat-view'
 import { orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
 const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
 const records: JsonlEntry[] = [
@@ -197,6 +197,8 @@ const shown = displayRows(new RenderModels().get('chat', rows, [], 0, 1), rows, 
 const steps = shown[1]
 if (shown.length !== 3 || !steps || !isTurnSteps(steps) || steps._turnSteps.tools !== 1 || workedMs(steps._turnSteps, 0) !== 4000)
   throw new Error('chat-view entry: ' + JSON.stringify(shown))
+const live = showSnapshot(rows, { type: 'assistant', uuid: 's', __streaming: true, message: { id: 'm3', content: [{ type: 'text', text: 'Next' }] } }, 0)
+if (live?.rows.length !== 5 || !retireStubs(live.rows, 1).streaming) throw new Error('chat-view entry: no streamed answer')
 const agents = createAgentTree()
 readAgentRecords(agents, [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'g', name: 'Agent', input: { description: 'Reader' } }] } }])
 if (partitionAgents(agents, []).active.solo[0]?.name !== 'Reader') throw new Error('chat-view entry: no agent')

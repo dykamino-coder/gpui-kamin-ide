@@ -3,7 +3,7 @@ import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history
 import { isChatStoredEntry } from '@kamin/bridge-client/transcript'
 import { useBridge } from '../../hooks/useBridge'
 import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
-import { foldAssistantEntries } from '../../signals/merge-assistant'
+import { joinAnswers } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ArchiveContent } from './ArchiveContent'
 
@@ -103,7 +103,7 @@ export function ArchivePages({ tab, before, range }: Props) {
       }
       const entries = p.records.filter(isChatStoredEntry)
       for (const entry of entries) trimHeavyToolResults(entry)
-      const records = foldAssistantEntries(entries)
+      const records = joinAnswers(entries)
       // Offline mirror reads can omit nextPos. Their first raw byte offset
       // is authoritative even if filtering drops the entire page.
       const nextPos = p.nextPos ?? p.records[0]?._pos
