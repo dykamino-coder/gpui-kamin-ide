@@ -1,6 +1,33 @@
+import { codexToolCall, hookToolError } from '../hooks/codex-tool-hooks'
 import { jsonRpcError, logMcpRequest } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
 import { matchesResourceTemplate } from './resource-template'
+import { sendMcpCall } from './session-manager'
+
+/** Asks the client host for a resource or a prompt. They have their own wire
+ *  methods, although Codex exposes resource reads as tools: guard them too. */
+async function readClientData(
+  { session, sessionId, requestSignal, beforeTool }: McpRequestContext,
+  name: string,
+  wire: string,
+  input: Record<string, unknown>,
+): Promise<unknown> {
+  const hooks = codexToolCall(session, name, input)
+  const denied = hooks && (await beforeTool(hooks))
+  if (denied) throw new Error(denied)
+  let result: unknown
+  try {
+    result = await sendMcpCall(sessionId, wire, input, requestSignal)
+  } catch (error) {
+    const failure = hookToolError('Client MCP request failed')
+    if (hooks && (await hooks.after(failure)) !== failure)
+      throw new Error('Hook withheld the client MCP error.', { cause: error })
+    throw error
+  }
+  if (hooks && (await hooks.after(result)) !== result) throw new Error('Hook withheld the client MCP result.')
+  return result
+}
+
 export async function handleResourcesList(context: McpRequestContext): Promise<Response> {
   const { body, session, jsonResponse, jsonRpcResponse } = context
 
@@ -34,7 +61,7 @@ export async function handleResourcesTemplatesList(context: McpRequestContext): 
 }
 
 export async function handleResourcesRead(context: McpRequestContext): Promise<Response> {
-  const { body, session, jsonResponse, jsonRpcResponse, readClientData } = context
+  const { body, session, jsonResponse, jsonRpcResponse } = context
 
   const params = body.params as { uri?: string } | undefined
   const resource = session.registeredResources.find((item) => item.uri === params?.uri)
@@ -48,6 +75,7 @@ export async function handleResourcesRead(context: McpRequestContext): Promise<R
   }
   try {
     const result = await readClientData(
+      context,
       'read_mcp_resource',
       '__bridge_mcp_resource_read',
       resource ? { uri: resource.uri } : { uri: params!.uri!, serverId: template!.serverId },
@@ -80,13 +108,13 @@ export async function handlePromptsList(context: McpRequestContext): Promise<Res
 }
 
 export async function handlePromptsGet(context: McpRequestContext): Promise<Response> {
-  const { body, session, jsonResponse, jsonRpcResponse, readClientData } = context
+  const { body, session, jsonResponse, jsonRpcResponse } = context
 
   const params = body.params as { name?: string; arguments?: Record<string, unknown> } | undefined
   const prompt = session.registeredPrompts.find((item) => item.name === params?.name)
   if (!prompt) return jsonResponse(jsonRpcError(body.id, -32602, `Prompt not found: ${params?.name ?? '(no name)'}`))
   try {
-    const result = await readClientData('prompts/get', '__bridge_mcp_prompt_get', {
+    const result = await readClientData(context, 'prompts/get', '__bridge_mcp_prompt_get', {
       name: prompt.name,
       arguments: params?.arguments ?? {},
     })

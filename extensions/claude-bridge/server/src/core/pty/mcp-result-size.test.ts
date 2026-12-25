@@ -13,7 +13,8 @@ vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 
-import { handleMcpRequest, truncateMcpResult, withResultSize } from './mcp-http-handler'
+import { handleMcpRequest } from './mcp-http-handler'
+import { truncateMcpResult, withResultSize } from './mcp-result-size'
 
 const app = new Hono().post('/mcp/:sessionId', handleMcpRequest)
 let session: PtySession
