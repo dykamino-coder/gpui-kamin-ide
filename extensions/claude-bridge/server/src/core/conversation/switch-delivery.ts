@@ -4,17 +4,10 @@ import fs from 'node:fs'
 import { buildHandoff, readHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
-import {
-  hasTurns,
-  heldBy,
-  lastNativeSegment,
-  nativeSerialized,
-  nativeDeltaRows,
-  serialized,
-  syncNative,
-  type ContinuationFallback,
-  type ConversationContinuation,
-} from './continuation'
+import { syncNative, type ContinuationFallback, type ConversationContinuation } from './continuation'
+import { heldBy, lastNativeSegment, nativeDeltaRows } from './native-segments'
+import { hasTurns } from './turn-entries'
+import { nativeSerialized, serialized } from './write-queue'
 import { nativeTranscriptPath } from './native-paths'
 import { warnLog } from '../logging'
 import { loadManifest, saveManifest } from './manifest'

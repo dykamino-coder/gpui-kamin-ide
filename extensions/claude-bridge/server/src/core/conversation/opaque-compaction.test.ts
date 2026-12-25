@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { CodexTranscriptProjector } from '../codex/transcript'
-import { prepareDelivery } from './continuation'
+import { prepareDelivery } from './prepare-delivery'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { LogItem } from './log-read'
 

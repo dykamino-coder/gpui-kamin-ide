@@ -5,20 +5,16 @@ import { readHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import type { SwitchMarkerEntry } from './switch-record'
 import {
-  hasTurns,
-  heldBy,
-  nativeSerialized,
   opensToWrite,
-  prepareDelivery,
-  prepareSegmentDelivery,
-  nativeDeltaRows,
-  serialized,
   syncNative,
-  syncedEnd,
   type ContinuationFallback,
   type ConversationContinuation,
   type NativeSession,
 } from './continuation'
+import { heldBy, nativeDeltaRows, syncedEnd } from './native-segments'
+import { prepareDelivery, prepareSegmentDelivery } from './prepare-delivery'
+import { hasTurns } from './turn-entries'
+import { nativeSerialized, serialized } from './write-queue'
 import { wholeTurns } from './whole-turns'
 import { nativeTranscriptPath } from './native-paths'
 import { warnLog } from '../logging'

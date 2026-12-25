@@ -2,7 +2,7 @@
 // turns, so no native session gets a call whose result is still to come.
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { isTurnEntry } from './continuation'
+import { isTurnEntry } from './turn-entries'
 import type { LogItem } from './log-read'
 import { ENGINE_SWITCH_SUBTYPE } from './switch-record'
 

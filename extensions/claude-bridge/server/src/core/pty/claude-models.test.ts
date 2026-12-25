@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { nativePortionLimit, observeNativeWindow } from '../engine/native-capacity'
-import { prepareDelivery } from '../conversation/continuation'
+import { prepareDelivery } from '../conversation/prepare-delivery'
 import { claudeContinuation } from './claude-journal'
 
 it('bounds a fresh Claude target before its first runtime window observation', async () => {

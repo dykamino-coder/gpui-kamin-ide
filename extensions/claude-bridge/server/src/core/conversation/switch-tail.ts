@@ -5,14 +5,9 @@ import { engineLabel } from './engine-label'
 import { buildHandoff, readHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
-import {
-  hasTurns,
-  heldBy,
-  lastNativeSegment,
-  nativeDeltaRows,
-  syncedEnd,
-  type ConversationContinuation,
-} from './continuation'
+import type { ConversationContinuation } from './continuation'
+import { heldBy, lastNativeSegment, nativeDeltaRows, syncedEnd } from './native-segments'
+import { hasTurns } from './turn-entries'
 import { nativeTranscriptPath } from './native-paths'
 import { activeSegment, loadManifest, type ConversationManifest } from './manifest'
 import { lineCountBefore, wholeLinesEnd } from './log-read'

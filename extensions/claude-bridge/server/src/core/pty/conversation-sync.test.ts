@@ -7,7 +7,8 @@ import v8 from 'node:v8'
 import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { serialized, type ContinuationOutcome } from '../conversation/continuation'
+import type { ContinuationOutcome } from '../conversation/continuation'
+import { serialized } from '../conversation/write-queue'
 
 const holder = vi.hoisted(() => ({
   dataDir: '',

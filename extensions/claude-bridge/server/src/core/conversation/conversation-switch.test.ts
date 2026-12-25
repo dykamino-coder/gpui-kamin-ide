@@ -28,7 +28,7 @@ import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest }
 import { conversationSubagentsDirs, segmentSubagentsDir } from './segment-subagents'
 import { UnifiedLog } from './unified-log'
 import { readLogEntries, wholeLinesEnd } from './log-read'
-import { foreignTo } from './continuation'
+import { foreignTo } from './native-segments'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
