@@ -2,10 +2,13 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { onPluginState } from '../plugins/plugin-state'
 import { registerSourcesIPC } from './sources'
 
-const { handlers, take } = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(), take: vi.fn() }))
+const { handlers, take, giveUp } = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(), take: vi.fn(), giveUp: vi.fn(),
+}))
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(name, handler) },
 }))
+vi.mock('../sources/offer', () => ({ giveUp, offerFrom: vi.fn(), putOff: vi.fn() }))
 vi.mock('../sources/transfer', () => ({ takeFromSource: take, listSource: vi.fn() }))
 
 const reload = vi.fn(async () => {})
@@ -28,6 +31,12 @@ it('puts what was brought to work, also when a part of it failed', async () => {
   expect(reload).toHaveBeenCalledTimes(2)
   expect(changed).toHaveBeenCalledTimes(2)
   stop()
+})
+
+it('lets the chats go on at once when what failed is given up', () => {
+  handlers.get('sources:leave')!({}, 'claude', ['hook/a'])
+  expect(giveUp).toHaveBeenCalledWith('claude', ['hook/a'])
+  expect(reload).toHaveBeenCalledTimes(1)
 })
 
 it('does not keep the page waiting for connectors that start', async () => {

@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { SourceId, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import { useBridge } from '../../../hooks/useBridge'
+import { neededBy } from './source-choice'
+
+const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
+/** The list of a source, what is chosen of it, and the transfer. Without
+ *  `given` the folder is read when `load` is called. */
+export function useSource(source: SourceId, given?: SourceList, before: (item: SourceItem) => boolean = () => false) {
+  const bridge = useBridge()
+  const [list, setList] = useState(given)
+  const [error, setError] = useState<string>()
+  const [loading, setLoading] = useState(false)
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
+  const [progress, setProgress] = useState<SourceProgress>()
+  const [result, setResult] = useState<SourceTransfer>()
+  const runs = useRef(0)
+  const items = list?.items ?? []
+  const needed = useMemo(() => neededBy(items, chosen), [list, chosen])
+
+  useEffect(() => bridge.onSourceProgress((at) => {
+    if (at.source === source) setProgress(current => current && at)
+  }), [bridge, source])
+
+  const load = useCallback(async () => {
+    const run = ++runs.current
+    setLoading(true)
+    try {
+      const next = await bridge.listSource(source)
+      if (run !== runs.current) return
+      const there = new Set(next.items.map(({ key }) => key))
+      setList(next)
+      setChosen(current => new Set([...current].filter(key => there.has(key))))
+      setError(undefined)
+    } catch (failure) {
+      if (run === runs.current) setError(text(failure))
+    } finally {
+      if (run === runs.current) setLoading(false)
+    }
+  }, [bridge, source])
+
+  /** What of it came; undefined when the transfer did not run at all. */
+  async function take(keys: string[]): Promise<SourceTransfer | undefined> {
+    setProgress({ source, done: 0, total: keys.length, name: '' })
+    setResult(undefined)
+    try {
+      const done = await bridge.takeFromSource(source, keys)
+      setResult(done)
+      setChosen(current => new Set([...current].filter(key => !done.brought.includes(key))))
+      await load()
+      return done
+    } catch (failure) {
+      setResult({ brought: [], failed: keys.map(key => ({ key, name: items.find(item => item.key === key)?.name ?? key, error: text(failure) })) })
+      return undefined
+    } finally {
+      setProgress(undefined)
+    }
+  }
+
+  async function leave(keys: string[]): Promise<void> {
+    await bridge.leaveInSource(source, keys)
+    setResult(current => current && { ...current, failed: current.failed.filter(({ key }) => !keys.includes(key)) })
+    setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
+    await load()
+  }
+
+  function choose(keys: string[], on: boolean): void {
+    setChosen((current) => {
+      const next = new Set(current)
+      for (const key of keys) if (on) next.add(key); else next.delete(key)
+      return next
+    })
+  }
+
+  const keys = [...new Set([...chosen, ...needed.keys()])]
+  return { list, items, error, loading, load, chosen, choose, needed, keys, progress, result, take, leave }
+}
+
+export type SourceView = ReturnType<typeof useSource>

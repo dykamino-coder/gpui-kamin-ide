@@ -12,11 +12,18 @@ export interface Failure { name: string; error: string }
 export interface Ledger {
   taken: Record<string, Taken>
   failed: Record<string, Failure>
+  /** The person was asked at a start what to bring, and has answered. */
+  offered: boolean
+  /** Not brought when they put the choice off. */
+  left: number
 }
 
 export function readLedger(source: SourceId): Ledger {
   const kept = objectOf(readOwn('sources')[source])
-  return { taken: objectOf(kept.taken) as Ledger['taken'], failed: objectOf(kept.failed) as Ledger['failed'] }
+  return {
+    taken: objectOf(kept.taken) as Ledger['taken'], failed: objectOf(kept.failed) as Ledger['failed'],
+    offered: kept.offered === true, left: Number(kept.left) || 0,
+  }
 }
 
 export function changeLedger(source: SourceId, change: (ledger: Ledger) => void): void {

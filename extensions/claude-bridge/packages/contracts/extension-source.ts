@@ -10,8 +10,9 @@ export type SourceItemKind =
  *  - `both`: different there and here, a transfer replaces Bridge's own;
  *  - `kept`: changed in Bridge only;
  *  - `removed`: was brought and then removed in Bridge;
- *  - `same`: nothing to bring. */
-export type SourceItemState = 'new' | 'changed' | 'both' | 'kept' | 'removed' | 'same'
+ *  - `same`: nothing to bring;
+ *  - `gone`: its transfer failed, and it is not found there now. */
+export type SourceItemState = 'new' | 'changed' | 'both' | 'kept' | 'removed' | 'same' | 'gone'
 
 export interface SourceItem {
   /** `<kind>/<name in the source>`. */
@@ -21,6 +22,10 @@ export interface SourceItem {
   state: SourceItemState
   /** What it is, in one line. */
   description?: string
+  /** What a transfer changes, for example `1.0 → 2.0`. */
+  change?: string
+  /** The events of the hooks in a plugin. */
+  hooks?: string[]
   /** Keys of the items it does not work without. */
   needs?: string[]
   /** Something in it leads into the folder of the source, and goes on doing so after a transfer. */
@@ -38,6 +43,14 @@ export interface SourceList {
   items: SourceItem[]
   /** Files that could not be read: what is in them is not in the list. */
   unreadable: Array<{ file: string; error: string }>
+}
+
+/** What to ask a person at a start. */
+export interface SourceOffer {
+  /** How many things a person who put the choice off has not brought. */
+  left: number
+  /** Not asked yet: what there is to choose from. */
+  list?: SourceList
 }
 
 export interface SourceProgress { source: SourceId; done: number; total: number; name: string }

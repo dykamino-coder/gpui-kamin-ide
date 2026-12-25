@@ -43,7 +43,11 @@ function shown(found: Found, ledger: Ledger): SourceItem {
 export async function listSource(source: SourceId): Promise<SourceList> {
   const ledger = readLedger(source)
   const { found, unreadable } = await look(source, ledger, false)
-  return { source, items: found.map((item) => shown(item, ledger)), unreadable }
+  const items = found.map((item) => shown(item, ledger))
+  const listed = new Set(items.map(({ key }) => key))
+  const gone = Object.entries(ledger.failed).filter(([key]) => !listed.has(key)).map(([key, { name, error }]): SourceItem =>
+    ({ key, kind: key.slice(0, key.indexOf('/')) as SourceItemKind, name, state: 'gone', error }))
+  return { source, items: [...items, ...gone], unreadable }
 }
 
 /** Brings the chosen things, each on its own: one that fails does not stop the others. */
@@ -78,6 +82,7 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
       result.failed.push({ key, name: key.slice(key.indexOf('/') + 1), error: 'It is no longer there.' })
       changeLedger(source, ({ failed }) => { delete failed[key] })
     }
+    changeLedger(source, (kept) => { Object.assign(kept, { offered: true, left: 0 }) })
     progress({ source, done: items.length, total: items.length, name: '' })
     return result
   })
