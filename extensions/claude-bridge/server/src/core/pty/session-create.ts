@@ -5,6 +5,7 @@ import type { WebSocket as WS } from 'ws'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { warnLog } from '../logging'
 import { nativeSerialized } from '../conversation/write-queue'
+import { healOverfilled } from '../conversation/segment-heal'
 import { restartSegmentFresh } from '../conversation/segment-restore'
 import { retryNativeDelivery } from '../conversation/switch-tail'
 import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
@@ -162,6 +163,10 @@ async function createAdmittedSession(
           )
         if (segment.nativeId && prepare && !(await ready(segment.nativeId)))
           segment = await startupStep(signal, 'Restarting conversation segment', () => restartSegmentFresh(manifest))
+        else
+          segment = await startupStep(signal, 'Checking conversation size', () =>
+            healOverfilled(manifest, continuationDriver),
+          )
         await startupStep(signal, 'Restoring conversation delivery', () =>
           retryNativeDelivery(manifest, continuationDriver.continuation),
         )
