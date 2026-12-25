@@ -8,7 +8,8 @@ import { collectPluginHooks } from './hook-declarations'
 import { mergePluginDeclarations } from './effective-manifest'
 import { pluginManifestObject } from './manifest-file'
 import { pluginSource } from './source'
-import { countPluginContents, listPluginContents } from '../ipc/plugins/content-scan'
+import { listPluginContents } from '../ipc/plugins/content-list'
+import { countPluginContents } from '../ipc/plugins/content-scan'
 import { discoverPluginConfigs } from '../mcp/discovery'
 
 
@@ -59,7 +60,7 @@ it('reads the options of the manifest for Claude and counts every file once', as
   const root = both()
   expect(pluginManifestObject(root)?.userConfig).toEqual({ profile: { type: 'string' } })
   expect(await countPluginContents(root)).toMatchObject({ skills: 2, commands: 1, mcpServers: 1, hooks: 3 })
-  expect(listPluginContents(root).mcpServers).toEqual(['browser'])
+  expect((await listPluginContents(root)).mcpServers).toEqual(['browser'])
 })
 
 it('takes skills from the manifest for Codex where the plugin has none for Claude', async () => {

@@ -1,9 +1,8 @@
-import type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
-import { hookGroups, hookSummary, pluginMetadata } from './plugin-metadata'
-export type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
+import { hookGroups, pluginMetadata } from './plugin-metadata'
+export type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
 import path from 'path'
 import fs from 'fs'
-import { frontmatterFields } from '../../frontmatter'
 import { installedPluginRows } from '../../plugins/installed'
 import { pluginSkillRefs } from '../../plugins/effective-manifest'
 import { hasPluginManifest, marketplaceFiles } from '../../plugins/manifest-file'
@@ -55,16 +54,10 @@ export async function countPluginContents(
 
     // What the plugin runs, each file once: a folder and the manifest naming it are one place.
     const { manifest: m, primary, servers, hooks } = pluginMetadata(pluginDir)
-    const declared = (field: unknown, folder: string): string[] => field === undefined ? [folder] : manifestPathRefs(field)
-    const markdown = (name: string) => name.endsWith('.md')
-    counts.commands = (await filesOf(pluginDir, declared(m?.commands, 'commands'), markdown)).size + namedEntries(m?.commands)
-    counts.agents = (await filesOf(pluginDir, declared(m?.agents, 'agents'), markdown)).size
-    const skillRefs = pluginSkillRefs(pluginDir, m ?? {})
-    counts.skills = (await filesOf(pluginDir, skillRefs, name => name.toLowerCase() === 'skill.md')).size
-    // An older layout: `skills/<name>.md`.
-    if (skillRefs.includes('skills')) {
-      counts.skills += (await filesOf(pluginDir, ['skills'], name => markdown(name) && !/^(?:readme|skill)\.md$/i.test(name), false)).size
-    }
+    const files = await pluginMarkdown(pluginDir, m)
+    counts.commands = files.commands.size + namedEntries(m?.commands).length
+    counts.agents = files.agents.size
+    counts.skills = files.skills.size
     counts.mcpServers = servers.length
     for (const group of hookGroups(hooks)) counts.hooks += group.handlers.length
     counts.lspServers = countPluginLspServers(entry, pluginDir, primary || typeof m?.lspServers === 'object' ? m?.lspServers : undefined)
@@ -72,6 +65,21 @@ export async function countPluginContents(
     console.warn(`[plugins] the contents of ${pluginDir} were not counted: ${(error as Error).message}`)
   }
   return counts
+}
+
+/** The markdown files of a plugin, each once. The counts on its card and the list behind them read the same places. */
+export async function pluginMarkdown(pluginDir: string, m: any): Promise<Record<'commands' | 'agents' | 'skills', Set<string>>> {
+  const declared = (field: unknown, folder: string): string[] => field === undefined ? [folder] : manifestPathRefs(field)
+  const markdown = (name: string) => name.endsWith('.md')
+  const skillRefs = pluginSkillRefs(pluginDir, m ?? {})
+  const [commands, agents, skills, flat] = await Promise.all([
+    filesOf(pluginDir, declared(m?.commands, 'commands'), markdown),
+    filesOf(pluginDir, declared(m?.agents, 'agents'), markdown),
+    filesOf(pluginDir, skillRefs, name => name.toLowerCase() === 'skill.md'),
+    // An older layout: `skills/<name>.md`.
+    skillRefs.includes('skills') ? filesOf(pluginDir, ['skills'], name => markdown(name) && !/^(?:readme|skill)\.md$/i.test(name), false) : [],
+  ])
+  return { commands, agents, skills: new Set([...skills, ...flat]) }
 }
 
 /** The files under `refs` that `accept` takes, by their path; `deep`: also in the
@@ -96,8 +104,8 @@ async function filesOf(root: string, refs: string[], accept: (name: string) => b
 }
 
 /** Commands named in the manifest itself: `{ name: { source | content } }`. */
-function namedEntries(field: unknown): number {
-  return [field].flat().reduce((sum: number, item) => sum + (item && typeof item === 'object' ? Object.keys(item).length : 0), 0)
+export function namedEntries(field: unknown): [string, { description?: unknown } | null][] {
+  return [field].flat().flatMap((item) => (item && typeof item === 'object' ? Object.entries(item) : []))
 }
 
 /** LSP server count — .lsp.json / plugin.json:lspServers / marketplace fallback. */
@@ -116,91 +124,4 @@ function countPluginLspServers(entry: { lspServers?: unknown } | null | undefine
   const declared = entry?.lspServers
   if (Array.isArray(declared)) return declared.length
   return declared && typeof declared === 'object' ? Object.keys(declared).length : 0
-}
-
-/** List the names of skills/agents/commands shipped by a plugin directory.
- *  Powers the marketplace browser's "preview" expander — users see WHAT
- *  they're getting before clicking Install, not just opaque counts.
- *  Reads frontmatter `description:` field as a one-line summary; falls
- *  back to filename if no frontmatter present. Bounded to 50 items per
- *  bucket to keep IPC payloads small on huge marketplaces (some ship
- *  100+ skills). */
-export function listPluginContents(pluginDir: string): PluginContentList {
-  const out: PluginContentList = { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] }
-  if (!pluginDir || !fs.existsSync(pluginDir)) return out
-
-  function readDescription(filePath: string): string | undefined {
-    try {
-      // Cap read at 16KB — frontmatter + a small body cushion. Block
-      // scalars (`description: |` followed by indented lines) need
-      // enough bytes to capture the closing `---` marker, so 8KB cut
-      // it off on long-form skill descriptions.
-      const buf = Buffer.allocUnsafe(16_384)
-      const fd = fs.openSync(filePath, 'r')
-      let n: number
-      try {
-        n = fs.readSync(fd, buf, 0, buf.length, 0)
-      } finally {
-        fs.closeSync(fd)
-      }
-      const head = buf.toString('utf8', 0, n)
-      const text = frontmatterFields(head).text('description')
-      return text?.replace(/\s+/g, ' ').trim().slice(0, 200)
-    } catch { return undefined }
-  }
-
-  function listMd(dir: string, cap: number): { name: string; description?: string }[] {
-    if (!fs.existsSync(dir)) return []
-    const acc: { name: string; description?: string }[] = []
-    try {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (acc.length >= cap) break
-        if (e.isFile() && e.name.endsWith('.md')) {
-          acc.push({ name: e.name.replace(/\.md$/, ''), description: readDescription(path.join(dir, e.name)) })
-        }
-      }
-    } catch { /* permission etc. */ }
-    return acc
-  }
-
-  out.commands = listMd(path.join(pluginDir, 'commands'), 50)
-  out.agents = listMd(path.join(pluginDir, 'agents'), 50)
-
-  // Skills layouts in the wild:
-  //   1. `<pluginDir>/SKILL.md` — single root skill
-  //   2. `<pluginDir>/skills/<name>/SKILL.md` — Anthropic-canonical
-  //   3. `<pluginDir>/skills/<name>.md` — flat layout (Axiom etc.)
-  if (fs.existsSync(path.join(pluginDir, 'SKILL.md'))) {
-    out.skills.push({
-      name: path.basename(pluginDir),
-      description: readDescription(path.join(pluginDir, 'SKILL.md')),
-    })
-  }
-  const skillsDir = path.join(pluginDir, 'skills')
-  if (fs.existsSync(skillsDir)) {
-    try {
-      for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
-        if (out.skills.length >= 50) break
-        if (e.isDirectory()) {
-          const skillMd = path.join(skillsDir, e.name, 'SKILL.md')
-          if (fs.existsSync(skillMd)) {
-            out.skills.push({ name: e.name, description: readDescription(skillMd) })
-          }
-        } else if (e.isFile() && e.name.endsWith('.md') && e.name.toUpperCase() !== 'README.MD') {
-          out.skills.push({
-            name: e.name.replace(/\.md$/i, ''),
-            description: readDescription(path.join(skillsDir, e.name)),
-          })
-        }
-      }
-    } catch { /* permission etc. */ }
-  }
-
-  const { servers, hooks } = pluginMetadata(pluginDir)
-  out.mcpServers = servers.slice(0, 50)
-  for (const { event, matcher, handlers } of hookGroups(hooks)) {
-    for (const handler of handlers) out.hooks.push({ event, matcher, ...hookSummary(handler) })
-  }
-
-  return out
 }
