@@ -11,6 +11,7 @@ import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { SessionAgentInput } from '../types/session-agent-input'
 import type { PtySession } from '../types/pty'
+import type { PrepareSubmission } from './cli-submission-state'
 import type { CodexHeldSubmissions } from './codex-held-submissions'
 import { CodexInput } from './codex-input'
 import { CodexLiveStream } from './codex-live-stream'
@@ -174,10 +175,10 @@ export class CodexSessionBinding implements SessionAgentInput {
 
   // ── What the person sends ──────────────────────────────────────────────
 
-  submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
+  submit(text: string, submissionId?: string, userText = text, prepare?: PrepareSubmission): void {
     // An answer sent instead of the plan card is the answer to it.
     this.plan.withdraw()
-    this.messages.submit(text, submissionId, userText, accepted)
+    this.messages.submit(text, submissionId, userText, prepare)
   }
 
   /** Server-advertised actions on an addressed waiting message. */

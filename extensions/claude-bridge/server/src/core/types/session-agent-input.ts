@@ -1,3 +1,4 @@
+import type { PrepareSubmission } from '../pty/cli-submission-state'
 import type { RetiredSubmissions } from '../pty/session-exit-queue'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
@@ -7,8 +8,9 @@ export interface SessionAgentInput {
   /** Keep the engine's workspace description aligned with the host tool gate. */
   setWorkspacePermission?(mode: ChatPermissionPolicy): void
   /** A whole user message; the engine sends receipts itself, carrying
-   *  `userText` (what the user wrote, without Bridge's hidden context). */
-  submit(text: string, submissionId?: string, userText?: string, accepted?: () => void): void
+   *  `userText` (what the user wrote, without Bridge's hidden context).
+   *  `prepare` builds what the model gets, when the message goes. */
+  submit(text: string, submissionId?: string, userText?: string, prepare?: PrepareSubmission): void
   /** Show cached engine status without submitting a model turn. */
   showStatus?(text: string, submissionId?: string): void
   /** Raw terminal input. Only Ctrl+C (interrupt) has a meaning; false = ignored. */

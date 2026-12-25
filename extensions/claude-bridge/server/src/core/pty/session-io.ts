@@ -265,8 +265,7 @@ export function deliverText(
     return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
     if (submissionId) beginSubmissionDelivery(session, submissionId)
-    const prepared = prepare()
-    session.agentInput.submit(prepared.text, submissionId, text, prepared.accepted)
+    session.agentInput.submit(deliveryText, submissionId, text, prepare)
     return
   }
   if (sessionCliControl(session)?.submit(deliveryText, submissionId, text, prepare)) return
