@@ -1,0 +1,65 @@
+// The person's own skills, agents and commands on disk. A change is there as a
+// whole or not at all: it is written aside and put in place in one step.
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { ExtensionText } from '@kamin/bridge-contracts/extension-item'
+import { replaceState } from '../../atomic-state'
+import { bridgeHome } from '../bridge-home'
+import { refuseLinkedAncestors, skillSlug, withSkillFrontmatter } from '../ipc/skill-files'
+
+export type ComponentKind = 'skill' | 'agent' | 'command'
+/** The upload leaves out a longer file (sync-client.ts), so no engine would see it. */
+const MAX_BYTES = 100_000
+
+const folderOf = (kind: ComponentKind): string => bridgeHome()[`${kind}s`]
+
+/** Puts a folder that is ready in place of `target`, whatever is there. */
+function putFolder(ready: string, target: string): void {
+  const old = `${ready}-old`
+  const there = !!fs.lstatSync(target, { throwIfNoEntry: false })
+  if (there) fs.renameSync(target, old)
+  try {
+    fs.renameSync(ready, target)
+  } catch (error) {
+    if (there) fs.renameSync(old, target)
+    throw error
+  }
+  // Of a linked skill only the link goes.
+  fs.rmSync(old, { recursive: true, force: true })
+}
+
+/** Writes one, in place of the one with the same id; answers its place in the id. */
+export function writeComponent(kind: ComponentKind, { name, text }: ExtensionText): string {
+  if (typeof name !== 'string' || typeof text !== 'string' || !text.trim()) throw new Error(`A ${kind} needs a name and a text.`)
+  const place = (kind === 'command' ? name.split('/') : [name]).map(skillSlug)
+  if (place.includes('')) throw new Error(`The name of a ${kind} needs letters or digits.`)
+  const content = kind === 'command' ? text : withSkillFrontmatter(place[0]!, text)
+  if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`The text of a ${kind} can have ${MAX_BYTES / 1000} KB at most.`)
+  const target = path.join(folderOf(kind), ...place)
+  refuseLinkedAncestors(path.dirname(target))
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  if (kind !== 'skill') replaceState(`${target}.md`, content)
+  else {
+    // Beside the folder of skills: a chat that starts now must not take it for one.
+    const ready = path.join(bridgeHome().root, `.new-${randomUUID()}`)
+    try {
+      fs.mkdirSync(ready)
+      fs.writeFileSync(path.join(ready, 'SKILL.md'), content)
+      putFolder(ready, target)
+    } finally {
+      fs.rmSync(ready, { recursive: true, force: true })
+    }
+  }
+  return place.join('/')
+}
+
+/** `place`: as the id of the item has it. */
+export function removeComponent(kind: ComponentKind, place: string): void {
+  const parts = place.split('/')
+  const target = path.join(folderOf(kind), ...parts) + (kind === 'skill' ? '' : '.md')
+  const inside = parts.every((part) => part && part !== '.' && part !== '..' && !/[\\:\0]/.test(part))
+  if (!inside || !fs.lstatSync(target, { throwIfNoEntry: false })) throw new Error(`There is no extension ${kind}/${place}.`)
+  refuseLinkedAncestors(path.dirname(target))
+  fs.rmSync(target, { recursive: true, force: true })
+}

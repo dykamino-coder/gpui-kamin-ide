@@ -2,7 +2,7 @@
 // connectors, as one kind of thing (`extensions:*`). The page, the agent's tools
 // and an embedding program all read this list.
 import type { AgentEngineId } from './agent-events.js'
-import type { ExternalMcpServerInfo } from './mcp-types.js'
+import type { ExternalMcpServerConfig, ExternalMcpServerInfo } from './mcp-types.js'
 import type { EngineSupport } from './plugin-compatibility.js'
 import type { PluginContentCounts } from './plugin-contents.js'
 
@@ -42,6 +42,34 @@ export interface ExtensionList {
   items: ExtensionItem[]
   /** Kinds that could not be read: what there is of them is not in the list. */
   unreadable: Array<{ kinds: ExtensionKind[]; error: string }>
+}
+
+/** What to install for the person, in place of their own with the same id. */
+export type ExtensionSource =
+  /** A plugin of a marketplace this host knows. */
+  | { marketplace: string; name: string }
+  | { connector: Omit<ExternalMcpServerConfig, 'id' | 'enabled'> }
+  /** One text file. The name of a command can hold folders: `git/undo`. */
+  | { skill: ExtensionText }
+  | { agent: ExtensionText }
+  | { command: ExtensionText }
+export interface ExtensionText { name: string; text: string }
+
+/** Whether the server took what changed. The chats get it when they are idle; the
+ *  host does not see when. A refusal does not undo the change on the host.
+ *  `off`: the person does not send this kind, or no server is set.
+ *  `not-needed`: a connector runs on the host, which offers it to the chats itself. */
+export interface ExtensionDelivery {
+  state: 'accepted' | 'failed' | 'off' | 'not-needed'
+  reason?: string
+}
+
+export interface ExtensionChange {
+  /** How it is after the change; null: it is removed. */
+  item: ExtensionItem | null
+  server: ExtensionDelivery
+  /** The version of the list with the change in it. */
+  version: string
 }
 
 export interface ExtensionAsk {

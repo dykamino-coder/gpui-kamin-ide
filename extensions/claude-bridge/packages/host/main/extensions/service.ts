@@ -32,6 +32,11 @@ export class Extensions {
     return this.read(cwd, 'ready')
   }
 
+  /** After a change made here: the server's report is read anew too. */
+  refreshed(): Promise<ExtensionList> {
+    return this.read(undefined, 'again')
+  }
+
   /** Reads everything anew: the files, the connectors, the server's report. The
    *  connectors of the extension `id`, or itself when it is one, are tried too. */
   async check({ cwd, id }: ExtensionAsk & { id?: string } = {}): Promise<ExtensionList> {

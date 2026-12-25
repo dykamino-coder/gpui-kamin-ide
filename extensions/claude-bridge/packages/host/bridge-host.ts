@@ -140,7 +140,9 @@ export class BridgeHost extends PageHost {
       reloadPluginRuntime: this.plugins.reload, compatibility: { config, servers: () => connectors.getServers() },
     })
     registerSourcesIPC(reloadPlugins, configStore.firstUse)
-    this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window), registerExtensionsIPC(connectors, getUserCwd))
+    this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window), registerExtensionsIPC({
+      connectors, folder: getUserCwd, restartPlugins: this.plugins.restart, configStore, getProjectPaths,
+    }))
     registerSyncIPC({ configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!ownMachine })
     registerCoreIpc(context, configStore, tabs)
     ipcMain.on('bridge:regenerate-title', (_event, tabId: unknown) => {

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { listEnabledInstalledPlugins } from '../../plugins/enabled'
 import { loadPluginOptions } from '../../plugins/options'
 import { pluginDataDir } from '../../plugins/plugin-id'
-import { registerInstallHandlers, installPluginCache } from './handlers-install'
+import { installPluginCache } from '../../plugins/operations'
+import { registerInstallHandlers } from './handlers-install'
 import { registerOptionsHandlers } from './handlers-options'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<any>>())
