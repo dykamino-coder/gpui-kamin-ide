@@ -12,7 +12,8 @@ import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod-command'
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import { promptCommand, settleAcks, typing, type Command, type Pending } from './cli-mod-command'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
 /** An idle /poll is held for less than the 3 s lease: a module that stops polling expires on time. */
@@ -313,22 +314,20 @@ export class CliModTransport {
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
     const typed = (stopped = false) =>
-      this.arm(
-        submissionId!,
-        () =>
-          this.terminalDelivery!.send(
-            text,
-            (sent) => (sent === 'waiting' ? deferred?.() : sent ? accepted?.() : dropped?.()),
-            stopped,
-          ),
-        fallback,
-      )
+      this.arm(submissionId!, typing(this.terminalDelivery!, text, { accepted, dropped, deferred }, stopped), fallback)
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
     return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
   }
 
-  steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
+  steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string, deferred?: () => void) {
+    if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
+      return this.arm(
+        submissionId,
+        typing(this.terminalDelivery!, text, { accepted, dropped, deferred }),
+        dropped,
+        true,
+      )
     return this.enqueuePrompt('steer', text, dropped, accepted, submissionId)
   }
 
@@ -341,26 +340,25 @@ export class CliModTransport {
     stopped?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    const pending = { ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped }
+    return this.enqueue({ ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped })
+  }
+
+  private enqueue(pending: Pending): true {
     this.pending.set(pending.command.id, pending)
     this.answerHeld()
     return true
   }
 
-  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean {
+  arm(submissionId: string, accepted: () => void, fallback: () => void, duringTurn?: true): boolean {
     if (!this.healthy() || this.pending.size >= 64) return false
-    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId }
-    this.pending.set(command.id, { command, claimed: false, fallback, accepted })
-    this.answerHeld()
-    return true
+    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn }
+    return this.enqueue({ command, claimed: false, fallback, accepted })
   }
 
   abort(turnId: string, fallback: () => void): boolean {
     if (!this.healthy() || this.pending.size >= 64) return false
     const command: Command = { id: ++this.sequence, kind: 'abort', turnId }
-    this.pending.set(command.id, { command, claimed: false, fallback })
-    this.answerHeld()
-    return true
+    return this.enqueue({ command, claimed: false, fallback })
   }
 
   /** Takes back a command that has delivered no text: an unclaimed one, or an arm without its ack. */

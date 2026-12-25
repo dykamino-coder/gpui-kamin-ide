@@ -6,7 +6,6 @@
 // By default (submission-cut-in.ts) a waiting message goes in without a click
 // the moment the running turn can take it.
 import { publishSubmission } from './submission-receipts'
-import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { RETURNED_BY_ESCAPE } from './cli-submissions'
 import { SESSION_ENDED, type CarriedSubmission, type PrepareSubmission } from './cli-submission-state'
 import { CodexSteers } from './codex-steered-submissions'
@@ -19,6 +18,7 @@ import {
   actionNotTaken,
   cutInByDefault,
   mayCutIn,
+  waitsForTurn,
   notWaiting,
   steerRefusedWarning,
 } from './submission-cut-in'
@@ -103,7 +103,7 @@ export class CodexHeldSubmissions {
 
   /** Send now by default: into the running turn as soon as codex can take it there. */
   private cutIn(item: HeldSubmission): boolean {
-    if (!cutInByDefault() || !mayCutIn(item) || !this.actions(item).includes('push')) return false
+    if (!cutInByDefault() || !mayCutIn(this.session, item) || !this.actions(item).includes('push')) return false
     this.held.delete(item.id)
     this.steerInto(item)
     return true
@@ -129,7 +129,7 @@ export class CodexHeldSubmissions {
   private actions(item: HeldSubmission): SubmissionAction[] {
     const actions: SubmissionAction[] = ['cancel']
     if (this.busy() && !this.session.pendingElicitations?.size) {
-      if (this.canSteer() && !TERMINAL_COMMAND.test(item.userText)) actions.push('push')
+      if (this.canSteer() && !waitsForTurn(this.session, item.userText)) actions.push('push')
       if (this.abort) actions.push('interrupt')
     }
     return actions
