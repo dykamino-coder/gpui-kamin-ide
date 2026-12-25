@@ -1,10 +1,8 @@
 //! Кнопки семплов: виды, отрисовка, ряд кнопок.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use gpui::prelude::*;
-use gpui::{AnyElement, Div, Stateful, div, px};
+use gpui::{AnyElement, Div, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -20,7 +18,12 @@ pub enum DsBtn {
 /// Primary — accent-action + 600; Secondary — рамка bg-overlay, hover bg-surface;
 /// Danger — accent-red/bg-primary + 600, hover accent-maroon; Ghost —
 /// прозрачная рамка (иначе кнопка на 2px уже соседей), hover bg-surface.
-pub fn ds_btn(kind: DsBtn, id: &'static str, label: &'static str, p: &Palette) -> Stateful<Div> {
+pub fn ds_btn(
+    kind: DsBtn,
+    id: &'static str,
+    label: &'static str,
+    p: &Palette,
+) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
     let (bg, fg, border, hover_bg, hover_fg, bold) = match kind {
         DsBtn::Primary => (
             Some(rgba(p.accent_action)),
@@ -76,7 +79,7 @@ pub fn ds_btn(kind: DsBtn, id: &'static str, label: &'static str, p: &Palette) -
             }
         })
         // Пустая подпись — не ребёнок: иначе в flex-ряду с gap 8 появляется
-        // лишний нулевой элемент и кнопка шире оригинала (ревью ц.7)
+        // лишний нулевой элемент и кнопка шире оригинала
         .when(!label.is_empty(), |b| b.child(label));
     if let Some(bg) = bg {
         b = b.bg(bg);
@@ -88,7 +91,7 @@ pub fn ds_btn(kind: DsBtn, id: &'static str, label: &'static str, p: &Palette) -
         b = b.font_weight(gpui::FontWeight::SEMIBOLD);
     }
     // Кнопки семплов — `<button>` у оригинала, значит таб-стопы с
-    // `button:focus-visible` (`theme/global.css:38-43`), ревью ц.26
+    // `button:focus-visible` (`theme/global.css:38-43`)
     crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, rgba(p.accent_primary))
 }
 /// Ряд кнопок Primary/Secondary/Danger/Ghost (`ButtonsRow`).

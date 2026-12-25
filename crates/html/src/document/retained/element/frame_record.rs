@@ -20,7 +20,7 @@ impl Retained {
         // A document under its root scroller records past the viewport, so a
         // wheel step replays the frame moved (`gpui::Window::plan_scrolled_replay`).
         let margin = if self.builder.state.root_scroll.is_some() {
-            px(SCROLL_INTEREST_PX)
+            self.builder.state.scrolling.margin()
         } else {
             px(0.)
         };
@@ -28,14 +28,25 @@ impl Retained {
             window.with_element_state::<Record, _>(id, |record, window| {
                 let before = window.next_frame_callback_count();
                 let mut record = record.unwrap_or_default();
+                record.placement = Some(super::super::placement::Placement::capture(
+                    bounds,
+                    self.builder.opts.viewport,
+                    window,
+                ));
                 let epoch = record.begin(&self.builder.store, window);
                 // A tree the document step built already counted its reason.
-                let replay = self.tree.is_none().then(|| {
+                let preparing = self.builder.state.scrolling.preparing();
+                if preparing {
+                    crate::why::note("scroll_animation.prepare", || {
+                        format!("interest margin {}px", f32::from(margin))
+                    });
+                }
+                let replay = (self.tree.is_none() && !preparing).then(|| {
                     let store = &self.builder.store;
                     let replay = record.replay(&self.slot, self.key.as_ref(), &key, window, store);
                     let boxes = |replay| match self.builder.repaint_boxes(window, cx) {
                         true => Ok(replay),
-                        false => Err(FrameMiss::Boxes),
+                        false => Err(FrameMiss::Boxes.noted()),
                     };
                     replay
                         .and_then(boxes)
@@ -63,6 +74,7 @@ impl Retained {
                     self.same_prepaint =
                         plan.is_none() && prepaint.preserves_window_slots(&record.prepaint);
                     record.prepaint = prepaint;
+                    self.deferred = Some(window.prepaint_local_deferred(&record.prepaint, cx));
                     self.scroll_plan = plan;
                     return ((), record);
                 }
@@ -96,11 +108,12 @@ impl Retained {
                     }
                     None => self.build_in(bounds, window, cx),
                 };
-                self.scheduled += window.next_frame_callback_count().saturating_sub(before);
                 record.inputs = self.key.clone().map(|frame| {
                     Inputs::new(frame, key, window, std::mem::take(&mut self.layout_inputs))
                 });
                 record.prepaint = prepaint;
+                self.deferred = Some(window.prepaint_local_deferred(&record.prepaint, cx));
+                self.scheduled += window.next_frame_callback_count().saturating_sub(before);
                 record.paint = RetainedPaint::default();
                 record.layered = None;
                 record.layer = None;
@@ -127,13 +140,15 @@ impl Retained {
                         );
                     }
                     (Some(plan), None) => {
-                        record.paint = window.replay_retained_paint_scrolled(&record.paint, &plan)
+                        record.paint = window.replay_retained_paint_scrolled(&record.paint, &plan);
+                        self.builder.store.leave_framed_layer();
                     }
                     (None, _) => {
                         record.replay_paint(window, &self.builder.store, self.same_prepaint)
                     }
                 }
                 record.painted();
+                record.track_continuity(window);
                 if let Some(inputs) = &record.inputs {
                     inputs.replayed(window);
                 }
@@ -143,7 +158,13 @@ impl Retained {
                 return ((), record);
             };
             let before = window.next_frame_callback_count();
-            let (paint, layered) = self.builder.record_paint(window, |w| tree.paint(w, cx));
+            let deferred = self.deferred.take();
+            let (paint, layered) = self.builder.record_paint(window, |w| {
+                tree.paint(w, cx);
+                if let Some(range) = deferred {
+                    w.paint_local_deferred(range, cx);
+                }
+            });
             record.layered = layered;
             record.layer = self.builder.store.layer_version();
             if let Some(flow) = &self.flow {
@@ -158,7 +179,6 @@ impl Retained {
                     !self.builder.state.values.frame_ready(),
                     FrameMiss::NotReady,
                 ),
-                (self.slot.unreplayable.get(), FrameMiss::Unreplayable),
             ];
             let refusal = refusal
                 .into_iter()
@@ -166,13 +186,9 @@ impl Retained {
                 .map(|(_, miss)| miss);
             record.paint = paint;
             record.painted();
+            record.track_continuity(window);
             record.publish(&self.slot, refusal);
             ((), record)
         });
     }
 }
-
-/// How far past the root scrollport a document records its frame (each
-/// side): Blink's cull rect expansion for composited scrollers
-/// (`kCullRectPixelDistanceToExpand`, cull_rect.cc). Step 3 sizes it by memory.
-const SCROLL_INTEREST_PX: f32 = 4000.;

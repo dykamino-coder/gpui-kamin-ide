@@ -3,6 +3,7 @@ mod alignment;
 mod available_space;
 mod compact_length;
 mod dimension;
+mod kamin_scrollbars;
 
 #[cfg(feature = "block_layout")]
 mod block;
@@ -19,6 +20,7 @@ pub use self::alignment::{
 };
 pub use self::available_space::AvailableSpace;
 pub use self::compact_length::CompactLength;
+pub use self::kamin_scrollbars::{RootGutter, ScrollbarLayout};
 pub use self::dimension::{
     Dimension, ExpandedDimension, ExpandedLengthPercentage, ExpandedLengthPercentageAuto, LengthPercentage,
     LengthPercentageAuto,
@@ -941,6 +943,12 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Whether a child is display:table or not. This affects children of block layouts.
     /// This should really be part of `Display`, but it is currently seperate because table layout isn't implemented
     pub item_is_table: bool,
+    /// KaminIDE patch: a block-level box whose kind keeps its automatic inline size in a
+    /// block container (Blink `ShouldBlockContainerChildStretchAutoInlineSize`: replaced
+    /// elements, CSS 2.1 §10.3.4; tables, §17.5.2; form controls, HTML §15.5), or a box in an
+    /// orthogonal flow (Blink `is_in_parallel_flow`): only an explicit `stretch` size stretches
+    /// it (`Style::block_container`).
+    pub item_fit_content_inline: bool,
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
@@ -968,6 +976,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub overflow: Point<Overflow>,
     /// How much space (in points) should be reserved for the scrollbars of `Overflow::Scroll` and `Overflow::Auto` nodes.
     pub scrollbar_width: f32,
+    /// KaminIDE patch: the bars layout decides from the content (`overflow: auto`).
+    pub kamin_scrollbars: ScrollbarLayout,
     /// The layout-affecting parts of the CSS `contain` property
     pub contain: Contain,
     /// Empty content-box intrinsic sizes for size-contained physical axes.
@@ -1073,6 +1083,12 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// css-align-3 9.1 block containers), not a baseline synthesized from an item edge.
     #[cfg(feature = "flexbox")]
     pub block_baselines: bool,
+    /// KaminIDE patch: a flex container emulating a block container (CSS 2.1 §9.2.1,
+    /// css-display-3 flow layout) when its main axis is its block axis. Its items are
+    /// block-level boxes: their auto margins solve CSS 2.1 §10.3.3 against the stretched
+    /// size instead of cancelling the stretch (`compute::flexbox`).
+    #[cfg(feature = "flexbox")]
+    pub block_container: bool,
     /// KaminIDE patch: анонимный ряд строки — доли высоты детей решаются от
     /// высоты родителя ряда (CSS 2.1 §10.1: строка не содержащий блок).
     #[cfg(feature = "flexbox")]
@@ -1209,6 +1225,7 @@ impl<S: CheapCloneStr> Style<S> {
         dummy: core::marker::PhantomData,
         display: Display::DEFAULT,
         item_is_table: false,
+        item_fit_content_inline: false,
         item_is_replaced: false,
         item_max_size_keywords: Size {
             width: None,
@@ -1229,6 +1246,7 @@ impl<S: CheapCloneStr> Style<S> {
             y: Overflow::Visible,
         },
         scrollbar_width: 0.0,
+        kamin_scrollbars: ScrollbarLayout::NONE,
         contain: Contain::NONE,
         contained_intrinsic_size: Size::NONE,
         #[cfg(feature = "float_layout")]
@@ -1280,6 +1298,8 @@ impl<S: CheapCloneStr> Style<S> {
         flex_cross_reverse: false,
         #[cfg(feature = "flexbox")]
         block_baselines: false,
+        #[cfg(feature = "flexbox")]
+        block_container: false,
         percent_basis_from_parent: false,
         #[cfg(any(feature = "flexbox", feature = "grid"))]
         margin_trim: 0,
@@ -1805,6 +1825,10 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.block_baselines
     }
     #[inline(always)]
+    fn block_container(&self) -> bool {
+        self.block_container
+    }
+    #[inline(always)]
     fn percent_basis_from_parent(&self) -> bool {
         self.percent_basis_from_parent
     }
@@ -1858,6 +1882,10 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
         (*self).block_baselines()
     }
     #[inline(always)]
+    fn block_container(&self) -> bool {
+        (*self).block_container()
+    }
+    #[inline(always)]
     fn percent_basis_from_parent(&self) -> bool {
         (*self).percent_basis_from_parent()
     }
@@ -1906,6 +1934,10 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
         self.item_is_table
     }
     #[inline(always)]
+    fn fit_content_inline(&self) -> bool {
+        self.item_fit_content_inline
+    }
+    #[inline(always)]
     fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
         self.item_max_size_keywords
     }
@@ -1941,6 +1973,10 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn is_table_item(&self) -> bool {
         (*self).is_table_item()
+    }
+    #[inline(always)]
+    fn fit_content_inline(&self) -> bool {
+        (*self).fit_content_inline()
     }
     #[inline(always)]
     fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
@@ -2236,6 +2272,8 @@ mod tests {
             flex_cross_reverse: false,
             #[cfg(feature = "flexbox")]
             block_baselines: false,
+            #[cfg(feature = "flexbox")]
+            block_container: false,
             percent_basis_from_parent: false,
             #[cfg(any(feature = "flexbox", feature = "grid"))]
             margin_trim: 0,
@@ -2257,6 +2295,7 @@ mod tests {
             dummy: core::marker::PhantomData,
             display: Default::default(),
             item_is_table: false,
+            item_fit_content_inline: false,
             item_is_replaced: false,
             item_max_size_keywords: Size {
                 width: None,
@@ -2278,6 +2317,7 @@ mod tests {
             block_flow: None,
             overflow: Default::default(),
             scrollbar_width: 0.0,
+            kamin_scrollbars: Default::default(),
             contain: Default::default(),
             contained_intrinsic_size: Size::NONE,
             position: Default::default(),

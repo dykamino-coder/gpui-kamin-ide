@@ -11,7 +11,18 @@
     "paths": {
       "@bridge/storage": [
         "./src/lib/storage.ts"
-      ]
+      ],
+      "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
+      "@kamin/bridge-elicitation": ["../packages/elicitation-contract/index.ts"],
+      "@kamin/bridge-ui/*": ["../packages/ui/*.ts"],
+      "@kamin/bridge-agent-journal/*": ["../packages/agent-journal/*.ts"],
+      "@kamin/bridge-browser-client/*": ["../packages/browser-client/src/*.ts"],
+      "@kamin/bridge-ui/terminal-console/console.css": ["../packages/ui/terminal-console/console.css"],
+      "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"],
+      "@kamin/bridge-client/*": ["../packages/client/*.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"]
     }
   },
   "include": [

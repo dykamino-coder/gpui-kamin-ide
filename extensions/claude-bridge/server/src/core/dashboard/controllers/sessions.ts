@@ -6,7 +6,9 @@ import type { Hono } from 'hono'
 import { getAllSessions, getSession, getSessionTree, destroySession } from '../../pty/session-manager'
 import { getProcessTreeStats, startSystemStatsSampler } from '../system-stats'
 import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
-import { persistedContextTokens, ptySessionCounters } from '../pty-session-counters'
+import { persistedContextTokens } from '../pty-session-counters'
+import { dashboardRevision, sessionRow } from '../../server/dashboard-feed'
+import { toolSchemaCounters } from '../../pty/tool-schema-counters'
 
 export function registerSessionRoutes(api: Hono): void {
   // GET /api/dashboard/sessions — list all active PTY sessions (admin: exposes
@@ -15,28 +17,18 @@ export function registerSessionRoutes(api: Hono): void {
     const denied = denyApiToken(c)
     if (denied) return denied
     startSystemStatsSampler() // lazy-start the per-process sampler
+    const persisted = await persistedContextTokens(getAllSessions())
+    // The list and the dashboard event revision are read together after the
+    // await: the client replaces its membership only with a list at least as
+    // new as the events it has applied (dashboard-feed.ts).
+    const revision = dashboardRevision()
     const all = getAllSessions()
-    const persisted = await persistedContextTokens(all)
     const sessions = all.map((s) => {
       // CPU%/RSS over the session's whole process tree (PTY shell → claude node
       // → MCP children). Null on non-Linux (no /proc) or before the first sample.
       const proc = getProcessTreeStats(s.pty?.pid)
       return {
-        id: s.id,
-        userName: s.userName,
-        tokenId: s.tokenId,
-        engine: s.engine ?? 'claude',
-        cwd: s.cwd,
-        state: s.state,
-        createdAt: s.createdAt.toISOString(),
-        lastActivityAt: s.lastActivityAt.toISOString(),
-        mcpCallCount: s.mcpCallCount,
-        inputCount: s.inputCount,
-        // Live JSONL-derived counters for the sessions table (User/Asst/Context/
-        // Total columns) — recomputed on replay, incremented on tail.
-        ...ptySessionCounters(s, persisted),
-        mcpInitialized: s.mcpInitialized,
-        mcpLastError: s.mcpLastError,
+        ...sessionRow(s, persisted, all),
         mcpLog: s.mcpLog.slice(-20), // last 20 entries
         cpuPercent: proc?.cpuPercent ?? null,
         memBytes: proc?.memBytes ?? null,
@@ -49,7 +41,7 @@ export function registerSessionRoutes(api: Hono): void {
         detachedForSec: s.detachedAt ? Math.round((Date.now() - s.detachedAt.getTime()) / 1000) : null,
       }
     })
-    return c.json({ sessions })
+    return c.json({ sessions, revision })
   })
 
   // POST /api/dashboard/sessions/:id/kill — kill (terminate) a running PTY
@@ -82,6 +74,7 @@ export function registerSessionRoutes(api: Hono): void {
       mcpInitialized: session.mcpInitialized,
       mcpLastError: session.mcpLastError,
       mcpCallCount: session.mcpCallCount,
+      toolSchemas: toolSchemaCounters(session),
       log: session.mcpLog,
     })
   })

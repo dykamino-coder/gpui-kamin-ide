@@ -59,7 +59,7 @@ declare module "kaminide" {
      *  crash isolation, the parent process). */
     createSession(opts?: { projectId?: string; name?: string }): Promise<KaminSession>
     setActiveSession(id: string): void
-    updateSession(id: string, patch: { name?: string; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined>
+    updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined>
     deleteSession(id: string): void
   }
 
@@ -72,8 +72,23 @@ declare module "kaminide" {
     /** Countdown in ms; the shell bounds it. Default 8000. */
     durationMs?: number
   }
+  /** API 2.2.0+. A notice that lives no longer than its owner. `owner` is a
+   *  path inside the calling extension (e.g. `tab/<id>/resume`); closing an
+   *  owner closes its notices and those of every nested path, and settles their
+   *  pending result `undefined`. Without `durationMs` a notice with buttons
+   *  waits for the user, as `vscode.window.show*Message` does. */
+  export interface OwnedMessageOptions extends TransientMessageOptions {
+    owner: string
+  }
   export interface WindowApi {
     showTransientMessage(message: string, options?: TransientMessageOptions, ...items: string[]): Promise<string | undefined>
+    /** API 2.2.0+ — feature-detect. */
+    showOwnedMessage?(message: string, options: OwnedMessageOptions, ...items: string[]): Promise<string | undefined>
+    /** API 2.2.0+ — close the notices of `owner` and every path under it. */
+    closeMessages?(owner: string): void
+    /** API 2.3.0+ — the paths of the files and folders on the OS clipboard, in
+     *  their order; empty when it holds none. */
+    readClipboardFiles?(): Promise<string[]>
   }
 
   export const version: string

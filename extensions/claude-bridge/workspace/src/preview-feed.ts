@@ -13,61 +13,76 @@ export interface PreviewFeed {
 
 export function createPreviewFeed(preview: WorkspacePreview, intervalMs = 1000): PreviewFeed {
   const listeners = new Set<(state: PreviewSnapshot) => void>()
-  let last: { state: PreviewSnapshot; key: string } | undefined
+  let last: PreviewSnapshot | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  let sampling = false
-  let again = false
+  let active: AbortController | undefined
   let closed = false
 
   function deliver(listener: (state: PreviewSnapshot) => void, state: PreviewSnapshot): void {
     try { listener(structuredClone(state)) } catch { /* one view cannot stop the others */ }
   }
-  function schedule(): void {
+
+  function reset(): void {
     clearTimeout(timer)
     timer = undefined
-    if (closed || !listeners.size || !preview.copy()) return
-    timer = setTimeout(() => { void sample() }, intervalMs)
-    timer.unref?.()
+    last = undefined
+    active?.abort()
+    active = undefined
   }
-  async function sample(): Promise<void> {
-    if (closed || !listeners.size) return
-    if (sampling) { again = true; return }
-    sampling = true
-    try {
-      do {
-        again = false
-        const state = await preview.snapshot()
-        const key = JSON.stringify(state)
-        if (closed || key === last?.key) continue
-        last = { state, key }
-        for (const listener of [...listeners]) deliver(listener, state)
-      } while (again && !closed)
-    } catch { /* snapshot never rejects by contract; keep the feed alive regardless */ }
-    finally {
-      sampling = false
-      schedule()
+
+  function publish(build: string | null): void {
+    const state = last = { descriptor: preview.copy(), build, available: build !== null }
+    for (const listener of [...listeners]) {
+      if (state !== last) break // Another subscriber replaced the descriptor during delivery.
+      if (listeners.has(listener)) deliver(listener, state)
     }
   }
-  const detach = preview.onChange(() => { void sample() })
 
+  async function sample(): Promise<void> {
+    if (closed || !listeners.size || active) return
+    const owner = active = new AbortController()
+    try {
+      const build = await preview.fingerprint(owner.signal)
+      if (owner !== active || last?.build === build) return
+      publish(build)
+    } catch { /* Keep polling after a transient dev server error. */ }
+    finally {
+      if (owner === active) {
+        active = undefined
+        if (preview.remoteName && listeners.size && !closed) {
+          timer = setTimeout(() => { void sample() }, intervalMs)
+          timer.unref?.()
+        }
+      }
+    }
+  }
+
+  const detach = preview.onChange(change => {
+    if (change === 'props') {
+      // The first probe reads the latest props on completion. Subsequent
+      // edits reuse the sampled build without interrupting the polling cycle.
+      if (last) publish(last.build)
+      return
+    }
+    reset()
+    void sample()
+  })
   return {
     subscribe(listener) {
       if (closed) return () => {}
-      // Without listeners nothing sampled the fingerprint; the cache is stale.
-      if (!listeners.size) last = undefined
       listeners.add(listener)
-      if (last) deliver(listener, last.state)
-      void sample()
+      if (last) deliver(listener, last)
+      else void sample()
       return () => {
         listeners.delete(listener)
-        if (!listeners.size) { clearTimeout(timer); timer = undefined }
+        if (!listeners.size) reset()
       }
     },
     close() {
       closed = true
       detach()
-      clearTimeout(timer)
       listeners.clear()
+      reset()
     },
   }
 }

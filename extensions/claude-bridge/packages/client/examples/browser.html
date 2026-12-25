@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bridge client — browser example</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; }
+      #rows { list-style: none; padding: 0; }
+      #rows li { padding: 0.25rem 0; border-bottom: 1px solid #ddd; }
+      #status { color: #555; }
+    </style>
+  </head>
+  <body>
+    <form id="connect">
+      <input name="server" placeholder="Bridge server URL" required />
+      <input name="token" type="password" placeholder="Token" autocomplete="off" required />
+      <input name="cwd" placeholder="Project directory" required />
+      <button>Connect</button>
+    </form>
+    <p id="status">disconnected</p>
+    <ul id="rows"></ul>
+    <form id="composer">
+      <input name="text" placeholder="Message" autocomplete="off" />
+      <button>Send</button>
+    </form>
+    <script type="module">
+      // browser.js is examples/browser.ts bundled (see the command at its top).
+      import { startChat } from './browser.js'
+      const rows = new Map()
+      const list = document.getElementById('rows')
+      const view = {
+        status: (state) => (document.getElementById('status').textContent = state.status + (state.error ? ': ' + state.error : '')),
+        row: (update) => {
+          let item = rows.get(update.id)
+          if (!item) rows.set(update.id, (item = list.appendChild(document.createElement('li'))))
+          item.textContent = `${update.text ?? ''} — ${update.state}${update.warning ? ' (' + update.warning + ')' : ''}`
+        },
+        reply: (messageId, text, final) => {
+          const key = 'reply:' + messageId
+          let item = rows.get(key)
+          if (!item) rows.set(key, (item = list.appendChild(document.createElement('li'))))
+          item.textContent = text + (final ? '' : ' …')
+        },
+      }
+      let chat = null
+      document.getElementById('connect').addEventListener('submit', (event) => {
+        event.preventDefault()
+        const form = new FormData(event.target)
+        chat?.close()
+        chat = startChat(view, { serverUrl: form.get('server'), token: form.get('token'), cwd: form.get('cwd') })
+      })
+      document.getElementById('composer').addEventListener('submit', (event) => {
+        event.preventDefault()
+        const input = event.target.elements.text
+        if (chat && input.value.trim()) chat.send(input.value)
+        input.value = ''
+      })
+    </script>
+  </body>
+</html>

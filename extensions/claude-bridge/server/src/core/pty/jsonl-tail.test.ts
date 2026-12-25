@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TranscriptTail } from './jsonl-tail'
 
-const SKIP = '"type":"file-history-snapshot"'
 const dirs: string[] = []
 const tails: TranscriptTail[] = []
 afterEach(async () => {
@@ -19,10 +18,19 @@ async function tailOf(content: string, batch = 4 * 1024 * 1024) {
   dirs.push(dir)
   const file = join(dir, 'c.jsonl')
   await writeFile(file, content)
-  const tail = new TranscriptTail(file, SKIP, batch)
+  const tail = new TranscriptTail(file, batch)
   tails.push(tail)
   return { file, tail }
 }
+
+it('releases a handle when closed during open and can read again', async () => {
+  const { tail } = await tailOf(rec('a'))
+  const pending = tail.read(0)
+  tail.close()
+  await pending
+  expect(tail.identity).toBeNull()
+  expect((await tail.read(0)).entries[0]?.uuid).toBe('a')
+})
 
 it('reads complete records with exact byte spans and leaves a torn line for the next pass', async () => {
   const a = rec('a', { text: 'ünïcødé' })
@@ -65,4 +73,14 @@ it('reports the file metadata only when nothing new is at the offset', async () 
   await truncate(file, 0)
   const shrunk = await tail.read(pass.endPos)
   expect(shrunk.stat?.size).toBe(0)
+})
+
+it('classifies parsed top-level records without losing nested markers or byte positions', async () => {
+  const keep = rec('nested', { payload: { type: 'file-history-snapshot' } })
+  const snapshot = '{"type": "file-history-snapshot", "uuid": "skip"}\n'
+  const { tail } = await tailOf(keep + snapshot)
+  const pass = await tail.read(0)
+  expect(pass.entries.map((e) => e.uuid)).toEqual(['nested'])
+  expect(pass.spans).toEqual([[0, Buffer.byteLength(keep)]])
+  expect(pass.endPos).toBe(Buffer.byteLength(keep + snapshot))
 })

@@ -12,6 +12,17 @@ describe('bridge context in the chat', () => {
     expect(withoutBridgeContext('plain <b>text</b>')).toBe('plain <b>text</b>')
   })
 
+  // The server signs every block with a marker line (server engine/handoff.ts);
+  // an expanded user command carries its block before the typed text.
+  it('shows only the typed text around signed blocks before and after it', () => {
+    const sign = (inner: string) => `<!-- bridge-context hmac=${'a'.repeat(64)} length=${inner.length} -->\n${inner}`
+    const typed = '/live1436 "two words" tail'
+    const expansion = '<bridge-context>\nBridge note…\n<user-component name="live1436">\nBODY\n</user-component>\n</bridge-context>'
+    expect(withoutBridgeContext(`${typed}\n\n${sign(block)}`)).toBe(typed)
+    expect(withoutBridgeContext(`${sign(expansion)}\n\n${typed}`)).toBe(typed)
+    expect(withoutBridgeContext(`${sign(`${expansion}\n\n${sign(block)}`)}\n\n${typed}`)).toBe(typed)
+  })
+
   it('hides a block whose history quotes an earlier block', () => {
     const quoted = `<bridge-context>\nBridge note…\n<conversation-history>\nUser: hi\nAssistant: echo: hi ${block} [model=gpt]\n</conversation-history>\n</bridge-context>`
     expect(withoutBridgeContext(`next question\n\n${quoted}`)).toBe('next question')

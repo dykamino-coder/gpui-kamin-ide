@@ -15,7 +15,13 @@ use tracing::{
 
 #[path = "timer.rs"]
 mod timer;
-pub use timer::{Timer, time};
+pub use timer::{SelfTimer, Timer, time, time_self};
+#[path = "inputs.rs"]
+mod inputs;
+pub use inputs::{Carry, Repeat, repeat};
+#[path = "sites.rs"]
+mod sites;
+pub use sites::{clone_site, running, style_copy_costs};
 
 macro_rules! vocabulary {
     ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
@@ -30,85 +36,9 @@ macro_rules! vocabulary {
     };
 }
 
-vocabulary!(Counter {
-    SvgSerializeCalls => "svg_serialize_calls",
-    SvgSerializeNodes => "svg_serialize_nodes",
-    SvgSerializeNs => "svg_serialize_ns",
-    SvgSerializeAllocations => "svg_serialize_allocations",
-    SvgSerializeAllocatedBytes => "svg_serialize_allocated_bytes",
-    SvgParseCalls => "svg_parse_calls",
-    SvgParseNs => "svg_parse_ns",
-    SvgParseAllocations => "svg_parse_allocations",
-    SvgParseAllocatedBytes => "svg_parse_allocated_bytes",
-    SvgRenderCalls => "svg_render_calls",
-    SvgRenderPixels => "svg_render_pixels",
-    SvgRenderNs => "svg_render_ns",
-    SvgRenderAllocations => "svg_render_allocations",
-    SvgRenderAllocatedBytes => "svg_render_allocated_bytes",
-    SvgRasterCacheHits => "svg_raster_cache_hits",
-    SvgRasterCacheMisses => "svg_raster_cache_misses",
-    ImageDecodes => "image_decodes",
-    StyleSharingHits => "style_sharing_hits",
-    ElementSharingHits => "element_sharing_hits",
-    MaterializedSharingHits => "materialized_sharing_hits",
-    StyleGroupClones => "style_group_clones",
-    StyleGroupCloneBytes => "style_group_clone_bytes",
-    ComputedClones => "computed_clones",
-    ComputedCloneBytes => "computed_clone_bytes",
-    InheritedStyleClones => "inherited_style_clones",
-    InheritedStyleCloneBytes => "inherited_style_clone_bytes",
-    GradientRasters => "gradient_rasters",
-    GradientRasterPixels => "gradient_raster_pixels",
-    RoundedMaskRasters => "rounded_mask_rasters",
-    TextPositionQueries => "text_position_queries",
-    TextPositionSteps => "text_position_steps",
-    TextPositionBuildBytes => "text_position_build_bytes",
-    MulticolProbes => "multicol_probes",
-    MulticolChildLayouts => "multicol_child_layouts",
-    MulticolTrialRestores => "multicol_trial_restores",
-    FloatChildBuilds => "float_child_builds",
-    FloatChildLayouts => "float_child_layouts",
-    FloatIntrinsicQueries => "float_intrinsic_queries",
-    FloatPlans => "float_plans",
-    MulticolChildLayoutNs => "multicol_child_layout_ns",
-    MulticolBalanceNs => "multicol_balance_ns",
-    MulticolNumericRejected => "multicol_numeric_rejected",
-    SpannerMeasureReuses => "spanner_measure_reuses",
-    SpannerRowReuses => "spanner_row_reuses",
-    MulticolMeasureReuses => "multicol_measure_reuses",
-    SpannerMeasureAdoptions => "spanner_measure_adoptions",
-    BandProbeCalls => "band_probe_calls",
-    BandProbeBuildNs => "band_probe_build_ns",
-    BandProbeLayoutNs => "band_probe_layout_ns",
-    BandIntrinsicCalls => "band_intrinsic_calls",
-    BandIntrinsicBuildNs => "band_intrinsic_build_ns",
-    BandIntrinsicLayoutNs => "band_intrinsic_layout_ns",
-    MeasureCacheHits => "measure_cache_hits",
-    MeasureCacheMisses => "measure_cache_misses",
-    LayoutCacheHits => "layout_cache_hits",
-    LayoutCacheMisses => "layout_cache_misses",
-    PaintCacheHits => "paint_cache_hits",
-    PaintCacheMisses => "paint_cache_misses",
-    ResourceCacheHits => "resource_cache_hits",
-    ResourceCacheMisses => "resource_cache_misses",
-    RebuiltNodes => "rebuilt_nodes",
-    FullTreeWalks => "full_tree_walks",
-    TreeNodesVisited => "tree_nodes_visited",
-    SubtreeQueries => "subtree_queries",
-    SubtreeNodesVisited => "subtree_nodes_visited",
-    StyleMatchAttempts => "style_match_attempts",
-    ParagraphAtomQueries => "paragraph_atom_queries",
-    ParagraphAtomSteps => "paragraph_atom_steps",
-    ParagraphRubyQueries => "paragraph_ruby_queries",
-    ParagraphRubySteps => "paragraph_ruby_steps",
-    ParagraphAdvanceMoves => "paragraph_advance_moves",
-    ParagraphLineQueries => "paragraph_line_queries",
-    ParagraphLineSteps => "paragraph_line_steps",
-    ParagraphSpacerQueries => "paragraph_spacer_queries",
-    ParagraphSpacerSteps => "paragraph_spacer_steps",
-    ParagraphsKept => "paragraphs_kept", ParagraphsResumed => "paragraphs_resumed",
-    KeptAtomsBuilt => "kept_atoms_built", SheetsParsed => "sheets_parsed",
-});
+#[path = "counters.rs"]
+mod counters;
+pub use counters::Counter;
 vocabulary!(Phase {
     HostResources => "host_resources", Parse => "parse", Style => "style",
     DocumentOther => "document_other", BuildElements => "build_elements",
@@ -132,7 +62,13 @@ struct Totals {
     observer: Option<Arc<dyn Fn(Phase) + Send + Sync>>,
     /// Наносекунды внутри observer ([observed]).
     observed_ns: AtomicU64,
+    /// Time of the self-timed intervals nested in the open one, ns (`timer::SelfTimer`).
+    nested_ns: AtomicU64,
     allocations: Option<fn() -> (u64, u64)>,
+    /// Layout units seen by [inputs::repeat].
+    inputs: std::sync::Mutex<inputs::Inputs>,
+    /// Detached style groups by write location ([sites::clone_site]).
+    sites: std::sync::Mutex<sites::Sites>,
 }
 struct Collector(Arc<Totals>);
 // Dispatch С…СЂР°РЅРёС‚ РѕР±Р»Р°СЃС‚СЊ РЅР°Р±Р»СЋРґРµРЅРёСЏ Рё РІРѕСЃСЃС‚Р°РЅР°РІР»РёРІР°РµС‚ РїСЂРµРґС‹РґСѓС‰РµРіРѕ РїРѕРґРїРёСЃС‡РёРєР°.
@@ -177,7 +113,10 @@ impl Session {
             counts: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             observer,
             observed_ns: AtomicU64::new(0),
+            nested_ns: AtomicU64::new(0),
             allocations,
+            inputs: Default::default(),
+            sites: Default::default(),
         });
         let dispatch = Dispatch::new(Collector(totals.clone()));
         Self {

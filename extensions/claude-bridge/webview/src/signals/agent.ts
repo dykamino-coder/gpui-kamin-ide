@@ -1,71 +1,239 @@
-// Agent engine state for the model selector: the user's main agent, the GPT
-// list the server's codex reports and the shared ChatGPT account state.
-import { signal } from '@preact/signals'
-import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineAuthState } from '../../shared/types'
+// Agent engine state for the chat's menus: the registered engines as the
+// server describes them, each engine's model list and sign-in state, and the
+// user's main agent. Nothing here names an engine: the server's registry
+// (agent:preferences `engines`) is the one list, KNOWN_ENGINES only stands in
+// for a server that does not send it yet.
+import { batch, computed, signal } from '@preact/signals'
+import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
+import { reconnectNonce } from './connection'
+import { FALLBACK_MODELS } from '../lib/model-options'
+import { lastModelNames, rememberModelNames, withPastNames } from './model-names'
+export { keepModelNames, lastModelNames, type NamedModel, type ModelNames } from './model-names'
+import {
+  isAgentEngine,
+  KNOWN_ENGINES,
+  LEGACY_ENGINE,
+  LEGACY_MODEL_REQUESTS,
+  undescribedEngine,
+  type AgentEngine,
+  type AgentEngineInfo,
+  type DescribedEngineInfo,
+  type AgentPreferencesPayload,
+  type CodexAccountInfo,
+  type CodexModelInfo,
+  type CodexModelsPayload,
+  type EngineAuthState,
+  type EngineModelsPayload,
+  type TabInfo,
+} from '@kamin/bridge-contracts/types'
 
 /** Main agent for new chats; the server stores it per token (agent:preferences). */
-export const defaultEngine = signal<AgentEngine>('claude')
+export const defaultEngine = signal<AgentEngine>(LEGACY_ENGINE)
 
-/** Last GPT list + account reply; null until the selector first asks. */
-export const codexCatalog = signal<CodexModelsPayload | null>(null)
+/** The registered engines, in the server's order. */
+export const engines = signal<readonly AgentEngineInfo[]>(KNOWN_ENGINES)
 
-/** A GPT list request is in flight. */
-export const codexCatalogLoading = signal(false)
-
-export function receiveCodexModels(payload: CodexModelsPayload): void {
-  codexCatalog.value = { ...payload, models: Array.isArray(payload.models) ? payload.models : [] }
-  codexCatalogLoading.value = false
+/** The description of `engine`: the server's, over what an older server left
+ *  out of a known engine's. Data that names no engine is the legacy engine's;
+ *  an engine nobody described yet has its id and no traits — never another's. */
+export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): DescribedEngineInfo {
+  const id = isAgentEngine(engine) ? engine : LEGACY_ENGINE
+  const current = list.find((info) => info.id === id)
+  const known = KNOWN_ENGINES.find((info) => info.id === id)
+  if (!current) return known ?? undescribedEngine(id)
+  if (!known) return { ...current, slashCommands: current.slashCommands ?? [] }
+  return { ...known, ...current, slashCommands: current.slashCommands ?? known.slashCommands }
 }
 
-/** A codex chat was refused for a missing ChatGPT sign-in: show it in the selector. */
-export function receiveCodexAuth(account: CodexAccountInfo): void {
-  codexCatalog.value = { ...(codexCatalog.value ?? { models: [] }), account }
+/** Last engine:models reply per engine; absent until the selector first asks. */
+export const engineCatalogs = signal<Partial<Record<AgentEngine, EngineModelsPayload>>>({})
+
+/** The entries that name `engine`'s models: its current list first, then the
+ *  last one it reported. For naming only; the selector offers the current list. */
+export function namingModels(engine: AgentEngine): readonly CodexModelInfo[] {
+  return labels.value.get(engine) ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])
+}
+
+const labels = computed(() => {
+  const lists = engineCatalogs.value
+  const saved = lastModelNames.value
+  const result = new Map<AgentEngine, readonly CodexModelInfo[]>()
+  for (const engine of new Set([...Object.keys(lists), ...Object.keys(saved)] as AgentEngine[])) {
+    const names = withPastNames(lists[engine]?.models ?? [], saved[engine])
+    result.set(engine, (engine === LEGACY_ENGINE ? [...names, ...FALLBACK_MODELS] : names) as readonly CodexModelInfo[])
+  }
+  return result
+})
+
+/** Engines whose list was asked for and has not come back yet. */
+export const catalogsLoading = signal<ReadonlySet<AgentEngine>>(new Set())
+
+/** How long a list request may stay unanswered before the selector says so. */
+export const CATALOG_REPLY_MS = 15_000
+const catalogTimers = new Map<AgentEngine, { timer: ReturnType<typeof setTimeout>; tabId?: string; nonce: number }>()
+
+/** A request can serve another tab while its sending socket is alive. */
+export function orphanedCatalogs(tabs: readonly TabInfo[]): AgentEngine[] {
+  const lost: AgentEngine[] = []
+  for (const engine of catalogsLoading.value) {
+    const pending = catalogTimers.get(engine)
+    if (!pending) continue
+    if (pending.nonce !== reconnectNonce.value ||
+        (pending.tabId && !tabs.some(t => t.id === pending.tabId && t.status === 'connected'))) lost.push(engine)
+  }
+  return lost
+}
+
+export function releaseCatalogs(lost: readonly AgentEngine[]): void {
+  if (!lost.length) return
+  const loading = new Set(catalogsLoading.peek())
+  for (const id of lost) {
+    clearTimeout(catalogTimers.get(id)?.timer)
+    catalogTimers.delete(id)
+    loading.delete(id)
+  }
+  catalogsLoading.value = loading
+}
+
+/** A list request left: loading until its reply, or until `timeoutMs` passes
+ *  without one (a dropped socket, a server that ignores it). Then loading ends;
+ *  an engine with no list yet shows why, one with a list keeps it. Opening the
+ *  menu asks again, and a late reply still lands. */
+export function requestingCatalog(engine: AgentEngine, timeoutMs = CATALOG_REPLY_MS, tabId?: string): void {
+  clearTimeout(catalogTimers.get(engine)?.timer)
+  const timer = setTimeout(() => {
+    catalogTimers.delete(engine)
+    if (!catalogsLoading.value.has(engine)) return
+    const loading = new Set(catalogsLoading.value)
+    loading.delete(engine)
+    catalogsLoading.value = loading
+    const catalog = engineCatalogs.value[engine]
+    if (catalog?.models.length) return
+    engineCatalogs.value = {
+      ...engineCatalogs.value,
+      [engine]: {
+        ...(catalog ?? { engine, models: [] }),
+        error: `${engineInfo(engine).name} did not send its models. Open this menu again to retry.`,
+      },
+    }
+  }, timeoutMs)
+  catalogTimers.set(engine, { timer, tabId, nonce: reconnectNonce.peek() })
+  catalogsLoading.value = new Set([...catalogsLoading.peek(), engine])
+}
+
+export function receiveEngineModels(payload: EngineModelsPayload): void {
+  const engine = payload.engine
+  if (!isAgentEngine(engine)) return
+  const models = Array.isArray(payload.models) ? payload.models : []
+  batch(() => {
+    if (catalogTimers.has(engine)) releaseCatalogs([engine])
+    rememberModelNames(engine, models)
+    engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: { ...payload, models } }
+  })
+}
+
+/** A chat on `engine` was refused for a missing sign-in: show it in the selector. */
+export function receiveEngineAccount(engine: unknown, account: CodexAccountInfo): void {
+  if (!isAgentEngine(engine) || typeof account?.loggedIn !== 'boolean') return
+  const catalog = engineCatalogs.value[engine] ?? { engine, models: [] }
+  const reason = account.loggedIn ? null : accountReason(engine, account)
+  batch(() => {
+    const auth = engineAuth.value
+    if (auth) engineAuth.value = { ...auth, [engine]: { loggedIn: account.loggedIn, reason } }
+    engineCatalogs.value = { ...engineCatalogs.value, [engine]: { ...catalog, signedOut: reason } }
+  })
+}
+
+function accountReason(engine: AgentEngine, account: CodexAccountInfo): string {
+  return (
+    (typeof account.error?.message === 'string' && account.error.message.trim()) ||
+    `${engineInfo(engine).name} is not signed in. An administrator signs in from the Bridge dashboard.`
+  )
 }
 
 /** Which engines the server is signed in to; null until the server says. */
 export const engineAuth = signal<EngineAuthState | null>(null)
 
-export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
-  if (data.defaultEngine === 'claude' || data.defaultEngine === 'codex') defaultEngine.value = data.defaultEngine
-  if (data.auth?.claude && data.auth?.codex) engineAuth.value = data.auth
+/** Whether the tab's server sends its engine registry and so answers
+ *  engine:models: false for a server older than both (it ignores engine:models
+ *  and still lists ChatGPT models by codex:models); null until its first
+ *  agent:preferences, which every server sends when a chat connects. */
+export const serverListsEngines = signal<boolean | null>(null)
+
+/** How the selector asks the tab's server for `engine`'s models: by
+ *  engine:models, by the old protocol's own request, or not at all (an old
+ *  server has no list for it). Unknown server: engine:models. */
+export function catalogRequest(engine: AgentEngine): 'engine:models' | 'codex:models' | null {
+  if (serverListsEngines.value !== false) return 'engine:models'
+  return LEGACY_MODEL_REQUESTS[engine] ?? null
 }
 
-const ENGINE_NAME: Record<AgentEngine, string> = { claude: 'Claude', codex: 'ChatGPT' }
+/** The old protocol's codex:models reply, kept as that engine's list. */
+export function receiveLegacyModels(data: CodexModelsPayload): void {
+  for (const engine of Object.keys(LEGACY_MODEL_REQUESTS) as AgentEngine[]) {
+    if (LEGACY_MODEL_REQUESTS[engine] !== 'codex:models') continue
+    const account = data.account
+    receiveEngineModels({
+      engine,
+      models: Array.isArray(data.models) ? data.models : [],
+      unavailable: data.unavailable ?? null,
+      signedOut: account && !account.loggedIn ? accountReason(engine, account) : null,
+      ...(data.error ? { error: data.error.message } : {}),
+    })
+  }
+}
+
+export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
+  batch(() => {
+    const support = registrySupport(data)
+    if (support !== null) serverListsEngines.value = support
+    if (isAgentEngine(data.defaultEngine)) defaultEngine.value = data.defaultEngine
+    if (Array.isArray(data.engines)) engines.value = data.engines.filter((info) => isAgentEngine(info?.id))
+    if (data.auth && typeof data.auth === 'object') engineAuth.value = data.auth
+  })
+}
+
+/** The engines the selector offers: the registry, less an engine an older
+ *  server neither signs in nor lists (it would only be an empty group). */
+export const offeredEngines = computed(() => {
+  const auth = engineAuth.value
+  return engines.value.filter((info) => !auth || auth[info.id] !== undefined || engineCatalogs.value[info.id])
+})
 
 /** Why chats on `engine` cannot run on this server, or null when they can
  *  (or the state is not known yet — nothing is disabled on a guess). */
-export function engineBlock(engine: AgentEngine, auth: EngineAuthState | null, catalog: CodexModelsPayload | null): string | null {
-  if (engine === 'codex' && catalog?.unavailable) return `ChatGPT is unavailable: ${catalog.unavailable}`
-  // The live push (agent:preferences) is newer than the last GPT list reply.
+export function engineBlock(
+  engine: AgentEngine,
+  auth: EngineAuthState | null,
+  catalog: EngineModelsPayload | undefined,
+): string | null {
+  const name = engineInfo(engine).name
+  if (catalog?.unavailable) return `${name} is unavailable: ${catalog.unavailable}`
+  // The live push (preferences or account) is newer than the last list reply.
   const state = auth?.[engine]
-  if (state?.loggedIn === false) return state.reason ?? `${ENGINE_NAME[engine]} is not signed in on this Bridge server.`
+  if (state?.loggedIn === false) return state.reason ?? `${name} is not signed in on this Bridge server.`
   if (state?.loggedIn === true) return null
-  if (engine === 'codex' && catalog?.account && !catalog.account.loggedIn) return codexNotice(catalog)
-  return null
+  return catalog?.signedOut ?? null
 }
 
-/** Neither engine can run chats: one line pointing at the dashboard. */
-export const NO_ENGINE_NOTICE = 'Neither Claude nor ChatGPT is signed in on this Bridge server. Sign in from the Bridge dashboard.'
+/** No engine can run chats: one line pointing at the dashboard. */
+export function noEngineNotice(names: readonly string[]): string {
+  const list =
+    names.length < 2
+      ? (names[0] ?? 'No agent')
+      : names.length === 2
+        ? `Neither ${names[0]} nor ${names[1]}`
+        : `None of ${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+  const verb = names.length < 2 ? 'is not' : 'is'
+  return `${list} ${verb} signed in on this Bridge server. Sign in from the Bridge dashboard.`
+}
 
 /** The Bridge dashboard of the server behind `serverUrl` (ws(s)://host/ws/session). */
 export function dashboardUrl(serverUrl: string): string {
-  const base = serverUrl.trim().replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/ws\/session\/?$/, '').replace(/\/+$/, '')
+  const base = serverUrl
+    .trim()
+    .replace(/^ws(s?):\/\//i, 'http$1://')
+    .replace(/\/ws\/session\/?$/, '')
+    .replace(/\/+$/, '')
   return `${base}/ui`
-}
-
-/** The server has no working codex: GPT chats cannot be opened at all. */
-export function codexUnavailable(catalog: CodexModelsPayload | null): boolean {
-  return Boolean(catalog?.unavailable)
-}
-
-/** One line telling the user why GPT chats cannot answer, or null when they can. */
-export function codexNotice(catalog: CodexModelsPayload | null): string | null {
-  if (!catalog) return null
-  if (catalog.unavailable) return `ChatGPT is unavailable: ${catalog.unavailable}`
-  if (catalog.error) return catalog.error.message
-  const account = catalog.account
-  if (account && !account.loggedIn) {
-    return account.error?.message ?? 'ChatGPT is not signed in. An administrator signs in from the Bridge dashboard.'
-  }
-  return null
 }

@@ -1,0 +1,93 @@
+import type { PermissionState } from '@kamin/bridge-client/protocol'
+import type { ConnectionState } from './connection-types.js'
+import type { ConnectionRefusal } from './connection-types.js'
+import type { AgentEngine } from './engine-types.js'
+import type { CodexModelInfo } from './engine-types.js'
+import type { ConnectionConfig } from './connection-types.js'
+
+// Tab info for sidebar rendering
+export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dontAsk' | 'bypassPermissions'
+
+export interface TabInfo extends PermissionState {
+  /** Restored chat that shows history but has no CLI attached until the user acts in it. */
+  dormant?: boolean
+  /** Policy enforced by this tab's workspace host for incoming tool calls. */
+  workspacePermission?: WorkspacePermissionMode
+  /** Saved unified choice: its engine half is what a refused change retries. */
+  permissionSelection?: {
+    workspace: WorkspacePermissionMode
+    engine?: WorkspacePermissionMode
+    origin: 'manual' | 'default'
+  }
+  /** A Console choice the engine has not run yet: neither layer has changed. */
+  permissionPending?: boolean
+  id: string
+  cwd: string
+  label: string // "#1", "#2", etc.
+  folderName: string // basename(cwd) for grouping
+  createdAt: string // ISO timestamp
+  status: ConnectionState['status']
+  connectionAuthority: string
+  connectionAuthorityGeneration: number
+  connectionAuthoritySequence: number
+  connectionRevision: number
+  /** The server's input budget for this chat (ConnectionState.inputBytes). */
+  inputBytes?: number
+  error?: string
+  resumeNotFound?: boolean
+  /** Mirrored from the tab's ConnectionState so the header can count down to a
+   *  pending reconnect (see ConnectionStatusBadge). */
+  nextRetryAt?: number
+  retryAttempt?: number
+  transportFailure?: ConnectionState['transportFailure']
+  refusal?: ConnectionRefusal
+  workspaceSyncFailed?: boolean
+  effort?: string // current effort level (high, low, medium, default)
+  model?: string // current model (opus, sonnet, haiku)
+  /** The chat's agent (absent from older hosts → Claude). */
+  engine?: AgentEngine
+  sessionTitle?: string // auto-generated topic ("Fix auth bug")
+  conversationId?: string // CLI conversation UUID (for resume dedup)
+  sessionId?: string // server-side PTY session ID
+  settingsDir?: string // server-side settings directory path
+  pinned?: boolean // user-pinned tab (persisted per-token)
+}
+
+export interface PersistedTabState {
+  engine?: AgentEngine
+  id: string
+  title: string
+  cwd: string
+  conversationId?: string
+  pinned: boolean
+  order: number
+  /** Position in the top TabsBar strip (linear, ignores folder grouping).
+   *  -1 = not placed in strip order yet (fresh tab, falls to the end). */
+  topOrder?: number
+}
+
+export interface LayoutState {
+  sidebarWidth?: number
+  sidebarWidthRatio?: number
+  filePanelVisible?: boolean
+  filePanelWidth?: number
+  filePanelWidthRatio?: number
+  filePanelBottomVisible?: boolean
+  filePanelSplit?: number
+  /** How a turn's intermediate steps show (signals/turn-steps.ts). */
+  turnSteps?: 'folded' | 'expanded'
+  engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
+}
+
+/** A page's start in one reply: the reads that gate its first screen. */
+export interface StartState {
+  layout?: LayoutState
+  config: ConnectionConfig
+  tabs: TabInfo[]
+  /** Saved pins and order; null when they could not be read. */
+  persisted: PersistedTabState[] | null
+  activeTabId: string | null
+  /** The chat's tab whose history the host sends right behind this reply:
+   *  the page does not ask for it again. */
+  replayingTabId?: string | null
+}

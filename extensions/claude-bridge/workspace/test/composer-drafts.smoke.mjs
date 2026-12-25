@@ -1,9 +1,11 @@
 // Production composer, реальный shared host и диск; upstream синтетический.
 import './linux-browser-only.mjs'
+import { openFilePicker } from '../acceptance/attachments-settings.mjs'
+import { waitForHost } from './fixtures/host-read.mjs'
+import { fixtureEvidence, writeFixture } from '../acceptance/fixture-evidence.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
@@ -32,24 +34,13 @@ test('composer drafts survive zero pages and host restart, isolate sessions and 
   async function open() {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
-    page.on('pageerror', error => {
-      if (error.message !== 'Unsupported workspace invoke: get-editor-selection') errors.push(error.message)
-    })
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    page.on('pageerror', error => errors.push(error.message))
+    await fixture.openPage(page)
+    assert.equal(await page.evaluate(() => window.kaminBridge.invoke('get-editor-selection')), null)
+    assert.equal(await page.locator('.browser-notice.level-error').count(), 0)
     return page
   }
-  async function waitRead(page, predicate, arg) {
-    const deadline = Date.now() + 15000
-    while (!await page.evaluate(predicate, arg)) {
-      assert.ok(Date.now() < deadline, 'Host draft condition timed out')
-      await sleep(50)
-    }
-  }
+  const waitRead = (page, predicate, arg) => waitForHost(page, 15000, predicate, arg)
   async function saved(page, text) {
     await page.waitForFunction(expected => document.querySelector('#prompt-input')?.value === expected, text)
     await page.locator('[data-workspace-draft="saved"]').waitFor()
@@ -67,7 +58,7 @@ test('composer drafts survive zero pages and host restart, isolate sessions and 
   await saved(a, 'Unsent durable composer draft')
   const b = await open()
   await saved(b, 'Unsent durable composer draft')
-  await a.locator('.attach-btn').click()
+  await openFilePicker(a)
   await a.getByLabel('Attachments', { exact: true }).setInputFiles({ name: 'draft-proof.txt', mimeType: 'text/plain', buffer: Buffer.from('persistent attachment bytes') })
   await a.getByRole('button', { name: 'Upload', exact: true }).click()
   await a.locator('.attachment-item').filter({ hasText: 'draft-proof.txt' }).waitFor()
@@ -124,4 +115,46 @@ test('composer drafts survive zero pages and host restart, isolate sessions and 
   assert.equal(await a.locator('.attachment-item').count(), 0)
   assert.equal(fixture.receivedFrames().filter(f => f.type === 'session:submitText').length, before + 1)
   assert.deepEqual(errors, [])
+})
+
+test('a refused deletion keeps the open browser draft available for retry', { timeout: 30000 }, async t => {
+  const requests = []
+  const fixture = await previewFixture(t, { conversations: true, onDelete(req, res) {
+    requests.push(req.url)
+    const refuse = requests.length === 1
+    res.writeHead(refuse ? 409 : 200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(refuse ? { error: 'Conversation busy', code: 'active' } : { ok: true }))
+  } })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  await fixture.openPage(page)
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  const prompt = page.locator('#prompt-input')
+  await prompt.fill('Keep this text')
+  await page.locator('[data-workspace-draft="saved"]').waitFor()
+  const tabs = () => page.evaluate(() => window.kaminBridge.listTabs())
+  const remove = async () => {
+    await page.locator('.session-title').click()
+    await page.locator('.delete-session').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete session' }).click()
+  }
+  const evidence = fixtureEvidence('composer-drafts', {
+    retry: { ids: ['api:deleteSessionData', 'invoke:session:delete-data'],
+      assertion: 'Browser reports refusal and retains the draft until a confirmed retry deletes the same conversation' },
+  })
+  await evidence.prove('retry', async () => {
+    await remove()
+    await page.getByText('Conversation busy', { exact: false }).first().waitFor()
+    const [tab] = await tabs()
+    assert.ok(tab.conversationId)
+    assert.equal(await prompt.inputValue(), 'Keep this text')
+    assert.equal(requests.length, 1)
+    await remove()
+    await prompt.waitFor({ state: 'detached' })
+    assert.deepEqual(await tabs(), [])
+    assert.deepEqual(requests, Array(2).fill('/api/conversations/' + tab.conversationId))
+  })
+  await writeFixture(t, browser, 'session-delete', { kind: 'partial-session-delete-execution', checks: evidence.finish() })
 })

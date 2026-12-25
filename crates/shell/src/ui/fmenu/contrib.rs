@@ -1,10 +1,8 @@
 //! Пункты меню от расширений.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
-use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+use crate::events::ShellEvent;
 use crate::ui::fmenu::items::{divider, icon_slot};
 use crate::ui::fmenu::model::ContribMenuItem;
 use crate::ui::fmenu::model::{group_key, when_allows};
@@ -55,7 +53,7 @@ pub(crate) fn contributed_items(
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                // `onClick`, как и у встроенных пунктов (ревью ц.25)
+                // `onClick`, как и у встроенных пунктов
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     let command = command.clone();
@@ -63,18 +61,15 @@ pub(crate) fn contributed_items(
                         "$mid": 1, "scheme": "file",
                         "fsPath": path.replace('/', "\\"),
                     });
-                    std::thread::spawn(move || {
-                        if let Some(cl) = crate::host_link::client() {
-                            let _ = cl.request(
-                                "kamin:command:execute",
-                                vec![
-                                    serde_json::json!(command),
-                                    arg.clone(),
-                                    serde_json::json!([arg]),
-                                ],
-                            );
-                        }
-                    });
+                    let _ = tx.try_send(ShellEvent::HostRpc(
+                        "kamin:command:execute",
+                        vec![
+                            serde_json::json!(command),
+                            arg.clone(),
+                            serde_json::json!([arg]),
+                        ],
+                        None,
+                    ));
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 })
                 .child(icon_slot("", false, p))

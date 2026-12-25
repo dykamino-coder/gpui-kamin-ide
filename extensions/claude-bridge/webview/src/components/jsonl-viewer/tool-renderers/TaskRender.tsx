@@ -19,16 +19,16 @@ export function TaskCreateRender({ input }: { input: { subject?: string; descrip
       <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--tint-purple-soft);border:1px solid var(--tint-purple-border);border-radius:var(--radius-xs)">
         <i class="fa-regular fa-square" style="color:var(--accent-purple);font-size: var(--fs-md);flex-shrink:0" />
         <div style="flex:1;min-width:0">
-          <div style="font-size:12px;color:var(--text-primary);font-weight:600;line-height:1.3">
+          <div style="font-size:var(--fs-sm);color:var(--text-primary);font-weight:600;line-height:1.3">
             {input.subject || <span style="color:var(--text-disabled);font-style:italic">(no subject)</span>}
           </div>
           {input.description && (
-            <div style="font-size:11px;color:var(--text-secondary);line-height:1.4;margin-top:4px">
+            <div style="font-size:var(--fs-xs);color:var(--text-secondary);line-height:1.4;margin-top:4px">
               {input.description}
             </div>
           )}
           {input.activeForm && input.activeForm !== input.subject && (
-            <div style="font-size:10px;color:var(--text-muted);font-style:italic;margin-top:4px">
+            <div style="font-size:var(--fs-xs);color:var(--text-muted);font-style:italic;margin-top:4px">
               → {input.activeForm}
             </div>
           )}
@@ -60,10 +60,10 @@ export function TaskUpdateRender({ input }: { input: { taskId?: string; status?:
     <div style="padding:4px 0">
       <div style={`display:flex;align-items:center;gap:10px;padding:6px 12px;background:${fill};border:1px solid ${stroke};border-radius:var(--radius-xs)`}>
         <i class={icon} style={`color:${color};font-size:13px;flex-shrink:0`} />
-        <div style="flex:1;min-width:0;font-size:12px;color:var(--text-secondary)">
+        <div style="flex:1;min-width:0;font-size:var(--fs-sm);color:var(--text-secondary)">
           Task <span style="font-family:var(--font-mono);color:var(--text-primary);font-weight:600">#{input.taskId ?? '?'}</span>
           <span style="margin:0 6px;color:var(--text-muted)">→</span>
-          <span style={`color:${color};font-weight:600;text-transform:uppercase;letter-spacing:0.03em;font-size:10px`}>{label}</span>
+          <span style={`color:${color};font-weight:600;text-transform:uppercase;letter-spacing:0.03em;font-size:var(--fs-xs)`}>{label}</span>
         </div>
       </div>
     </div>

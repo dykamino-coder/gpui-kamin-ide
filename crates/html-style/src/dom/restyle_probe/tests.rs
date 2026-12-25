@@ -1,6 +1,7 @@
 //! The kept `:has()` marks of a build.
 
 use super::*;
+use crate::style::select::has::mark_has;
 
 /// The marks a build leaves to its cache are those a first probe would
 /// make; a page without `:has()` leaves none.
@@ -27,7 +28,7 @@ fn a_build_leaves_its_has_marks_to_the_cache() {
         };
         let mut kept = TreeIndex::new(values.clone(), false);
         kept.put_has(has);
-        let mut fresh = TreeIndex::new(values.clone(), false);
+        let mut fresh = TreeIndex::new(values, false);
         mark_has(
             &input.dom.document,
             &probe.has_args,

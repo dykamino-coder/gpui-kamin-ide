@@ -27,12 +27,19 @@ pub(super) async fn check(steps: StepFrames, report: &mut Value, run: Run<'_, '_
     let mut failures = Vec::new();
     for index in checked {
         let step = &steps[index];
+        super::animation::prepare(cx, window, args, index + 1)?;
         let offset = step.offset;
         window.update(cx, |view, _, _| view.fresh_scroll = Some(offset))?;
         sample(cx, window, fonts, args, Step::Cold(None), capture, luid).await?;
         // The open's first frame lays the root out before it knows its own
         // scrollbars and draws again: the reference is the frame the open
         // settles on, as scroll mode settles the load before its steps.
+        super::memory::before_phase(cx, capture, args).await?;
+        // Initial scrollbar discovery can clamp a pre-layout offset to zero.
+        // Set the reference offset after that discovery, outside timed samples,
+        // and settle its frame before demanding a replay-only reference.
+        window.update(cx, |view, _, _| view.doc.set_root_scroll_offset(offset))?;
+        sample(cx, window, fonts, args, Step::Warm, capture, luid).await?;
         super::memory::before_phase(cx, capture, args).await?;
         let before = window.read_with(cx, |view, _| view.doc.retained_frames())?;
         let (_, fresh, _) = sample(cx, window, fonts, args, Step::Warm, capture, luid).await?;

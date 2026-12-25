@@ -1,0 +1,48 @@
+/* Keep the model and time on one line even in the narrow IDE sidebar.
+   Side rules take only spare space. Longer notices can wrap within a group. */
+.jsonl-entry.system-divider,
+.jsonl-entry.hook-summary {
+  margin: var(--space-2) clamp(0px, 20% - 64px, 40px);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.jsonl-entry.system-divider,
+.hook-summary .hook-summary-line {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 2%, 10px);
+  padding: 6px clamp(0px, 5% - 10px, 12px);
+}
+.system-divider::before,
+.system-divider::after {
+  content: '';
+  flex: 1 0 0;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent);
+}
+.system-divider > svg { flex: none; }
+.system-divider-model {
+  color: var(--text-secondary);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.system-divider-time,
+.hook-summary-time {
+  flex: none;
+  white-space: nowrap;
+}
+.system-divider-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

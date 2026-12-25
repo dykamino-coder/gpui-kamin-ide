@@ -1,66 +1,40 @@
 // Visibility/segment/interrupt/skip/api-error collapse helpers extracted
 // from JsonlViewer.tsx (Sprint 5 / Stage E1). Pure functions — no rendering.
 
-import { isInvisibleAssistantEntry, isToolResultEntry, isCaveatOnlyEntry, isVisibleAttachment, NON_RENDERING_ENTRY_TYPES, RENDERABLE_ENTRY_TYPES } from './utils'
+import {
+  groupConsecutiveToolCalls,
+  mergeAssistantEntriesByMessageId,
+  mergeConsecutiveCliEntries,
+  surfaceNarrationThinking,
+  isInvisibleAssistantEntry,
+  isToolResultEntry,
+  NON_RENDERING_ENTRY_TYPES,
+  RENDERABLE_ENTRY_TYPES,
+} from './utils'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
-import { taskNotificationText } from './task-notification'
+import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
+import { systemEntryDraws } from './entry-draws'
 
-export interface CompactSegmentRange { from: number; to: number }
+export interface CompactSegmentRange {
+  from: number
+  to: number
+  /** Rows inside the range that the chat left with /rewind. */
+  left?: ReadonlySet<string>
+}
 
 /** Report each unknown CLI entry type once while keeping it out of render slots. */
 const warnedUnknownTypes = new Set<string>()
 
-/** UUID set of entries that fall in the active segment range. tool_group
- *  synthetics wrap real entries under `_groupEntries`; their own uuid
- *  (`tool-group-<orig>`) is NOT in `currentEntries` so we drop them in by
- *  the wrapped uuids only. */
-export function buildUuidsInRange(
-  entries: JsonlEntryData[],
-  segs: CompactSegmentRange[],
-  segIdx: number,
-): Set<string> | null {
-  if (segs.length === 0) return null
-  const range = segs[segIdx]
-  if (!range) return null
-  const set = new Set<string>()
-  for (let i = range.from; i < range.to; i++) {
-    const u = (entries[i] as any)?.uuid
-    if (typeof u === 'string') set.add(u)
-  }
-  return set
-}
-
-export function inActiveRange(
-  e: JsonlEntryData,
-  uuidsInRange: Set<string> | null,
-  entries: JsonlEntryData[],
-  range: CompactSegmentRange | undefined,
-): boolean {
-  if (!uuidsInRange) return true
-  if (e.type === 'tool_group') {
-    const grp = (e as any)._groupEntries as JsonlEntryData[] | undefined
-    if (Array.isArray(grp)) {
-      for (const g of grp) {
-        const u = (g as any).uuid
-        if (typeof u === 'string' && uuidsInRange.has(u)) return true
-      }
-      return false
-    }
-  }
-  const u = (e as any).uuid
-  if (typeof u === 'string') return uuidsInRange.has(u)
-  // No uuid (legacy/synthetic without group) — fall back to identity
-  // lookup, then to "show" so we don't disappear bona fide entries
-  // silently.
-  const idx = entries.indexOf(e)
-  if (idx >= 0 && range) return idx >= range.from && idx < range.to
-  return true
+// Slice before grouping. Every derived row belongs to this segment, including
+// tools with no UUID. Filter sidechains before a wrapper can erase their marker.
+export function groupChatSegment(entries: JsonlEntryData[]): JsonlEntryData[] {
+  const main = entries.some(e => e.isSidechain) ? entries.filter(e => !e.isSidechain) : entries
+  return groupConsecutiveToolCalls(
+    mergeConsecutiveCliEntries(surfaceNarrationThinking(mergeAssistantEntriesByMessageId(main))),
+  )
 }
 
 export interface VisibilityCtx {
-  uuidsInRange: Set<string> | null
-  range: CompactSegmentRange | undefined
-  entries: JsonlEntryData[]
   toolResults: Map<string, any> | undefined
   isLatestSegment: boolean
   chainUuids: Set<string> | null
@@ -76,16 +50,15 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
   // page reload). Hide them in the main viewer; the Subagent panel can show
   // them separately if needed.
   if (e.__streaming !== undefined) {
-    if ((e as any).isSidechain) return false
+    if (e.isSidechain) return false
     // A SETTLED synthetic turn — the CLI's "No response requested." after a
     // slash command, or an empty/thinking-only turn — must stay hidden even as
     // a streaming stub. Its canonical JSONL twin is filtered at line 98, so
     // surfacing the stub is a ghost bubble: it becomes the chat's visible
     // "last message" while the console (no terminal output for it) still shows
     // the real prior reply, and the two panels disagree. `isInvisibleAssistantEntry`
-    // returns FALSE while `__streaming === true` (utils.ts:173), so a live stream
-    // is never hidden mid-flight — only the settled (`__streaming === false`)
-    // synthetic/empty stub is.
+    // also recognizes exact service responses while streaming, but keeps
+    // live empty stubs visible until their content arrives.
     if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
     return true
   }
@@ -94,8 +67,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
   // (isLatestSegment && chainUuids), но при реплее/не-последнем сегменте
   // chainUuids=null, и sidechain-строки проваливались в основной чат («ответы
   // субагентов в основном чате»). isSidechain от сервера — надёжный маркер.
-  if ((e as { isSidechain?: boolean }).isSidechain) return false
-  if (!inActiveRange(e, ctx.uuidsInRange, ctx.entries, ctx.range)) return false
+  if (e.isSidechain) return false
   // Bookkeeping rows have no rendering path — counting them as "visible" let a
   // run of them eat the whole render window and blank the chat (see the list).
   if (NON_RENDERING_ENTRY_TYPES.has(e.type)) return false
@@ -111,38 +83,21 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     }
     return false
   }
-  if (e.type === 'attachment') return isVisibleAttachment(e)
-  // SYSTEM: mirror SystemEntry's OWN null conditions. There was no system branch
-  // here at all, so `stop_hook_summary` — 928 across a real corpus, 757 in ONE
-  // session — counted as visible while drawing nothing: the same bug as `mode`,
-  // but keyed on `subtype`, which is why NON_RENDERING_ENTRY_TYPES can't catch
-  // it. Note it reads `content`, NOT `message`: no system entry in 1,043 sampled
-  // carries a `message` field, so the `!e.message` gates used elsewhere for this
-  // are testing a field that never exists.
-  if (e.type === 'system') {
-    const sub = (e as { subtype?: string }).subtype
-    // These three draw their own block regardless of content.
-    if (sub === 'compact_boundary' || sub === 'api_error' || sub === 'away_summary') return true
-    if (sub === 'turn_duration') return false // CLI timing bookkeeping
-    const content = (e as { content?: unknown }).content
-    if (typeof content !== 'string' || !content.trim()) return false
-  }
+  if (e.type === 'attachment') return true
+  if (e.type === 'system') return systemEntryDraws(e)
   if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
   // Chain membership — orphans (cancelled prompts, dead /branch siblings)
   // are CLI-hidden, so we hide them too. Entries without uuid fall through.
   if (ctx.isLatestSegment && ctx.chainUuids && (e.type === 'user' || e.type === 'assistant')) {
-    const u = (e as any).uuid
+    const u = e.uuid
     if (typeof u === 'string' && !ctx.chainUuids.has(u)) return false
   }
   if (e.type === 'user') {
-    if (taskNotificationText(e) !== null) return true
-    if ((e as any).isMeta) return false
-    if (isCaveatOnlyEntry(e)) return false
     if (isToolResultEntry(e) && ctx.toolResults && ctx.toolResults.size > 0) {
       const content = e.message?.content
       if (Array.isArray(content)) {
-        const allMerged = content.every((b: any) =>
-          b.type !== 'tool_result' || (b.tool_use_id && ctx.toolResults!.has(b.tool_use_id))
+        const allMerged = content.every(
+          (b) => b.type !== 'tool_result' || (b.tool_use_id && ctx.toolResults!.has(b.tool_use_id)),
         )
         if (allMerged) return false
       }
@@ -152,7 +107,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
 }
 
 export function isApiErrorEntry(e: JsonlEntryData): boolean {
-  return e.type === 'system' && (e as any).subtype === 'api_error'
+  return e.type === 'system' && e.subtype === 'api_error'
 }
 
 function textOfUserEntry(e: JsonlEntryData): string {
@@ -199,9 +154,7 @@ export function buildInterruptSkipFlags(merged: JsonlEntryData[]): {
       if (lastUser) skippedFlags.add(lastUser)
       continue
     }
-    if ((e as any).isMeta) continue
-    if (isCaveatOnlyEntry(e)) continue
-    lastUser = e
+    if (conversationRecordKind(e) === 'human') lastUser = e
   }
   return { interruptFlags, skippedFlags }
 }

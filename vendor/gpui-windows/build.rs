@@ -1,36 +1,43 @@
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 
+// Windows builds ship bytecode even in dev. Non-Windows build hosts can
+// still cross-compile using the existing embedded source compiler at runtime.
+#[cfg(all(windows, debug_assertions))]
+#[path = "src/directx_renderer/shader_compilation.rs"]
+mod debug_shader;
+
 fn main() {
-    #[cfg(target_os = "windows")]
-    {
-        // Compile HLSL shaders
-        #[cfg(not(debug_assertions))]
-        compile_shaders();
+    println!("cargo:rustc-check-cfg=cfg(gpui_baked_shaders)");
+    #[cfg(windows)]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        for file in [
+            "shaders.hlsl",
+            "color_text_raster.hlsl",
+            "alpha_correction.hlsl",
+        ] {
+            println!("cargo:rerun-if-changed=src/{file}");
+        }
+        println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
+        shader_compilation::compile_shaders();
+        println!("cargo:rustc-cfg=gpui_baked_shaders");
     }
 }
 
-#[cfg(all(target_os = "windows", not(debug_assertions)))]
+#[cfg(windows)]
 mod shader_compilation {
-    use std::{
-        fs,
-        io::Write,
-        path::{Path, PathBuf},
-        process::{self, Command},
-    };
+    use std::{fs, path::PathBuf};
+    #[cfg(not(debug_assertions))]
+    use std::{path::Path, process::Command};
 
     pub fn compile_shaders() {
-        let shader_path =
-            PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/shaders.hlsl");
-        let out_dir = std::env::var("OUT_DIR").unwrap();
-
-        println!("cargo:rerun-if-changed={}", shader_path.display());
-
-        // Check if fxc.exe is available
-        let fxc_path = find_fxc_compiler();
-
-        // Define all modules
+        let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        #[cfg(not(debug_assertions))]
+        let fxc = find_fxc_compiler();
+        let mut bindings = String::new();
         let modules = [
             "quad",
+            // KaminIDE patch: analytic-gradient quads, a program of their own
+            "quad_gradient",
             "shadow",
             "path_rasterization",
             "path_sprite",
@@ -44,37 +51,51 @@ mod shader_compilation {
             "clear",
             // KaminIDE patch: group composites blended by the output merger
             "group_tiles",
+            "emoji_rasterization",
         ];
 
-        let rust_binding_path = format!("{}/shaders_bytes.rs", out_dir);
-        if Path::new(&rust_binding_path).exists() {
-            fs::remove_file(&rust_binding_path)
-                .expect("Failed to remove existing Rust binding file");
-        }
         for module in modules {
-            compile_shader_for_module(
-                module,
-                &out_dir,
-                &fxc_path,
-                shader_path.to_str().unwrap(),
-                &rust_binding_path,
-            );
+            for stage in ["vertex", "fragment"] {
+                let entry = format!("{module}_{stage}");
+                let file = out.join(format!("{entry}.dxbc"));
+                let vertex = stage == "vertex";
+                #[cfg(debug_assertions)]
+                {
+                    let bytes = super::debug_shader::compile_shader(module, vertex)
+                        .unwrap_or_else(|error| panic!("{entry}: {error}"));
+                    fs::write(&file, bytes).unwrap();
+                }
+                #[cfg(not(debug_assertions))]
+                {
+                    let source = if module == "emoji_rasterization" {
+                        "src/color_text_raster.hlsl"
+                    } else {
+                        "src/shaders.hlsl"
+                    };
+                    let target = if vertex { "vs_4_1" } else { "ps_4_1" };
+                    let result = Command::new(&fxc)
+                        .args(["/T", target, "/E", &entry, "/Fo"])
+                        .arg(&file)
+                        .args(["/O3", source])
+                        .output()
+                        .expect("Failed to run fxc");
+                    assert!(
+                        result.status.success(),
+                        "{entry}: {}",
+                        String::from_utf8_lossy(&result.stderr)
+                    );
+                }
+                bindings.push_str(&format!(
+                    "const {}_BYTES: &[u8] = include_bytes!(\"{entry}.dxbc\");\n",
+                    entry.to_ascii_uppercase()
+                ));
+            }
         }
-
-        {
-            let shader_path = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
-                .join("src/color_text_raster.hlsl");
-            compile_shader_for_module(
-                "emoji_rasterization",
-                &out_dir,
-                &fxc_path,
-                shader_path.to_str().unwrap(),
-                &rust_binding_path,
-            );
-        }
+        fs::write(out.join("shaders_bytes.rs"), bindings).unwrap();
     }
 
     /// Locate `binary` in the newest installed Windows SDK.
+    #[cfg(not(debug_assertions))]
     pub fn find_latest_windows_sdk_binary(
         binary: &str,
     ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
@@ -105,144 +126,30 @@ mod shader_compilation {
             ))?,
         };
 
-        if let Some(highest_version) = versions.last() {
-            return Ok(Some(
-                install_folder_bin
-                    .join(highest_version)
-                    .join(arch)
-                    .join(binary),
-            ));
-        }
-
-        Ok(None)
+        Ok(versions
+            .into_iter()
+            .rev()
+            .map(|version| install_folder_bin.join(version).join(arch).join(binary))
+            .find(|path| path.is_file()))
     }
 
-    /// You can set the `GPUI_FXC_PATH` environment variable to specify the path to the fxc.exe compiler.
-    fn find_fxc_compiler() -> String {
-        // Check environment variable
-        if let Ok(path) = std::env::var("GPUI_FXC_PATH")
-            && Path::new(&path).exists()
+    #[cfg(not(debug_assertions))]
+    fn find_fxc_compiler() -> PathBuf {
+        if let Some(path) = std::env::var_os("GPUI_FXC_PATH").map(PathBuf::from)
+            && path.is_file()
         {
             return path;
         }
-
-        // Try to find in PATH
-        // NOTE: This has to be `where.exe` on Windows, not `where`, it must be ended with `.exe`
-        if let Ok(output) = std::process::Command::new("where.exe")
-            .arg("fxc.exe")
-            .output()
-            && output.status.success()
+        if let Some(paths) = std::env::var_os("PATH")
+            && let Some(path) = std::env::split_paths(&paths)
+                .map(|dir| dir.join("fxc.exe"))
+                .find(|path| path.is_file())
         {
-            let path = String::from_utf8_lossy(&output.stdout);
-            return path.trim().to_string();
+            return path;
         }
-
-        if let Ok(Some(path)) = find_latest_windows_sdk_binary("fxc.exe") {
-            return path.to_string_lossy().into_owned();
-        }
-
-        panic!("Failed to find fxc.exe");
-    }
-
-    fn compile_shader_for_module(
-        module: &str,
-        out_dir: &str,
-        fxc_path: &str,
-        shader_path: &str,
-        rust_binding_path: &str,
-    ) {
-        // Compile vertex shader
-        let output_file = format!("{}/{}_vs.h", out_dir, module);
-        let const_name = format!("{}_VERTEX_BYTES", module.to_uppercase());
-        compile_shader_impl(
-            fxc_path,
-            &format!("{module}_vertex"),
-            &output_file,
-            &const_name,
-            shader_path,
-            "vs_4_1",
-        );
-        generate_rust_binding(&const_name, &output_file, rust_binding_path);
-
-        // Compile fragment shader
-        let output_file = format!("{}/{}_ps.h", out_dir, module);
-        let const_name = format!("{}_FRAGMENT_BYTES", module.to_uppercase());
-        compile_shader_impl(
-            fxc_path,
-            &format!("{module}_fragment"),
-            &output_file,
-            &const_name,
-            shader_path,
-            "ps_4_1",
-        );
-        generate_rust_binding(&const_name, &output_file, rust_binding_path);
-    }
-
-    fn compile_shader_impl(
-        fxc_path: &str,
-        entry_point: &str,
-        output_path: &str,
-        var_name: &str,
-        shader_path: &str,
-        target: &str,
-    ) {
-        let output = Command::new(fxc_path)
-            .args([
-                "/T",
-                target,
-                "/E",
-                entry_point,
-                "/Fh",
-                output_path,
-                "/Vn",
-                var_name,
-                "/O3",
-                shader_path,
-            ])
-            .output();
-
-        match output {
-            Ok(result) => {
-                if result.status.success() {
-                    return;
-                }
-                println!(
-                    "cargo::error=Shader compilation failed for {}:\n{}",
-                    entry_point,
-                    String::from_utf8_lossy(&result.stderr)
-                );
-                process::exit(1);
-            }
-            Err(e) => {
-                println!("cargo::error=Failed to run fxc for {}: {}", entry_point, e);
-                process::exit(1);
-            }
-        }
-    }
-
-    fn generate_rust_binding(const_name: &str, head_file: &str, output_path: &str) {
-        let header_content = fs::read_to_string(head_file).expect("Failed to read header file");
-        let const_definition = {
-            let global_var_start = header_content.find("const BYTE").unwrap();
-            let global_var = &header_content[global_var_start..];
-            let equal = global_var.find('=').unwrap();
-            global_var[equal + 1..].trim()
-        };
-        let rust_binding = format!(
-            "const {}: &[u8] = &{}\n",
-            const_name,
-            const_definition.replace('{', "[").replace('}', "]")
-        );
-        let mut options = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(output_path)
-            .expect("Failed to open Rust binding file");
-        options
-            .write_all(rust_binding.as_bytes())
-            .expect("Failed to write Rust binding file");
+        find_latest_windows_sdk_binary("fxc.exe")
+            .ok()
+            .flatten()
+            .expect("Failed to find fxc.exe. Set GPUI_FXC_PATH to the SDK compiler.")
     }
 }
-
-#[cfg(all(target_os = "windows", not(debug_assertions)))]
-use shader_compilation::compile_shaders;

@@ -1,0 +1,144 @@
+// IPC handlers: plugin userConfig schema + values (read/write).
+// Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
+
+import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
+import { readJsonObject } from '../../json-settings'
+import { readOwn, writeOwn } from '../../own-files'
+import { installedPluginDir, savedPluginOptions } from '../../plugins/installed'
+import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
+
+function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
+  if (value === undefined || value === null || value === '') return
+  const type = spec.type
+  if (type === 'string' && spec.multiple === true) {
+    if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
+      throw new Error(`${key} must be an array of strings`)
+    }
+    return
+  }
+  if (type === 'boolean' && typeof value !== 'boolean') throw new Error(`${key} must be a boolean`)
+  if (type === 'number') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${key} must be a finite number`)
+    if (typeof spec.min === 'number' && value < spec.min) throw new Error(`${key} must be at least ${spec.min}`)
+    if (typeof spec.max === 'number' && value > spec.max) throw new Error(`${key} must be at most ${spec.max}`)
+  }
+  if (['string', 'directory', 'file'].includes(type) && typeof value !== 'string') {
+    throw new Error(`${key} must be a string`)
+  }
+  const allowed = Array.isArray(spec.enum) ? spec.enum : Array.isArray(spec.options) ? spec.options : null
+  if (allowed && !allowed.some((candidate: unknown) => Object.is(candidate, value))) {
+    throw new Error(`${key} must be one of: ${allowed.map(String).join(', ')}`)
+  }
+}
+
+export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): void {
+  ipcMain.handle('plugins:get-options-schema', async (_event: IpcMainInvokeEvent, pluginId: string) => {
+    if (typeof pluginId !== 'string' || !pluginId.includes('@')) {
+      return { schema: {}, values: {}, sensitiveKeys: [] }
+    }
+    const installPath = installedPluginDir(pluginId)
+    if (!installPath) return { schema: {}, values: {}, sensitiveKeys: [] }
+    const at = pluginId.lastIndexOf('@')
+    const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1))
+    const schema = (manifest?.userConfig && typeof manifest.userConfig === 'object') ? manifest.userConfig : {}
+
+    const sensitiveKeys: string[] = []
+    for (const [k, s] of Object.entries(schema)) {
+      if (s && typeof s === 'object' && (s as any).sensitive === true && !sensitiveKeys.includes(k)) {
+        sensitiveKeys.push(k)
+      }
+    }
+
+    const values = { ...savedPluginOptions(pluginId).options }
+    for (const k of sensitiveKeys) {
+      if (k in values) delete values[k]
+    }
+    return { schema, values, sensitiveKeys }
+  })
+
+  ipcMain.handle('plugins:save-options', async (_event: IpcMainInvokeEvent, pluginId: string, values: Record<string, unknown>) => {
+    if (typeof pluginId !== 'string' || !pluginId.includes('@')) {
+      throw new Error('Invalid pluginId')
+    }
+    if (!values || typeof values !== 'object') throw new Error('Invalid values')
+
+    const installPath = installedPluginDir(pluginId)
+    let schema: Record<string, any> = {}
+    if (installPath) {
+      const at = pluginId.lastIndexOf('@')
+      const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at), pluginId.slice(at + 1))
+      if (manifest.userConfig && typeof manifest.userConfig === 'object') schema = manifest.userConfig
+    }
+
+    for (const key of Object.keys(values)) {
+      if (!Object.prototype.hasOwnProperty.call(schema, key)) throw new Error(`Unknown plugin option: ${key}`)
+      validateOption(key, values[key], schema[key] ?? {})
+    }
+
+    const settings = readOwn('settings')
+    const creds = readOwn('credentials')
+    for (const record of [settings.pluginConfigs, settings.pluginConfigs?.[pluginId], creds.pluginSecrets]) {
+      if (record !== undefined && (!record || typeof record !== 'object' || Array.isArray(record))) {
+        throw new Error('Invalid plugin configuration')
+      }
+    }
+    const { options: existingOptions, secrets: existingSecrets } = savedPluginOptions(pluginId, readJsonObject)
+    for (const [key, spec] of Object.entries(schema)) {
+      if (!spec || typeof spec !== 'object' || spec.required !== true) continue
+      const candidate = Object.prototype.hasOwnProperty.call(values, key)
+        ? values[key]
+        : existingSecrets[key] ?? existingOptions[key] ?? spec.default
+      if (candidate === undefined || candidate === null || candidate === '' || (Array.isArray(candidate) && candidate.length === 0)) {
+        throw new Error(`Required plugin option is missing: ${key}`)
+      }
+      validateOption(key, candidate, spec)
+    }
+
+    if (!settings.pluginConfigs) settings.pluginConfigs = {}
+    if (!settings.pluginConfigs[pluginId]) settings.pluginConfigs[pluginId] = {}
+    const nextOptions: Record<string, unknown> = { ...existingOptions }
+    // Sensitive options belong exclusively in the credential store. Purge
+    // plaintext shadows left by older versions even when this save does not
+    // submit a replacement secret.
+    for (const [key, spec] of Object.entries(schema)) {
+      if (spec?.sensitive === true) delete nextOptions[key]
+    }
+    for (const [key, value] of Object.entries(values)) {
+      if (schema[key]?.sensitive === true) continue
+      if (value === null) delete nextOptions[key]
+      else nextOptions[key] = value
+    }
+    settings.pluginConfigs[pluginId].options = nextOptions
+    if (!creds.pluginSecrets) creds.pluginSecrets = {}
+    const nextSecrets: Record<string, unknown> = { ...existingSecrets }
+    // Migrate a legacy plaintext shadow before purging it from settings. A
+    // blank sensitive input is omitted by the UI and means "keep existing";
+    // losing the only stored value during an unrelated option save would be a
+    // destructive migration. An explicit null still means delete.
+    for (const [key, spec] of Object.entries(schema)) {
+      if (spec?.sensitive !== true) continue
+      if (!Object.prototype.hasOwnProperty.call(values, key)
+          && !Object.prototype.hasOwnProperty.call(nextSecrets, key)
+          && Object.prototype.hasOwnProperty.call(existingOptions, key)) {
+        nextSecrets[key] = existingOptions[key]
+      }
+    }
+    // If a plugin changes an option from sensitive to non-sensitive, a stale
+    // secret must not keep overriding the visible settings value forever.
+    for (const [key, spec] of Object.entries(schema)) {
+      if (spec?.sensitive !== true) delete nextSecrets[key]
+    }
+    for (const [key, value] of Object.entries(values)) {
+      if (schema[key]?.sensitive !== true) continue
+      if (value === null) delete nextSecrets[key]
+      else nextSecrets[key] = value
+    }
+    if (Object.keys(nextSecrets).length > 0) creds.pluginSecrets[pluginId] = nextSecrets
+    else delete creds.pluginSecrets[pluginId]
+    writeOwn('credentials', creds)
+    writeOwn('settings', settings)
+
+    await reloadRuntime()
+    return { ok: true, restartRequired: true }
+  })
+}

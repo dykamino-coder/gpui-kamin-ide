@@ -3,7 +3,10 @@
 //! (pt 12vh, w min640), инпут (border-bottom) + список (name + path справа).
 //! Enter/клик → открыть файл (OpenFile + files-режим). Esc/бэкдроп закрывают.
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
+use crate::file_names::{base_name as basename, dir_name as dirname};
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
 use gpui_component::Sizable as _;
@@ -14,6 +17,8 @@ use kamin_theme::Palette;
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::picker_frame::{self, Style};
+use crate::ui::row_reveal::RowReveal;
 
 const BOX_W: f32 = 640.0;
 pub(crate) const MAX_ROWS: usize = 50;
@@ -25,21 +30,12 @@ pub struct FileHit {
     pub abs: String,
 }
 
-fn basename(rel: &str) -> String {
-    rel.rsplit('/').next().unwrap_or(rel).to_string()
-}
-fn dirname(rel: &str) -> String {
-    match rel.rfind('/') {
-        Some(i) => rel[..i].to_string(),
-        None => String::new(),
-    }
-}
-
 pub(crate) fn hit_row(
     h: &FileHit,
     row_index: usize,
     first: bool,
     light: bool,
+    reveal: &RowReveal,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -61,9 +57,12 @@ pub(crate) fn hit_row(
     };
     let tx = tx.clone();
     let abs = h.abs.clone();
-    // `<li role="option">` без `tabIndex` (`QuickOpen.tsx:109`) — не таб-стоп
+    // Строку можно открыть как из поля поиска, так и отдельным Tab-стопом.
     div()
         .id(SharedString::from(format!("qo-{}", h.abs)))
+        .focus_ring(&format!("qo-{}", h.abs), 4.0, rgba(p.accent_primary))
+        .relative()
+        .when(first, |row| row.child(reveal.marker()))
         .flex()
         .items_baseline()
         .gap(px(m::SPACE_2))
@@ -79,7 +78,7 @@ pub(crate) fn hit_row(
                 let _ = tx.try_send(ShellEvent::OverlayRowHover("qo", row_index));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFile(abs.clone())));
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
             let _ = tx.try_send(ShellEvent::CloseQuickOpen);
@@ -116,17 +115,24 @@ pub fn quick_open(
     light: bool,
     // Текст запроса: пустой не показывает «No matches»
     query: &str,
+    reveal: &RowReveal,
     input: &Entity<InputState>,
     viewport_w: f32,
     viewport_h: f32,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // `--overlay-soft`: тем-зависимый, единый источник
-    let scrim = crate::ui::scrim::soft_literal();
     let tx_close = tx.clone();
-    let tx_key = tx.clone();
-    let active_abs = results.get(active).map(|h| h.abs.clone());
+    let accept = results
+        .get(active)
+        .map(|h| {
+            vec![
+                ShellEvent::Ed(EdEvent::OpenFile(h.abs.clone())),
+                ShellEvent::Ed(EdEvent::SetFileMode("files")),
+                ShellEvent::CloseQuickOpen,
+            ]
+        })
+        .unwrap_or_default();
 
     let mut list = div()
         .flex()
@@ -134,7 +140,7 @@ pub fn quick_open(
         .py(px(m::SPACE_1))
         // .list max-height: min(50vh, 480)
         .max_h(px((0.5 * viewport_h).min(480.0)))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar_with(&reveal.scroll);
     // Пустой запрос не рисует «No matches» (`QuickOpen.tsx:105`)
     let has_query = !query.trim().is_empty();
     if results.is_empty() && has_query {
@@ -150,80 +156,79 @@ pub fn quick_open(
         );
     } else {
         for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-            list = list.child(hit_row(h, i, i == active, light, tx, p));
+            list = list.child(hit_row(h, i, i == active, light, reveal, tx, p));
         }
     }
 
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .justify_center()
-        .items_start()
-        .pt(px(0.12 * viewport_h)) // 12vh реального вьюпорта
-        .bg(scrim)
-        .on_key_down(
-            move |ev: &gpui::KeyDownEvent, _, _| match ev.keystroke.key.as_str() {
-                "escape" => {
-                    let _ = tx_key.try_send(ShellEvent::CloseQuickOpen);
-                }
-                "enter" => {
-                    if let Some(abs) = &active_abs {
-                        let _ = tx_key.try_send(ShellEvent::Ed(EdEvent::OpenFile(abs.clone())));
-                        let _ = tx_key.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
-                        let _ = tx_key.try_send(ShellEvent::CloseQuickOpen);
-                    }
-                }
-                _ => {}
-            },
-        )
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-            let _ = tx_close.try_send(ShellEvent::CloseQuickOpen);
-        })
-        .child(
-            div()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .w(px(BOX_W))
-                // `min(640, 100vw − 32)` — пола у оригинала нет
-                .max_w(px(viewport_w - 32.0))
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .rounded(px(m::RADIUS_MD))
-                .relative()
-                .child(crate::probe::registry::probe_area("ov-quickopen"))
-                .bg(rgba(p.bg_mantle))
-                .border_1()
-                .border_color(tint(rgba(p.bg_surface), 0.6))
-                .shadow(crate::ui::shadows::dropdown())
-                .child(
-                    div()
-                        .w_full()
-                        .px(px(14.0))
-                        // Оригинал: ряд 40 лог. px. `Input` несёт собственную
-                        // высоту, поэтому фиксируем ряд, а не паддинг
-                        // (замер цикла 5: было 55-56 против 39-40).
-                        .h(px(40.0))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .border_b_1()
-                        .border_color(tint(rgba(p.bg_surface), 0.5))
-                        .child(
-                            Input::new(input)
-                                .appearance(false)
-                                // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
-                                // `px 8 / py 2 / h 24` Input ставит до
-                                // `refine_style`, отступы даёт ряд (ревью ц.20)
-                                .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
-                                .px_0()
-                                .py_0()
-                                .h_full(),
-                        ),
+    picker_frame::keys(
+        picker_frame::backdrop(Style::Soft),
+        tx,
+        ShellEvent::CloseQuickOpen,
+        accept,
+    )
+    .flex()
+    .justify_center()
+    .items_start()
+    .pt(px(0.12 * viewport_h)) // 12vh реального вьюпорта
+    .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        let _ = tx_close.try_send(ShellEvent::CloseQuickOpen);
+    })
+    .child(
+        picker_frame::panel(Style::Soft, p)
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .id("quickopen-panel")
+            .map(|panel| {
+                picker_frame::placement(
+                    [viewport_w, viewport_h],
+                    BOX_W,
+                    (0.5 * viewport_h).min(480.0) + 42.0,
+                    0.12 * viewport_h,
                 )
-                .child(list),
-        )
-        .into_any_element()
+                .apply(panel, [0.0; 2])
+            })
+            .child(crate::probe::registry::probe_area("ov-quickopen"))
+            .child(
+                div()
+                    .w_full()
+                    .px(px(14.0))
+                    // Оригинал: ряд 40 лог. px. `Input` несёт собственную
+                    // высоту, поэтому фиксируем ряд, а не паддинг
+                    // (замер цикла 5: было 55-56 против 39-40).
+                    .h(px(40.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(tint(rgba(p.bg_surface), 0.5))
+                    .child(
+                        Input::new(input)
+                            .appearance(false)
+                            // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
+                            // `px 8 / py 2 / h 24` Input ставит до
+                            // `refine_style`, отступы даёт ряд
+                            .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
+                            .px_0()
+                            .py_0()
+                            .h_full(),
+                    ),
+            )
+            .child(list),
+    )
+    .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn displayed_file_labels_accept_windows_paths() {
+        for (path, directory) in [
+            (r"src\окно\main.rs", "src/окно"),
+            (r"C:\repo/src\окно\main.rs", "C:/repo/src/окно"),
+            ("src/окно/main.rs", "src/окно"),
+            ("main.rs", ""),
+        ] {
+            assert_eq!(super::basename(path), "main.rs", "{path}");
+            assert_eq!(super::dirname(path), directory, "{path}");
+        }
+    }
 }

@@ -186,6 +186,25 @@ pub struct GridTemplate {
     pub min_size: GridTemplateMinSize,
 }
 
+/// KaminIDE patch: the classic scrollbars layout decides (`taffy::style::ScrollbarLayout`).
+/// `overflow` of an `auto` axis is the bar layout starts with (`Scroll` or `Hidden`), and
+/// `overflow_clip_offset` holds its gutter; after layout the box takes the bars layout
+/// decided (`Div::prepaint`).
+#[derive(Copy, Clone, PartialEq, Debug, Default, JsonSchema, Serialize, Deserialize)]
+pub struct KaminScrollbars {
+    /// Axes of `overflow` whose bar layout decides from the content.
+    pub auto: [bool; 2],
+    /// The box is the viewport, whose gutter `root_gutter` boxes follow.
+    pub viewport: bool,
+    /// The box sizes its parent's scroll range from a range measured before.
+    pub proxy: bool,
+    /// An out-of-flow box built for this root gutter (left, top, right, bottom).
+    pub root_gutter: Option<[f32; 4]>,
+    /// The `root_gutter` box covers the gutter instead of stopping at it.
+    pub root_gutter_grow: bool,
+    /// The vertical bar's gutter is on the left (`overflow_clip_offset`).
+    pub bar_left: bool,
+}
 /// The CSS styling that can be applied to an element via the `Styled` trait
 #[derive(Clone, Refineable, Debug)]
 #[refineable(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -234,6 +253,10 @@ pub struct Style {
     /// Ideally we would match the web's behavior and not have a need for this, but right now we're adding this opt-in
     /// style property to limit the potential blast radius.
     pub restrict_scroll_to_axis: bool,
+
+    /// KaminIDE patch: the classic bars layout decides from the content (`overflow: auto`)
+    /// and the boxes that follow the viewport's bars (`taffy::style::ScrollbarLayout`).
+    pub kamin_scrollbars: KaminScrollbars,
 
     // Position properties
     /// What should the `position` value of this struct use as a base offset?
@@ -311,6 +334,8 @@ pub struct Style {
     /// KaminIDE patch: a flex column emulating a block container takes its baselines from
     /// the first/last child that has one (taffy `Style::block_baselines`).
     pub block_baselines: bool,
+    /// KaminIDE patch: the box is a block container (taffy `Style::block_container`).
+    pub block_container: bool,
     /// KaminIDE patch: размеры — `content-box` (CSS `box-sizing`). Обычно
     /// html-слой сам прибавляет отбивки к размеру, но долю отступа он в точки
     /// не переведёт — тогда пересчёт делает раскладка (`taffy::BoxSizing`).
@@ -374,6 +399,9 @@ pub struct Style {
     /// min-content его содержимого (css-tables-3 §3.9: GRIDMIN сильнее
     /// `min-width`/`max-width`/`flex-shrink`).
     pub item_is_table: bool,
+    /// KaminIDE patch: a block-level box whose kind or orthogonal flow keeps its automatic
+    /// inline size in a block container (taffy `Style::item_fit_content_inline`).
+    pub fit_content_inline: bool,
     /// Sets the initial main axis size of the item
     pub flex_basis: Length,
     /// The relative rate at which this item grows when it is expanding to fill space, 0.0 is the default value, and this value must be positive.
@@ -395,6 +423,9 @@ pub struct Style {
     /// The radius of the corners of this element
     #[refineable]
     pub corner_radii: Corners<AbsoluteLength>,
+    /// KaminIDE patch: quarter-ellipse corners (css-backgrounds-3 §5.1,
+    /// `EllipseRadii`); with them `corner_radii` is unused.
+    pub corner_ellipse: Option<Box<EllipseRadii>>,
 
     /// Box shadow of the element
     pub box_shadow: Vec<BoxShadow>,
@@ -405,6 +436,11 @@ pub struct Style {
     /// строится макросом из внешнего пакета, и новое обязательное поле
     /// сломало бы его сгенерированный код.
     pub inset_box_shadow: Vec<BoxShadow>,
+
+    /// KaminIDE patch: the leases of the math function lengths of this style
+    /// (`DefiniteLength::Math`): their expressions live while it does
+    /// (`MathLength::collect_leases`). Not a value: equality ignores it.
+    pub math_leases: crate::MathLeases,
 
     /// The text style of this element
     #[refineable]
@@ -490,6 +526,52 @@ impl StyleRefinement {
     /// The grid location of this element
     pub fn grid_location_mut(&mut self) -> &mut GridLocation {
         self.grid_location.get_or_insert_default()
+    }
+
+    /// KaminIDE patch: whether `bars` (horizontal, vertical), which layout decided, differ
+    /// from the bars this style was built with (`KaminScrollbars::auto`).
+    pub fn differs_from_layout_scrollbars(&self, bars: [bool; 2]) -> bool {
+        let Some(k) = self.kamin_scrollbars else {
+            return false;
+        };
+        let built = [self.overflow.x, self.overflow.y].map(|o| o == Some(Overflow::Scroll));
+        (0..2).any(|axis| k.auto[axis] && built[axis] != bars[axis])
+    }
+
+    /// KaminIDE patch: take the bars layout decided: their axes scroll, and the clip of
+    /// the overflow excludes their gutters instead of the guessed ones.
+    pub fn adopt_layout_scrollbars(&mut self, bars: [bool; 2]) {
+        let Some(k) = self.kamin_scrollbars else {
+            return;
+        };
+        let width = match self.scrollbar_width {
+            Some(AbsoluteLength::Pixels(width)) => f32::from(width),
+            _ => 0.0,
+        };
+        for axis in 0..2 {
+            let overflow = if axis == 0 {
+                &mut self.overflow.x
+            } else {
+                &mut self.overflow.y
+            };
+            if !k.auto[axis] || (*overflow == Some(Overflow::Scroll)) == bars[axis] {
+                continue;
+            }
+            *overflow = Some(if bars[axis] {
+                Overflow::Scroll
+            } else {
+                Overflow::Hidden
+            });
+            // Top, right, bottom, left: a horizontal bar takes the bottom.
+            let side = match axis {
+                0 => 2,
+                _ if k.bar_left => 3,
+                _ => 1,
+            };
+            let mut clip = self.overflow_clip_offset.unwrap_or([0.0; 4]);
+            clip[side] += if bars[axis] { -width } else { width };
+            self.overflow_clip_offset = Some(clip);
+        }
     }
 }
 
@@ -885,6 +967,60 @@ impl Style {
         }
     }
 
+    /// KaminIDE patch: the rounded overflow clip of a box at `bounds` (its
+    /// border box): the curve's rectangle with each corner's radii. `None`
+    /// unless overflow is clipped on both axes (a single-axis clip has no
+    /// corners, Gecko nsIFrame.cpp ShouldApplyOverflowClipping + Blink
+    /// paint_property_tree_builder `NeedsOverflowClip`) and a corner is
+    /// rounded. Radii in the order top left, top right, bottom right, bottom
+    /// left; horizontal then vertical.
+    ///
+    /// A `hidden`/`scroll`/`auto` clip is the padding edge rounded by the
+    /// outer radii less the adjoining border (css-overflow-3 Overview.bs:
+    /// 511-516 → css-backgrounds-3 §corner-shaping): neither a scrollbar's
+    /// gutter nor a line clamp's reach (both in `overflow_clip_offset`, the
+    /// clip rectangle's) moves the curve (Blink rounds the padding box
+    /// apart from the scrollbar-less OverflowClip rect,
+    /// paint_property_tree_builder.cc:3116-3134; Gecko clips the scroll port
+    /// with the padding box radii, ScrollContainerFrame.cpp:4066-4069 and
+    /// nsIFrame.cpp:2021-2026). `clip` on both axes rounds the overflow clip
+    /// edge (`overflow-clip-margin`, the whole offset) like a box-shadow
+    /// spread from the border edge (css-overflow-3 Overview.bs:614-620):
+    /// outward by the outset-adjusted radius (css-backgrounds-3
+    /// Overview.bs:2509-2518, `CornerClip::outset_radius`; Blink
+    /// OutsetWithCornerCorrection, :3112), inward by the radius less the inset.
+    pub fn overflow_corner_clip(&self, bounds: Bounds<Pixels>, rem_size: Pixels) -> Option<(Bounds<Pixels>, [f32; 4], [f32; 4])> {
+        if self.overflow.x == Overflow::Visible || self.overflow.y == Overflow::Visible {
+            return None;
+        }
+        let (rx, ry) = match self.corner_ellipse.as_deref() {
+            Some(e) => e.to_pixels(bounds.size, rem_size),
+            None => {
+                let c = self.corner_radii.to_pixels(rem_size).clamp_radii_for_quad_size(bounds.size);
+                let r = [c.top_left, c.top_right, c.bottom_right, c.bottom_left];
+                (r, r)
+            }
+        };
+        if rx.iter().zip(&ry).all(|(x, y)| x.0 <= 0. || y.0 <= 0.) {
+            return None;
+        }
+        let w = &self.border_widths;
+        let [t, r, b, l] = [w.top, w.right, w.bottom, w.left].map(|w| w.to_pixels(rem_size).0);
+        let clip = self.overflow.x == Overflow::Clip && self.overflow.y == Overflow::Clip;
+        // The edge's outset from the border edge, per side (top, right, bottom, left).
+        let [ot, or, ob, ol] = if clip { self.overflow_clip_offset.unwrap_or_default() } else { [0.; 4] };
+        let [st, sr, sb, sl] = [ot - t, or - r, ob - b, ol - l];
+        let edge = Bounds::from_corners(
+            crate::point(bounds.left() - crate::px(sl), bounds.top() - crate::px(st)),
+            crate::point(bounds.right() + crate::px(sr), bounds.bottom() + crate::px(sb)),
+        );
+        // Horizontal radii meet the left or right side, vertical ones the top or bottom.
+        let (sx, sy) = ([sl, sr, sr, sl], [st, st, sb, sb]);
+        let coverage: [f32; 4] = std::array::from_fn(|i| 2. * (rx[i].0 / bounds.size.width.0).min(ry[i].0 / bounds.size.height.0));
+        let shape = |radii: [Pixels; 4], by: [f32; 4]| std::array::from_fn(|i| crate::CornerClip::outset_radius(radii[i].0, by[i], coverage[i]));
+        Some((edge, shape(rx, sx), shape(ry, sy)))
+    }
+
     /// KaminIDE patch: `overflow_mask` of an HTML box (`snap_to_device_pixels`)
     /// computed from its unrounded geometry, each edge snapped to the device
     /// pixel grid like its border edges (`border_snap`): Blink clips to the
@@ -992,10 +1128,21 @@ impl Style {
         }
 
         let rem_size = window.rem_size();
-        let corner_radii = self
-            .corner_radii
-            .to_pixels(rem_size)
-            .clamp_radii_for_quad_size(bounds.size);
+        // KaminIDE patch: elliptical corners resolve against the box here.
+        let (corner_radii, ellipse) = match self.corner_ellipse.as_deref() {
+            Some(e) => {
+                let (x, y) = e.to_pixels(bounds.size, rem_size);
+                let [top_left, top_right, bottom_right, bottom_left] = x;
+                (Corners { top_left, top_right, bottom_right, bottom_left }, Some((y, u32::from(e.double), e.side_colors)))
+            }
+            None => (self.corner_radii.to_pixels(rem_size).clamp_radii_for_quad_size(bounds.size), None),
+        };
+        window.with_corner_ellipse(ellipse, |window| self.paint_own_box(bounds, corner_radii, rem_size, window));
+    }
+
+    /// KaminIDE patch: the element's own shadows, fill and borders, under
+    /// its corner ellipse (`Style::paint_box`).
+    fn paint_own_box(&self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>, rem_size: Pixels, window: &mut Window) {
 
         window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
 
@@ -1006,7 +1153,7 @@ impl Style {
         if background_color.is_some_and(|color| !color.is_transparent()) {
             let mut border_color = match background_color {
                 Some(color) => match color.tag {
-                    BackgroundTag::Solid
+                    BackgroundTag::AnalyticGradient | BackgroundTag::Solid
                     | BackgroundTag::PatternSlash
                     | BackgroundTag::Checkerboard => color.solid,
                     // KaminIDE patch: радиальный хранит цвета там же, где
@@ -1088,6 +1235,40 @@ impl Style {
     }
 }
 
+/// KaminIDE patch: the radii of a box's quarter-ellipse corners (top left,
+/// top right, bottom right, bottom left; css-backgrounds-3 §5.1): `x`
+/// horizontal, a fraction of the box's width, `y` vertical, of its height.
+/// Blink draws such a box as one rounded rectangle with elliptical radii
+/// (`SkRRect`), not through a mask.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EllipseRadii {
+    /// Horizontal radius per corner.
+    pub x: [DefiniteLength; 4],
+    /// Vertical radius per corner.
+    pub y: [DefiniteLength; 4],
+    /// The border is `double` (css-backgrounds-3 §4.2): two lines of a third
+    /// of each side's width, the quad drawing both along the corners.
+    pub double: bool,
+    /// Top, right, bottom and left border colours when the sides differ.
+    pub side_colors: Option<[Hsla; 4]>,
+}
+
+impl EllipseRadii {
+    /// The horizontal and vertical radii in pixels for a box of `size`, all
+    /// reduced by the one factor of §5.5 when adjacent radii overlap.
+    pub fn to_pixels(&self, size: Size<Pixels>, rem_size: Pixels) -> ([Pixels; 4], [Pixels; 4]) {
+        let resolve = |v: &[DefiniteLength; 4], base: Pixels| v.map(|l| l.to_pixels(AbsoluteLength::Pixels(base), rem_size).max(Pixels::ZERO));
+        let (x, y) = (resolve(&self.x, size.width), resolve(&self.y, size.height));
+        let fit = |side: Pixels, a: Pixels, b: Pixels| if a + b > side { side / (a + b) } else { 1.0 };
+        let f = fit(size.width, x[0], x[1])
+            .min(fit(size.width, x[3], x[2]))
+            .min(fit(size.height, y[0], y[3]))
+            .min(fit(size.height, y[1], y[2]))
+            .max(0.0);
+        (x.map(|v| v * f), y.map(|v| v * f))
+    }
+}
+
 impl Default for Style {
     fn default() -> Self {
         Style {
@@ -1102,6 +1283,7 @@ impl Default for Style {
             overflow_clip_offset: None,
             allow_concurrent_scroll: false,
             restrict_scroll_to_axis: false,
+            kamin_scrollbars: KaminScrollbars::default(),
             scrollbar_width: AbsoluteLength::default(),
             position: Position::Relative,
             inset: Edges::auto(),
@@ -1137,6 +1319,7 @@ impl Default for Style {
             flex_balance_lines: 0,
             flex_cross_reverse: false,
             block_baselines: false,
+            block_container: false,
             content_box: false,
             percent_basis_from_parent: false,
             calc_size: [None; 4],
@@ -1160,14 +1343,17 @@ impl Default for Style {
             flex_grow: 0.0,
             flex_shrink: 1.0,
             item_is_table: false,
+            fit_content_inline: false,
             flex_basis: Length::Auto,
             background: None,
             border_color: None,
             border_style: BorderStyle::default(),
             snap_to_device_pixels: false,
             corner_radii: Corners::default(),
+            corner_ellipse: None,
             box_shadow: Default::default(),
             inset_box_shadow: Default::default(),
+            math_leases: Default::default(),
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,

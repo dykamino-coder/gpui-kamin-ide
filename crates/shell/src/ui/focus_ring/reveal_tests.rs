@@ -1,4 +1,4 @@
-//! BR-29B: keyboard focus scrolls the production session list to its row.
+//! Keyboard focus scrolls the production session list to its row.
 
 use super::reveal::revealed_offset;
 use super::*;
@@ -58,10 +58,7 @@ struct Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        begin_frame(window);
-        if flush(cx) {
-            cx.notify();
-        }
+        begin_frame(window, cx);
         let p = kamin_theme::ThemeKind::Dark.palette();
         div()
             .w(px(240.))
@@ -72,7 +69,10 @@ impl Render for Sidebar {
                 &HashSet::new(),
                 None,
                 None,
-                &self.scroll,
+                crate::ui::sessions_list::ListView {
+                    scroll: &self.scroll,
+                    height: 220.,
+                },
                 &self.tx,
                 p,
             ))
@@ -120,12 +120,7 @@ fn ring_visible(scroll: &ScrollHandle, cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn keyboard_focus_scrolls_the_session_list_to_the_row(cx: &mut TestAppContext) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
-    HANDLES.lock().unwrap().clear();
-    PENDING.lock().unwrap().clear();
-    *FRAME.lock().unwrap() = (false, None);
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
     let scroll = ScrollHandle::new();

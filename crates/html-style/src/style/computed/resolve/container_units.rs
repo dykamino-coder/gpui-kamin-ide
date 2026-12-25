@@ -8,7 +8,7 @@ use crate::values::ValueCx;
 impl Computed {
     /// Кегль и строка разрешаются раньше зависимых от них em/lh.
     pub fn resolve_container_font_lengths(&mut self, vcx: ValueCx<'_>) {
-        let vp = self.viewport_cx(vcx.viewport);
+        let vp = self.viewport_cx(vcx.viewport, vcx);
         if let Some(value) = self
             .inh
             .font
@@ -29,7 +29,7 @@ impl Computed {
 
     /// Свернуть единицы по завершённой раскладке ближайших подходящих предков.
     pub fn resolve_container_units(&mut self, vcx: ValueCx<'_>) {
-        let vp = self.viewport_cx(vcx.viewport);
+        let vp = self.viewport_cx(vcx.viewport, vcx);
         let fix = |length: &mut Option<Len>| {
             if let Some(value) = *length {
                 *length = Some(value.fold_container(vp, vcx));
@@ -38,17 +38,27 @@ impl Computed {
         let moves = |l: Len| l.needs_container_context(vcx);
         self.resolve_unit_lengths(moves, fix, vcx);
         self.resolve_container_other_lengths(vp, vcx);
-        for length in {
+        // Only with a cq term: the write detaches the shared group even without a value change.
+        let columns = &self.reset_fragmentation;
+        if [
+            columns.column_width,
+            columns.column_height,
+            columns.column_gap,
+        ]
+        .into_iter()
+        .flatten()
+        .any(moves)
+        {
             let group_0 = &mut *self.reset_fragmentation;
-            [
+            for length in [
                 &mut group_0.column_width,
                 &mut group_0.column_height,
                 &mut group_0.column_gap,
-            ]
-        } {
-            fix(length);
+            ] {
+                fix(length);
+            }
         }
-        // Без cq-слагаемых общую группу наследуемых копировать не нужно.
+        // Without cq terms the shared inherited group need not be copied.
         if [
             self.inh.text_flow.letter_spacing,
             self.inh.text_flow.word_spacing,
@@ -74,7 +84,13 @@ impl Computed {
                 fix(length);
             }
         }
-        if let Some(outline) = self.reset_border.outline.as_mut() {
+        if let Some(outline) = &self.reset_border.outline
+            && [outline.width, outline.offset]
+                .into_iter()
+                .flatten()
+                .any(moves)
+            && let Some(outline) = self.reset_border.outline.as_mut()
+        {
             fix(&mut outline.width);
             fix(&mut outline.offset);
         }

@@ -1,10 +1,10 @@
 //! Строка результата поиска символов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -21,10 +21,7 @@ pub struct SymbolHit {
     /// 1-based строка символа (range.startLine+1); None → просто открыть файл.
     pub line: Option<u32>,
 }
-fn basename(p: &str) -> String {
-    let p = p.replace('\\', "/");
-    p.rsplit('/').next().unwrap_or(&p).to_string()
-}
+use crate::file_names::base_name as basename;
 /// SymbolKind (LSP) → codicon-глиф (WorkspaceSymbols.tsx:14-19 1:1).
 fn kind_glyph(kind: u32) -> &'static str {
     match kind {
@@ -47,6 +44,7 @@ pub(crate) fn symbol_row(
     h: &SymbolHit,
     first: bool,
     light: bool,
+    reveal: &crate::ui::row_reveal::RowReveal,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -75,9 +73,16 @@ pub(crate) fn symbol_row(
         Some(c) if !c.is_empty() => format!("{c} · {}", basename(&h.uri)),
         _ => basename(&h.uri),
     };
-    // `<li>` без `tabIndex` (`WorkspaceSymbols.tsx:94`) — не таб-стоп
+    // Отдельный Tab-стоп поддерживает активацию без поля поиска.
     div()
         .id(SharedString::from(format!("ws-{}-{}", h.uri, h.name)))
+        .focus_ring(
+            &format!("ws-{}-{}", h.uri, h.name),
+            4.0,
+            rgba(p.accent_primary),
+        )
+        .relative()
+        .when(first, |row| row.child(reveal.marker()))
         .flex()
         .items_baseline()
         .gap(px(m::SPACE_2))
@@ -93,7 +98,7 @@ pub(crate) fn symbol_row(
                 let _ = tx.try_send(ShellEvent::OverlayRowHover("ws", row_index));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             // reveal: с диапазоном → прыжок к строке символа
             let _ = tx.try_send(match line {
                 Some(l) => ShellEvent::Ed(EdEvent::OpenFileAt(uri.clone(), l)),
@@ -105,9 +110,9 @@ pub(crate) fn symbol_row(
         .child(
             // Цвет наследуется от строки: у активной в СВЕТЛОЙ теме это
             // accent-action-fg (`[data-theme=light] .itemActive`), иначе
-            // text-primary (ревью ц.1/23). Класса-кегля у
+            // text-primary. Класса-кегля у
             // `<span class="codicon codicon-symbol-…">` нет вовсе →
-            // вендорная база 16 (ревью ц.14)
+            // вендорная база 16
             codicon(kind_glyph(h.kind), 16.0)
                 .flex_shrink_0()
                 .text_color(name_color),

@@ -1,3 +1,5 @@
+import { postToFrameHost } from './webview-api'
+
 // Tell the KaminIDE host that this webview has actually PAINTED (not just that
 // the iframe document loaded). The host's WebviewPanelView holds a loading cover
 // until this arrives, so there's no flash of an empty themed background between
@@ -8,7 +10,7 @@
 export function notifyHostReady(): void {
   try {
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      try { parent.postMessage({ __kaminReady: true }, "*") } catch { /* no parent */ }
+      postToFrameHost({ __kaminReady: true })
     }))
   } catch { /* rAF unavailable */ }
   installCrashPong()
@@ -60,7 +62,7 @@ export function setFrameRetentionProvider(fn: () => FrameRetention): void {
  *  The frame announces the operation BEFORE it starts, so the announcement
  *  cannot itself be blocked by the stall it is warning about. */
 export function setHostBusy(busy: boolean): void {
-  try { parent.postMessage({ __kaminBusy: busy === true }, "*") } catch { /* no parent */ }
+  postToFrameHost({ __kaminBusy: busy === true })
 }
 
 let crashPongInstalled = false
@@ -81,7 +83,7 @@ function installCrashPong(): void {
         const heapMB = readSharedHeapMB()
         let retention: FrameRetention | undefined
         try { retention = retentionProvider?.() } catch { /* provider threw — omit */ }
-        try { parent.postMessage({ __kaminPong: true, heapMB, retention }, "*") } catch { /* no parent */ }
+        postToFrameHost({ __kaminPong: true, heapMB, retention })
       }
     })
   } catch { /* no window */ }

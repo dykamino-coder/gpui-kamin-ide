@@ -12,6 +12,7 @@
 mod arena;
 mod budget;
 mod diagnostics;
+pub mod element_states;
 mod font_facts;
 pub use font_facts::UsedFace;
 pub use font_facts::UsedFontKey;
@@ -21,8 +22,10 @@ pub mod readiness;
 pub mod synthetic_ids;
 pub mod traversal;
 pub use traversal::MAX_DEPTH;
+mod rules;
 mod style_storage;
 mod value_cx;
+mod viewport_facts;
 pub mod viewport_reads;
 
 use crate::style::css::{DeclBlock, Media, PageRule};
@@ -33,8 +36,9 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 pub use arena::ArenaKey;
-pub use arena::{Arena, load, store};
+pub use arena::{Arena, load, store, store_once};
 pub use value_cx::{ValueCx, ValueDoc};
+pub use viewport_facts::ViewportFacts;
 
 /// Профили `@color-profile` документа: имя → байты ICC.
 pub type IccProfiles = HashMap<String, Vec<u8>>;
@@ -71,6 +75,8 @@ pub struct DocumentValues {
     pub media: Cell<Media>,
     /// Режим quirks (HTML §13.2.6.4.1), ставит разбор.
     pub quirks: Cell<bool>,
+    /// What the document's viewport establishes for its boxes.
+    pub viewport: ViewportFacts,
     /// Кегль, строка и семейство корня — базы `rem`, `rlh`, `rcap`…
     pub root: RefCell<RootMetrics>,
     /// Правила `@page` в порядке появления (css-page-3 §cascading-and-page-context).
@@ -89,10 +95,12 @@ pub struct DocumentValues {
     pub images: RefCell<crate::resources::images::store::ImageStore>,
     /// Неизменяемые факты CSS-картинок для прохода стиля, подготовленные оркестратором.
     pub background_images: RefCell<Rc<crate::resources::css_images::facts::BackgroundImages>>,
-    /// Смешанные суммы `calc()` (`Len::Calc`).
+    /// Hover, focus and other dynamic states of the elements (lement_states).
+    pub element_states: element_states::ElementStates,
+    /// Expression arenas of `Len::Calc`, `Len::Anchor` and `Len::Math` (`arena`).
     pub calc: Arena<Sum>,
-    /// Функции `anchor()` (`Len::Anchor`).
     pub anchor: Arena<Rc<AnchorFn>>,
+    pub math: Arena<crate::style::values::value::MathTree>,
     /// Номера областей арен: документа и текущего кадра (`arena`).
     owner: Cell<u32>,
     frame_owner: Cell<u32>,
@@ -119,7 +127,8 @@ impl DocumentValues {
     }
 
     /// The values of the next revision of the document of `previous`: new
-    /// in everything but its initial style groups (`InitialStyles`).
+    /// in everything but its initial style groups (`InitialStyles`) and the
+    /// SVG rasters of its image store (`ImageStore::continuing`).
     pub fn continuing(
         previous: &Self,
         media: Media,
@@ -127,7 +136,10 @@ impl DocumentValues {
             Weak<DocumentValues>,
         ) -> Rc<dyn kamin_font_facts::font_facts::FontFactsProvider>,
     ) -> Rc<Self> {
-        Self::with_initial(media, fonts, previous.initial_styles.clone())
+        let next = Self::with_initial(media, fonts, previous.initial_styles.clone());
+        next.images.replace(previous.images.borrow().continuing());
+        next.element_states.continuing(&previous.element_states);
+        next
     }
 
     fn with_initial(
@@ -156,6 +168,7 @@ impl DocumentValues {
             foreign_rasters: Default::default(),
             masks: Default::default(),
             quirks: Default::default(),
+            viewport: Default::default(),
             root: Default::default(),
             page_rules: Default::default(),
             try_rules: Default::default(),
@@ -164,8 +177,10 @@ impl DocumentValues {
             profiles: Default::default(),
             images: Default::default(),
             background_images: Default::default(),
+            element_states: Default::default(),
             calc: Default::default(),
             anchor: Default::default(),
+            math: Default::default(),
             painted: Default::default(),
             documents: Default::default(),
             readiness: Default::default(),
@@ -192,8 +207,7 @@ impl DocumentValues {
     pub fn reset_painted_frame(&self) {
         if self.painted.replace(false) {
             self.frame_owner.set(arena::new_owner());
-            self.calc.clear_frame();
-            self.anchor.clear_frame();
+            self.clear_frame_arenas();
         }
     }
 
@@ -226,21 +240,6 @@ impl DocumentValues {
     /// Режим quirks документа (HTML §13.2.6.4.1).
     pub fn quirks(&self) -> bool {
         self.quirks.get()
-    }
-
-    /// Объявления правила `@position-try` по имени (`--x`), копией.
-    pub fn try_rule(&self, name: &str) -> Option<crate::style::css::DeclBlock> {
-        self.try_rules.borrow().get(name).cloned()
-    }
-
-    /// Неизменяемая ревизия реестра @property документа, общая для его узлов.
-    pub fn property_rules(&self) -> Rc<property_registry::PropertySnapshot> {
-        self.property_rules.borrow().snapshot()
-    }
-
-    /// Правила `@page` документа (копией — их читает хост на каждом кадре).
-    pub fn page_rules(&self) -> Vec<PageRule> {
-        self.page_rules.borrow().clone()
     }
 
     /// Носитель документа.

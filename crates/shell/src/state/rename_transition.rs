@@ -1,4 +1,4 @@
-//! Атомарный переход hover → inline rename (BR-29).
+//! Атомарный переход hover → inline rename.
 //!
 //! Раньше `BeginRename` закрывал только контекст-меню и ставил
 //! `renaming_session`, а hover-панель действий жила своей жизнью: rename-ветка

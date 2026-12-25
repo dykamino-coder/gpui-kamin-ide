@@ -13,11 +13,11 @@
 // catalog.json there and never reads or writes auth.json.
 // ============================================================================
 
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { mergeLoopbackNoProxy } from '../config/no-proxy'
+import { replaceFile } from '../utils/replace-file'
+import { engineNetworkEnvironment } from '../network/environment'
 import { codexUserConfig, renderToml } from './config-toml'
 import { CODEX_HOME_LOCK_FILE } from './codex-home-lock'
 import type { ModelCatalog } from './model-catalog'
@@ -82,17 +82,6 @@ export function assertBridgeOwnedHome(
   }
 }
 
-function writeAtomic(file: string, content: string): void {
-  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
-  fs.writeFileSync(tmp, content, { mode: 0o600 })
-  try {
-    fs.renameSync(tmp, file)
-  } catch (error) {
-    fs.rmSync(tmp, { force: true })
-    throw error
-  }
-}
-
 export interface PreparedCodexHome {
   home: string
   configPath: string
@@ -110,8 +99,10 @@ export function prepareCodexHome(home: string, catalog: ModelCatalog): PreparedC
   if (process.platform !== 'win32') fs.chmodSync(home, 0o700)
   const catalogPath = path.join(home, 'catalog.json')
   const configPath = path.join(home, 'config.toml')
-  writeAtomic(catalogPath, JSON.stringify(catalog))
-  writeAtomic(configPath, renderToml(codexUserConfig({ catalogPath })))
+  replaceFile(catalogPath, JSON.stringify(catalog))
+  replaceFile(configPath, renderToml(codexUserConfig({ catalogPath })))
+  // A pilot catalog of earlier versions; subagents now follow the one catalog.
+  fs.rmSync(path.join(home, 'astra-agents.json'), { force: true })
   return { home, configPath, catalogPath }
 }
 
@@ -146,10 +137,16 @@ const INHERITED_ENV = [
   'CODEX_CA_CERTIFICATE',
 ]
 
-const PROXY_VARS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']
-
 /** Codex (rustls) reads extra trust roots from this variable, added to the native roots. */
 export const CODEX_CA_ENV = 'CODEX_CA_CERTIFICATE'
+
+/**
+ * Finish an env (after `injectProxyEnv`) for any process that may run codex:
+ * the Bridge codex child and the admin terminal, where `codex login` runs.
+ */
+export function applyCodexNetworkEnv(env: Record<string, string>): void {
+  engineNetworkEnvironment('codex', env)
+}
 
 export interface CodexEnvOptions {
   home: string
@@ -172,13 +169,7 @@ export function buildCodexEnv(options: CodexEnvOptions): NodeJS.ProcessEnv {
     if (value !== undefined) env[key] = value
   }
   options.injectProxy?.(env)
-  // Inherited proxies get the same loopback bypass as dashboard-configured
-  // ones: MCP calls to Bridge on 127.0.0.1 must never enter the proxy.
-  if (PROXY_VARS.some((key) => env[key])) mergeLoopbackNoProxy(env)
-  // The dashboard CA reaches Node children as NODE_EXTRA_CA_CERTS; codex's
-  // HTTP stack ignores that and reads CODEX_CA_CERTIFICATE (codex-rs
-  // http-client/src/custom_ca.rs, fallback SSL_CERT_FILE).
-  if (env.NODE_EXTRA_CA_CERTS && !env[CODEX_CA_ENV]) env[CODEX_CA_ENV] = env.NODE_EXTRA_CA_CERTS
+  applyCodexNetworkEnv(env)
   env.CODEX_HOME = options.home
   // Codex also looks for user-level skills/agents under HOME; pointing HOME at
   // the per-user codex home keeps the server account's dotfiles out of reach.

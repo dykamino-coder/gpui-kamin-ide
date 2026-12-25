@@ -33,9 +33,15 @@ impl Scene {
                 b
             }),
             projection: group.projection.map(|m| geometry::projection(m, offset)),
+            plane: group.plane.clone(),
             fragments: group.fragments.iter().map(|fragment| {
                 fragment.iter().map(|p| *p + offset).collect()
             }).collect(),
+            label_dropped: group.label_dropped,
+            host_quad: group.host_quad.clone(),
+            // Its anchor stays: the offset moved the content, and the
+            // next sample moves the transform by it.
+            live: group.live.clone(),
         }
     }
 

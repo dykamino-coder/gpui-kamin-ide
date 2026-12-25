@@ -25,10 +25,11 @@ pub(crate) fn paragraph_pieces_routed(
     first_line: &Computed,
     native_request: Option<&NativeRequest<'_>>,
 ) -> AnyElement {
+    crate::work::time!(_build, ParagraphBuildNs);
+    crate::work::time_self!(_own, BuildSelfParagraphNs);
     let vcx = opts.cx.vcx();
-    // Бюджет строк знака обрыва (авто-режим) забирается РАЗОМ, до сборки
-    // кусков: куски строят вложенные абзацы (`inline-block`, `<svg>`), и
-    // чужой бюджет им доставаться не должен.
+    // The line budget of the clamp marker (auto mode) is taken at once, before the pieces are
+    // built: they build nested paragraphs (`inline-block`, `<svg>`) that must not get it.
     let clamp_tag = opts.cx.clamp.paragraph;
     let clamp_budget = clamp_tag.and_then(|(key, seq)| {
         opts.cx
@@ -118,6 +119,7 @@ pub(crate) fn paragraph_pieces_routed(
         };
     let mut pieces = inline::collect(nodes, inherited, &mut atom_noted, &opts.cx);
     if pieces.is_empty() {
+        keep.into_iter().for_each(|keep| keep.empty(opts));
         return div().into_any_element();
     }
     // Ряд пробелов через границу строчной коробки — один пробел (§16.6.1).
@@ -193,9 +195,6 @@ pub(crate) fn paragraph_pieces_routed(
     // переноса распорка атома читается как U+FFFC (`Paragraph::linebreaks`):
     // так атом кладёт и Blink (`inline_items_builder.cc`, знак-заместитель
     // объекта), а класс CB даёт разрыв до и после (UAX #14 LB20).
-    // Прежде абзац с атомом уходил в гибкий ряд слов (`as_wrapped_row`): одна
-    // высота строки на ряд, базовая линия текста taffy не видна, `top`/
-    // `bottom`/`text-top` не выражались.
     let mut line_atoms: LineAtoms = Vec::new();
     let atom_count = pieces
         .iter()
@@ -232,9 +231,10 @@ pub(crate) fn paragraph_pieces_routed(
         }
         pieces = out;
     }
-    let keep = keep.and_then(|keep| keep.seal(nodes, flow_text));
+    let keep = keep.and_then(|keep| keep.seal(nodes, flow_text, opts));
     let doc = opts.cx.doc();
     let shared = doc.boxes.borrow().flow_text(nodes, inherited.self_node);
+    let flow_box = doc.boxes.borrow().flow_box(nodes, inherited.self_node);
     route_pieces(
         pieces,
         inherited,
@@ -245,6 +245,6 @@ pub(crate) fn paragraph_pieces_routed(
         clamp_tag,
         line_atoms,
         keep,
-        shared,
+        (shared, flow_box),
     )
 }

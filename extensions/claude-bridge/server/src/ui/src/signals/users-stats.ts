@@ -8,8 +8,10 @@
 
 import { effect, signal } from '@preact/signals'
 import { api } from '../services/api-client'
+import { callJson } from '../services/http'
 import type { UserSummary } from '../services/api-client'
 import { engineFilter, engineParam } from './engine'
+import { pollWhileShown } from '../services/shown-poll'
 
 export type StatsRange = 'all' | '30d' | '7d'
 
@@ -22,7 +24,7 @@ export interface CardData {
   models: Array<{ name: string; engine?: string; in: number; out: number; pct: number }>
   engines?: Partial<
     Record<
-      'claude' | 'codex',
+      string,
       {
         sessions: number
         userMessages: number
@@ -108,31 +110,16 @@ function zoneParams(): string {
   return `tz=${encodeURIComponent(tz)}&tzOffset=${new Date().getTimezoneOffset()}`
 }
 
-function authHeaders(): Record<string, string> {
-  let tok: string | null = null
-  try {
-    tok = localStorage.getItem('dashboard_session_token')
-  } catch {
-    /* storage blocked */
-  }
-  return tok ? { Authorization: `Bearer ${tok}` } : {}
-}
-
 async function getCards(query: string): Promise<{
   unchanged?: boolean
   revision: string
   cards?: Record<string, CardData>
   building?: { pct: number }
 }> {
-  const res = await fetch(
-    `/api/dashboard/stats/users-overview?${query}&${zoneParams()}${engineParam(engineFilter.peek())}`,
-    {
-      headers: authHeaders(),
-      signal: AbortSignal.timeout(30_000),
-    },
-  )
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
+  const params = new URLSearchParams(`${query}&${zoneParams()}${engineParam(engineFilter.peek())}`)
+  return (await callJson('dashboard.stats.users', { query: Object.fromEntries(params), timeoutMs: 30_000 })) as Awaited<
+    ReturnType<typeof getCards>
+  >
 }
 
 let revision = ''
@@ -177,9 +164,8 @@ export async function fetchCard(subject: string, range: StatsRange): Promise<Car
 
 // Single poller shared by all mounted consumers; paused while the tab is hidden.
 let subscribers = 0
-let timer: ReturnType<typeof setInterval> | null = null
+let stopPoll: (() => void) | null = null
 const tick = () => {
-  if (typeof document !== 'undefined' && document.hidden) return
   void refreshUsers()
   if (cardsWanted > 0) void refreshCards()
 }
@@ -214,15 +200,15 @@ export function subscribeUserStats(opts: { cards?: boolean } = {}): () => void {
       if (cardsWanted > 0) void refreshCards()
     })
   }
-  if (!timer) timer = setInterval(tick, 15_000)
+  stopPoll ??= pollWhileShown(tick, 15_000)
   void refreshUsers()
   if (opts.cards && !cards.value) void refreshCards()
   return () => {
     subscribers--
     if (opts.cards) cardsWanted--
-    if (subscribers === 0 && timer) {
-      clearInterval(timer)
-      timer = null
+    if (subscribers === 0 && stopPoll) {
+      stopPoll()
+      stopPoll = null
       stopEngineWatch?.()
       stopEngineWatch = null
     }

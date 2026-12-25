@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { afterEach, expect, it } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -8,6 +9,10 @@ import { DEFAULT_WS_COMPRESS_MIN_BYTES, wsCompressMinBytes, wsDeflateOptions } f
 const closers: Array<() => void> = []
 afterEach(() => {
   for (const c of closers.splice(0)) c()
+})
+
+it('treats a detached session as closed when a startup hook finishes', () => {
+  expect(trySendToClient(null, { type: 'session:activity', sessionId: 's' })).toBe('closed')
 })
 
 it('reads the compression cut-off from the environment', () => {
@@ -43,10 +48,10 @@ it('sends small live frames raw and bulk frames deflated on one permessage-defla
   expect(client.extensions).toContain('permessage-deflate')
 
   const record = { type: 'assistant', uuid: 'u', message: { content: [{ type: 'text', text: 'live '.repeat(300) }] } }
-  const small = { type: 'jsonl:entries', entries: [record] }
-  const bulk = { type: 'jsonl:entries', replay: true, entries: Array.from({ length: 40 }, () => record) }
+  const small = { type: 'jsonl:entries' as const, entries: [record] }
+  const bulk = { type: 'jsonl:entries' as const, replay: true, entries: Array.from({ length: 40 }, () => record) }
   const sock = (client as unknown as { _socket: { bytesRead: number } })._socket
-  const wire = async (msg: Record<string, unknown>): Promise<number> => {
+  const wire = async (msg: ServerMessage): Promise<number> => {
     const before = sock.bytesRead
     const n = got.length
     expect(trySendToClient(ws as never, msg)).toBe('sent')

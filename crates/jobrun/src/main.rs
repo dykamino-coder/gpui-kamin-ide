@@ -9,7 +9,9 @@
 //!
 //! When the command finishes by itself, the runner first removes the
 //! kill-on-close limit: a process the command left running on purpose keeps
-//! running, as it did before.
+//! running, as it did before. If Windows refuses that, those processes end
+//! with the runner, and the runner says so on stderr; the exit code stays the
+//! command's.
 //!
 //! `kamin-jobrun --probe` only sets the job up and exits 0, so that the caller
 //! can check once that jobs work here before it relies on them.
@@ -19,6 +21,7 @@
     allow(dead_code, reason = "the runner exists for Windows only")
 )]
 
+mod finish;
 #[cfg(windows)]
 mod job;
 mod tail;
@@ -70,10 +73,11 @@ fn run() -> i32 {
         .raw_arg(OsString::from_wide(arguments))
         .status();
     match status {
-        Ok(status) => {
-            job.keep_survivors();
-            status.code().unwrap_or(1)
-        }
+        Ok(status) => finish::exit_code(
+            status.code().unwrap_or(1),
+            job.keep_survivors(),
+            &mut std::io::stderr(),
+        ),
         Err(err) => {
             let _ = writeln!(
                 std::io::stderr(),

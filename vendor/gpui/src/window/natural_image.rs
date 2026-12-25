@@ -1,16 +1,63 @@
 //! Opt-in natural raster painting preserves source phase on the CSS edge grid.
 
 use super::*;
-use crate::scene::image_resources::ImageLease;
-use std::rc::Rc;
 
-pub(super) type Cache =
-    std::collections::HashMap<(usize, usize, u32, u32, u64, u64, u64), CachedImage>;
+use std::{collections::VecDeque, sync::Weak};
 
-#[derive(Clone)]
-pub(super) struct CachedImage {
+type Key = (usize, usize, u32, u32, u64, u64, u64);
+const CAPACITY: usize = 32;
+
+/// Only upload identities are cached. Derived pixels are transient, including
+/// for a single 4096-square image; entries never own their source strongly.
+#[derive(Default)]
+pub(super) struct Cache {
+    entries: VecDeque<Entry>,
+    journal: Option<Arc<crate::batch_cost::BatchCost>>,
+}
+
+struct Entry {
+    key: Key,
+    source: Weak<RenderImage>,
     image: Arc<RenderImage>,
-    lease: Rc<ImageLease>,
+}
+
+impl Cache {
+    pub(super) fn new(instrumentation: &crate::Instrumentation) -> Self {
+        Self {
+            journal: instrumentation
+                .config()
+                .gpu_timing
+                .then(|| instrumentation.batches.clone()),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn release_unused(&mut self) {
+        let before = self.entries.len();
+        self.entries.retain(|entry| entry.source.strong_count() > 0);
+        if before != self.entries.len() {
+            if let Some(journal) = &self.journal {
+                journal.natural_images_dropped((before - self.entries.len()) as u64);
+            }
+        }
+    }
+
+    pub(super) fn heap_report(&self, sink: &mut crate::heap_report::HeapSink) {
+        // VecDeque has one allocation, even when it wraps. Its slices expose
+        // interior addresses; the ownership reader resolves them to the block.
+        let (a, b) = self.entries.as_slices();
+        if self.entries.capacity() > 0 {
+            let first = if b.is_empty() { a.as_ptr() } else { b.as_ptr() };
+            sink(
+                "gpui/natural-images",
+                first.cast(),
+                self.entries.capacity() * std::mem::size_of::<Entry>(),
+            );
+        }
+        for entry in &self.entries {
+            entry.image.heap_report(sink, "gpui/natural-images");
+        }
+    }
 }
 
 impl Window {
@@ -48,7 +95,6 @@ impl Window {
         };
         let data = resample(
             &mut self.natural_images,
-            &self.sprite_atlas,
             &image,
             frame,
             w,
@@ -56,21 +102,22 @@ impl Window {
             [phase(bounds.left()), phase(bounds.top())],
             f64::from(sf),
         );
-        let (image, frame, lease) = match data {
-            Some(cached) => (cached.image, 0, Some(cached.lease)),
-            None => (image, frame, None),
+        let (painted, frame) = match data {
+            Some(sampled) => (sampled, 0),
+            None => (image.clone(), frame),
         };
-        let tile = self.paint_image_with_sampling_tile(
+        let result = self.paint_image_with_sampling_tile(
             bounds,
             corners,
-            image,
+            painted,
             frame,
             grayscale,
             ImageSampling::NearestSnapped,
-        )?;
-        if let (Some(tile), Some(lease)) = (tile, lease) {
-            self.next_frame.scene.keep_image(tile, lease);
-        }
+        );
+        // The lazy upload reads this source synchronously in the atlas callback.
+        // Retained scenes keep the uploaded tile, not a CPU source or pixel copy.
+        drop(image);
+        result?;
         Ok(())
     }
 }
@@ -78,14 +125,13 @@ impl Window {
 #[allow(clippy::too_many_arguments)]
 fn resample(
     cache: &mut Cache,
-    atlas: &Arc<dyn PlatformAtlas>,
     image: &Arc<RenderImage>,
     frame: usize,
     w: u32,
     h: u32,
     phase: [f64; 2],
     scale: f64,
-) -> Option<CachedImage> {
+) -> Option<Arc<RenderImage>> {
     let source = image.size(frame);
     let (iw, ih) = (
         u32::try_from(source.width.0).ok()?,
@@ -111,36 +157,77 @@ fn resample(
         phase[1].to_bits(),
         scale.to_bits(),
     );
-    if let Some(found) = cache.get(&key) {
-        return Some(found.clone());
+    if let Some(index) = cache.entries.iter().position(|entry| entry.key == key) {
+        let entry = cache.entries.remove(index)?;
+        let result = entry.image.clone();
+        cache.entries.push_back(entry);
+        return Some(result);
     }
-    let bytes = image.upload_bytes(frame)?;
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        let sy = sample(y, ih, phase[1], scale);
-        for x in 0..w {
-            let sx = sample(x, iw, phase[0], scale);
-            let at = ((sy * iw + sx) * 4) as usize;
-            out.extend_from_slice(&bytes[at..at + 4]);
+    let source = Arc::downgrade(image);
+    let journal = cache.journal.clone();
+    let result = Arc::new(RenderImage::from_lazy_bgra(
+        w,
+        h,
+        Arc::new(Resample {
+            source: source.clone(),
+            frame,
+            w,
+            h,
+            iw,
+            ih,
+            phase,
+            scale,
+            journal: journal.clone(),
+        }),
+    )?);
+    cache.release_unused();
+    if cache.entries.len() == CAPACITY {
+        cache.entries.pop_front();
+        if let Some(journal) = &journal {
+            journal.natural_images_dropped(1);
         }
     }
-    let result = crate::bgra_bytes_to_image(w, h, out)?;
-    let result = CachedImage {
-        lease: ImageLease::new(
-            atlas,
-            RenderImageParams {
-                image_id: result.id,
-                frame_index: 0,
-            }
-            .into(),
-        ),
-        image: result,
-    };
-    if cache.len() >= 32 {
-        cache.clear();
+    cache.entries.push_back(Entry {
+        key,
+        source,
+        image: result.clone(),
+    });
+    if let Some(journal) = journal {
+        journal.natural_image_created();
     }
-    cache.insert(key, result.clone());
     Some(result)
+}
+
+struct Resample {
+    source: Weak<RenderImage>,
+    frame: usize,
+    w: u32,
+    h: u32,
+    iw: u32,
+    ih: u32,
+    phase: [f64; 2],
+    scale: f64,
+    journal: Option<Arc<crate::batch_cost::BatchCost>>,
+}
+
+impl crate::LazyBgra for Resample {
+    fn bgra(&self) -> Option<Vec<u8>> {
+        let source = self.source.upgrade()?;
+        let bytes = source.upload_bytes(self.frame)?;
+        let mut out = Vec::with_capacity((self.w * self.h * 4) as usize);
+        for y in 0..self.h {
+            let sy = sample(y, self.ih, self.phase[1], self.scale);
+            for x in 0..self.w {
+                let sx = sample(x, self.iw, self.phase[0], self.scale);
+                let at = ((sy * self.iw + sx) * 4) as usize;
+                out.extend_from_slice(&bytes[at..at + 4]);
+            }
+        }
+        if let Some(journal) = &self.journal {
+            journal.natural_image_rasterized(out.len() as u64);
+        }
+        Some(out)
+    }
 }
 
 fn sample(pixel: u32, source: u32, phase: f64, scale: f64) -> u32 {
@@ -154,91 +241,4 @@ fn sample(pixel: u32, source: u32, phase: f64, scale: f64) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::AtlasKey;
-
-    #[test]
-    fn natural_cache_eviction_releases_uploads_without_scene_users() {
-        let atlas: Arc<dyn PlatformAtlas> = Arc::new(crate::HeadlessAtlas::default());
-        let image = crate::bgra_bytes_to_image(2, 2, vec![255; 16]).unwrap();
-        let mut cache = Cache::default();
-        let mut keys = Vec::new();
-        for width in 3..=35 {
-            let entry = resample(&mut cache, &atlas, &image, 0, width, 3, [0.; 2], 1.25).unwrap();
-            let key: AtlasKey = RenderImageParams {
-                image_id: entry.image.id,
-                frame_index: 0,
-            }
-            .into();
-            atlas
-                .get_or_insert_with(key.clone(), &mut || {
-                    Ok(Some((
-                        entry.image.size(0),
-                        Cow::Borrowed(entry.image.as_bytes(0).unwrap()),
-                    )))
-                })
-                .unwrap();
-            keys.push(key);
-        }
-        assert_eq!(cache.len(), 1);
-        assert!(keys[..32].iter().all(|key| !atlas.contains(key)));
-        assert!(atlas.contains(&keys[32]));
-        drop(cache);
-        assert!(!atlas.contains(&keys[32]));
-    }
-
-    #[test]
-    fn scene_leases_bound_atlas_churn_above_cache_capacity() {
-        let atlas: Arc<dyn PlatformAtlas> = Arc::new(crate::HeadlessAtlas::default());
-        let image = crate::bgra_bytes_to_image(2, 2, vec![255; 16]).unwrap();
-        let mut cache = Cache::default();
-        let mut previous = crate::Scene::default();
-        let mut expired = Vec::new();
-        for _ in 0..12 {
-            let mut scene = crate::Scene::default();
-            let mut keys = Vec::new();
-            for width in 3..=42 {
-                let entry =
-                    resample(&mut cache, &atlas, &image, 0, width, 3, [0.; 2], 1.25).unwrap();
-                let key: AtlasKey = RenderImageParams {
-                    image_id: entry.image.id,
-                    frame_index: 0,
-                }
-                .into();
-                let tile = atlas
-                    .get_or_insert_with(key.clone(), &mut || {
-                        Ok(Some((
-                            entry.image.size(0),
-                            Cow::Borrowed(entry.image.as_bytes(0).unwrap()),
-                        )))
-                    })
-                    .unwrap()
-                    .unwrap();
-                scene.keep_image(tile, entry.lease);
-                keys.push(key);
-            }
-            previous.clear();
-            assert!(expired.iter().all(|key| !atlas.contains(key)));
-            assert!(keys.iter().all(|key| atlas.contains(key)));
-            previous = scene;
-            expired = keys;
-        }
-        previous.clear();
-        cache.clear();
-        assert!(expired.iter().all(|key| !atlas.contains(key)));
-    }
-
-    #[test]
-    fn separate_windows_have_independent_upload_owners() {
-        let a: Arc<dyn PlatformAtlas> = Arc::new(crate::HeadlessAtlas::default());
-        let b: Arc<dyn PlatformAtlas> = Arc::new(crate::HeadlessAtlas::default());
-        let image = crate::bgra_bytes_to_image(2, 2, vec![255; 16]).unwrap();
-        let (mut ac, mut bc) = (Cache::default(), Cache::default());
-        let aa = resample(&mut ac, &a, &image, 0, 3, 3, [0.; 2], 1.25).unwrap();
-        let bb = resample(&mut bc, &b, &image, 0, 3, 3, [0.; 2], 1.25).unwrap();
-        assert_ne!(aa.image.id, bb.image.id);
-        assert_eq!(aa.image.as_bytes(0), bb.image.as_bytes(0));
-        assert!(!Rc::ptr_eq(&aa.lease, &bb.lease));
-    }
-}
+mod tests;

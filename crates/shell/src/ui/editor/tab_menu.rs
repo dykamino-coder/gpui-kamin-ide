@@ -1,10 +1,10 @@
 //! Контекст-меню таба редактора.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -28,10 +28,14 @@ pub fn editor_tab_menu(
     p: &Palette,
 ) -> AnyElement {
     const MENU_W: f32 = 220.0;
-    const MARGIN: f32 = 8.0;
     let est_h = 190.0;
-    let x = menu.x.min(viewport_w - MENU_W - MARGIN).max(MARGIN);
-    let y = menu.y.min(viewport_h - est_h - MARGIN).max(MARGIN);
+    let frame = crate::ui::popover::placement::fit(
+        [menu.x + MENU_W / 2.0, menu.y, 0.0, 0.0],
+        [MENU_W, est_h],
+        [viewport_w, viewport_h],
+        crate::ui::popover::placement::Side::Below,
+        0.0,
+    );
     let i = menu.index;
 
     let item = |id: &'static str,
@@ -41,6 +45,8 @@ pub fn editor_tab_menu(
         let hover_bg = tint(rgba(p.text_primary), 0.08);
         div()
             .id(id)
+            .focus_ring(id, 4.0, rgba(p.accent_primary))
+            .flex_shrink_0()
             .flex()
             .items_center()
             .px(px(m::SPACE_3))
@@ -50,7 +56,7 @@ pub fn editor_tab_menu(
             .text_color(rgba(p.text_secondary))
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Ed(ev(i)));
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTabMenu));
@@ -64,10 +70,7 @@ pub fn editor_tab_menu(
     div()
         .id("editor-tab-menu")
         .occlude()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .w(px(MENU_W))
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .p(px(m::SPACE_1))
@@ -113,6 +116,8 @@ pub fn editor_tab_menu(
             // Файловые действия дерева по этому path (Copy Path и т.д.)
             div()
                 .id("etm-file")
+                .focus_ring("etm-file", 4.0, rgba(p.accent_primary))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .px(px(m::SPACE_3))
@@ -122,10 +127,10 @@ pub fn editor_tab_menu(
                 .text_color(rgba(p.text_secondary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-                .on_mouse_down(gpui::MouseButton::Left, {
+                .on_press({
                     let tx = tx.clone();
-                    let (mx, my) = (x, y);
-                    move |_, _, cx| {
+                    let [mx, my] = frame.origin;
+                    move |_, cx| {
                         cx.stop_propagation();
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTabMenu));
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFileMenu(

@@ -25,7 +25,9 @@ impl PaintValue {
     pub(crate) const BORDER_COLORS: Self = Self(1 << 1);
     pub(crate) const COLOR: Self = Self(1 << 2);
     pub(crate) const OUTLINE_COLOR: Self = Self(1 << 3);
-    pub(crate) const TEXT_DECORATION_COLOR: Self = Self(1 << 4);
+    /// The text decoration of the box (`text-decoration-*`): its lines lie
+    /// on the text of its inline content (`layer_write::decor`).
+    pub(crate) const TEXT_DECORATION: Self = Self(1 << 4);
     pub(crate) const OPACITY: Self = Self(1 << 5);
     /// The values the scene layer takes by a write (`LayerHandle`).
     pub(crate) const LAYER_WRITABLE: Self = Self::BACKGROUND_COLOR;
@@ -58,6 +60,8 @@ pub(crate) enum PaintDamage {
     /// Anything else: the frame is built.
     Rebuild,
 }
+
+mod ops;
 
 /// Elements `paint::controls` paints with UA defaults: a declared
 /// background or border colour is new paint around them.
@@ -165,6 +169,9 @@ fn own_paint_only(old: &Computed, new: &Computed) -> Option<PaintValue> {
     if old.reset_border.border_colors != new.reset_border.border_colors {
         bits = bits.union(PaintValue::BORDER_COLORS);
     }
+    if !old.same_decoration(new) {
+        bits = bits.union(PaintValue::TEXT_DECORATION);
+    }
     Some(bits)
 }
 #[cfg(test)]
@@ -190,7 +197,7 @@ mod tests {
             PaintValue::BORDER_COLORS,
             PaintValue::COLOR,
             PaintValue::OUTLINE_COLOR,
-            PaintValue::TEXT_DECORATION_COLOR,
+            PaintValue::TEXT_DECORATION,
             PaintValue::OPACITY,
         ] {
             assert!(!other.layer_writable());

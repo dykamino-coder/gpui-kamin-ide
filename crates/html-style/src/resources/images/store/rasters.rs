@@ -1,4 +1,4 @@
-//! Кэш SVG документа: параметры, шрифты и ревизии всех запрошенных ресурсов.
+//! Document SVG cache: requests, fonts and revisions of every loaded resource.
 
 use super::ImageStore;
 use crate::cache::{BoundedCache, MIB};
@@ -12,6 +12,10 @@ use resvg::usvg::fontdb::Database;
 use std::sync::{Arc, Mutex};
 mod identity;
 use identity::Identity;
+#[cfg(test)]
+mod parser_tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod static_tests;
 #[cfg(test)]
@@ -38,8 +42,7 @@ pub(super) struct Rasters {
 }
 impl Default for Rasters {
     fn default() -> Self {
-        // Прежний markup API usvg использовал пустую базу. Системные шрифты
-        // подключаются только явным решением владельца документа.
+        // The markup API starts with no fonts; the document owner opts in.
         Self {
             fonts: Arc::new(Database::new()),
             identities: BoundedCache::new(4 * MIB, |id: &Identity| id.markup.len())
@@ -63,17 +66,31 @@ impl Default for Rasters {
     }
 }
 impl Rasters {
-    pub(super) fn clear(&mut self) {
-        *self = Self {
+    /// The same fonts, no rasters: a new document generation (another base) starts over.
+    pub(super) fn emptied(&self) -> Self {
+        Self {
             fonts: self.fonts.clone(),
             ..Self::default()
-        };
+        }
     }
 }
 impl ImageStore {
+    /// The store of the next revision of the same document
+    /// (`DocumentValues::continuing`): its own requests, jobs, budget and
+    /// cancellation, the same base and policy, and the SVG rasters of this one.
+    /// A raster is keyed by its content (markup, request, fonts and every
+    /// resource it read, by revision), so it stays valid in the next revision;
+    /// a fresh store per revision dropped them all, and an edit that left an
+    /// image alone rasterized it again.
+    pub fn continuing(&self) -> Self {
+        let mut next = Self::new(self.services.clone(), self.base.clone(), self.policy);
+        next.rasters = self.rasters.clone();
+        next
+    }
+
     fn svg_resource(&self, href: &str, request: RasterRequest) -> ExternalResource {
-        // Контракт markup API не наследует базу документа. Корневой SVG
-        // привязывается через with_base; usvg сохраняет базы вложенных SVG.
+        // The markup API does not inherit the document base. with_base resolves
+        // the root SVG; usvg preserves bases of nested SVG resources.
         let (url, _) = ResourceUrl::resolve(href, None);
         let allowed =
             self.policy.allows(&url) && (request.external_resources || url.scheme() == "data");
@@ -102,10 +119,10 @@ impl ImageStore {
     }
     pub fn set_svg_fonts(&mut self, fonts: Arc<Database>) {
         if !Arc::ptr_eq(&self.rasters.fonts, &fonts) {
-            self.rasters = Rasters {
+            self.rasters = Arc::new(Rasters {
                 fonts,
                 ..Rasters::default()
-            };
+            });
             self.revision += 1;
         }
     }
@@ -133,8 +150,8 @@ impl ImageStore {
             }
         }
         crate::work::add!(SvgRasterCacheMisses, 1);
-        // Только парсер знает фактически запрошенные вложенные use/image.
-        // Сохраняем и отказы: появившийся файл должен инвалидировать fallback.
+        // Only the parser knows which nested resources were requested. Retain
+        // failures too: a newly available file must invalidate the fallback.
         let resources = Mutex::new(Vec::<ExternalResource>::new());
         let load = |href: &str| {
             let mut resources = resources.lock().ok()?;
@@ -147,7 +164,7 @@ impl ImageStore {
             bytes
         };
         let raster = svg_raster::rasterize(
-            markup,
+            &source.0.markup,
             request,
             self.rasters.fonts.clone(),
             &load,

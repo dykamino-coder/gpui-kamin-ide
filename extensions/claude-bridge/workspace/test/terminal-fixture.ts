@@ -1,5 +1,6 @@
+import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
+import { discoverShells } from '@kamin/bridge-host/shells'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -28,12 +29,14 @@ export async function fixture(t: TestContext) {
   const next: WorkspaceBackend = {
     attach: () => ({ receive: async f => { delegated.push(f) }, dispose: () => { disposed++ } }),
   }
-  const backend = new TerminalWorkspaceBackend(next, root)
+  // Shell discovery with a fake WSL list: a test never starts wsl.exe on the developer's machine.
+  const wslProbes: string[] = []
+  const backend = new TerminalWorkspaceBackend(next, root, () => discoverShells({ wsl: async (exe) => { wslProbes.push(exe); return ['Fixture'] } }))
   t.after(async () => {
     backend.dispose()
     // Fallback cleanup is restricted to child PIDs recorded by this fixture.
     for (const pid of ownedChildren) if (alive(pid)) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10000 })
+      if (process.platform === 'win32') endProcessTreeSync(pid, { deadlineMs: 10000 })
       else try { process.kill(pid, 'SIGKILL') } catch { /* already exited */ }
     }
     assert.equal(resolve(root).startsWith(resolve(tmpdir()) + '\\') ||
@@ -65,7 +68,7 @@ export async function fixture(t: TestContext) {
       return value
     } catch { return '' }
   }
-  return { backend, root, attach, read, delegated, disposed: () => disposed }
+  return { backend, root, attach, read, delegated, disposed: () => disposed, wslProbes }
 }
 
 export function nodeCommand(script: string): string {

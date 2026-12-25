@@ -3,7 +3,7 @@
 //! RMB → меню (Close / Close Others / Close to the Right / Close All +
 //! файловые действия дерева). (Pointer-reorder и overflow ▾ — след. итерация.)
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 pub use crate::ui::editor::tab_menu::{EditorTabMenu, editor_tab_menu};
 pub use crate::ui::editor::tab_name::{base_name, tab_width};
 use gpui::prelude::*;
@@ -28,11 +28,12 @@ pub fn editor_tabs_bar(
     // `.tabDragging { opacity: 0.3 }` — индекс таба, который сейчас тащат
     dragging: Option<usize>,
     available_w: f32,
+    viewport_w: f32,
     // Высота вьюпорта: `.overflowMenu { max-height: 60vh }` — vh в gpui нет,
     // считаем от реального окна (было фикс 400 и без прокрутки)
     viewport_h: f32,
     overflow_open: bool,
-    // Скролл стрипа + запрос «довезти активный таб» (plan/99 п.42).
+    // Скролл стрипа + запрос «довезти активный таб».
     scroll: &gpui::ScrollHandle,
     reveal_active: bool,
     tx: &Sender<ShellEvent>,
@@ -42,13 +43,13 @@ pub fn editor_tabs_bar(
     // (`FileViewerTabs.tsx:166` + css:21). Кнопка «▾» включается по факту
     // переполнения, как `scrollWidth > clientWidth + 1` (:58-62), и НИЧЕГО
     // из стрипа не изымает — в меню перечислены все открытые файлы
-    // (ревью ц.20: выкидывание оставляло 161 px пустоты и ломало порядок).
+    // (выкидывание оставляло 161 px пустоты и ломало порядок).
     let total_w: f32 = widths.iter().map(|w| w + 4.0).sum();
     let fit_all = total_w <= available_w;
     let visible: Vec<usize> = (0..tabs.len()).collect();
 
     // `.bar` — только ряд; отступы, gap и обрезка живут в `.strip`, у которого
-    // `flex: 1` (иначе «▾» не прижимается к правому краю ряда — ревью ц.13)
+    // `flex: 1` (иначе «▾» не прижимается к правому краю ряда)
     let bar = div().flex().items_center().flex_shrink_0();
     // Автоподвоз активного таба в видимую зону при его смене (иначе смена
     // из меню/дерева оставляла активный за обрезом). Смещение до таба
@@ -65,22 +66,8 @@ pub fn editor_tabs_bar(
             scroll.set_offset(gpui::point(px(-(acc + aw - view_w)), px(0.0)));
         }
     }
-    let mut strip = div()
-        .id("editor-tabs-strip")
-        .relative()
-        .child(crate::probe::registry::probe_area("editor-tabs-bar"))
-        .flex()
-        .items_center()
-        .gap(px(4.0))
-        .flex_1()
-        .min_w(px(0.))
-        .px(px(m::SPACE_2))
-        // .strip padding 4px по вертикали симметрично (ревью ц.1)
-        .py(px(m::SPACE_1))
-        // Скролл, а не обрез: колесо/тачпад листают стрип (plan/99 п.42);
-        // «▾»-меню со ВСЕМИ файлами остаётся.
-        .overflow_x_scroll()
-        .track_scroll(scroll);
+    let mut strip = crate::ui::editor::tab_chrome::strip("editor-tabs-strip", scroll)
+        .child(crate::probe::registry::probe_area("editor-tabs-bar"));
     // Цель вставки считается на СТРИПЕ по СЕРЕДИНАМ табов, как
     // `FileViewerTabs.tsx:112-117`: первый таб, чья середина правее курсора;
     // если такого нет — вставка ПОСЛЕ последнего (`over == len`).
@@ -117,7 +104,7 @@ pub fn editor_tabs_bar(
     }
     // `over === tabEls.length` (`FileViewerTabs.tsx:119-122`): индикатор ПОСЛЕ
     // последнего таба — его правый край плюс полугэп. Мы такой позиции не
-    // рисовали вовсе, хотя событие с ней шлётся (ревью ц.26)
+    // рисовали вовсе, хотя событие с ней шлётся
     let tail_noop = dragging.is_some_and(|from| from + 1 == tabs.len());
     if drag_over == Some(tabs.len()) && !tail_noop {
         strip = strip.child(
@@ -138,6 +125,7 @@ pub fn editor_tabs_bar(
         widths,
         active,
         available_w,
+        viewport_w,
         viewport_h,
         overflow_open,
         tx,

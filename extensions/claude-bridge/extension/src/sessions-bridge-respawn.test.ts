@@ -5,36 +5,67 @@ const fixture = vi.hoisted(() => ({
   files: new Map<string, string>(),
   active: undefined as any,
   sessions: [] as any[],
+  onActive: undefined as undefined | ((session: any) => void),
 }))
-vi.mock('fs', () => ({ default: {
-  appendFileSync: vi.fn(), mkdirSync: vi.fn(),
-  readFileSync: (file: string) => { if (!fixture.files.has(file)) throw Error('ENOENT'); return fixture.files.get(file) },
-  writeFileSync: (file: string, data: string) => fixture.files.set(file, data),
-  renameSync: (from: string, to: string) => { fixture.files.set(to, fixture.files.get(from)!); fixture.files.delete(from) },
-} }))
-vi.mock('kaminide', () => ({ sessions: {
-  get active() { return fixture.active }, get all() { return fixture.sessions },
-  projects: [{ id: 'p', folderPath: '/project' }],
-  updateSession: vi.fn(), setActiveSession: vi.fn(),
-  onDidChangeActiveSession: () => ({ dispose() {} }),
-  onDidChangeSessions: () => ({ dispose() {} }),
-} }))
-vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: vi.fn() } }))
-vi.mock('./main/ws/connection-manager', () => ({ ConnectionManager: class {
-  status = 'disconnected'
-  constructor(private config: { engine?: string }) {}
-  connect = vi.fn(() => { this.status = 'connecting' })
-  disconnect = vi.fn()
-  dispose = vi.fn()
-  setRendererMuted = vi.fn()
-  getState = () => ({ status: this.status, authority: 'synthetic', revision: 1 })
-  getExtendedState = () => ({ status: this.status })
-  getEngine = () => this.config.engine ?? 'claude'
-  replayJsonlToRenderer = vi.fn()
-} }))
-vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
-import { TabManager } from './main/tab-manager'
-import { syncUserData } from './main/sync/sync-client'
+vi.mock('fs', () => ({
+  default: {
+    appendFileSync: vi.fn(),
+    mkdirSync: vi.fn(),
+    readFileSync: (file: string) => {
+      if (!fixture.files.has(file)) throw Error('ENOENT')
+      return fixture.files.get(file)
+    },
+    writeFileSync: (file: string, data: string) => fixture.files.set(file, data),
+    renameSync: (from: string, to: string) => {
+      fixture.files.set(to, fixture.files.get(from)!)
+      fixture.files.delete(from)
+    },
+  },
+}))
+vi.mock('kaminide', () => ({
+  sessions: {
+    get active() {
+      return fixture.active
+    },
+    get all() {
+      return fixture.sessions
+    },
+    projects: [{ id: 'p', folderPath: '/project' }],
+    updateSession: vi.fn(),
+    setActiveSession: vi.fn(),
+    onDidChangeActiveSession: (listener: (session: any) => void) => {
+      fixture.onActive = listener
+      return { dispose() {} }
+    },
+    onDidChangeSessions: () => ({ dispose() {} }),
+  },
+}))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: { removeListener: vi.fn(), on: vi.fn() } }))
+vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
+  ConnectionManager: class {
+    status = 'disconnected'
+    constructor(private config: { engine?: string }) {}
+    connect = vi.fn(() => {
+      this.status = 'connecting'
+    })
+    disconnect = vi.fn()
+    dispose = vi.fn()
+    setRendererMuted = vi.fn()
+    getState = () => ({ status: this.status, authority: 'synthetic', revision: 1 })
+    getExtendedState = () => ({ status: this.status })
+    getWorkspacePermission = () => 'bypassPermissions' as const
+    getPermissionSelection = () => undefined
+    getEngine = () => this.config.engine ?? 'claude'
+    replayJsonlToRenderer = vi.fn()
+  },
+}))
+vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({
+  syncUserData: vi.fn(),
+  syncProjectData: vi.fn(),
+  resetSyncTimers: vi.fn(),
+}))
+import { TabManager } from '@kamin/bridge-host/main/tab-manager'
+import { syncUserData } from '@kamin/bridge-host/main/sync/sync-client'
 import { SessionsBridge } from './sessions-bridge'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
@@ -43,7 +74,10 @@ function child(generation: number, token = cfg.token) {
   vi.stubEnv('KAMIN_EXTHOST_GENERATION', String(generation))
   const send = vi.fn()
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
-  const host = { getTabManager: () => tm, getConfigStore: () => ({ get: () => ({ ...cfg, token }) }) }
+  const host = { getTabManager: () => tm, setReplayedTabResolver: vi.fn(), getConfigStore: () => ({ onDidChange: () => () => {}, get: () => ({ ...cfg, token }) }),
+    catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args),
+    runResync: (_views: unknown[], produce: (to: (channel: string, ...args: unknown[]) => void) => void) => produce((channel, ...args) => send(channel, ...args)),
+    openQuestions: () => [{ kind: 'event', channel: 'ask-user-question', args: ['waiting-tab', { requestId: 'q' }] }] }
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn(), '/synthetic-storage')
   bridge.install()
   bridges.push(bridge)
@@ -52,20 +86,71 @@ function child(generation: number, token = cfg.token) {
 beforeEach(() => {
   vi.useFakeTimers()
   fixture.files.clear()
-  fixture.sessions = [{ id: 'native-a', projectId: 'p', name: 'A', open: true, metadata: { bridge: { conversationId: 'conversation-a', engine: 'claude' } } }]
+  fixture.sessions = [
+    {
+      id: 'native-a',
+      projectId: 'p',
+      name: 'A',
+      open: true,
+      metadata: { bridge: { conversationId: 'conversation-a', engine: 'claude' } },
+    },
+  ]
   fixture.active = fixture.sessions[0]
+  fixture.onActive = undefined
   vi.mocked(syncUserData).mockClear()
 })
 afterEach(() => {
   for (const bridge of bridges.splice(0)) bridge.dispose()
-  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs()
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+describe('native chat reconnect after a cold app restart', () => {
+  it.each(['claude', 'codex', 'antigravity'])('%s resumes the selected chat and wakes a background chat only when selected', (engine) => {
+    fixture.sessions[0].metadata.bridge.engine = engine
+    const background = {
+      ...fixture.sessions[0],
+      id: 'native-b',
+      metadata: { bridge: { conversationId: 'conversation-b', engine } },
+    }
+    fixture.sessions.push(background)
+    const { tm } = child(1)
+    const selected = tm.getActiveTabId()!
+    expect(tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
+    expect(tm.isDormant(selected)).toBe(false)
+    expect(tm.getTab(selected)?.conversationId).toBe('conversation-a')
+    expect(tm.getConnection(selected)?.getEngine()).toBe(engine)
+    vi.advanceTimersByTime(4000)
+    const other = tm.listTabs().find((tab) => tab.conversationId === 'conversation-b')!.id
+    expect(tm.isDormant(other)).toBe(true)
+    expect(tm.getConnection(other)!.connect).not.toHaveBeenCalled()
+    fixture.active = background
+    fixture.onActive!(background)
+    expect(tm.getActiveTabId()).toBe(other)
+    expect(tm.isDormant(other)).toBe(false)
+    expect(tm.getConnection(other)!.connect).toHaveBeenCalledTimes(1)
+    fixture.onActive!(background)
+    expect(tm.getConnection(other)!.connect).toHaveBeenCalledTimes(1)
+    expect(tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not attach a restored chat without credentials', () => {
+    const { tm } = child(1, '')
+    expect(tm.size).toBe(0)
+  })
 })
 
 describe('BR-04 native child respawn', () => {
   it('restores stable IDs and the selected tab without native active state or another data sync', () => {
     const first = child(1)
     const nativeId = first.tm.getActiveTabId()!
-    const selected = first.tm.resumeSession({ ...cfg, cwd: '/other', conversationId: 'conversation-b', engine: 'codex' })
+    const selected = first.tm.resumeSession({
+      ...cfg,
+      cwd: '/other',
+      conversationId: 'conversation-b',
+      engine: 'codex',
+    })
     const identities = first.tm.listTabs().map(({ id, label, createdAt }) => ({ id, label, createdAt }))
     first.bridge.dispose() // child dies; the parent and retained frames survive
     fixture.active = undefined
@@ -78,26 +163,35 @@ describe('BR-04 native child respawn', () => {
     expect(syncUserData).not.toHaveBeenCalled()
     expect(second.tm.getTab(selected)?.conversationId).toBe('conversation-b')
     expect(second.tm.getConnection(selected)?.getEngine()).toBe('codex')
-    // Resolving Chat and Agents after the respawn explicitly rebinds and replays.
-    second.bridge.resyncActive()
+    // Revealing Chat after the respawn catches that view up: list, switch, replay.
+    const switches = second.tm.getConnection(selected)!.connect
+    second.bridge.resyncActive([{} as never])
     vi.advanceTimersByTime(300)
-    expect(second.send).toHaveBeenCalledWith('tab:list-changed', expect.arrayContaining([
-      expect.objectContaining({ id: selected, status: 'connecting' }),
-    ]))
+    expect(second.send).toHaveBeenCalledWith('tab:switched', selected, expect.any(Number), expect.anything())
+    expect(switches).toHaveBeenCalledTimes(1) // nothing switched or reconnected again
+    expect(second.send).toHaveBeenCalledWith(
+      'tab:list-changed',
+      expect.arrayContaining([expect.objectContaining({ id: selected, status: 'connecting' })]),
+      expect.any(Number),
+    )
     expect(second.tm.getConnection(selected)!.replayJsonlToRenderer).toHaveBeenCalledTimes(1)
+    // ...and the question cards still waiting for an answer.
+    expect(second.send).toHaveBeenCalledWith('ask-user-question', 'waiting-tab', { requestId: 'q' })
     // A second death must preserve the same identity again.
     second.bridge.dispose()
     const third = child(3)
     expect(third.tm.getActiveTabId()).toBe(selected)
-    expect(third.tm.listTabs().map(t => t.id)).toEqual([nativeId, selected])
+    expect(third.tm.listTabs().map((t) => t.id)).toEqual([nativeId, selected])
   })
 
   it('reattaches the native session mapping and honours its current selection', () => {
-    const first = child(1), selected = first.tm.getActiveTabId()!
+    const first = child(1),
+      selected = first.tm.getActiveTabId()!
     first.bridge.dispose()
     const second = child(2)
     expect(second.tm.getActiveTabId()).toBe(selected)
     expect(second.tm.size).toBe(1)
+    expect(second.tm.isDormant(selected)).toBe(false)
     expect(second.tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
   })
 
@@ -110,19 +204,41 @@ describe('BR-04 native child respawn', () => {
 
   it('honours a native selection changed while the child was down', () => {
     const first = child(1)
-    const nativeB = { ...fixture.sessions[0], id: 'native-b', metadata: { bridge: { conversationId: 'conversation-b' } } }
+    const nativeB = {
+      ...fixture.sessions[0],
+      id: 'native-b',
+      metadata: { bridge: { conversationId: 'conversation-b' } },
+    }
     fixture.sessions.push(nativeB)
     vi.advanceTimersByTime(4000)
-    const selected = first.tm.listTabs().find(t => t.conversationId === 'conversation-b')!.id
+    const selected = first.tm.listTabs().find((t) => t.conversationId === 'conversation-b')!.id
     first.bridge.dispose()
     fixture.active = nativeB
     const second = child(2)
     expect(second.tm.getActiveTabId()).toBe(selected)
     expect(second.tm.size).toBe(2)
+    expect(second.tm.isDormant(selected)).toBe(false)
+    expect(second.tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('connects a dormant chat selected through a second native row during restart', () => {
+    const b = { ...fixture.active, id: 'native-b', metadata: { bridge: { conversationId: 'conversation-b' } } }
+    const alias = { ...b, id: 'native-alias' }
+    fixture.sessions.push(b, alias)
+    const first = child(1)
+    vi.advanceTimersByTime(4000)
+    const tab = first.tm.listTabs().find(t => t.conversationId === 'conversation-b')!
+    first.bridge.dispose()
+    fixture.active = alias
+    const second = child(2)
+    expect(second.tm.size).toBe(2)
+    expect(second.tm.getActiveTabId()).toBe(tab.id)
+    expect(second.tm.getConnection(tab.id)!.connect).toHaveBeenCalledTimes(1)
   })
 
   it('does not revive a disconnected native session', () => {
-    const first = child(1), closed = first.tm.getActiveTabId()!
+    const first = child(1),
+      closed = first.tm.getActiveTabId()!
     first.bridge.dispose()
     fixture.active = undefined
     fixture.sessions[0].open = false
@@ -132,7 +248,8 @@ describe('BR-04 native child respawn', () => {
   })
 
   it('does not restore another credential scope or a cold app start', () => {
-    const first = child(1), oldId = first.tm.getActiveTabId()
+    const first = child(1),
+      oldId = first.tm.getActiveTabId()
     first.bridge.dispose()
     const otherScope = child(2, 'other-synthetic-token')
     expect(otherScope.tm.getActiveTabId()).not.toBe(oldId)
@@ -144,21 +261,43 @@ describe('BR-04 native child respawn', () => {
 })
 
 describe('BR-05A warm pool after a respawn', () => {
+  it('reserves the four background slots for distinct chats even with legacy aliases', () => {
+    for (const [i, id] of ['a', 'b', 'b', 'b', 'c', 'd', 'e', 'f'].entries()) {
+      fixture.sessions.push({
+        ...fixture.active, id: `row-${i}`, lastOpened: 100 - i,
+        metadata: { bridge: { conversationId: `conversation-${id}` } },
+      })
+    }
+    const { tm } = child(1)
+    vi.advanceTimersByTime(4000)
+    expect(tm.listTabs().map(t => t.conversationId)).toEqual(['a', 'b', 'c', 'd', 'e'].map(id => `conversation-${id}`))
+    for (const tab of tm.listTabs().slice(1)) {
+      expect(tm.isDormant(tab.id)).toBe(true)
+      expect(tm.getConnection(tab.id)!.connect).not.toHaveBeenCalled()
+    }
+  })
+
   it('restores the tab set without growing it or reviving a closed session', () => {
     for (const n of ['b', 'c', 'd', 'e', 'f', 'g']) {
-      fixture.sessions.push({ id: `native-${n}`, projectId: 'p', name: n.toUpperCase(), open: true, lastOpened: n.charCodeAt(0),
-        metadata: { bridge: { conversationId: `conversation-${n}` } } })
+      fixture.sessions.push({
+        id: `native-${n}`,
+        projectId: 'p',
+        name: n.toUpperCase(),
+        open: true,
+        lastOpened: n.charCodeAt(0),
+        metadata: { bridge: { conversationId: `conversation-${n}` } },
+      })
     }
     const first = child(1)
     vi.advanceTimersByTime(4000) // cold start: active tab + WARM_POOL_MAX warm tabs
     expect(first.tm.size).toBe(5)
-    const closed = first.tm.listTabs().find(t => t.conversationId !== 'conversation-a')!
+    const closed = first.tm.listTabs().find((t) => t.conversationId !== 'conversation-a')!
     first.tm.closeTab(closed.id) // the user closes a warm tab; its native session stays open
-    const kept = first.tm.listTabs().map(t => t.id)
+    const kept = first.tm.listTabs().map((t) => t.id)
     first.bridge.dispose()
     const second = child(2)
     vi.advanceTimersByTime(30_000)
-    expect(second.tm.listTabs().map(t => t.id)).toEqual(kept)
-    expect(second.tm.listTabs().some(t => t.conversationId === closed.conversationId)).toBe(false)
+    expect(second.tm.listTabs().map((t) => t.id)).toEqual(kept)
+    expect(second.tm.listTabs().some((t) => t.conversationId === closed.conversationId)).toBe(false)
   })
 })

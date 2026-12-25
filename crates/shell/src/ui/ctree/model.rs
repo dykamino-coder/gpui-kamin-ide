@@ -1,6 +1,4 @@
 //! Модель contributed-дерева: узлы, метаданные, состояние, перетаскивание.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::ui::ctree::types::{EXPANDED, NONE, TreeMeta, TreeNodeDto, TreeViewState};
 use serde_json::Value;

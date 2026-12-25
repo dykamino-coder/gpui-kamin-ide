@@ -42,9 +42,8 @@ fn a_style_without_materialization_has_one_stage() {
 #[test]
 fn element_copies_share_pseudo_layers_and_keyframes() {
     let mut node = crate::dom::table_boxes::anon_element("div", vec![]);
-    node.hover = Some(Computed::default().into());
-    node.first_letter = node.hover.clone();
-    node.first_line = node.hover.clone();
+    node.first_letter = Some(Computed::default().into());
+    node.first_line = node.first_letter.clone();
     node.anim = Some(Rc::new(vec![(0.0, Computed::default())]));
     node.style.cascaded_mut().reset_box_layout.width = Some(Len::Pct(0.5));
     let mut copy = node.clone();
@@ -57,7 +56,7 @@ fn element_copies_share_pseudo_layers_and_keyframes() {
         node.anim.as_ref().unwrap(),
         copy.anim.as_ref().unwrap()
     ));
-    copy.hover
+    copy.first_letter
         .as_mut()
         .unwrap()
         .cascaded_mut()
@@ -65,7 +64,7 @@ fn element_copies_share_pseudo_layers_and_keyframes() {
         .font
         .font_size = Some(Len::Px(32.0));
     assert!(
-        node.hover
+        node.first_letter
             .as_ref()
             .unwrap()
             .cascaded()
@@ -75,7 +74,7 @@ fn element_copies_share_pseudo_layers_and_keyframes() {
             .is_none()
     );
     assert!(
-        copy.first_letter
+        copy.first_line
             .as_ref()
             .unwrap()
             .cascaded()

@@ -11,11 +11,17 @@ import { startWorkspaceServer } from '../src/server.js'
 async function directory(t: TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'bridgeweb-assets-'))
   assert.ok(path.resolve(root).startsWith(path.join(os.tmpdir(), 'bridgeweb-assets-')))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  // The test holds no handle here (lstat, readdir and readFile close theirs; this
+  // fixture starts no server), but Windows keeps a just-written file in delete-
+  // pending state while a scanner still has it open, so rmdir sees ENOTEMPTY:
+  // rm retries ENOTEMPTY, EBUSY and EPERM itself, as the other workspace fixtures do.
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   const app = path.join(root, 'app')
   await mkdir(path.join(app, 'assets'), { recursive: true })
   await writeFile(path.join(app, 'browser.html'), '<!doctype html><script src="/assets/ui-A123.js"></script>')
   await writeFile(path.join(app, 'assets/ui-A123.js'), 'globalThis.fixture = "original"')
+  await writeFile(path.join(app, 'assets/app-aB_4-dF7.js'), 'globalThis.fixture = "bundle"')
+  await writeFile(path.join(app, 'assets/style-CDcb964f.css'), 'body { margin: 0 }')
   return { root, app }
 }
 
@@ -64,6 +70,50 @@ test('serves exact entry/assets with MIME, HEAD, query handling and no-store bef
   assert.equal(head.headers['content-length'], String(script.body.length))
   assert.deepEqual(JSON.parse((await f.get('/auth/session')).body.toString()), { authenticated: false })
   assert.equal(f.attached(), 0)
+})
+
+test('versioned JS and CSS revalidate the exact startup bytes without caching HTML or errors', async t => {
+  const f = await fixture(t)
+  for (const name of ['app-aB_4-dF7.js', 'style-CDcb964f.css']) {
+    const url = '/assets/' + name
+    const first = await f.get(url)
+    assert.equal(first.status, 200)
+    assert.equal(first.headers['cache-control'], 'private, no-cache')
+    const tag = first.headers.etag
+    assert.ok(tag)
+    for (const method of ['GET', 'HEAD']) {
+      const hit = await f.get(url, method, { 'If-None-Match': tag })
+      assert.equal(hit.status, 304)
+      assert.equal(hit.headers.etag, tag)
+      assert.equal(hit.body.length, 0)
+    }
+    const miss = await f.get(url, 'GET', { 'If-None-Match': '"older"' })
+    assert.equal(miss.status, 200)
+    assert.deepEqual(miss.body, first.body)
+    for (const path of ['/', '/browser.html', '/assets/missing-12345678.js', '/auth/session']) {
+      const res = await f.get(path, 'GET', { 'If-None-Match': tag })
+      assert.notEqual(res.status, 304)
+      assert.equal(res.headers['cache-control'], 'no-store')
+      assert.equal(res.headers.etag, undefined)
+    }
+  }
+})
+
+test('rebuilding a bundle under the same URL invalidates its previous validator', async t => {
+  const f = await fixture(t)
+  const url = '/assets/app-aB_4-dF7.js'
+  const tag = (await f.get(url)).headers.etag
+  assert.ok(tag)
+  await writeFile(path.join(f.app, url), 'globalThis.fixture = "updated"')
+  const server = await startWorkspaceServer({
+    port: 0, auth: new WorkspaceAuth('token', async () => null),
+    backend: { attach() { throw new Error('Unused') } }, serveApp: await createAppAssetHandler(f.app),
+  })
+  t.after(() => server.close())
+  const next = await fetch(server.origin + url, { headers: { 'If-None-Match': tag } })
+  assert.equal(next.status, 200)
+  assert.notEqual(next.headers.get('etag'), tag)
+  assert.equal(await next.text(), 'globalThis.fixture = "updated"')
 })
 
 test('unknown, traversal, encoded separator, source and absolute-form paths never expose project files', async t => {

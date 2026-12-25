@@ -1,12 +1,12 @@
 // The sweeper decision logic behind the "answer streamed then vanished" fix.
 //
-// A streaming stub is dropped by sweepOrphanStubs once its TTL expires — but ONLY
+// A streaming stub is dropped by the sweep once its TTL expires — but ONLY
 // if a later turn superseded it. A tail stub that still carries streamed text is
 // kept (its canonical merges when it finally arrives, which can lag well past the
 // TTL on a busy session or a deferred CLI flush). These two predicates ARE that
-// rule; sweepOrphanStubs is thin glue over them.
+// rule; the sweep is thin glue over them.
 import { describe, it, expect } from 'vitest'
-import { stubHasContent, stubSuperseded } from './jsonl'
+import { stubHasContent, stubSuperseded } from './stream-stub'
 import type { JsonlEntryData } from '../types/jsonl'
 
 type Rec = JsonlEntryData
@@ -34,6 +34,17 @@ describe('stubHasContent', () => {
 })
 
 describe('stubSuperseded', () => {
+  it('keeps a pending reply through internal rows in either storage order', () => {
+    const pending = { ...stub('m1', 'partial'), __streamAnchorTs: 1 }
+    for (const row of [{ ...user('system'), isMeta: true }, { ...user('agent'), isSidechain: true },
+      { ...committed('child', 'reply'), isSidechain: true }, { ...user('summary'), isCompactSummary: true },
+      { type: 'user', message: { content: [{ type: 'tool_result' }] } } as Rec]) {
+      const later = { ...row, timestamp: '2026-12-14T00:00:00Z' }
+      expect(stubSuperseded([pending, later], 0)).toBe(false)
+      expect(stubSuperseded([later, pending], 1)).toBe(false)
+    }
+  })
+
   it('a tail stub is NOT superseded — nothing follows it', () => {
     const entries = [user('hi'), stub('m1', 'streaming answer…')]
     expect(stubSuperseded(entries, 1)).toBe(false)

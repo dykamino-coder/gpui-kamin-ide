@@ -2,7 +2,7 @@
 
 One command answers "which subsystem and which stacks hold the heap at point X, candidate against
 base". It works on the Rust heap of `engine_bench` (native/D3D memory is not seen; GPU memory is
-in the bench JSON).
+in the bench JSON). See also [recorded peaks and source exports](memprof-peak.md).
 
 ## In one minute
 
@@ -42,7 +42,7 @@ in the bench JSON).
    numbered from 1 in process order; 0 is process start). Every block allocated from process start
    (`--start`) and not freed by that moment is counted, so the result is the whole live heap, not
    only what the frame allocated. Runs are sampled by default (`--sample 16384`: much smaller files
-   and faster runs; bytes become estimates); `--sample 0` is exact, and `--retainers` always is.
+   and faster runs; bytes become estimates); `--sample 0` is exact; retention graph bytes always are.
    Wrap the bench with `--launcher "<command prefix>"`, for example a hidden-desktop launcher.
 
    Each side runs in a Job Object of its own (`scripts/memprof_guard.py`): the launcher chain and the
@@ -73,7 +73,7 @@ in the bench JSON).
          +6.275    +16003      6.282     0.006  retained
    by site:                    <- first engine frame that allocated it, with [type] for Box/Rc/Arc
          +6.291        +6  elements         gpui::arena::Arena::allocate_next_chunk
-         +6.144    +16000  retained         kamin_html::layout::reuse::flow::FlowCx::record_skip
+         +6.144    +16000  retained         kamin_layout::layout::reuse::flow::FlowCx::record_skip
    by stack (depth 8 from the site):
    ```
 
@@ -81,6 +81,45 @@ in the bench JSON).
    in exact mode the probe total equals it, which shows nothing was missed. Two builds inline
    differently, so one logical stack can appear as a `+N`/`-N` pair of rows; the subsystem totals
    are not affected.
+
+## Unchanged-window CPU
+
+Run a `why-profiler` viewer with `--time PAGE_DIRECTORY --why JOURNAL_DIRECTORY --idle`.
+After its frame series it serves an event-driven journal control endpoint and waits without
+polling. On Windows, observe its exact child process, including its creation time:
+
+```powershell
+python -I scripts/memprof.py idle --pid VIEWER_PID --journal JOURNAL_DIRECTORY --seconds 5 --quit
+```
+
+The external observer reads raw process cycle time, kernel/user time in 100 ns ticks and QPC
+checkpoints. It publishes them to the engine's schema-1 `why.json`; it does not report a private
+CPU estimate. The journal's `idle_samples` include the raw checkpoints, duration, unrounded
+deltas, platform callbacks, draws, presentations, skipped callbacks by reason, reentry and lost
+foreground entries. `quiet` requires at least five seconds, zero raw CPU deltas and zero activity
+or loss. The journal interval covers the CPU interval; command handling occurs outside the CPU
+checkpoints. Aggregate `observations.platform_activity` also records activity across the series.
+
+The command exits unsuccessfully for any nonzero result. A rounded `0%` CPU value does not pass.
+
+For input acceptance on a hidden Windows desktop, the same viewer also watches
+`input-control.json`. Publish a complete JSON file by atomic rename, using a fresh `id`:
+
+```json
+{"id":"mouse-1","op":"mouse","count":160,"interval_ms":100,"x":700,"y":400}
+```
+
+Coordinates are window-local CSS pixels. The pointer moves over seven adjacent pixels;
+choose a document area whose hover target remains the same. The viewer calls
+`Window::dispatch_event` for each mouse move, so the ordinary input journal records receipt
+and invalidation. This avoids Windows tracking the physical pointer on another desktop and
+generating artificial leave/enter events. It checks GPUI dispatch, rather than OS message delivery.
+`input-reply.json` reports `running`, then `complete`, with the request id. A replacement
+command cancels the previous series; closing the idle transport cancels it too. Series are
+limited to 600 events and 60 seconds. Their timers exist only while a requested series runs.
+The input endpoint is separate from the CPU observer's control endpoint, allowing a finite
+series to cover the observer's CPU interval. Use the engine journal's actual input counts
+and raw CPU checkpoints to assess that interval.
 
 ## The profiler build
 
@@ -204,7 +243,7 @@ nobody reported, by allocation site and stack (`unreported_stacks` in the JSON):
 reporters still to write. Holders no reporter can reach, such as captures of type-erased mouse
 listeners, are inferred from the stacks of unreported blocks by the small `HELD_BY` table in
 `scripts/memprof.py` and printed apart, marked «inferred from stacks, not measured». `--owners`
-records the whole run, sampled by default; with `--sample 0` (and with `--retainers`) it is exact,
+records the whole run, sampled by default; with `--sample 0` it is exact (also the retainer default),
 several GB on wide-16000, so raise `--max-stacks-gb` for it. The file is removed once folded.
 
 Owner paths, about:memory style: `dom/nodes`, `dom/text`, `dom/attributes`, `dom/source-tree` (the
@@ -239,12 +278,20 @@ bench JSON, which is the driver's figure for the whole process. The numbers are 
 glyph rasterization targets, buffers and shaders. The walk reads existing fields on request
 (`Window::gpu_memory`); nothing is counted while rendering.
 
-## Who keeps a block alive (`--retainers`)
+## Who keeps a block alive (`--retainers`; [sampled labels](memprof-retainers-sampling.md))
 
 ```sh
 python scripts/memprof.py run --exe CAND.exe --retainers [--heapsnapshot] --out DIR \
   -- PAGE.html --viewport 800x600 --mode relayout --runs 1
 ```
+
+Add `--at paint@42` to capture the graph when that phase ends in that frame instead of after
+the first mode. The allocation window closes before scanning, so snapshot work is excluded from
+the allocation report. Late owner walks are disabled: their labels could describe reused addresses,
+not the selected heap. Graph labels then come only from allocation stacks; unsampled blocks stay
+in the exact graph without a name. `ENGINE_BENCH_RETAINERS_AT=<phase>@<frame>` selects this
+checkpoint internally. An absent phase produces no graph and the command fails. Select a boundary
+near a recorded `--peak`; this is a phase snapshot, not an automatic snapshot at the exact peak.
 
 Owners name only what a reporter reaches, and a stack names only where a block was allocated. The
 retention graph names who holds it now, without a line of reporter code. With

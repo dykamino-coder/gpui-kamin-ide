@@ -1,11 +1,10 @@
 //! Запросы дерева: листинг ФС, декорации, contributed-деревья.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host::events::CzEvent;
-pub use crate::host::events::ShellEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+pub use crate::events::ShellEvent;
+use crate::events::TreeEvent;
 use crate::host_link::client;
+use crate::ui::file_list::DirEntry;
 use serde_json::Value;
 use smol::channel::Sender;
 
@@ -15,54 +14,48 @@ use smol::channel::Sender;
 /// только раскрытая папка. Ответ прилетит ShellEvent::Tree(TreeEvent::DirListing).
 pub fn request_list_dir(tx: Sender<ShellEvent>, dir: String) {
     std::thread::spawn(move || {
-        let rd = match std::fs::read_dir(&dir) {
-            Ok(rd) => rd,
+        let mut entries = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd
+                .filter_map(Result::ok)
+                .map(|e| DirEntry {
+                    name: e.file_name().to_string_lossy().into_owned(),
+                    is_dir: e.file_type().is_ok_and(|t| t.is_dir()),
+                })
+                .collect::<Vec<_>>(),
             Err(e) => {
                 eprintln!("read_dir {dir} failed: {e}");
-                let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DirListing(
-                    dir,
-                    serde_json::json!([]),
-                )));
-                return;
+                Vec::new()
             }
         };
-        let entries: Vec<Value> = rd
-            .filter_map(std::result::Result::ok)
-            .map(|e| {
-                let name = e.file_name().to_string_lossy().to_string();
-                // symlink_metadata дешевле stat по цели; is_dir достаточно
-                let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                serde_json::json!({"name": name, "type": if is_dir { "dir" } else { "file" }})
-            })
-            .collect();
-        let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DirListing(
-            dir,
-            serde_json::json!(entries),
-        )));
+        entries.sort_by_cached_key(|entry| (!entry.is_dir, entry.name.to_lowercase()));
+        let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DirListing(dir, entries)));
     });
 }
 
-/// Фоновый pull file-decorations (kamin:fileDecoration:get) per path → DecoSet.
+/// Decorations asked for in one request: enough to make the round trips cheap,
+/// few enough for the first of a large folder to show at once.
+const DECORATIONS_AT_ONCE: usize = 256;
+
+/// Фоновый pull file-decorations (kamin:fileDecoration:get) → DecoSet.
 pub fn request_decorations(tx: Sender<ShellEvent>, paths: Vec<String>) {
     if paths.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         let Some(client) = client() else { return };
-        let mut out = Vec::with_capacity(paths.len());
-        for p in paths {
-            if let Ok(v) = client.request("kamin:fileDecoration:get", vec![serde_json::json!(&p)]) {
-                out.push((p, v));
-            }
-        }
-        if !out.is_empty() {
-            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DecoSet(out)));
+        for paths in paths.chunks(DECORATIONS_AT_ONCE) {
+            let asked = client.request("kamin:fileDecoration:get", vec![serde_json::json!(paths)]);
+            let Ok(Value::Array(found)) = asked else {
+                continue;
+            };
+            let batch = paths.iter().cloned().zip(found).collect();
+            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DecoSet(batch)));
         }
     });
 }
 
 /// Фоновый нечёткий поиск файла (kamin:index:findFile) → QuickOpenResults.
-pub fn request_find_file(tx: Sender<ShellEvent>, query: String) {
+pub fn request_find_file(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
         let Some(client) = client() else { return };
         let Ok(v) = client.request("kamin:index:findFile", vec![serde_json::json!(query)]) else {
@@ -81,7 +74,7 @@ pub fn request_find_file(tx: Sender<ShellEvent>, query: String) {
                     .collect()
             })
             .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::QuickOpenResults(hits));
+        let _ = tx.try_send(ShellEvent::QuickOpenResults(generation, hits));
     });
 }
 
@@ -162,9 +155,41 @@ pub fn request_tree_meta(tx: Sender<ShellEvent>, view: String) {
 
 /// Репорты провайдеру: раскрытие/выделение/чекбокс (fire-and-forget).
 pub fn report_tree(method: &'static str, args: Vec<Value>) {
-    std::thread::spawn(move || {
-        if let Some(client) = client() {
-            let _ = client.request(method, args);
-        }
-    });
+    crate::host::rpc::fire(method, args);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listing_sends_immediate_children_in_display_order() {
+        let root = crate::test_temp::dir("directory-listing");
+        std::fs::create_dir_all(root.join("Zoo/nested")).unwrap();
+        std::fs::create_dir(root.join("alpha")).unwrap();
+        std::fs::write(root.join("Б.txt"), []).unwrap();
+        std::fs::write(root.join("а.txt"), []).unwrap();
+
+        let (tx, rx) = smol::channel::bounded(1);
+        let path = root.to_string_lossy().into_owned();
+        request_list_dir(tx, path.clone());
+        let ShellEvent::Tree(TreeEvent::DirListing(dir, entries)) = rx.recv_blocking().unwrap()
+        else {
+            panic!("expected directory listing");
+        };
+        assert_eq!(dir, path);
+        let rows: Vec<_> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.is_dir))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("alpha", true),
+                ("Zoo", true),
+                ("а.txt", false),
+                ("Б.txt", false)
+            ]
+        );
+    }
 }

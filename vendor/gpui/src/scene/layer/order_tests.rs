@@ -30,6 +30,7 @@ pub(super) fn quad(b: Bounds<ScaledPixels>, color: Hsla) -> Quad {
 fn underline(b: Bounds<ScaledPixels>) -> Underline {
     Underline {
         order: 0, pad: 0,
+        corner_clip: Default::default(),
         bounds: b,
         content_mask: mask(),
         color: hsla(0., 0., 0., 1.),
@@ -47,9 +48,13 @@ pub(super) fn env() -> super::BoxEnv {
         transformation: crate::TransformationMatrix::unit(),
         opacity: 1.,
         rem_size: crate::px(16.),
+        exact: None,
         fill: None,
         layer: None,
         painter: crate::scene::RunPainter::Box(crate::scene::BoxContents::Own),
+        hover: None,
+        node: None,
+        curve: Default::default(),
     }
 }
 

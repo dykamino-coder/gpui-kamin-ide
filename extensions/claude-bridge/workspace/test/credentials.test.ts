@@ -9,6 +9,26 @@ import { WorkspaceAuth } from '../src/auth.js'
 import { WorkspaceSessionState } from '../src/session-state.js'
 import { startWorkspaceServer } from '../src/server.js'
 
+test('normalizes Windows bootstrap line endings and repairs existing state without rotating browser credentials', async t => {
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-crlf-'))
+  t.after(() => fs.rmSync(storage, { recursive: true }))
+  const server = 'http://127.0.0.1:1'
+  const first = await loadCredentials(storage, server, { BRIDGE_TOKEN: 'synthetic-token\r' })
+  assert.equal(first.token, 'synthetic-token')
+  const file = path.join(storage, CREDENTIAL_FILE)
+  fs.writeFileSync(file, JSON.stringify({ ...first, token: 'synthetic-token\r\n' }))
+  assert.deepEqual(await loadCredentials(storage, server, {}), first)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), first)
+  resetCredentials(storage)
+  for (const token of ['   ', 'a\nb', 'a\rb']) {
+    await assert.rejects(loadCredentials(storage, server, { BRIDGE_TOKEN: token }), /Invalid Bridge token/)
+    assert.equal(fs.existsSync(file), false)
+  }
+  const empty = path.join(storage, 'empty')
+  fs.writeFileSync(empty, '\r\n')
+  await assert.rejects(loadCredentials(storage, server, { BRIDGE_TOKEN_FILE: empty }), /Invalid Bridge token/)
+})
+
 test('browser auth and open tabs persist independently across restart and credential reset', async t => {
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-credentials-'))
   t.after(() => fs.rmSync(storage, { recursive: true }))

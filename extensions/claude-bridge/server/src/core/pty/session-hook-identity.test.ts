@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   effort: null as { effort: string; timestamp: string } | null,
   spawn: vi.fn((_cmd: string, _args: string[], _options: { env: Record<string, string> }) => ({
     pid: 1,
+    onData: vi.fn(() => ({ dispose() {} })),
     onExit: vi.fn((_callback: (event: { exitCode: number }) => void) => ({ dispose() {} })),
     kill() {},
   })),
@@ -18,7 +19,7 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock('node-pty', () => ({ spawn: h.spawn }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => path.join(h.root, 'data') }))
-vi.mock('../sync/routes', () => ({
+vi.mock('../sync/storage', () => ({
   getUserSyncDir: () => h.sync,
   getProjectSyncDir: () => h.sync,
 }))
@@ -49,17 +50,20 @@ vi.mock('./session-statusline', () => ({
 }))
 vi.mock('./session-io', () => ({
   sendToClient: vi.fn(),
+  trySendToClient: vi.fn(() => 'sent'),
   writeInputToSession: vi.fn(),
   submitTextToSession: vi.fn(),
   resizeSessionTerminal: vi.fn(),
   attachStartupAutoResponder: vi.fn(),
   attachOutputDebounce: vi.fn(),
   clearInputThrottle: vi.fn(),
+  closeTerminalQueue: vi.fn(),
 }))
 vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: h.streaming }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
 vi.mock('../hooks/dispatcher', () => ({
+  cancelSessionLocalExecs: vi.fn(),
   dispatchHook: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 1 })),
 }))
 
@@ -68,7 +72,7 @@ let clearHooks: typeof import('../hooks/registry').clearSession
 let app: ReturnType<typeof import('../hooks/routes').createHooksRoutes>
 const socket = { readyState: 1, send: vi.fn() } as any
 const conversation = '00000000-0000-4000-8000-000000000001'
-
+const sibling = '00000000-0000-4000-8000-000000000002'
 beforeEach(async () => {
   vi.resetModules()
   h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-hook-identity-'))
@@ -102,14 +106,11 @@ afterEach(() => {
 })
 
 function launchHooks(call: (typeof h.spawn.mock.calls)[number]) {
-  const args = call[1]
-  const at = args.indexOf('--settings')
-  // До исправления CLI читает перезаписанный файл только после spawn.
-  const settings =
-    at < 0
-      ? JSON.parse(fs.readFileSync(path.join(h.root, 'conversation', '.claude', 'settings.json'), 'utf8'))
-      : JSON.parse(fs.readFileSync(args[at + 1]!, 'utf8'))
-  return settings.hooks as Record<string, Array<{ hooks: Array<{ args: string[]; url?: string }> }>>
+  const flags = call[1][call[1].indexOf('--settings') + 1]!
+  const chat = path.join(h.root, 'conversation', '.claude', 'settings.json')
+  // Свои хуки Bridge процесс получает с запуском, хуки клиента читает из общего файла папки, когда бы его ни переписали.
+  const [own, client] = [flags, chat].map((file) => JSON.parse(fs.readFileSync(file, 'utf8')).hooks)
+  return { ...client, ...own } as Record<string, Array<{ hooks: Array<{ args: string[]; url?: string }> }>>
 }
 
 it('preserves the startup CLI home when settings override HOME for hook children', async () => {
@@ -157,21 +158,23 @@ it('keeps overlapping resumes bound to their own session across shared settings 
   })
   await paused
   try {
-    await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: conversation, bearerHash: 'owner' })
+    await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: sibling, bearerHash: 'owner' })
   } finally {
     release()
   }
   await first
   expect(h.spawn).toHaveBeenCalledTimes(2)
   for (const call of h.spawn.mock.calls) {
-    const other = h.spawn.mock.calls.find((candidate) => candidate !== call)!
     for (const event of ['PreToolUse', 'PostToolUse']) {
       expect(await hookStatus(call, event)).toBe(200)
-      expect(await hookStatus(call, event, 'wrong-credential')).toBe(401)
-      expect(await hookStatus(call, event, other[2].env.CLAUDE_BRIDGE_HOOK_TOKEN)).toBe(401)
+      expect(await hookStatus(call, event, 'wrong-credential')).toBe(404)
     }
     expect(JSON.stringify(launchHooks(call))).not.toContain(call[2].env.CLAUDE_BRIDGE_HOOK_TOKEN)
   }
+  // Each credential reached its own session: the same hook ran once in each of them, per event.
+  const { dispatchHook } = await import('../hooks/dispatcher')
+  const ran = vi.mocked(dispatchHook).mock.calls.map(([session]) => session)
+  expect(ran).toEqual([...core.sessions.keys()].flatMap((id) => [id, id]))
 })
 
 it('keeps a running CLI bound to its hooks after a later resume rewrites persisted settings', async () => {
@@ -184,10 +187,10 @@ it('keeps a running CLI bound to its hooks after a later resume rewrites persist
   const config = { resumeConversationId: conversation, bearerHash: 'owner' }
   await core.createSession(socket, 'synthetic', 'owner', config)
   const firstLaunch = h.spawn.mock.calls[0]!
-  await core.createSession(socket, 'synthetic', 'owner', config)
+  await core.createSession(socket, 'synthetic', 'owner', { ...config, resumeConversationId: sibling })
   expect(await hookStatus(firstLaunch, 'PreToolUse')).toBe(200)
   const project = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
-  expect(project).not.toHaveProperty('hooks')
+  expect(JSON.stringify(project.hooks)).not.toContain('stale-relay')
   expect(project.permissions.deny).toContain('Grep')
   expect(project.statusLine).toEqual({ type: 'command', command: 'true' })
 })
@@ -195,13 +198,13 @@ it('keeps a running CLI bound to its hooks after a later resume rewrites persist
 it('removes only the exiting CLI settings file, preserving the other resumed process', async () => {
   const config = { resumeConversationId: conversation, bearerHash: 'owner' }
   await core.createSession(socket, 'synthetic', 'owner', config)
-  await core.createSession(socket, 'synthetic', 'owner', config)
+  await core.createSession(socket, 'synthetic', 'owner', { ...config, resumeConversationId: sibling })
   const first = h.spawn.mock.calls[0]!
   const second = h.spawn.mock.calls[1]!
   const firstFile = first[1][first[1].indexOf('--settings') + 1]!
   const secondFile = second[1][second[1].indexOf('--settings') + 1]!
   expect(firstFile).not.toBe(secondFile)
-  h.spawn.mock.results[0]!.value.onExit.mock.calls[0]![0]({ exitCode: 0 })
+  for (const [exited] of h.spawn.mock.results[0]!.value.onExit.mock.calls) exited({ exitCode: 0 })
   expect(fs.existsSync(firstFile)).toBe(false)
   expect(fs.existsSync(secondFile)).toBe(true)
   expect(await hookStatus(second, 'PreToolUse')).toBe(200)
@@ -235,8 +238,8 @@ it('hands the auto-compact policy to the spawned CLI at the --settings level', a
   const call = h.spawn.mock.calls[0]!
   const file = call[1][call[1].indexOf('--settings') + 1]!
   expect(JSON.parse(fs.readFileSync(file, 'utf8')).env).toEqual({
-    CLAUDE_CODE_AUTO_COMPACT_WINDOW: '530k',
-    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '92',
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: '600k',
+    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '86.2069',
   })
   // The regenerated local file no longer carries a competing value.
   const local = JSON.parse(fs.readFileSync(path.join(settingsDir, '.claude', 'settings.local.json'), 'utf8'))
@@ -245,11 +248,13 @@ it('hands the auto-compact policy to the spawned CLI at the --settings level', a
 it('passes large native hook declarations through a file instead of an oversized argv value', async () => {
   fs.writeFileSync(
     path.join(h.sync, 'settings.json'),
-    JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'prompt', prompt: 'x'.repeat(150_000) }] }] } }),
+    JSON.stringify({
+      hooks: { Stop: [{ matcher: 'x'.repeat(150_000), hooks: [{ type: 'command', command: 'echo ok' }] }] },
+    }),
   )
   await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: conversation, bearerHash: 'owner' })
   const call = h.spawn.mock.calls[0]!
-  const file = call[1][call[1].indexOf('--settings') + 1]!
+  const file = path.join(h.root, 'conversation', '.claude', 'settings.json')
   expect(fs.statSync(file).size).toBeGreaterThan(150_000)
   expect(call[1].every((arg) => arg.length < 4096)).toBe(true)
 })
@@ -293,7 +298,7 @@ it('respawns a resumed conversation with its recorded effort instead of the defa
   const args = h.spawn.mock.calls[0]![1]
   expect(args[args.indexOf('--effort') + 1]).toBe('xhigh')
   expect(session.effort).toBe('xhigh')
-
+  for (const [exited] of h.spawn.mock.results[0]!.value.onExit.mock.calls) exited({ exitCode: 0 })
   // An explicit level from the caller (effort restart) still wins.
   await core.createSession(socket, 'synthetic', 'owner', {
     resumeConversationId: conversation,

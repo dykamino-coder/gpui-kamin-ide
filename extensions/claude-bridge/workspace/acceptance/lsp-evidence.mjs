@@ -1,5 +1,5 @@
 // Reviewed behavior mapping; inventory registration alone earns no PASS.
-import assert from 'node:assert/strict'
+import { fixtureEvidence } from './fixture-evidence.mjs'
 
 export const lspCases = Object.freeze({
   list: { ids: ['api:listLspServers', 'invoke:lsp:list'],
@@ -17,23 +17,4 @@ export const lspCases = Object.freeze({
 })
 for (const value of Object.values(lspCases)) { Object.freeze(value.ids); Object.freeze(value) }
 
-export function lspEvidence() {
-  const states = new Map()
-  return {
-    async prove(name, assertions) {
-      assert.ok(Object.hasOwn(lspCases, name), 'Unknown LSP evidence case')
-      assert.ok(!states.has(name), 'Duplicate LSP evidence case')
-      assert.equal(typeof assertions, 'function', 'Executed assertions are required')
-      states.set(name, 'RUNNING')
-      try { await assertions(); states.set(name, 'PASS') }
-      catch (error) { states.set(name, 'FAIL'); throw error }
-    },
-    finish() {
-      assert.ok(Object.keys(lspCases).every(name => states.get(name) === 'PASS'),
-        'LSP evidence is incomplete or failed')
-      return Object.values(lspCases).flatMap(({ ids, assertion }) => ids.map(id => ({
-        id: `capability:${id}`, status: 'PASS', test: 'test/lsp.smoke.mjs', assertion,
-      })))
-    },
-  }
-}
+export function lspEvidence() { return fixtureEvidence('lsp', lspCases) }

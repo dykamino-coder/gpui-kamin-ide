@@ -56,23 +56,26 @@ impl Computed {
         {
             let own_font = own_px;
             let [_, ch, ex, _] = self.glyph_units(&family, own_font, vcx);
+            // `rem` is the ROOT font size (css-values-4 §6.1.1), not a default 16:
+            // with `html { font-size: 1px }` a `3rem` shadow is 3px, not 48.
+            let rem = crate::style::values::value::root_font_px(vcx);
             if let Some(raw) = self.reset_transforms.transform_raw.take() {
-                let px = font_lengths_to_px(&raw, own_font, 16.0, ex, ch);
+                let px = font_lengths_to_px(&raw, own_font, rem, ex, ch);
                 self.apply_one("transform", &px, vcx);
             }
             if let Some(raw) = self.reset_transforms.transform_origin_raw.take() {
-                let px = font_lengths_to_px(&raw, own_font, 16.0, ex, ch);
+                let px = font_lengths_to_px(&raw, own_font, rem, ex, ch);
                 self.apply_one("transform-origin", &px, vcx);
             }
             if let Some(raw) = self.reset_effects.shadow_raw.take() {
-                let px = font_lengths_to_px(&raw, own_font, 16.0, ex, ch);
+                let px = font_lengths_to_px(&raw, own_font, rem, ex, ch);
                 self.apply_one("box-shadow", &px, vcx);
             }
             // `text-shadow` наследуется ВЫЧИСЛЕННЫМ значением: `em` решается
             // кеглем того элемента, где тень объявлена, а потомки получают уже
             // точки (сырая запись есть только у своего стиля).
             if let Some(raw) = self.reset_text_box.text_shadow_raw.take() {
-                let px = font_lengths_to_px(&raw, own_font, 16.0, ex, ch);
+                let px = font_lengths_to_px(&raw, own_font, rem, ex, ch);
                 self.apply_one("text-shadow", &px, vcx);
             }
         }
@@ -129,19 +132,18 @@ impl Computed {
                 // Без шрифтовых слагаемых складывать нечего — индекс остаётся
                 // прежним: арена append-only, а `resolve_em` идёт на каждом
                 // наследовании, и повторное хранение раздувало бы её впустую.
-                if s.em != 0.0 || s.ch != 0.0 || s.ex != 0.0 || s.ic != 0.0 || s.cap != 0.0 {
-                    s.px += s.em * base + s.ch * ch + s.ex * ex + s.ic * ic + s.cap * cap;
-                    s.em = 0.0;
-                    s.ch = 0.0;
-                    s.ex = 0.0;
-                    s.ic = 0.0;
-                    s.cap = 0.0;
+                if s.fold_font(base, || [cap, ch, ex, ic]) {
                     // Процентная смесь обязана ДОЖИТЬ: `collapse` вернул бы
                     // `None` и стёр `text-indent: calc(1em + 50%)`. Для всего,
                     // что пришло из `Len::parse`, `pct == 0`, и обе свёртки
                     // совпадают.
                     *l = s.collapse_mixed(vcx);
                 }
+            }
+            // Math function tree: font leaves become pixels, and nodes whose
+            // arguments now share one unit fold (css-values-4 §10.10).
+            Some(m @ Len::Math(_)) => {
+                *l = Some(m.resolve_math(vcx, |s| s.fold_font(base, || [cap, ch, ex, ic])));
             }
             _ => {}
         };
@@ -182,6 +184,7 @@ impl Computed {
                         | Len::Ex(_)
                         | Len::Ic(_)
                         | Len::Calc(_)
+                        | Len::Math(_)
                 )
             )
         };

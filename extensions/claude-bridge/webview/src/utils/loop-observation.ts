@@ -1,13 +1,8 @@
 import type { JsonlEntryData } from '../types/jsonl'
 import { hasCliXmlTags, isCaveatOnlyEntry, isSyntheticUserText } from '../components/jsonl-viewer/utils'
+import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { isInterruptUserEntry, isSkippedUserEntry } from '../components/jsonl-viewer/prepare-jsonl-entries'
 
-export interface CompletedTurn {
-  key: string
-  endedAt: number
-  durationMs: number
-  toolCalls: number
-}
 export interface TurnObservation {
   key: string
   startedAt: number
@@ -16,7 +11,6 @@ export interface TurnObservation {
   repeatedErrors: number
 }
 export interface TurnAnalysis {
-  completed: CompletedTurn[]
   current: TurnObservation | null
 }
 
@@ -58,81 +52,69 @@ function signature(value: unknown): string | undefined {
   }
 }
 
-export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
-  const completed: CompletedTurn[] = []
-  let current: TurnObservation | null = null
-  const seenCalls = new Set<string>()
-  const seenResults = new Set<string>()
-  const names = new Map<string, string>()
-  let callSignature: string | undefined
-  let errorSignature: string | undefined
-  function finish(endedAt: number, durationMs?: number) {
-    if (!current) return
-    const duration = durationMs ?? endedAt - current.startedAt
-    if (Number.isFinite(duration) && duration > 0 && Number.isFinite(endedAt)) {
-      completed.push({ key: current.key, endedAt, durationMs: duration, toolCalls: current.toolCalls })
-      if (completed.length > 40) completed.shift()
-    }
-    current = null
-  }
-  for (const e of entries) {
-    if (e.isSidechain || e.subagentId || e.__streaming) continue
+function ignored(e: JsonlEntryData) {
+  return e.isSidechain || e.subagentId || e.__streaming
+}
+
+// Only the latest prompt can still be active. Avoid parsing tool arguments
+// or retaining signatures from completed turns when new rows arrive.
+function activePrompt(entries: readonly JsonlEntryData[]): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!
+    if (ignored(e)) continue
     if (
       e.interruptedByUser ||
       e.skippedByUser ||
       e.subtype === 'compact_boundary' ||
-      isInterruptUserEntry(e) ||
-      isSkippedUserEntry(e)
-    ) {
-      current = null
-      continue
-    }
-    const at = Date.parse(e.timestamp ?? '')
+      (e.type === 'system' && e.subtype === 'turn_duration') ||
+      (e.type === 'assistant' && e.message?.stop_reason === 'end_turn')
+    )
+      return -1
+    if (e.type !== 'user') continue
+    if (isInterruptUserEntry(e) || isSkippedUserEntry(e)) return -1
     const content = e.message?.content
-    const userText =
-      e.type !== 'user'
-        ? ''
-        : typeof content === 'string'
-          ? content
-          : Array.isArray(content)
-            ? content
-                .filter((b) => b.type === 'text')
-                .map((b) => b.text ?? '')
-                .join('\n')
-            : ''
-    const isPrompt =
-      e.type === 'user' &&
-      !e.isMeta &&
-      !e.isCompactSummary &&
-      !isSyntheticUserText(userText) &&
-      !hasCliXmlTags(userText) &&
-      !isCaveatOnlyEntry(e) &&
-      (typeof content === 'string'
-        ? content.trim().length > 0
-        : Array.isArray(content) && content.length > 0 && content.every((b) => b.type !== 'tool_result'))
-    if (isPrompt) {
-      // An interrupted/incomplete previous turn never trains the baseline.
-      current =
-        Number.isFinite(at) && e.uuid
-          ? {
-              key: e.uuid,
-              startedAt: at,
-              toolCalls: 0,
-              repeatedCalls: 0,
-              repeatedErrors: 0,
-            }
-          : null
-      seenCalls.clear()
-      seenResults.clear()
-      names.clear()
-      callSignature = undefined
-      errorSignature = undefined
+    if (e.isMeta || e.isCompactSummary || !content) continue
+    let userText: string
+    if (typeof content === 'string') {
+      if (!content.trim()) continue
+      userText = content
+    } else {
+      if (!Array.isArray(content) || !content.length || content.some((b) => b.type === 'tool_result')) continue
+      userText = content
+        .filter((b) => b.type === 'text')
+        .map((b) => b.text ?? '')
+        .join('\n')
     }
-    if (!current) continue
+    if (isMainChatUserEntry(e) && !isSyntheticUserText(userText) && !hasCliXmlTags(userText) && !isCaveatOnlyEntry(e))
+      return i
+  }
+  return -1
+}
+
+export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
+  const start = activePrompt(entries)
+  const prompt = entries[start]
+  if (!prompt?.uuid) return { current: null }
+  const startedAt = Date.parse(prompt.timestamp ?? '')
+  if (!Number.isFinite(startedAt)) return { current: null }
+  const current: TurnObservation = {
+    key: prompt.uuid,
+    startedAt,
+    toolCalls: 0,
+    repeatedCalls: 0,
+    repeatedErrors: 0,
+  }
+  const seenResults = new Set<string>()
+  const names = new Map<string, string>()
+  let callSignature: string | undefined
+  let errorSignature: string | undefined
+  for (let i = start + 1; i < entries.length; i++) {
+    const e = entries[i]!
+    if (ignored(e)) continue
+    const content = e.message?.content
     if (Array.isArray(content))
       for (const b of content) {
-        if (e.type === 'assistant' && b.type === 'tool_use' && b.id && !seenCalls.has(b.id)) {
-          seenCalls.add(b.id)
+        if (e.type === 'assistant' && b.type === 'tool_use' && b.id && !names.has(b.id)) {
           names.set(b.id, b.name ?? '')
           current.toolCalls++
           const next = signature([b.name, b.input])
@@ -149,53 +131,13 @@ export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
           errorSignature = next
         }
       }
-    if (e.type === 'system' && e.subtype === 'turn_duration') finish(at, e.durationMs)
-    else if (e.type === 'assistant' && e.message?.stop_reason === 'end_turn') finish(at)
   }
-  return { completed, current }
+  return { current }
 }
 
-export interface TurnBaseline {
-  durationMs: number
-  toolCalls: number
-  samples: number
-}
-export class ProjectTurnHistory {
-  private projects = new Map<string, Map<string, CompletedTurn>>()
-
-  observe(project: string, conversation: string, turns: readonly CompletedTurn[]): TurnBaseline | null {
-    const history = this.projects.get(project) ?? new Map<string, CompletedTurn>()
-    for (const turn of turns) history.set(`${conversation}:${turn.key}`, turn)
-    const recent = [...history.entries()].sort((a, b) => b[1].endedAt - a[1].endedAt).slice(0, 40)
-    this.projects.delete(project)
-    this.projects.set(project, new Map(recent))
-    if (this.projects.size > 32) this.projects.delete(this.projects.keys().next().value!)
-    if (recent.length < 5) return null
-    const median = (values: number[]) => {
-      values.sort((a, b) => a - b)
-      const mid = values.length >> 1
-      return values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2
-    }
-    return {
-      durationMs: median(recent.map(([, t]) => t.durationMs)),
-      toolCalls: median(recent.map(([, t]) => t.toolCalls)),
-      samples: recent.length,
-    }
-  }
-}
-
-export type LoopSignal = 'repeated-calls' | 'repeated-errors' | 'long-turn' | 'many-calls'
-export function loopSignal(
-  current: TurnObservation | null,
-  baseline: TurnBaseline | null,
-  now: number,
-  liveWorking: boolean,
-): LoopSignal | null {
+export function loopSignal(current: TurnObservation | null, now: number, liveWorking: boolean) {
   if (!liveWorking || !current || now < current.startedAt) return null
   if (current.repeatedErrors >= 3) return 'repeated-errors'
   if (current.repeatedCalls >= 4) return 'repeated-calls'
-  if (!baseline || baseline.samples < 5) return null
-  if (baseline.toolCalls > 0 && current.toolCalls > 2.5 * baseline.toolCalls) return 'many-calls'
-  if (now - current.startedAt > 2.5 * baseline.durationMs) return 'long-turn'
   return null
 }

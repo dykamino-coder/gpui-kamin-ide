@@ -11,6 +11,19 @@ use crate::values::ValueCx;
 /// Разметка с корневой канвой ЗАДАННОГО размера: собственные width/height
 /// корня заменяются, иначе растеризатор вписал бы рисунок по ним.
 pub fn serialize_sized(e: &Element, w: f32, h: f32, nx: f32, ny: f32, vcx: ValueCx<'_>) -> String {
+    serialize_viewport(e, size_of(e), w, h, nx, ny, vcx)
+}
+
+/// Serialize a used CSS viewport without changing the computed style or natural size.
+pub fn serialize_viewport(
+    e: &Element,
+    viewport: (f32, f32),
+    w: f32,
+    h: f32,
+    nx: f32,
+    ny: f32,
+    vcx: ValueCx<'_>,
+) -> String {
     crate::work::add!(SvgSerializeCalls, 1);
     crate::work::add!(SvgSerializeNodes, 1);
     crate::work::time!(_svg_time, SvgSerializeNs);
@@ -62,10 +75,21 @@ pub fn serialize_sized(e: &Element, w: f32, h: f32, nx: f32, ny: f32, vcx: Value
     // растянулся бы на выросшую канву (`border-shape-shadow-ref`: рамка
     // 220 → 230). `viewBox` расширяется в той же пропорции, что и канва, а
     // при запасе влево/вверх — сдвигается на него.
-    let (w0, h0) = size_of(e);
+    let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
+    // The root's presented properties come from the cascade (`export_presented`).
+    let exported = super::export_presented(e);
     for (k, v) in &e.attrs {
-        if k == "width" || k == "height" {
+        if k == "width" || k == "height" || super::is_presented(k) {
+            continue;
+        }
+        if k == "style" {
+            let style = super::style_value(v, |_| false, exported.as_deref());
+            if !style.is_empty() {
+                out.push_str(" style=\"");
+                escape_attr(&style, &mut out);
+                out.push('"');
+            }
             continue;
         }
         out.push(' ');
@@ -93,11 +117,12 @@ pub fn serialize_sized(e: &Element, w: f32, h: f32, nx: f32, ny: f32, vcx: Value
         escape_attr(v, &mut out);
         out.push('"');
     }
+    super::write_presented_style(e, exported.as_deref(), &mut out);
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
     let cx = SerializeCx {
-        view_box: view_box_ratio(e).unwrap_or_else(|| size_of(e)),
+        view_box: view_box_ratio(e).unwrap_or(viewport),
         in_clip: false,
     };
     for child in &e.children {

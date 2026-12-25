@@ -85,10 +85,13 @@ impl Window {
         paint_scope::Identity::capture(self).check_pass(self)?;
         let mut scene = scene;
         scene.end_record_runs();
-        if !self.replay_placed_carrying(&scene, scaled, Some(clip)) {
-            // A record with groups: their runs follow the copy (`placed_groups`).
-            self.place_record_copy(&scene, scaled, clip);
-        }
+        // A copy under a scroll node is marked under it (`with_copies_marked`).
+        self.with_copies_marked(|window| {
+            if !window.replay_placed_landing(&scene, scaled, Some(clip)) {
+                // A record with groups: their runs follow the copy (`placed_groups`).
+                window.place_record_copy(&scene, scaled, clip);
+            }
+        });
         Ok(invocation)
     }
 
@@ -108,13 +111,22 @@ impl Window {
         }, |window| {
             // Source/destination clips are already in explicit window coordinates.
             window.content_mask_stack = vec![ContentMask { bounds: clip }];
+            // KaminIDE patch: as with the mask, a record holds the rounded
+            // clips of its own boxes only; the curve of the boxes around
+            // where it lands is the place's (`ScrollBook::place`).
+            window.corner_clip = None;
             if explicit_coordinates {
                 window.transformation_stack.clear();
                 window.mask_map = None;
                 window.mask_scale = None;
                 window.element_opacity = 1.0;
             }
-            window.with_isolated_scene(paint)
+            window.with_isolated_scene(|window| {
+                // Its copy is marked where it lands (`ScrollBook::record_base`).
+                let base = window.next_frame.scroll_paint.open.len();
+                window.next_frame.scene.scroll.record_base = Some(base);
+                paint(window)
+            })
         }).0
     }
 }

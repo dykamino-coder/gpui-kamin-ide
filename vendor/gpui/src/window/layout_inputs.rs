@@ -31,6 +31,7 @@ impl Window {
     /// Предок обязан отложить prepaint потомков, если вход изменился:
     /// тогда они будут обработаны только с окончательным стилем предка.
     /// Изолированный prepaint вне сборки кадра входы не публикует.
+    #[track_caller]
     pub fn update_layout_input(
         &mut self,
         id: LayoutInputId,
@@ -44,8 +45,23 @@ impl Window {
             return false;
         }
         let changed = update();
+        if changed {
+            // KaminIDE patch (DevTools `why`): this input lays the roots out
+            // and renders them again in the same draw.
+            crate::dirty_sources::trace::push_with("layout_retry", core::panic::Location::caller(), || {
+                format!("layout input {} changed ({} inputs published in this draw)", id.0, inputs.len())
+            });
+        }
         self.layout_retry |= changed;
         changed
+    }
+
+    /// Test support: drop the frames asked for since the last call
+    /// (`on_next_frame`, for example to settle what a layout measured) and
+    /// count them; a test that draws directly runs none of them.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_frame_requests(&self) -> usize {
+        self.next_frame_callbacks.take().len()
     }
 
     pub(super) fn prepaint_roots_with_layout_inputs(

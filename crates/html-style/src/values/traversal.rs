@@ -20,6 +20,9 @@ pub struct TraversalState {
     /// Адреса построенных элементов; порядок списка не является идентичностью.
     /// Ключ хранится в самом исходном узле и не зависит от style walk.
     elements: RefCell<Vec<usize>>,
+    /// The built elements by node key (`element`): the pointer names its
+    /// element by the key of a hit entry, which only a built box records.
+    keys: RefCell<std::collections::HashMap<u64, std::rc::Weak<markup5ever_rcdom::Node>>>,
     /// Адрес исходного текстового узла по его `TextId - 1`.
     texts: RefCell<Vec<usize>>,
     /// Keys of the same source texts; the traversal number is not an IFC identity.
@@ -37,7 +40,20 @@ pub struct TraversalState {
     pub media_record: RefCell<Option<crate::style::css::reads::MediaReads>>,
     /// Equal paints of this document's boxes, shared (SharedPaints).
     pub paints: crate::style::decoration_paint::SharedPaints,
+    /// The last parent facts a remembered box stage was keyed by: siblings share one copy
+    /// (`style::cascade::materialize::stage_memo`).
+    pub stage_parent:
+        RefCell<Option<std::rc::Rc<crate::style::cascade::inherit::ParentFacts<'static>>>>,
+    /// A walk of one subtree of the built document (`rebuild`).
+    rebuild: RefCell<Option<rebuild::Rebuild>>,
+    /// Count cascade computations per document without global test state.
+    #[cfg(any(test, feature = "engine-test-support"))]
+    pub cascade_builds: Cell<usize>,
 }
+
+mod keys;
+mod rebuild;
+pub use keys::KEYED_MISSES;
 
 impl TraversalState {
     pub fn retain(&self, source: Admitted) {
@@ -68,10 +84,14 @@ impl TraversalState {
     /// Обход дошёл до исходного текста `handle`: его номер, следующий по
     /// порядку обхода (`None` после `u32::MAX` текстов).
     pub fn record_text(&self, handle: &Handle) -> Option<crate::dom::TextId> {
+        if let Some(id) = self.rebuilt_text(handle) {
+            return Some(id);
+        }
         let mut texts = self.texts.borrow_mut();
         let id = u32::try_from(texts.len() + 1).ok()?;
         texts.push(std::rc::Rc::as_ptr(handle) as usize);
         self.text_keys.borrow_mut().push(handle.key());
+        self.note_text(handle, id);
         crate::dom::TextId::new(id)
     }
 
@@ -107,6 +127,10 @@ impl TraversalState {
 
     /// Обход построил коробку исходного элемента; его ключ выдан при создании.
     pub fn record_element(&self, handle: &Handle) {
+        self.index_element(handle);
+        if self.rebuilt_element(handle) {
+            return;
+        }
         self.elements
             .borrow_mut()
             .push(std::rc::Rc::as_ptr(handle) as usize);

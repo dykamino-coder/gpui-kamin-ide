@@ -1,31 +1,61 @@
 import type { JSX } from 'preact'
-import { activeTabId, activeSessionTitle } from '../../signals/tabs'
-import { tabActivity, pinnedTitleColors } from '../../signals/ui'
-import { activeThinkingPreview } from '../../signals/jsonl'
+import { activeTabId, activeSessionTitle, tabs } from '../../signals/tabs'
+import { submissions } from '../../signals/submissions'
+import { submissionInFlight } from '../../lib/turn-busy'
+import { hasPendingQuestion } from '../../signals/widgets'
+import { tabWorking, tabWaiting, pinnedTitleColors } from '../../signals/ui'
+import type { ToolResultMap } from '../../lib/tool-result-cache'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { TurnStepsEntry } from '../jsonl-viewer/TurnStepsEntry'
+import type { TurnStepsEntry as Fold } from '../jsonl-viewer/turn-steps'
+import { currentActivity } from '../jsonl-viewer/live-turn'
+import { RowResults } from '../jsonl-viewer/row-results'
+import { compactingTabs } from '../../signals/compaction'
+import { generatingImages } from '../../signals/image-generation'
+import { streamRetry } from '../../signals/stream-retry'
 import { ActivityIndicator } from './ActivityIndicator'
 import { getAgentColor, resolvePinnedColor } from '../../utils/agent-color'
 
-/** Полоса активности над инпутом — ОТДЕЛЬНЫЙ компонент. Читает per-frame
- *  сигналы (thinking-превью растёт каждым rAF-флашем, tabActivity тикает ~1Гц
- *  OSC-спиннером любой вкладки) внутри себя: раньше их читал КОРЕНЬ чата и
- *  ререндерил всё дерево — хедер, сегмент-табы, вьювер, виджеты, инпут — на
- *  каждый кадр стрима (аудит #70 D1). */
-export function ActivityStrip(): JSX.Element {
+// Keep a single status node even before the first journal record arrives.
+const pending: Fold = {
+  type: 'turn_steps', _stepEntries: [],
+  _turnSteps: { turn: '', current: '', running: true, failed: 0, steps: 0 },
+}
+
+export function ActivityStrip({ rows, results, fold, history }: {
+  rows: JsonlEntryData[]
+  results?: ToolResultMap
+  fold?: Fold
+  history?: { index: number; end: string; key?: string }
+}): JSX.Element | null {
   const tabId = activeTabId.value
-  const activity = tabId ? (tabActivity.value.get(tabId) ?? null) : null
+  if (!tabId || compactingTabs.value.has(tabId) || generatingImages.value.has(tabId)) return null
+  const working = tabWorking.value.get(tabId)
+  // A local submission can precede the first CLI activity frame. The previous
+  // tool and title still belong to the old turn during that interval.
+  const sending = !working && submissionInFlight(submissions.value.get(tabId))
+    && tabs.value.find(tab => tab.id === tabId)?.status === 'connected'
+  if (!working && !sending) return null
   const title = activeSessionTitle.value
+  const retry = streamRetry.value.get(tabId)
+  const waiting = tabWaiting.value.get(tabId) || hasPendingQuestion(tabId)
+  const { label, preview } = sending ? { label: 'Sending…', preview: undefined } : currentActivity(rows, results)
+  // A terminal title may be the command currently executed. Only expose
+  // the structured activity label and keep arguments in the opened fold.
+  const last = fold?._turnSteps.lastTool
+  const status = (
+    <ActivityIndicator
+      visible
+      text={waiting ? 'Waiting for your response' : retry ?? label ?? (last ? `Working · last ${last}` : 'Working')}
+      thinking={waiting || retry ? undefined : preview}
+      color={title ? (resolvePinnedColor(pinnedTitleColors.value[title]) ?? getAgentColor(title) ?? undefined) : undefined}
+    />
+  )
   return (
-    <div style="position:relative;max-width:800px;width:100%;margin:0 auto;box-sizing:border-box">
-      <ActivityIndicator
-        visible={!!(activity?.isWorking)}
-        text={activity?.rawTitle ?? ''}
-        thinking={activeThinkingPreview.value}
-        color={
-          title
-            ? (resolvePinnedColor(pinnedTitleColors.value[title]) ?? getAgentColor(title) ?? undefined)
-            : undefined
-        }
-      />
+    <div data-live-turn={tabId} data-history-index={history?.index} data-history-end={history?.end} data-row-key={history?.key}>
+      <RowResults entry={fold ?? pending} results={results}>
+        {own => <TurnStepsEntry entry={fold ?? pending} toolResults={own} activity={status} />}
+      </RowResults>
     </div>
   )
 }

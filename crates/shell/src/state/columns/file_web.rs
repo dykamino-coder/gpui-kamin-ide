@@ -16,15 +16,10 @@ impl RootView {
         cx: &mut Context<Self>,
         p: &'static Palette,
     ) -> AnyElement {
-        // Адрес берём ИЗ строки адреса, а не из константы: раньше в поле
-        // стоял один сайт, а грузился другой — расхождение сбивало с толку.
-        let start_url = self
-            .browser_input
-            .as_ref()
-            .map(|inp| crate::ui::browser_pane::normalize_url(&inp.read(cx).value()))
-            .filter(|u| u != "about:blank")
-            .unwrap_or_else(|| crate::web::DEMO_URL.to_string());
-        crate::web::open("browser", &start_url, 800, 600, window.scale_factor());
+        // Нового браузера ждёт та же страница, что показывает строка адреса.
+        let start_url = self.page_address.page.as_deref();
+        let start_url = start_url.unwrap_or(crate::web::DEMO_URL);
+        crate::web::open("browser", start_url, 800, 600, window.scale_factor());
 
         let viewport = div()
             .relative()

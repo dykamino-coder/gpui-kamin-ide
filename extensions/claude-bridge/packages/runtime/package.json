@@ -1,0 +1,10 @@
+{
+  "name": "@kamin/bridge-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runtime helpers of the Bridge server: timers attributed to their owner at creation, counted for leak checks. Source only, no dependencies.",
+  "type": "module",
+  "exports": {
+    "./registered-timers": "./registered-timers.ts"
+  }
+}

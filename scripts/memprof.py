@@ -52,8 +52,10 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
 from memprof_symbols import Symbols  # noqa: E402
 import memprof_guard  # noqa: E402
+import memprof_peak  # noqa: E402
 
 SCHEMA = "kamin.memprof.v1"
 # Mean sampling interval of `run` unless --sample says otherwise: an exact probe of a real page writes tens
@@ -96,8 +98,10 @@ PLUMBING = (
 # Ordered: the first prefix that matches a frame (from the site toward the root) names the owner.
 SUBSYSTEMS = (
     ("kamin_html::layout::reuse", "retained"),
+    ("kamin_layout::layout::reuse", "retained"),
     ("kamin_html::document::retained", "retained"),
     ("kamin_html::text", "text"),
+    ("kamin_layout::text", "text"),
     ("gpui::text_system", "text"),
     ("cosmic_text", "text"),
     ("swash", "text"),
@@ -123,6 +127,7 @@ SUBSYSTEMS = (
     ("cssparser", "style"),
     ("selectors", "style"),
     ("kamin_html::paint", "paint"),
+    ("kamin_layout::paint", "paint"),
     ("gpui::scene", "display-list"),
     ("gpui::window::Window::paint", "display-list"),
     ("gpui::window::Window::insert_primitive", "display-list"),
@@ -134,6 +139,7 @@ SUBSYSTEMS = (
     ("png::", "svg-images"),
     ("zune_", "svg-images"),
     ("kamin_html::layout", "layout"),
+    ("kamin_layout::layout", "layout"),
     ("taffy", "layout"),
     ("gpui::taffy", "layout"),
     ("kamin_html::render", "elements"),
@@ -145,10 +151,12 @@ SUBSYSTEMS = (
     ("gpui::platform", "gpu"),
     ("reblessive", "recursion-stacks"),
     ("kamin_html::document", "document"),
+    ("kamin_layout::document", "document"),
     ("kamin_html::host", "bench-host"),
     ("engine_bench", "bench-host"),
     ("gpui", "gpui-other"),
     ("kamin_html", "html-other"),
+    ("kamin_layout", "html-other"),
 )
 HEADER = re.compile(r"# engine_bench alloc stacks v([123]) base=([0-9a-f]+)(.*)")
 OWNED = re.compile(r"^alloc::(?:rc::Rc|sync::Arc|boxed::Box)(?:<[^>]*>)?::new\w*<(.+)>$")
@@ -190,9 +198,12 @@ def subsystem(names, start):
 # an unreported live block: (frame substring, owner path). Shown apart from measured owners.
 HELD_BY = (
     ("kamin_html::text::paragraph::paint::selection::", "gpui/listeners/selection-captures"),
+    ("kamin_layout::text::paragraph::paint::selection::", "gpui/listeners/selection-captures"),
     ("kamin_html::interactive::selection::track", "gpui/listeners/selection-captures"),
+    ("kamin_layout::interactive::selection::track", "gpui/listeners/selection-captures"),
     # track_selection inlined: the paragraph clone is attributed to the paint of the element.
     ("kamin_html::text::paragraph::element::impl$0::paint", "gpui/listeners/selection-captures"),
+    ("kamin_layout::text::paragraph::element::impl$0::paint", "gpui/listeners/selection-captures"),
 )
 
 
@@ -319,7 +330,8 @@ class Run:
         if snapshot is not None:
             self.owners = self._owners(snapshot, measured, paths)
         # The retention graph (memprof_retain) names its blocks from the same moment.
-        self.held, self.measured = snapshot, measured
+        self.held = snapshot if snapshot is not None else blocks if self.until != "-" else None
+        self.measured = measured
         return groups
 
     def _owners(self, snapshot, owned, paths):
@@ -721,6 +733,8 @@ def diff_command(args):
 def retain_outputs(run, graph, stem, args):
     """Retention report of one side: <stem>.txt, <stem>.json and, if asked, <stem>.heapsnapshot."""
     import memprof_retain
+    if not pathlib.Path(graph).is_file():
+        raise SystemExit(f"{graph}: no retention graph; check the requested phase/frame and bench stderr")
     text = pathlib.Path(f"{stem}.txt")
     with open(text, "w", encoding="utf-8") as out:
         data = memprof_retain.report(graph, run, out, args.top)
@@ -744,14 +758,15 @@ def retain_query_command(args):
 
 
 def run_command(args):
-    out = pathlib.Path(args.out)
+    out = memprof_peak.prepare(args)
     out.mkdir(parents=True, exist_ok=True)
     if args.retainers:
-        if args.sample:
-            raise SystemExit("--retainers names every block: run it exact, without --sample")
-        args.sample, args.owners = 0, True
+        # Sampling labels never samples the independently collected retention graph.
+        args.sample, args.owners = args.sample or 0, not args.at
     elif args.sample is None:
         args.sample = DEFAULT_SAMPLE
+    if args.owners and args.at:
+        raise SystemExit("--owners uses a late owner walk; use --retainers --at for a phase graph")
     if args.owners:
         # The owner report follows the last frame of a mode: the probe records the whole run.
         phase, spec = None, "*"
@@ -759,8 +774,10 @@ def run_command(args):
         if not args.at:
             raise SystemExit("run needs --at <phase>@<frame> or --owners")
         phase, _, frame = args.at.partition("@")
-        if not frame:
-            raise SystemExit("--at needs <phase>@<frame>, e.g. build_elements@2")
+        if not phase or not frame.isdecimal() or int(frame) < 1:
+            raise SystemExit("--at needs <phase>@<positive frame>, e.g. build_elements@2")
+        if args.retainers and args.start:
+            raise SystemExit("--retainers --at needs --start 0 to name blocks from process start")
         spec = f"*@{args.start}-{frame}"
     sides = [("cand", args.exe)] + ([("base", args.base_exe)] if args.base_exe else [])
     bench = list(args.bench)
@@ -777,10 +794,12 @@ def run_command(args):
         stacks = out / f"{name}.stacks"
         env = dict(os.environ, ENGINE_BENCH_ALLOC_STACKS=spec, ENGINE_BENCH_ALLOC_STACKS_OUT=str(stacks))
         for key in ("ENGINE_BENCH_ALLOC_STACKS_UNTIL", "ENGINE_BENCH_MEMORY_REPORT",
-                    "ENGINE_BENCH_RETAINERS_OUT"):
+                    "ENGINE_BENCH_RETAINERS_OUT", "ENGINE_BENCH_RETAINERS_AT"):
             env.pop(key, None)
         if args.retainers:
             env["ENGINE_BENCH_RETAINERS_OUT"] = str(out / f"{name}.retain")
+            if phase:
+                env["ENGINE_BENCH_RETAINERS_AT"] = args.at
         if phase:
             env["ENGINE_BENCH_ALLOC_STACKS_UNTIL"] = phase
         if args.owners:
@@ -808,9 +827,8 @@ def run_command(args):
             if not args.keep_stacks and stacks.exists():
                 drop_stacks(stacks)
             raise SystemExit(f"{name} run failed, see {out / (name + '.err')}")
-        # Each side is folded and its probe file removed before the next side runs: one raw file
-        # on disk at a time.
-        runs.append(Run(exe, stacks, True, frames))
+        # Export both checkpoints before deleting this side's raw probe file.
+        runs.append(memprof_peak.fold_run(args, exe, stacks, frames, sys.modules[__name__], name))
         if not args.keep_stacks:
             drop_stacks(stacks)
         if args.retainers:
@@ -839,12 +857,12 @@ def main(argv=None):
     run.add_argument("--owners", action="store_true",
                      help="who holds the heap: owner report after the last frame against the live heap")
     run.add_argument("--retainers", action="store_true",
-                     help="who keeps each block alive: retention graph after the owner report (implies --owners)")
+                     help="retention graph after the first owner report, or at --at <phase>@<frame>")
     run.add_argument("--heapsnapshot", action="store_true", help="with --retainers: also a V8 .heapsnapshot")
     run.add_argument("--start", type=int, default=0, help="first recorded frame (0 = process start, default)")
     run.add_argument("--sample", type=int, default=None,
                      help=f"mean sampling interval in bytes (default {DEFAULT_SAMPLE}; 0 = exact, "
-                          "--retainers is always exact)")
+                          "--retainers: exact graph, optionally sampled allocation labels)")
     run.add_argument("--max-stacks-gb", type=float, default=2,
                      help="stop the bench and its launcher when a stack file grows past this (default 2)")
     run.add_argument("--out", required=True, help="directory for stacks, bench JSON and reports")
@@ -896,12 +914,11 @@ def main(argv=None):
     wsp.add_argument("--ignore-hold", action="store_true", help="start even when a KAMIN_BENCH_HOLD file exists")
     wsp.add_argument("bench", nargs=argparse.REMAINDER, help="-- engine_bench arguments")
 
-    import memprof_build
-    memprof_build.add_parser(sub)
-
+    import memprof_commands
+    memprof_commands.register(sub, run)
     args = parser.parse_args(argv)
-    if args.command == "build":
-        return memprof_build.build_command(args)
+    if memprof_commands.dispatch(args, sys.modules[__name__]):
+        return
     if args.command == "ws":
         import memprof_ws
         os.makedirs(args.out, exist_ok=True)

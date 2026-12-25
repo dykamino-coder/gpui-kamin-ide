@@ -72,6 +72,7 @@ fn check(rg: &str, cwd: &Path, args: Vec<String>, label: &str) -> bool {
     let cancelled = AtomicBool::new(false);
     let control = Control {
         cancelled: &cancelled,
+        progress: None,
         deadline: None,
         max_bytes: usize::MAX,
         max_records: 0,

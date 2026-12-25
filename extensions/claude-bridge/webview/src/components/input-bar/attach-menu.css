@@ -1,0 +1,42 @@
+.attachment-item:has(.attachment-label) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(100%, 220px);
+  padding: 4px 4px 4px 9px;
+  background: var(--bg-primary);
+  border: 1px solid var(--bg-overlay);
+}
+.attachment-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+.attachment-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-label i { color: var(--text-muted); }
+.attachment-label .fa-folder { color: var(--accent-primary); }
+.attachment-label + .attachment-remove {
+  position: static;
+  flex: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  font-size: var(--fs-md);
+}
+.attachment-label + .attachment-remove:hover { color: var(--accent-red); background: var(--bg-overlay); }
+.input-textarea-row .perm-dropdown { flex: 0 0 auto; }
+.input-textarea-row .perm-menu { min-width: min(168px, calc(100vw - 8px)); padding: 4px; }
+.attach-menu button.perm-option {
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  color: var(--text-primary);
+  font-size: var(--fs-base);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+}
+.attach-menu button.perm-option:is(:hover, :focus-visible) { background: var(--menu-row-bg-highlight); }

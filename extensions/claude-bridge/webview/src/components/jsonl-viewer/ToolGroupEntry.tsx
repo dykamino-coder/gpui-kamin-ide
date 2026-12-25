@@ -1,15 +1,17 @@
+import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { toolNamesInEntry, prettyToolName } from './utils'
 import { JsonlEntry } from './JsonlEntry'
-import { ToolGroupSummary } from './ToolGroupSummary'
+import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
+import { QuestionEntry, questionOf } from './QuestionEntry'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeTabId, tabs } from '../../signals/tabs'
 
 interface ToolGroupEntryProps {
   entry: JsonlEntryData
-  toolResults?: Map<string, { content: string; isError: boolean }>
+  toolResults?: ToolResultMap
 }
 
 /** A run of consecutive tool-only ENTRIES (several assistant messages in a row
@@ -22,9 +24,11 @@ interface ToolGroupEntryProps {
  *  accent + timestamp, and wears the assistant bubble shell so it fuses with
  *  the bubbles around it. */
 export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX.Element {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useStepExpansion(`group-${entry.uuid}`)
   const groupEntries = entry._groupEntries as JsonlEntryData[]
   if (!groupEntries?.length) return <></>
+  const question = questionOf(groupEntries)
+  if (question) return <QuestionEntry block={question} rowKey={`question-${entry.uuid}`} timestamp={groupEntries[0]!.timestamp} toolResults={toolResults} />
 
   // Match the active session's assistant-accent color so the burst block
   // visually belongs to the same "agent lane" as the bubbles above and below it.
@@ -35,9 +39,12 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   const counts = new Map<string, number>()
   let totalTools = 0
   let assistantTurns = 0
+  const ids: string[] = []
   for (const e of groupEntries) {
     if (e.type !== 'assistant') continue
     assistantTurns++
+    const content = e.message?.content
+    if (Array.isArray(content)) for (const b of content as Array<{ type?: string; id?: string }>) if (b?.type === 'tool_use' && b.id) ids.push(b.id)
     for (const name of toolNamesInEntry(e)) {
       const pretty = prettyToolName(name)
       counts.set(pretty, (counts.get(pretty) ?? 0) + 1)
@@ -52,11 +59,12 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   return (
     <div
       class={`jsonl-entry jsonl-entry-assistant${expanded ? ' tool-burst-expanded' : ''}`}
-      style={`border-left-color:${accent};--agent-color:${accent}`}
+      style={`--agent-color:${accent}`}
     >
       <ToolGroupSummary
         ranked={ranked}
         totalCalls={totalTools}
+        failed={failedCalls(ids, toolResults)}
         turns={assistantTurns}
         expanded={expanded}
         onToggle={() => { setExpanded(!expanded) }}

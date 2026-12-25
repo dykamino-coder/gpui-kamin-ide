@@ -137,6 +137,21 @@ describe('durable cost accounting across CLI/proxy/subagent paths', () => {
     await db.run('UPDATE session_tokens SET deleted = 1 WHERE session_id = ?', ['child'])
     // As the soft-delete route does: mark the session for the rollup drain.
     await (await import('./database/rollup')).markRollupSessionsDirty(db, ['child'])
-    expect((await summary()).cost).toBeCloseTo(2 * 0.0115764, 10)
+    // A deleted chat's spend stays its owner's.
+    expect((await summary()).cost).toBeCloseTo(3 * 0.0115764, 10)
+  })
+  it('bounds card usage to the local-day interval with the chart accounting rules', async () => {
+    const { getUserTimeSeries } = await import('./database/aggregates')
+    const range = { start: timestamp, end: '2026-10-01T12:00:00.001Z' }
+    const points = await getUserTimeSeries('hour', 0, 'claude', range)
+    expect(points.reduce((sum, p) => sum + p.requests, 0)).toBe(3)
+    expect(points.reduce((sum, p) => sum + p.inputTokens + p.outputTokens, 0)).toBe(3 * 57877)
+    expect(await getUserTimeSeries('hour', 0, 'codex', range)).toEqual([])
+    expect(
+      await getUserTimeSeries('hour', 0, 'claude', {
+        start: '2026-09-30T12:00:00.000Z',
+        end: timestamp,
+      }),
+    ).toEqual([])
   })
 })

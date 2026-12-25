@@ -41,7 +41,7 @@ export function AddSkillForm({ onCancel, onSaved }: Props): JSX.Element {
         <h2>New Skill</h2>
       </div>
       <div class={styles.section}>
-        {isBrowserHost() && <p>Creates a skill in the workspace container: the current project's .claude/skills directory, or ~/.claude/skills when no project is open.</p>}
+        {isBrowserHost() && <p>Creates a skill in the workspace container: the current project's .claude/skills directory, or ~/.kbridge/skills when no project is open.</p>}
         <Field label="Skill name (invoked as /name)" required error={error}>
           <input
             class={styles.input}

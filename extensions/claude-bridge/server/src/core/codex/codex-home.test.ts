@@ -100,6 +100,24 @@ describe('CODEX_HOME', () => {
     expect(fs.existsSync(path.join(legacy, 'auth.json'))).toBe(true)
   })
 
+  it('gives every chat the one catalog, with each model’s own subagent runtime', () => {
+    const home = path.join(tmp(), 'codex-home')
+    const catalog = patchModelCatalog({
+      models: [
+        { slug: 'gpt-6.3-astra', multi_agent_version: 'v2' },
+        { slug: 'gpt-5.6-luna', multi_agent_version: 'v1' },
+      ],
+    })
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(path.join(home, 'astra-agents.json'), '{}')
+    const prepared = prepareCodexHome(home, catalog)
+    expect(prepared).not.toHaveProperty('subagents')
+    expect(fs.existsSync(path.join(home, 'astra-agents.json'))).toBe(false)
+    const written = JSON.parse(fs.readFileSync(prepared.catalogPath, 'utf8'))
+    expect(written.models.map((m: { multi_agent_version?: string }) => m.multi_agent_version)).toEqual(['v2', 'v1'])
+    expect(fs.readFileSync(prepared.configPath, 'utf8')).toMatch(/\[agents\]\nenabled = true/)
+  })
+
   it('writes config.toml and catalog.json, and leaves auth.json alone', () => {
     const home = path.join(tmp(), 'codex-home')
     fs.mkdirSync(home)

@@ -1,27 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { CliModTransport } from './cli-mod-transport'
+import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
 import { CliSubmissions } from './cli-submissions'
 import { register } from '../../cli-mod/hooks/bridge.js'
-import { SubmissionHandoff } from '../../../../extension/src/main/ws/submission-handoff'
+import { SubmissionHandoff } from '@kamin/bridge-client/session/handoff'
 import {
   clearSessionInputState,
   getSessionInputSnapshot,
   requestMaintenanceSubmission,
   setSessionPromptReady,
 } from './session-input-coordinator'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const cleanup: Array<() => void> = []
-beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }))
+// Send now on request (cut-in off): recovery across replay and an explicit action.
+beforeEach(() => {
+  vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+})
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanup.splice(0).forEach((dispose) => dispose())
   vi.clearAllTimers()
   vi.useRealTimers()
 })
 
-async function fixture(sessionId = 'recovery') {
+async function fixture(sessionId = 'recovery', busy = true) {
   const transport = new CliModTransport(sessionId)
   cleanup.push(() => transport.dispose())
   // Production uses a Linux UDS; a loopback listener exercises the same HTTP
@@ -44,7 +49,7 @@ async function fixture(sessionId = 'recovery') {
           protocol: 1,
           session: sessionId,
           instance: 'cli',
-          version: '2.1.328',
+          version: CLI_MOD_VERSION,
           turnId: 'long-turn',
           ...extra,
         }),
@@ -78,16 +83,25 @@ async function fixture(sessionId = 'recovery') {
   const queue = new CliSubmissions(
     session,
     transport,
-    () => true,
+    () => busy,
     () => true,
   )
   const hooks = new Map<string, (...args: any[]) => any>()
   register((event: string, hook: (...args: any[]) => any) => hooks.set(event, hook))
   let tick: () => Promise<void> = async () => {}
   let loss: 'request' | 'response' | undefined
+  const steered: string[] = []
   const engine = {
+    prompt: {
+      fill: async () => ({ isFilled: true }),
+      // A steer goes in through the CLI's own prompt submit (cli-mod input-delivery.js).
+      submit: async ({ text }: { text: string }) => {
+        steered.push(text)
+        return {}
+      },
+    },
     env: { get: async () => sessionId },
-    session: { version: async () => ({ version: '2.1.328' }) },
+    session: { version: async () => ({ version: CLI_MOD_VERSION }) },
     clock: {
       now: async () => 0,
       every: (_: number, cb: () => Promise<void>) => {
@@ -111,6 +125,7 @@ async function fixture(sessionId = 'recovery') {
     transport,
     poll,
     writes,
+    steered,
     frames,
     session,
     tick: () => tick(),
@@ -126,6 +141,95 @@ async function fixture(sessionId = 'recovery') {
 }
 
 describe('submission delivery recovery through the real PTY coordinator', () => {
+  it('routes by current user input and associates negative acknowledgements with their submission ID', async () => {
+    const f = await fixture('routing-and-id', false)
+    await f.poll({ turnId: null })
+    const send = vi.fn(),
+      uncertain = vi.fn()
+    f.transport.terminalDelivery = { needs: (text) => text.includes('@'), send }
+    f.transport.onUncertain = uncertain
+    f.transport.submit('history @file\ncontinue', vi.fn(), 'first', vi.fn(), vi.fn(), 'continue')
+    const { commands } = await f.poll({ turnId: null })
+    expect(commands).toEqual([{ id: 1, kind: 'submit', text: 'history @file\ncontinue', submissionId: 'first' }])
+    await f.poll({ turnId: null, acks: [{ id: 1, rejected: true }] })
+    expect(uncertain).toHaveBeenCalledExactlyOnceWith('first')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('cannot inject Escape from an unsolicited close event', async () => {
+    const f = await fixture('no-automatic-close', false)
+    await f.poll({ turnId: null })
+    const accepted = vi.fn()
+    f.transport.submit('question', vi.fn(), 'question-id', accepted)
+    await f.poll({ turnId: null })
+    await f.poll({
+      turnId: null,
+      inputEvents: [
+        { id: 1, state: 'close' },
+        { id: 999, state: 'close' },
+      ],
+    })
+    expect(f.writes).toEqual([])
+    expect(accepted).not.toHaveBeenCalled()
+    await f.poll({ turnId: null, acks: [{ id: 1 }] })
+    expect(accepted).toHaveBeenCalledOnce()
+    expect(f.writes).toEqual([])
+  })
+
+  it('ignores stale readiness across concurrent poll reports', async () => {
+    const f = await fixture('ordered-input-state', false)
+    const input = vi.fn()
+    f.transport.onInputState = input
+    await f.poll({ turnId: null, inputObservations: [{ sequence: 2, state: 'dialog' }] })
+    f.transport.submit('question', vi.fn(), 'question-id')
+    await f.poll({ turnId: null })
+    await f.poll({
+      turnId: null,
+      inputObservations: [{ sequence: 1, state: 'ready' }],
+      inputEvents: [{ id: 1, state: 'ready', sequence: 1 }],
+    })
+    expect(input).toHaveBeenCalledExactlyOnceWith('dialog')
+    await f.poll({ turnId: null, inputObservations: [{ sequence: 3, state: 'ready' }] })
+    expect(input.mock.calls).toEqual([['dialog'], ['ready']])
+  })
+
+  it('keeps a freshly confirmed user wait but bounds a missing readiness signal', async () => {
+    vi.useFakeTimers()
+    const f = await fixture('wait-progress', false)
+    await f.poll({ turnId: null })
+    const uncertain = vi.fn()
+    f.transport.onUncertain = uncertain
+    f.transport.submit('question', vi.fn(), 'question-id')
+    await f.poll({ turnId: null })
+    for (let elapsed = 0; elapsed < 200_000; elapsed += 1000) {
+      vi.advanceTimersByTime(1000)
+      await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'waiting' }] })
+    }
+    expect(uncertain).not.toHaveBeenCalled()
+    for (let elapsed = 0; elapsed < 31_000; elapsed += 1000) {
+      vi.advanceTimersByTime(1000)
+      await f.poll({ turnId: null })
+    }
+    expect(uncertain).toHaveBeenCalledOnce()
+  })
+
+  it('bounds a claimed submit without an ack while real HTTP heartbeats keep arriving', async () => {
+    vi.useFakeTimers()
+    const f = await fixture('claimed-without-turn', false)
+    f.queue.submit('unconfirmed', 'a question whose turn never starts')
+    f.queue.submit('next', 'the following question')
+    expect((await f.poll({ turnId: null })).commands).toEqual([
+      { id: 1, kind: 'submit', text: 'a question whose turn never starts', submissionId: 'unconfirmed' },
+    ])
+    for (let elapsed = 0; elapsed < 187_000; elapsed += 1000) {
+      vi.advanceTimersByTime(1000)
+      await f.poll({ turnId: null })
+    }
+    expect(f.transport.healthy()).toBe(true)
+    expect(f.frames.filter((frame) => frame.id === 'unconfirmed' && frame.state === 'uncertain')).toHaveLength(1)
+    expect(f.writes).toEqual([]) // A possibly queued prompt must not be typed again.
+  })
+
   it('rebinds during a lost arm ack and delivers both pending items exactly once in the new CLI', async () => {
     const old = await fixture('old'),
       next = await fixture('new')
@@ -217,16 +321,49 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
       f.queue.replay() // A newly attached client sees the authoritative receipt.
       expect(reconnected.at(-1)).toMatchObject({
         id: 'message',
-        state: where === 'ack-request' ? 'sending' : 'native',
+        state: 'sending',
       })
       await f.tick() // Restored acknowledgements must not invoke the handoff twice.
       f.queue.replay()
-      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'native' })
+      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'sending' })
       f.queue.submit('message', 'once')
       f.queue.action('message', 'push')
       f.finish()
+      f.queue.replay()
+      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'native' })
       vi.advanceTimersByTime(1000)
       expect(f.writes).toEqual(['\x15', '\x1b[200~once\x1b[201~', '\r'])
+      expect((await f.poll()).commands).toEqual([])
+    },
+  )
+})
+
+describe('Send now by default through the real mod transport', () => {
+  it.each(['ack-request', 'ack-response'] as const)(
+    'a message sent during a turn goes into it without a click, once, across a lost %s and a reconnect',
+    async (where) => {
+      vi.unstubAllEnvs()
+      const f = await fixture()
+      f.queue.submit('message', 'once')
+      expect(f.frames.filter((r) => r.id === 'message').at(-1)).toMatchObject({ state: 'sending', cutIn: true })
+      await f.tick()
+      f.lose(where === 'ack-request' ? 'request' : 'response')
+      await f.tick()
+      const reconnected: any[] = []
+      f.session.ws = {
+        readyState: 1,
+        bufferedAmount: 0,
+        send: (frame: string) => reconnected.push(JSON.parse(frame)),
+      } as unknown as PtySession['ws']
+      f.queue.replay() // A newly attached view sees the same delivery.
+      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'sending', cutIn: true })
+      await f.tick() // Restored acknowledgements must not deliver twice.
+      f.queue.submit('message', 'once') // The page resends it after the reconnect.
+      expect(f.queue.action('message', 'push')).toMatch(/already on its way/)
+      for (let i = 0; i < 4; i++) await f.tick()
+      vi.advanceTimersByTime(1000)
+      expect(f.steered).toEqual(['once'])
+      expect(f.writes).toEqual([])
       expect((await f.poll()).commands).toEqual([])
     },
   )

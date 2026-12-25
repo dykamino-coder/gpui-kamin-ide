@@ -98,7 +98,7 @@ export class SessionsApi {
     return this.host.createSession(opts ?? {})
   }
   setActiveSession(id: string): void { this.host.setActiveSession(id) }
-  async updateSession(id: string, patch: { name?: string; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined> {
+  async updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined> {
     return (await this.host.updateSession(id, patch)) ?? undefined
   }
   deleteSession(id: string): void { this.host.deleteSession(id) }

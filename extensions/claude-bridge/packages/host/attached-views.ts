@@ -1,0 +1,113 @@
+// The pages attached to a host: what each one is, which channels it draws, what
+// it gets of a transcript, and whether it is still loading.
+import type * as vscode from 'vscode'
+import { projectForChat } from '@kamin/bridge-contracts/chat-preview'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { projectForTools } from '@kamin/bridge-client/transcript'
+import { CHAT_ONLY_CHANNELS, CUSTOMIZE_ONLY_CHANNELS, HEAVY_SESSION_CHANNELS, STREAMING_ONLY_CHANNELS } from './view-channels'
+
+/** A webview's panel family. Mirrors the webview-side WebviewRole. */
+export type WebviewRole = 'chat' | 'tools' | 'customize'
+
+export interface ViewOptions {
+  /** The page is still loading: it takes nothing until its first message
+   *  (KaminIDE holds such posts unacknowledged against the panel's quota, and
+   *  at start that refused everything after). */
+  untilReady?: boolean
+  /** Of the tools panels only Agents draws subagent transcripts. */
+  agents?: boolean
+  /** Keeps only the window of a chat it shows (the browser host's): what follows
+   *  its start reply is that window, not the full replay. */
+  windowed?: boolean
+  /** A chat page that also shows the customize sections (the browser shell). */
+  shell?: boolean
+  /** Draws a chat's console (KaminIDE's Console panel). */
+  console?: boolean
+}
+
+interface AttachedView extends ViewOptions {
+  role: WebviewRole
+  /** Still loading; `missed`: it was withheld a frame that a catch-up repeats. */
+  loading?: { missed: boolean }
+}
+
+export class AttachedViews {
+  private readonly attached = new Map<vscode.Webview, AttachedView>()
+  /** A transcript frame as each role gets it, made once for all its pages. */
+  private readonly projected: Partial<Record<WebviewRole, WeakMap<object, HostFrame>>> = {}
+
+  attach(view: vscode.Webview, role: WebviewRole, options: ViewOptions = {}): void {
+    this.attached.set(view, { ...options, role, ...(options.untilReady ? { loading: { missed: false } } : {}) })
+  }
+
+  detach(view: vscode.Webview): void {
+    this.attached.delete(view)
+  }
+
+  clear(): void {
+    this.attached.clear()
+  }
+
+  all(): Iterable<vscode.Webview> {
+    return this.attached.keys()
+  }
+
+  has(view: vscode.Webview): boolean {
+    return this.attached.has(view)
+  }
+
+  get(view: vscode.Webview): Readonly<AttachedView> | undefined {
+    return this.attached.get(view)
+  }
+
+  /** Withheld from a page still loading: true. Remembers a miss a catch-up repeats. */
+  withheld(view: vscode.Webview, resyncable: boolean): boolean {
+    const loading = this.attached.get(view)?.loading
+    if (!loading) return false
+    loading.missed ||= resyncable
+    return true
+  }
+
+  /** The page listens now. Whether it missed anything; undefined: it was not loading. */
+  ready(view: vscode.Webview): { missed: boolean } | undefined {
+    const page = this.attached.get(view)
+    const loading = page?.loading
+    if (page) page.loading = undefined
+    return loading
+  }
+
+  /** Whether the page draws anything of this channel. The customize sections do
+   *  not touch the conversation at all: sending them its streams cost a full
+   *  structured clone per panel on the host thread, and each panel kept its own
+   *  ~1 GB copy of the store. */
+  renders(view: vscode.Webview, channel: string): boolean {
+    const page = this.attached.get(view)
+    if (!page) return false
+    const { role } = page
+    if (role === 'customize' && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
+    if (role === 'tools' && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
+    if (page.console && (channel.startsWith('jsonl-') || channel.startsWith('jsonl:'))) return false
+    if (role === 'tools' && channel === 'jsonl-subagent-entries') return !!page.agents
+    if (role !== 'customize' && CUSTOMIZE_ONLY_CHANNELS.has(channel)) return !!page.shell
+    return true
+  }
+
+  drawsConsole(view: vscode.Webview): boolean {
+    const page = this.attached.get(view)
+    return !!page?.console || !!page?.shell
+  }
+
+  /** The frame with what the page's role draws of its transcript records. */
+  shown(view: vscode.Webview, frame: HostFrame): HostFrame {
+    if (frame.channel !== 'jsonl-entries' || !Array.isArray(frame.args) || !Array.isArray(frame.args[1])) return frame
+    const role = this.attached.get(view)?.role ?? 'chat'
+    const made = this.projected[role] ??= new WeakMap()
+    const known = made.get(frame)
+    if (known) return known
+    const [id, rows, ...rest] = frame.args
+    const entries = role === 'tools' ? projectForTools(rows) : projectForChat(rows)
+    const shown = entries === rows ? frame : { ...frame, args: [id, entries, ...rest] }
+    made.set(frame, shown)
+    return shown
+  }
+}

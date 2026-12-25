@@ -10,6 +10,10 @@
 #[cfg(windows)]
 mod accounting;
 mod allocations;
+#[cfg(windows)]
+mod animation;
+#[cfg(windows)]
+mod animation_spool;
 mod args;
 #[cfg(windows)]
 mod build_info;
@@ -34,6 +38,8 @@ mod pixels;
 #[cfg(windows)]
 mod plan;
 #[cfg(windows)]
+mod pointer_moves;
+#[cfg(windows)]
 mod process;
 #[cfg(all(windows, feature = "work-counters"))]
 mod profile_state;
@@ -53,6 +59,8 @@ mod stylesheet;
 mod usage;
 #[cfg(windows)]
 mod view;
+#[cfg(windows)]
+mod why;
 #[cfg(windows)]
 mod work;
 
@@ -104,6 +112,13 @@ fn entry() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     if std::env::args().skip(1).eq(["--build-info"]) {
         println!("{}", build_info::json());
+        return Ok(());
+    }
+    #[cfg(windows)]
+    if let [flag, a, b] = &std::env::args().skip(1).collect::<Vec<_>>()[..]
+        && flag == "--why-compare"
+    {
+        print!("{}", why::compare::run(a.as_ref(), b.as_ref())?);
         return Ok(());
     }
     let Some(args) = args::Args::parse(std::env::args().skip(1))? else {

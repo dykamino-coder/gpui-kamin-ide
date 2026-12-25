@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computeProjectSlug } from '../conversation/native-paths'
 
 /**
  * INC-2026-0053: горячая смена модели терялась на респауне.
@@ -164,7 +165,7 @@ describe('INC-2026-0053: метка времени последнего отве
 
     const settingsDir = path.join(home, '.claude', 'bridge-sessions', 'token_x', 'sess-1')
     fs.mkdirSync(settingsDir, { recursive: true })
-    const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
+    const slug = computeProjectSlug(settingsDir)
     const slugDir = path.join(home, '.claude', 'projects', slug)
     fs.mkdirSync(slugDir, { recursive: true })
     fs.writeFileSync(

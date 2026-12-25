@@ -1,7 +1,10 @@
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
 import { Card, SectionHeader } from '../shared'
+import { LoadFailed } from '../shared/LoadFailed'
 import { api } from '../../services/api-client'
+import { ask } from '../../signals/ask'
+import { messageOf } from '../../utils/formatters'
 import type { PtySessionInfo } from '../../signals/server'
 import { EngineBadge, asEngine } from './engine'
 import { groupPtySessions, type SessionSort } from './pty-groups'
@@ -33,7 +36,15 @@ function elapsed(at: string | number) {
       : `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`
 }
 
-export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) {
+interface Props {
+  sessions: PtySessionInfo[]
+  /** False until the server told which sessions run. */
+  known: boolean
+  failed: boolean
+  retry: () => unknown
+}
+
+export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
   const [prefs, setPrefs] = useState(readPreferences)
   const [error, setError] = useState<string | null>(null)
   const groups = groupPtySessions(sessions, prefs.sort)
@@ -51,12 +62,17 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
       expanded: prefs.expanded.includes(name) ? prefs.expanded.filter((n) => n !== name) : [...prefs.expanded, name],
     })
   const kill = async (s: PtySessionInfo) => {
-    if (!confirm(`Kill session "${s.sessionTitle || s.id}"?\nThis terminates its CLI process on the server.`)) return
+    const agreed = await ask({
+      title: 'Kill session?',
+      text: `“${s.sessionTitle || s.id.slice(0, 8)}”: its CLI process on the server will be terminated.`,
+      action: 'Kill',
+    })
+    if (!agreed) return
     setError(null)
     try {
       await api.killSession(s.id)
     } catch (e) {
-      setError(`Could not kill session: ${e instanceof Error ? e.message : String(e)}`)
+      setError(`Could not kill session: ${messageOf(e)}`)
     }
   }
   return (
@@ -65,7 +81,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
         <SectionHeader
           title="Active PTY Sessions"
           icon="fa-solid fa-terminal"
-          subtitle={`${sessions.length} active · ${groups.length} users`}
+          subtitle={known ? `${sessions.length} active · ${groups.length} users` : undefined}
         />
         <label>
           Sort{' '}
@@ -84,8 +100,10 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
           {error}
         </div>
       )}
-      {sessions.length === 0 ? (
-        <div class={styles.empty}>No active sessions</div>
+      {!known && failed ? (
+        <LoadFailed what="the sessions" retry={retry} />
+      ) : sessions.length === 0 ? (
+        <div class={styles.empty}>{known ? 'No active sessions' : 'Loading…'}</div>
       ) : (
         <div class={styles.scroll}>
           <table class={styles.table}>
@@ -99,6 +117,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                 <th>MCP</th>
                 <th title="Sum of current context windows">Context</th>
                 <th title="Cumulative token throughput">Total</th>
+                <th title="Cost reported by each CLI; ≈ means the CLI marks it as estimated">CLI cost</th>
                 <th>CPU</th>
                 <th>Mem</th>
                 <th>Duration</th>
@@ -126,6 +145,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                     <td>{g.mcpCallCount}</td>
                     <td>{compact(g.contextTokens)}</td>
                     <td>{compact(g.totalTokens)}</td>
+                    <td>—</td>
                     <td>{cpu(g.cpuPercent)}</td>
                     <td>{memory(g.memBytes)}</td>
                     <td>—</td>
@@ -140,6 +160,14 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                           <small>
                             {s.id.slice(0, 8)} <EngineBadge engine={asEngine(s.engine)} />
                           </small>
+                          {s.conversationId && (
+                            <small title={s.conversationId}>Conversation: {s.conversationId.slice(0, 8)}</small>
+                          )}
+                          {!!s.duplicateSessionIds?.length && (
+                            <small class={styles.detached} title={s.duplicateSessionIds.join(', ')}>
+                              ⚠ Duplicate conversation
+                            </small>
+                          )}
                         </td>
                         <td class={styles.folder} title={s.cwd}>
                           {s.cwd?.split(/[/\\]/).pop() || '—'}
@@ -158,6 +186,16 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                         <td>{s.mcpCallCount}</td>
                         <td>{compact(s.contextTokens ?? 0)}</td>
                         <td>{compact(s.totalTokens ?? 0)}</td>
+                        <td>
+                          {s.engineCosts && Object.keys(s.engineCosts).length
+                            ? Object.entries(s.engineCosts).map(([engine, cost]) => (
+                                <div key={engine} title="Reported by CLI">
+                                  <EngineBadge engine={asEngine(engine)} /> {cost.estimated ? '≈' : ''}$
+                                  {cost.usd.toFixed(4)}
+                                </div>
+                              ))
+                            : '—'}
+                        </td>
                         <td>{cpu(s.cpuPercent)}</td>
                         <td>{memory(s.memBytes)}</td>
                         <td>{elapsed(s.createdAt)}</td>

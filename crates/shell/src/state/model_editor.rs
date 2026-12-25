@@ -1,15 +1,14 @@
 //! Поля `RootView`, вынесенные группой `ed`
-//! (`plan/100-refactor-250.md`).
 
 use crate::state::drag::TabDrag;
 use crate::state::editor_tab::EditorTab;
 
 #[derive(Default)]
 pub struct EditorState {
+    pub(crate) panels: super::editor_panels::Panels,
     /// RMB-меню файл-таба редактора.
     pub editor_tab_menu: Option<crate::ui::editor_tabs::EditorTabMenu>,
-    /// Sticky-scroll кэш: (path, first_visible, липкие (idx, текст)).
-    pub sticky_cache: (String, usize, Vec<(usize, String)>),
+    pub(crate) sticky_cache: crate::ui::sticky_scroll::Cache,
     /// Drag-reorder файл-таба: (src, start, started, over-таб).
     pub tab_drag: Option<TabDrag>,
     /// Поповер «N ▾» скрытых файл-табов.
@@ -19,7 +18,7 @@ pub struct EditorState {
     pub pending_reload: Vec<String>,
     pub reload_suppress: std::collections::HashSet<String>,
     /// Переход к строке после открытия файла (scroll-to-line из поиска).
-    pub pending_goto: Option<(String, u32)>,
+    pub pending_goto: Option<(String, u32, u32)>,
     /// Путь → текст ошибки чтения: вкладка рисует карточку `.error`.
     pub editor_errors: std::collections::HashMap<String, String>,
     /// Открытый файл-просмотрщик (path + строки + целевая строка).
@@ -33,8 +32,8 @@ pub struct EditorState {
     /// Отложенные наборы табов других сессий: id → (tabs, active).
     pub(crate) editor_tabs_stash: std::collections::HashMap<String, (Vec<EditorTab>, usize)>,
     /// Файл, ждущий создания редактора (нужен window): (path, text).
-    pub pending_editor: Option<(String, String)>,
-    /// Скролл стрипа файл-табов (plan/99 п.42: стрип прокручивается, а не
+    pub pending_editor: Option<(String, crate::editor_file::Document)>,
+    /// Скролл стрипа файл-табов (стрип прокручивается, а не
     /// только режется overflow'ом).
     pub tabs_scroll: gpui::ScrollHandle,
     /// true → на ближайшем рендере стрип довозит АКТИВНЫЙ таб в видимую

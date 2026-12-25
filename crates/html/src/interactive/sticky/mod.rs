@@ -39,6 +39,7 @@ pub(crate) fn sticky_probe(frame: crate::interactive::sticky::element::StickyCel
 /// Обернуть элемент липкой рамкой, если `position: sticky`.
 pub(crate) fn sticky_wrap(
     el: AnyElement,
+    node: u64,
     c: &Computed,
     frame: &crate::interactive::sticky::element::StickyCell,
     allowed: bool,
@@ -58,6 +59,7 @@ pub(crate) fn sticky_wrap(
     };
     let link = link.unwrap_or_else(|| crate::interactive::scroll_extent::ShiftLink::inside(None));
     let mut wrapper = crate::interactive::sticky::element::Sticky::new(el, frame.clone(), link);
+    wrapper.node = node;
     wrapper.top = side(c.reset_positioned.inset.top);
     wrapper.bottom = side(c.reset_positioned.inset.bottom);
     wrapper.left = side(c.reset_positioned.inset.left);
@@ -86,8 +88,11 @@ pub(crate) fn sticky_wrap(
     if !allowed || !thresholds || z <= 0 {
         return wrapper.hooked();
     }
-    wrapper.deferred = true;
+    // Lifted above the flow in paint order only: the box stays under its
+    // scroller's node, its follower node follows that scroller
+    // (`gpui::Deferred::in_scroll_node`).
     gpui::deferred(wrapper.into_hooked())
         .with_priority(z as usize)
+        .in_scroll_node()
         .into_any_element()
 }

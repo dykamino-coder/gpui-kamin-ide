@@ -1,7 +1,9 @@
 //! Поповер «Layout panels» (LayoutToggles 1:1): 6 check-пунктов
 //! Left / Left Bottom / File / Center Bottom / Right / Right Bottom —
 //! PanelIcon-мини + label + галка; «дети» disabled без родителя (hint
-//! Requires X). Клик НЕ закрывает (несколько тумблеров за одно открытие).
+//! Requires X); Right и Right Bottom — независимые карты правой колонки,
+//! пункт переключает карту так же, как глаз в её пикере.
+//! Клик НЕ закрывает (несколько тумблеров за одно открытие).
 //! И поповер «Appearance»: Dark/Light + Icons (Catppuccin built-in).
 //! Рендер — overlay-слой (поверх вебвью).
 
@@ -17,6 +19,7 @@ use kamin_model::LayoutSnapshot;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
+use crate::activity::PanelSlot;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::panel_placeholder::SlotIcon;
@@ -82,10 +85,10 @@ pub fn layout_popover(
             "lp-right",
             SlotIcon::Right,
             "Right",
-            l.right_panel_visible,
+            crate::slot_toggle::slot_shown(l, PanelSlot::RightTop),
             false,
             None,
-            ShellEvent::ToggleLayoutFlag("right"),
+            ShellEvent::ToggleSlotPanel(PanelSlot::RightTop),
             tx,
             p,
         ))
@@ -93,10 +96,10 @@ pub fn layout_popover(
             "lp-rightb",
             SlotIcon::RightBottom,
             "Right Bottom",
-            l.right_panel_bottom_visible,
-            !l.right_panel_visible,
-            Some("Requires Right"),
-            ShellEvent::ToggleLayoutFlag("rightBottom"),
+            crate::slot_toggle::slot_shown(l, PanelSlot::RightBottom),
+            false,
+            None,
+            ShellEvent::ToggleSlotPanel(PanelSlot::RightBottom),
             tx,
             p,
         ))
@@ -108,7 +111,5 @@ pub fn layout_popover(
                 .bg(tint(rgba(p.text_primary), 0.06)),
         )
         .child(presets_section(tx, p))
-        // ⚠ Scrollable-обёртка РАСТЯГИВАЛА поповер на всю высоту (пойман
-        // юзером) — скролл длинного меню решать иначе (внутренний список)
         .into_any_element()
 }

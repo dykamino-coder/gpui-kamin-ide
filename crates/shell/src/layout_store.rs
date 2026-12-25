@@ -4,11 +4,10 @@
 //! оригинале). Файл живёт в НАШЕМ data-dir рядом с данными хоста.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
-use std::sync::mpsc::{Sender, channel};
-use std::time::Duration;
+mod writer;
+pub(crate) use writer::{flush_before, flush_now, save_patch};
 
-use kamin_model::{LayoutSnapshot, merge_shallow};
+use kamin_model::LayoutSnapshot;
 use serde_json::Value;
 
 fn layout_path() -> PathBuf {
@@ -30,19 +29,38 @@ pub struct LayoutPreset {
 
 /// Все пресеты (отсутствие файла → пусто).
 pub fn load_presets() -> Vec<LayoutPreset> {
-    std::fs::read_to_string(presets_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    type Stamp = Option<(std::time::SystemTime, u64)>;
+    // The open menu asks on every frame: the file is read again only when changed.
+    static READ: std::sync::Mutex<(Stamp, Vec<LayoutPreset>)> =
+        std::sync::Mutex::new((None, Vec::new()));
+    let path = presets_path();
+    let stamp = std::fs::metadata(&path)
+        .and_then(|meta| Ok((meta.modified()?, meta.len())))
+        .ok();
+    let mut read = (READ.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+    if stamp.is_none() || read.0 != stamp {
+        let presets = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+        *read = (stamp, presets.unwrap_or_default());
+    }
+    read.1.clone()
 }
 
 /// Перезапись файла пресетов (atomic temp+rename).
 pub fn save_presets(presets: &[LayoutPreset]) {
     let path = presets_path();
-    let tmp = path.with_extension("json.tmp");
-    if let Ok(body) = serde_json::to_string_pretty(presets) {
-        let _ = std::fs::write(&tmp, body);
-        let _ = std::fs::rename(&tmp, &path);
+    let damaged = std::fs::read(&path)
+        .is_ok_and(|body| serde_json::from_slice::<Vec<LayoutPreset>>(&body).is_err());
+    if damaged && let Err(error) = crate::atomic_file::set_aside(&path) {
+        eprintln!("[layout] presets {}: {error}", path.display());
+        return;
+    }
+    let result = serde_json::to_vec_pretty(presets)
+        .map_err(std::io::Error::from)
+        .and_then(|body| crate::atomic_file::replace(&path, &body));
+    if let Err(error) = result {
+        eprintln!("[layout] presets {}: {error}", path.display());
     }
 }
 
@@ -101,83 +119,6 @@ pub fn load() -> LayoutSnapshot {
         .ok()
         .and_then(|raw| serde_json::from_str::<LayoutSnapshot>(&raw).ok());
     select_startup_layout(load_default_preset(), None, stored)
-}
-
-static SAVER: Mutex<Option<Sender<Value>>> = Mutex::new(None);
-/// Патчи, отправленные сейверу и ещё не записанные на диск.
-static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Shallow-merge патча в layout.json, с дебаунсом 250ms в фоновом потоке.
-pub fn save_patch(patch: Value) {
-    use std::sync::atomic::Ordering;
-    // Отравленный мьютекс восстанавливаем: одна паника сейвера иначе валила
-    // КАЖДЫЙ последующий save_patch (аудит персиста).
-    let mut guard = SAVER.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.is_none() {
-        let (tx, rx) = channel::<Value>();
-        *guard = Some(tx);
-        std::thread::Builder::new()
-            .name("kamin-layout-save".into())
-            .spawn(move || {
-                loop {
-                    // Первый патч → копим окно 250ms, мёржим всё накопленное
-                    let Ok(first) = rx.recv() else { return };
-                    let mut merged = first;
-                    let mut merged_count = 1usize;
-                    // Кап на окно накопления: при непрерывном потоке патчей
-                    // (быстрые тумблеры/раскрытия) запись не случалась ВООБЩЕ,
-                    // и выход терял всё окно изменений (аудит персиста).
-                    let started = std::time::Instant::now();
-                    while started.elapsed() < Duration::from_secs(1) {
-                        match rx.recv_timeout(Duration::from_millis(250)) {
-                            Ok(next) => {
-                                let mut base = merged;
-                                merge_shallow(&mut base, &next);
-                                merged = base;
-                                merged_count += 1;
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                    write_merged(&merged);
-                    PENDING.fetch_sub(merged_count, Ordering::Release);
-                }
-            })
-            .expect("spawn layout saver");
-    }
-    if let Some(tx) = guard.as_ref() {
-        PENDING.fetch_add(1, Ordering::Release);
-        let _ = tx.send(patch);
-    }
-}
-
-/// Дождаться записи всех отложенных патчей (кап ~1.5с). Зовётся на выходе
-/// приложения и по probe `flushLayout`: дебаунс терял хвост изменений при
-/// закрытии/убийстве процесса — «лейаут открылся не таким, каким оставил»
-/// (жалоба юзера; аудит ресайза: «нет flush на выходе»).
-pub fn flush_now() {
-    use std::sync::atomic::Ordering;
-    let deadline = std::time::Instant::now() + Duration::from_millis(1500);
-    while PENDING.load(Ordering::Acquire) > 0 && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn write_merged(patch: &Value) {
-    let path = layout_path();
-    // read-modify-write: неизвестные ключи существующего файла сохраняются
-    let mut base: Value = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    merge_shallow(&mut base, patch);
-    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
-    let Ok(text) = serde_json::to_string_pretty(&base) else {
-        return;
-    };
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
 }
 
 #[cfg(test)]

@@ -32,7 +32,7 @@ export function AskUserOption({ label, name, value, checked, kind, onChange }: A
         background,
         cursor: 'pointer',
         transition: 'background 0.15s, border-color 0.15s',
-        fontSize: '13px',
+        fontSize: 'var(--fs-sm)',
         fontWeight: checked ? 500 : 400,
         color: checked ? 'var(--text-primary)' : 'var(--text-secondary)',
       }}

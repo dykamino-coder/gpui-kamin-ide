@@ -1,0 +1,9 @@
+[
+  "[\"src/core/codex/codex-runtime.ts\",\"exports\",\"setCodexRuntimeForTests\"]",
+  "[\"src/core/pty/antigravity-catalog.ts\",\"exports\",\"antigravityModelObservation\"]",
+  "[\"src/core/pty/antigravity-catalog.ts\",\"exports\",\"resetAntigravityModelsForTests\"]",
+  "[\"src/core/pty/antigravity-usage.ts\",\"exports\",\"forgetAntigravityUsage\"]",
+  "[\"src/ui/src/api-docs.ts\",\"files\"]",
+  "[\"src/ui/src/vite-env.d.ts\",\"files\"]",
+  "[\"src/ui/vite.config.ts\",\"files\"]"
+]

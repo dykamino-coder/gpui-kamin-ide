@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import './CommandPalette.css'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 export interface WorkspaceCommand {
   id: string
@@ -31,6 +32,7 @@ export function CommandPalette({ commands }: { commands: WorkspaceCommand[] }): 
     if (panel.current?.contains(document.activeElement)) opener.current?.focus()
     setOpen(false)
   }
+  useEscapeLayer(open, escapePriority.dialog, dismiss, () => panel.current)
 
   async function execute(command: WorkspaceCommand | undefined) {
     if (!command || pending.current) return
@@ -77,12 +79,10 @@ export function CommandPalette({ commands }: { commands: WorkspaceCommand[] }): 
 
   useLayoutEffect(() => {
     if (!open) return
-    // Escape в модальном окне не должен прерывать работающего агента.
     const keydown = (event: KeyboardEvent) => {
-      if (event.isComposing || !['Escape', 'Enter', 'ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return
+      if (event.isComposing || !['Enter', 'ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) return
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (event.key === 'Escape') dismiss()
       if (event.key === 'Enter' && !event.repeat) void execute(rows[active])
       if (event.key === 'Tab') input.current?.focus()
       if (event.key === 'ArrowDown') setSelected(rows.length ? (active + 1) % rows.length : 0)

@@ -14,6 +14,11 @@ pub(crate) use commands::handle;
 #[cfg(debug_assertions)]
 #[derive(Clone)]
 pub(crate) enum Action {
+    InspectEditor(std::sync::mpsc::Sender<serde_json::Value>),
+    Projects {
+        width: f64,
+        snapshot: Box<kamin_model::SessionsSnapshot>,
+    },
     Loaders,
     Waiting,
     Ready,

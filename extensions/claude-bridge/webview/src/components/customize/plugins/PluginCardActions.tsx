@@ -3,25 +3,20 @@ import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
-import { isBrowserHost } from '../../../lib/webview-api'
-import { copyWithToast } from '../../../lib/clipboard'
-import { ContainerPathButton } from '../shared/ContainerPathButton'
 import styles from './PluginCardActions.module.css'
 
 interface Props {
   name: string
   marketplace: string
   isCached: boolean
-  installPath?: string
   isRemoteSource?: boolean
   enabled: boolean
   onRefresh: () => void
 }
 
-export function PluginCardActions({ name, marketplace, isCached, installPath, isRemoteSource = false, enabled, onRefresh }: Props): JSX.Element {
+export function PluginCardActions({ name, marketplace, isCached, isRemoteSource = false, enabled, onRefresh }: Props): JSX.Element {
   const bridge = useBridge()
-  const [cacheLabel, setCacheLabel] = useState<string | null>(null)
-  const [cacheDisabled, setCacheDisabled] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [hasUserConfig, setHasUserConfig] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
   const [toggling, setToggling] = useState(false)
@@ -43,8 +38,7 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
   }, [pluginId, isCached])
 
   async function handleCache(): Promise<void> {
-    setCacheLabel('<i class="fas fa-spinner fa-spin"></i>')
-    setCacheDisabled(true)
+    setUpdating(true)
     try {
       if (isRemoteSource) {
         // Remote git plugin — pull sub-clone first, then refresh cache in
@@ -55,29 +49,10 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
         await bridge.syncPluginCache(name, marketplace)
       }
       onRefresh()
-      setCacheLabel(null)
-    } catch {
-      setCacheLabel('<i class="fas fa-times"></i> Failed')
-      setTimeout(() => setCacheLabel(null), 2000)
-    } finally {
-      // Always re-enable — the old code only reset in catch, so a successful
-      // (or null-resolving) call left the button disabled forever.
-      setCacheDisabled(false)
-    }
-  }
-
-  async function handleOpenCache(): Promise<void> {
-    if (installPath) bridge.openFolder(installPath)
-  }
-
-  async function handleOpenSource(): Promise<void> {
-    try {
-      const sourcePath = await bridge.getPluginSourcePath(name, marketplace)
-      if (!sourcePath) throw new Error('Plugin source path is unavailable. Refresh the plugin and try again.')
-      if (isBrowserHost()) await copyWithToast(sourcePath, 'Container source path copied')
-      else await bridge.openFolder(sourcePath)
     } catch (err) {
-      showToast({ type: 'error', title: 'Plugin source', message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: `${name} was not updated`, message: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setUpdating(false)
     }
   }
 
@@ -109,22 +84,14 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
         <button class={styles.btn} onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
           <i class={`fas ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'}`} /> {enabled ? 'Enabled' : 'Disabled'}
         </button>
-        <button class={`${styles.btn} ${styles.cacheBtn}`} onClick={handleCache} disabled={cacheDisabled}>
-          {isCached ? <><i class="fas fa-sync-alt" /> Update</> : <><i class="fas fa-download" /> Cache</>}
+        <button class={`${styles.btn} ${styles.cacheBtn}`} onClick={handleCache} disabled={updating}>
+          {updating ? <><i class="fas fa-spinner fa-spin" /> Updating…</> : isCached ? <><i class="fas fa-sync-alt" /> Update</> : <><i class="fas fa-download" /> Cache</>}
         </button>
         {hasUserConfig && (
           <button class={styles.btn} onClick={() => setShowOptions(true)} title="Configure plugin options">
             <i class="fas fa-cog" /> Configure
           </button>
         )}
-        {isCached && installPath && (
-          isBrowserHost() ? <ContainerPathButton path={installPath} /> : <button class={styles.btn} onClick={handleOpenCache} title="Open cache folder">
-            <i class="fas fa-folder-open" />
-          </button>
-        )}
-        <button class={styles.btn} onClick={handleOpenSource} title={isBrowserHost() ? 'Copy container source path' : 'Open source folder'} aria-label={isBrowserHost() ? 'Copy container source path' : 'Open source folder'}>
-          <i class="fas fa-store" />
-        </button>
       </div>
       {restartNotice && (
         <div style="margin-top:6px;color:var(--accent-yellow);font-size:var(--fs-xs);line-height:var(--lh-base)">

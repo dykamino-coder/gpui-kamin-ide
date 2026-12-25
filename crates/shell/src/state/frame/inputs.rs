@@ -1,6 +1,4 @@
 //! Ленивое создание инпутов кадра: переименование, палитра, поиск, модалка.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::host_link::{self, ShellEvent};
 use crate::state::consts::{
@@ -28,11 +26,11 @@ impl RootView {
                 });
                 window.focus(&input.read(cx).focus_handle(cx), cx);
                 // `ref.select()` при входе в правку (`SessionItem.tsx:41`):
-                // имя выделено целиком, ввод сразу заменяет его (ревью ц.13)
+                // имя выделено целиком, ввод сразу заменяет его
                 window.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
                 // `onBlur → commit` (`SessionItem.tsx:82`): уход фокуса
                 // сохраняет имя, как Enter. Раньше правку можно было только
-                // подтвердить Enter'ом или отменить Esc (ревью ц.13).
+                // подтвердить Enter'ом или отменить Esc.
                 self.rename_sub = Some(cx.subscribe(&input, |this, _, ev: &InputEvent, _| {
                     if matches!(ev, InputEvent::Blur) && this.renaming_session.is_some() {
                         let _ = this.tx.try_send(ShellEvent::CommitRename);
@@ -54,7 +52,13 @@ impl RootView {
                 )
             });
             window.focus(&input.read(cx).focus_handle(cx), cx);
-            self.qp_sub = Some(cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify()));
+            self.qp_sub = Some(cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
+                if let (InputEvent::Change, Some(pick)) = (event, this.quick_pick.as_mut()) {
+                    pick.active = 0;
+                    this.sov.reveal.request();
+                }
+                cx.notify();
+            }));
             self.qp_input = Some(input);
         }
         // Семпл-инпут Design: создаём при показе страницы
@@ -105,7 +109,7 @@ impl RootView {
             self.cz.log_filter_panel = self.cz.customize_panel;
         }
         // Скрим внутрь вебвью: div rgba(0,0,0,.5) через evaluate_script —
-        // единственный способ затемнить WebView2-чайлды вместе с фоном
+        // затемняет страницу вместе с фоном
         // Скрим ПЕРЕХВАТЫВАЕТ колесо и клики: с pointer-events:none под
         // модалкой прокручивался и кликался контент вебвью (владелец, 2026-10-13)
         {
@@ -131,7 +135,14 @@ impl RootView {
             let input =
                 cx.new(|cx| InputState::new(window, cx).placeholder("Type a command name…"));
             window.focus(&input.read(cx).focus_handle(cx), cx);
-            self.palette_sub = Some(cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify()));
+            self.sov.palette_active = 0;
+            self.palette_sub = Some(cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sov.palette_active = 0;
+                    this.sov.reveal.request();
+                }
+                cx.notify();
+            }));
             self.palette_input = Some(input);
         }
         // Quick Open: инпут + подписка (Change → findFile-запрос)
@@ -143,12 +154,13 @@ impl RootView {
                     let q = entity.read(cx).value().to_string();
                     this.sov.qo_gen = this.sov.qo_gen.wrapping_add(1);
                     this.sov.qo_active = 0;
+                    this.sov.reveal.request();
                     let g = this.sov.qo_gen;
                     cx.spawn(async move |this, cx| {
                         smol::Timer::after(std::time::Duration::from_millis(QO_DEBOUNCE_MS)).await;
                         let _ = this.update(cx, |this, _| {
                             if this.sov.qo_gen == g {
-                                host_link::request_find_file(this.tx.clone(), q);
+                                host_link::request_find_file(this.tx.clone(), q, g);
                             }
                         });
                     })
@@ -166,6 +178,7 @@ impl RootView {
                 this.sov.fif_query_len = q.chars().count();
                 this.sov.fif_gen = this.sov.fif_gen.wrapping_add(1);
                 this.sov.fif_active = 0;
+                this.sov.reveal.request();
                 let g = this.sov.fif_gen;
                 if this.sov.fif_query_len >= 2 {
                     // busy взводится сразу, как в оригинале (setBusy до таймера)
@@ -173,8 +186,8 @@ impl RootView {
                     cx.spawn(async move |this, cx| {
                         smol::Timer::after(std::time::Duration::from_millis(FIF_DEBOUNCE_MS)).await;
                         let _ = this.update(cx, |this, _| {
-                            if this.sov.fif_gen == g {
-                                host_link::request_find_in_files(this.tx.clone(), q);
+                            if this.sov.accepts_find(g) {
+                                host_link::request_find_in_files(this.tx.clone(), q, g);
                             }
                         });
                     })
@@ -197,13 +210,14 @@ impl RootView {
                 this.sov.ws_query_len = q.chars().count();
                 this.sov.ws_gen = this.sov.ws_gen.wrapping_add(1);
                 this.sov.ws_active = 0;
+                this.sov.reveal.request();
                 let g = this.sov.ws_gen;
                 if this.sov.ws_query_len >= 1 {
                     cx.spawn(async move |this, cx| {
                         smol::Timer::after(std::time::Duration::from_millis(WS_DEBOUNCE_MS)).await;
                         let _ = this.update(cx, |this, _| {
                             if this.sov.ws_gen == g {
-                                host_link::request_workspace_symbols(this.tx.clone(), q);
+                                host_link::request_workspace_symbols(this.tx.clone(), q, g);
                             }
                         });
                     })
@@ -233,9 +247,9 @@ impl RootView {
         }
         // Модалка: автофокус Confirm при открытии и возврат фокуса при
         // закрытии (`ConfirmModal.tsx:46-56`)
-        if self.modal.is_some() {
+        if let Some(modal) = &self.modal {
             if self.modal_autofocus_pending
-                && crate::ui::focus_ring::focus_id("modal-confirm", window, cx)
+                && crate::ui::focus_ring::focus_id(modal.default_button(), window, cx)
             {
                 self.modal_autofocus_pending = false;
             }

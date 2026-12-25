@@ -1,5 +1,6 @@
 // Production browser/host/shared monitor manager; synthetic upstream and child.
 import './linux-browser-only.mjs'
+import { writeFixture } from '../acceptance/fixture-evidence.mjs'
 import assert from 'node:assert/strict'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -10,16 +11,17 @@ import { monitorEvidence } from '../acceptance/monitor-evidence.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 
 async function installMonitor({ home }) {
-  const plugin = path.join(home, '.claude', 'plugins', 'cache', 'fixture')
+  const plugin = path.join(home, '.kbridge', 'plugins', 'cache', 'fixture')
   for (const dir of ['.claude-plugin', 'monitors', 'bin']) await mkdir(path.join(plugin, dir), { recursive: true })
   await copyFile(new URL('./fixtures/monitor.cjs', import.meta.url), path.join(plugin, 'monitor.cjs'))
   const json = (file, value) => writeFile(file, JSON.stringify(value))
   await json(path.join(plugin, '.claude-plugin', 'plugin.json'), { name: 'fixture' })
   await json(path.join(plugin, 'monitors', 'monitors.json'), [{ name: 'watch',
-    command: 'exec node "${CLAUDE_PLUGIN_ROOT}/monitor.cjs"', description: 'Independent monitor proof', when: 'always' }])
-  await json(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2,
+    command: 'exec node "${CLAUDE_PLUGIN_ROOT}/monitor.cjs"', description: 'Independent monitor proof', when: 'always' },
+    { name: 'invalid', command: 'echo ${user_config.unset}', when: 'always' }])
+  await json(path.join(home, '.kbridge', 'plugins', 'installed_plugins.json'), { version: 2,
     plugins: { 'fixture@local': [{ installPath: plugin }] } })
-  await json(path.join(home, '.claude', 'settings.json'), { enabledPlugins: { 'fixture@local': true } })
+  await json(path.join(home, '.kbridge', 'settings.json'), { enabledPlugins: { 'fixture@local': true } })
 }
 
 async function eventually(read, predicate, label) {
@@ -48,15 +50,10 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
     ? route.continue() : route.abort())
   async function open() {
     const page = await context.newPage()
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     await page.evaluate(() => {
-      window.__monitorEvents = { output: [], started: [], status: [], stopped: [] }
-      for (const name of ['Output', 'Started', 'Status', 'Stopped']) {
+      window.__monitorEvents = { error: [], output: [], started: [], status: [], stopped: [] }
+      for (const name of ['Error', 'Output', 'Started', 'Status', 'Stopped']) {
         const unsubscribe = window.kaminBridge[`onMonitor${name}`](payload => window.__monitorEvents[name.toLowerCase()].push(payload))
         if (name === 'Output') window.__unsubscribeMonitorOutput = unsubscribe
       }
@@ -91,15 +88,24 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
   const otherRoot = path.join(fixture.root, 'other-project')
   await mkdir(otherRoot)
   const first = await session(fixture.root), other = await session(otherRoot)
-  const plugin = path.join(fixture.root, 'home', '.claude', 'plugins', 'cache', 'fixture')
+  const plugin = path.join(fixture.root, 'home', '.kbridge', 'plugins', 'cache', 'fixture')
   const resolvedCommand = `exec node "${plugin}/monitor.cjs"`
+  await evidence.prove('failure', async () => {
+    for (const target of [page, replica]) {
+      const errors = await eventually(() => events(target, 'error'), rows => rows.length === 2, 'Monitor errors missing')
+      assert.deepEqual(errors.map(({ error, ...metadata }) => metadata), [first, other].map(({ tab }) => ({
+        tabId: tab.id, pluginId: 'fixture@local', monitorName: 'invalid',
+      })))
+      for (const row of errors) assert.match(row.error, /cannot reference/)
+    }
+  })
   await evidence.prove('list', async () => {
     assert.notEqual(first.trace.pid, other.trace.pid)
     assert.equal((await list(page)).length, 2)
     assert.deepEqual(await list(replica), await list(page))
     for (const [owner, cwd] of [[first, fixture.root], [other, otherRoot]]) {
       assert.deepEqual(owner.trace, { pid: owner.trace.pid, cwd, plugin,
-        data: path.join(fixture.root, 'home', '.claude', 'plugins', 'data', 'fixture-local'), project: cwd,
+        data: path.join(fixture.root, 'home', '.kbridge', 'plugins', 'data', 'fixture-local'), project: cwd,
         pathFirst: path.join(plugin, 'bin') })
       assert.ok(Number.isInteger(owner.trace.pid) && owner.trace.pid > 0)
       assert.deepEqual(owner.monitor, { id: `${owner.tab.id}/fixture@local/watch`, tabId: owner.tab.id,
@@ -133,6 +139,10 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
     }
     await replica.evaluate(() => window.__unsubscribeMonitorOutput())
     const before = await events(replica, 'output')
+    await command(first, { stderr: Array.from({ length: 350 }, (_, i) => 'burst-' + i + '\n').join('') })
+    const history = await eventually(() => log(page, first.monitor.id), rows => rows.at(-1)?.text === 'burst-349', 'Burst missing')
+    assert.deepEqual(history.map(row => row.text), Array.from({ length: 200 }, (_, i) => 'burst-' + (150 + i)))
+    assert.ok(history.every((row, i) => row.seq > (history[i - 1]?.seq ?? 0)))
     await command(first, { stdout: 'after unsubscribe\n' })
     await eventually(() => events(page, 'output'), rows => rows.some(row => row.entry.text === 'after unsubscribe'), 'Subscribed output missing')
     assert.ok((await log(replica, first.monitor.id)).some(row => row.text === 'after unsubscribe'))
@@ -190,12 +200,5 @@ test('plugin monitor browser events, zero-page forwarding and project process ow
     await stopped(shutdown.trace.pid)
     assert.equal(fixture.receivedFrames().filter(frame => ['session:create', 'session:resume'].includes(frame.type)).length, 4)
   })
-  const report = { kind: 'partial-plugin-monitor-execution', upstream: 'synthetic', monitor: 'synthetic-process',
-    candidateImageTested: false, source: process.env.BRIDGEWEB_ACC_SOURCE,
-    sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY !== '0', platform: process.platform,
-    browserVersion: browser.version(), checks: evidence.finish() }
-  t.diagnostic(JSON.stringify(report))
-  if (process.env.BRIDGEWEB_ACC_CONTAINER === '1') {
-    await writeFile('/reports/monitor-checks.json', JSON.stringify(report, null, 2) + '\n', { mode: 0o600 })
-  }
+  await writeFixture(t, browser, 'monitor', { kind: 'partial-plugin-monitor-execution', monitor: 'synthetic-process', checks: evidence.finish() })
 })

@@ -1,18 +1,12 @@
 .indicator {
-  display: none;
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 12px;
-  flex-shrink: 0;
-  max-width: 800px;
-  width: 100%;
-  margin: 0 auto;
-  box-sizing: border-box;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 65%;
 }
 
-.indicator.visible {
-  display: flex;
-}
 
 /* Glyph spinner: a 14px window over a column of 10 glyphs that moves one
    glyph per step (~8 frames/s). The host turns every CEF frame into a full
@@ -45,7 +39,9 @@
 }
 
 .text {
-  font-size: 12px;
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -53,7 +49,7 @@
 }
 
 .thinking {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-dim, var(--text-muted));
   font-style: italic;
   white-space: nowrap;

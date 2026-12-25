@@ -34,6 +34,11 @@ pub(in crate::style) fn compute(parent: &Computed, own: &Computed, vcx: ValueCx<
 
 /// Входы materialize добавляются в builder до публикации закрытого handle.
 pub(super) fn build(parent: &Computed, own: &Computed, vcx: ValueCx<'_>) -> ComputedBuilder {
+    #[cfg(any(test, feature = "engine-test-support"))]
+    vcx.doc
+        .traversal
+        .cascade_builds
+        .set(vcx.doc.traversal.cascade_builds.get() + 1);
     // Зум — первым (css-viewport-1 §zoom-property): свои длины каскадного
     // стиля — в зуме элемента, до наследования и `em` ниже.
     let zoomed;

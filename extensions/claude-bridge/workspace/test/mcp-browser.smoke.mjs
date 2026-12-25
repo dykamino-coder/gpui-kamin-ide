@@ -1,5 +1,6 @@
 // Production browser + real shared host; synthetic upstream/MCP, no model.
 import './linux-browser-only.mjs'
+import { writeFixture } from '../acceptance/fixture-evidence.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -8,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { mcpBrowserEvidence } from '../acceptance/mcp-browser-evidence.mjs'
+import { checkBrowserOAuth } from './fixtures/browser-oauth.mjs'
 import { browserMcp } from './fixtures/browser-mcp.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 
@@ -19,23 +21,21 @@ async function journaledCalls(file) {
 const modelCall = ({ _meta, ...call }) => call
 
 test('shared browser MCP APIs, two-page events and zero-page external execution', { timeout: 90000 }, async t => {
-  const fixture = await previewFixture(t, { conversations: true })
+  const fixture = await previewFixture(t, { conversations: true, registry: true })
   await writeFile(path.join(fixture.root, 'mcp-resource.txt'), 'independently seeded MCP resource')
-  const first = await browserMcp(t, fixture.root, 'first')
-  const second = await browserMcp(t, fixture.root, 'second')
+  // A failed peer assertion must not skip closing Chromium or another server.
+  const cleanup = new AsyncDisposableStack()
+  t.after(() => cleanup.disposeAsync())
+  const first = await browserMcp(cleanup, fixture.root, 'first')
+  const second = await browserMcp(cleanup, fixture.root, 'second')
   const browser = await chromium.launch({ headless: true })
-  t.after(() => browser.close())
+  cleanup.defer(() => browser.close())
   const context = await browser.newContext()
   await context.route('**/*', route => new URL(route.request().url()).origin === fixture.origin
     ? route.continue() : route.abort())
   async function open() {
     const page = await context.newPage()
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     await page.evaluate(() => {
       window.__mcpProof = { servers: [], logs: [], cleared: [], progress: [] }
       window.kaminBridge.onMcpServersChanged(value => window.__mcpProof.servers.push(value))
@@ -58,8 +58,31 @@ test('shared browser MCP APIs, two-page events and zero-page external execution'
       }
     }
   }
-  const persisted = async () => JSON.parse(await readFile(path.join(fixture.root, 'home', '.claude.json'), 'utf8')).mcpServers
+  const persisted = async () => JSON.parse(await readFile(path.join(fixture.root, 'home', '.kbridge/mcp.json'), 'utf8')).mcpServers
   const proof = mcpBrowserEvidence()
+  await proof.prove('external', async () => {
+    const url = 'https://example.invalid/bridge'
+    assert.equal(await api('openExternal', 'file:///tmp/unsupported'), false)
+    const cancelled = api('openExternal', url)
+    await a.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 3000 })
+    assert.equal(await cancelled, false)
+    const accepted = api('openExternal', url)
+    const link = a.getByRole('link', { name: url, exact: true })
+    await link.waitFor({ timeout: 3000 })
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
+    await context.route(url, route => route.fulfill({ contentType: 'text/plain', body: 'Synthetic link target' }))
+    const [target] = await Promise.all([context.waitForEvent('page', { timeout: 4000 }), link.click()])
+    assert.equal(await accepted, true)
+    await target.getByText('Synthetic link target').waitFor({ timeout: 4000 })
+    assert.equal(await target.evaluate(() => window.opener), null)
+    await target.close()
+  })
+  await proof.prove('registry', async () => {
+    const [one, two] = await Promise.all([api('listMcpRegistry'), b.evaluate(() => window.kaminBridge.listMcpRegistry())])
+    assert.deepEqual(one, { ok: true, servers: [{ name: 'first-1' }, { name: 'last' }] })
+    assert.deepEqual(two, one)
+    assert.equal((await api('listMcpRegistry')).servers[0].name, 'first-2')
+  })
   await proof.prove('status', async () => assert.equal(await api('getMcpStatus'), true))
   await proof.prove('list', async () => assert.deepEqual(await api('getMcpServers'), []))
   let server
@@ -105,6 +128,8 @@ test('shared browser MCP APIs, two-page events and zero-page external execution'
     const result = await api('testMcpServer', server.id)
     assert.equal(result.ok, true)
     assert.deepEqual(result.tools, ['fixture_record', 'fixture_second'])
+    assert.equal(first.requests.filter(row => row.method === 'ping').length, 1)
+    assert.equal(first.requests.filter(row => row.method === 'initialize').length, 1)
   })
   await proof.prove('logs', async () => {
     const log = await api('getMcpTestLog', server.id)
@@ -207,9 +232,6 @@ test('shared browser MCP APIs, two-page events and zero-page external execution'
     assert.equal((await api('readMcpResource', server.id, second.resources[0].uri)).ok, false)
     for (const page of [a, b]) await eventually(async () => assert.ok((await page.evaluate(() => window.__mcpProof.servers)).some(value => value.length === 0)))
   })
-  const report = { kind: 'partial-browser-mcp-execution', upstream: 'synthetic', candidateImageTested: false,
-    source: process.env.BRIDGEWEB_ACC_SOURCE || null, sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY !== '0',
-    platform: process.platform, browserVersion: browser.version(), ...proof.finish() }
-  t.diagnostic(JSON.stringify(report))
-  if (process.env.BRIDGEWEB_ACC_CONTAINER === '1') await writeFile('/reports/mcp-browser-checks.json', JSON.stringify(report, null, 2), { mode: 0o600 })
+  await proof.prove('oauth', () => checkBrowserOAuth(cleanup, fixture.root, a, api))
+  await writeFixture(t, browser, 'mcp-browser', { kind: 'partial-browser-mcp-execution', ...proof.finish() })
 })

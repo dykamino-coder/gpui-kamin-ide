@@ -18,13 +18,14 @@ import { installExternalLinkHandler } from '../lib/external-links'
 import { installCommandApi } from '../lib/command-api'
 import { connectDrafts } from './drafts'
 
-export function mount(root: HTMLElement): void {
+/** @lintignore Called through the `import('./browser-renderer')` namespace in browser-entry.ts. */
+export function mount(root: HTMLElement, signOut: () => void): void {
   connectDrafts()
   applyInitialTheme()
   installHljsThemeSwapper()
   installExternalLinkHandler()
   installCommandApi(window.kaminBridge)
   root.style.cssText = 'display:flex;height:100%;width:100%;overflow:hidden'
-  render(<WorkspaceShell />, root)
+  render(<WorkspaceShell signOut={signOut} />, root)
   notifyHostReady()
 }

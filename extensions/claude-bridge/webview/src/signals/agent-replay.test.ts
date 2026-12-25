@@ -2,11 +2,11 @@
 // as ONE snapshot: the panel never sees an empty tree followed by partial
 // chunks, an older or interrupted replay cannot land on top of a newer one,
 // and entries that arrive on the boundary are neither lost nor doubled.
-import { describe, it, expect, beforeEach } from 'vitest'
-import { beginAgentReplay, stageAgentEntries, publishAgentReplay, isAgentReplayStaging, abandonAgentReplay, stagedAgentEntryCount } from './agent-replay'
-import { tabAgentTrees, tabAgentHistory, tabJsonlLive, findAgentByName } from './agents'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { AGENT_REPLAY_STAGE_MAX, beginAgentReplay, stageAgentEntries, publishAgentReplay, isAgentReplayStaging, abandonAgentReplay, stagedAgentEntryCount } from './agent-replay'
+import { tabAgentTrees, tabAgentHistory, tabJsonlLive, findAgentByName, clearAgentTabState } from './agents'
 import { partitionAgents } from './agent-partition'
-import { parseAgentEntries, markAllAgentsExited } from '../hooks/useAgentTree'
+import { parseAgentEntries, markAllAgentsExited, scheduleCleanup } from '../hooks/useAgentTree'
 
 const TAB = 'tab-r'
 let seq = 0
@@ -109,6 +109,48 @@ describe('generation-scoped agent replay', () => {
     expect(snapshotNames()).toEqual(['new'])
   })
 
+  it('cancels both pending maintenance timers when a tab closes', () => {
+    vi.useFakeTimers()
+    try {
+      parseAgentEntries('closed', [agentCall('old')])
+      markAllAgentsExited('closed')
+      scheduleCleanup('closed')
+      expect(vi.getTimerCount()).toBe(2)
+      clearAgentTabState('closed')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives a replacement tree its own full inactivity window', () => {
+    vi.useFakeTimers()
+    try {
+      parseAgentEntries('replaced', [agentCall('old')])
+      markAllAgentsExited('replaced')
+      vi.advanceTimersByTime(899_000)
+      const generation = beginAgentReplay('replaced')
+      stageAgentEntries('replaced', [agentCall('replacement')])
+      publishAgentReplay('replaced', generation)
+      markAllAgentsExited('replaced')
+      vi.advanceTimersByTime(1000)
+      expect(findAgentByName(tabAgentTrees.value.get('replaced'), 'replacement')?.status).toBe('running')
+      vi.advanceTimersByTime(899_000)
+      expect(findAgentByName(tabAgentTrees.value.get('replaced'), 'replacement')?.status).toBe('done')
+    } finally {
+      clearAgentTabState('replaced')
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores malformed message fields without losing subsequent idle notifications', () => {
+    const gen = beginAgentReplay(TAB)
+    const invalid = { ...idle('a'), message: { content: '<teammate-message teammate_id="a">{"summary":{}}</teammate-message>' } }
+    stageAgentEntries(TAB, [agentCall('a'), invalid, idle('a')])
+    expect(publishAgentReplay(TAB, gen)).toBe(true)
+    expect(statusOf('a')).toBe('done')
+  })
+
   it('a genuinely empty session publishes an empty snapshot', () => {
     const gen = beginAgentReplay(TAB)
     publishAgentReplay(TAB, gen)
@@ -120,5 +162,39 @@ describe('generation-scoped agent replay', () => {
     expect(stageAgentEntries(TAB, [agentCall('a')])).toBe(false)
     parseAgentEntries(TAB, [agentCall('a'), spawnEcho('a')])
     expect(statusOf('a')).toBe('running')
+  })
+})
+
+describe('staging is bounded', () => {
+  it('preserves parent order through intervening prose even with backdated replies', () => {
+    const generation = beginAgentReplay(TAB)
+    const call = agentCall('worker', '')
+    const middle = { type: 'assistant', uuid: 'link', parentUuid: call.uuid, message: { content: 'text' } }
+    const reply = { ...spawnEcho('worker'), timestamp: '2001-01-01', parentUuid: middle.uuid,
+      message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_worker', content: 'done' }] } }
+    stageAgentEntries(TAB, [reply, middle, call])
+    publishAgentReplay(TAB, generation)
+    expect(statusOf('worker')).toBe('done')
+  })
+
+  it('does not let unrelated chat rows crowd out a live completion', () => {
+    const generation = beginAgentReplay(TAB)
+    stageAgentEntries(TAB, [agentCall('worker'), spawnEcho('worker')])
+    const prose = { type: 'assistant', message: { content: [{ type: 'text', text: 'report' }] } }
+    stageAgentEntries(TAB, Array(AGENT_REPLAY_STAGE_MAX).fill(prose))
+    stageAgentEntries(TAB, [idle('worker')])
+    expect(stagedAgentEntryCount(TAB)).toBeLessThanOrEqual(AGENT_REPLAY_STAGE_MAX)
+    publishAgentReplay(TAB, generation)
+    expect(statusOf('worker')).toBe('done')
+  })
+
+  it('keeps at most the stage limit, the batches that arrived first (the newest history)', () => {
+    const tab = 'tab-bounded'
+    const generation = beginAgentReplay(tab)
+    const batch = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ type: 'user', uuid: `b-${from + i}` }))
+    stageAgentEntries(tab, batch(0, AGENT_REPLAY_STAGE_MAX - 10))
+    expect(stageAgentEntries(tab, batch(AGENT_REPLAY_STAGE_MAX, 50))).toBe(true)
+    expect(stagedAgentEntryCount(tab)).toBe(AGENT_REPLAY_STAGE_MAX)
+    expect(publishAgentReplay(tab, generation)).toBe(true)
   })
 })

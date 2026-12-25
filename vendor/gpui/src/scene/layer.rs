@@ -19,21 +19,30 @@
 //! replays the layer's command later reads the host's current content.
 
 mod boxes;
+#[cfg(test)]
+mod nested_run_tests;
+#[cfg(test)]
+mod empty_host_tests;
 mod frame;
+mod group_content;
 mod group_runs;
+pub(crate) mod no_run;
 mod order;
 mod order_line;
 mod placed;
 mod placed_groups;
 mod reorder;
 mod splice;
+mod usage;
+mod run_commands;
+pub use usage::LayerRunUsage;
 mod write;
 
 use super::{Bounds, ScaledPixels, Scene};
-pub use boxes::LayerPainter;
+pub use boxes::{HostRun, LayerPainter};
 pub(crate) use boxes::{BoxContents, BoxEnv, RunPainter, BoxRange, OpenBox, ink_of};
 pub(crate) use frame::{LayerOp, LayerSlot};
-pub(crate) use placed::{Placed, PlacedMap, RecordRuns, place_run, release_unheld};
+pub(crate) use placed::{Placed, PlacedMap, RecordRuns, Unheld, place_run, release_unheld};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -71,6 +80,9 @@ pub struct SceneLayer {
     /// `(owner, index into boxes)`, sorted: a box's runs by bisection
     /// (`runs_of`), not a scan of every run of the layer. Built lazily.
     by_owner: std::cell::OnceCell<Vec<(u32, u32)>>,
+    /// The indices of the runs painted with a hover style (`BoxEnv::hover`),
+    /// built at the first lookup (`hover_runs`).
+    hovers: std::cell::OnceCell<Vec<u32>>,
 }
 
 /// Union of the placed bounds within their content masks of `operations`'
@@ -148,6 +160,7 @@ impl Clone for SceneLayer {
             bindings: self.bindings.clone(),
             boxes: self.boxes.clone(),
             by_owner: self.by_owner.clone(),
+            hovers: self.hovers.clone(),
         }
     }
 }
@@ -186,16 +199,29 @@ impl SceneLayer {
         }
         bindings.sort_by_key(|b| (b.owner, b.value, b.quad));
         // Kept while the scene was painted: no second pass over the commands.
-        let bounds = scene.book.primitive_ink;
+        let ink = scene.book.primitive_ink;
         #[cfg(debug_assertions)]
         assert!(
-            bounds == ink_of_commands(&scene.paint_operations),
+            ink == ink_of_commands(&scene.paint_operations),
             "the scene's kept ink differs from its commands"
         );
+        // A layer whose boxes paint nothing yet (empty boxes, bands without a
+        // fill) has the places of their runs: a frame keeps it in its order,
+        // and a box's first paint there (`Window::rerecord_layer_box`) is
+        // taken. A layer with ink keeps its ink: wider bounds would widen
+        // what the frame orders and rasters for it.
+        let bounds = ink.or_else(|| {
+            boxes
+                .iter()
+                .filter(|b| b.group.is_none() && !b.area.is_empty())
+                .map(|b| b.area)
+                .reduce(|a, b| a.union(&b))
+        });
         static NEXT: AtomicU64 = AtomicU64::new(1);
         layer_counters::RECORDS.fetch_add(1, Relaxed);
         let by_owner = std::cell::OnceCell::new();
-        Self { scene, id: NEXT.fetch_add(1, Relaxed), version: 0, bounds, bindings, boxes, by_owner }
+        let hovers = std::cell::OnceCell::new();
+        Self { scene, id: NEXT.fetch_add(1, Relaxed), version: 0, bounds, bindings, boxes, by_owner, hovers }
     }
 
     /// `(owner, index into boxes)` sorted, built at the first lookup: a layer
@@ -209,14 +235,36 @@ impl SceneLayer {
         })
     }
 
-    /// The indices of `owner`'s runs in `boxes`, in paint order.
+    /// The indices of `owner`'s own runs (its box, its band, not the host's
+    /// runs, `host_runs_of`) in `boxes`, in paint order.
     pub(crate) fn runs_of(&self, owner: u32) -> impl Iterator<Item = usize> + '_ {
+        self.all_runs_of(owner).filter(|&at| !matches!(self.boxes[at].env.painter, RunPainter::Host(_)))
+    }
+
+    /// The runs of `owner` a painter of kind `painter` records again: the host
+    /// runs for `LayerPainter::Host` (`Window::with_host_run`; a host marks
+    /// them under the owner of another paint, the block whose lines a
+    /// paragraph paints, apart from that box's own runs), the owner's own
+    /// runs otherwise.
+    pub(crate) fn runs_for(&self, owner: u32, painter: LayerPainter) -> impl Iterator<Item = usize> + '_ {
+        let host = painter == LayerPainter::Host;
+        self.all_runs_of(owner).filter(move |&at| matches!(self.boxes[at].env.painter, RunPainter::Host(_)) == host)
+    }
+
+    fn all_runs_of(&self, owner: u32) -> impl Iterator<Item = usize> + '_ {
         let by_owner = self.by_owner();
         let from = by_owner.partition_point(|&(o, _)| o < owner);
         by_owner[from..]
             .iter()
             .take_while(move |&&(o, _)| o == owner)
             .map(|&(_, at)| at as usize)
+    }
+
+    /// The indices of the runs painted with a hover style, in paint order.
+    pub(crate) fn hover_runs(&self) -> &[u32] {
+        self.hovers.get_or_init(|| {
+            self.boxes.iter().enumerate().filter(|(_, b)| b.env.hover.is_some()).map(|(at, _)| at as u32).collect()
+        })
     }
 
     /// Union of the primitives' bounds within their content masks; `None`
@@ -245,8 +293,7 @@ impl SceneLayer {
         &self.scene
     }
 
-    /// Whether the layer kept composition groups: a frame draws it by a
-    /// copy of its commands, not by one command (`Window::redraw_scene_layer`).
+    /// Whether the layer kept composition groups (`SceneLayer::copied`).
     pub fn has_groups(&self) -> bool {
         !self.scene.groups.is_empty()
     }
@@ -277,6 +324,10 @@ mod rerecord_tests;
 #[cfg(test)]
 mod placed_tests;
 #[cfg(test)]
+mod placed_curve_tests;
+#[cfg(test)]
 mod clipped_tests;
 #[cfg(test)]
 mod group_runs_tests;
+#[cfg(test)]
+mod grouped_damage_tests;

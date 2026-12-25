@@ -6,10 +6,10 @@
 //! поддержка и стоит дороже честного пропуска: расхождение всплывает у
 //! пользователя, а не в тесте.
 
-use crate::style::computed::{Align, BoxStyle, Computed, Gradient};
+use crate::style::computed::{Align, BoxStyle, Gradient};
 use crate::style::values::value::Len;
 use crate::values::ValueCx;
-use gpui::{Div, InteractiveElement, ParentElement, Styled, px, relative};
+use gpui::{Div, ParentElement, Styled, px, relative};
 mod contained_intrinsic;
 pub(crate) mod conversion;
 pub(crate) mod intrinsic_size;
@@ -24,6 +24,8 @@ pub(super) mod layout;
 use crate::paint::apply::layout::*;
 pub(super) mod box_model;
 pub use crate::paint::apply::box_model::*;
+mod ellipse;
+pub(crate) use ellipse::ellipse_radii;
 pub(super) mod paint;
 pub(crate) use crate::paint::apply::paint::*;
 mod text;
@@ -32,6 +34,15 @@ use crate::style::computed::FontCx;
 
 /// Ширина/высота/отступ: доля родителя или пиксели.
 pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
+    // A math function with a percentage (`max(24px, 50% - 630px)`) keeps its
+    // tree to used-value time (css-values-4 §10.10): layout evaluates it with
+    // the percentage basis of the box (Gecko `MinMax` in
+    // `LengthPercentage::resolve`, Blink `CalculationExpressionNode`).
+    if let Len::Math(_) = l
+        && let Some(math) = math_length(l, vcx)
+    {
+        return math;
+    }
     match l {
         Len::Px(v) => px(v).into(),
         Len::Pct(v) => relative(v),
@@ -43,7 +54,10 @@ pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
         | Len::Ic(_)
         | Len::Ex(_)
         | Len::Lh(_)
-        | Len::LhPx(..)) => px(l.to_px(None, FontCx::FALLBACK, vcx).unwrap_or(0.0)).into(),
+        | Len::LhPx(..)
+        // A math function tree the cascade did not fold (a node outside
+        // inheritance): the same fallback font bases.
+        | Len::Math(_)) => px(l.to_px(None, FontCx::FALLBACK, vcx).unwrap_or(0.0)).into(),
         // Единицы окна разрешает сборщик дерева; сюда они доходят только у
         // узлов вне его — доля родителя ближе всего по смыслу.
         Len::Vw(k) | Len::Vh(k) => relative(k),
@@ -74,40 +88,34 @@ pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
     }
 }
 
-/// Стиль наведения: `.btn:hover { … }`.
-///
-/// Отдельная функция, потому что GPUI принимает состояние наведения не
-/// цепочкой методов, а правкой стиля в замыкании. Поддержано подмножество,
-/// которое и встречается в наведении: цвет, фон, рамка, прозрачность, вес и
-/// начертание шрифта. Отступы и размеры в наведении менять нельзя — это
-/// сдвинуло бы раскладку под курсором.
-pub fn apply_hover(d: Div, hover: &Computed, own: &BoxStyle) -> Div {
-    let background = own.background_paint.paints();
-    let h = hover.clone();
-    d.hover(move |mut s| {
-        if background && let Some(bg) = h.reset_background.background {
-            s.background = Some(gpui::Fill::Color(bg.to_hsla().into()));
-        }
-        if background && let Some(g) = &h.reset_background.gradient {
-            s.background = Some(gpui::Fill::Color(fill(g)));
-        }
-        if let Some(bc) = h.used_uniform_border_color() {
-            s.border_color = Some(bc.to_hsla());
-        }
-        if let Some(o) = h.reset_effects.opacity {
-            s.opacity = Some(o);
-        }
-        if let Some(col) = h.inh.ui.color {
-            s.text.color = Some(col.to_hsla());
-        }
-        if let Some(w) = h.inh.font.font_weight {
-            s.text.font_weight = Some(gpui::FontWeight(w as f32));
-        }
-        if h.inh.font.italic == Some(true) {
-            s.text.font_style = Some(gpui::FontStyle::Italic);
-        }
-        s
-    })
+/// The layout evaluator of a math tree with a percentage; kept out of line so
+/// the frames of the recursive box builders that inline `len_to_gpui` stay
+/// small (deep documents run on a fixed stack).
+#[inline(never)]
+fn math_length(l: Len, vcx: ValueCx<'_>) -> Option<gpui::DefiniteLength> {
+    let expr = l.math_layout(FontCx::FALLBACK, vcx)?;
+    Some(gpui::DefiniteLength::Math(gpui::MathLength::intern(
+        std::sync::Arc::new(expr),
+    )))
+}
+
+/// Run `build` on `d` and keep the leases of the math function lengths it
+/// interned with `d`'s style (`gpui::Style::math_leases`): their
+/// expressions live while the style does.
+pub(crate) fn with_math_leases(d: Div, build: impl FnOnce(Div) -> Div) -> Div {
+    let (mut d, leases) = gpui::MathLength::collect_leases(|| build(d));
+    keep_math_leases(&mut d, leases);
+    d
+}
+
+/// Add `leases` to those `d`'s style keeps.
+pub(crate) fn keep_math_leases(d: &mut impl gpui::Styled, leases: gpui::MathLeases) {
+    if leases.is_empty() {
+        return;
+    }
+    let style = d.style();
+    let kept = style.math_leases.take().unwrap_or_default();
+    style.math_leases = Some(kept.merged(leases));
 }
 
 /// Заливка градиентом: радиальный — своим тегом (патч GPUI), линейный —
@@ -190,8 +198,17 @@ pub(crate) fn apply_for_decorations_with_dimensions(
     dimensions: Option<crate::layout::block::sizing::BoxDimensions>,
     vcx: ValueCx<'_>,
 ) -> Div {
-    let mut d = d;
-    d = match dimensions {
+    // The math function lengths of every step live with this style.
+    with_math_leases(d, |d| apply_steps(d, c, dimensions, vcx))
+}
+
+fn apply_steps(
+    d: Div,
+    c: &BoxStyle,
+    dimensions: Option<crate::layout::block::sizing::BoxDimensions>,
+    vcx: ValueCx<'_>,
+) -> Div {
+    let mut d = match dimensions {
         Some(sizes) => apply_layout_with_dimensions(d, c, sizes, vcx),
         None => apply_layout(d, c, vcx),
     };
@@ -210,7 +227,7 @@ pub(crate) fn apply_for_decorations_with_dimensions(
     apply_text(
         d,
         c,
-        c.reset_text_box.text_shadow_ink.or(c.ink()),
+        c.tree.text_shadow_ink.or(c.ink()),
         c.paints_decorations(),
         vcx,
     )

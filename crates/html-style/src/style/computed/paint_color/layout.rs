@@ -37,6 +37,7 @@ pub(super) fn box_layout(g: &ResetBoxLayout) -> bool {
         calc_size_max: _,
     } = g;
     let ScrollStyle {
+        smooth: _,
         colors,
         forced: _,
         width: _,
@@ -114,7 +115,6 @@ pub(super) fn flex(g: &ResetFlex) -> bool {
         justify_self_own_axis: _,
         justify_self_physical: _,
         align_self_last: _,
-        align_self_decl: _,
         justify_self_last: _,
         align_items_last: _,
         justify_items_last: _,

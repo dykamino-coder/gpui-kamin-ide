@@ -36,11 +36,11 @@ afterEach(() => {
 })
 
 const anchor = createRef<HTMLElement>()
-function mount(open: boolean): void {
+function mount(open: boolean, placement?: 'above' | 'auto'): void {
   act(() => {
     render(
       <div ref={anchor as never} data-anchor="1">
-        <DropdownMenu anchorRef={anchor as RefObject<HTMLElement>} open={open} align="left"><div>items</div></DropdownMenu>
+        <DropdownMenu anchorRef={anchor as RefObject<HTMLElement>} open={open} align="left" placement={placement}><div>items</div></DropdownMenu>
       </div>,
       container,
     )
@@ -65,6 +65,18 @@ it('re-places the open menu when its content grows and caps it to the room above
   menuHeight = 200
   act(() => { window.dispatchEvent(new Event('resize')) })
   expect(menu().style.top).toBe(`${300 - 200 - 4}px`)
+})
+
+it('lets forms use the roomier side and flips when the viewport shrinks', () => {
+  menuHeight = 820
+  vi.stubGlobal('innerHeight', 768)
+  mount(true, 'auto')
+  expect(menu().style.top).toBe('334px')
+  expect(menu().style.maxHeight).toBe('430px')
+  vi.stubGlobal('innerHeight', 450)
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(menu().style.top).toBe('4px')
+  expect(menu().style.maxHeight).toBe('292px')
 })
 
 it('stops observing once the menu closes', () => {

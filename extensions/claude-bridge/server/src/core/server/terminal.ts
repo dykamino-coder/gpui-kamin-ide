@@ -1,32 +1,25 @@
-// ============================================================================
-// Terminal WebSocket — browser-based Claude and Codex PTYs
-// ============================================================================
-
 import { WebSocketServer, WebSocket as WS } from 'ws'
 import type { Server as HttpServer } from 'http'
 import os from 'os'
 import { registerWsRoute } from './ws'
-import { eventBus } from '../events/bus'
+import { TerminalSessions } from './terminal-sessions'
 import { terminalEnv } from './terminal-env'
-import { codexRuntime } from '../codex/codex-runtime'
-import { resolveCodexCommand } from '../codex/binary'
-import { codexTerminalArgs } from './terminal-codex'
+import { launchEngineCommand } from '../engine/admin-commands'
+import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
+import { typeWhenReady } from './terminal-type-when-ready'
+import { OutputFlow } from './terminal-output-flow'
+import { terminalStop } from './terminal-stop'
+import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
+import { registeredTimers } from '../utils/registered-timers'
+import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
+import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { consoleWire } from './terminal-wire'
+import { terminalTrustNotice } from './terminal-trust-notice'
 
-const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
-
-function broadcastSessionCount(): void {
-  eventBus.emit('terminal:sessions', { count: sessions.size })
-}
-
-function getShell(): { file: string; args: string[] } {
-  if (process.platform === 'win32') {
-    return { file: 'cmd.exe', args: [] }
-  }
-  const shell = process.env.SHELL || '/bin/bash'
-  return { file: shell, args: [] }
-}
-
+const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
+export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
+const sessions = new TerminalSessions()
 /**
  * Attach a WebSocket server on `/ws/terminal` for interactive PTY sessions.
  * Codex sessions exclusively lease the shared account home until process exit.
@@ -34,145 +27,222 @@ function getShell(): { file: string; args: string[] } {
 export function attachTerminalWebSocket(_server: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true })
 
-  // Register route with central upgrade handler
   registerWsRoute('/ws/terminal', wss)
+  const generation = sessions.generation
 
   wss.on('connection', async (ws: WS, request) => {
+    if (generation !== sessions.generation) return ws.close()
     let pty: ReturnType<typeof import('node-pty').spawn>
-    let release: (() => Promise<void>) | undefined
+    let launch: EngineTerminalLaunch
     let disconnected = false
-    ws.once('close', () => {
+    const wireServed = consoleWire(ws)
+    const cancelled = () => disconnected || generation !== sessions.generation
+    let onDisconnect: (() => void) | undefined
+    function disconnectedOnce() {
+      if (disconnected) return
       disconnected = true
-    })
+      onDisconnect?.()
+    }
+    ws.once('close', disconnectedOnce)
+    ws.on('error', disconnectedOnce)
+    function releaseAccount() {
+      return launch?.release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
+    }
+    function abandonLaunch() {
+      const released = releaseAccount()
+      if (!disconnected) ws.close()
+      return released
+    }
     try {
-      // Dynamic import — node-pty is a native module (ESM-compatible)
-      const nodePty = await import('node-pty')
+      // Every terminal is a registered engine's declared command, or the
+      // console's declared shell (CONSOLE_SHELL); anything else is refused.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
-      const runtime = codexRuntime()
-      const codex = params.get('engine') === 'codex'
-      const args = codex ? codexTerminalArgs(params.get('command') ?? 'interactive') : []
-      if (codex) release = await runtime.acquireTerminal()
-      if (disconnected) {
-        await release?.()
-        return
-      }
-      const binary = codex ? resolveCodexCommand() : null
-      const shell = binary ? { file: binary.command, args: [...binary.args, ...args] } : getShell()
-      pty = nodePty.spawn(shell.file, shell.args, {
-        name: 'xterm-256color',
-        cols: 80,
-        rows: 24,
-        cwd: os.homedir(),
-        env: terminalEnv(process.env, runtime.home),
-      })
+      launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
+      if (cancelled()) return abandonLaunch()
+      // Resolve the registry pair before loading the native PTY module.
+      const nodePty = await loadNodePty()
+      if (cancelled()) return abandonLaunch()
+      const env = launch.env ?? terminalEnv()
+      const options = { name: 'xterm-256color', cols: 80, rows: 24, cwd: os.homedir(), env }
+      pty = ownPty(nodePty.spawn(launch.file, launch.args, options))
     } catch (err) {
-      await release?.()
+      if (cancelled()) return abandonLaunch()
+      await releaseAccount()
+      if (cancelled()) return
       const msg = err instanceof Error ? err.message : String(err)
-      ws.send(JSON.stringify({ type: 'error', data: `Failed to spawn PTY: ${msg}` }))
+      sendTerminalFrame(ws, { type: 'error', data: `Failed to spawn PTY: ${msg}` })
       ws.close()
       return
     }
 
-    const session = { pty, ws }
-    sessions.add(session)
-    broadcastSessionCount()
+    const stop = terminalStop(pty)
 
-    // PTY → Browser (trailing-edge debounce + max wait)
-    // Waits for a gap in output before sending, so full TUI redraws arrive as one chunk.
-    // Max wait prevents starvation on continuous output.
+    // PTY → Browser: trailing-edge debounce (a TUI redraw arrives as one chunk) with a max wait.
     let outputBuffer = ''
     let trailTimer: ReturnType<typeof setTimeout> | null = null
     let maxTimer: ReturnType<typeof setTimeout> | null = null
+    let exited = false
+    // The CLI waits while the page has not taken what was already sent.
+    const flow = new OutputFlow({
+      buffered: () => ws.bufferedAmount,
+      onWritable: (listener) => onSocketWritable(ws, listener),
+      pause: () => pty.pause(),
+      resume: () => {
+        if (!exited && !disconnected) pty.resume()
+      },
+    })
+    function clearOutputTimers() {
+      if (trailTimer) clearTimeout(trailTimer)
+      if (maxTimer) clearTimeout(maxTimer)
+      trailTimer = maxTimer = null
+    }
     function flushOutput() {
-      if (trailTimer) {
-        clearTimeout(trailTimer)
-        trailTimer = null
-      }
-      if (maxTimer) {
-        clearTimeout(maxTimer)
-        maxTimer = null
-      }
-      if (outputBuffer && ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'output', data: outputBuffer }))
-        outputBuffer = ''
+      clearOutputTimers()
+      const data = outputBuffer
+      outputBuffer = ''
+      if (data && !disconnected && ws.readyState === WS.OPEN) {
+        sendTerminalFrame(ws, { type: 'output', data }, socketWriteCompleted(ws))
+        flow.noteSent(data.length)
       }
     }
+    // A launch may name a TUI command to type once the CLI shows its input prompt.
+    const autoType =
+      launch.typeWhenReady &&
+      typeWhenReady({
+        ...launch.typeWhenReady,
+        write: (data) => {
+          if (exited || disconnected) throw new Error('Console closed')
+          pty.write(data)
+        },
+        // Outside the TUI's screen: its next redraw would overwrite text in the stream.
+        hint: (message) => {
+          if (!exited && !disconnected && ws.readyState === WS.OPEN)
+            sendTerminalFrame(ws, { type: 'notice', data: message })
+        },
+      })
+    const trustNotice = terminalTrustNotice(request.url, ws)
     pty.onData((data: string) => {
+      if (exited || disconnected) return
+      launch.observe?.output(data)
+      autoType?.output(data)
+      trustNotice(data)
       outputBuffer += data
-      // Reset trailing timer on each chunk — wait for gap in output
-      if (trailTimer) clearTimeout(trailTimer)
-      trailTimer = setTimeout(flushOutput, 8)
-      // Max wait: don't hold data longer than 32ms
-      if (!maxTimer) {
-        maxTimer = setTimeout(flushOutput, 32)
-      }
+      // Reuse both handles throughout a burst, keeping the 32 ms cap fixed.
+      if (trailTimer) trailTimer.refresh()
+      else trailTimer = setTimeout(flushOutput, 8)
+      maxTimer ??= setTimeout(flushOutput, 32)
     })
 
-    // PTY exit
-    pty.onExit(({ exitCode }: { exitCode: number }) => {
+    pty.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
+      if (exited) return
+      exited = true
+      if (!signal && !cancelled()) launch.observe?.exit(exitCode)
+      flow.dispose()
+      stop.finish()
+      cancelRedraw()
+      autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
-      void release?.().catch((error) => warnLog('Codex terminal account refresh failed', { reason: String(error) }))
-      if (ws.readyState === WS.OPEN) {
-        ws.send(JSON.stringify({ type: 'exit', code: exitCode }))
+      void releaseAccount()
+      if (sessions.delete(shutdown)) sessions.broadcast()
+      // Flush the pending tail before the final exit frame.
+      flushOutput()
+      if (!disconnected && ws.readyState === WS.OPEN) {
+        sendTerminalFrame(ws, { type: 'exit', code: exitCode })
         ws.close()
       }
-      sessions.delete(session)
-      broadcastSessionCount()
     })
 
-    // Browser → PTY
+    // A TUI only repaints on a real size change. Shrink briefly and restore.
+    let size = { cols: 80, rows: 24 }
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null
+    function cancelRedraw() {
+      if (redrawTimer) clearTimeout(redrawTimer)
+      redrawTimer = null
+    }
+    function redraw() {
+      if (redrawTimer || exited || disconnected || size.cols <= 2) return
+      const { cols, rows } = size
+      pty.resize(cols - 1, rows)
+      redrawTimer = setTimeout(() => {
+        redrawTimer = null
+        try {
+          pty.resize(cols, rows)
+        } catch {
+          /* exited */
+        }
+      }, 150)
+    }
+
     ws.on('message', (raw: Buffer | string) => {
+      if (disconnected || exited) return
       try {
-        const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
-        if (msg.type === 'input' && typeof msg.data === 'string') {
+        const msg = readTerminalClientFrame(typeof raw === 'string' ? raw : raw.toString())
+        if (msg && !wireServed(msg)) return
+        if (msg?.type === 'input') {
+          // The client marks keyboard and paste input; xterm's automatic replies
+          // to the CLI's queries (device attributes, colours, focus, mouse) are not.
+          if (msg.user === true) autoType?.userInput()
           pty.write(msg.data)
-        } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
-          pty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows))
-        } else if (msg.type === 'refresh') {
-          // Force TUI redraw — re-send same size triggers SIGWINCH
-          pty.resize(pty.cols, pty.rows)
+        } else if (msg?.type === 'resize') {
+          // The browser's size is the size: a redraw in flight must not put the old one back.
+          cancelRedraw()
+          size = { cols: Math.max(1, msg.cols), rows: Math.max(1, msg.rows) }
+          pty.resize(size.cols, size.rows)
+        } else if (msg?.type === 'refresh') {
+          redraw()
+        } else if (msg?.type === 'drawn') {
+          flow.noteTaken(msg.total)
         }
       } catch {
         // Ignore malformed messages
       }
     })
 
-    function cleanup() {
-      if (trailTimer) {
-        clearTimeout(trailTimer)
-        trailTimer = null
+    function detach() {
+      disconnected = true
+      const paused = flow.isPaused
+      flow.dispose()
+      cancelRedraw()
+      autoType?.dispose()
+      clearOutputTimers()
+      outputBuffer = ''
+      // A paused read side can withhold the final close event. Drain the
+      // discarded tail without ever writing it to the disconnected client.
+      if (paused && !exited) {
+        try {
+          pty.resume()
+        } catch {
+          /* already gone */
+        }
       }
-      if (maxTimer) {
-        clearTimeout(maxTimer)
-        maxTimer = null
-      }
-      try {
-        pty.kill()
-      } catch {}
-      sessions.delete(session)
-      broadcastSessionCount()
     }
 
-    // Browser disconnect → kill PTY
-    ws.on('close', cleanup)
-    ws.on('error', cleanup)
+    onDisconnect = () => {
+      detach()
+      stop.disconnect()
+    }
+
+    function shutdown() {
+      detach()
+      stop.shutdown()
+      try {
+        ws.close()
+      } catch {
+        /* socket already closed */
+      }
+      return awaitPtyEnd(pty, 'admin terminal')
+    }
+
+    sessions.add(shutdown)
+    sessions.broadcast()
   })
 }
 
-/** Get the number of active terminal sessions. */
 export function getTerminalSessionCount(): number {
   return sessions.size
 }
 
-/** Clean up all active PTY sessions (called on server shutdown). */
-export function cleanupTerminal(): void {
-  for (const session of sessions) {
-    try {
-      session.pty.kill()
-    } catch {}
-    try {
-      session.ws.close()
-    } catch {}
-  }
-  sessions.clear()
+/** Stop every terminal; resolves once their PTYs' owners have ended (bounded). */
+export async function cleanupTerminal(): Promise<void> {
+  await sessions.shutdown()
 }

@@ -1,10 +1,9 @@
 //! Шапка группы проекта.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
 use crate::ui::icon::{CHEVRON_DOWN, CHEVRON_RIGHT, codicon};
+use crate::ui::sessions::layout::{LIST_INSETS, TRAILING_INSET};
 use crate::ui::sessions::pill::anchor_probe;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -23,7 +22,7 @@ pub(crate) fn project_header(
     collapsed: bool,
     pid: String,
     // Путь папки проекта: он идёт в тултип (`data-tooltip={folderPath}`),
-    // а `pid` — это UUID из хоста (ревью ц.14)
+    // а `pid` — это UUID из хоста
     folder_path: Option<&str>,
     hovered: bool,
     tx: &Sender<ShellEvent>,
@@ -32,6 +31,7 @@ pub(crate) fn project_header(
     let hf = rgba(p.text_primary);
     let tx = tx.clone();
     let hover_key = format!("grp:{pid}");
+    let debug_pid = pid.clone();
     // `data-tooltip={folderPath ?? "Sessions without a folder"}`
     // (`ProjectGroup.tsx:49`) — усечённое эллипсисом имя иначе не прочитать
     let title_tip: SharedString = match folder_path {
@@ -46,6 +46,7 @@ pub(crate) fn project_header(
     let actions_pill = hovered.then(|| anchor_probe(hover_key.clone()));
     div()
         .id(SharedString::from(format!("grp-{pid}")))
+        .debug_selector(|| format!("project-row:{pid}"))
         .relative()
         .flex()
         .items_center()
@@ -58,13 +59,14 @@ pub(crate) fn project_header(
         // КАЖДОЙ стороны; правый инсет списка теперь SPACE_3 (зазор от
         // скроллбара) → сумма 24. Со старым «−16» строка была на 8 шире
         // контейнера и бейджи резались краем (поймано юзером дважды).
-        .w(px((sidebar_w - 24.0).max(60.0)))
+        .w(px((sidebar_w - LIST_INSETS).max(60.0)))
         .min_w(px(0.))
-        .h(px(26.0))
+        .h(px(m::SIDEBAR_HEADER_HEIGHT))
         .tooltip(crate::ui::tooltip::tooltip(title_tip))
         .pl(px(6.0))
-        .pr(px(4.0))
-        .text_size(px(m::FS_SM))
+        .pr(px(TRAILING_INSET))
+        .rounded(px(m::SIDEBAR_ROW_RADIUS))
+        .text_size(px(m::SIDEBAR_FONT_SIZE))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
@@ -89,7 +91,7 @@ pub(crate) fn project_header(
                 let _ = tx.try_send(ShellEvent::OpenModal(crate::ui::modal::Modal {
                     title: "Delete project?".into(),
                     // Пустой проект — ОТДЕЛЬНЫЙ текст без «This cannot be
-                    // undone» (`sessions-ui.ts:28`, ревью ц.21)
+                    // undone» (`sessions-ui.ts:28`)
                     body: if count == 0 {
                         format!("Empty project “{name}” will be removed.").into()
                     } else {
@@ -126,7 +128,7 @@ pub(crate) fn project_header(
                     } else {
                         CHEVRON_DOWN
                     },
-                    // `.chevron{13px}` на самом `.codicon` → база 16 (ревью ц.14)
+                    // `.chevron{13px}` на самом `.codicon` → база 16
                     16.0,
                 )),
         )
@@ -152,35 +154,30 @@ pub(crate) fn project_header(
         })
         .child(
             div()
+                .debug_selector(|| format!("project-label:{debug_pid}"))
                 .flex_1()
                 .min_w(px(0.))
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                // Многоточие дописывает `text_fit` (ревью ц.20/21); бюджет —
-                // ширина сайдбара минус pl 6 / pr 4, шеврон 16, иконка 16,
-                // два гэпа 6 и бейдж-счётчик 22
-                .mr(px(26.0))
+                // Многоточие дописывает `text_fit`; бюджет —
+                // ширина сайдбара минус инсеты списка и строки, иконки,
+                // промежутки и бейдж-счётчик.
                 .child(crate::ui::text_fit::fit_approx(
                     name,
-                    // Замер ц.23 по кадру: реальный бокс имени группы при
+                    // Замер по кадру: реальный бокс имени группы при
                     // сайдбаре 212.8 = 120.0 → вычет 92.8; +8 к вычету при
                     // расширении правого инсета списка до SPACE_3.
-                    sidebar_w - 100.8,
-                    m::FS_SM,
+                    sidebar_w - 100.8 - (TRAILING_INSET - 4.),
+                    m::SIDEBAR_FONT_SIZE,
                 )),
         )
         .child(
             // count-badge: bg-surface, radius 9, min-w 16, h 16.
-            // АБСОЛЮТНО у правого края: прижим через flex-1 имени иногда
-            // флачил — min-content соседней карточки сессии (метка «58m» на
-            // символ шире «1h») изредка глушил растяжение, и кружок прилипал
-            // к имени (поймано юзером на «определённой ширине» сайдбара;
-            // репро зависело от ВРЕМЕНИ сессии). Абсолюту флex безразличен.
+            // Общая ширина списка определена до строк; flex резервирует
+            // фактическую ширину счётчика и не пускает под него длинное имя.
             div()
-                .absolute()
-                .right(px(4.0))
-                .top(px(5.0))
+                .debug_selector(|| format!("project-count:{debug_pid}"))
                 .flex_shrink_0()
                 .min_w(px(16.0))
                 .h(px(16.0))

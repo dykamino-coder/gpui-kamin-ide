@@ -8,8 +8,9 @@ on:
       - package.json
       - package-lock.json
       - vitest.config.ts
-      - src/kamin-host/rolling-log.ts
-      - src/kamin-host/rolling-log.test.ts
+      - extensions/claude-bridge/packages/host/rolling-log.ts
+      - extensions/claude-bridge/packages/host/rolling-log.test.ts
+      - extensions/claude-bridge/extension/package-lock.json
       - src/kamin-host/incident-log.ts
       - src/kamin-host/incident-log.test.ts
   push:
@@ -19,8 +20,9 @@ on:
       - package.json
       - package-lock.json
       - vitest.config.ts
-      - src/kamin-host/rolling-log.ts
-      - src/kamin-host/rolling-log.test.ts
+      - extensions/claude-bridge/packages/host/rolling-log.ts
+      - extensions/claude-bridge/packages/host/rolling-log.test.ts
+      - extensions/claude-bridge/extension/package-lock.json
       - src/kamin-host/incident-log.ts
       - src/kamin-host/incident-log.test.ts
 
@@ -43,12 +45,18 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            extensions/claude-bridge/extension/package-lock.json
 
       # These tests use real temporary files and do not load PTY/native UI code.
+      # The rolling log lives in @kamin/bridge-host; the extension suite runs it.
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm test -- src/kamin-host/incident-log.test.ts src/kamin-host/rolling-log.test.ts
+      - run: npm test -- src/kamin-host/incident-log.test.ts
+      - run: npm --prefix extensions/claude-bridge/extension ci --ignore-scripts --no-audit --no-fund
+      - run: npx vitest run ../packages/host/rolling-log.test.ts
+        working-directory: extensions/claude-bridge/extension

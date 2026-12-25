@@ -11,3 +11,7 @@ extension/node_modules/
 # Server runtime data. A local `npm test` or server start creates data/proxy.duckdb
 # under the server's working directory; it is never source.
 server/data/
+server/logs/lifecycle/lifecycle.jsonl.[0-9]*
+
+# Transformed test modules kept between runs (packages/test-support/module-cache.mjs).
+.test-cache/

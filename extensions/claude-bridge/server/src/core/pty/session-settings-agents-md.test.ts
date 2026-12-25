@@ -18,19 +18,12 @@ vi.mock('os', async (importOriginal) => {
   return { ...mocked, default: mocked }
 })
 
-vi.mock('../sync/routes', () => ({
+vi.mock('../sync/storage', () => ({
   getUserSyncDir: () => syncRoots.user,
   getProjectSyncDir: () => syncRoots.project,
 }))
 
-import {
-  applySyncData,
-  pickInstructionFile,
-  settingsDenyRules,
-  writeSessionClaudeMd,
-  ensureGlobalBridgeClaudeMd,
-  GLOBAL_BRIDGE_CLAUDE_MD,
-} from './session-settings'
+import { applySyncData, pickInstructionFile, settingsDenyRules, writeSessionClaudeMd } from './session-settings'
 import { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 import { BRIDGE_ONLY_MCP_TOOLS, getDisallowedBuiltinTools } from './session-env'
 
@@ -78,13 +71,13 @@ describe('AGENTS.md sync', () => {
     expect(session).not.toContain('undefined')
   })
 
-  it('replaces the obsolete global full prompt with an idempotent pointer', () => {
-    write(syncRoots.home, '.claude/CLAUDE.md', BRIDGE_DEFAULT_CLAUDE_MD)
-    ensureGlobalBridgeClaudeMd()
-    ensureGlobalBridgeClaudeMd()
-    expect(read(syncRoots.home, '.claude/CLAUDE.md')).toBe(GLOBAL_BRIDGE_CLAUDE_MD)
-    expect(GLOBAL_BRIDGE_CLAUDE_MD).not.toContain('## Where things run')
+  it('leaves the global CLAUDE.md of the home alone', () => {
+    write(syncRoots.home, '.claude/CLAUDE.md', 'my own rules\n')
+    write(syncRoots.user, 'CLAUDE.md', 'user-rule')
+    applySyncData(settingsDir, '0123456789abcdef', undefined)
+    expect(read(syncRoots.home, '.claude/CLAUDE.md')).toBe('my own rules\n')
   })
+
   it('uses project AGENTS.md pair in the CLAUDE.md slots when the project has no CLAUDE.md', () => {
     write(syncRoots.project, 'AGENTS.md', 'agents-root-rule\n')
     write(syncRoots.project, '.claude/AGENTS.md', 'agents-dot-rule\n')

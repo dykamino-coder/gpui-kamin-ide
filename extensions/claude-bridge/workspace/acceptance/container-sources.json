@@ -1,0 +1,13 @@
+[
+  "src",
+  "builtin-extensions/claude-bridge/package.json",
+  "builtin-extensions/claude-bridge/chat.html",
+  "builtin-extensions/claude-bridge/pages",
+  "extensions/claude-bridge/extension",
+  "extensions/claude-bridge/workspace",
+  "extensions/claude-bridge/webview",
+  "extensions/claude-bridge/server/package.json",
+  "extensions/claude-bridge/packages",
+  "extensions/claude-bridge/server/src/core/pty/session-env.ts",
+  "extensions/claude-bridge/server/src/shared"
+]

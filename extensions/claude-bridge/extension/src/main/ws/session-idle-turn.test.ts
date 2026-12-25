@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { SessionIdleTracker } from './session-idle-tracker'
+import { SessionIdleTracker } from '@kamin/bridge-client/host'
 
 /**
  * BR-23: «Session finished» повторялся несколько раз за один виток.
@@ -92,17 +92,6 @@ describe('BR-23: одно уведомление о завершении на в
   it('сервер без хуков работает по-прежнему — на эвристике заголовка', () => {
     // Запасной путь обязан остаться: иначе на сервере старого образца
     // уведомление о завершении пропало бы совсем.
-    const t = tracker()
-
-    t.track('working', true, false)
-    t.track('idle', false, false)
-    settleIdle()
-
-    expect(t.fired).toEqual(['idle'])
-  })
-
-  it('эвристический простой до первого хука виток закрывает сразу', () => {
-    // Пока сервер не показал, что умеет хуки, единственный источник — OSC.
     const t = tracker()
 
     t.track('working', true, false)

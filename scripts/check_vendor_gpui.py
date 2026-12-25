@@ -35,23 +35,37 @@ def crate_features(manifest: dict) -> dict[str, str]:
     # tree-sitter features so the highlighting tests are compiled.
     component = manifest["workspace"]["dependencies"]["gpui-component"]["features"]
     return {
-        "gpui": "stacker,test-support",
+        "gpui": "stacker,test-support,profiler",
         "gpui-base": "gpui/stacker",
         "gpui-component": ",".join(["gpui/stacker", *component]),
-        "gpui-windows": "test-support,gpui/stacker",
+        "gpui-windows": "test-support,gpui/stacker,gpui/profiler",
     }
 
 
 # Forks checked by named test modules only: the rest of the gpui-windows suite
 # needs an interactive desktop (keyboard layout, clipboard). The renderer
-# tests are headless and draw on the default D3D11 adapter (WARP on CI).
+# tests are headless and draw on the default D3D11 adapter (WARP on CI);
+# the DirectWrite shaping tests need no device.
 # A filter skips the all-targets build, which the full fork check owns.
 TEST_FILTERS = {
     "gpui-windows": [
+        "direct_write::blank_runs::",
+        "direct_write::size_adjust::",
+        "direct_write::tests::zero_size_runs_shape_blank",
         "directx_atlas::",
+        "directx_renderer::cover_shape::",
+        "directx_renderer::cull::",
+        "directx_renderer::group_region::",
+        "directx_renderer::group_tiles::",
+        "directx_renderer::path_pass::tests::",
         "directx_renderer::recovery_tests::damage",
+        "directx_renderer::recovery_tests::path_target::",
+        "directx_renderer::recovery_tests::effect_targets::",
+        "directx_renderer::mask_uploads::tests::",
         "directx_renderer::group_atlas",
         "window::drop_target",
+        "frame_request::",
+        "direct_manipulation::status::tests",
     ],
 }
 

@@ -52,7 +52,6 @@ mod tests {
             anim: None,
             tag: "g".into(),
             style: Default::default(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),

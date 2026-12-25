@@ -9,7 +9,8 @@
 // cosmetic lag, so the composer needs to know when the view and the target have
 // actually converged.
 import { signal, computed } from '@preact/signals'
-import { activeTabId } from './tabs'
+import { tabLoadFailures } from './tab-load'
+import { activeResumeMissing, activeTabId, tabs } from './tabs'
 
 /** The tab whose transcript the viewer currently has on screen. `null` before
  *  the first bind. Written by JsonlViewer, which is the only thing that knows
@@ -21,3 +22,14 @@ export const boundTabId = signal<string | null>(null)
 export const sessionBindingPending = computed(
   () => activeTabId.value !== null && boundTabId.value !== activeTabId.value,
 )
+
+/** The active chat once the viewer shows its state: its rows, or why there are
+ *  none (not found, not loaded, reconnecting) with the actions for it. The host
+ *  lifts its loading cover then. Sending still waits for `boundTabId`. */
+export const shownTabId = computed(() => {
+  const id = activeTabId.value
+  if (id === null) return null
+  const told = activeResumeMissing.value || tabLoadFailures.value.has(id) ||
+    !!tabs.value.find(tab => tab.id === id)?.retryAttempt
+  return told || boundTabId.value === id ? id : null
+})

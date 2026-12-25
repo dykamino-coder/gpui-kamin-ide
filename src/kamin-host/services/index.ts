@@ -5,6 +5,7 @@
 // stays a thin boot file.
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { discoverShells } from "../../../extensions/claude-bridge/packages/host/shells.js"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { initAppPrefs, getAppPrefs, setAppPrefs } from "./app-prefs.js"
@@ -18,7 +19,6 @@ import * as iconTheme from "./icon-theme.js"
 import * as ptySvc from "./pty.js"
 import * as search from "./search.js"
 import * as sessions from "./sessions.js"
-import { discoverShells } from "./shells.js"
 import * as storage from "./storage.js"
 import * as watcher from "./watcher.js"
 import * as workspace from "./workspace.js"
@@ -75,25 +75,14 @@ export interface ServiceBootOptions {
   ownExtHostServices?: boolean
 }
 
-/** Отложенный старт слежения: даже с `ignoreInitial` и глубиной 4 chokidar
- *  ОБХОДИТ дерево, чтобы расставить наблюдатели, и на профильном корне это
- *  непрерывная CPU-работа. Замер: 16 пауз цикла по 400-670 мс подряд с 1.1 с
- *  до 8 с от старта — за ними стояли ВСЕ ответы хоста («0 active», «панелей
- *  нет»). В первые секунды слежение не нужно: дерево читается по запросу. */
+// Delay the recursive scan, but stop watching the previous project immediately.
 const WATCH_START_DELAY_MS = 4000
-let watchTimer: NodeJS.Timeout | undefined
 
 async function onWorkspaceChanged(path: string | null): Promise<void> {
   if (path) {
-    if (watchTimer) clearTimeout(watchTimer)
-    watchTimer = setTimeout(() => {
-      watchTimer = undefined
-      watcher.watchWorkspace(path)
-    }, WATCH_START_DELAY_MS)
-    watchTimer.unref()
+    watcher.watchWorkspace(path, WATCH_START_DELAY_MS)
     await fileIndex.ensureIndex(path)
   } else {
-    if (watchTimer) { clearTimeout(watchTimer); watchTimer = undefined }
     watcher.stopWorkspaceWatch()
     fileIndex.clearIndex()
   }
@@ -205,14 +194,14 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:sessions:setPinned", (id, pinned) => sessions.setSessionPinned(id as string, pinned as boolean))
   methods.set("kamin:sessions:delete", (id) => sessions.deleteSession(id as string))
   methods.set("kamin:sessions:deleteProject", (projectId) => sessions.deleteProject(projectId as string))
-  methods.set("kamin:sessions:setActive", (id) => sessions.setActiveSession(id as string | null))
+  methods.set("kamin:sessions:setActive", (id, reply, again) => sessions.setActiveSession(id as string | null, reply, again))
   methods.set("kamin:sessions:deactivate", (id) => sessions.deactivateSession(id as string))
   methods.set("kamin:sessions:reorder", (id, beforeId) => sessions.moveSessionBefore(id as string, beforeId as string | null))
   methods.set("kamin:sessions:setState", (id, st) => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1]))
   // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object
   // убивает node раньше 200мс-дебаунса, и последний лейаут сессии терялся.
-  methods.set("kamin:sessions:flush", () => { JsonStore.flushAllSync(); return true })
-  methods.set("kamin:sessions:update", (id, patch) => sessions.updateSession(id as string, patch as { name?: string; metadata?: Record<string, unknown> }))
+  methods.set("kamin:sessions:flush", () => JsonStore.flushAllSync())
+  methods.set("kamin:sessions:update", (id, patch) => sessions.updateSession(id as string, patch as { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }))
   // Legacy Electron Bridge cleanup: re-import saved sessions before the shell
   // deletes the old app's config (guarantees nothing is lost).
   methods.set("kamin:bridge:reimportSessions", () => sessions.reimportBridgeSessions())
@@ -224,7 +213,6 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:fs:delete", (abs) => fsIo.deletePath(abs as string))
   methods.set("kamin:fs:trash", (abs) => fsIo.trashPath(abs as string))
   methods.set("kamin:fs:restoreTrash", (abs) => fsIo.restoreFromTrash(abs as string))
-  methods.set("kamin:fs:revealInOS", (abs) => fsIo.revealInOS(abs as string))
   methods.set("kamin:fs:openExternal", (abs) => fsIo.openExternal(abs as string))
   methods.set("kamin:fs:openTerminal", (abs) => fsIo.openTerminalAt(abs as string))
   methods.set("kamin:fs:move", (src, dst) => fsIo.movePath(src as string, dst as string))
@@ -266,6 +254,8 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 
 /** App-quit path — graceful teardown of every live PTY. */
 export function disposeServices(): void {
+  // The shell may close the job before the PTY grace timer reaches process.exit.
+  JsonStore.flushAllSync()
   ptySvc.disposeAllSessions()
   watcher.stopWorkspaceWatch()
 }

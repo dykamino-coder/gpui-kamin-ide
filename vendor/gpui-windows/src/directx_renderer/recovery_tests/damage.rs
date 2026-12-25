@@ -11,7 +11,17 @@ use gpui::{
 };
 use windows::Win32::Graphics::Direct3D11::{D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE};
 
+// KaminIDE patch: the rounded overflow clip of every instance kind.
+mod corner_clip;
+// KaminIDE patch: elliptical corners drawn by the quad, not a masked group.
+mod ellipse;
+mod ellipse_large;
 mod groups;
+// KaminIDE patch: a scroll step drawn as the canvas moved; path batches in a rectangle.
+mod moved;
+mod paths;
+// KaminIDE patch: a colour sprite reads the same pixels at any atlas place.
+mod sprites;
 // KaminIDE patch: output-merger blend series equal their formulas.
 mod tiles;
 
@@ -19,10 +29,7 @@ const W: u32 = 256;
 const H: u32 = 192;
 
 fn b(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
-    Bounds {
-        origin: point(ScaledPixels(x), ScaledPixels(y)),
-        size: size(ScaledPixels(w), ScaledPixels(h)),
-    }
+    Bounds::new(point(ScaledPixels(x), ScaledPixels(y)), size(ScaledPixels(w), ScaledPixels(h)))
 }
 
 fn mask() -> ContentMask<ScaledPixels> {
@@ -75,6 +82,7 @@ impl Frame {
         let bounds = b(20., 60., 50., 30.);
         s.shadows.push(Shadow {
             order: next(),
+            corner_clip: Default::default(),
             blur_radius: ScaledPixels(self.shadow_blur),
             bounds,
             corner_radii: Corners::default(),

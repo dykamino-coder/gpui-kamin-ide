@@ -18,9 +18,12 @@
 //!   они пишутся в слой (`layer_write`), а ревизия сохраняет кадр, как
 //!   `Clean`; иначе — новый сохраняемый кадр, как `Patched`.
 
-use crate::document::{Document, state::DocState};
-use crate::dom::Node;
+use crate::document::{Document, bound_contract};
+use crate::{dom::Node, paint::box_tree::styled, style::computed::Damage};
+use kamin_style::journal::Work::{Build, Layout};
 use std::rc::Rc;
+
+mod adopt;
 
 /// COW paths changed by attribute writes. A paint restyle can also copy
 /// paths to boxes whose attributes did not change.
@@ -37,11 +40,12 @@ pub(super) enum Plan {
     /// Дерево с копией только путей к правкам.
     Patched(Vec<Node>),
     /// Copied paths to restyled boxes (`repaint_plan`), with the node ids of
-    /// the elements whose cascaded values changed: the block records are
+    /// the elements whose cascaded values changed and the batch's damage
+    /// (`Damage::Paint`, or `Damage::Layout` if any): the block records are
     /// compared as at a rebuild (`layout::reuse::Store::restyle`). The paths
     /// to every box of those elements, in tree order, address them in both
     /// trees: the restyle does not change the tree's shape.
-    Restyled(Edited, Vec<u64>, Vec<(super::patch::Path, u64)>),
+    Restyled(Edited, Vec<u64>, Vec<(super::patch::Path, u64)>, Damage),
 }
 
 impl Document {
@@ -74,7 +78,7 @@ impl Document {
             }
             // Only values the scene layer takes changed: they are written
             // into it, and the recorded frame (`Slot`) replays with them.
-            Plan::Restyled(edited, restyled, paths)
+            Plan::Restyled(edited, restyled, paths, Damage::Paint)
                 if self.write_paint_values(&edited.nodes, &paths) =>
             {
                 self.reuse.restyle(&self.nodes, &edited.nodes, &restyled);
@@ -87,7 +91,12 @@ impl Document {
                 );
             }
             Plan::Patched(nodes) => {
-                *self = self.adopted(
+                // DevTools `why`: the patched boxes are laid out again.
+                let n = nodes.len() as u64;
+                kamin_style::journal::rebuild(Layout, 0, n, "text_patch", || {
+                    format!("{n} boxes with edited text")
+                });
+                let next = self.adopted(
                     nodes,
                     None,
                     key,
@@ -95,9 +104,22 @@ impl Document {
                     #[cfg(feature = "engine-bench")]
                     timings,
                 );
+                self.replace_with(next);
             }
-            Plan::Restyled(edited, restyled, _) => {
-                *self = self.adopted(
+            Plan::Restyled(edited, restyled, _, damage) => {
+                // DevTools `why`: the next frame is built; its boxes are
+                // counted where the restyle reboxed or relaid them, so this
+                // record names the cause and counts no node again.
+                let why = if damage == Damage::Paint {
+                    "no_layer"
+                } else {
+                    "new_frame"
+                };
+                let n = restyled.len();
+                kamin_style::journal::rebuild(Build, 0, 0, why, || {
+                    format!("{damage:?} restyle of {n} boxes")
+                });
+                let next = self.adopted(
                     edited.nodes,
                     Some(&restyled),
                     key,
@@ -105,6 +127,7 @@ impl Document {
                     #[cfg(feature = "engine-bench")]
                     timings,
                 );
+                self.replace_with(next);
             }
         }
     }
@@ -148,21 +171,27 @@ impl Document {
         let (Some(layer), true) = (self.reuse.scene_layer(), self.frame_recorded()) else {
             // A frame replays only from a settled record of this tree.
             crate::paint_path::add(&crate::paint_path::REFUSED_NO_LAYER, 1);
+            self.note_no_layer();
             return false;
         };
-        let own = |e: &crate::dom::Element| {
-            crate::paint::box_tree::styled::requested_painter(&self.state, e)
+        let own = |e: &crate::dom::Element, boxed: bool| {
+            styled::requested_painter(&self.state, e, boxed, bound_contract())
         };
         // A box under a block the frame skipped: any block on its path.
         let unseen = |path: &super::patch::Path| {
             self.reuse.skipped_any()
-                && (1..=path.len()).any(|k| {
-                    super::patch::element_at(&self.nodes, &path[..k])
-                        .is_some_and(|e| self.reuse.unpainted(e.node_id))
-                })
+                && super::patch::chain(&self.nodes, path)
+                    .iter()
+                    .any(|e| self.reuse.unpainted(e.node_id))
         };
         // A box whose runs showed no pixel of the layer's frame.
-        let off = |id: u64| self.reuse.off_screen(&layer, id);
+        let off = |id: u64| {
+            self.reuse.owner_layer(id).is_some_and(|l| {
+                // Lifted draws may use a scroller-local coordinate space. Record
+                // their own paint now rather than defer it using root coordinates.
+                l.content().id() == layer.content().id() && self.reuse.off_screen(&l, id)
+            })
+        };
         // A box the layer cannot record, wholly off the screen (`offscreen`).
         let boxes = self.state.boxes.borrow();
         let waits = |kind,
@@ -172,69 +201,31 @@ impl Document {
             super::offscreen::waits(kind, &self.reuse, &boxes, &layer, (&self.nodes, path), a, b)
         };
         let mut frames = Vec::new();
+        // A new text decoration goes into the kept paragraph of the text.
+        let decorations = |node, inner: &[u64], text: &crate::style::computed::ResetTextBox| {
+            self.reuse
+                .restyle_decorations(node, inner, text, self.state.values())
+        };
         let Some(taken) = super::layer_write::write_paint_values(
             &self.nodes,
             nodes,
             paths,
-            &layer,
+            |id| self.reuse.owner_layer(id),
             own,
+            |e| styled::requested_group_paint(&self.state, e, bound_contract()),
             unseen,
             off,
             waits,
+            decorations,
             &mut frames,
         ) else {
             return false;
         };
         drop(boxes);
         self.reuse.queue_repaints(taken.records);
+        self.reuse.queue_decor_repaints(taken.decor);
         self.reuse.defer_repaints(taken.deferred);
         self.reuse.defer_frames(frames);
         true
-    }
-
-    /// Следующая ревизия с деревом `nodes` и прежними значениями документа;
-    /// `restyled` — элементы с новыми каскадными значениями (`Plan::Restyled`).
-    fn adopted(
-        &self,
-        nodes: Vec<Node>,
-        restyled: Option<&[u64]>,
-        key: u64,
-        revision: &crate::budget::RevisionBudget,
-        #[cfg(feature = "engine-bench")] timings: crate::document::BuildTimings,
-    ) -> Document {
-        let state = DocState::adopting(&self.state);
-        let base = state.values.images.borrow().base().cloned();
-        state.values.admit_revision(revision.clone(), base.as_ref());
-        // Документ отпускает выведенные группы стиля в Drop.
-        state.values.hold_document();
-        crate::document::boxes::BoxTree::edit(&state.boxes).publish_document(
-            &nodes,
-            Some(&self.nodes),
-            &state.values,
-        );
-        match restyled {
-            // A restyle reaches the records as a rebuild's does.
-            Some(ids) => self.reuse.restyle(&self.nodes, &nodes, ids),
-            // The records hold for the patched tree only by the next build's
-            // comparison (`layout::reuse::Store::patch`).
-            None => self.reuse.patch(),
-        }
-        Document {
-            state,
-            nodes: Rc::new(nodes),
-            tree: crate::document::scope::next_tree(),
-            retained: Default::default(),
-            reuse: self.reuse.clone(),
-            restyle: self.restyle.clone(),
-            root: self.root.clone(),
-            key,
-            theme_css: self.theme_css.clone(),
-            base_url: self.base_url.clone(),
-            xml: self.xml,
-            last_failure: None,
-            media_reads: self.media_reads.clone(),
-            #[cfg(feature = "engine-bench")]
-            timings,
-        }
     }
 }

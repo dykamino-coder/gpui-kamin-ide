@@ -11,9 +11,12 @@
 
 use super::order::{Plan, plain_kind};
 use super::{Binding, SceneLayer, layer_counters};
+use crate::scene::scroll_marks::ScrollMark;
 use crate::scene::{DrawOrder, PaintOperation, Primitive, Scene};
 use crate::{Bounds, ScaledPixels};
 use std::sync::atomic::Ordering::Relaxed;
+
+mod ranges;
 
 /// The order of `operation` if it is a primitive of `kind`.
 fn order_in(operation: &PaintOperation, kind: u8) -> Option<DrawOrder> {
@@ -70,10 +73,11 @@ impl SceneLayer {
     pub(crate) fn check_box(&self, at: usize, new: &Scene) -> Option<Plan> {
         let b = self.boxes.get(at)?;
         if !b.replaceable || !new.groups.is_empty() {
+            super::no_run::note(b.owner, "the recorded run is not replaceable or the new paint contains groups");
             return None;
         }
-        let plain = |op: &PaintOperation| matches!(op, PaintOperation::Primitive(p) if plain_kind(p).is_some());
-        if !new.paint_operations.iter().all(plain) {
+        if !super::run_commands::plain_run(&new.paint_operations, b.env.layer.is_none()) {
+            super::no_run::note(b.owner, "the new run contains unsupported or unbalanced commands");
             return None;
         }
         let plan = if b.env.layer.is_some() {
@@ -84,12 +88,14 @@ impl SceneLayer {
         let plan = plan.filter(|plan| plan.later.is_empty() || self.lists_follow_commands());
         let Some(plan) = plan else {
             layer_counters::RUNS_REORDERED.fetch_add(1, Relaxed);
+            super::no_run::note(b.owner, "the new run cannot preserve the layer's command order");
             return None;
         };
         // The frame ordered the layer by its bounds.
         if let Some(rect) = plan.ink
             && !self.bounds.is_some_and(|l| l.intersect(&rect) == rect)
         {
+            super::no_run::note(b.owner, "the new run's ink extends outside the recorded layer");
             return None;
         }
         Some(plan)
@@ -109,13 +115,21 @@ impl SceneLayer {
         let (op_start, op_end) = (b.ops.start, b.ops.end);
         let old: Vec<PaintOperation> =
             self.scene.paint_operations[op_start as usize..op_end as usize].to_vec();
+        let new_marks = new.scroll.marks;
         let mut fresh = new.paint_operations;
         for (operation, &order) in fresh.iter_mut().zip(&plan.orders) {
-            if let PaintOperation::Primitive(p) = operation {
-                *p.order_mut() = order;
+            match operation {
+                PaintOperation::Primitive(p) => *p.order_mut() = order,
+                PaintOperation::StartLayer(_, o) => *o = order,
+                _ => {},
             }
         }
         let s = &mut self.scene;
+        for operation in &mut fresh {
+            if let PaintOperation::Primitive(Primitive::Gradient(g)) = operation {
+                s.register_gradient(g);
+            }
+        }
         let runs = (old.as_slice(), fresh.as_slice());
         let shadow = |p: &Primitive| match p {
             Primitive::Shadow(x) => Some(*x),
@@ -123,6 +137,7 @@ impl SceneLayer {
         };
         let quad = |p: &Primitive| match p {
             Primitive::Quad(x) => Some(*x),
+            Primitive::Gradient(x) => Some(x.quad),
             _ => None,
         };
         let underline = |p: &Primitive| match p {
@@ -132,6 +147,15 @@ impl SceneLayer {
         splice(&mut s.shadows, |x| x.order, 0, shadow, runs, &plan);
         let (quads_removed, quads_inserted, quads_at) = splice(&mut s.quads, |x| x.order, 1, quad, runs, &plan);
         splice(&mut s.underlines, |x| x.order, 2, underline, runs, &plan);
+        splice(&mut s.monochrome_sprites, |x| x.order, 3, |p| match p {
+            Primitive::MonochromeSprite(x) => Some(*x), _ => None,
+        }, runs, &plan);
+        splice(&mut s.subpixel_sprites, |x| x.order, 4, |p| match p {
+            Primitive::SubpixelSprite(x) => Some(*x), _ => None,
+        }, runs, &plan);
+        splice(&mut s.polychrome_sprites, |x| x.order, 5, |p| match p {
+            Primitive::PolychromeSprite(x) => Some(*x), _ => None,
+        }, runs, &plan);
         let op_new = fresh.len() as u32;
         s.paint_operations
             .splice(op_start as usize..op_end as usize, fresh);
@@ -145,12 +169,20 @@ impl SceneLayer {
             })
         }));
         self.bindings.sort_by_key(|x| (x.owner, x.value, x.quad));
+        self.scene.compact_gradients();
         // Boxes are kept in paint order: the later ones' commands follow.
         let shift = |index: u32| (index as i64 + op_shift) as u32;
-        // Runs in the layer's groups index their group's scene.
-        for other in self.boxes[at + 1..].iter_mut().filter(|other| other.group == b.group) {
-            other.ops = shift(other.ops.start)..shift(other.ops.end);
+        // The run's scroll marks go with its commands (the new ones landed
+        // under the node the old ones did, `BoxEnv::node`); later ones follow.
+        let marks = &mut self.scene.scroll.marks;
+        let from = marks.partition_point(|m| m.op < op_start);
+        let to = marks.partition_point(|m| m.op < op_end);
+        let added = new_marks.len();
+        marks.splice(from..to, new_marks.into_iter().map(|m| ScrollMark { op: op_start + m.op, ..m }));
+        for mark in &mut marks[from + added..] {
+            mark.op = shift(mark.op);
         }
+        self.move_run_ranges(at, op_shift);
         let mut damage = match (b.ink, plan.ink) {
             (Some(a), Some(n)) => Some(a.union(&n)),
             (a, n) => a.or(n),

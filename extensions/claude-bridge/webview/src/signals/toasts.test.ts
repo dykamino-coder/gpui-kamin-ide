@@ -5,7 +5,7 @@ const transport = vi.hoisted(() => ({
 }))
 vi.mock('../lib/bridge-transport.js', () => transport)
 vi.mock('./connection.js', () => ({ reconnectNonce: { value: 0 } }))
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.resetModules() })
 
 it('preserves a requested 6000ms countdown in the actual notification bridge frame', async () => {
   vi.stubGlobal('window', {})
@@ -14,4 +14,12 @@ it('preserves a requested 6000ms countdown in the actual notification bridge fra
   showToast({ type: 'info', title: 'Busy', message: 'Try again', duration: 6000 })
   expect(transport.snd).toHaveBeenCalledExactlyOnceWith('show-notification', 'info', 'Busy: Try again', 6000)
   expect(toasts.value).toEqual([])
+})
+
+it('keeps errors persistent even when a caller supplies a countdown', async () => {
+  vi.stubGlobal('window', {})
+  await import('../bridge-shim')
+  const { showToast } = await import('./toasts')
+  showToast({ type: 'error', title: 'PowerShell', message: 'Exit code 1', duration: 1000 })
+  expect(transport.snd).toHaveBeenCalledExactlyOnceWith('show-notification', 'error', 'PowerShell: Exit code 1', 0)
 })

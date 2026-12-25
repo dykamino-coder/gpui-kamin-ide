@@ -1,6 +1,4 @@
 //! Обёртки колонок и ручки сплиттеров между ними.
-//!
-//! Куски `render` перенесены как есть (`plan/100-refactor-250.md`).
 
 use crate::root::DragKind;
 use crate::state::model::RootView;
@@ -71,7 +69,7 @@ impl RootView {
             // `.filePanel { flex-shrink: 1 }` + `minWidth: 100`.
             // Сохранённое число — ширина КАРТЫ, а `gap_wrap` съедает по 4 с
             // каждой стороны: прибавляем их к обёртке, иначе карта на 8px
-            // уже сохранённой (тот же приём, что у сайдбара, ревью ц.13)
+            // уже сохранённой (тот же приём, что у сайдбара)
             file_wrap_el.w(px(file_w + 8.0))
         };
         let file_wrap: AnyElement = file_wrap_el.child(file_column).into_any_element();
@@ -92,14 +90,14 @@ impl RootView {
             }),
         )
         .into_any_element();
-        // width = persisted ВКЛЮЧАЯ rail (оригинал; ревью ц.1: был +rail)
+        // width = persisted ВКЛЮЧАЯ rail (оригинал; был +rail)
         let mut right_wrap_el = div().h_full().min_w(px(m::PANEL_MIN_SIZE));
         right_wrap_el = if right_fills {
             right_wrap_el.flex_1()
         } else {
             right_wrap_el // `gap_wrap` правой колонки съедает 4 слева (справа карта вплотную
                 // к рейлу) — компенсируем, чтобы ширина карты равнялась
-                // сохранённой (ревью ц.13)
+                // сохранённой
                 .w(px(right_w + 4.0))
         };
         let right_wrap: AnyElement = right_wrap_el.child(right_column_el).into_any_element();

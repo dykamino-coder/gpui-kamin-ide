@@ -15,21 +15,8 @@ use crate::style::computed::BoxStyle;
 use crate::values::ValueCx;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::rc::Rc;
 
-#[derive(Clone, Copy)]
-pub(crate) struct EmbeddingScheme {
-    pub preferred_dark: bool,
-    pub owner_dark: bool,
-}
-
-/// Разобранный вложенный документ: дерево и СВОЁ
-/// состояние (правила, метрики корня, quirks). Сборка его дерева идёт в
-/// области `state` (`state.enter()`), элементы — под `Scoped`.
-pub struct Embedded {
-    pub nodes: Vec<Node>,
-    pub state: Rc<DocState>,
-}
+pub(crate) use crate::layout::build_contracts::{Embedded, EmbeddingScheme};
 
 /// Разбор ВЛОЖЕННОГО документа (`<iframe>`): тот же конвейер, что у
 /// `DocumentBuilder::build`, но БЕЗ сброса буферов замеров и проб — они принадлежат
@@ -113,7 +100,8 @@ pub(crate) fn parse_embedded_sized(
         failure.scope = super::FailureScope::EmbeddedDocument;
         failure
     })?;
-    crate::text::fonts::load_faces_sheets(&sheets, None, &state.text, vcx)
+    let used = crate::text::fonts::used_chars::UsedChars::of_document(&input.dom.document, &sheets);
+    crate::text::fonts::load_faces_sheets(&sheets, None, &state.text, vcx, &used)
         .map_err(embedded_failure)?;
     crate::style::values::color_space::load_profiles_sheets(&sheets, None, vcx)
         .map_err(embedded_failure)?;
@@ -187,6 +175,14 @@ pub(super) fn unwrap_document(
                     child.style = merged.inherit(&wrapper, child.style.cascaded(), vcx).into();
                     child.style.set_background_paint(input.background_paint);
                     child.style.set_canvas_background(input.canvas_background);
+                    child.style.edit_tree(|tree| {
+                        crate::style::cascade::inherit::seed_unwrapped_selection(
+                            &mut tree.selection,
+                            root.tree.selection,
+                            child.node_id,
+                            vcx,
+                        );
+                    });
                     Node::Element(child)
                 }
                 other => other,

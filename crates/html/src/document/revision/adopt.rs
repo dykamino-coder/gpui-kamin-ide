@@ -19,6 +19,7 @@ use super::commit::{Edited, Plan};
 use super::mentions::{Mentions, mentions};
 use super::mutation::{AttrChange, Batch, open};
 use super::patch::{Target, attr_paths, patch};
+use super::repaint::roots::fall_back_document;
 use super::text::{TextEdits, editable, patch_texts, text_paths};
 use crate::document::Document;
 use crate::paint_path as why;
@@ -51,23 +52,18 @@ impl Document {
             return why::refuse(&why::REFUSED_PLAN_STATE);
         }
         let root = why::why(values.source_dom(), &why::REFUSED_PLAN_STATE)?;
+        // A changed element state is read only by selectors: the rules that
+        // read it restyle their subjects (`repaint_plan`), as a class does.
+        if !batch.states.changes.is_empty() {
+            let Some(changed) = changed else {
+                return fall_back_document("a state change the index does not address");
+            };
+            return self.repaint_plan(batch, changed, theme_css);
+        }
         let mut targets = HashMap::new();
         if !batch.elements.is_empty() {
-            let collected;
-            let sheets: &[String] = match sheets {
-                Some(sheets) => sheets,
-                None => {
-                    collected = self.kept_sheets(&root);
-                    &collected
-                }
-            };
-            let mut all = vec![crate::style::ua::user_agent_css(), theme_css];
-            if values.quirks() {
-                all.push(crate::style::ua::QUIRKS_CSS);
-            }
-            all.extend(sheets.iter().map(String::as_str));
-            // One pass over the sheets for the whole batch.
-            let all = Mentions::of(all);
+            // The names the sheets mention, indexed once for the document.
+            let all = self.kept_mentions(&root, sheets, theme_css);
             let ids = match changed {
                 Some(changed) => changed.elements.iter().copied().map(Some).collect(),
                 None => {
@@ -90,10 +86,12 @@ impl Document {
                     // A class the sheets read: its restyle may still reach
                     // only inherited paint values (`repaint`).
                     Some(_) if open(&change.element, &root) => {
-                        let changed = why::why(changed, &why::REFUSED_RESTYLE_PROBE)?;
+                        let Some(changed) = changed else {
+                            return fall_back_document("an attribute the build reads");
+                        };
                         return self.repaint_plan(batch, changed, theme_css);
                     }
-                    _ => return why::refuse(&why::REFUSED_PLAN_ELEMENT),
+                    _ => return fall_back_document("an element outside an open root"),
                 }
             }
         }
@@ -109,18 +107,29 @@ impl Document {
                 Some(id) if open(&change.node, &root) && editable(change, &read) => {
                     texts.insert(id, change);
                 }
-                _ => return why::refuse(&why::REFUSED_PLAN_TEXT),
+                _ => {
+                    crate::why::note("plan_text.refused", || match id {
+                        None => "the edited text has no source id".into(),
+                        Some(_) if !open(&change.node, &root) => {
+                            "the edited text is outside an open root".into()
+                        }
+                        Some(_) => super::text::not_editable_why(change, &read).into(),
+                    });
+                    return why::refuse(&why::REFUSED_PLAN_TEXT);
+                }
             }
         }
         // Пути к правкам ищутся в текущем дереве; без единого пути дерево
         // коробок после пакета то же самое, и копировать нечего.
         let attrs = match targets.is_empty() {
             true => Vec::new(),
-            false => why::why(
-                self.boxes()
-                    .and_then(|b| attr_paths(&self.nodes, &b, &targets)),
-                &why::REFUSED_PLAN_PATHS,
-            )?,
+            false => match self
+                .boxes()
+                .and_then(|b| attr_paths(&self.nodes, &b, &targets))
+            {
+                Some(attrs) => attrs,
+                None => return fall_back_document("attributes rewritten by the build"),
+            },
         };
         let found = why::why(text_paths(&self.nodes, &texts), &why::REFUSED_PLAN_TEXT)?;
         if attrs.is_empty() && found.is_empty() {
@@ -128,7 +137,7 @@ impl Document {
         }
         let mut nodes = (*self.nodes).clone();
         if !(patch(&mut nodes, &attrs, &targets) && patch_texts(&mut nodes, found, &texts)) {
-            return why::refuse(&why::REFUSED_PLAN_PATHS);
+            return fall_back_document("a box path");
         }
         // Цели атрибутов — только `class` и `data-*` (`neutral`): их читают
         // лишь селекторы и `attr()` каскада, а не сборка кадра.

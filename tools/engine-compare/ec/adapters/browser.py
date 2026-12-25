@@ -20,8 +20,9 @@ from .. import metrics as M
 from .. import records as REC
 from .. import winproc as W
 from ..config import CLASSES, file_version
+from . import BLANK
 
-DEF = 'browser-4'  # 4 (Servo: profiler frames, one process per page and class): warm rows = frames of >= 2 visits, stop on the accuracy rule (Policy.settled); 3: adaptive repeat visits (adapters.Policy); 2: probe-ec.html (stuck scroll steps skip the MozAfterPaint guard), Servo screenshots
+DEF = 'browser-6'  # 6: accuracy rule (Policy.settled), warm rows = frames of >= 2 visits, Servo from its profiler with one process per page and class; 5: private bytes and the empty page; 4: classify absent S before startup; 3: adaptive repeat visits (adapters.Policy); 2: probe-ec.html (stuck scroll steps skip the MozAfterPaint guard)
 # The probe's MozAfterPaint guard waits 250 ms for a paint; a scroll step that did not move the scroller paints nothing,
 # so its miss is known at once (wrap() recorded it in c.ok). Only that wait changes; every measured frame is the same.
 GUARD = 'setTimeout(function(){if(a===my){a=0;miss++;c.ok.pop();next();}},250);'
@@ -161,6 +162,12 @@ class Browser:
         fam = b if b in ('firefox', 'servo') else 'chromium'
         rec = REC.new_record(self.name, self.version(), part, page, cls, f'{DEF}-{policy.definition()}', BOUNDS[fam])
         rec['lane'] = lane.id; rec['mask'] = format(lane.mask(cls), 'X'); rec['family'] = fam; t0 = time.perf_counter()
+        if 'S' in phases and M.scroll_steps(page.meta) == 0:
+            REC.row(rec, 'S')['empty'] = M.NO_SCROLL
+            phases = [p for p in phases if p != 'S']
+            if not phases:
+                rec['wall_s'] = time.perf_counter() - t0
+                return rec
         to = 420 if page.kind != 'syn' else 300
         try:
             s = self._session(lane, cls)
@@ -172,8 +179,6 @@ class Browser:
             return rec
         rec['browser_version'] = s.info.get('version')
         warm = [p for p in phases if p != 'cold']
-        if 'S' in warm and M.scroll_steps(page.meta) == 0:  # nothing to scroll: every step would wait out its guard
-            warm.remove('S'); phases = [p for p in phases if p != 'S']; REC.row(rec, 'S')['empty'] = M.NO_SCROLL
         probe = str(probe_file(page)); tr = fam == 'chromium'; cats = self.e.get('trace_categories')
         ours = self._ours(page, cls, policy)
         # visit 1: load (cold sample 1) -> steady window -> a probe of every warm row (every frame a sample) -> CPU
@@ -195,6 +200,8 @@ class Browser:
         marks, samples = extra
         pk, sd = M.tree_memory(samples, marks)
         rec['memory'] = {'peak_bytes': pk, 'steady_bytes': sd, 'empty': None if pk else 'no memory samples'}
+        rec['memory'].update(M.tree_private(samples, marks))
+        rec['memory']['blank'] = self._blank(s, lane, cls, policy, to)
         first = res
         frames = {c: (v or {}).get('frames') for c, v in (res.get('cpu') or {}).items()}
         last = s.tree.snap()  # calibration: the warm browser's cycles per CPU millisecond so far
@@ -244,6 +251,7 @@ class Browser:
                     r['capped'] = True  # stopped at the cap with the accuracy still worse than the rule
         rec['visits'] = visits; rec['wall_s'] = time.perf_counter() - t0
         return rec
+
     def _ours(self, page, cls, policy):
         """Our values of the same page and class ({phase: ms}) when already measured: a row whose interval lies wholly
         beyond ours has its place decided and stops early."""
@@ -257,6 +265,26 @@ class Browser:
         key = REC.unit_key(name, ad.version(), page.hash, cls, part, ad.definition(part) + '-' + policy.definition())
         rec = REC.load(self.cfg.store, name, cls, page.id, key) or {}
         return {ph: r.get('time_ms') for ph, r in (rec.get('rows') or {}).items() if r.get('time_ms')}
+
+    def _blank(self, s, lane, cls, policy, timeout):
+        """Memory of the same warm browser on an empty page (same visit: load, steady window), once per build x class;
+        the report subtracts it from every page. None when the empty page did not open."""
+        f = self.cfg.store / '_blank' / f'{self.name}-{self.version()}-{cls}-mem-v1.json'
+        if f.exists():
+            return json.loads(f.read_text(encoding='utf-8'))
+        page = lane.work / f'blank-{self.name}.html'; page.write_text(BLANK, encoding='utf-8')
+        res, _, extra = s.visit({'probe': str(page), 'cases': '', 'steadyMs': policy.steady_ms, 'cpuCases': [],
+                                 'cpuFrames': policy.cpu_frames, 'trace': False,
+                                 'newProcess': self.name == 'servo' or self.e.get('browser') == 'servo'}, timeout)
+        if res is None or res.get('status') != 'ok':
+            return None
+        marks, samples = extra
+        pk, sd = M.tree_memory(samples, marks)
+        b = {'peak_bytes': pk, 'steady_bytes': sd, **M.tree_private(samples, marks)}
+        b.pop('after_phase', None)
+        f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(b), encoding='utf-8')
+        return b
+
     def _add(self, rec, res, phases):
         rec.setdefault('visit_walls_ms', []).append({k: round(res[k], 1) for k in ('visitWallMs', 'pageWallMs', 'navWallMs', 'probeWallMs', 'launchMs', 'traceWallMs', 'cpuWallMs')
                                                      if isinstance(res.get(k), (int, float))})

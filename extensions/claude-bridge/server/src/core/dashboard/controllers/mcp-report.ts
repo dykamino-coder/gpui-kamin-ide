@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { denyApiToken } from '../authz'
-import { getDb } from '../../stats/database'
+import { getDb } from '../../stats/database/lifecycle'
 import { readMcpReport } from '../../stats/mcp-catalog'
 
 export function registerMcpReportRoutes(api: Hono): void {

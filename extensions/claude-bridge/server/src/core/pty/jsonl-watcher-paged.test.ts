@@ -3,7 +3,8 @@ import { appendFile, mkdir, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import { partsOf } from './jsonl-watcher.test-support'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { fingerprintTranscript } from './jsonl-fingerprint'
 
 const watchers: JsonlWatcher[] = []
@@ -37,8 +38,8 @@ it('cancels a paged replay blocked on transport when switching conversations', a
     },
   )
   watchers.push(w)
-  Object.assign(w, {
-    filePath: oldFile,
+  partsOf(w).at.filePath = oldFile
+  Object.assign(partsOf(w).output, {
     writable: () => {
       probes++
       return !blocked
@@ -46,12 +47,12 @@ it('cancels a paged replay blocked on transport when switching conversations', a
   })
   w.replayAll({ mode: 'paged' })
   await expect.poll(() => probes).toBeGreaterThan(0)
-  ;(w as unknown as { switchToFile(file: string): void }).switchToFile(newFile)
+  partsOf(w).switchToFile(newFile, 'continued')
   blocked = false
   await expect.poll(() => statuses.some((s) => s.replayComplete && s.filePath === newFile)).toBe(true)
   expect(entries.map((r) => r.uuid)).toEqual(['new-first', 'new-tail'])
   expect(statuses.some((s) => s.replayComplete && s.filePath === oldFile)).toBe(false)
-  expect((w as unknown as { lastOffset: number }).lastOffset).toBe(Buffer.byteLength(next))
+  expect(partsOf(w).at.lastOffset).toBe(Buffer.byteLength(next))
 })
 
 it('replaces a same-size rewritten transcript after reattach', async () => {
@@ -72,15 +73,56 @@ it('replaces a same-size rewritten transcript after reattach', async () => {
     },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   w.replayAll({ mode: 'paged' })
   await expect.poll(() => entries.at(-1)?.uuid).toBe('old-tail')
   const previous = await stat(file)
   await writeFile(file, line('new-tail'))
   await utimes(file, previous.atime, new Date(previous.mtimeMs + 2000))
-  await (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+  await partsOf(w).tail.check()
   await expect.poll(() => entries.at(-1)?.uuid).toBe('new-tail')
   expect(statuses.some((s) => s.compacted)).toBe(true)
+})
+
+// Claude 2.1.354 sets the transcript's time on each resume and `/clear`; the chat
+// went blank and filled again with the same rows, twice for one `/clear`.
+it('does not replay a chat whose file only had its time set', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'paged-touch-'))
+  dirs.push(dir)
+  const file = join(dir, 'conv.jsonl')
+  await writeFile(file, line('first') + line('last'))
+  const entries: JsonlEntry[] = []
+  const statuses: JsonlStatus[] = []
+  const w = new JsonlWatcher(
+    Date.now(),
+    (rows) => {
+      entries.push(...rows)
+      return true
+    },
+    (s) => {
+      statuses.push(s)
+    },
+  )
+  watchers.push(w)
+  Object.assign(partsOf(w).at, { filePath: file })
+  const check = () => partsOf(w).tail.check()
+  const touch = async (ms: number) => utimes(file, new Date(ms), new Date(ms))
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => entries.map((e) => e.uuid)).toEqual(['first', 'last'])
+  await expect.poll(() => statuses.some((s) => s.replayComplete)).toBe(true)
+  await touch(Date.now() + 2000)
+  await check()
+  // A client that holds the whole chat gets no rows, and the touch still adds none.
+  const end = w.historyEnd()!
+  const last = entries.at(-1) as JsonlEntry & { _pos: number }
+  w.replayAll({ mode: 'paged', cursor: { ...end, lastPos: last._pos, lastUuid: 'last' } })
+  await expect.poll(() => statuses.filter((s) => s.replayComplete).length).toBe(2)
+  await touch(Date.now() + 4000)
+  await check()
+  await appendFile(file, line('next'))
+  await check()
+  await expect.poll(() => entries.map((e) => e.uuid)).toEqual(['first', 'last', 'next'])
+  expect(statuses.some((s) => s.compacted)).toBe(false)
 })
 
 it('reattaches by verified offset, retains the tail and reads records arriving during replay exactly once', async () => {
@@ -105,13 +147,13 @@ it('reattaches by verified offset, retains the tail and reads records arriving d
     },
   )
   watchers.push(w)
-  ;(w as unknown as { filePath: string }).filePath = file
+  partsOf(w).at.filePath = file
   w.replayAll({ mode: 'paged' })
   await expect.poll(() => statuses.some((s) => s.replayComplete)).toBe(true)
   expect(entries.slice(0, 200).at(-1)?.uuid).toBe('row-5999')
   expect(entries.every((r) => !r.uuid?.startsWith('row-0'))).toBe(true)
   await growing
-  await (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+  await partsOf(w).tail.check()
   // fs.watch can already own the read; a concurrent manual check returns
   // immediately. Wait for its observable delivery before reconnecting.
   await expect.poll(() => entries.filter((r) => r.uuid === 'arrived-during-replay')).toHaveLength(1)
@@ -164,10 +206,10 @@ it('opens none of 300 subagent transcripts until selected and bounds the selecte
     { mode: 'paged' },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file, slugDir: dir })
+  Object.assign(partsOf(w).at, { filePath: file, slugDir: dir })
   await w.scanSubagents()
   expect(deliveries).toHaveLength(0)
-  expect((w as unknown as { subagentWatchers: Map<string, unknown> }).subagentWatchers.size).toBe(0)
+  expect(partsOf(w).subagents.watchers.size).toBe(0)
   w.selectSubagent('12')
   await expect.poll(() => deliveries.length).toBeGreaterThan(0)
   expect(deliveries.every((d) => d.id === 'agent-12')).toBe(true)
@@ -177,5 +219,5 @@ it('opens none of 300 subagent transcripts until selected and bounds the selecte
   w.selectSubagent('agent-12')
   expect(deliveries).toHaveLength(delivered)
   w.selectSubagent(null)
-  expect((w as unknown as { subagentWatchers: Map<string, unknown> }).subagentWatchers.size).toBe(0)
+  expect(partsOf(w).subagents.watchers.size).toBe(0)
 }, 30_000)

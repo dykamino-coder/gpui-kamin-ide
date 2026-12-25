@@ -131,6 +131,8 @@ impl Window {
         })?;
         // Groups and hoisted backdrops place through an adopted copy: no runs.
         draft.end_record_runs();
+        // KaminIDE patch: each segment names the entries the record painted.
+        draft.hits.seal();
         let mut records = Vec::with_capacity(segments.len());
         for (index, segment) in segments.iter().enumerate() {
             if segments[..index].iter().any(|prior| prior.id == segment.id) { continue; }

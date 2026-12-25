@@ -114,18 +114,23 @@ fn repeated_abandoned_wait_spends_recovery_budget_until_a_successful_copy() {
                 .is_none()
         );
     }
-    assert!(
-        !super::RECOVERY
-            .lock()
-            .unwrap()
-            .get_mut("bad-producer")
-            .unwrap()
-            .take()
-    );
+    let mut budget = super::RECOVERY.lock().unwrap()["bad-producer"].clone();
+    assert!(!budget.take());
     assert!(
         copy_frame::copy_into_own("bad-producer", device.as_raw(), context.as_raw(), &shared)
             .is_some()
     );
     assert!(!super::RECOVERY.lock().unwrap().contains_key("bad-producer"));
-    copy_frame::forget_view("bad-producer");
+    assert!(crate::native_acceptance::faults::arm(
+        "bad-producer",
+        128,
+        1
+    ));
+    assert!(
+        copy_frame::copy_into_own("bad-producer", device.as_raw(), context.as_raw(), &shared)
+            .is_none()
+    );
+    assert!(super::RECOVERY.lock().unwrap().contains_key("bad-producer"));
+    crate::web::browsers::dispose("bad-producer");
+    assert!(!super::RECOVERY.lock().unwrap().contains_key("bad-producer"));
 }

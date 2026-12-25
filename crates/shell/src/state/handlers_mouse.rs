@@ -1,8 +1,5 @@
 //! Мышь окна: драг сплиттеров, плиток и чипов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host_link::ShellEvent;
 use crate::state::drag::move_item;
 use crate::state::model::RootView;
 use gpui::{Context, MouseMoveEvent, MouseUpEvent, Window};
@@ -136,8 +133,7 @@ impl RootView {
                             // делает САМА модель (`move_activity`
                             // вычитает 1 при `dst_index > from`) — второй
                             // раз здесь её делать нельзя: reorder внутри
-                            // слота промахивался на одну позицию
-                            // (ревью ц.14).
+                            // слота промахивался на одну позицию.
                             let idx = td.over_index.unwrap_or(usize::MAX);
                             // Дроп «на своё место» (перед собой или сразу
                             // после) — не перемещение: подсветку мы уже
@@ -155,58 +151,18 @@ impl RootView {
                     } else {
                         // Клик без драга = активация плитки
                         // (`activity-dnd.ts:88-100` → `activateActivity`).
-                        // ВАЖНО: у сайдбара тело читает `sidebar_activity`
-                        // и выход из Customize делает `ActivityClicked` —
-                        // одного `set_active` мало (плитка переставала
-                        // переключать сайдбар, ревью ц.13).
-                        if td.src == crate::activity::PanelSlot::Sidebar {
-                            let id = crate::activity::static_id(&td.id);
-                            let _ = this.tx.try_send(ShellEvent::ActivityClicked(id));
-                        } else {
-                            this.activity.set_active(td.src, &td.id);
-                        }
+                        this.show_tool(td.src, &td.id);
                     }
                     this.save_activity();
                 }
                 cx.notify();
             }),
         )
-        // Скрим контекст-меню: overlay-окно пропускает клики вне меню
-        // сюда (per-pixel hit-test) — клик-мимо закрывает меню.
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
-                if let Some(qp) = this.quick_pick.take_if(|q| !q.ignore_focus_out) {
-                    this.qp_input = None;
-                    let _ = this
-                        .tx
-                        .try_send(ShellEvent::QuickPickResolve(qp.req_id, None));
-                    cx.notify();
-                }
-                if this.session_menu.is_some()
-                    || this.file_menu.is_some()
-                    || this.tool_picker.is_some()
-                    || this.ed.editor_tab_menu.is_some()
-                    || this.layout_popover
-                    || this.appearance_popover
-                    || this.tabs_overflow_open.is_some()
-                    || this.ed.file_tabs_overflow_open
-                    || this.new_session_menu.is_some()
-                    || this.tool_tab_menu.is_some()
-                {
-                    this.session_menu = None;
-                    this.file_menu = None;
-                    this.tool_picker = None;
-                    this.ed.editor_tab_menu = None;
-                    this.layout_popover = false;
-                    this.appearance_popover = false;
-                    this.tabs_overflow_open = None;
-                    this.ed.file_tabs_overflow_open = false;
-                    this.new_session_menu = None;
-                    this.tool_tab_menu = None;
-                    cx.notify();
-                }
-            }),
-        )
+        // Раньше адресата нажатия: кнопки и страница забирают его себе.
+        .capture_any_mouse_down(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+            if this.press_outside(f32::from(e.position.x), f32::from(e.position.y)) {
+                cx.notify();
+            }
+        }))
     }
 }

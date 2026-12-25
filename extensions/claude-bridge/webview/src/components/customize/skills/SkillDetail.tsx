@@ -14,11 +14,16 @@ interface Props {
 
 export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
   const bridge = useBridge()
-  const [content, setContent] = useState<string | null>(null)
+  const [content, setContent] = useState<string | null>()
 
   useEffect(() => {
-    setContent(null)
-    bridge.readSkill(skill.path).then(setContent)
+    let current = true
+    setContent(undefined)
+    void bridge.readSkill(skill.path).then(
+      text => { if (current) setContent(text) },
+      () => { if (current) setContent(null) },
+    )
+    return () => { current = false }
   }, [skill.path, bridge])
 
   const sourceBadge = skill.source === 'project'
@@ -26,8 +31,6 @@ export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
     : skill.source === 'user'
       ? 'User'
       : prettifyPluginName(skill.source.replace('plugin:', ''))
-
-  const canDelete = skill.source === 'project' || skill.source === 'user'
 
   return (
     <div class={styles.container}>
@@ -41,12 +44,9 @@ export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
 
       <p class={styles.description}>{skill.description}</p>
 
-      <SkillActions
-        path={skill.path}
-        canDelete={canDelete}
-        onDeleted={onDeleted}
-      />
+      <SkillActions path={skill.path} onDeleted={skill.canDelete ? onDeleted : undefined} />
 
+      {content === null && <p role="alert">Could not read this skill.</p>}
       {content && <SkillContent content={content} />}
     </div>
   )

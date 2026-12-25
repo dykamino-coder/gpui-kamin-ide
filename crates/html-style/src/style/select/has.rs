@@ -6,6 +6,8 @@
 //! Вложенный `:has()` запрещён, поэтому циклов нет; `shadow_marks` — то же для
 //! хоста по его дереву теней.
 
+mod prepared;
+use prepared::prepared_arg;
 mod candidates;
 mod collect;
 mod index;
@@ -110,6 +112,7 @@ pub(super) fn has_id(arg: &str) -> u64 {
 
 /// Разобранный аргумент `:has()`: части списка, каждая с ведущим
 /// комбинатором, уже пришитым якорем-стражем к самому левому компаунду.
+#[derive(Clone)]
 pub struct HasArg {
     pub id: u64,
     /// (свой ли уровень: `+`/`~` - братья, иначе поддерево; селектор).
@@ -138,6 +141,7 @@ fn attach_anchor(mut sel: &mut Selector, lead: char) {
         id: None,
         classes: vec![],
         attrs: vec![crate::style::css::AttrSel {
+            namespace: None,
             name: HAS_SENTINEL.to_string(),
             op: None,
             ci: false,
@@ -177,9 +181,10 @@ pub fn parse_has_arg(arg: &str) -> Option<HasArg> {
 }
 
 /// Один индекс области используется всеми якорями; ledger оплачивает реальные кандидаты.
-pub fn mark_has(
+/// `args` — the arguments to mark, all of a sheet's or some (`dom::restyle_probe`).
+pub fn mark_has<A: std::borrow::Borrow<HasArg>>(
     handle: &Handle,
-    args: &[HasArg],
+    args: &[A],
     path: &mut Vec<Ancestor>,
     tree: &mut TreeIndex,
 ) -> Result<(), Error> {
@@ -190,6 +195,7 @@ pub fn mark_has(
     let admission = tree.admission();
     let mut found = marks::Marks::new(scope.records.len(), &admission)?;
     for arg in args {
+        let arg = arg.borrow();
         found.argument();
         for (sibling, sel) in &arg.parts {
             found.alternative()?;

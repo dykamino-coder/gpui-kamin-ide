@@ -13,6 +13,7 @@ mod conversion_input;
 mod inputs;
 mod paint;
 mod paint_projection;
+mod viewport;
 use crate::box_facts::BoxContext;
 use crate::style::box_input::BoxStyleInput;
 
@@ -112,11 +113,19 @@ pub struct BoxStyle {
     /// percentage height calculation quirk» — ближайший предок с не-`auto`
     /// высотой). `None` — квирка нет или опоры не нашлось.
     pub quirk_pct_base: Option<f32>,
+    /// Block layout's placement of the box (`BoxStyleInput::flow_align`).
+    pub flow_align: Option<super::Align>,
+    /// What the box's ancestors establish (`box_facts::TreeFacts`).
+    pub tree: crate::style::computed::TreeFacts,
+    /// Text decorations propagated to the box (css-text-decor-3 §2.1): one
+    /// list shared by the boxes that receive the same lines.
+    pub decors: Rc<[Decor]>,
 }
 
 impl BoxStyle {
-    pub fn set_parent_context(&mut self, parent: &Self) {
-        self.context = context::child_of(parent);
+    /// The parent facts this box gives the box context of its children.
+    pub fn child_context(&self) -> BoxContext<super::writing_mode::WritingMode, super::Align> {
+        context::child_of(self)
     }
 
     /// Коробка со стилем `style` и пустым контекстом.
@@ -135,9 +144,11 @@ impl BoxStyle {
             paint,
             try_source,
             decor_box,
+            flow_align,
+            tree,
+            decors,
         } = input.into();
-        // Определённость высоты и квирк-опора доли, которые раскладка положила
-        // в стиль элемента-копии, — исходные значения контекста его коробки.
+        // Height definiteness and the quirk basis start from the copy's hints.
         Self {
             context: context.as_deref().cloned().unwrap_or_default(),
             inline_decoration,
@@ -148,8 +159,6 @@ impl BoxStyle {
             cb_height_def: style.reset_context.cb_height_def_hint,
             quirk_pct_base: style.reset_context.quirk_pct_base_hint,
             style,
-            // `Self::default()` выделяет Rc<Computed>, который здесь сразу
-            // отбрасывался. Конструктор коробки сохраняет переданный стиль.
             inline_format: None,
             element_style: None,
             self_node: 0,
@@ -164,6 +173,9 @@ impl BoxStyle {
             cb_depth: 0,
             sc_ancestor: false,
             inline_definite: None,
+            flow_align,
+            tree,
+            decors,
         }
     }
 
@@ -175,30 +187,15 @@ impl BoxStyle {
         }
     }
 
-    /// `Computed::resolve_viewport` без копии общего стиля, когда решать нечего.
-    pub fn resolve_viewport(&mut self, viewport: (f32, f32), vcx: crate::values::ValueCx<'_>) {
-        // A paint with no lengths to resolve stays shared (`SharedPaints`).
-        if let Some(paint) = &mut self.paint
-            && paint.background.has_lengths()
-        {
-            let mut own = (**paint).clone();
-            own.background.resolve_viewport(&self.style, viewport, vcx);
-            *paint = vcx.doc.traversal.paints.share(own);
-        }
-        if self.style.has_viewport_lengths(vcx) {
-            Rc::make_mut(&mut self.style).resolve_viewport(viewport, vcx);
-        }
-    }
-
-    /// `Computed::resolve_decor_inset_viewport` без копии общего стиля, когда решать нечего.
-    pub fn resolve_decor_inset_viewport(
-        &mut self,
-        viewport: (f32, f32),
+    /// This box with the text-decoration values of `text` as its own, its
+    /// decorations list made again from them (`cascade::inherit::redecorated`):
+    /// `None` when that list cannot be told apart from the propagated one.
+    pub fn redecorated(
+        &self,
+        text: &super::ResetTextBox,
         vcx: crate::values::ValueCx<'_>,
-    ) {
-        if self.style.has_decor_insets() {
-            Rc::make_mut(&mut self.style).resolve_decor_inset_viewport(viewport, vcx);
-        }
+    ) -> Option<Self> {
+        crate::style::cascade::inherit::redecorated(self, text, vcx)
     }
 
     /// Вычисленный стиль коробки — общий указатель.

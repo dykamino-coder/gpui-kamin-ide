@@ -146,16 +146,114 @@ layout, text или paint. Состояния фаз, платформенный
 `DocumentValues` параметром. `kamin-html` реэкспортирует нижние корни, а
 `document/dom.rs` сохраняет `kamin_html::dom::{Parsed, try_parse,
 try_parse_media, try_parse_xml}` с прежним полным состоянием документа.
-Граф внутренних крейтов: `kamin-html → kamin-style → kamin-font-facts`;
-`kamin-html → kamin-font-facts` также сохраняется. Layout и paint пока не
-выделены. Циклов и обратных зависимостей нет.
+Следующая фаза `crates/html-layout` (`kamin-layout`) владеет раскладкой и
+текстом: `layout/`, `text/`, адаптером `hooks`, счётчиками `paint_path`,
+состоянием документа между кадрами (`document/{state,boxes,parsed.rs}`,
+`document/viewport/root_scroll.rs`), часами `animation/clock`, примитивами
+прокрутки и выделения из `interactive/` и порядком краски, который зовёт
+раскладка (`paint/{coordinator,continuation,raster}`,
+`paint/decorations/clone_hidden.rs`). Файлы лежат по прежним путям внутри
+`src/`; `kamin-html` реэкспортирует корни (`pub(crate) use kamin_layout::layout`
+и т.д.), поэтому внутренние пути `crate::layout::…` прежние. Публичный API
+фасада прежний: `kamin_html::metrics` и `kamin_html::paint_path` — явные
+списки того, что называют потребители (`FontContext`; `census`, `read`, `NAMES`),
+счётчики и точки записи `paint_path` фасад видит внутри как `crate::paint_path`.
+`kamin-layout` не зависит от `kamin-html`, render, paint и svg фасада.
+Видимость `pub` в `kamin-layout` — только у того, что называет продуктовый код
+фасада, и у типов, которых требует `private_interfaces`; списки `pub use`
+разбиты по тому же правилу (остальные имена — `pub(crate) use`). Объявления,
+которые называют только тесты фасада, сохраняют собственную видимость и
+помечены `#[test_pub]` (см. ниже); остальное сохраняет видимость монолита.
+
+Граф внутренних крейтов: `kamin-html → kamin-layout → kamin-style →
+kamin-font-facts`; `kamin-html → kamin-style`, `kamin-html → kamin-font-facts`
+и `kamin-layout → kamin-font-facts` также есть. Paint и svg пока не выделены.
+Циклов и обратных зависимостей нет.
+
+Контракт построения детей. Раскладка просит render построить детей через
+`layout::build_contracts::ChildBuild` — статическую таблицу функций, которую
+заполняет render фасада (`render::child_builder::CHILD_BUILD`).
+`BuildContract` (`Option<&'static ChildBuild>`) лежит в контексте раскладки;
+`Default` — не привязан, и обращение к нему паникует. Привязывает его
+`kamin-html` в точках входа: `Document::frame_opts`, подготовленные кадры
+retained, `render`, `render_block`, `render::render_paged*`; пробы краски
+получают контракт параметром (`document::bound_contract()`). Вложенный
+документ (iframe, svg-документ) строится через тот же контракт
+(`build_contracts::embed::EmbedRequest`). Глобальной регистрации нет.
 
 Тесты полного документа принадлежат фасаду. Его `style`-обёртка физически
 лежит в `document/style/` и сохраняет исходные Rust-имена реестровых проверок;
 проверки нижних данных регистрируются под прежними именами через узкие
-assertion-помощники. Фича `engine-test-support` выбирается только
-dev-dependency фасада и отсутствует в обычном графе. Поэтапный генератор
-проверяет канонический нижний glob обёртки и запрещает зависимости снизу вверх.
+assertion-помощники. Модульные тесты `kamin-layout`, которым нужен полный
+документ или привязанный render, — тоже тесты фасада (тесты-зеркала): файл
+лежит в `crates/html/src/<прежний путь>`, монтируется из
+`crates/html/src/lower_tests.rs` или `crates/html/src/document/lower_tests.rs`
+через `#[path]`, а встроенный модуль-зеркало (`use crate::<модуль>::*` и
+собственные `use` нижнего модуля) заменяет прежний `super::*`. Остальные
+тесты `kamin-layout` остаются в своём крейте. Зеркала — это тесты, которым
+нужен настоящий render (раскладка детей через `CHILD_BUILD` и проверка
+геометрии) или фасадный `Document`; тестовая `ChildBuild` их не заменит (она
+была бы вторым render). Тест без них живёт в `kamin-layout`.
+То, что называют только зеркала, `kamin-layout` помечает `#[test_pub]`
+(крейт `kamin-test-pub`, без зависимостей): в обычной сборке объявление
+сохраняет свою видимость (`pub(crate)`, `pub(super)` или закрытую), а с фичей
+`engine-test-support` (она включает `kamin-test-pub/enabled`) становится `pub`.
+Поля перечисляются на своей структуре: `#[test_pub(fields(a, b))]` (сама
+структура продуктовая) или `#[test_pub(item, fields(a, b))]`; атрибут-макрос
+на поле Rust не допускает, а несуществующее имя — ошибка компиляции. Модули в
+отдельном файле — `test_pub_mod! { mod x; }` из корня `kamin-layout`
+(proc-macro не принимает их, E0658).
+
+Доказательство компилятором — обычная сборка без фичи с запретом
+предупреждений: `cargo clippy -p kamin-layout -p kamin-html --lib -- -D warnings`.
+Она ловит продуктовый код, который называет помеченное (ошибка приватности),
+код, который держали живым только тесты фасада (`dead_code`), и типы, которых
+требует открытый интерфейс (`private_interfaces`). Фичу получают сборки с
+dev-dependencies: `cargo test`, `--tests`, `--examples`, `--all-targets` и
+запуски по workspace с фасадом (`cargo clippy/test --workspace`) — в них
+помеченное открыто и ничего не доказывает. Без фичи собираются библиотеки
+фасада и его продуктовые потребители (`--lib`, `engine-bench --bins`, релизная
+сборка). Помощники только для тестов фасада — под
+`#[cfg(feature = "engine-test-support")]`, для тестов обоих крейтов — под
+`#[cfg(any(test, feature = "engine-test-support"))]`.
+
+`scripts/check_engine_test_support.py` держит по `scripts/layout_test_pub.json`
+два правила. Храповик открытий — поимённо по файлу: элемент, метод как
+`Тип::имя`, `mod x`, `use лист`, поле как `Структура.поле`; список должен
+совпадать и может только сокращаться (`--write-marks` записывает только
+сокращение, новое имя — ошибка, в том числе вместо закрытого в том же файле);
+с `--base <merge-base>` ни `test_pub`, ни `required_pub` не растут и против
+списка базы. Обход пометки — ошибка с нулевым допуском: `test_pub` не в
+позиции `#[test_pub`, `test_pub_mod` вне своего вызова, `kamin_test_pub` вне
+единственного `extern crate kamin_test_pub;` корня, glob под пометкой,
+пометка в теле `macro_rules!` или на имени, которое не идентификатор,
+переименованная зависимость на `kamin-test-pub`; `--base`, не указывающий на
+коммит, — ошибка. Файл-модуль, объявленный под
+`cfg(any(test, feature = "engine-test-support"))` (сам или через предка), учитывается
+обоими правилами при любом имени файла; не учитывается только файл под `cfg(test)`.
+Нулевой допуск обычному `pub`: объявление `kamin-layout` с `pub`, чьё имя не
+пишет продуктовый код фасада, его examples и `engine-bench`, — ошибка; исключения
+— только список `required_pub`, у каждой записи категория:
+`private_interfaces` (тип открывает публичный интерфейс), `struct_update`
+(продукт заполняет поля через `..Default::default()`) или `feature:<имя>`; запись
+без категории — ошибка, каждая проверена сужением в обычной и фичевой сборках.
+Пределы проверки (это не rustc): детектор обычного `pub` сравнивает имена, а не
+пути — `pub` с именем, которое продукт пишет где-то ещё (например `new`), проходит;
+поля кортежных структур (`Refits(pub Vec<…>)`) не считаются; impl внешнего трейта
+(`AsRef`, `Deref`) под фичей, второй proc-macro крейт и `include!` не ловятся.
+При введении — 538 открытий в 163 файлах, `required_pub` — 69 имён.
+
+Фича `engine-test-support` отсутствует в обычном графе. Её выбирает только
+dev-dependency на крейт ниже владельца: фасад — у `kamin-style` и
+`kamin-layout`, `kamin-layout` — у `kamin-style`
+(`scripts/check_engine_test_support.py`, порядок
+`kamin-font-facts → kamin-style → kamin-layout → kamin-html`). Cargo включает
+фичи dev-dependencies и для examples, поэтому `wptrun` и `kamin-browser`
+собираются с ней (и видят `#[test_pub]` открытыми — компилятор их не проверяет);
+продуктовые `kaminide-gpui` и `engine_bench` — без неё. `kamin-test-pub/enabled`
+выбирает только `engine-test-support` нижнего крейта.
+Поэтапный генератор проверяет канонический нижний glob обёртки и запрещает
+зависимости снизу вверх.
 
 Проверки
 исходников (`check_layer_imports`, `check_conventions`, `check_transitional`,
@@ -254,13 +352,67 @@ SVG и процедурные картинки. Для `style` оркестра�
 
 ## Правила, которых держимся
 
-* **Файл не длиннее 250 строк** — стандарт для handwritten production Rust.
-  Проверка: `find crates -name '*.rs' -exec wc -l {} + | awk '$1>250'`;
-  храповик `python scripts/check_conventions.py` запрещает рост превышения.
-  Узкое исключение для generated или test fixture кода записывает причину,
+* **Файл не длиннее 250 строк** — стандарт для handwritten production Rust
+  и Bridge TS/TSX в `extensions/claude-bridge/{server,extension,webview}/src`.
+  Храповик `python scripts/check_conventions.py` проверяет committed trees:
+  новый файл ≤250 строк, существующий >250 не растёт; переименование production
+  файла сохраняет исходный размер. Общий CI-шаг conventions проверяет Rust и TS.
+  Для TS исключены каталоги `test`, `tests`, `__tests__`, `__mocks__`, `fixtures`,
+  `__fixtures__`, `test-fixtures`, `generated`, `__generated__`; суффиксы
+  `.test`, `.spec`, `.test-support`, `.generated`, `.gen` перед `.ts`/`.tsx`;
+  generated-комментарии в первых 10 строках, начинающиеся с `@generated`,
+  `Code generated` или `DO NOT EDIT`. Handwritten `.d.ts` входят в проверку.
+  Узкое Rust-исключение для generated или test fixture кода записывает причину,
   owner и срок пересмотра в `//!`-заголовке файла и в PR; оно не отключает
   храповик и не разрешает разрастать соседние production-модули. Массовая
   косметическая декомпозиция не входит в unrelated fix.
+* **Приложения Bridge не импортируют файлы друг друга.** Приложения — пакеты
+  `extensions/claude-bridge/{server,extension,webview,workspace}`.
+  Новый прямой импорт файла другого пакета запрещён: общий код переносится в
+  общий модуль. Общие модули — локальные пакеты
+  `extensions/claude-bridge/packages/<имя>` с собственным `package.json` и
+  явными `exports`, без диска и процессов. DOM и браузерная сеть есть только в
+  `packages/ui` и `packages/browser-client` (из его исходников собирается
+  опубликованный `@kaminide/bridge-browser-client`). Приложения импортируют
+  его по имени, не глубоким путём; имя отображают `paths` в tsconfig и alias
+  сборщиков и Vitest каждого приложения, поэтому оно разрешается из файла
+  любого приложения без чужих `node_modules`. Такой импорт парой не считается. Общий модуль не
+  импортирует файлы приложений: проверка печатает `FORBIDDEN` и падает, в
+  список такая связь не записывается. Образ сервера получает `packages/`
+  именованным контекстом сборки `bridge-packages` (заголовок
+  `server/Dockerfile`). Существующие связи перечислены в
+  `scripts/ci/bridge-app-imports.baseline.json`, по строке
+  `[вид, файл-потребитель, импортируемый файл]` с путями от
+  `extensions/claude-bridge/`. Вид: `runtime`, `type-only` (компилятор стирает
+  ссылку) или `test` (потребитель — тест, fixture, bench или acceptance).
+  Тестовая связь бывает трёх видов. «Связь по коду» — тест берёт исходник
+  чужого приложения ради его логики; это долг, он живёт в baseline и только
+  сокращается до нуля. «Интеграция по замыслу» (acceptance запускает модули
+  сервера в процессе, helper использует fixtures workspace) и «собранный
+  артефакт» (`dist/`, `package.json` чужого приложения) разрешены, но только
+  записью в `scripts/ci/bridge-app-imports.declared.json` с причиной у каждой.
+  Необъявленный артефакт, устаревшая запись или объявленная production-связь
+  роняют проверку; необъявленная интеграция считается связью по коду и
+  падает как новая пара. Итог печатает три счёта: `code-links`,
+  `integration`, `artifacts`.
+  Проверка `node scripts/ci/bridge-app-imports.mjs` (нужен корневой `npm ci`)
+  читает синтаксическое дерево TypeScript и доводит адрес до конечного файла
+  по tsconfig пакета: псевдонимы `paths`, относительные пути, `import()`,
+  `require`, реэкспорты, `import type` и `import("x")` в типах, моки тестов,
+  `new URL("…", import.meta.url)`. Тот же файл за другим псевдонимом или
+  иначе записанным путём — та же пара. Проверка падает, если в дереве есть
+  пара вне списка, в списке — пара, которой уже нет, или у пары другой вид.
+  В CI (job `Bridge application imports`) `--base` дополнительно сравнивает
+  список с базой: по каждому направлению «пакет → пакет» не растёт число пар
+  всего, production и `runtime`. Поэтому переименование файла проходит, а
+  новая связь — нет, даже дописанная в список вручную.
+  Сократить список: убрать импорт, выполнить
+  `node scripts/ci/bridge-app-imports.mjs --update` и закоммитить укороченный
+  файл; `--update` рост не записывает. `--report` печатает счёт по
+  направлениям и самые импортируемые файлы. Вне проверки: адрес, вычисленный
+  при выполнении, чтение чужих файлов через `fs`, точки входа сборщиков,
+  `extends` в tsconfig и вложенный пакет панели `server/src/ui` (он считается
+  частью `server`).
 * Размещение unit-тестов: [единая конвенция](CLAUDE.md#размещение-unit-тестов-rust)
   (inline; внешние дочерние модули при превышении лимита файла).
 * **Ноль предупреждений.** `cargo clippy --workspace --all-targets`.

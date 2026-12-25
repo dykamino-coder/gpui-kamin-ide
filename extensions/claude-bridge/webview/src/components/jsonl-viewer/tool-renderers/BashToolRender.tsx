@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { activeTabId } from '../../../signals/tabs'
 import { showToast } from '../../../signals/toasts'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 
 interface BashInput {
   command?: string
@@ -25,12 +25,11 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
     const tabId = activeTabId.value
     if (!tabId || !command) return
     bridge.submitText(tabId, command)
-    showToast({ type: 'info', title: 'Re-running', message: command.slice(0, 80), duration: 2500 })
   }
 
   function copyCommand(): void {
     if (!command) return
-    void copyWithToast(command, 'Copied command')
+    void copyWithFeedback(command, 'Copied command')
   }
 
   function useAsInput(): void {
@@ -42,27 +41,27 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
   return (
     <div style="padding:6px 0">
       {input.description && (
-        <div style="font-size:11px;color:var(--text-muted);padding:2px 2px 6px;font-style:italic">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 6px;font-style:italic">
           # {input.description}
         </div>
       )}
-      <pre style="margin:0;padding:8px 12px;background:var(--bg-sidebar);color:var(--accent-green);font-family:var(--font-mono);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);overflow-x:auto">
+      <pre style="margin:0;padding:8px 12px;background:var(--bg-sidebar);color:var(--accent-green);font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);overflow-x:auto">
         <span style="color:var(--text-muted);user-select:none;margin-right:8px">$</span>
         {command}
       </pre>
       <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
         <BlockAction icon="fa-copy" label="Copy" onClick={copyCommand} disabled={!command} />
         <BlockAction icon="fa-rotate-right" label="Re-run" onClick={reRun} disabled={!command} title="Send the same command to the active session" />
-        <BlockAction icon="fa-arrow-down-to-line" label="Use as input" onClick={useAsInput} disabled={!command} title="Paste this command into the input bar as a code block" />
+        <BlockAction icon="fa-angles-down" label="Use as input" onClick={useAsInput} disabled={!command} title="Paste this command into the input bar as a code block" />
         <span style="flex:1" />
         {input.timeout !== undefined && (
-          <span style="font-size:10px;color:var(--text-muted)">
+          <span style="font-size:var(--fs-xs);color:var(--text-muted)">
             <i class="fas fa-clock" style="margin-right:4px" />
             {Math.round(input.timeout / 1000)}s
           </span>
         )}
         {input.run_in_background && (
-          <span style="font-size:10px;color:var(--accent-primary)">
+          <span style="font-size:var(--fs-xs);color:var(--accent-primary)">
             <i class="fas fa-forward" style="margin-right:4px" />
             background
           </span>
@@ -95,14 +94,14 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
 
   function copyOutput(): void {
     if (!text) return
-    void copyWithToast(text, 'Copied output')
+    void copyWithFeedback(text, 'Copied output')
   }
 
   function shareAsMarkdown(): void {
     // Reconstruct command + output as a self-contained markdown block —
     // useful for pasting into a bug report, slack, or doc.
     const md = '```\n' + text + '\n```'
-    void copyWithToast(md, 'Copied as markdown')
+    void copyWithFeedback(md, 'Copied as markdown')
   }
 
   function useOutputAsInput(): void {
@@ -117,12 +116,12 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
   return (
     <div>
       {hiddenChars > 0 && (
-        <div style="font-size:10px;color:var(--text-muted);padding:2px 2px 4px;font-style:italic">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 4px;font-style:italic">
           Output truncated — showing last {Math.round(renderText.length / 1000)}KB of {Math.round(text.length / 1000)}KB. Use Copy / Save for the full output.
         </div>
       )}
       <pre
-        style={`margin:0;padding:8px 12px;background:var(--bg-sidebar);color:${isError ? 'var(--accent-red)' : 'var(--text-primary)'};font-family:var(--font-mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:${shouldFold ? '480px' : 'none'};overflow:auto;border-radius:var(--radius-xs);border:1px solid ${isError ? 'var(--tint-red-border)' : 'var(--bg-surface)'}`}
+        style={`margin:0;padding:8px 12px;background:var(--bg-sidebar);color:${isError ? 'var(--accent-red)' : 'var(--text-primary)'};font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:${shouldFold ? '480px' : 'none'};overflow:auto;border-radius:var(--radius-xs);border:1px solid ${isError ? 'var(--tint-red-border)' : 'var(--bg-surface)'}`}
       >
         {segments.map((seg, i) => (
           <span key={i} style={seg.kind === 'stderr' ? 'color:var(--accent-red)' : undefined}>
@@ -133,13 +132,13 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
       <div style="display:flex;gap:6px;margin-top:4px;align-items:center;flex-wrap:wrap">
         <BlockAction icon="fa-copy" label="Copy output" onClick={copyOutput} disabled={!text} />
         <BlockAction icon="fa-share-nodes" label="Share" onClick={shareAsMarkdown} disabled={!text} title="Copy as markdown for paste into chat / docs" />
-        <BlockAction icon="fa-arrow-down-to-line" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
+        <BlockAction icon="fa-angles-down" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
         <span style="flex:1" />
         {totalLines > RESULT_PREVIEW_LINES && (
           <button
             onClick={() => setExpanded(!expanded)}
             type="button"
-            style="background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:10px"
+            style="background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:var(--fs-xs)"
           >
             {expanded ? 'Collapse' : `Show all ${totalLines} lines`}
           </button>
@@ -167,7 +166,7 @@ function BlockAction({
         padding:4px 8px;border-radius:var(--radius-xs);
         background:transparent;border:1px solid var(--bg-surface);
         color:${disabled ? 'var(--bg-overlay)' : 'var(--text-secondary)'};
-        font-size:10px;cursor:${disabled ? 'default' : 'pointer'};
+        font-size:var(--fs-xs);cursor:${disabled ? 'default' : 'pointer'};
         transition:background 0.12s,color 0.12s,border-color 0.12s;
       `}
       onMouseEnter={(e: any) => {

@@ -1,7 +1,35 @@
+import { prependedSince } from '../signals/jsonl-structure'
 import type { JsonlEntryData, ContentBlock } from '../types/jsonl'
 
 /** tool_use_id → the result that came back for it. */
-export type ToolResultMap = Map<string, { content: string; isError: boolean }>
+export interface ToolResult {
+  content: string | ContentBlock[]
+  isError: boolean
+  fullLen?: number
+}
+export type ToolResultMap = Map<string, ToolResult>
+
+/** Count payload characters without encoding a second copy of the media. */
+export function resultChars(content: ToolResult['content']): number {
+  if (typeof content === 'string') return content.length
+  let total = 0
+  for (const block of content) {
+    const source = block.source
+    total += block.text?.length ?? block.tool_name?.length ?? 0
+    if (source?.type === 'base64') total += source.data?.length ?? 0
+    if (source?.type === 'url') total += source.url?.length ?? 0
+  }
+  return total
+}
+
+function resultContent(value: ContentBlock['content']): ToolResult['content'] {
+  if (typeof value === 'string') return value
+  if (!Array.isArray(value)) return value == null ? '' : JSON.stringify(value)
+  // Committed blocks are immutable. Keep images and tool references by
+  // identity, so opening a result needs neither JSON.stringify nor JSON.parse.
+  if (value.some(c => c.type === 'image' || c.type === 'attachment' || c.type === 'tool_reference')) return value
+  return value.map(c => c.text || JSON.stringify(c)).join('\n')
+}
 
 /** Fold a RANGE of entries into an existing map.
  *
@@ -10,32 +38,29 @@ export type ToolResultMap = Map<string, { content: string; isError: boolean }>
  *  single window doing exactly this, because a structure bump (every arriving
  *  entry) triggered a full rebuild. Appends can extend the map in place instead,
  *  which is what makes the cost proportional to what actually arrived. */
-export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[], from = 0): boolean {
-  let mutated = false
-  for (let i = from; i < entries.length; i++) {
+function foldToolResultDelta(map: ToolResultMap, entries: JsonlEntryData[], from: number, end = entries.length): number | undefined {
+  let delta: number | undefined
+  for (let i = from; i < end; i++) {
     const entry = entries[i]
     if (!entry || entry.type !== 'user') continue
     const content = entry.message?.content
     if (!Array.isArray(content)) continue
     for (const block of content as ContentBlock[]) {
       if (block.type !== 'tool_result' || !block.tool_use_id) continue
-      const text = typeof block.content === 'string'
-        ? block.content
-        : Array.isArray(block.content)
-          ? (block.content as any[]).map((c: any) => c.text || JSON.stringify(c)).join('\n')
-          : block.content != null ? JSON.stringify(block.content) : ''
-      // Report whether anything actually changed — an OVERWRITE of an existing
-      // id with different text leaves `map.size` unchanged, so a size diff can't
-      // be the invalidation signal (it would leave the render's `sig`/`ver` stale
-      // and keep serving the old tool-result bubble).
+      const value = resultContent(block.content)
       const prev = map.get(block.tool_use_id)
-      if (!prev || prev.content !== text || prev.isError !== (block.is_error === true)) {
-        map.set(block.tool_use_id, { content: text, isError: block.is_error === true })
-        mutated = true
+      const isError = block.is_error === true
+      if (!prev || prev.content !== value || prev.isError !== isError || prev.fullLen !== block._fullLen) {
+        map.set(block.tool_use_id, { content: value, isError, fullLen: block._fullLen })
+        delta = (delta ?? 0) + resultChars(value) - (prev ? resultChars(prev.content) : 0)
       }
     }
   }
-  return mutated
+  return delta
+}
+
+export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[], from = 0): boolean {
+  return foldToolResultDelta(map, entries, from) !== undefined
 }
 
 export function buildToolResultMap(entries: JsonlEntryData[]): ToolResultMap {
@@ -57,9 +82,9 @@ export function buildToolResultMap(entries: JsonlEntryData[]): ToolResultMap {
 interface ToolResultsEntry {
   structureVersion: number
   map: ToolResultMap | undefined
-  /** Σ content length — the vnode-cache invalidation signal. Summed once here
-   *  rather than walked per segment model. */
-  sig: number
+  totalChars: number
+  capped: boolean
+  revision: number
   /** How many entries are already folded in, and the identity of the last one.
    *  A new entries array whose prefix ends in that SAME object is an append, so
    *  only the tail needs folding. Sharing the map across segments removed the
@@ -69,6 +94,7 @@ interface ToolResultsEntry {
   lastEntry: JsonlEntryData | undefined
 }
 
+let nextRevision = 0
 const toolResultsByTab = new Map<string, ToolResultsEntry>()
 /** A couple of live tabs' worth; the rest rebuild on demand. Bounded because
  *  each entry can be tens of MB. */
@@ -90,7 +116,7 @@ function capToolResultMap(map: ToolResultMap, total: number): number {
   if (total <= MAX_TOOL_RESULT_CHARS) return total
   for (const [id, v] of map) {
     if (total <= MAX_TOOL_RESULT_CHARS) break
-    total -= v.content.length
+    total -= resultChars(v.content)
     map.delete(id)
   }
   return total
@@ -114,7 +140,7 @@ export function getToolResults(
   tabId: string,
   currentEntries: JsonlEntryData[],
   structureVersion: number,
-): { map: ToolResultMap | undefined; sig: number } {
+): Pick<ToolResultsEntry, 'map' | 'totalChars' | 'revision'> {
   const hit = toolResultsByTab.get(tabId)
   if (hit && hit.structureVersion === structureVersion) {
     toolResultsByTab.delete(tabId); toolResultsByTab.set(tabId, hit) // refresh LRU
@@ -125,20 +151,16 @@ export function getToolResults(
   // unchanged and only the tail (new committed entries + skipped stubs) needs
   // folding. Anchoring on the last committed entry — not the literal last one —
   // is what makes a streaming boundary (which only swaps the trailing stub) reuse
-  // the map instead of rebuilding it. A reorder/replay/prepend moves the anchor
-  // object and correctly falls back to a full rebuild.
+  // the map instead of rebuilding it. A prepend moves the anchor and is
+  // handled below only when the store verified the old window stayed intact.
   if (hit?.map && hit.builtUpTo > 0 && currentEntries.length >= hit.builtUpTo
     && currentEntries[hit.builtUpTo - 1] === hit.lastEntry) {
-    // Recompute the vnode-cache signal on ANY change, not just a size change:
-    // an overwrite of an existing tool_use_id with different text (a retried
-    // call, or a duplicate record with a fresh uuid) leaves the size the same
-    // but changes the rendered bubble, so a size diff would leave `sig`/`ver`
-    // stale and keep painting the old result.
-    const changed = foldToolResultsInto(hit.map, currentEntries, hit.builtUpTo)
-    if (changed) {
-      let sig = 0
-      hit.map.forEach((v) => { sig += v.content.length })
-      hit.sig = capToolResultMap(hit.map, sig)
+    const delta = foldToolResultDelta(hit.map, currentEntries, hit.builtUpTo)
+    // Zero also means a change: replacing text or flipping isError can cost no characters.
+    if (delta !== undefined) {
+      hit.capped ||= hit.totalChars + delta > MAX_TOOL_RESULT_CHARS
+      hit.totalChars = capToolResultMap(hit.map, hit.totalChars + delta)
+      hit.revision = ++nextRevision
     }
     hit.structureVersion = structureVersion
     const committed = committedCount(currentEntries)
@@ -147,15 +169,30 @@ export function getToolResults(
     toolResultsByTab.delete(tabId); toolResultsByTab.set(tabId, hit)
     return hit
   }
-  const map = currentEntries.length > 0 ? buildToolResultMap(currentEntries) : undefined
-  let sig = 0
-  map?.forEach((v) => { sig += v.content.length })
-  if (map) sig = capToolResultMap(map, sig)
+  // Keep chronological insertion order for eviction, with the latest value
+  // for repeated IDs. A capped cache cannot prove what an older ID replaced.
+  const added = hit?.map && !hit.capped ? prependedSince(tabId, hit.structureVersion, structureVersion) : 0
+  let map: ToolResultMap | undefined = currentEntries.length ? new Map() : undefined
+  let chars = map ? foldToolResultDelta(map, currentEntries, 0, added || currentEntries.length) ?? 0 : 0
+  if (added && map && hit?.map) {
+    chars += hit.totalChars
+    if (!map.size) map = hit.map
+    else {
+      for (const [id, result] of hit.map) {
+        const earlier = map.get(id)
+        if (earlier) chars -= resultChars(earlier.content)
+        map.set(id, result)
+      }
+    }
+  }
+  const totalChars = map ? capToolResultMap(map, chars) : 0
   const committed = committedCount(currentEntries)
   const entry: ToolResultsEntry = {
     structureVersion,
     map,
-    sig,
+    totalChars,
+    capped: totalChars < chars,
+    revision: hit && map === hit.map ? hit.revision : ++nextRevision,
     builtUpTo: committed,
     lastEntry: committed > 0 ? currentEntries[committed - 1] : undefined,
   }

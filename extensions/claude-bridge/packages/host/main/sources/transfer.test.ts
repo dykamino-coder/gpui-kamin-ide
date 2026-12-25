@@ -1,0 +1,179 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { testHome } from './home.test-support'
+import { withSourcesLock } from './lock'
+import { listSource, stateOf, takeFromSource } from './transfer'
+
+const { at, put, text, json, states, keys } = testHome()
+
+/** Every file below a folder with its text. */
+const snapshot = (folder: string): Record<string, string> => Object.fromEntries(
+  fs.readdirSync(at(folder), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name)).map((file) => [file, fs.readFileSync(file, 'utf8')]))
+
+it.each([
+  ['same', 'a', 'a', undefined],
+  ['new', 'a', undefined, undefined],
+  ['both', 'a', 'b', undefined],
+  ['removed', 'a', undefined, { theirs: 'a', ours: 'a' }],
+  ['same', 'a', 'moved', { theirs: 'a', ours: 'moved' }],
+  ['changed', 'b', 'a', { theirs: 'a', ours: 'a' }],
+  ['kept', 'a', 'mine', { theirs: 'a', ours: 'a' }],
+  ['both', 'b', 'mine', { theirs: 'a', ours: 'a' }],
+] as const)('says %s for %s there and %s here', (state, theirs, ours, taken) => {
+  expect(stateOf({ theirs, ours }, taken)).toBe(state)
+})
+
+it('lists what Claude Code has and brings nothing by itself', async () => {
+  put('.claude/skills/review/SKILL.md', '---\ndescription: Reviews a change\n---\nRead it.')
+  put('.claude/commands/git/undo.md', 'Undo the last commit.')
+  put('.claude/agents/tester.md', '---\ndescription: Writes tests\n---')
+  put('.claude/rules/style.md', 'Short lines.')
+  put('.claude/CLAUDE.md', 'Answer in Russian.')
+  const { items, unreadable } = await listSource('claude')
+  expect(items.map(({ key, name, state, description }) => [key, name, state, description])).toEqual([
+    ['skill/review', 'review', 'new', 'Reviews a change'],
+    ['command/git/undo.md', 'git/undo', 'new', 'Undo the last commit.'],
+    ['agent/tester.md', 'tester', 'new', 'Writes tests'],
+    ['rule/style.md', 'style', 'new', 'Short lines.'],
+    ['instructions/CLAUDE.md', 'CLAUDE.md', 'new', 'Answer in Russian.'],
+  ])
+  expect(unreadable).toEqual([])
+  expect(fs.existsSync(at('.kbridge'))).toBe(false)
+})
+
+it('brings the chosen items only and leaves the folder of Claude Code as it was', async () => {
+  put('.claude/skills/review/SKILL.md', 'Read it.')
+  put('.claude/skills/review/scripts/run.sh', 'echo run')
+  put('.claude/skills/other/SKILL.md', 'Other.')
+  const before = snapshot('.claude')
+  const seen: string[] = []
+  expect(await takeFromSource('claude', ['skill/review'], ({ done, total, name }) => seen.push(`${done}/${total} ${name}`)))
+    .toEqual({ brought: ['skill/review'], failed: [] })
+  expect(seen).toEqual(['0/1 review', '1/1 '])
+  expect(text('.kbridge/skills/review/scripts/run.sh')).toBe('echo run')
+  expect(await states()).toEqual({ 'skill review': 'same', 'skill other': 'new' })
+  expect(snapshot('.claude')).toEqual(before)
+  expect(fs.readdirSync(at('.kbridge')).sort()).toEqual(['credentials.json', 'incoming', 'skills', 'sources.json'])
+  expect(fs.readdirSync(at('.kbridge/incoming'))).toEqual([])
+})
+
+it('follows a skill through changes on both sides and its removal', async () => {
+  put('.claude/skills/review/SKILL.md', 'One.')
+  put('.claude/skills/review/old.md', 'Old.')
+  await takeFromSource('claude', ['skill/review'])
+  put('.claude/skills/review/SKILL.md', 'Two.')
+  fs.rmSync(at('.claude/skills/review/old.md'))
+  expect(await states()).toEqual({ 'skill review': 'changed' })
+  await takeFromSource('claude', ['skill/review'])
+  expect(fs.readdirSync(at('.kbridge/skills/review'))).toEqual(['SKILL.md'])
+  put('.kbridge/skills/review/SKILL.md', 'Mine.')
+  expect(await states()).toEqual({ 'skill review': 'kept' })
+  put('.claude/skills/review/SKILL.md', 'Three.')
+  expect(await states()).toEqual({ 'skill review': 'both' })
+  fs.rmSync(at('.kbridge/skills/review'), { recursive: true })
+  expect(await states()).toEqual({ 'skill review': 'removed' })
+  await takeFromSource('claude', ['skill/review'])
+  expect(text('.kbridge/skills/review/SKILL.md')).toBe('Three.')
+})
+
+it('says by name what failed, keeps the rest and Bridge\'s own, and forgets the failure after a retry', async () => {
+  put('.claude/skills/large/SKILL.md', 'There.')
+  put('.claude/settings.json', { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } })
+  put('.kbridge/skills/large/SKILL.md', 'Here.')
+  const full = vi.spyOn(fs.promises, 'statfs').mockResolvedValue({ bavail: 1, bsize: 4096 } as fs.StatsFs)
+  const { brought, failed } = await takeFromSource('claude', await keys())
+  expect(brought).toHaveLength(1)
+  expect(failed).toEqual([{ key: 'skill/large', name: 'large', error: 'Not enough disk space: 1 MB to copy, 1 MB free' }])
+  expect(text('.kbridge/skills/large/SKILL.md')).toBe('Here.')
+  expect((await listSource('claude')).items.find(({ key }) => key === 'skill/large')).toMatchObject({ state: 'both', error: failed[0]!.error })
+  full.mockRestore()
+  await takeFromSource('claude', ['skill/large'])
+  expect((await listSource('claude')).items.find(({ key }) => key === 'skill/large')).not.toHaveProperty('error')
+})
+
+it('names an item that is no longer there', async () => {
+  expect(await takeFromSource('claude', ['skill/gone'])).toEqual({
+    brought: [], failed: [{ key: 'skill/gone', name: 'gone', error: 'It is no longer there.' }] })
+})
+
+it('reports a file it cannot read, without its text, and lists the others', async () => {
+  put('.claude/settings.json', '{ "env": { "TOKEN": "hush" ')
+  put('.claude/rules/style.md', 'Short lines.')
+  const { items, unreadable } = await listSource('claude')
+  expect(items.map(({ key }) => key)).toEqual(['rule/style.md'])
+  expect(unreadable).toEqual([{ file: at('.claude/settings.json'), error: 'Expected a JSON object in settings.json' }])
+})
+
+it('lets one transfer run at a time and takes the place of a holder that died', async () => {
+  put('.claude/rules/a.md', 'A')
+  const order: string[] = []
+  let release = () => {}
+  const first = withSourcesLock(async () => {
+    order.push('first')
+    await new Promise<void>((resolve) => { release = resolve })
+    order.push('first done')
+  })
+  await vi.waitFor(() => expect(order).toEqual(['first']))
+  const second = takeFromSource('claude', ['rule/a.md'], ({ done }) => order.push(`second ${done}`))
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(order).toEqual(['first'])
+  release()
+  await Promise.all([first, second])
+  expect(order).toEqual(['first', 'first done', 'second 0', 'second 1'])
+  put('.kbridge/sources.lock', 'dead')
+  fs.utimesSync(at('.kbridge/sources.lock'), new Date(0), new Date(0))
+  await withSourcesLock(async () => { order.push('third') })
+  expect(order.at(-1)).toBe('third')
+  expect(fs.existsSync(at('.kbridge/sources.lock'))).toBe(false)
+})
+
+it('leaves the lock of another that waited too and was first to remove the dead one', async () => {
+  const lock = '.kbridge/sources.lock'
+  put(lock, 'dead')
+  fs.utimesSync(at(lock), new Date(0), new Date(0))
+  const rename = fs.renameSync
+  // Between the look at the time and the removal the other one gets its lock.
+  const first = vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+    put(lock, 'other')
+    rename(from, to)
+  })
+  let ran = false
+  const mine = withSourcesLock(async () => { ran = true })
+  await vi.waitFor(() => expect(first).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(ran).toBe(false)
+  expect(text(lock)).toBe('other')
+  fs.rmSync(at(lock))
+  await mine
+  expect(ran).toBe(true)
+  expect(fs.readdirSync(at('.kbridge'))).toEqual([])
+})
+
+it('puts back the copy that a killed transfer had taken away, before it clears the rest', async () => {
+  put('.claude/skills/review/SKILL.md', 'There.')
+  put('.claude/rules/a.md', 'A')
+  put('.kbridge/skills/review/SKILL.md', 'Mine.')
+  const rename = fs.promises.rename
+  // The process ends after the first rename: nothing after it runs.
+  const killed = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    if (killed.mock.calls.length > 1) throw new Error('killed')
+    await rename(from, to)
+  })
+  expect((await takeFromSource('claude', ['skill/review'])).failed).toHaveLength(1)
+  killed.mockRestore()
+  expect(fs.existsSync(at('.kbridge/skills/review'))).toBe(false)
+  await takeFromSource('claude', ['rule/a.md'])
+  expect(text('.kbridge/skills/review/SKILL.md')).toBe('Mine.')
+  expect(fs.readdirSync(at('.kbridge/incoming'))).toEqual([])
+})
+
+it('keeps fingerprints only, made with a salt that lies elsewhere', async () => {
+  put('.claude.json', { mcpServers: { docs: { command: 'docs', env: { KEY: 'hush' } } } })
+  await takeFromSource('claude', ['connector/docs'])
+  const kept = text('.kbridge/sources.json')
+  expect(kept).not.toContain('hush')
+  expect(json('.kbridge/credentials.json').sourcesSalt).toMatch(/^[0-9a-f]{32}$/)
+  expect(kept).not.toContain(json('.kbridge/credentials.json').sourcesSalt)
+})

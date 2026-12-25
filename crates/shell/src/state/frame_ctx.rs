@@ -1,6 +1,4 @@
 //! Контекст кадра: что посчитано ДО сборки дерева и нужно ниже по коду.
-//!
-//! Пролог `render` перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::state::model::RootView;
 use gpui::{Context, Window};
@@ -24,6 +22,7 @@ pub(crate) struct FrameCtx {
 
 impl RootView {
     pub(crate) fn frame_ctx(&mut self, window: &mut Window, cx: &mut Context<Self>) -> FrameCtx {
+        self.keep_one_popover();
         let p = self.theme.palette();
         // `:focus-within` у поля поиска логов — панели окна не видят
         let log_filter_focused =
@@ -102,16 +101,19 @@ impl RootView {
             if active_sid != self.ed.editor_tabs_session {
                 if let Some(old) = self.ed.editor_tabs_session.take() {
                     let tabs = std::mem::take(&mut self.ed.editor_tabs);
+                    // Удалённую сессию уже не активировать: её табы и URL
+                    // освобождаются здесь, а не копятся в стэше до выхода.
+                    let keep =
+                        crate::state::session_stash::session_alive(&old, self.sessions.as_ref());
                     // Веб-страница уходит в стэш вместе с табами
-                    if let Some(inp) = &self.browser_input {
-                        let url = inp.read(cx).value().to_string();
-                        if !url.is_empty() {
-                            self.browser_url_stash.insert(old.clone(), url);
-                        }
+                    if keep && let Some(url) = self.page_address.page.clone() {
+                        self.browser_url_stash.insert(old.clone(), url);
                     }
-                    self.ed
-                        .editor_tabs_stash
-                        .insert(old, (tabs, self.ed.editor_active));
+                    if keep {
+                        self.ed
+                            .editor_tabs_stash
+                            .insert(old, (tabs, self.ed.editor_active));
+                    }
                     self.ed.editor_active = 0;
                 }
                 // Подъём набора новой сессии; бут-табы (old=None, непустые)
@@ -122,18 +124,17 @@ impl RootView {
                 {
                     self.ed.editor_tabs = tabs;
                     self.ed.editor_active = act;
+                    // Пока сессия была неактивна, её файлы никто не перечитывал.
+                    let clean = self.ed.editor_tabs.iter().filter(|t| !t.dirty);
+                    self.ed.pending_reload.extend(clean.map(|t| t.path.clone()));
+                    cx.notify();
                 }
                 // Веб новой сессии: восстановить её URL (страницы привязаны
                 // к сессии); нет записи → страница остаётся как была
                 if let Some(sid) = &active_sid
                     && let Some(url) = self.browser_url_stash.get(sid).cloned()
-                    && let Some(inp) = &self.browser_input
                 {
-                    let differs = inp.read(cx).value() != url.as_str();
-                    if differs {
-                        crate::state::input_value::set_value_emit(inp, url.clone(), window, cx);
-                        crate::web::navigate("browser", &url);
-                    }
+                    self.restore_page(url);
                 }
                 self.ed.editor_tabs_session = active_sid;
             }

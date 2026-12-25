@@ -85,9 +85,10 @@ pub(crate) fn defers(c: &Computed, parent: &Computed, under_tf: bool) -> bool {
 
 /// `z-index`: порядок наложения.
 ///
-/// Слоёв в GPUI нет, зато есть отложенная отрисовка с приоритетом — она и
-/// задаёт, что рисуется поверх. Отрицательный `z-index` (под потоком) так не
-/// выражается, поэтому применяем только положительный.
+/// Deferred priority defines paint order. Every lifted box stays in the space
+/// of the scroll node open where it is deferred (`gpui::Deferred::in_scroll_node`):
+/// a viewport-fixed box hangs on the viewport through its anchor node, a box
+/// moving with a scroller moves with that scroller's node.
 ///
 /// `allowed` — снаружи ли мы отложенного поддерева: внутри откладывать нельзя.
 pub(crate) fn layered(
@@ -96,6 +97,7 @@ pub(crate) fn layered(
     parent: &Computed,
     allowed: bool,
     under_tf: bool,
+    cx: &crate::layout::cx::LayoutCx,
 ) -> AnyElement {
     let fixed_to_window =
         c.reset_positioned.position == Some(crate::style::computed::Position::Fixed) && !under_tf;
@@ -118,8 +120,20 @@ pub(crate) fn layered(
     // элемент из потока родителя, а размер окна задаёт его систему координат.
     if fixed_to_window {
         let priority = c.reset_positioned.z_index.unwrap_or(0).max(0) as usize;
-        return gpui::deferred(div().absolute().top_0().left_0().size_full().child(el))
+        let child = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(el)
+            .into_any_element();
+        // Its spatial parent is the scroll node open here, as for any box
+        // lifted in paint order: the build offset already holds that node's
+        // scroll, and the viewport anchor around or inside the box cancels
+        // the root's (`viewport_anchor`), so a wheel step replays it in place.
+        return gpui::deferred(crate::layout::reuse::deferred_layer(child, cx))
             .with_priority(priority)
+            .in_scroll_node()
             .into_any_element();
     }
     match c.reset_positioned.z_index {
@@ -133,8 +147,12 @@ pub(crate) fn layered(
                 cell: cell.clone(),
                 child: el,
             };
+            // The box stays in its scroller's space: lifted above the flow in
+            // paint order only, it moves and clips with that scroller
+            // (`gpui::Deferred::in_scroll_node`), and a wheel step replays it.
             let deferred = gpui::deferred(crate::hooks::IntoHooked::into_hooked(inner))
                 .with_priority(z as usize)
+                .in_scroll_node()
                 .into_any_element();
             let keep = crate::paint::effects::mask::element::MaskKeep {
                 cell,

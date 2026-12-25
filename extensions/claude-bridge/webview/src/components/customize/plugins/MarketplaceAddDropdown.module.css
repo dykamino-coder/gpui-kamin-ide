@@ -19,7 +19,7 @@
   gap: 10px;
   padding: 8px 12px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   border: none;
   background: none;
   width: 100%;

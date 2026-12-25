@@ -85,7 +85,6 @@ async function chromium() {
     try {
       const pg = await ctx.newPage(); await pg.goto('about:blank');
       const cdp = op.trace ? await ctx.newCDPSession(pg) : null;
-      let done = null;
       if (cdp) {
         await traceStart(cdp, op.traceCategories);
         await pg.evaluate(() => console.timeStamp('nav'));
@@ -265,7 +264,7 @@ async function servo() {
   catch (e) { out('READY', { error: String(e && e.stack || e) }); process.exit(2); }
   while (true) {
     const l = await nextLine(); let op;
-    try { op = JSON.parse(l); } catch (e) { continue; }
+    try { op = JSON.parse(l); } catch { continue; }
     if (op.op === 'quit') break;
     if (op.op !== 'page') continue;
     let r;

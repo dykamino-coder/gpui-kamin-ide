@@ -1,0 +1,86 @@
+import {
+  olderPageRequest,
+  type HistoryCursor
+} from '../session/history.js'
+import { transcriptStorage } from './transcript-storage.js'
+import { SOCKET_OPEN } from '../transport/socket.js'
+import type { SentRecord } from '../session/sent-record.js'
+import { isChatStoredEntry } from '../session/chat-stored-entries.js'
+import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
+import { TranscriptMirror } from './transcript-mirror.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+export const MIRROR_PAINT_RECORDS = 200
+
+export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRROR_PAINT_RECORDS, to?: (channel: string, ...args: unknown[]) => void): Promise<number> {
+  this.ensureMirror()
+  const { mirror, conversationId } = this
+  if (!mirror) return 0
+  const stale = () => mirror !== this.mirror || conversationId !== this.conversationId
+  const cursor = await mirror.readCursor()
+  if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
+  const records = await mirror.readTail(maxRecords, isChatStoredEntry)
+  if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
+  this.todos.restoreMirror(records as SentRecord[])
+  if (to) to('jsonl-entries', this.tabId, records)
+  else emitPageEvent(this.window.webContents, 'jsonl-entries', this.tabId, records)
+  return records.length
+}
+
+export function memoryReaches(this: ChatHistoryStore, copyEnd: number): boolean {
+  return this.cachedJsonlEntries.some((entry: { _pos?: unknown }) =>
+    isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
+}
+
+export function ensureMirror(this: ChatHistoryStore): void {
+  const dir = transcriptStorage().cacheDirectory()
+  // While held, the live session is NOT the stored conversation: mirroring it
+  // under the stored id would corrupt that conversation's local copy.
+  if (!dir || !this.conversationId || this.mirror || this.identityHold) return
+  try {
+    const root = transcriptStorage().join(dir, 'transcripts')
+    transcriptStorage().makeDirectory(root)
+    this.mirror = new TranscriptMirror(root, this.conversationId)
+  } catch {
+    this.mirror = null // no local copy this run; the session is unaffected
+  }
+}
+
+export async function getMirrorCursor(this: ChatHistoryStore): Promise<HistoryCursor | null> {
+  this.ensureMirror()
+  const cursor = await this.mirror?.readCursor()
+  return cursor ?? null
+}
+
+export async function readMirrorTail(this: ChatHistoryStore, maxRecords: number): Promise<unknown[]> {
+  this.ensureMirror()
+  const { mirror, conversationId } = this
+  if (!mirror || !(await mirror.readCursor()) || mirror !== this.mirror) return []
+  const rows = await mirror.readTail(maxRecords)
+  return mirror === this.mirror && conversationId === this.conversationId ? rows : []
+}
+
+export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, count: number, range?: HistoryRange): Promise<void> {
+  const fromTs = range?.fromTs ?? '', toTs = range?.toTs ?? ''
+  if (this.ws?.readyState === SOCKET_OPEN) {
+    this.host.sendRaw(olderPageRequest(beforePos, range))
+    return
+  }
+  if (!range) this.ensureMirror()
+  const mirror = this.mirror, conversation = this.conversationId
+  // Offline, an empty page is not the start of the history: the mirror may
+  // not hold that range, or cannot be read. Say so, and the chat asks again.
+  let records: unknown[] = []
+  try {
+    // The local tail has no authoritative compact boundaries.
+    if (!range) records = (await mirror?.readRange(beforePos, count)) ?? []
+  } catch (error) {
+    console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return
+  emitPageEvent(this.window.webContents, 'jsonl:older-page', this.tabId, {
+    beforePos,
+    records,
+    ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
+    fromTs, toTs,
+  })
+}

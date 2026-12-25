@@ -77,15 +77,19 @@ pub(super) fn words(v: &str) -> Option<Vec<(usize, usize)>> {
 
 /// Системное семейство (css-fonts-4 §system-family-name) — его кегль и
 /// семейство на этой платформе. Как Blink `LayoutThemeFontProviderWin`:
-/// `caption`, `icon`, `message-box` — шрифт интерфейса по умолчанию (Arial)
-/// кеглем документа по умолчанию; `menu`, `small-caption`, `status-bar` —
-/// шрифты `NONCLIENTMETRICS` Windows (Segoe UI 9pt).
-fn system_font(word: &str) -> Option<(&'static str, &'static str)> {
-    Some(match word {
-        "caption" | "icon" | "message-box" => ("16px", "Arial"),
-        "menu" | "small-caption" | "status-bar" => ("12px", "\"Segoe UI\""),
+/// `caption`, `icon`, `message-box` use the default UI font (the `sans-serif`
+/// face) at the default document size; `menu`, `small-caption`, `status-bar`
+/// use the system message font (the `system-ui` face, 9pt). The faces come from
+/// the shared generic-family table and are not named here.
+fn system_font(word: &str) -> Option<(&'static str, String)> {
+    use kamin_font_facts::font_facts::{GENERIC_SANS, generic_family};
+    let (size, generic) = match word {
+        "caption" | "icon" | "message-box" => ("16px", "sans-serif"),
+        "menu" | "small-caption" | "status-bar" => ("12px", "system-ui"),
         _ => return None,
-    })
+    };
+    let face = generic_family(generic).unwrap_or(GENERIC_SANS);
+    Some((size, format!("\"{face}\"")))
 }
 
 const WIDTH_CSS3: &[&str] = &[
@@ -120,7 +124,7 @@ pub(super) fn font(value: &str, vcx: Option<ValueCx<'_>>) -> Option<Vec<String>>
         && let Some((size, family)) = system_font(&v.to_ascii_lowercase())
     {
         parts[4] = size.into();
-        parts[6] = family.into();
+        parts[6] = family;
         return Some(parts);
     }
     let (mut style, mut caps, mut weight_set, mut width) = (false, false, false, false);

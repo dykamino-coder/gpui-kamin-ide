@@ -1,0 +1,140 @@
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
+import { PublicationBudget } from './publication-budget'
+import { tokenHash } from '../../sync-namespace'
+import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
+import { homeSyncSettings, withoutDisabled } from './home-sync'
+import { pluginStateChanged } from '../plugins/plugin-state'
+import { explainHomeSyncOnce, reportSyncFailure } from './home-sync-notices'
+
+export interface SyncResult {
+  ok: boolean
+  skipped?: boolean
+  error?: string
+}
+
+interface SyncTarget {
+  /** The token's sync URL: the key of its notices and uploads. */
+  base: string
+  token: string
+  origin: string
+  tokenId: string
+}
+
+export function syncTarget(serverUrl: string, token: string): SyncTarget {
+  const origin = serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
+  const tokenId = tokenHash(token)
+  return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId }
+}
+
+/** A sync route of `target`, authorized by its token, within 10 s. */
+function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'sync.remove', body?: string) {
+  const http = new BridgeHttp(bridgeHttpBase(target.origin), undefined, { timeoutMs: 10_000 })
+  return http.call(route, {
+    params: { tokenId: target.tokenId },
+    headers: { Authorization: `Bearer ${target.token}` },
+    ...(body !== undefined ? { body } : {}),
+  })
+}
+
+const DEBOUNCE_MS = 60_000
+const published = new Map<string, number>()
+const inFlight = new Map<string, Promise<SyncResult>>()
+// A single trailing refresh per scope. Mark it active before collecting
+// files, so a refresh arriving after collection begins queues fresh work.
+const queued = new Set<string>()
+let sweepAt = 0
+
+export function resetSyncTimers(): void {
+  published.clear()
+  sweepAt = 0
+}
+
+/** Ordinary callers join the newest upload. A forced refresh collects files
+ * only after the previous upload settles, even if that upload failed. The
+ * user's choice (home-sync.ts) is read when the files are collected: off sends
+ * no files and keeps the server without a copy (the user scope removes it, so a
+ * removal that failed earlier is retried before a chat starts), and a category
+ * that is off is left out. */
+export function publishSync(
+  target: SyncTarget,
+  request: { force?: boolean } & (
+    | { projectPath?: undefined; collect: (budget: PublicationBudget) => Promise<SyncUserData> }
+    | { projectPath: string; collect: (budget: PublicationBudget) => Promise<SyncProjectData> }
+  ),
+): Promise<SyncResult> {
+  const { collect, projectPath, force } = request
+  const user = projectPath === undefined
+  const url = target.base + (user ? '/user' : '/project')
+  const key = user ? url : `${url}\0${projectPath}`
+  const previous = inFlight.get(key)
+  if (previous && (!force || queued.has(key))) return previous
+  const upload = async (): Promise<SyncResult> => {
+    queued.delete(key)
+    const now = performance.now()
+    // Bound old project paths to two debounce windows during continuous use.
+    if (now >= sweepAt) {
+      for (const [id, time] of published) if (now - time >= DEBOUNCE_MS) published.delete(id)
+      sweepAt = now + DEBOUNCE_MS
+    }
+    const last = published.get(key)
+    if (!force && last !== undefined && now - last < DEBOUNCE_MS) return { ok: true, skipped: true }
+    if (!homeSyncSettings().enabled) return kept(target, user, key, now)
+
+    // If this update fails, an older success must not suppress the retry.
+    published.delete(key)
+    const budget = new PublicationBudget()
+    explainHomeSyncOnce(target.base)
+    const collected = await collect(budget)
+    const { enabled, off } = homeSyncSettings() // it may have changed while collecting
+    if (!enabled) return kept(target, user, key, now)
+    const data = withoutDisabled(collected, off)
+    const scope = user ? 'User' : 'Project'
+    try {
+      const resp = await syncCall(target, user ? 'sync.user' : 'sync.project', budget.serialize(data))
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
+      published.set(key, now)
+      pluginStateChanged('uploaded')
+      return { ok: true }
+    } catch (err) {
+      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  if (force) queued.add(key)
+  const pending = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload()
+  inFlight.set(key, pending)
+  return pending.finally(() => {
+    if (inFlight.get(key) === pending) inFlight.delete(key)
+  })
+}
+
+/** Sync is off: the server keeps no copy. The user scope removes the token's
+ *  snapshots (all its projects included) and the server records the choice. */
+async function kept(target: SyncTarget, user: boolean, key: string, now: number): Promise<SyncResult> {
+  if (!user) return { ok: true, skipped: true }
+  const error = await removeSnapshots(target)
+  if (error) return failure(target, error)
+  published.set(key, now)
+  return { ok: true, skipped: true }
+}
+
+/** Removes the server's copy of the token's uploads; the error text on failure. */
+export async function removeSnapshots(target: SyncTarget): Promise<string | undefined> {
+  try {
+    const response = await syncCall(target, 'sync.remove')
+    if (response.ok) pluginStateChanged('uploaded')
+    return response.ok ? undefined : `the server did not remove its copy: ${response.status}`
+  } catch (error) {
+    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
+/** Settles once every upload already on its way has finished. */
+export async function uploadsSettled(): Promise<void> {
+  await Promise.allSettled([...inFlight.values()])
+}
+
+function failure(target: SyncTarget, error: string): SyncResult {
+  console.log(`[sync] ${error}`)
+  reportSyncFailure(target.base, error)
+  return { ok: false, error }
+}

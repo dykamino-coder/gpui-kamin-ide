@@ -1,6 +1,8 @@
 import type { JSX } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
-import type { ConnectionRefusal } from '../../../shared/types'
+import { timedTooltip } from '../overlays/Tooltip'
+import { failureLabel, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
+import { refusalLabel } from '../../lib/connection-refusal'
+import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
 
 interface ConnectionStatusBadgeProps {
   status: 'connected' | 'connecting' | 'disconnected' | 'error'
@@ -11,7 +13,15 @@ interface ConnectionStatusBadgeProps {
   retryAttempt?: number
   /** Why the server keeps refusing the tab (BR-05B). */
   refusal?: ConnectionRefusal
+  transportFailure?: TransportFailure
+  /** The tab's last workspace upload failed (ConnectionState.workspaceSyncFailed). */
+  syncFailed?: boolean
 }
+
+/** A failed workspace upload does not block sending, so it is a state of the
+ *  connection, not a refusal: the dot turns amber while connected. */
+export const SYNC_FAILED_LABEL =
+  'Workspace sync failed: hooks, skills and commands on the server may be out of date. Retrying automatically; sending still works.'
 
 const COLOR: Record<ConnectionStatusBadgeProps['status'], string> = {
   connected: 'var(--accent-green)',
@@ -36,38 +46,28 @@ export function retryLabel(secondsLeft: number, attempt: number): string {
   return `Reconnecting — ${which}${when}. Retries continue (up to ${String(MAX_BACKOFF_S)}s apart).`
 }
 
-/** What the user is told about a refusal. Client-owned text: the server's own
- *  close reason is never shown (see `closeCode`). */
-export function refusalLabel(refusal: ConnectionRefusal): string {
-  switch (refusal) {
-    case 'session-limit':
-      return 'The Bridge server refused this chat: this token already has the maximum number of sessions. Close another chat to free a slot.'
-  }
-}
-
 /** Compact "traffic-light" status dot — replaces the previous text badge.
  *  The chat title is the dominant chrome of the header now; status reads
  *  as a single 12-px coloured dot with the full label in a tooltip. */
-export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal }: ConnectionStatusBadgeProps): JSX.Element {
+export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed }: ConnectionStatusBadgeProps): JSX.Element {
   const pending = nextRetryAt !== undefined && status !== 'connected'
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!pending) return
-    const id = window.setInterval(() => { tick((n) => n + 1) }, 1000)
-    return () => { window.clearInterval(id) }
-  }, [pending, nextRetryAt])
-
-  const label = status.charAt(0).toUpperCase() + status.slice(1)
-  let tooltip = error ? `${label}: ${error}` : label
-  if (pending) {
-    const left = Math.max(0, Math.ceil((nextRetryAt - Date.now()) / 1000))
-    tooltip = retryLabel(left, retryAttempt ?? 0)
+  const synced = !(syncFailed && status === 'connected')
+  const label = synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
+  const reason = refusal ? refusalLabel(refusal) : transportFailure ? failureLabel(transportFailure) : ''
+  const prefix = reason && status !== 'connected' ? reason + ' ' : ''
+  const countdown = () => {
+    const remaining = Math.max(0, (nextRetryAt ?? 0) - Date.now())
+    const left = Math.ceil(remaining / 1000)
+    return { text: prefix + retryLabel(left, retryAttempt ?? 0), nextMs: remaining ? remaining - (left - 1) * 1000 : 0 }
   }
-  if (refusal && status !== 'connected') tooltip = `${refusalLabel(refusal)} ${tooltip}`
-  const color = COLOR[status]
+  const tooltip = pending ? countdown().text : error && !reason ? `${label}: ${error}` : prefix + label
+  const color = synced ? COLOR[status] : 'var(--accent-yellow)'
   return (
     <span
+      ref={pending ? timedTooltip(countdown) : undefined}
       data-tooltip={tooltip}
+      aria-label={prefix + label}
+      role="img"
       style={`width:12px;height:12px;border-radius:50%;flex-shrink:0;background:${color};box-shadow:0 0 0 3px color-mix(in srgb, ${color} 18%, transparent)`}
     />
   )

@@ -101,7 +101,11 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("GPUI_NO_ERROR_DIALOG", "1");
     }
     let mut instrumentation = kamin_html::host::instrumentation::from_env();
-    instrumentation.scale_factor = Some(1.);
+    // Scale 1 unless KAMIN_FORCE_SCALE asks for another (a fractional
+    // device-pixel scale such as 1.25 for the pure-translation check).
+    instrumentation.scale_factor = Some(instrumentation.scale_factor.unwrap_or(1.));
+    // The journal names the element types that spend request_layout.
+    instrumentation.request_layout = args.why.is_some();
     let (capture, sink) = kamin_html::host::capture::CaptureSession::open();
     let outcome = Rc::new(RefCell::new(None));
     let result = outcome.clone();
@@ -121,6 +125,10 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     startup.mark("gpui_application");
     application.run(move |cx| {
         startup.mark("event_loop_entry");
+        #[cfg(feature = "work-counters")]
+        cx.instrumentation()
+            .request_layout
+            .set_costs(kamin_html::work::style_copy_costs);
         // Как приложение: простой без кадров отдаёт свободную память системе.
         cx.on_idle(
             kamin_alloc::IDLE_RELEASE_DELAY,
@@ -132,6 +140,7 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             let fonts = kamin_html::metrics::FontContext::new(cx.text_system().clone());
             startup.mark("font_context");
             let empty = Document::builder("", BROWSER_CSS).fonts(&fonts).build()?;
+            empty.set_animation_elapsed(args.animation_time(0));
             startup.mark("empty_document");
             let window = cx.open_window(
                 WindowOptions {
@@ -156,6 +165,7 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
                         .expect("Windows GPU readback");
                     let view = cx.new(|_| View {
                         doc: empty,
+                        animation_elapsed: args.animation_time(0),
                         phases: Rc::new(RefCell::new(Phases::default())),
                         viewport: None,
                         step: None,
@@ -217,41 +227,4 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Args, launch};
-
-    #[test]
-    #[ignore = "requires an isolated native desktop and a bounded process launcher"]
-    fn cold_run_exits_after_report() {
-        let directory = std::env::temp_dir().join(format!(
-            "engine-bench-cold-lifecycle-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&directory).expect("create lifecycle fixture directory");
-        let fixture = directory.join("scrolling.html");
-        let mut markup =
-            String::from("<!doctype html><style>body{margin:0}p{margin:1em;padding:1px}</style>");
-        for _ in 0..800 {
-            markup.push_str("<p>A scrolling document with <em>inline text</em> and content.</p>");
-        }
-        std::fs::write(&fixture, markup).expect("write lifecycle fixture");
-        // A private page can exercise this lifecycle without entering the repository.
-        let path = std::env::var_os("ENGINE_BENCH_LIFECYCLE_PAGE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| fixture.clone());
-        let args = Args::parse([
-            path.to_string_lossy().into_owned(),
-            "--mode".into(),
-            "cold".into(),
-            "--runs".into(),
-            "1".into(),
-            "--json".into(),
-        ])
-        .expect("parse lifecycle arguments")
-        .expect("lifecycle arguments");
-        let result = launch(args);
-        std::fs::remove_file(fixture).expect("remove lifecycle fixture");
-        std::fs::remove_dir(directory).expect("remove lifecycle fixture directory");
-        result.expect("complete cold run and return from the native event loop");
-    }
-}
+mod tests;

@@ -12,6 +12,12 @@ type UploadedPixels = (u32, u32, Arc<[u8]>);
 
 // Два уровня делят прежний бюджет 128 МиБ. Быстрый путь не хэширует точки
 // повторно в каждом кадре; ключ удерживает Arc от повторного адреса.
+// IDENTITIES is an index over PIXELS: its values are PIXELS' own images, so
+// their count always includes the sibling cache. With `held_elsewhere` on both
+// levels each kept the other's entries «held» and neither ever evicted (every
+// new raster stayed for the life of the process). Only PIXELS keeps entries a
+// frame holds; this index evicts by its budget, and an evicted identity finds
+// the image again in PIXELS by its bytes.
 static IDENTITIES: BoundedCache<RasterIdentity, Image> =
     BoundedCache::new(64 * MIB, crate::paint::cache::optional_image_bytes)
         .with_key_weight(|key: &RasterIdentity| key.0.bytes.len())
@@ -21,6 +27,7 @@ static IDENTITIES: BoundedCache<RasterIdentity, Image> =
 static PIXELS: BoundedCache<UploadedPixels, Image> =
     BoundedCache::new(64 * MIB, crate::paint::cache::optional_image_bytes)
         .with_key_weight(|key: &UploadedPixels| key.2.len())
+        .with_holders(crate::paint::cache::held_elsewhere)
         .for_paint();
 
 /// An image file for a texture: GPUI gets its size at once, and the pixels are decoded
@@ -84,6 +91,7 @@ fn dense(cpu: &CpuRaster) -> bool {
         && cpu.bytes.len() == cpu.stride * cpu.height as usize
 }
 pub(crate) fn upload(cpu: &Arc<CpuRaster>) -> Image {
+    crate::work::time!(_upload, PaintUploadNs);
     IDENTITIES.get_or_insert_with(RasterIdentity(cpu.clone()), || {
         let ready = if dense(cpu) {
             cpu.clone()

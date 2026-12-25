@@ -4,8 +4,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /** Browser-owned effects. The caller must implement these; no success stubs. */
 export interface WorkspaceEnvironment {
+  notices?: import('@kamin/bridge-host/main/notifications/owned-notices').OwnedNoticeHost
   clipboard: { readText(): Promise<string>; writeText(text: string): Promise<void> }
-  message(level: 'info' | 'warning' | 'error', text: string, actions: string[]): Promise<string | undefined>
+  message(level: 'info' | 'warning' | 'error', text: string, actions: string[], durationMs?: number): Promise<string | undefined>
   pickPaths(options: Record<string, unknown>): Promise<string[] | undefined>
   savePath(options: Record<string, unknown>): Promise<string | undefined>
   openExternal(url: string): Promise<boolean>
@@ -74,6 +75,7 @@ export const env = {
 }
 
 export const window = {
+  [Symbol.for('bridge.humanWaitManaged')]: true,
   showInformationMessage: (text: string, ...actions: string[]) => services().message('info', text, actions),
   showWarningMessage: (text: string, ...actions: string[]) => services().message('warning', text, actions),
   showErrorMessage: (text: string, ...actions: string[]) => services().message('error', text, actions),
@@ -89,6 +91,8 @@ export const window = {
 
 export const commands = {
   async executeCommand(command: string, input: unknown, ..._args: unknown[]) {
+    // No extensions here, so no native language providers: only plugin servers.
+    if (command === '_kaminide.hasLanguageProvider') return false
     if (command === 'revealFileInOS') return services().reveal((input as { fsPath: string }).fsPath)
     if (command.startsWith('kaminBridge.preview.')) {
       const preview = services().preview

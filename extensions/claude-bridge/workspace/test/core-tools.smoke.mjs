@@ -1,16 +1,21 @@
 // Actual shared client handlers with zero pages; synthetic upstream, no model.
 import './linux-browser-only.mjs'
+import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
+import { writeFixture } from '../acceptance/fixture-evidence.mjs'
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { coreToolEvidence } from '../acceptance/core-tool-evidence.mjs'
+import { webFetchFixture } from './fixtures/web-fetch.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 
-test('eleven shared core tools execute and retain results with every browser page closed', { timeout: 90000 }, async t => {
-  const fixture = await previewFixture(t, { conversations: true })
+test('shared core tools execute and retain results with every browser page closed', { timeout: 90000 }, async t => {
+  const web = await webFetchFixture(t)
+  const fixture = await previewFixture(t, { conversations: true, httpProxy: web.proxy })
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const context = await browser.newContext()
@@ -18,16 +23,14 @@ test('eleven shared core tools execute and retain results with every browser pag
     ? route.continue() : route.abort())
   async function open() {
     const page = await context.newPage()
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     return page
   }
   let page = await open()
-  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  await page.evaluate(async cwd => {
+    const bridge = window.kaminBridge
+    await bridge.createTab({ ...await bridge.getConfig(), cwd })
+  }, fixture.root)
   let tab
   const deadline = Date.now() + 20000
   while (!(tab = (await page.evaluate(() => window.kaminBridge.listTabs()))[0])?.conversationId) {
@@ -54,11 +57,39 @@ test('eleven shared core tools execute and retain results with every browser pag
   await evidence.prove('Edit', async () => {
     await tool('Edit', { file_path: target, old_string: 'before', new_string: 'core-edited-marker' })
     assert.equal(await readFile(target, 'utf8'), 'core-edited-marker\nuntouched\n')
+    const file = path.join(fixture.root, 'edits.md')
+    await writeFile(file, 'left | right')
+    await Promise.all(['left', 'right'].map(word =>
+      tool('Edit', { file_path: file, old_string: word, new_string: word.toUpperCase() + '!' })))
+    assert.equal(await readFile(file, 'utf8'), 'LEFT! | RIGHT!')
+  })
+  await evidence.prove('ListWorkspaceSkills', async () => {
+    async function seed(root, description, extra = '') {
+      const dir = path.join(root, '.claude', 'skills', 'sample')
+      await mkdir(dir, { recursive: true })
+      const file = path.join(dir, 'SKILL.md')
+      await writeFile(file, '---\nname: sample\ndescription: ' + description + '\n' + extra + '---\nprivate-skill-body')
+      return file
+    }
+    await seed(path.join(fixture.root, 'home'), 'user fallback')
+    const file = await seed(fixture.root, 'project description')
+    const catalog = JSON.parse(await tool('ListWorkspaceSkills', {}))
+    assert.deepEqual(catalog, { incomplete: false, skills: [
+      { name: 'sample', description: 'project description', source: 'project', file_path: file },
+    ] })
+    assert.match(await tool('Read', { file_path: file }), /private-skill-body/)
+    await seed(fixture.root, 'disabled', 'disable-model-invocation: true\n')
+    assert.deepEqual(JSON.parse(await tool('ListWorkspaceSkills', {})), { skills: [], incomplete: false })
   })
   await evidence.prove('Read', async () => {
     const seeded = path.join(fixture.root, 'seeded.txt')
     await writeFile(seeded, 'independently-seeded-marker\n')
     assert.match(await tool('Read', { file_path: seeded }), /independently-seeded-marker/)
+    const image = path.join(fixture.root, 'pixel.PNG')
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    await writeFile(image, Buffer.from(data, 'base64'))
+    const response = await fixture.tool('Read', { file_path: image })
+    assert.deepEqual(response.result.content, [{ type: 'image', mimeType: 'image/png', data }])
   })
   await evidence.prove('Glob', async () => {
     const found = await tool('Glob', { path: fixture.root, pattern: '*.txt' })
@@ -69,6 +100,26 @@ test('eleven shared core tools execute and retain results with every browser pag
     const found = await tool('Grep', { path: fixture.root, pattern: 'core-edited-marker', glob: '*.txt', output_mode: 'content' })
     assert.match(found, /core\.txt:\s*1:core-edited-marker/)
     assert.doesNotMatch(found, /unrelated text|independently-seeded-marker/)
+  })
+  await evidence.prove('WebFetch', async () => {
+    const page = await tool('WebFetch', { url: web.origin + '/start', allow_http: true, prompt: 'Extract article' })
+    assert.match(page, /Prompt: Extract article/)
+    assert.match(page, /Чтение/)
+    assert.match(page, /Тест \*\*Bridge\*\*/)
+    assert.doesNotMatch(page, /discard-menu|discard-script/)
+    const blocked = await fixture.callTool('WebFetch', { url: web.origin + '/blocked', allow_http: true })
+    assert.equal(blocked.result.isError, true)
+    assert.match(blocked.result.content[0].text, /blocked address \(localhost\)/)
+    assert.deepEqual(web.requests, ['/start', '/article', '/blocked'].map(s => web.origin + s))
+  })
+  await evidence.prove('PowerShell', async () => {
+    const result = await tool('PowerShell', {
+      command: "Write-Output 'вывод 🟢'; [Console]::Error.WriteLine('ошибка 🔵'); Set-Content -LiteralPath 'ответ.txt' -Value 'ответ 🟠' -Encoding utf8NoBOM -NoNewline",
+      timeout: 10000,
+    })
+    assert.match(result, /вывод 🟢/)
+    assert.match(result, /ошибка 🔵/)
+    assert.equal(await readFile(path.join(fixture.root, 'ответ.txt'), 'utf8'), 'ответ 🟠')
   })
   await evidence.prove('Bash', async () => {
     const result = await tool('Bash', { command: `printf core-stdout; printf core-stderr >&2; printf shell-file > '${fixture.root}/shell.txt'`, timeout: 1000 })
@@ -129,17 +180,37 @@ test('eleven shared core tools execute and retain results with every browser pag
     await tool('TodoWrite', { todos: [] })
     assert.equal(await tool('TodoList', {}), 'No todos.')
   })
+  // The temporary workspace owns this repository and every ref in it.
+  const git = (cwd, ...args) => execFileSync('git', args, {
+    cwd, timeout: 5000, encoding: 'utf8', env: { PATH: process.env.PATH, ...homeEnvironment(path.join(fixture.root, 'home')), GIT_CONFIG_NOSYSTEM: '1' },
+  }).trim()
+  const root = fixture.root
+  const linked = path.join(root, '.claude', 'worktrees', 'fixture')
+  await evidence.prove('EnterWorktree', async () => {
+    git(root, 'init', '-q', '-b', 'main')
+    assert.equal(git(root, 'rev-parse', '--show-toplevel'), root)
+    git(root, 'add', '--', 'core.txt')
+    git(root, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture')
+    const result = await tool('EnterWorktree', { name: 'fixture' })
+    assert.ok(result.includes('Created worktree at: ' + linked + '\n'))
+    assert.equal(git(linked, 'branch', '--show-current'), 'worktree/fixture')
+    assert.equal(git(linked, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'HEAD'))
+    await writeFile(target, 'independent edit')
+    assert.equal(await readFile(path.join(linked, 'core.txt'), 'utf8'), 'core-edited-marker\nuntouched\n')
+  })
+  await evidence.prove('ExitWorktree', async () => {
+    assert.equal(await tool('ExitWorktree', { path: linked }), 'Removed worktree: ' + linked)
+    await assert.rejects(stat(linked), { code: 'ENOENT' })
+    assert.equal(git(root, 'worktree', 'list', '--porcelain').split('\n').filter(s => s.startsWith('worktree ')).length, 1)
+    assert.equal(git(root, 'rev-parse', 'refs/heads/worktree/fixture'), git(root, 'rev-parse', 'HEAD'))
+    assert.equal(await readFile(target, 'utf8'), 'independent edit')
+    await writeFile(target, 'core-edited-marker\nuntouched\n')
+  })
   page = await open()
   assert.equal((await page.evaluate(() => window.kaminBridge.listTabs()))[0].id, tab.id)
   const base64 = await page.evaluate(file => window.kaminBridge.readFileAsBase64(file), target)
   assert.equal(base64.ok, true)
   assert.equal(Buffer.from(base64.base64, 'base64').toString(), 'core-edited-marker\nuntouched\n')
   assert.equal(fixture.receivedFrames().filter(frame => ['session:create', 'session:resume'].includes(frame.type)).length, 1)
-  const report = { kind: 'partial-core-tool-execution', upstream: 'synthetic', candidateImageTested: false,
-    source: process.env.BRIDGEWEB_ACC_SOURCE, sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY !== '0',
-    platform: process.platform, browserVersion: browser.version(), checks: evidence.finish() }
-  t.diagnostic(JSON.stringify(report))
-  if (process.env.BRIDGEWEB_ACC_CONTAINER === '1') {
-    await writeFile('/reports/core-tool-checks.json', JSON.stringify(report, null, 2) + '\n', { mode: 0o600 })
-  }
+  await writeFixture(t, browser, 'core-tool', { kind: 'partial-core-tool-execution', checks: evidence.finish() })
 })

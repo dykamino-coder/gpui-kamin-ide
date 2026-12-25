@@ -38,7 +38,6 @@ pub(super) fn leave(
             inline: false,
             tag: p.tag,
             style: p.style.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),
@@ -120,7 +119,24 @@ pub(super) fn leave(
     if p.tag == "details" {
         children = details_content::wrap(children, &p.attrs, rules, vars, me, path, sibs, vcx);
     }
-    let anim = animation_frames(&p.style, frames, vars, p.important.as_ref(), vcx);
+    let mut anim = animation_frames(&p.style, frames, vars, p.important.as_ref(), vcx);
+    // A running transition plays where no keyframe animation does
+    // (`style::animation::transition`), while the element's style lists one
+    // of its properties: one it no longer lists is cancelled (css-transitions-1
+    // §3), whichever path built the box.
+    let listed = |t: &crate::style::animation::transition::Transition| {
+        (p.style.reset_context.transition)
+            .is_some_and(|timing| timing.properties.intersects(t.properties))
+    };
+    if anim.is_none()
+        && let Some(running) = vcx
+            .doc
+            .element_states
+            .transition(node_id)
+            .filter(|t| listed(t))
+    {
+        anim = Some(running.play(&mut p.style));
+    }
     finish_element(
         p.style,
         children,
@@ -129,7 +145,6 @@ pub(super) fn leave(
         anim,
         p.list_item,
         node_id,
-        p.hover,
         p.first_letter,
         p.first_line,
         scroll_pseudos,

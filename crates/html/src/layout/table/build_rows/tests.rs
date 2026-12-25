@@ -43,7 +43,7 @@ fn column_records_retain_elements_beyond_grid_without_paint_probes() {
         a: 1.0,
     });
     let table = anon_element("table", vec![Node::Element(col)]);
-    let cx = crate::layout::cx::LayoutCx::default();
+    let cx = crate::document::bound_cx();
     let mut under = Vec::new();
     let layers = column_bands(&table, 1, &mut under, true, &cx);
     assert_eq!(layers.columns.len(), 3);

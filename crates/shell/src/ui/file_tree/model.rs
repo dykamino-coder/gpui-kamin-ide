@@ -1,10 +1,9 @@
 //! Модель дерева файлов: записи, декорации, состояние, пути.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use kamin_theme::Palette;
 use std::collections::{BTreeSet, HashMap};
 
+#[derive(Clone)]
 pub struct DirEntry {
     pub name: String,
     pub is_dir: bool,
@@ -15,7 +14,7 @@ pub struct Deco {
     pub badge: Option<String>,
     pub color: Option<String>,
     /// `FileDecoration.tooltip` — подсказка строки и бейджа
-    /// (`data-tooltip={deco?.tooltip ?? path}`, ревью ц.14).
+    /// (`data-tooltip={deco?.tooltip ?? path}`).
     pub tooltip: Option<String>,
 }
 /// ThemeColor id → цвет палитры (COLOR_MAP file-decorations.ts 1:1,
@@ -40,14 +39,11 @@ pub fn deco_color(id: &str, p: &Palette) -> kamin_theme::Color {
 #[derive(Default)]
 pub struct TreeState {
     /// Программный скролл дерева (Locate → scroll-to-row).
-    pub scroll: gpui::ScrollHandle,
+    pub scroll: gpui::UniformListScrollHandle,
     pub cache: HashMap<String, Vec<DirEntry>>,
     pub expanded: BTreeSet<String>,
     /// Пути с запрошенным, но не пришедшим листингом → chevron-spinner.
     pub loading: BTreeSet<String>,
-    /// Директории, где юзер раскрыл усечённый листинг («Show N more»).
-    /// Текущий кап детей по директории («Show N more» добавляет шаг).
-    pub child_cap: std::collections::HashMap<String, usize>,
     /// Хост индексирует воркспейс (kamin:index:status) — бейдж в хедере.
     pub indexing: bool,
     /// Мультиселект: выбранные пути (клик = один, Ctrl+клик = toggle).
@@ -60,19 +56,40 @@ pub struct TreeState {
     /// иначе повторный Locate по тому же файлу не перезапускает вспышку).
     pub flash: Option<(String, u64)>,
 }
-/// Кап детей директории до «Show N more» и шаг добавления
-/// (оригинал FileTreeView.tsx: `TREE_CHILD_CAP = 100`, `TREE_CHILD_STEP = 200`).
-pub const DIR_RENDER_CAP: usize = 100;
-pub const DIR_RENDER_STEP: usize = 200;
-/// Текущий кап детей `dir` (база 100 + нажатия «Show N more»).
-pub fn cap_for(tree: &TreeState, dir: &str) -> usize {
-    tree.child_cap.get(dir).copied().unwrap_or(DIR_RENDER_CAP)
+impl TreeState {
+    /// Папка ли `path`. Своего листинга у ни разу не открытой папки нет —
+    /// её вид известен из листинга родителя.
+    pub fn is_dir(&self, path: &str) -> bool {
+        if self.cache.contains_key(path) {
+            return true;
+        }
+        let Some((parent, name)) = path.rsplit_once(['/', '\\']) else {
+            return false;
+        };
+        // У корня диска разделитель — часть имени папки.
+        let same = |dir: &str| same_path(dir.trim_end_matches(['/', '\\']), parent);
+        self.cache
+            .iter()
+            .filter(|(dir, _)| same(dir))
+            .flat_map(|(_, entries)| entries)
+            .any(|entry| entry.is_dir && same_path(&entry.name, name))
+    }
 }
 /// Сравнение путей без учёта регистра и вида слэшей: пути дерева строятся
 /// из листингов хоста, пути табов редактора приходят из его ответов, и
 /// регистр диска у них может отличаться — сравнение «как есть» рвало
-/// выделение (ревью ц.12).
+/// выделение.
 pub fn same_path(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_ascii() && b.is_ascii() {
+        return a.len() == b.len()
+            && a.bytes().zip(b.bytes()).all(|(left, right)| {
+                left.eq_ignore_ascii_case(&right)
+                    || matches!((left, right), (b'/', b'\\') | (b'\\', b'/'))
+            });
+    }
     let norm = |s: &str| s.replace('/', "\\").to_lowercase();
     norm(a) == norm(b)
 }
@@ -84,66 +101,107 @@ pub fn join(dir: &str, name: &str) -> String {
     };
     format!("{dir}{sep}{name}")
 }
-/// Видимый порядок путей — `visibleOrder()` оригинала: обход ровно как в
-/// `rows()`, включая кап уровня. Нужен для Shift-диапазона.
-pub fn visible_order(tree: &TreeState, root: &str) -> Vec<String> {
-    fn walk(tree: &TreeState, dir: &str, out: &mut Vec<String>) {
+/// One line of the tree. The panel draws only the lines in view, so a folder of
+/// any size is listed whole.
+pub enum TreeRow {
+    Root,
+    Entry {
+        entry: DirEntry,
+        path: String,
+        depth: usize,
+        /// The first folder or the first file of its folder.
+        first_of_kind: bool,
+    },
+    /// Stands in for the content of a folder: not listed yet, or empty.
+    Note {
+        text: &'static str,
+        depth: usize,
+    },
+}
+
+/// The open part of the tree, top to bottom.
+pub fn tree_rows(tree: &TreeState, root: &str) -> Vec<TreeRow> {
+    fn walk(tree: &TreeState, dir: &str, depth: usize, out: &mut Vec<TreeRow>) {
         let Some(entries) = tree.cache.get(dir) else {
-            return;
+            let text = "Loading…";
+            return out.push(TreeRow::Note { text, depth });
         };
-        let cap = cap_for(tree, dir);
-        let visible: &[DirEntry] = if entries.len() > cap {
-            &entries[..cap]
-        } else {
-            entries
-        };
-        for e in visible {
-            let path = join(dir, &e.name);
-            out.push(path.clone());
-            if e.is_dir && tree.expanded.contains(&path) {
-                walk(tree, &path, out);
+        if entries.is_empty() {
+            let text = "(empty)";
+            return out.push(TreeRow::Note { text, depth });
+        }
+        let mut seen = [false; 2];
+        for entry in entries {
+            let path = join(dir, &entry.name);
+            let first_of_kind = !std::mem::replace(&mut seen[usize::from(entry.is_dir)], true);
+            let open = (entry.is_dir && tree.expanded.contains(&path)).then(|| path.clone());
+            out.push(TreeRow::Entry {
+                entry: entry.clone(),
+                path,
+                depth,
+                first_of_kind,
+            });
+            if let Some(path) = open {
+                walk(tree, &path, depth + 1, out);
             }
         }
     }
-    let mut out = vec![root.to_string()];
+    let mut out = vec![TreeRow::Root];
     if tree.expanded.contains(root) {
-        walk(tree, root, &mut out);
+        walk(tree, root, 1, &mut out);
     }
     out
 }
-#[allow(clippy::too_many_arguments)]
-/// Индекс строки target в плоском порядке rows() (root row = 0) — для
-/// scroll-to-row в Locate. Повторяет порядок/кап rows().
-pub fn flat_row_index(tree: &TreeState, root: &str, target: &str) -> Option<usize> {
-    fn walk(tree: &TreeState, dir: &str, target: &str, idx: &mut usize) -> Option<usize> {
-        let entries = tree.cache.get(dir)?;
-        let cap = cap_for(tree, dir);
-        let capped = entries.len() > cap;
-        let visible: &[DirEntry] = if capped { &entries[..cap] } else { entries };
-        for e in visible {
-            let path = join(dir, &e.name);
-            *idx += 1;
-            if same_path(&path, target) {
-                return Some(*idx);
-            }
-            if e.is_dir
-                && tree.expanded.contains(&path)
-                && let Some(found) = walk(tree, &path, target, idx)
-            {
-                return Some(found);
-            }
+
+/// Paths of the tree in the order they are shown: a Shift range runs over them.
+pub fn visible_order(tree: &TreeState, root: &str) -> Vec<String> {
+    let path = |row| match row {
+        TreeRow::Root => Some(root.to_string()),
+        TreeRow::Entry { path, .. } => Some(path),
+        TreeRow::Note { .. } => None,
+    };
+    tree_rows(tree, root).into_iter().filter_map(path).collect()
+}
+
+/// The line of a path, for scrolling to it.
+pub fn row_index(tree: &TreeState, root: &str, target: &str) -> Option<usize> {
+    tree_rows(tree, root).iter().position(|row| match row {
+        TreeRow::Root => same_path(root, target),
+        TreeRow::Entry { path, .. } => same_path(path, target),
+        TreeRow::Note { .. } => false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DirEntry, TreeState, row_index, same_path, tree_rows, visible_order};
+
+    #[test]
+    fn a_long_folder_is_listed_whole_and_notes_count_as_lines() {
+        let entry = |name: String, is_dir| DirEntry { name, is_dir };
+        let mut tree = TreeState::default();
+        let mut root = vec![entry("empty".into(), true), entry("new".into(), true)];
+        root.extend((0..5000).map(|n| entry(format!("{n}.txt"), false)));
+        tree.cache.insert(r"C:\ws".into(), root);
+        tree.cache.insert(r"C:\ws\empty".into(), Vec::new());
+        for open in [r"C:\ws", r"C:\ws\empty", r"C:\ws\new"] {
+            tree.expanded.insert(open.into());
         }
-        if capped {
-            *idx += 1; // строка «Show N more»
-        }
-        None
+        // The root, two folders with a note under each, the files.
+        assert_eq!(tree_rows(&tree, r"C:\ws").len(), 5005);
+        assert_eq!(visible_order(&tree, r"C:\ws").len(), 5003);
+        assert_eq!(row_index(&tree, r"C:\ws", r"c:/ws/new"), Some(3));
+        assert_eq!(row_index(&tree, r"C:\ws", r"C:\ws\4999.txt"), Some(5004));
+        assert_eq!(row_index(&tree, r"C:\ws", r"C:\ws\gone"), None);
     }
-    if same_path(root, target) {
-        return Some(0);
+
+    #[test]
+    fn path_comparison_preserves_separators_and_unicode_lowercasing() {
+        assert!(same_path(r"C:\Project\README", "c:/project/readme"));
+        assert!(!same_path("a//b", "a/b"));
+        assert!(!same_path("a/b", "a/bc"));
+        assert!(same_path("K", "k"));
+        assert!(same_path(r"İ\ΟΣ", "i\u{307}/ος"));
+        assert!(!same_path("Straße", "STRASSE"));
     }
-    if !tree.expanded.contains(root) {
-        return None;
-    }
-    let mut idx = 0usize;
-    walk(tree, root, target, &mut idx)
 }

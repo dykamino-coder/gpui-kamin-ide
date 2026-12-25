@@ -40,10 +40,18 @@ pub(crate) struct FontInfo {
 }
 
 mod scene_capture;
+mod canvas;
+mod cover_shape;
 mod frame_capture;
+mod cull;
 mod gpu_wait;
 mod group_region;
 mod group_stage;
+// KaminIDE patch: a path batch works within the pixels its paths reach.
+mod path_pass;
+mod path_target;
+mod effect_targets;
+mod mask_uploads;
 mod gaussian;
 mod group_atlas;
 mod group_batch;
@@ -52,7 +60,7 @@ mod texture_pool;
 mod gpu_memory;
 pub(crate) use gpu_memory::texture_bytes;
 mod shader_identity;
-#[cfg(debug_assertions)]
+#[cfg(any(not(gpui_baked_shaders), all(debug_assertions, test)))]
 mod shader_compilation;
 mod present_gate;
 mod quad_clear;
@@ -126,6 +134,8 @@ pub(crate) struct DirectXRenderer {
     unpresented: bool,
     /// KaminIDE patch: the frame the target keeps and the damage of each buffer (`retained`).
     retained: retained::Retained,
+    /// KaminIDE patch: the GPU copy of the curve table (`corner_clips`).
+    corner_clips: Option<corner_clips::CornerClipBuffer>,
 }
 
 /// KaminIDE patch: ресурсы backdrop blur. Копия бэкбуфера (сэмплить
@@ -169,6 +179,8 @@ struct BlurScratch {
     group_slots: Vec<usize>,
     /// Режим смешивания каждой группы (`mix-blend-mode`).
     group_blend: Vec<u32>,
+    /// KaminIDE patch: sampled live opacity of each group (`PaintGroup::live`).
+    group_alpha: Vec<f32>,
     /// Обрезающий многоугольник каждой группы: вершины парами и их число.
     group_poly: Vec<([[f32; 4]; 4], u32)>,
     /// Маска-изображение каждой группы: SRV плитки, её прямоугольник
@@ -183,7 +195,7 @@ struct BlurScratch {
     group_frags: Vec<Vec<([[f32; 4]; 4], u32)>>,
     /// Текстуры масок по картинке-источнику: заливать пиксели каждый кадр
     /// незачем, картинка неизменна (`ImageId` уникален на содержимое).
-    mask_cache: HashMap<ImageId, [Option<ID3D11ShaderResourceView>; 1]>,
+    mask_cache: mask_uploads::MaskUploads,
 }
 
 struct BlurTexture {
@@ -310,7 +322,7 @@ fn create_mask_texture(
     width: u32,
     height: u32,
     bytes: &[u8],
-) -> Result<[Option<ID3D11ShaderResourceView>; 1]> {
+) -> Result<mask_uploads::MaskUpload> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: width,
         Height: height,
@@ -336,7 +348,7 @@ fn create_mask_texture(
     let texture = texture.unwrap();
     let mut srv = None;
     unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut srv))? };
-    Ok([srv])
+    Ok(mask_uploads::MaskUpload::new(texture, [srv]))
 }
 
 /// KaminIDE patch: один даунсемпл-проход каскада blur (квад на весь dest,
@@ -433,13 +445,18 @@ struct DirectXResources {
     swap_chain: Option<IDXGISwapChain1>,
     /// KaminIDE patch (#76): см. FrameLatencyGate.
     frame_gate: Option<FrameLatencyGate>,
+    /// KaminIDE patch: the frame's canvas (`canvas`): with a swap chain a
+    /// texture of its own, offscreen the target itself.
     render_target: Option<ID3D11Texture2D>,
     render_target_view: Option<ID3D11RenderTargetView>,
+    /// KaminIDE patch: the swap chain's back buffer, which receives the
+    /// canvas's changes before each present (`canvas`).
+    back_buffer: Option<ID3D11Texture2D>,
 
-    // Path intermediate textures (with MSAA)
-    path_intermediate_texture: ID3D11Texture2D,
+    // Path intermediate texture (with MSAA). KaminIDE patch: the path sprites
+    // read its samples (`path_pass`); there is no resolved copy.
     path_intermediate_srv: Option<ID3D11ShaderResourceView>,
-    path_intermediate_msaa_texture: ID3D11Texture2D,
+    path_intermediate_msaa_texture: Option<ID3D11Texture2D>,
     path_intermediate_msaa_view: Option<ID3D11RenderTargetView>,
 
     // Cached viewport
@@ -449,6 +466,7 @@ struct DirectXResources {
 struct DirectXRenderPipelines {
     shadow_pipeline: PipelineState<Shadow>,
     quad_pipeline: PipelineState<Quad>,
+    quad_gradient: analytic_gradient::GradientProgram,
     path_rasterization_pipeline: PipelineState<PathRasterizationSprite>,
     path_sprite_pipeline: PipelineState<PathSprite>,
     underline_pipeline: PipelineState<Underline>,
@@ -537,6 +555,12 @@ impl DirectXRenderer {
         Self::build(hwnd, directx_devices, disable_direct_composition, false)
     }
 
+    /// KaminIDE patch: on WARP, the CPU time a frame comparison may take
+    /// (microseconds). A comparison of a few hundred cells of text costs
+    /// 0.4–1 ms; one of thousands of boxes that ends in a whole redraw costs
+    /// 4 ms and more, more than the strips it could leave unrastered.
+    const SOFTWARE_SHIFT_BUDGET_US: u32 = 2000;
+
     /// KaminIDE patch: the same device, pipelines and render target format
     /// as a window renderer, drawing into a texture instead of a swap chain
     /// back buffer; `present` does nothing.
@@ -556,6 +580,14 @@ impl DirectXRenderer {
 
         let devices = DirectXRendererDevices::new(directx_devices, disable_direct_composition)
             .context("Creating DirectX devices")?;
+        // KaminIDE patch: a frame comparison pays only when it costs less
+        // than the raster it saves. A hardware adapter rasters the window in
+        // less CPU than reading its primitives, so frames keep the damage of
+        // the layer bookkeeping there; WARP rasters on the CPU, so a frame is
+        // compared within a budget and drawn whole past it.
+        let software = unsafe { devices.adapter.GetDesc1() }
+            .is_ok_and(|desc| (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0);
+        gpui::set_shift_budget_us(if software { Self::SOFTWARE_SHIFT_BUDGET_US } else { 0 });
         let atlas = Arc::new(DirectXAtlas::new(&devices.device, &devices.device_context));
 
         let resources = if offscreen {
@@ -593,6 +625,7 @@ impl DirectXRenderer {
             font_info: Self::get_font_info(),
             blur: BlurScratch::default(),
             gpu_timer: batch_cost::GpuTimer::new(directx_devices.instrumentation.clone()),
+            corner_clips: None,
             capture: None,
             timing_main: false,
             layer_cache: Default::default(),
@@ -706,22 +739,25 @@ impl DirectXRenderer {
         // (замер diag.log юзера: «презент 397-911 мс»/с) — корень задержки
         // ввода ~1.5с на слабой машине.
         // KaminIDE patch: an offscreen target is complete once drawn.
-        let Some(swap_chain) = &self.resources.as_ref().expect("resources missing").swap_chain
+        let Some(swap_chain) = self.resources.as_ref().expect("resources missing").swap_chain.clone()
         else {
             self.unpresented = false;
             return Ok(());
         };
+        // KaminIDE patch (canvas.rs): the buffer takes what it lacks from the canvas.
+        let copied = self.copy_to_back_buffer()?;
         // KaminIDE patch (BR-31A): never wait inside Present. While the GPU
         // or the compositor is behind, a plain Present blocked the UI thread
         // for about 1 s per frame and webview pulls waited behind it. A frame
         // that cannot be queued now is dropped, and the next paint presents.
         let started = std::time::Instant::now();
-        let result = unsafe { swap_chain.Present(0, DXGI_PRESENT_DO_NOT_WAIT) };
+        let result = present_gate::present_dirty(&swap_chain, copied, (self.width, self.height));
         present_gate::count_present_call(started.elapsed());
         let shown = present_gate::frame_shown(result)?;
         if result == windows::Win32::Foundation::DXGI_STATUS_OCCLUDED {
-            // KaminIDE patch: whether the chain took a buffer is unknown.
-            self.forget_frames();
+            // KaminIDE patch: whether the chain took a buffer is unknown; the
+            // canvas still holds the frame.
+            self.forget_buffers();
         }
         if shown {
             // KaminIDE patch (retained.rs): the next frame draws into the next buffer.
@@ -816,9 +852,10 @@ impl DirectXRenderer {
         // A frame the target and the screen already show is neither drawn nor
         // presented, and takes nothing from the latency gate.
         let plan = self.plan_frame(scene, background_appearance);
-        self.count_plan(&plan);
+        self.count_plan(&plan, scene.frame_shift_miss(), scene.frame_shift_stats());
         let keep = matches!(plan, retained::Plan::Keep);
         if keep {
+            self.release_unused_effect_targets(scene);
             // KaminIDE patch (group_cache.rs): the kept frame's groups own the images now.
             self.carry_kept_groups(scene);
         }
@@ -848,12 +885,16 @@ impl DirectXRenderer {
             self.drop_frame();
             return Ok(());
         }
-        let drawn = match plan {
+        let drawn = match &plan {
             retained::Plan::Keep => Ok(()),
             retained::Plan::Full => self.render(scene, background_appearance, None),
             retained::Plan::Within(region) => {
-                self.render(scene, background_appearance, Some(region))
+                self.render(scene, background_appearance, Some(slice::from_ref(region)))
             }
+            // KaminIDE patch (canvas.rs): the last frame moved, then the rest.
+            retained::Plan::Shift { delta, copy, redraw } => self
+                .move_canvas(*delta, *copy)
+                .and_then(|()| self.render(scene, background_appearance, Some(redraw))),
         };
         if let Err(e) = drawn {
             self.forget_frames();
@@ -861,11 +902,7 @@ impl DirectXRenderer {
         }
         // KaminIDE patch: stand-only check against a whole redraw (`damage_audit`).
         if damage_audit::enabled() && !keep {
-            let within = match plan {
-                retained::Plan::Within(region) => Some(region),
-                _ => None,
-            };
-            if let Err(e) = self.audit_frame(scene, background_appearance, within) {
+            if let Err(e) = self.audit_frame(scene, background_appearance, &plan) {
                 log::warn!("damage audit failed: {e}");
             }
         }
@@ -885,15 +922,18 @@ impl DirectXRenderer {
     /// instead), so the two cannot drift.
     ///
     /// KaminIDE patch: with `within`, the target keeps the last frame and only
-    /// that rectangle is cleared and drawn (scissor, `retained.rs`); groups
-    /// whose composite cannot reach it are not drawn.
+    /// those rectangles are cleared and drawn (scissor, `retained.rs`), one
+    /// after another from the instances uploaded once; groups whose composite
+    /// cannot reach their bounds are not drawn.
     fn render(
         &mut self,
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
-        within: Option<Region>,
+        within: Option<&[Region]>,
     ) -> Result<()> {
         self.ensure_drawable_resources()?;
+        self.release_unused_path_target(scene);
+        self.release_unused_effect_targets(scene);
         self.backdrop = backdrop::opaque_backdrop(scene, self.width, self.height);
         self.backdrop_pending = self.backdrop.is_some();
         self.layer_cache.begin_frame();
@@ -902,12 +942,18 @@ impl DirectXRenderer {
             _ => [0.0f32; 4],
         };
         self.pre_draw(&clear_color, within.is_none())?;
+        // KaminIDE patch: the curve table every primitive of the frame names.
+        self.bind_corner_clips()?;
         // KaminIDE patch: pre_draw wrote the frame parameters for the viewport size.
         let viewport = self.res().viewport;
         self.blur.frame_globals = Some([viewport.Width, viewport.Height]);
         let (device, ctx) = (self.dev().device.clone(), self.dev().device_context.clone());
         self.gpu_timer.begin(&device, &ctx);
-        let needed = within.map(|r| scene.groups_needed([r.x, r.y, r.width, r.height]));
+        let bounds = within.and_then(|rects| rects.iter().copied().reduce(|a, b| a.union(b)));
+        let needed = within.map(|_| match bounds {
+            Some(r) => scene.groups_needed([r.x, r.y, r.width, r.height]),
+            None => vec![false; scene.groups.len()],
+        });
         log::debug!(
             target: "gpui::frame",
             "plan within {within:?} groups {} needed {:?}",
@@ -930,26 +976,13 @@ impl DirectXRenderer {
                 .device_context
                 .OMSetRenderTargets(Some(slice::from_ref(&self.res().render_target_view)), None);
         }
-        // KaminIDE patch: the scissor goes on only now: the group passes and
-        // their blurs write other targets in their own coordinates.
-        let restore = match within {
-            Some(region) => {
-                let state = self.begin_scissor(region)?;
-                let clear = *self.backdrop.as_ref().unwrap_or(&clear_color);
-                self.clear_frame(clear)?;
-                Some(state)
-            }
-            None => None,
-        };
         self.gpu_timer.instrumentation.batches.quad_detail(&scene.quads);
         self.timing_main = true;
-        self.blur.frame_within = within;
-        let drawn = self.draw_scene(scene);
-        self.blur.frame_within = None;
+        let drawn = match within {
+            None => self.draw_scene(scene),
+            Some(rects) => self.draw_scene_within(scene, rects, clear_color),
+        };
         self.timing_main = false;
-        if let Some(state) = restore {
-            unsafe { ctx.RSSetState(&state) };
-        }
         self.gpu_timer.end(&ctx);
         drawn
     }
@@ -986,18 +1019,27 @@ impl DirectXRenderer {
                 self.draw_layer(scene, index)?;
                 continue;
             }
-            let cost = self.timing_main.then(|| batch_area(scene, &batch));
+            // A composite writes only its frame region (`composite_region`:
+            // the projected footprint within the clip), not its whole mask.
+            let cost = self.timing_main.then(|| match &batch {
+                PrimitiveBatch::Surfaces(r) => {
+                    let written = scene.surfaces[r.clone()].iter().map(|s| {
+                        let g = self.composite_region(s);
+                        f64::from(g.width) * f64::from(g.height)
+                    });
+                    (7, r.len(), written.sum())
+                }
+                _ => batch_area(scene, &batch),
+            });
             let _annotation = annotation
                 .as_ref()
                 .map(|annotation| Annotation::new(annotation, HSTRING::from(batch.label())));
             match batch {
                 PrimitiveBatch::Shadows(range) => self.draw_shadows(b[0] + range.start, range.len()),
-                PrimitiveBatch::Quads(range) => self.draw_quads(b[1] + range.start, range.len()),
-                PrimitiveBatch::Paths(range) => {
-                    let paths = &scene.paths[range];
-                    self.draw_paths_to_intermediate(paths)?;
-                    self.draw_paths_from_intermediate(paths)
+                PrimitiveBatch::Quads(range) => {
+                    self.draw_quads(&scene.quads[range.clone()], b[1] + range.start)
                 }
+                PrimitiveBatch::Paths(range) => self.draw_paths(&scene.paths[range]),
                 PrimitiveBatch::Underlines(range) => self.draw_underlines(b[2] + range.start, range.len()),
                 PrimitiveBatch::MonochromeSprites { texture_id, range } => {
                     self.draw_monochrome_sprites(texture_id, b[3] + range.start, range.len())
@@ -1047,6 +1089,7 @@ impl DirectXRenderer {
             self.blur.group_regions.clear();
             self.blur.group_slots.clear();
             self.blur.group_blend.clear();
+            self.blur.group_alpha.clear();
             self.blur.group_poly.clear();
             self.blur.group_mask.clear();
             self.blur.group_clip.clear();
@@ -1065,22 +1108,18 @@ impl DirectXRenderer {
         self.clear_group_stage()?;
         self.blur.group_slots.clear();
         self.blur.group_blend.clear();
+        self.blur.group_alpha.clear();
         self.blur.group_poly.clear();
         self.blur.group_mask.clear();
         self.blur.group_clip.clear();
         self.blur.group_proj.clear();
         self.blur.group_frags.clear();
-        // Кэш текстур масок не растёт без предела: смена страницы рождает
-        // новые `ImageId`, старые записи никому не нужны.
-        if self.blur.mask_cache.len() > 64 {
-            self.blur.mask_cache.clear();
-        }
-
         // KaminIDE patch: per-group composite data first (nested composites of an
         // outer group read it while the outer group is drawn).
         for (i, group) in scene.groups.iter().enumerate() {
             self.blur.group_slots.push(i);
             self.blur.group_blend.push(group.blend);
+            self.blur.group_alpha.push(group.live.as_ref().map_or(1.0, |live| live.opacity()));
             let mut poly = [[0.0f32; 4]; 4];
             for (i, point) in group.polygon.iter().take(8).enumerate() {
                 poly[i / 2][(i % 2) * 2] = point.x.0;
@@ -1094,15 +1133,19 @@ impl DirectXRenderer {
                         | if group.polygon_inverse { 16 } else { 0 },
                 ));
             self.blur.group_proj.push(match group.projection {
-                Some(h) => [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], 0.0], [h[6], h[7], h[8], 1.0]],
+                // proj[1][3]: a live group, sampled bilinearly (shaders.hlsl).
+                Some(h) => {
+                    let live = if group.live.is_some() { 1.0 } else { 0.0 };
+                    [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], live], [h[6], h[7], h[8], 1.0]]
+                }
                 None => [[0.0; 4]; 3],
             });
             self.blur
                 .group_frags
                 .push(group.fragments.iter().map(|f| pack_poly(f)).collect());
             let mask = group.mask.as_ref().and_then(|img| {
-                let srv = match self.blur.mask_cache.get(&img.id) {
-                    Some(srv) => srv.clone(),
+                let srv = match self.blur.mask_cache.get(img.id) {
+                    Some(srv) => srv,
                     None => {
                         let size = img.size(0);
                         let (mw, mh) = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
@@ -1110,9 +1153,13 @@ impl DirectXRenderer {
                         if bytes.len() < (mw * mh * 4) as usize {
                             return None;
                         }
-                        let srv = create_mask_texture(&device, mw, mh, bytes).log_err()?;
-                        self.blur.mask_cache.insert(img.id, srv.clone());
-                        srv
+                        let upload = create_mask_texture(&device, mw, mh, bytes).log_err()?;
+                        if self.gpu_timer.instrumentation.config().gpu_timing {
+                            self.gpu_timer.instrumentation.batches.mask_uploaded(
+                                gpu_memory::texture_bytes(&upload.texture),
+                            );
+                        }
+                        self.blur.mask_cache.insert(img.id, upload)
                     }
                 };
                 Some((
@@ -1546,12 +1593,15 @@ impl DirectXRenderer {
         recreate: impl FnOnce(&mut DirectXResources, &DirectXRendererDevices) -> Result<()>,
     ) -> Result<()> {
         // KaminIDE patch: recreated buffers hold no known frame (`retained.rs`).
-        self.forget_frames();
+        self.forget_target();
+        self.release_path_target();
         let devices = self.devices.as_ref().context("devices missing")?;
         unsafe { devices.device_context.OMSetRenderTargets(None, None) };
         let resources = self.resources.as_mut().context("resources missing")?;
         resources.render_target.take();
         resources.render_target_view.take();
+        // KaminIDE patch: ResizeBuffers needs every reference to the buffers released.
+        resources.back_buffer.take();
         recreate(resources, devices)?;
 
         unsafe {
@@ -1574,6 +1624,8 @@ impl DirectXRenderer {
             )?;
         }
 
+        self.pipelines.quad_pipeline.upload_gradients(
+            &devices.device, &devices.device_context, &scene.gradient_data())?;
         if !scene.quads.is_empty() {
             self.pipelines.quad_pipeline.update_buffer(
                 &devices.device,
@@ -1633,145 +1685,40 @@ impl DirectXRenderer {
         )
     }
 
-    fn draw_quads(&mut self, start: usize, len: usize) -> Result<()> {
+    /// `quads` are the batch's instances, uploaded at `start` of the quad buffer.
+    fn draw_quads(&mut self, quads: &[Quad], start: usize) -> Result<()> {
         // KaminIDE patch: фон окна уже лёг очисткой кадра (`backdrop`). Буферы
         // групп очищаются прозрачным — там первый квад рисуется как есть.
         let skip = start == 0 && self.backdrop_pending && self.group_target.is_none();
         if self.group_target.is_none() {
             self.backdrop_pending = false;
         }
-        let (start, len) = if skip { (1, len.saturating_sub(1)) } else { (start, len) };
-        if len == 0 {
-            return Ok(());
-        }
+        let (quads, start) = if skip { (quads.get(1..).unwrap_or_default(), 1) } else { (quads, start) };
+        let premultiplied = if quads.iter().any(|q| q.ellipse.on != 0) { Some(self.premultiplied_blend()?) } else { None };
         let devices = self.devices.as_ref().context("devices missing")?;
-        self.pipelines.quad_pipeline.draw_range(
-            &devices.device_context,
-            self.globals
-                .batch_params_buffer
-                .as_ref()
-                .context("batch params buffer missing")?,
-            start as u32,
-            len as u32,
-        )
-    }
-
-    fn draw_paths_to_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
-        if paths.is_empty() {
-            return Ok(());
-        }
-
-        let devices = self.devices.as_ref().context("devices missing")?;
-        let resources = self.resources.as_ref().context("resources missing")?;
-        // KaminIDE patch: промежуточный буфер путей остаётся размером с кадр.
-        unsafe {
-            devices
-                .device_context
-                .RSSetViewports(Some(slice::from_ref(&resources.viewport)));
-        }
-        // Clear intermediate MSAA texture
-        unsafe {
-            devices.device_context.ClearRenderTargetView(
-                resources.path_intermediate_msaa_view.as_ref().unwrap(),
-                &[0.0; 4],
-            );
-            // Set intermediate MSAA texture as render target
-            devices.device_context.OMSetRenderTargets(
-                Some(slice::from_ref(&resources.path_intermediate_msaa_view)),
-                None,
-            );
-        }
-
-        // Collect all vertices and sprites for a single draw call
-        let mut vertices = Vec::new();
-
-        for path in paths {
-            vertices.extend(path.vertices.iter().map(|v| PathRasterizationSprite {
-                xy_position: v.xy_position,
-                st_position: v.st_position,
-                color: path.color,
-                bounds: path.clipped_bounds(),
-                color_bounds: path.color_mapping.map_or(path.clipped_bounds(), |m| m.0),
-                color_transform: path.color_mapping.map_or(TransformationMatrix::unit(), |m| m.1),
-            }));
-        }
-
-        self.pipelines.path_rasterization_pipeline.update_buffer(
-            &devices.device,
-            &devices.device_context,
-            &vertices,
-        )?;
-
-        self.pipelines.path_rasterization_pipeline.draw(
-            &devices.device_context,
-            D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
-            vertices.len() as u32,
-            1,
-        )?;
-
-        // Resolve MSAA to non-MSAA intermediate texture
-        unsafe {
-            devices.device_context.ResolveSubresource(
-                &resources.path_intermediate_texture,
-                0,
-                &resources.path_intermediate_msaa_texture,
-                0,
-                RENDER_TARGET_FORMAT,
-            );
-            // Restore main render target
-            devices
-                .device_context
-                .OMSetRenderTargets(Some(self.current_target()), None);
-            devices
-                .device_context
-                .RSSetViewports(Some(slice::from_ref(&self.res().viewport)));
-        }
-
-        Ok(())
-    }
-
-    fn draw_paths_from_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
-        let Some(first_path) = paths.first() else {
-            return Ok(());
-        };
-
-        // When copying paths from the intermediate texture to the drawable,
-        // each pixel must only be copied once, in case of transparent paths.
-        //
-        // If all paths have the same draw order, then their bounds are all
-        // disjoint, so we can copy each path's bounds individually. If this
-        // batch combines different draw orders, we perform a single copy
-        // for a minimal spanning rect.
-        let sprites = if paths.last().unwrap().order == first_path.order {
-            paths
-                .iter()
-                .map(|path| PathSprite {
-                    bounds: path.clipped_bounds(),
-                })
-                .collect::<Vec<_>>()
-        } else {
-            let mut bounds = first_path.clipped_bounds();
-            for path in paths.iter().skip(1) {
-                bounds = bounds.union(&path.clipped_bounds());
+        let params = self
+            .globals
+            .batch_params_buffer
+            .as_ref()
+            .context("batch params buffer missing")?;
+        let pipeline = &self.pipelines.quad_pipeline;
+        for (analytic, elliptical, first, len) in analytic_gradient::program_runs(quads, start) {
+            let blend = premultiplied.as_ref().filter(|_| elliptical).unwrap_or(&pipeline.blend_state);
+            if analytic {
+                pipeline.bind_gradients(&devices.device_context);
+                pipeline.draw_range_blended(
+                    &devices.device_context,
+                    params,
+                    first as u32,
+                    len as u32,
+                    self.pipelines.quad_gradient.fragment(&devices.device)?,
+                    blend,
+                )?;
+            } else {
+                pipeline.draw_range_blended(&devices.device_context, params, first as u32, len as u32, &pipeline.fragment, blend)?;
             }
-            vec![PathSprite { bounds }]
-        };
-
-        let devices = self.devices.as_ref().context("devices missing")?;
-        let resources = self.resources.as_ref().context("resources missing")?;
-        self.pipelines.path_sprite_pipeline.update_buffer(
-            &devices.device,
-            &devices.device_context,
-            &sprites,
-        )?;
-
-        // Draw the sprites with the path texture
-        self.pipelines.path_sprite_pipeline.draw_with_texture(
-            &devices.device_context,
-            slice::from_ref(&resources.path_intermediate_srv),
-            slice::from_ref(&self.globals.sampler),
-            sprites.len() as u32,
-        )
+        }
+        Ok(())
     }
 
     fn draw_underlines(&mut self, start: usize, len: usize) -> Result<()> {
@@ -2223,6 +2170,7 @@ impl DirectXRenderer {
         let place = *self.blur.group_place.get(slot)?;
         self.blur.groups.get(place.page)?;
         let blend_mode = self.blur.group_blend.get(g).copied().unwrap_or(0);
+        let alpha = self.blur.group_alpha.get(g).copied().unwrap_or(1.0);
         let (poly, poly_count) = self
             .blur
             .group_poly
@@ -2247,7 +2195,7 @@ impl DirectXRenderer {
         }
         let mask_clip = self.blur.group_clip.get(g).copied().unwrap_or([0.0; 4]);
         let (vw, vh) = (self.width as f32, self.height as f32);
-        let quad = BlurQuad {
+        let mut quad = BlurQuad {
             bounds: [
                 s.bounds.origin.x.0,
                 s.bounds.origin.y.0,
@@ -2271,7 +2219,7 @@ impl DirectXRenderer {
             src_scale: [s.bounds.size.width.0 / vw, s.bounds.size.height.0 / vh],
             texel: [1.0 / vw, 1.0 / vh],
             blur_pass: 3.0,
-            pad: s.opacity,
+            pad: s.opacity * alpha,
             blend_mode,
             poly_count,
             pad2: [0.0, 0.0],
@@ -2282,6 +2230,7 @@ impl DirectXRenderer {
             source_rect: self.blur.group_regions[slot].floats(),
             backdrop_rect: [0.0; 4],
         };
+        group_region::narrow_composite(&mut quad, vw, vh);
         Some((quad, place.page))
     }
     pub(crate) fn gpu_specs(&self) -> Result<GpuSpecs> {
@@ -2366,9 +2315,8 @@ impl DirectXResources {
         };
 
         let (
-            render_target,
+            (render_target, back_buffer),
             render_target_view,
-            path_intermediate_texture,
             path_intermediate_srv,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
@@ -2381,7 +2329,7 @@ impl DirectXResources {
             frame_gate,
             render_target: Some(render_target),
             render_target_view,
-            path_intermediate_texture,
+            back_buffer,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
             path_intermediate_srv,
@@ -2393,9 +2341,8 @@ impl DirectXResources {
     /// buffer: same format, size and single sample, no frame latency gate.
     pub fn new_offscreen(devices: &DirectXRendererDevices, width: u32, height: u32) -> Result<Self> {
         let (
-            render_target,
+            (render_target, back_buffer),
             render_target_view,
-            path_intermediate_texture,
             path_intermediate_srv,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
@@ -2407,7 +2354,7 @@ impl DirectXResources {
             frame_gate: None,
             render_target: Some(render_target),
             render_target_view,
-            path_intermediate_texture,
+            back_buffer,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
             path_intermediate_srv,
@@ -2428,9 +2375,8 @@ impl DirectXResources {
         height: u32,
     ) -> Result<()> {
         let (
-            render_target,
+            (render_target, back_buffer),
             render_target_view,
-            path_intermediate_texture,
             path_intermediate_srv,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
@@ -2438,7 +2384,7 @@ impl DirectXResources {
         ) = create_resources(devices, self.swap_chain.as_ref(), width, height)?;
         self.render_target = Some(render_target);
         self.render_target_view = render_target_view;
-        self.path_intermediate_texture = path_intermediate_texture;
+        self.back_buffer = back_buffer;
         self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
         self.path_intermediate_msaa_view = path_intermediate_msaa_view;
         self.path_intermediate_srv = path_intermediate_srv;
@@ -2463,6 +2409,7 @@ impl DirectXRenderPipelines {
             64,
             create_blend_state(device)?,
         )?;
+        let quad_gradient = analytic_gradient::GradientProgram::new()?;
         let path_rasterization_pipeline = PipelineState::new(
             device,
             "path_rasterization_pipeline",
@@ -2532,6 +2479,7 @@ impl DirectXRenderPipelines {
             group_tiles_pipeline,
             shadow_pipeline,
             quad_pipeline,
+            quad_gradient,
             path_rasterization_pipeline,
             path_sprite_pipeline,
             underline_pipeline,
@@ -2642,6 +2590,7 @@ const _: () = assert!(std::mem::size_of::<BatchParams>() == 16);
 
 struct PipelineState<T> {
     label: &'static str,
+    gradients: Option<analytic_gradient::GradientBuffers>,
     // KaminIDE patch: идентичность исполняемых DXBC chunks, без debug paths.
     shader_executables: [String; 2],
     vertex: ID3D11VertexShader,
@@ -2785,6 +2734,39 @@ impl<T> PipelineState<T> {
         first_instance: u32,
         instance_count: u32,
     ) -> Result<()> {
+        self.draw_range_with_program(
+            device_context,
+            batch_params_buffer,
+            first_instance,
+            instance_count,
+            &self.fragment,
+        )
+    }
+
+    /// KaminIDE patch: the instance range drawn by another pixel program over
+    /// the same instance buffer (analytic-gradient quads).
+    fn draw_range_with_program(
+        &self,
+        device_context: &ID3D11DeviceContext,
+        batch_params_buffer: &ID3D11Buffer,
+        first_instance: u32,
+        instance_count: u32,
+        fragment: &ID3D11PixelShader,
+    ) -> Result<()> {
+        self.draw_range_blended(device_context, batch_params_buffer, first_instance, instance_count, fragment, &self.blend_state)
+    }
+
+    /// KaminIDE patch: the instance range drawn by `fragment` through
+    /// `blend` (quads with elliptical corners blend premultiplied colour).
+    fn draw_range_blended(
+        &self,
+        device_context: &ID3D11DeviceContext,
+        batch_params_buffer: &ID3D11Buffer,
+        first_instance: u32,
+        instance_count: u32,
+        fragment: &ID3D11PixelShader,
+        blend: &ID3D11BlendState,
+    ) -> Result<()> {
         anyhow::ensure!(
             first_instance as usize + instance_count as usize <= self.buffer_size,
             "DirectX instance range exceeds the {} buffer",
@@ -2796,8 +2778,8 @@ impl<T> PipelineState<T> {
             slice::from_ref(&self.view),
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
             &self.vertex,
-            &self.fragment,
-            &self.blend_state,
+            fragment,
+            blend,
         );
         unsafe {
             device_context.DrawInstanced(4, instance_count, 0, 0);
@@ -2847,6 +2829,8 @@ struct PathRasterizationSprite {
     bounds: Bounds<ScaledPixels>,
     color_bounds: Bounds<ScaledPixels>,
     color_transform: TransformationMatrix,
+    /// KaminIDE patch: the path's rounded clip, its curve node (`gpui::CurveId`).
+    corner_clip: gpui::CurveId,
 }
 
 #[derive(Clone, Copy)]
@@ -2857,6 +2841,7 @@ struct PathSprite {
 
 impl Drop for DirectXRenderer {
     fn drop(&mut self) {
+        self.release_path_target();
         #[cfg(debug_assertions)]
         if let Some(devices) = &self.devices {
             report_live_objects(&devices.device).ok();
@@ -2935,22 +2920,24 @@ fn create_resources(
     width: u32,
     height: u32,
 ) -> Result<(
-    ID3D11Texture2D,
+    (ID3D11Texture2D, Option<ID3D11Texture2D>),
     Option<ID3D11RenderTargetView>,
-    ID3D11Texture2D,
     Option<ID3D11ShaderResourceView>,
-    ID3D11Texture2D,
+    Option<ID3D11Texture2D>,
     Option<ID3D11RenderTargetView>,
     D3D11_VIEWPORT,
 )> {
-    let (render_target, render_target_view) = match swap_chain {
-        Some(swap_chain) => create_render_target_and_its_view(swap_chain, &devices.device)?,
-        None => create_offscreen_target_and_its_view(&devices.device, width, height)?,
+    // KaminIDE patch: the frame is drawn into a canvas of its own and copied
+    // into the back buffer before present (`canvas`).
+    let (render_target, render_target_view) = create_offscreen_target_and_its_view(&devices.device, width, height)?;
+    let back_buffer = match swap_chain {
+        Some(swap_chain) => Some(unsafe { swap_chain.GetBuffer::<ID3D11Texture2D>(0) }?),
+        None => None,
     };
-    let (path_intermediate_texture, path_intermediate_srv) =
-        create_path_intermediate_texture(&devices.device, width, height)?;
-    let (path_intermediate_msaa_texture, path_intermediate_msaa_view) =
-        create_path_intermediate_msaa_texture_and_view(&devices.device, width, height)?;
+    let render_target = (render_target, back_buffer);
+    // KaminIDE patch: a reachable path batch allocates its intermediate.
+    let (path_intermediate_msaa_texture, path_intermediate_msaa_view, path_intermediate_srv) =
+        (None, None, None);
     let viewport = D3D11_VIEWPORT {
         TopLeftX: 0.0,
         TopLeftY: 0.0,
@@ -2962,23 +2949,11 @@ fn create_resources(
     Ok((
         render_target,
         render_target_view,
-        path_intermediate_texture,
         path_intermediate_srv,
         path_intermediate_msaa_texture,
         path_intermediate_msaa_view,
         viewport,
     ))
-}
-
-#[inline]
-fn create_render_target_and_its_view(
-    swap_chain: &IDXGISwapChain1,
-    device: &ID3D11Device,
-) -> Result<(ID3D11Texture2D, Option<ID3D11RenderTargetView>)> {
-    let render_target: ID3D11Texture2D = unsafe { swap_chain.GetBuffer(0) }?;
-    let mut render_target_view = None;
-    unsafe { device.CreateRenderTargetView(&render_target, None, Some(&mut render_target_view))? };
-    Ok((render_target, render_target_view))
 }
 
 /// KaminIDE patch: the offscreen counterpart of a swap chain back buffer
@@ -3017,45 +2992,19 @@ fn create_offscreen_target_and_its_view(
     Ok((render_target, render_target_view))
 }
 
-#[inline]
-fn create_path_intermediate_texture(
-    device: &ID3D11Device,
-    width: u32,
-    height: u32,
-) -> Result<(ID3D11Texture2D, Option<ID3D11ShaderResourceView>)> {
-    let texture = unsafe {
-        let mut output = None;
-        let desc = D3D11_TEXTURE2D_DESC {
-            Width: width,
-            Height: height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: RENDER_TARGET_FORMAT,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: 0,
-        };
-        device.CreateTexture2D(&desc, None, Some(&mut output))?;
-        output.unwrap()
-    };
-
-    let mut shader_resource_view = None;
-    unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut shader_resource_view))? };
-
-    Ok((texture, Some(shader_resource_view.unwrap())))
-}
-
+/// KaminIDE patch: the path sprites read the samples themselves
+/// (`path_pass`), so the texture is a shader resource too and has no
+/// resolved single-sample copy.
 #[inline]
 fn create_path_intermediate_msaa_texture_and_view(
     device: &ID3D11Device,
     width: u32,
     height: u32,
-) -> Result<(ID3D11Texture2D, Option<ID3D11RenderTargetView>)> {
+) -> Result<(
+    ID3D11Texture2D,
+    Option<ID3D11RenderTargetView>,
+    Option<ID3D11ShaderResourceView>,
+)> {
     let msaa_texture = unsafe {
         let mut output = None;
         let desc = D3D11_TEXTURE2D_DESC {
@@ -3069,7 +3018,7 @@ fn create_path_intermediate_msaa_texture_and_view(
                 Quality: D3D11_STANDARD_MULTISAMPLE_PATTERN.0 as u32,
             },
             Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
             CPUAccessFlags: 0,
             MiscFlags: 0,
         };
@@ -3078,7 +3027,9 @@ fn create_path_intermediate_msaa_texture_and_view(
     };
     let mut msaa_view = None;
     unsafe { device.CreateRenderTargetView(&msaa_texture, None, Some(&mut msaa_view))? };
-    Ok((msaa_texture, Some(msaa_view.unwrap())))
+    let mut samples = None;
+    unsafe { device.CreateShaderResourceView(&msaa_texture, None, Some(&mut samples))? };
+    Ok((msaa_texture, Some(msaa_view.unwrap()), Some(samples.unwrap())))
 }
 
 #[inline]
@@ -3344,12 +3295,11 @@ const BUFFER_COUNT: usize = 3;
 pub(crate) mod shader_resources {
     use anyhow::Result;
 
-    #[cfg(debug_assertions)]
-    use windows::Win32::Graphics::Direct3D::ID3DBlob;
-
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
     pub(crate) enum ShaderModule {
         Quad,
+        /// KaminIDE patch: analytic-gradient quads over the quad instance buffer.
+        QuadGradient,
         Shadow,
         Underline,
         PathRasterization,
@@ -3372,42 +3322,39 @@ pub(crate) mod shader_resources {
         Fragment,
     }
 
-    pub(crate) struct RawShaderBytes<'t> {
-        inner: &'t [u8],
-
-        #[cfg(debug_assertions)]
-        _blob: ID3DBlob,
+    pub(crate) struct RawShaderBytes {
+        #[cfg(gpui_baked_shaders)]
+        inner: &'static [u8],
+        #[cfg(not(gpui_baked_shaders))]
+        inner: Vec<u8>,
     }
 
-    impl<'t> RawShaderBytes<'t> {
+    impl RawShaderBytes {
         pub(crate) fn new(module: ShaderModule, target: ShaderTarget) -> Result<Self> {
-            #[cfg(not(debug_assertions))]
-            {
-                Ok(Self::from_bytes(module, target))
-            }
-            #[cfg(debug_assertions)]
-            {
-                let blob = build_shader_blob(module, target)?;
-                let inner = unsafe {
-                    std::slice::from_raw_parts(
-                        blob.GetBufferPointer() as *const u8,
-                        blob.GetBufferSize(),
-                    )
-                };
-                Ok(Self { inner, _blob: blob })
-            }
+            #[cfg(gpui_baked_shaders)]
+            let inner = Self::from_bytes(module, target);
+            #[cfg(not(gpui_baked_shaders))]
+            let inner = super::shader_compilation::compile_shader(
+                module.as_str(),
+                target == ShaderTarget::Vertex,
+            )?;
+            Ok(Self { inner })
         }
 
-        pub(crate) fn as_bytes(&'t self) -> &'t [u8] {
-            self.inner
+        pub(crate) fn as_bytes(&self) -> &[u8] {
+            self.inner.as_ref()
         }
 
-        #[cfg(not(debug_assertions))]
-        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
-            let bytes = match module {
+        #[cfg(gpui_baked_shaders)]
+        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> &'static [u8] {
+            match module {
                 ShaderModule::Quad => match target {
                     ShaderTarget::Vertex => QUAD_VERTEX_BYTES,
                     ShaderTarget::Fragment => QUAD_FRAGMENT_BYTES,
+                },
+                ShaderModule::QuadGradient => match target {
+                    ShaderTarget::Vertex => QUAD_GRADIENT_VERTEX_BYTES,
+                    ShaderTarget::Fragment => QUAD_GRADIENT_FRAGMENT_BYTES,
                 },
                 ShaderModule::Shadow => match target {
                     ShaderTarget::Vertex => SHADOW_VERTEX_BYTES,
@@ -3453,23 +3400,19 @@ pub(crate) mod shader_resources {
                     ShaderTarget::Vertex => GROUP_TILES_VERTEX_BYTES,
                     ShaderTarget::Fragment => GROUP_TILES_FRAGMENT_BYTES,
                 },
-            };
-            Self { inner: bytes }
+            }
         }
     }
 
-    // KaminIDE patch: compile embedded HLSL without a runtime worktree path.
-    #[cfg(debug_assertions)]
-    use super::shader_compilation::build_shader_blob;
-
-    #[cfg(not(debug_assertions))]
+    #[cfg(gpui_baked_shaders)]
     include!(concat!(env!("OUT_DIR"), "/shaders_bytes.rs"));
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(not(gpui_baked_shaders), all(debug_assertions, test)))]
     impl ShaderModule {
         pub fn as_str(self) -> &'static str {
             match self {
                 ShaderModule::Quad => "quad",
+                ShaderModule::QuadGradient => "quad_gradient",
                 ShaderModule::Shadow => "shadow",
                 ShaderModule::Underline => "underline",
                 ShaderModule::PathRasterization => "path_rasterization",
@@ -3653,6 +3596,8 @@ mod amd {
 
 
 mod backdrop;
+mod analytic_gradient;
+mod corner_clips;
 mod layer_cache;
 mod recovery;
 mod batch_cost;

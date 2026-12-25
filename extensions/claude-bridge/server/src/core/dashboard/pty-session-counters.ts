@@ -10,18 +10,19 @@
 
 import { getDb } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 export interface PtySessionCounters {
   userMessages: number
   assistantMessages: number
   contextTokens: number
   totalTokens: number
+  engineCosts?: PtySession['engineCosts']
 }
 
 type CounterSource = Pick<
   PtySession,
-  'userMessages' | 'assistantMessages' | 'contextTokens' | 'totalTokens' | 'cliConversationId'
+  'userMessages' | 'assistantMessages' | 'contextTokens' | 'totalTokens' | 'cliConversationId' | 'engineCosts'
 >
 
 /** Persisted context of each conversation whose live context is 0. */
@@ -57,5 +58,6 @@ export function ptySessionCounters(s: CounterSource, persisted: ReadonlyMap<stri
     assistantMessages: s.assistantMessages ?? 0,
     contextTokens: s.contextTokens > 0 ? s.contextTokens : fallback,
     totalTokens: s.totalTokens ?? 0,
+    ...(s.engineCosts && Object.keys(s.engineCosts).length ? { engineCosts: s.engineCosts } : {}),
   }
 }

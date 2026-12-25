@@ -1,9 +1,8 @@
 //! Плитка тула в полосе активности.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::activity::glyphs::{activity_tooltip, tool_glyph_group_hover};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -42,6 +41,7 @@ pub fn tile(
     } else {
         p.text_muted
     });
+    let on_click = std::rc::Rc::new(on_click);
     let group = SharedString::from(format!("tile-group-{id}"));
     let icon_el = tool_glyph_group_hover(
         icon,
@@ -76,7 +76,11 @@ pub fn tile(
         // Активация по нажатию — ТОЛЬКО у плиток без drag-модели (gear,
         // «…»). У перетаскиваемых активация происходит на отпускании без
         // движения (`activity-dnd.ts:88-100`), иначе старт драга сразу
-        // переключал тело сайдбара (ревью ц.12)
+        // переключал тело сайдбара
+        .on_keyboard_activate({
+            let on_click = on_click.clone();
+            move |window, cx| on_click(window, cx)
+        })
         .when(drag.is_none(), |b| {
             b.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                 on_click(window, cx)

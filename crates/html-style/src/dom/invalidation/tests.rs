@@ -7,6 +7,7 @@ fn alt_on(id: u64) -> Changed {
         elements: vec![id],
         classes: vec!["alt".into()],
         attrs: vec!["class".into()],
+        ..Changed::default()
     }
 }
 
@@ -62,12 +63,15 @@ fn an_unparsed_selector_reads_a_name_only_as_a_whole_identifier() {
         ("nth-child(2 of .a-b)", false),
         ("is(.B, p)", true),
         ("not([data-b])", false),
-        ("x\\62", true),
+        ("x\\62", false),
+        ("is(.\\62 )", true),
+        ("where(.a\\.5>:not(:checked))", false),
     ] {
         let changed = Changed {
             elements: vec![1],
             classes: vec!["b".into()],
             attrs: vec!["class".into()],
+            ..Changed::default()
         };
         let mut sel = crate::style::css::parse_stylesheet("p{color:red}").unwrap()[0]
             .sel
@@ -112,6 +116,7 @@ fn checked_state_dependencies_restyle_subjects_after_owner_changes() {
             elements: vec![4],
             classes: vec![],
             attrs: vec![attr.into()],
+            ..Changed::default()
         };
         for css in [
             "p:checked{color:red}",
@@ -126,4 +131,17 @@ fn checked_state_dependencies_restyle_subjects_after_owner_changes() {
             );
         }
     }
+}
+
+#[test]
+fn a_state_restyles_the_subjects_of_the_rules_that_read_it_in_any_compound() {
+    let hovered = Changed {
+        elements: vec![4],
+        states: crate::style::css::ElementState::HOVER,
+        ..Changed::default()
+    };
+    let css = "html:hover .t1{color:red} p:focus{color:blue}";
+    assert_eq!(restyled(css, hovered.clone(), &TREE), Some(vec![4, 1]));
+    let unread = "p:focus{color:blue} .t1{color:red}";
+    assert_eq!(restyled(unread, hovered, &TREE), Some(vec![4]));
 }

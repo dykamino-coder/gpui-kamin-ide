@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { clearSession, listSession, registerSessionHooks } from './registry'
-import { mergeAllHooks } from './source-merger'
+import { mergeClaudeClientHooks } from './source-merger'
 import type { HookSettings } from './types'
 
 const SESSION = 'registry-client-source'
@@ -44,6 +44,22 @@ describe('hook host for client settings', () => {
     expect(hosts()).toEqual(['PreToolUse:server', 'SubagentStop:server', 'UserPromptSubmit:server'])
   })
 
+  it('runs every command of one settings file on the host that file lives on', () => {
+    // Events the resolver alone would split: compaction and notifications go
+    // to the client, subagents and prompts stay on the server.
+    const oneFile: HookSettings = {
+      PreCompact: [{ matcher: 'manual', hooks: [{ type: 'command', command: 'echo >> /tmp/p/log' }] }],
+      Notification: [{ matcher: 'permission_prompt', hooks: [{ type: 'command', command: 'echo >> /tmp/p/log' }] }],
+      SubagentStart: [{ hooks: [{ type: 'command', command: 'echo >> /tmp/p/log' }] }],
+    }
+    registerSessionHooks(SESSION, oneFile, { kind: 'project', projectPath: '/tmp/p' })
+    expect(hosts()).toEqual(['Notification:server', 'PreCompact:server', 'SubagentStart:server'])
+    clearSession(SESSION)
+
+    registerSessionHooks(SESSION, oneFile, { kind: 'project', projectPath: 'C:\\p', client: true })
+    expect(hosts()).toEqual(['Notification:local', 'PreCompact:local', 'SubagentStart:local'])
+  })
+
   it('marks hooks merged from synced settings files as client hooks', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-synced-hooks-'))
     try {
@@ -51,8 +67,8 @@ describe('hook host for client settings', () => {
       const projectFile = path.join(dir, 'project.json')
       fs.writeFileSync(userFile, JSON.stringify({ hooks: { UserPromptSubmit: hooks().UserPromptSubmit } }))
       fs.writeFileSync(projectFile, JSON.stringify({ hooks: { SubagentStop: hooks().SubagentStop } }))
-      const merged = mergeAllHooks('C:\\proj', [userFile, projectFile])
-      const sources = [...merged.sourceByMatcher.values()].filter((source) => 'client' in source)
+      const merged = mergeClaudeClientHooks('C:\\proj', [userFile, projectFile])
+      const sources = [...merged.sourceByMatcher.values()]
       expect(sources).toEqual([
         { kind: 'user', client: true },
         { kind: 'project', projectPath: 'C:\\proj', client: true },

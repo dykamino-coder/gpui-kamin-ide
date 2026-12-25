@@ -59,7 +59,6 @@ mod tests {
             anim: None,
             tag: tag.into(),
             style: Computed::default().into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),

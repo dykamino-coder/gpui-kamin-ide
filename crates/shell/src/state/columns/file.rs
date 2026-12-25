@@ -1,8 +1,6 @@
 //! Файловая колонка: дерево, редактор, веб-режим, нижняя карта.
-//!
-//! Блок `render` вынесен как есть (`plan/100-refactor-250.md`).
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
@@ -35,6 +33,7 @@ impl RootView {
             } else {
                 self.file_top_tree(window, cx, p)
             };
+            let top_content = self.editor_panels_content(top_content, window, cx, p);
             // Верхняя карта: modeHeader (justify-end, pad 6/8/0) + контент.
             // Внешний drop файла (из Explorer) → открыть в редакторе.
             let top_card = div()
@@ -55,8 +54,8 @@ impl RootView {
                 // Внутренний drag из дерева → открыть файл
                 .on_drop(
                     cx.listener(|this, f: &crate::ui::file_list::DraggedFile, _, cx| {
-                        // Мультивыбор открывается целиком (`dragPaths`, ц.24)
-                        for path in &f.paths {
+                        // Мультивыбор открывается целиком (`dragPaths`)
+                        for path in f.paths.iter() {
                             let _ = this
                                 .tx
                                 .try_send(ShellEvent::Ed(EdEvent::OpenFile(path.clone())));
@@ -72,8 +71,16 @@ impl RootView {
                         .flex_shrink_0()
                         .pt(px(6.0))
                         .px(px(m::SPACE_2))
+                        .gap(px(m::SPACE_2))
                         .child(crate::ui::file_panel_tabs::file_panel_mode_tabs(
                             &file_mode, &self.tx, p,
+                        ))
+                        // «⋯» Panel options: Files / Web и глаз скрытия
+                        // панели — как пикер тулов у остальных панелей
+                        .child(crate::ui::file_panel_menu::file_panel_dots(
+                            self.file_panel_menu.is_some(),
+                            &self.tx,
+                            p,
                         )),
                 )
                 .child(top_content);
@@ -83,7 +90,6 @@ impl RootView {
             let mut file_col = div().flex().flex_col().size_full().min_w(px(0.)).child(
                 div()
                     // `.topCard { flex: 1 }` — верх ВСЕГДА остаток
-                    // (ревью ц.19: раньше он вёл долей, а низ был остатком)
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
@@ -116,7 +122,7 @@ impl RootView {
                         // Слот centralBottom: стрип-панель (как у центральных
                         // нижних оригинала), консоль = тул слота
                         let slot = crate::activity::PanelSlot::CentralBottom;
-                        let body = self.tool_body(slot, p, cx);
+                        let body = self.tool_body(slot, p, window, cx);
                         // `style={{ height: Npx, flexShrink: 0 }}`
                         // (`FilePanel.tsx:145`) — низ ведёт, верх остаток
                         div()

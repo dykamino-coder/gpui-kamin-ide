@@ -10,16 +10,35 @@ import type { SessionConfig } from '../types/pty'
 const session = (model?: string): SessionConfig => ({ cwd: '/repo', model }) as SessionConfig
 vi.mock('../config/settings', () => ({ injectProxyEnv: vi.fn() }))
 
+it.each([undefined, 'previous'])('routes output requests even after resume (%s)', (resumeConversationId) => {
+  const args = buildClaudeArgs({ ...session(), resumeConversationId })
+  const prompt = args[args.indexOf('--append-system-prompt') + 1]!
+  expect(prompt).toContain('Do not call TaskOutput')
+  expect(prompt).toContain('BashOutput')
+  expect(prompt).toContain('agent_id')
+})
+
 it('trims nonessential traffic and keeps MCP Tasks in the background (CLI 2.1.319+)', () => {
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND', '1')
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASKS', '1')
   try {
-    const env = buildSessionEnv('synthetic-session', 'synthetic-user')
+    const env = buildSessionEnv()
     expect(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe('1')
     expect(env).not.toHaveProperty('CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND')
     expect(env).not.toHaveProperty('CLAUDE_CODE_DISABLE_MCP_TASKS')
     expect(env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1')
     expect(env.CLAUDE_CODE_NO_FLICKER).toBe('1')
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+it('exports no telemetry, whatever the server inherited', () => {
+  vi.stubEnv('CLAUDE_CODE_ENABLE_TELEMETRY', '1')
+  try {
+    const env = buildSessionEnv()
+    expect(env).not.toHaveProperty('CLAUDE_CODE_ENABLE_TELEMETRY')
+    expect(Object.keys(env).filter((name) => name.startsWith('OTEL_') && !(name in process.env))).toEqual([])
   } finally {
     vi.unstubAllEnvs()
   }
@@ -52,13 +71,13 @@ describe('Claude CLI thinking display (INC-2026-0098)', () => {
 })
 
 describe('Claude CLI model selection', () => {
-  it('launches new sessions with Opus 5.5 and keeps an explicit user choice', () => {
+  it('launches new sessions with Opus 5.6 and keeps an explicit user choice', () => {
     const defaultArgs = buildClaudeArgs(session())
-    const chosenArgs = buildClaudeArgs(session('claude-sonnet-5-5'))
+    const chosenArgs = buildClaudeArgs(session('claude-sonnet-5-6'))
     const oldOpusArgs = buildClaudeArgs(session('claude-opus-5'))
 
-    expect(defaultArgs[defaultArgs.indexOf('--model') + 1]).toBe('claude-opus-5-5')
-    expect(chosenArgs[chosenArgs.indexOf('--model') + 1]).toBe('claude-sonnet-5-5')
+    expect(defaultArgs[defaultArgs.indexOf('--model') + 1]).toBe('claude-opus-5-6')
+    expect(chosenArgs[chosenArgs.indexOf('--model') + 1]).toBe('claude-sonnet-5-6')
     expect(oldOpusArgs[oldOpusArgs.indexOf('--model') + 1]).toBe('claude-opus-5')
   })
 
@@ -86,8 +105,8 @@ describe('Claude CLI model selection', () => {
   })
 
   it('keeps the existing fallback only for retired Opus 4 and 4.1', () => {
-    expect(modelForResume('claude-opus-4-20250514')).toBe('claude-opus-5-5')
-    expect(modelForResume('claude-opus-4-1-20250805')).toBe('claude-opus-5-5')
+    expect(modelForResume('claude-opus-4-20250514')).toBe('claude-opus-5-6')
+    expect(modelForResume('claude-opus-4-1-20250805')).toBe('claude-opus-5-6')
   })
 
   it('recovers the last real model from a prior transcript', () => {
@@ -107,9 +126,48 @@ describe('Claude CLI model selection', () => {
 })
 
 describe('Claude effort line', () => {
-  it('points the model at the note a live /effort adds to the next message (effort-note.ts)', () => {
+  it('names the level the chat was started with', () => {
     const line = claudeEffortLine('high')
     expect(line).toContain('started with reasoning effort `high`')
-    expect(line).toContain('Bridge note in a user message')
   })
 })
+
+it('starts a retained native permission mode directly and rejects ambiguous launch flags', () => {
+  const retained: SessionConfig = { ...session(), resumeConversationId: 'existing', claudePermissionMode: 'plan' }
+  expect(buildClaudeArgs(session())).toContain('--dangerously-skip-permissions')
+  const args = buildClaudeArgs(retained)
+  expect(args[args.indexOf('--permission-mode') + 1]).toBe('plan')
+  expect(args[args.indexOf('--resume') + 1]).toBe('existing')
+  expect(args).not.toContain('--dangerously-skip-permissions')
+  for (const flag of [
+    '--permission-mode=default',
+    '--permission-mode',
+    '--dangerously-skip-permissions',
+    '--allow-dangerously-skip-permissions',
+  ])
+    expect(() => buildClaudeArgs({ ...retained, extraArgs: [flag] })).toThrow('Conflicting')
+})
+
+// Live 1.0.170 candidate: a Bypass chat relaunched in Plan (`--permission-mode
+// plan` alone) approved its plan with setMode bypassPermissions and the CLI
+// stayed in Default. Live 1.0.182: a saved-mode chat without Bypass in its
+// cycle restarted its CLI to enter Bypass. Every saved mode keeps Bypass
+// available; the saved mode stays the one the CLI starts in.
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'a saved %s launch keeps Bypass available without starting in it',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).toContain('--allow-dangerously-skip-permissions')
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)
+
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'launches the explicitly retained %s permission mode after resume',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), resumeConversationId: 'existing', claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)

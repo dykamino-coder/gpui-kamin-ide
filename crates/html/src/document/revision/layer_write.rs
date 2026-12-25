@@ -10,14 +10,15 @@
 //! client (`display_item_client.h:60`) and repaints its items into a new
 //! artifact, moving every cached item of the chunk
 //! (`paint_controller.cc:228`, `:267`); here the layer's other commands stay
-//! where they are. A box whose paint is not its own commands only (hover
-//! layers, decorations painted as child elements, the root's canvas) refuses,
+//! where they are. A box with a hover style is recorded again with the hover
+//! it shows (`retained::box_repaint`). A box whose paint is not its own
+//! commands only (decorations painted as child elements, the root's canvas) refuses,
 //! and the document builds its frame as before; a box with decorations whose
 //! change leaves them as painted (`fill::kept_decorations`) takes a new fill
-//! colour as a value all the same.
+//! colour as a value all the same; a group root records its group (`grouped`).
 
 use super::paint_damage::{PaintDamage, PaintValue, classify, unpainted_svg};
-use super::patch::{Path, element_at};
+use super::patch::Path;
 use crate::dom::{Element, Node};
 use crate::layout::reuse::Wait;
 use crate::paint::box_tree::styled::{Own, Refusal};
@@ -25,6 +26,7 @@ use gpui::{Hsla, LayerHandle, LayerPainter};
 
 /// An owner's fill before and after.
 type Write = (u32, Option<Hsla>, Option<Hsla>);
+mod values;
 
 /// What the layer takes for the restyled boxes at `paths` (in tree order,
 /// with their box numbers) from the tree `old` to the tree `new`, which share
@@ -47,34 +49,44 @@ pub(super) fn write_paint_values(
     old: &[Node],
     new: &[Node],
     paths: &[(Path, u64)],
-    layer: &LayerHandle,
-    own: impl Fn(&Element) -> Own,
+    layer_for: impl Fn(u64) -> Option<LayerHandle>,
+    own: impl Fn(&Element, bool) -> Own,
+    grouped: impl Fn(&Element) -> bool,
     unseen: impl Fn(&Path) -> bool,
     off: impl Fn(u64) -> bool,
     waits: impl Fn(Wait, &Path, &Element, &Element) -> Option<super::offscreen::FrameWait>,
+    decorations: impl decor::Restyle,
     frames: &mut Vec<super::offscreen::FrameWait>,
 ) -> Option<Taken> {
     if paths.is_empty() {
         // No element's style changed: the frame stands as it is.
         return Some(Taken::default());
     }
-    // A replacement must cover every recorded run of the owner.
-    let held = |id: u64| u32::try_from(id).is_ok_and(|o| layer.holds_box(o) || layer.holds_band(o));
-    let mut writes: Vec<Write> = Vec::with_capacity(paths.len());
+    let held = |id| layer_for(id).is_some_and(|layer| values::held(&layer, id));
+    let mut writes = values::Values::default();
     let mut records: Vec<(Path, u64)> = Vec::new();
     let mut deferred: Vec<(Path, u64)> = Vec::new();
+    let mut decor = Vec::new();
     for (path, id) in paths {
         let (a, b) = (at(old, path, *id)?, at(new, path, *id)?);
         // A box in an `svg` subtree: an `svg` element on its path.
         let in_svg = || {
-            (1..=path.len()).any(|k| element_at(old, &path[..k]).is_some_and(|e| e.tag == "svg"))
+            super::patch::chain(old, path)
+                .iter()
+                .any(|e| e.tag == "svg")
         };
-        let damage = classify(a, b, in_svg);
+        let mut damage = classify(a, b, in_svg);
         if damage == PaintDamage::Rebuild {
             crate::paint_path::add(&crate::paint_path::REFUSED_NOT_PAINT, 1);
             return None;
         }
-        if unpainted_svg(old, path) || super::paint_damage::unboxed(a, b) {
+        // A new text decoration goes into the kept paragraph of its text.
+        damage = decor::take(damage, b, || unseen(path), &decorations, &mut decor)?;
+        // No painted value of the box changed (a restyle that matched other
+        // rules to the same paint): its painter, recorded or not, paints the
+        // same commands, and nothing is written or recorded.
+        let unchanged = damage == PaintDamage::Value(PaintValue::default());
+        if unchanged || unpainted_svg(old, path) || super::paint_damage::unboxed(a, b) {
             continue;
         }
         if unseen(path) {
@@ -84,20 +96,35 @@ pub(super) fn write_paint_values(
         // The pieces of an inline box's band take value writes only, at once:
         // a write paints nothing, on the screen or off it.
         let owner = u32::try_from(a.node_id).ok()?;
+        let layer = layer_for(a.node_id)?;
         let recorded = layer.painter(owner);
+        // A box under an ancestor that skips its contents paints nothing: asked
+        // only before a refusal, the walk up its path costs no other edit.
+        let skip = || {
+            let skipped = skipped::skipped(old, path);
+            if skipped {
+                crate::paint_path::add(&crate::paint_path::UNSEEN, 1);
+            }
+            skipped
+        };
         let mut wait = |kind, reason| {
             if let Some(frame) = waits(kind, path, a, b) {
                 frames.push(frame);
-                Some(())
-            } else {
+            } else if !skip() {
                 refuse_not_own(reason);
-                None
+                return None;
             }
+            Some(())
         };
         // A box whose decorations stay as painted takes its own fill
         // (`kept_decorations`); its decorations are elements of the frame.
         let decorated = recorded == Some(LayerPainter::DecoratedBox);
-        let banded = match (recorded, own(b)) {
+        // A box that is all its group holds paints the group again with
+        // its decorations (`retained::box_repaint`, `group_painters`).
+        let group = || layer.holds_group_root(owner) && grouped(b);
+        // A box recorded as a box of its own stays one: layout is kept.
+        let boxed = recorded.is_some_and(|p| p != LayerPainter::Band);
+        let banded = match (recorded, own(b, boxed)) {
             (Some(LayerPainter::Box), Own::Plain) => false,
             (Some(LayerPainter::DecoratedBox), Own::Not(Refusal::Decoration))
                 if kept_decorations(a, b) =>
@@ -109,16 +136,24 @@ pub(super) fn write_paint_values(
                 Own::Not(Refusal::Decoration),
             )
             | (Some(LayerPainter::DecoratedBox), Own::Plain) => {
-                wait(Wait::Decoration, Refusal::Decoration)?;
-                continue;
+                if !group() {
+                    wait(Wait::Decoration, Refusal::Decoration)?;
+                    continue;
+                }
+                false
             }
             (Some(LayerPainter::Band) | None, Own::Band) => true,
-            (_, Own::Not(reason)) => {
+            _ if skip() => continue,
+            // Not own paint, or the recorded painter and the new paint have no
+            // write between them.
+            (_, wanted) => {
+                let reason = if let Own::Not(r) = wanted {
+                    r
+                } else {
+                    Refusal::Kind
+                };
                 refuse_not_own(reason);
-                return None;
-            }
-            _ => {
-                refuse_not_own(Refusal::Kind);
+                why::not_own(reason, owner, &b.tag, &layer, recorded, (damage, wanted));
                 return None;
             }
         };
@@ -130,8 +165,17 @@ pub(super) fn write_paint_values(
                 super::layer_band::BandChange::Pieces => {
                     if let Some(frame) = waits(Wait::Inline, path, a, b) {
                         frames.push(frame);
-                    } else {
-                        crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
+                    } else if !skip() {
+                        crate::paint_path::refuse_with(
+                            &crate::paint_path::REFUSED_BY_LAYER,
+                            || {
+                                let why = layer.no_run(owner).unwrap_or("not painted");
+                                format!(
+                                    "band of <{}> {owner} has no run in the layer ({why})",
+                                    b.tag
+                                )
+                            },
+                        );
                         return None;
                     }
                 }
@@ -153,13 +197,11 @@ pub(super) fn write_paint_values(
             Some((Some(from), Some(to))) => {
                 let owner = a.node_id as u32;
                 // Fragments of one element share an owner: one write each.
-                if writes.last().is_none_or(|w: &Write| w.0 != owner) {
-                    writes.push((owner, Some(from), Some(to)));
-                }
+                writes.push(layer.clone(), (owner, Some(from), Some(to)));
             }
             // The layer records no decorated run again: a fill that appears
             // or goes builds the frame unless it waits off the screen.
-            _ if decorated => {
+            _ if decorated && !group() => {
                 wait(Wait::Decoration, Refusal::Decoration)?;
                 continue;
             }
@@ -179,62 +221,27 @@ pub(super) fn write_paint_values(
     }
     // A box the layer cannot record again builds the frame as before;
     // nothing is written then.
-    if !records.iter().all(|r| held(r.1)) {
-        crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
+    if let Some((_, id)) = records.iter().find(|r| !held(r.1)) {
+        crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+            format!("box {id} has no run the layer can record again")
+        });
         return None;
     }
-    let mut values = writes.len();
-    if layer.set_backgrounds(&writes).is_none() {
-        // A fill the layer does not hold as painted: its box records again.
-        let owners = writes.iter().map(|w| u64::from(w.0));
-        if !owners.clone().all(held) {
-            crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
-            return None;
-        }
-        let written = paths
-            .iter()
-            .filter(|(_, id)| owners.clone().any(|o| o == *id));
-        records.extend(written.cloned());
-        values = 0;
-    }
+    let values = writes.apply(paths, &mut records)?;
     crate::paint_path::add(&crate::paint_path::RECORDS, records.len() as u64);
     crate::paint_path::add(&crate::paint_path::VALUES, values as u64);
     crate::paint_path::add(&crate::paint_path::DEFERRED, deferred.len() as u64);
     super::offscreen::count(frames);
-    Some(Taken { records, deferred })
+    Some(decor::taken(records, deferred, decor))
 }
 
-/// What the layer took of a restyle: the boxes the next frame records again
-/// and the boxes off the screen whose records wait.
-#[derive(Default)]
-pub(super) struct Taken {
-    pub(super) records: Vec<(Path, u64)>,
-    pub(super) deferred: Vec<(Path, u64)>,
-}
-
-/// The box numbered `id` at `path` in `nodes`; `None` when the path leads
-/// elsewhere (the trees do not share their shape).
-pub(in crate::document) fn at<'a>(
-    nodes: &'a [Node],
-    path: &[usize],
-    id: u64,
-) -> Option<&'a Element> {
-    super::patch::element_at(nodes, path).filter(|e| e.node_id == id)
-}
-
-/// The element holding the box at `path` in `nodes`.
-pub(in crate::document) fn parent_at<'a>(nodes: &'a [Node], path: &[usize]) -> Option<&'a Element> {
-    path.len()
-        .checked_sub(1)
-        .and_then(|n| element_at(nodes, &path[..n]))
-}
-
+mod decor;
 mod fill;
+mod skipped;
+mod taken;
+mod why;
 use fill::kept_decorations;
 pub(super) use fill::painted_background;
-
-/// Count a refusal of a box whose own paint the layer does not hold.
-fn refuse_not_own(reason: Refusal) {
-    crate::paint_path::add(&crate::paint_path::REFUSED_NOT_OWN, 1);
-    crate::paint_path::not_own::add(reason.label());
-}
+pub(super) use taken::Taken;
+pub(in crate::document) use taken::{at, parent_at};
+use why::refuse_not_own;

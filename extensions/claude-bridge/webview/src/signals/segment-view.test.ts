@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals'
 // Loading an archived (out-of-window) compact segment: the window is REPLACED
 // with the segment's records, and while that snapshot is on screen live entries
 // for the tab are dropped (they belong to the current segment, not this view).
@@ -88,4 +89,25 @@ describe('archived segment: older pages (INC-2026-0104)', () => {
     setArchivedView(TAB, null)
     expect(store().map((e) => e.uuid)).toEqual(['live1', 'live2'])
   })
+})
+
+it('updates live indicators immediately when entering and leaving the first archive', () => {
+  const seen: (string | undefined)[] = []
+  const stop = effect(() => { seen.push(archivedViewTs(TAB)) })
+  try {
+    setArchivedView(TAB, '', '2026-12-03')
+    setArchivedView(TAB, null)
+    expect(seen).toEqual([undefined, '', undefined])
+  } finally { stop() }
+})
+
+it('releases large tool output while still reading the archive', () => {
+  setArchivedView(TAB, '', 'end')
+  const block = { type: 'tool_result', content: 'x'.repeat(400000) }
+  const row = rec('tool', 1)
+  row.message!.content = [block] as never
+  appendJsonlEntries(TAB, [row])
+  expect(block.content).toHaveLength(16384)
+  setArchivedView(TAB, null)
+  expect(store().at(-1)?.message?.content).toMatchObject([{ _fullLen: 400000 }])
 })

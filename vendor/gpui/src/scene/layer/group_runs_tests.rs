@@ -6,11 +6,11 @@ use crate::scene::{PaintGroup, PaintSurface};
 use crate::{Background, Bounds, ContentMask, Hsla, Quad, ScaledPixels, Scene, hsla, point, size};
 use std::rc::Rc;
 
-fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
     Bounds { origin: point(ScaledPixels(x), ScaledPixels(y)), size: size(ScaledPixels(w), ScaledPixels(h)) }
 }
 
-fn quad(b: Bounds<ScaledPixels>, color: Hsla) -> Quad {
+pub(super) fn quad(b: Bounds<ScaledPixels>, color: Hsla) -> Quad {
     Quad { bounds: b, content_mask: ContentMask { bounds: rect(0., 0., 1000., 1000.) }, background: Background::from(color), ..Default::default() }
 }
 
@@ -21,25 +21,34 @@ fn env() -> super::BoxEnv {
         transformation: crate::TransformationMatrix::unit(),
         opacity: 1.,
         rem_size: crate::px(16.),
+        exact: None,
         fill: None,
         layer: None,
         painter: crate::scene::RunPainter::Box(crate::scene::BoxContents::Own),
+        hover: None,
+        node: None,
+        curve: Default::default(),
     }
 }
 
-fn paint_box(scene: &mut Scene, owner: u32, area: Bounds<ScaledPixels>, color: Hsla) -> BoxRange {
+pub(super) fn paint_box(scene: &mut Scene, owner: u32, area: Bounds<ScaledPixels>, color: Hsla) -> BoxRange {
     assert!(scene.open_box(owner, area, env()), "a run opens in a layer's group");
     scene.insert_primitive(quad(area, color));
     scene.close_box().expect("the box was open")
 }
 
-const LABEL: Bounds<ScaledPixels> = Bounds {
+pub(super) const LABEL: Bounds<ScaledPixels> = Bounds {
     origin: crate::Point { x: ScaledPixels(0.), y: ScaledPixels(0.) },
     size: crate::Size { width: ScaledPixels(100.), height: ScaledPixels(40.) },
 };
 
 /// Boxes 1 and 2 inside group 0 (box 1 in `first`), its label, box 3 on top.
-fn grouped(first: Hsla) -> SceneLayer {
+pub(super) fn grouped(first: Hsla) -> SceneLayer {
+    grouped_under(first, rect(0., 0., 1000., 1000.))
+}
+
+/// `grouped` with its label drawn under the content mask `mask`.
+fn grouped_under(first: Hsla, mask: Bounds<ScaledPixels>) -> SceneLayer {
     let mut inner = Scene { in_group: true, ..Scene::default() };
     inner.book.group_runs = Some(Vec::new());
     let mut runs = vec![paint_box(&mut inner, 1, rect(0., 0., 100., 20.), first)];
@@ -51,7 +60,7 @@ fn grouped(first: Hsla) -> SceneLayer {
         PaintSurface {
             order: 0,
             bounds: LABEL,
-            content_mask: ContentMask { bounds: rect(0., 0., 1000., 1000.) },
+            content_mask: ContentMask { bounds: mask },
             corner_radii: Default::default(),
             blur_radius: 0.,
             group: 1,
@@ -66,7 +75,7 @@ fn grouped(first: Hsla) -> SceneLayer {
     SceneLayer::finish(scene, Vec::new(), boxes)
 }
 
-fn quads(scene: &Scene) -> Vec<String> {
+pub(super) fn quads(scene: &Scene) -> Vec<String> {
     scene.quads.iter().map(|q| format!("{q:?}")).collect()
 }
 
@@ -101,6 +110,16 @@ fn a_group_run_whose_ink_leaves_the_group_is_refused_and_the_layer_kept() {
     assert!(layer.replace_group_run(0, new, Vec::new()).is_none());
     assert_eq!(quads(&layer.scene.groups[0].scene), before);
     assert_eq!(layer.version(), 0);
+}
+
+#[test]
+fn a_run_in_a_group_whose_label_was_culled_lies_in_the_group_bounds() {
+    // The label met no content mask: no scene kept it, and the group showed
+    // nothing; its image can land only within the group's bounds.
+    let layer = grouped_under(hsla(0., 1., 0.5, 1.), rect(0., 500., 1000., 100.));
+    assert!(layer.scene.surfaces.is_empty(), "the label was culled");
+    assert_eq!(layer.run_area(0), Some(LABEL));
+    assert_eq!(grouped(hsla(0., 1., 0.5, 1.)).run_area(0), Some(LABEL));
 }
 
 #[test]

@@ -1,38 +1,18 @@
-// R2g-2 — assemble the embedded runtime payload for the single-exe Tauri build.
+// Stage the Node host and built-in extensions for the Windows installer.
+// build_installer.mjs expands payload/runtime.tar.zst into dist-installer/runtime
+// before the complete installer is compressed. The intermediate archive can
+// use fast compression without changing the installed files.
 //
-// The shipped app can't assume node/tsx or the repo are present, so the
-// Rust shell embeds a self-contained runtime and unpacks it on first run
-// (see src-tauri/src/sidecar.rs prod path). This script stages that
-// runtime and compresses it to one archive the Rust binary `include_bytes!`s:
-//
-//   runtime/
-//     node.exe              ← the system node we built/verified against
-//     kamin-host.mjs        ← the standalone host bundle (build:host:tauri)
-//     node_modules/         ← only the host's native/browser-field deps
-//     builtin-extensions/   ← shipped VSIX-shaped builtins
-//   → tar → zstd → src-tauri/payload/runtime.tar.zst
-//
-// Run after `build:host:tauri`. Wired into `beforeBuildCommand` (R2g-4).
-//
-// Incremental: the expensive work (npm install, copying ~80 MB node, zstd) is
-// skipped when nothing it depends on changed — output is byte-identical, so
-// this is safe for production AND keeps renderer-only rebuilds (which don't
-// touch the payload) near-instant + lets cargo skip re-embedding the blob.
-//   * runtime deps are installed into a persistent cache, reinstalled only when
-//     their locked graph / the node version change (`.deps-cache/.hash`).
-//   * the final archive is gated on a hash of all its real inputs
-//     (`runtime.tar.zst.hash`).
-// Env knobs (DEV ONLY — production keeps the defaults):
-//   KAMIN_PAYLOAD_ZSTD_LEVEL  zstd level (default 19; dev uses ~3 for speed)
-//   KAMIN_PAYLOAD_FORCE=1     ignore the caches and rebuild everything
+// KAMIN_PAYLOAD_ZSTD_LEVEL overrides the intermediate compression level.
+// KAMIN_PAYLOAD_FORCE=1 refreshes both the dependency and archive caches.
 
-import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  renameSync,
   readFileSync,
   rmSync,
   statSync,
@@ -40,16 +20,14 @@ import {
 } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
-import { constants as zlibConstants, zstdCompressSync } from "node:zlib"
-
-import { create as tarCreate } from "tar"
+import { runNpm } from "../extensions/claude-bridge/packages/pack-npm.mjs"
+import { packTarZstd } from "./release/setup-payload.mjs"
 import { runtimeDependencyPlan } from "./runtime-dependencies.mjs"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const payloadDir = join(root, "payload")
 const stagingDir = join(payloadDir, ".staging")
 const runtimeDir = join(stagingDir, "runtime")
-const tarPath = join(stagingDir, "runtime.tar")
 const outPath = join(payloadDir, "runtime.tar.zst")
 const outHashPath = `${outPath}.hash`
 // Persistent across builds — the runtime deps rarely change, so we cache the
@@ -61,13 +39,7 @@ const depsHashPath = join(depsCacheDir, ".hash")
 const hostBundle = join(root, "dist-host", "kamin-host.mjs")
 const builtinSrc = join(root, "builtin-extensions")
 
-// The host's only non-bundled deps (externals in the standalone Vite
-// config): a native addon + two packages whose "browser" field would
-// otherwise resolve to broken browser builds. node resolves these from
-// the runtime's node_modules at launch.
-// zstd level 19: near-max ratio (smaller embedded blob → smaller exe). DEV
-// builds drop this via env for speed; production keeps 19.
-const ZSTD_LEVEL = Number(process.env.KAMIN_PAYLOAD_ZSTD_LEVEL) || 19
+const ZSTD_LEVEL = Number(process.env.KAMIN_PAYLOAD_ZSTD_LEVEL) || 3
 const FORCE = process.env.KAMIN_PAYLOAD_FORCE === "1"
 const CHECK = process.argv.includes("--check")
 
@@ -108,9 +80,9 @@ function resolveRuntimePlan() {
 }
 
 /** Identity includes exact transitive resolutions, not just manifest ranges. */
-function depsHash() {
+function depsHash(plan) {
   return createHash("sha256")
-    .update(JSON.stringify(resolveRuntimePlan()))
+    .update(JSON.stringify(plan))
     .update(process.version).update(process.platform).update(process.arch)
     .digest("hex")
 }
@@ -118,8 +90,7 @@ function depsHash() {
 // Fresh, dev-free install of just the runtime deps → a minimal node_modules
 // with the checked transitive closure. Cached: reinstalled only when the locked
 // graph or Node version changes.
-function ensureRuntimeDeps() {
-  const want = depsHash()
+function ensureRuntimeDeps(plan, want) {
   if (!FORCE && existsSync(depsModules) && existsSync(depsHashPath) && readFileSync(depsHashPath, "utf8") === want) {
     console.log("[payload] runtime deps cache hit — skip npm install")
     return
@@ -128,18 +99,13 @@ function ensureRuntimeDeps() {
   mkdirSync(depsCacheDir, { recursive: true })
   writeFileSync(
     join(depsCacheDir, "package.json"),
-    `${JSON.stringify(resolveRuntimePlan().manifest, null, 2)}\n`,
+    `${JSON.stringify(plan.manifest, null, 2)}\n`,
   )
-  writeFileSync(join(depsCacheDir, "package-lock.json"), `${JSON.stringify(resolveRuntimePlan().lock, null, 2)}\n`)
+  writeFileSync(join(depsCacheDir, "package-lock.json"), `${JSON.stringify(plan.lock, null, 2)}\n`)
   console.log("[payload] installing locked runtime deps (npm ci --omit=dev)…")
   // Scripts stay ENABLED: node-pty-prebuilt-multiarch's install step lays
   // down the prebuilt .node binary for this platform.
-  const result = spawnSync(
-    "npm",
-    ["ci", "--omit=dev", "--no-audit", "--no-fund"],
-    { cwd: depsCacheDir, stdio: "inherit", shell: true },
-  )
-  if (result.status !== 0) fail("npm install failed for the runtime deps")
+  runNpm(["ci", "--omit=dev", "--no-audit", "--no-fund"], { cwd: depsCacheDir, stdio: "inherit" })
   pruneForeignPrebuilds(depsModules)
   writeFileSync(depsHashPath, want)
 }
@@ -163,10 +129,7 @@ function pruneForeignPrebuilds(modulesDir) {
 
 function assembleRuntime() {
   mkdirSync(runtimeDir, { recursive: true })
-  // Windows-first by design (project memory: WebKit on mac/Linux is a
-  // later concern). The runtime ships the current `node` as `node.exe`,
-  // and sidecar.rs spawns `node.exe` — both assume Windows. A mac/Linux
-  // single-exe build would name this `node` and drop the `.exe` here.
+  // build_installer.mjs renames this copy to kaminhost.exe.
   cpSync(process.execPath, join(runtimeDir, "node.exe"))
   cpSync(hostBundle, join(runtimeDir, "kamin-host.mjs"))
   cpSync(depsModules, join(runtimeDir, "node_modules"), { recursive: true })
@@ -185,34 +148,29 @@ function assembleRuntime() {
 }
 
 async function pack() {
-  // `portable: true` strips uid/gid/mtime so the archive (and thus the
-  // embedded bytes) is reproducible across machines.
-  await tarCreate({ file: tarPath, cwd: runtimeDir, portable: true, gzip: false }, readdirSync(runtimeDir))
-  const raw = readFileSync(tarPath)
-  const compressed = zstdCompressSync(raw, {
-    params: { [zlibConstants.ZSTD_c_compressionLevel]: ZSTD_LEVEL },
-  })
-  mkdirSync(payloadDir, { recursive: true })
-  writeFileSync(outPath, compressed)
-  console.log(`[payload] tar ${mb(raw.length)} → zstd-${String(ZSTD_LEVEL)} ${mb(compressed.length)}  ${outPath}`)
+  const staged = join(stagingDir, "runtime.tar.zst")
+  await packTarZstd(runtimeDir, readdirSync(runtimeDir), ZSTD_LEVEL, staged)
+  renameSync(staged, outPath)
 }
 
 /** Hash of everything that determines the archive bytes. */
-function payloadHash() {
+function payloadHash(dependencies) {
   return createHash("sha256")
     .update(hashFile(hostBundle))
     .update(hashTree(builtinSrc))
-    .update(depsHash())
+    .update(dependencies)
     .update(`zstd:${String(ZSTD_LEVEL)}`)
     .update(`node:${process.version}`)
     .digest("hex")
 }
 
 async function main() {
-  if (!existsSync(hostBundle)) fail("dist-host/kamin-host.mjs missing — run `npm run build:host:tauri` first")
+  if (!existsSync(hostBundle)) fail("dist-host/kamin-host.mjs missing — run `npm run build:host` first")
   if (!existsSync(builtinSrc)) fail("builtin-extensions/ missing")
 
-  const want = payloadHash()
+  const plan = resolveRuntimePlan()
+  const dependencies = depsHash(plan)
+  const want = payloadHash(dependencies)
   if (CHECK) {
     if (!existsSync(outPath) || !existsSync(outHashPath)) {
       fail("runtime payload missing — run `npm run build:payload`")
@@ -224,22 +182,21 @@ async function main() {
     return
   }
 
-  ensureRuntimeDeps()
-
   // Skip the expensive tar+zstd when the inputs are unchanged — the existing
-  // archive is byte-identical, so cargo also skips re-embedding it.
+  // archive already contains the requested runtime.
   if (!FORCE && existsSync(outPath) && existsSync(outHashPath) && readFileSync(outHashPath, "utf8") === want) {
     console.log(`[payload] unchanged — skip pack (${mb(statSync(outPath).size)})`)
     return
   }
 
+  ensureRuntimeDeps(plan, dependencies)
   rmSync(stagingDir, { recursive: true, force: true })
   mkdirSync(stagingDir, { recursive: true })
   assembleRuntime()
   await pack()
   writeFileSync(outHashPath, want)
   rmSync(stagingDir, { recursive: true, force: true })
-  console.log(`[payload] done — ${mb(statSync(outPath).size)} embedded payload`)
+  console.log(`[payload] done — ${mb(statSync(outPath).size)} runtime archive`)
 }
 
 main().catch((err) => fail(err?.stack ?? String(err)))

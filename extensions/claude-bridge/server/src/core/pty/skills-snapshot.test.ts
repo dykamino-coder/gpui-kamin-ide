@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -23,6 +23,48 @@ afterEach(() => {
 })
 
 describe('replaceSkillsOverlay', () => {
+  it('stages skills inside a session whose temporary path exceeds 260 characters', () => {
+    const root = tempDir()
+    const source = path.join(root, 'user')
+    const session = path.join(root, ...Array(8).fill('project-with-a-long-workspace-name'))
+    write(source, 'docs/SKILL.md', 'instructions')
+    replaceSkillsOverlay(path.join(session, 'skills'), source)
+    expect(fs.readFileSync(path.join(session, 'skills/docs/SKILL.md'), 'utf8')).toBe('instructions')
+    expect(fs.readdirSync(session)).toEqual(['skills'])
+  })
+
+  it('copies large resources without loading their contents and preserves executable permissions', () => {
+    const root = tempDir()
+    const user = path.join(root, 'user')
+    const destination = path.join(root, 'session', 'skills')
+    write(user, 'large/run', 'resource')
+    const resource = path.join(user, 'large/run')
+    fs.truncateSync(resource, 64 * 1024 * 1024)
+    fs.chmodSync(resource, 0o755)
+    const read = vi.spyOn(fs, 'readFileSync')
+    try {
+      replaceSkillsOverlay(destination, user)
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      read.mockRestore()
+    }
+    const copied = fs.statSync(path.join(destination, 'large/run'))
+    expect(copied.size).toBe(64 * 1024 * 1024)
+    if (process.platform !== 'win32') expect(copied.mode & 0o777).toBe(0o755)
+  })
+  it('creates each destination directory only once for a tree of sibling resources', () => {
+    const root = tempDir()
+    const user = path.join(root, 'user')
+    for (let i = 0; i < 12; i++) write(user, 'shared/' + i, String(i))
+    const create = vi.spyOn(fs, 'mkdirSync')
+    try {
+      replaceSkillsOverlay(path.join(root, 'session', 'skills'), user)
+      expect(create.mock.calls.filter(([dir]) => path.basename(String(dir)) === 'shared')).toHaveLength(1)
+    } finally {
+      create.mockRestore()
+    }
+  })
+
   it('uses user skills as the base and project skills as the override', () => {
     const root = tempDir()
     const user = path.join(root, 'user')
@@ -38,6 +80,32 @@ describe('replaceSkillsOverlay', () => {
     expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('project')
     expect(fs.readFileSync(path.join(destination, 'user-only/SKILL.md'), 'utf-8')).toBe('user-only')
     expect(fs.readFileSync(path.join(destination, 'project-only/SKILL.md'), 'utf-8')).toBe('project-only')
+  })
+
+  it('keeps the last generation on I/O failure and never exposes a rejected project override', () => {
+    const root = tempDir()
+    const user = path.join(root, 'user')
+    const project = path.join(root, 'project')
+    const destination = path.join(root, 'session', 'skills')
+    write(destination, 'active/SKILL.md', 'live')
+    write(user, 'shared/SKILL.md', 'user')
+    write(project, 'shared/SKILL.md', 'project')
+    const reject = vi.fn()
+    const disk = Object.assign(new Error('disk'), { syscall: 'read' })
+    expect(() =>
+      replaceSkillsOverlay(destination, user, project, reject, () => {
+        throw disk
+      }),
+    ).toThrow('disk')
+    expect(reject).not.toHaveBeenCalled()
+    expect(fs.readFileSync(path.join(destination, 'active/SKILL.md'), 'utf8')).toBe('live')
+    expect(fs.readdirSync(path.dirname(destination))).toEqual(['skills'])
+    replaceSkillsOverlay(destination, user, project, reject, (source) => {
+      if (source.startsWith(project)) throw new Error('invalid')
+      return 'user'
+    })
+    expect(reject).toHaveBeenCalledOnce()
+    expect(fs.existsSync(path.join(destination, 'shared/SKILL.md'))).toBe(false)
   })
 
   it('removes stale files when a complete snapshot deletes a skill', () => {

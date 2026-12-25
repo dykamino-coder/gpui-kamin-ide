@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV, rewriteHooksForCli } from './proxy-rewriter'
+import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession } from './registry'
 import type { HookSettings } from './types'
 
@@ -22,7 +23,7 @@ describe('hook relay credential never reaches a shown surface', () => {
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard.sh' }] }],
     }
     try {
-      const rewritten = rewriteHooksForCli('secret-free-session', hooks, { kind: 'user' })
+      const rewritten = rewriteHooksForCli('secret-free-session', hooks, { kind: 'user', client: true })
       const declaration = JSON.stringify(rewritten)
 
       expect(declaration).toContain('/api/hooks/secret-free-session/')
@@ -45,9 +46,11 @@ describe('hook relay credential never reaches a shown surface', () => {
     const result = await new Promise<{ stderr: string; exitCode: number | null }>((resolve, reject) => {
       const child = spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'pipe'], env })
       let stderr = ''
-      child.stderr.on('data', chunk => { stderr += chunk.toString() })
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString()
+      })
       child.on('error', reject)
-      child.on('close', exitCode => resolve({ stderr, exitCode }))
+      child.on('close', (exitCode) => resolve({ stderr, exitCode }))
       child.stdin.end('{"hook_event_name":"SessionEnd"}')
     })
 

@@ -1,11 +1,10 @@
 //! Пункты меню сессии: строка, образец цвета, RPC-обёртка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{parse_hex, rgba, tint};
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::ui::ctxmenu::colors::resolve_session_color;
 use crate::ui::icon::codicon;
+use crate::ui::{activate::Activate, focus_ring::FocusRing};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -18,13 +17,11 @@ pub(crate) fn rpc_then_close(
     method: &'static str,
     args: Vec<serde_json::Value>,
 ) {
-    let tx = tx.clone();
-    std::thread::spawn(move || {
-        if let Some(client) = host_link::client() {
-            let _ = client.request(method, args);
-        }
-        let _ = tx.try_send(ShellEvent::CloseSessionMenu);
-    });
+    let _ = tx.try_send(ShellEvent::HostRpc(
+        method,
+        args,
+        Some(Box::new(ShellEvent::CloseSessionMenu)),
+    ));
 }
 pub(crate) fn menu_item(
     id: &str,
@@ -49,6 +46,7 @@ pub(crate) fn menu_item(
     };
     let row = div()
         .id(SharedString::from(id.to_string()))
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -60,7 +58,7 @@ pub(crate) fn menu_item(
         .text_color(base_fg)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+        .on_press(move |w, cx| {
             cx.stop_propagation();
             on_click(w, cx);
         })
@@ -68,7 +66,7 @@ pub(crate) fn menu_item(
         .child(label.into());
     // Пункты меню оригинала — `<button role="menuitem">`, значит таб-стопы с
     // `button:focus-visible` (`theme/global.css:38-43`). Кольцо в ОБЩЕМ
-    // конструкторе — его получают все пункты сразу (ревью ц.26)
+    // конструкторе — его получают все пункты сразу
     crate::ui::focus_ring::focusable(row, id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }
@@ -81,7 +79,7 @@ pub(crate) fn swatch(
     p: &Palette,
 ) -> AnyElement {
     // Свотч показывает вариант ТЕКУЩЕЙ темы, хранится всегда dark-значение
-    // (`resolveSessionColor`, `sessions.ts:34-37`) — ревью ц.13
+    // (`resolveSessionColor`, `sessions.ts:34-37`)
     let fill = parse_hex(resolve_session_color(color), rgba(p.accent_primary));
     let border = if active {
         rgba(p.text_primary)
@@ -99,8 +97,8 @@ pub(crate) fn swatch(
         .bg(fill)
         .cursor_pointer()
         // `transform: scale(1.15)` оригинала в gpui недоступен; выдуманного
-        // ховера лучше не иметь совсем (ревью ц.8)
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        // ховера лучше не иметь совсем
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             rpc_then_close(
                 &tx,
@@ -108,5 +106,6 @@ pub(crate) fn swatch(
                 vec![json!(sid), json!(color)],
             );
         })
+        .focus_ring(id, 8.0, rgba(p.accent_primary))
         .into_any_element()
 }

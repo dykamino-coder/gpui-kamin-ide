@@ -4,7 +4,9 @@
 //! видимой строки = цепочка вышестоящих строк со строго меньшим отступом.
 //! Скролл-оффсет — из vendored-патча gpui-component (pub scroll_handle).
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -14,67 +16,53 @@ use smol::channel::Sender;
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
-/// Кап липких строк (editor.stickyScroll.maxLineCount default = 5).
-pub const MAX_STICKY: usize = 5;
+mod outline;
+
+use gpui_component::input::Rope;
+
+#[derive(Default)]
+pub(crate) struct Cache {
+    source: Option<(gpui::EntityId, u64)>,
+    outline: outline::Outline,
+    rows: Vec<(usize, SharedString)>,
+}
+
+impl Cache {
+    pub(crate) fn rows(
+        &mut self,
+        source: (gpui::EntityId, u64),
+        text: &Rope,
+        first: usize,
+    ) -> &[(usize, SharedString)] {
+        if self.source != Some(source) {
+            self.source = Some(source);
+            self.outline = outline::Outline::default();
+            self.rows.clear();
+        }
+        if self.outline.update(text, first) {
+            self.rows.clear();
+            self.rows.extend(self.outline.rows.iter().map(|&index| {
+                let mut title = text.line(index, ropey::LineType::LF).to_string();
+                if title.ends_with('\n') {
+                    title.pop();
+                    if title.ends_with('\r') {
+                        title.pop();
+                    }
+                }
+                (index, SharedString::from(title))
+            }));
+        }
+        &self.rows
+    }
+}
+
 /// Высота строки редактора gpui-component: LINE_HEIGHT = 1.25rem = 20px.
 pub const EDITOR_LINE_H: f32 = 20.0;
-
-/// Отступ строки в «колонках» (таб = 4); None для пустых/пробельных строк.
-fn indent_of(line: &str) -> Option<usize> {
-    if line.trim().is_empty() {
-        return None;
-    }
-    let mut n = 0;
-    for c in line.chars() {
-        match c {
-            ' ' => n += 1,
-            '\t' => n += 4,
-            _ => break,
-        }
-    }
-    Some(n)
-}
-
-/// Индексы (0-based) липких строк для first_visible (indentation-модель):
-/// идём вверх, собирая строки со строго убывающим отступом — «заголовки»
-/// блоков, внутри которых находится первая видимая строка.
-pub fn compute(lines: &[&str], first_visible: usize) -> Vec<usize> {
-    if first_visible == 0 || first_visible >= lines.len() {
-        return Vec::new();
-    }
-    // Отступ якоря: первая непустая строка от first_visible вниз
-    let mut anchor_indent = None;
-    for l in lines.iter().skip(first_visible) {
-        if let Some(ind) = indent_of(l) {
-            anchor_indent = Some(ind);
-            break;
-        }
-    }
-    let Some(mut cur) = anchor_indent else {
-        return Vec::new();
-    };
-    let mut out: Vec<usize> = Vec::new();
-    for i in (0..first_visible).rev() {
-        let Some(ind) = indent_of(lines[i]) else {
-            continue;
-        };
-        if ind < cur {
-            out.push(i);
-            cur = ind;
-            if cur == 0 || out.len() == MAX_STICKY {
-                break;
-            }
-        }
-    }
-    out.reverse();
-    out.truncate(MAX_STICKY);
-    out
-}
 
 /// Рендер стопки: absolute top-0, фон редактора, нижняя граница; клик по
 /// строке → GotoLine (как в VS Code — прыжок к заголовку).
 pub fn sticky_overlay(
-    rows: &[(usize, String)],
+    rows: &[(usize, SharedString)],
     path: &str,
     p: &Palette,
     tx: &Sender<ShellEvent>,
@@ -89,21 +77,7 @@ pub fn sticky_overlay(
         .right(px(0.0))
         .flex()
         .flex_col()
-        .bg(
-            if false
-            /* KAMIN_VWV_PAINTDBG законстанчен OFF (диагностика plan/97) */
-            {
-                // ДИАГ: маджента = sticky_scroll
-                gpui::Rgba {
-                    r: 1.0,
-                    g: 0.0,
-                    b: 1.0,
-                    a: 1.0,
-                }
-            } else {
-                rgba(p.editor_bg)
-            },
-        )
+        .bg(rgba(p.editor_bg))
         .border_b_1()
         .border_color({
             let mut c = rgba(p.text_primary);
@@ -123,10 +97,11 @@ pub fn sticky_overlay(
             spread_radius: px(0.),
             inset: false,
         }]);
+    let path = SharedString::from(path.to_owned());
     for (idx, text) in rows {
         let line_1based = (idx + 1) as u32;
         let tx = tx.clone();
-        let path = path.to_string();
+        let path = path.clone();
         let hover_bg = {
             let mut c = rgba(p.text_primary);
             c.a = 0.06;
@@ -135,6 +110,7 @@ pub fn sticky_overlay(
         col = col.child(
             div()
                 .id(SharedString::from(format!("sticky-{idx}")))
+                .focus_ring(&format!("sticky-{idx}"), 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .h(px(EDITOR_LINE_H))
@@ -142,10 +118,12 @@ pub fn sticky_overlay(
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
-                    let _ =
-                        tx.try_send(ShellEvent::Ed(EdEvent::GotoLine(path.clone(), line_1based)));
+                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::GotoLine(
+                        path.to_string(),
+                        line_1based,
+                    )));
                 })
                 .child(
                     // Гуттер под номер строки — ширина как у редактора
@@ -168,7 +146,7 @@ pub fn sticky_overlay(
                         .min_w(px(0.))
                         .overflow_hidden()
                         .text_color(rgba(p.text_secondary))
-                        .child(SharedString::from(text.clone())),
+                        .child(text.clone()),
                 ),
         );
     }
@@ -177,37 +155,53 @@ pub fn sticky_overlay(
 
 #[cfg(test)]
 mod tests {
-    use super::compute;
+    use super::Cache;
+    use ropey::Rope;
+
+    fn compute(text: &str, first: usize) -> Vec<usize> {
+        Cache::default()
+            .rows((1.into(), 0), &Rope::from_str(text), first)
+            .iter()
+            .map(|row| row.0)
+            .collect()
+    }
+
+    #[test]
+    fn same_scroll_position_refreshes_on_edit_reload_and_tab_switch() {
+        let mut cache = Cache::default();
+        for (id, revision, name) in [(1, 0, "first"), (1, 1, "changed"), (2, 1, "other")] {
+            let text = Rope::from_str(&format!("{name}\r\n    inside\r\n"));
+            let rows = cache.rows((id.into(), revision), &text, 1);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].1.as_ref(), name);
+        }
+    }
 
     const SRC: &str = "fn outer() {\n    let a = 1;\n    if a > 0 {\n        for i in 0..3 {\n            println!(\"{i}\");\n            let b = i;\n            let c = b;\n            let d = c;\n        }\n    }\n}\n";
 
     #[test]
     fn ancestors_by_indent() {
-        let lines: Vec<&str> = SRC.lines().collect();
         // Вьюпорт начинается с "let b = i;" (idx 5, indent 12):
         // предки = for (idx 3), if (idx 2), fn (idx 0)
-        let s = compute(&lines, 5);
+        let s = compute(SRC, 5);
         assert_eq!(s, vec![0, 2, 3]);
     }
 
     #[test]
     fn top_of_file_no_sticky() {
-        let lines: Vec<&str> = SRC.lines().collect();
-        assert!(compute(&lines, 0).is_empty());
+        assert!(compute(SRC, 0).is_empty());
     }
 
     #[test]
     fn near_header_single_ancestor() {
-        let lines: Vec<&str> = SRC.lines().collect();
         // first_visible=1 ("let a"): единственный предок fn(0)
-        assert_eq!(compute(&lines, 1), vec![0]);
+        assert_eq!(compute(SRC, 1), vec![0]);
     }
 
     #[test]
     fn blank_lines_skipped() {
         let src = "fn f() {\n\n    x;\n\n    y;\n}\n";
-        let lines: Vec<&str> = src.lines().collect();
-        let s = compute(&lines, 4); // "    y;"
+        let s = compute(src, 4); // "    y;"
         assert_eq!(s, vec![0]);
     }
 }

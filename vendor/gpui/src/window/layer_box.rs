@@ -8,10 +8,11 @@
 //! nor its neighbours paint again, and the frame that shows the layer copies
 //! none of its primitives.
 
-use super::scene_layer::LayerRecording;
 use super::*;
 use crate::scene::{BoxEnv, LayerHandle, LayerPainter, Primitive, RunPainter};
 use crate::{PaintTraversal, Style};
+
+mod paint;
 
 impl Window {
     /// Record the painter that produced the run alongside its geometry and commands.
@@ -22,6 +23,7 @@ impl Window {
         painter: RunPainter,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        let hover = self.run_hover.take();
         if owner == 0 || self.layer_recording.is_none() {
             return self.with_paint_owner(owner, f);
         }
@@ -31,21 +33,33 @@ impl Window {
             transformation: self.current_transformation(),
             opacity: self.element_opacity(),
             rem_size: self.rem_size(),
+            exact: self.raster_frame.exact_bounds.filter(|(snapped, _)| *snapped == bounds).map(|(_, exact)| exact),
             fill: None,
             layer: None,
             painter,
+            hover,
+            node: self.next_frame.scene_node(self.scale_factor()),
+            curve: self.corner_clip.clone().unwrap_or_default(),
         };
         let area = self.box_area(&env);
+        let host = self.next_frame.scene.suspend_host_for_band(painter);
         if !self.next_frame.scene.open_box(owner, area, env) {
+            if let Some(why) = self.next_frame.scene.run_refusal() {
+                crate::scene::no_run::note(owner, why);
+            }
             // A partial set of runs cannot represent all paint for this owner.
-            self.unhold_owner(owner);
+            self.unhold_run(owner, painter);
+            self.next_frame.scene.restore_host(host);
             return self.with_paint_owner(owner, f);
         }
         let result = self.with_paint_owner(owner, f);
         let range = self.next_frame.scene.close_box();
+        self.next_frame.scene.restore_host(host);
         // A paint record keeps the run for its placements (`scene::layer::placed`).
         if let (Some(range), Some(runs)) = (&range, self.next_frame.scene.book.record_runs.as_mut()) {
+            let at = runs.boxes.len();
             runs.boxes.push(range.clone());
+            self.next_frame.scene.tag_record_runs(at, 1);
         } else if let (Some(range), Some(runs)) = (&range, self.next_frame.scene.book.group_runs.as_mut()) {
             runs.push(range.clone());
         } else if let (Some(range), Some(recording)) = (range, self.layer_recording.as_mut()) {
@@ -116,28 +130,45 @@ impl Window {
         owner: u32,
         cx: &mut App,
         painter: LayerPainter,
+        paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
+    ) -> Option<bool> {
+        self.rerecord_runs_where(layer, owner, cx, painter, |_| true, paint)
+    }
+
+    /// `rerecord_runs` of the runs whose paint state `keep` takes; the others
+    /// stay as recorded.
+    pub(crate) fn rerecord_runs_where(
+        &mut self,
+        layer: &LayerHandle,
+        owner: u32,
+        cx: &mut App,
+        painter: LayerPainter,
+        keep: impl Fn(&BoxEnv) -> bool,
         mut paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> Option<bool> {
         if self.layer_recording.is_some() || !layer.accepts(owner, painter) {
+            crate::scene::no_run::note(owner, "the layer has no complete replaceable run set for this painter");
             return None;
         }
         let runs: Vec<usize> = {
             let content = layer.0.content.borrow();
-            content.runs_of(owner).collect()
+            content.runs_for(owner, painter).filter(|&at| keep(&content.boxes[at].env)).collect()
         };
         let mut moved = false;
         for at in runs {
-            let (area, env, placed) = {
+            let (area, mut env, placed) = {
                 let content = layer.0.content.borrow();
                 let b = &content.boxes[at];
-                (b.area, b.env, b.placed)
+                (b.area, b.env.clone(), b.placed)
             };
+            // The run now records the hover the box shows now.
+            env.hover = env.hover.map(|(id, _)| (id, self.hover_shown(id, cx)));
             // A run in a stacking layer keeps the layer's order
             // (`SceneLayer::plan_layer_run`): only band pieces are there.
-            let (scene, bindings) = self.paint_box_run(owner, area, env, cx, &mut paint);
+            let (scene, bindings) = self.paint_box_run(owner, area, env.clone(), placed.is_none(), cx, &mut paint)?;
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
-                Some(placed) => crate::scene::place_run(scene, bindings, placed)?,
+                Some(placed) => crate::scene::place_run(scene, bindings, placed, &env)?,
                 None => (scene, bindings),
             };
             let mut current = layer.0.content.borrow_mut();
@@ -150,6 +181,11 @@ impl Window {
                 Rc::make_mut(&mut *current).replace_box(at, scene, bindings, plan)
             };
             moved |= shifted;
+            // The run shows the hover it was painted with now.
+            if current.boxes[at].env.hover != env.hover {
+                Rc::make_mut(&mut *current).boxes[at].env.hover = env.hover;
+            }
+            drop(current);
             if let Some(rect) = damage {
                 let old = layer.0.damage.get();
                 layer
@@ -163,46 +199,41 @@ impl Window {
         Some(moved)
     }
 
-    /// Paint one run of box `owner` into a scratch scene, in `env`.
-    fn paint_box_run(
-        &mut self,
-        owner: u32,
-        area: Bounds<ScaledPixels>,
-        env: BoxEnv,
-        cx: &mut App,
-        paint: &mut impl FnMut(&mut Self, &mut App, &BoxEnv),
-    ) -> (Scene, Vec<crate::scene::Binding>) {
-        let recording = Box::new(LayerRecording {
-            bindings: Vec::new(),
-            boxes: Vec::new(),
-            unheld: Vec::new(),
-            source: None,
-        });
-        let mut state = (Scene::default(), Some(recording));
-        mem::swap(&mut self.next_frame.scene, &mut state.0);
-        mem::swap(&mut self.layer_recording, &mut state.1);
-        let phase = self.invalidator.phase();
-        self.invalidator.set_phase(DrawPhase::Paint);
-        self.content_mask_stack.push(env.mask);
-        let opacity = mem::replace(&mut self.element_opacity, env.opacity);
-        // A run painted under a transformation paints again under it.
-        let unit = env.transformation == TransformationMatrix::unit();
-        let restored = if unit { Vec::new() } else { vec![env.transformation] };
-        let transforms = mem::replace(&mut self.transformation_stack, restored);
-        self.box_fill = env.fill;
-        self.next_frame.scene.open_box(owner, area, env);
-        self.with_rem_size(Some(env.rem_size), |window| {
-            window.with_paint_owner(owner, |window| paint(window, cx, &env))
-        });
-        self.next_frame.scene.close_box();
-        self.box_fill = None;
-        self.transformation_stack = transforms;
-        self.element_opacity = opacity;
-        self.content_mask_stack.pop();
-        self.invalidator.set_phase(phase);
-        mem::swap(&mut self.next_frame.scene, &mut state.0);
-        mem::swap(&mut self.layer_recording, &mut state.1);
-        let bindings = state.1.map_or_else(Vec::new, |r| r.bindings);
-        (state.0, bindings)
+    /// Whether a box shows its hover style over hitbox `id`, as its paint
+    /// decides it (`Interactivity::compute_style`).
+    pub(crate) fn hover_shown(&self, id: crate::HitboxId, cx: &App) -> bool {
+        !cx.has_active_drag() && !self.last_input_was_touch() && id.is_hovered(self)
+    }
+
+    /// Whether box `owner`, recorded in `layer` with a hover style, shows it
+    /// now: `None` when no run of the box was painted with one. A host that
+    /// records the box again paints the style this names
+    /// (`rerecord_layer_box`); a run whose answer differs from the one it was
+    /// painted with shows another hover than the screen (`hover_changed`).
+    pub fn layer_box_hover(&self, layer: &LayerHandle, owner: u32, cx: &App) -> Option<bool> {
+        let content = layer.0.content.borrow();
+        let id = content.runs_of(owner).find_map(|at| content.boxes[at].env.hover)?.0;
+        Some(self.hover_shown(id, cx))
+    }
+
+    /// The boxes of `layer` whose runs show another hover than they would
+    /// paint now, in paint order, each once: the pointer entered or left them
+    /// since (`Interactivity` notifies on that transition). A host records
+    /// them again before the frame replays the layer (`rerecord_layer_box`),
+    /// as Blink restyles the element whose hover state changed
+    /// (`Element::SetHovered`) and repaints only its display items.
+    pub fn layer_hover_changes(&self, layer: &LayerHandle, cx: &App) -> Vec<u32> {
+        let content = layer.0.content.borrow();
+        let mut owners: Vec<u32> = Vec::new();
+        for &at in content.hover_runs() {
+            let run = &content.boxes[at as usize];
+            if let Some((id, shown)) = run.env.hover
+                && self.hover_shown(id, cx) != shown
+                && owners.last() != Some(&run.owner)
+            {
+                owners.push(run.owner);
+            }
+        }
+        owners
     }
 }

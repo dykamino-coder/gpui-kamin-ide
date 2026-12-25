@@ -35,7 +35,11 @@ pub mod dirty_sources {
         if let Ok(mut map) = SOURCES.lock() {
             *map.entry((loc.file(), loc.line(), kind)).or_default() += 1;
         }
+        trace::push(kind, loc);
     }
+
+    /// Bounded frame events shared by diagnostic readers.
+    pub mod trace;
 
     /// Топ-`n` мест за период; счётчики обнуляются.
     pub fn take_top(n: usize) -> Vec<(String, u32)> {
@@ -160,6 +164,8 @@ mod svg_renderer;
 mod tab_stop;
 /// KaminIDE patch: GPU readback of drawn frames (WPT runner).
 pub mod frame_capture;
+/// KaminIDE patch: solved layouts kept as data and served by identity.
+mod solved;
 mod taffy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
@@ -311,7 +317,11 @@ pub use svg_renderer::*;
 pub use text_system::FontStretch;
 pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
-pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline};
+pub use solved::{
+    LayoutIdentity, LayoutWork, LeafOutputs, SolvedLayout, SolvedMode, enter_layout_identity, layout_work,
+    solved_layout_measure, take_solved_misses, with_layout_identity,
+};
+pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline, LineFit};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;
 pub use text_system::*;

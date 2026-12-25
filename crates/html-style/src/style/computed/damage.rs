@@ -3,7 +3,8 @@
 //! invalidation, Gecko `nsChangeHint_RepaintFrame`, Servo `REPAINT`).
 //!
 //! The set is closed and small on purpose: `color` (inherited, so a change
-//! reaches every descendant's own style), the background colour and gradients
+//! reaches every descendant's own style), the text decorations of the box
+//! (`same_layout_text_box`), the background colour and gradients
 //! of the box itself (with `bg_explicit`, which only presentational hints at
 //! cascade time and control painting read) and, on request, its border
 //! colours, and the SVG paints `fill` and `stroke` (`svg`). A generated
@@ -80,8 +81,9 @@ fn same_but_color_and(
     *decor_box == o.decor_box
         && *block_tag == o.block_tag
         && *plain_block_box == o.plain_block_box
-        && *reset_text_box == o.reset_text_box
-        && (*reset_cascade == o.reset_cascade
+        && (reset_text_box.ptr_eq(&o.reset_text_box)
+            || same_layout_text_box(reset_text_box, &o.reset_text_box))
+        && (level::same_cascade(reset_cascade, &o.reset_cascade)
             || borders && same_cascade_but_border_colors(reset_cascade, &o.reset_cascade))
         && *reset_box_layout == o.reset_box_layout
         && *reset_flex == o.reset_flex
@@ -157,7 +159,7 @@ fn same_layout_ui(a: &InheritedUi, b: &InheritedUi) -> bool {
 fn same_cascade_but_border_colors(a: &ResetCascade, b: &ResetCascade) -> bool {
     let mut a = a.clone();
     a.side_order.border[2] = b.side_order.border[2];
-    a == *b
+    level::same_cascade(&a, b)
 }
 
 fn same_but_border_colors(a: &ResetBorder, b: &ResetBorder) -> bool {
@@ -232,6 +234,11 @@ fn generated(image: &Option<super::ImageSource>) -> bool {
     !image.as_ref().is_some_and(super::ImageSource::loads_url)
 }
 
+mod level;
 mod svg;
+mod text_decoration;
+pub use level::Damage;
+use text_decoration::same_layout_text_box;
+pub(super) use text_decoration::{same_decoration, take_decoration};
 #[cfg(test)]
 mod tests;

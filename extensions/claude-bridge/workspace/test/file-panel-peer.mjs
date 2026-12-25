@@ -11,7 +11,7 @@ export function filePanelPeer(root) {
   const replies = new Map([
     ['get-version', 'fixture'], ['get-config', { serverUrl: 'ws://fixture.invalid', token: '[synthetic]', cwd: root }],
     ['layout:get', { filePanelVisible: true, filePanelBottomVisible: false }],
-    ['skills:list', []], ['session:get-saved', []], ['tab:list', tabs], ['tabs:restore-state', []],
+    ['skills:list', []], ['session:get-saved', []], ['tab:list', tabs], ['tab:list-snapshot', { revision: 1, tabs }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []], ['mic-connected', false],
     ['get-editor-selection', null], ['bridge:server-version', null], ['get-machine-id', 'fixture'],
     ['hooks:list-pending-plugin-approvals', []], ['base-prompt:get', ''], ['base-prompt:set', true],
@@ -24,10 +24,11 @@ export function filePanelPeer(root) {
       async receive(frame) {
         calls.push(frame)
         if (frame.kind === 'invoke') {
-          const known = replies.has(frame.channel) || ['tab:get-active', 'fs:path-exists'].includes(frame.channel)
+          const known = replies.has(frame.channel) || ['tab:get-active', 'view:start', 'fs:path-exists'].includes(frame.channel)
           if (!known) unexpected.add(frame.channel)
           await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
             ok: known, ...(known ? { result: frame.channel === 'tab:get-active' ? active
+              : frame.channel === 'view:start' ? { config: replies.get('get-config'), tabs, persisted: [], activeTabId: active }
               : frame.channel === 'fs:path-exists' ? existsSync(frame.args[0]) : replies.get(frame.channel) }
               : { error: 'Unsupported fixture channel' }) })
         } else if (frame.channel === 'workspace:sync') {

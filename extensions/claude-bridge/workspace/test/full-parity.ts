@@ -54,12 +54,21 @@ const named = (value: unknown) => typeof value === 'string' && value.trim().leng
  */
 export function fullParityGaps(inventory: CapabilityItem[], matrix: Matrix, receipt: unknown,
   candidate: string, dirty: boolean): string[] {
+  return parityCheck(inventory, matrix)(receipt, candidate, dirty)
+}
+
+/** Validate a fixed source inventory once when checking multiple execution receipts. */
+export function parityCheck(inventory: CapabilityItem[], matrix: Matrix) {
   assertCapabilityMatrix(inventory, matrix)
   assertBrowserHostReady(matrix)
+  const required = new Set(requiredProofIds(matrix))
+  return (receipt: unknown, candidate: string, dirty: boolean) => receiptGaps(required, receipt, candidate, dirty)
+}
+
+function receiptGaps(required: ReadonlySet<string>, receipt: unknown, candidate: string, dirty: boolean) {
   const gaps: string[] = []
   if (!/^[a-f0-9]{40}$/.test(candidate) || dirty) gaps.push('CANDIDATE_MUST_BE_CLEAN_COMMIT')
-  const required = requiredProofIds(matrix)
-  if (!object(receipt)) return [...gaps, 'EXECUTION_RECEIPT_MISSING', ...required.map(id => `MISSING ${id}`)]
+  if (!object(receipt)) return [...gaps, 'EXECUTION_RECEIPT_MISSING', ...Array.from(required, id => `MISSING ${id}`)]
   if (receipt.schemaVersion !== 1) gaps.push('RECEIPT_SCHEMA')
   if (receipt.source !== candidate || receipt.sourceDirty !== false || receipt.imageSource !== candidate) gaps.push('RECEIPT_SOURCE_MISMATCH')
   if (typeof receipt.imageId !== 'string' || !/^(sha256:)?[a-f0-9]{64}$/.test(receipt.imageId)) gaps.push('IMMUTABLE_IMAGE_REQUIRED')
@@ -68,7 +77,7 @@ export function fullParityGaps(inventory: CapabilityItem[], matrix: Matrix, rece
   const checks = Array.isArray(receipt.checks) ? receipt.checks : []
   const seen = new Set<string>()
   for (const check of checks) {
-    if (!object(check) || typeof check.id !== 'string' || !required.includes(check.id)) {
+    if (!object(check) || typeof check.id !== 'string' || !required.has(check.id)) {
       gaps.push('UNKNOWN_PROOF_ID') // Do not echo arbitrary receipt text.
       continue
     }

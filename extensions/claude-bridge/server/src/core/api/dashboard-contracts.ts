@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { operation as op, type Contract } from './contract'
+import { dashboardStatus } from './dashboard-status'
 import * as s from './schemas'
+import { networkContracts } from './network-contracts'
+import { caContracts } from './ca-contracts'
+import { mcpLogResponse } from './mcp-log-contract'
 
 const p = '/api/dashboard'
 const d = (method: string, path: string, summary: string, response?: z.ZodType, extra: Partial<Contract> = {}) =>
@@ -8,6 +12,43 @@ const d = (method: string, path: string, summary: string, response?: z.ZodType, 
 const admin = { security: ['basicAuth', 'adminBearer'] }
 const building = z.looseObject({ ready: s.bool, pct: s.num })
 export const dashboardContracts: Contract[] = [
+  ...networkContracts,
+  op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
+    ...admin,
+    query: s.forceQuery,
+  }),
+  op('GET', '/api/engines/:id/account/limits', 'Read the registered engine account limits', s.codexLimits, {
+    ...admin,
+    query: s.forceQuery,
+  }),
+  op('POST', '/api/engines/:id/account/login', 'Start the registered engine device login', s.deviceLogin, admin),
+  op('POST', '/api/engines/:id/account/logout', 'Sign out of the registered engine account', s.ok, admin),
+  op('POST', '/api/engines/:id/account/cancel', 'Cancel the registered engine device login', s.ok, admin),
+  d(
+    'GET',
+    '/engines',
+    'Registered engine administration capabilities and state',
+    z.object({ engines: z.array(s.dashboardEngine) }),
+    {
+      ...admin,
+      query: s.forceQuery,
+      description:
+        'Includes staged engines. Account and CLI failures are reported per engine; no credentials are returned.',
+    },
+  ),
+  d(
+    'PUT',
+    '/engines/:id',
+    'Enable or disable an engine for new sessions',
+    z.object({ id: s.dashboardEngineId, enabled: s.bool }),
+    {
+      ...admin,
+      body: z.object({ enabled: s.bool }),
+      statuses: [200, 409],
+      description:
+        'Persists the preference. Existing sessions continue. Staged engines still require their driver before execution.',
+    },
+  ),
   d(
     'GET',
     '/terminal',
@@ -17,11 +58,11 @@ export const dashboardContracts: Contract[] = [
       actions: z.array(
         z.object({ engine: z.enum(['claude', 'codex']), action: s.str, method: z.enum(['GET', 'POST']), url: s.str }),
       ),
-      interactive: z.object({ url: s.str, claude: z.array(s.str), codex: z.array(s.str) }),
+      interactive: z.object({ url: s.str, claude: z.array(s.str), codex: z.array(s.str), shell: s.str }),
     }),
     {
       description:
-        'Status, usage and Codex account actions use these HTTP endpoints. CLI TUI launch/resume and Claude /login,/logout use the documented /ws/terminal transport.',
+        'Status, usage and Codex account actions use these HTTP endpoints. CLI TUI launch/resume, Claude /login,/logout and the plain server shell (`interactive.shell`, no engine command) use the documented /ws/terminal transport.',
     },
   ),
   d(
@@ -37,26 +78,7 @@ export const dashboardContracts: Contract[] = [
     description: 'Issues a session credential once, as the dashboard login does. Passwords are never returned.',
   }),
   d('POST', '/auth/logout', 'Revoke the current dashboard session', s.ok),
-  d(
-    'GET',
-    '/status',
-    'Server, database and system status',
-    z.object({
-      service: s.str,
-      version: s.str,
-      mode: s.str,
-      host: s.str,
-      port: s.num,
-      debug: s.bool,
-      verbose: s.bool,
-      sessions: s.sessionCounts,
-      os: s.str,
-      nodeVersion: s.str,
-      codex: s.object,
-      db: z.object({ type: s.str, version: s.nullableString, sizeBytes: s.num }),
-      system: s.object,
-    }),
-  ),
+  d('GET', '/status', 'Server, database and system status', dashboardStatus),
   d(
     'GET',
     '/config',
@@ -71,11 +93,7 @@ export const dashboardContracts: Contract[] = [
       'Partial update. null or an empty string clears a proxy/logging override. maxRequests is a positive integer. Other configuration fields are read-only legacy projections.',
   }),
   d('DELETE', '/proxy-settings', 'Reset configuration overrides', s.settings, admin),
-  d('POST', '/proxy-settings/cert', 'Upload a corporate CA certificate', s.proxy.extend({ path: s.str }), {
-    ...admin,
-    media: 'multipart/form-data',
-    body: z.object({ cert: z.file() }),
-  }),
+  ...caContracts,
   d(
     'GET',
     '/db/diag',
@@ -98,7 +116,7 @@ export const dashboardContracts: Contract[] = [
     'POST',
     '/db/retention',
     'Apply statistics retention',
-    z.object({ otelEventsDeleted: s.num, apiErrorsDeleted: s.num }),
+    z.object({ otelEventsDeleted: s.num, otelMetricsDeleted: s.num, apiErrorsDeleted: s.num }),
     admin,
   ),
   d('GET', '/account', 'Claude account summary', s.account, { query: s.forceQuery }),
@@ -171,20 +189,15 @@ export const dashboardContracts: Contract[] = [
     body: s.streaming.partial(),
     security: [],
   }),
-  d('GET', '/sessions', 'Live PTY sessions and counters', z.object({ sessions: z.array(s.session) }), admin),
-  d('POST', '/sessions/:id/kill', 'Terminate a live session', s.ok.extend({ id: s.str })),
   d(
     'GET',
-    '/sessions/:id/mcp-log',
-    'Recent MCP calls for a session',
-    z.object({
-      sessionId: s.str,
-      mcpInitialized: s.bool,
-      mcpLastError: s.nullableString,
-      mcpCallCount: s.num,
-      log: z.array(s.object),
-    }),
+    '/sessions',
+    'Live PTY sessions and counters; revision is the dashboard event seq the list reflects',
+    z.object({ sessions: z.array(s.session), revision: z.number().int() }),
+    admin,
   ),
+  d('POST', '/sessions/:id/kill', 'Terminate a live session', s.ok.extend({ id: s.str })),
+  d('GET', '/sessions/:id/mcp-log', 'Recent MCP calls for a session', mcpLogResponse),
   d('GET', '/sessions/tree', 'Agent hierarchy for a token', z.object({ tree: z.array(s.object) }), {
     query: z.object({ tokenId: s.str.min(1) }),
   }),
@@ -221,16 +234,16 @@ export const dashboardContracts: Contract[] = [
     'DELETE',
     '/sessions/:sessionId',
     'Delete historical session data',
-    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool }),
+    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool, removed: z.array(s.str) }),
     {
       query: z.object({ rmFile: z.enum(['0', '1']).optional() }),
-      description: 'Soft-deletes statistics/transcript data. Does not terminate a live process; use /kill.',
+      description: 'Unlists a session, keeps its cost. rmFile=1 deletes the chat. 404: no such chat; 409: it is open.',
     },
   ),
   d(
     'GET',
     '/stats',
-    'Telemetry statistics and live sessions',
+    'Usage statistics and live sessions',
     z.object({
       requests: s.num,
       errors: s.num,
@@ -243,9 +256,6 @@ export const dashboardContracts: Contract[] = [
       userModelTokens: s.object,
       requestLog: z.array(s.requestLog),
       lastRequestTimes: z.record(s.str, s.str),
-      tokenUsage: s.object,
-      cost: s.object,
-      metrics: s.object,
       sessions: z.array(s.object),
     }),
     admin,
@@ -292,16 +302,12 @@ export const dashboardContracts: Contract[] = [
     },
   ),
   d('GET', '/users', 'Users and token/cost totals', z.array(s.user), { ...admin, query: s.engineQuery }),
+  d('GET', '/costs', 'Every engine spend over the last N days, per UTC hour', s.costSeries, {
+    ...admin,
+    query: s.engineQuery.extend({ days: s.integerQuery.optional() }),
+  }),
   d('GET', '/users/:userName/requests', 'Recent requests for one user', z.array(s.requestLog), {
     query: z.object({ limit: s.integerQuery.optional() }),
-  }),
-  d('GET', '/user-chat/:userName', 'Export user messages', z.array(s.requestLog), {
-    query: z.object({ limit: s.integerQuery.optional() }),
-  }),
-  d('GET', '/requests', 'Recent telemetry request log', z.array(s.requestLog), {
-    ...admin,
-    query: s.pageQuery.extend({ userName: s.str.optional(), status: s.str.optional(), endpoint: s.str.optional() }),
-    description: 'Unsupported filters are rejected by the handler rather than silently ignored.',
   }),
   d('DELETE', '/requests', 'Clear all request history', s.ok, admin),
   d(
@@ -311,8 +317,6 @@ export const dashboardContracts: Contract[] = [
     s.ok.extend({ deleted: s.num, events: s.num, metrics: s.num, legacy: s.num }),
     { query: z.object({ userName: s.str, status: s.str.optional(), endpoint: s.str.optional() }) },
   ),
-  d('GET', '/requests/:id', 'Request log detail', s.requestLog, admin),
-  d('DELETE', '/requests/:id', 'Delete one request log entry', s.ok, admin),
   d(
     'GET',
     '/errors/count',

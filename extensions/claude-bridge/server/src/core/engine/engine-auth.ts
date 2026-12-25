@@ -11,21 +11,26 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
-import { debugLog } from '../logging'
+import { debugLog, warnLog } from '../logging'
+import { AGENT_ENGINES, engineDisplayName } from './engines'
+import { engineEnabled } from './engine-enablement'
+import { observationTime } from './observation'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.engine.engine-auth')
 export interface EngineAuth {
   loggedIn: boolean | null
   /** Why the engine cannot run chats; null when it can (or is unknown). */
   reason: string | null
 }
-
-export type EngineAuthState = Record<AgentEngineId, EngineAuth>
-
+export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 export interface ClaudeAuthResult {
+  observedAt?: string
+  account?: Record<string, unknown>
   loggedIn: boolean
   authMethod?: string
   apiProvider?: string
@@ -34,7 +39,6 @@ export interface ClaudeAuthResult {
 
 export const CLAUDE_SIGNED_OUT = 'Claude is not signed in on this Bridge server.'
 export const CODEX_SIGNED_OUT = 'ChatGPT is not signed in on this Bridge server.'
-const ENGINE_NAME: Record<AgentEngineId, string> = { claude: 'Claude', codex: 'ChatGPT' }
 
 type CliOutput = { stdout: string; stderr: string }
 
@@ -76,6 +80,7 @@ export async function runClaudeAuthStatus(
     throw new Error(`claude auth status returned non-JSON: ${trimmed.slice(0, 200)}`)
   }
   return {
+    account: parsed,
     loggedIn: parsed.loggedIn === true,
     authMethod: typeof parsed.authMethod === 'string' ? parsed.authMethod : undefined,
     apiProvider: typeof parsed.apiProvider === 'string' ? parsed.apiProvider : undefined,
@@ -93,7 +98,7 @@ export interface ClaudeAuthMonitorOptions {
 /** Claude sign-in state of this server, cached for two minutes and refreshed
  *  at once when the credentials file changes (`claude login` / `logout`). */
 export class ClaudeAuthMonitor {
-  private last: { value: ClaudeAuthResult; at: number } | null = null
+  private last: { kind: 'summary' | 'full'; value: ClaudeAuthResult; at: number } | null = null
   private known: boolean | null = null
   private inflight: Promise<ClaudeAuthResult> | null = null
   private watcher: fs.FSWatcher | null = null
@@ -106,18 +111,23 @@ export class ClaudeAuthMonitor {
     return this.known
   }
 
+  observedAt(): string | undefined {
+    return this.last?.value.observedAt
+  }
+
   /** Cached `claude auth status`; rejects when the CLI does not answer. */
   status(options: { fresh?: boolean } = {}): Promise<ClaudeAuthResult> {
     const now = this.options.now ?? Date.now
     const ttl = this.options.ttlMs ?? 2 * 60_000
-    if (!options.fresh && this.last && now() - this.last.at < ttl) return Promise.resolve(this.last.value)
+    if (!options.fresh && this.last?.kind === 'full' && now() - this.last.at < ttl)
+      return Promise.resolve(this.last.value)
     if (this.inflight) return this.inflight
     const run = (this.options.probe ?? runClaudeAuthStatus)()
     this.inflight = run.then(
       (value) => {
         this.inflight = null
-        this.record(value)
-        return value
+        this.record(value, 'full')
+        return this.last!.value
       },
       (error: unknown) => {
         this.inflight = null
@@ -131,7 +141,8 @@ export class ClaudeAuthMonitor {
    *  background), an unknown one waits at most `waitMs` for the CLI. */
   async loggedInWithin(waitMs: number): Promise<boolean | null> {
     if (this.known !== null) {
-      void this.status().catch(() => undefined)
+      if (!this.last || (this.options.now ?? Date.now)() - this.last.at >= (this.options.ttlMs ?? 2 * 60_000))
+        void this.status().catch(() => undefined)
       return this.known
     }
     const timeout = new Promise<null>((resolve) => {
@@ -147,9 +158,12 @@ export class ClaudeAuthMonitor {
   }
 
   /** A sign-in seen elsewhere (startup or dashboard health check). */
-  record(value: ClaudeAuthResult): void {
+  record(value: ClaudeAuthResult, kind: 'summary' | 'full' = 'summary'): void {
+    // Health checks know only sign-in, not account metadata. Do not erase the
+    // full probe or renew its TTL while the same sign-in is being observed.
+    if (kind === 'summary' && this.last?.kind === 'full' && this.last.value.loggedIn === value.loggedIn) return
     const now = this.options.now ?? Date.now
-    this.last = { value, at: now() }
+    this.last = { kind, value: { ...value, observedAt: observationTime() }, at: now() }
     if (this.known === value.loggedIn) return
     this.known = value.loggedIn
     this.options.onChange?.(value.loggedIn)
@@ -190,7 +204,16 @@ let shared: ClaudeAuthMonitor | null = null
 export function claudeAuth(): ClaudeAuthMonitor {
   if (!shared) {
     shared = new ClaudeAuthMonitor({
-      onChange: (loggedIn) => eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn }),
+      onChange: (loggedIn) => {
+        eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
+        if (loggedIn)
+          void import('../server/utils/usage-capture')
+            .then(async ({ captureUsage }) => {
+              await captureUsage(true)
+              eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
+            })
+            .catch((error) => warnLog('Reading usage after sign-in failed', { err: String(error) }))
+      },
     })
     const monitor = shared
     // Startup and dashboard health checks already run `claude auth status`.
@@ -220,7 +243,7 @@ export async function codexEngineAuth(runtime: CodexRuntime, probe: boolean): Pr
   if (!availability.available) {
     return { loggedIn: false, reason: `ChatGPT is unavailable: ${availability.reason ?? 'codex does not start'}` }
   }
-  const account = probe ? await runtime.accountStatus() : runtime.knownAccount()
+  const account = probe ? await runtime.account.status() : runtime.account.known()
   if (!account) return { loggedIn: null, reason: null }
   if (account.loggedIn) return { loggedIn: true, reason: null }
   // A blocked proxy or an untrusted CA is not a sign-out: a new GPT chat stays
@@ -234,19 +257,48 @@ export interface EngineAuthDeps {
   runtime: CodexRuntime
 }
 
+function disabledEngine(engine: AgentEngineId): EngineAuth | null {
+  return engineEnabled(engine)
+    ? null
+    : { loggedIn: false, reason: `${engineDisplayName(engine)} is disabled by the administrator.` }
+}
+
 /** Both engines; `probe` asks codex (see codexEngineAuth), Claude is waited for briefly. */
 export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitMs = 2000): Promise<EngineAuthState> {
   const claude = deps.claude ?? claudeAuth()
-  const [claudeLoggedIn, codex] = await Promise.all([
+  const [claudeLoggedIn, codex, antigravity] = await Promise.all([
     claude.loggedInWithin(waitMs),
     codexEngineAuth(deps.runtime, probe).catch(() => ({ loggedIn: null, reason: null }) as EngineAuth),
+    ENGINE_STATE.antigravity(deps, waitMs),
   ])
-  return { claude: claudeEngineAuth(claudeLoggedIn), codex }
+  const states: Record<AgentEngineId, EngineAuth> = {
+    claude: claudeEngineAuth(claudeLoggedIn),
+    codex,
+    antigravity,
+  }
+  return Object.fromEntries(
+    AGENT_ENGINES.map((engine) => [engine, disabledEngine(engine) ?? states[engine]]),
+  ) as EngineAuthState
 }
 
-async function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {
-  if (engine === 'claude') return claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs))
-  return codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null }))
+/** Each engine's sign-in probe, waiting at most `waitMs` where it can. */
+const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number) => Promise<EngineAuth>> = {
+  claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
+  codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
+  // Last observed sign-in of the shared account (the probe never starts agy).
+  // Signed out → new chats fall back like Claude's, with the administrator hint.
+  antigravity: async () => {
+    // Only what a session saw refuses a chat: the dashboard's token-file check
+    // is a guess about agy's storage and must not lock out a signed-in account.
+    const { ANTIGRAVITY_SIGN_IN_REQUIRED, antigravityObservedSignIn } = await import('../pty/antigravity-home')
+    const loggedIn = antigravityObservedSignIn()
+    return { loggedIn, reason: loggedIn === false ? ANTIGRAVITY_SIGN_IN_REQUIRED : null }
+  },
+}
+
+function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {
+  const disabled = disabledEngine(engine)
+  return disabled ? Promise.resolve(disabled) : ENGINE_STATE[engine](deps, waitMs)
 }
 
 export interface EngineChoice {
@@ -255,9 +307,9 @@ export interface EngineChoice {
   notice: string | null
 }
 
-/** Engine for a brand-new chat: the requested one, or the other engine when
- *  the requested one is signed out and the other is signed in. With both
- *  signed out (or unknown) the request stands and fails with its own reason. */
+/** Engine for a brand-new chat: the requested one, or — when it is signed out —
+ *  the first other registered engine that is signed in. With none signed in
+ *  (or their state unknown) the request stands and fails with its own reason. */
 export async function chooseEngineForNewChat(
   requested: AgentEngineId,
   deps: EngineAuthDeps,
@@ -265,13 +317,17 @@ export async function chooseEngineForNewChat(
 ): Promise<EngineChoice> {
   const own = await engineState(requested, deps, waitMs)
   if (own.loggedIn !== false) return { engine: requested, notice: null }
-  const other: AgentEngineId = requested === 'claude' ? 'codex' : 'claude'
-  const alt = await engineState(other, deps, waitMs)
-  if (alt.loggedIn !== true) return { engine: requested, notice: null }
-  return {
-    engine: other,
-    notice: `${own.reason ?? `${ENGINE_NAME[requested]} is not signed in.`} This chat runs ${ENGINE_NAME[other]} instead; sign ${ENGINE_NAME[requested]} in from the Bridge dashboard.`,
+  for (const other of AGENT_ENGINES) {
+    if (other === requested) continue
+    const alt = await engineState(other, deps, waitMs)
+    if (alt.loggedIn !== true) continue
+    const asked = engineDisplayName(requested)
+    return {
+      engine: other,
+      notice: `${own.reason ?? `${asked} is not signed in.`} This chat runs ${engineDisplayName(other)} instead; check ${asked} in the Bridge dashboard.`,
+    }
   }
+  return { engine: requested, notice: null }
 }
 
 /** Why `engine` cannot be the main agent, or null when it can. */

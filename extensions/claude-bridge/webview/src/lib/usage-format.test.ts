@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatPercent, formatReset, reportedNote, usageItems, usageLevel } from './usage-format'
 import { setTabUsage, usageByTab } from '../signals/session-usage'
-import type { SessionUsage } from '../../shared/types'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 
 const NOW = Date.parse('2026-10-13T12:00:00Z')
 const iso = (ms: number) => new Date(NOW + ms).toISOString()
@@ -19,6 +19,21 @@ const USAGE: SessionUsage = {
 }
 
 describe('usage-format', () => {
+  it.each(['Code review', 'Scope not specified'])('names the window scope in the chat label and tooltip: %s', scope => {
+    const items = usageItems({ ...USAGE, contextPercent: null, windows: [{ id: 'seven_day', label: 'Weekly limit', scope, percent: 12, resetsAt: iso(86400_000) }] }, NOW)
+    expect(items).toHaveLength(1)
+    expect(items[0]!.label).toBe(`${scope} · 7d`)
+    expect(items[0]!.title).toContain(`${scope} · Weekly limit`)
+    expect(items[0]!.percent).toBe(12)
+    expect(items[0]!.reset).not.toBe('')
+  })
+  it('names the plan the windows belong to, when the engine reports it', () => {
+    const withPlan = usageItems({ ...USAGE, plan: 'plus', engine: 'codex' }, NOW)
+    expect(withPlan.slice(0, 2).every(item => item.title.startsWith('Plan plus · '))).toBe(true)
+    // Context is not a plan limit.
+    expect(withPlan[2]!.title).not.toContain('Plan')
+    expect(usageItems(USAGE, NOW)[0]!.title).not.toContain('Plan')
+  })
   it('formats percent and relative resets', () => {
     expect(formatPercent(7.4)).toBe('7%')
     expect(formatReset(iso(42 * 60_000), NOW)).toBe('in 42m')

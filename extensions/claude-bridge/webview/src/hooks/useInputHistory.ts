@@ -1,96 +1,79 @@
-import { useRef, useCallback } from 'preact/hooks'
+import { useRef, useCallback, useEffect } from 'preact/hooks'
+import type { JsonlEntryData } from '../types/jsonl'
+import { isMainChatUserEntry } from '../lib/transcript-roles'
+import { hasCliXmlTags, isSyntheticUserText } from '../components/jsonl-viewer/utils'
+
+const LIMIT = 100
 
 /**
  * Input history navigation (like shell history with arrow up/down).
  * Initializes from JSONL user entries, appends new sends.
  */
-export function useInputHistory() {
+export function useInputHistory(openTabs: readonly { id: string }[]) {
   const historyMap = useRef<Map<string, string[]>>(new Map())
   const indexMap = useRef<Map<string, number>>(new Map())
   const draftMap = useRef<Map<string, string>>(new Map())
   const seededTabs = useRef<Set<string>>(new Set())
 
-  /** Seed history from JSONL entries (call when entries load/change) */
-  const seedFromEntries = useCallback((tabId: string, entries: any[]) => {
-    if (seededTabs.current.has(tabId)) return
-    seededTabs.current.add(tabId)
+  useEffect(() => {
+    if (!historyMap.current.size) return
+    const open = new Set(openTabs.map(tab => tab.id))
+    for (const id of historyMap.current.keys()) {
+      if (open.has(id)) continue
+      historyMap.current.delete(id)
+      seededTabs.current.delete(id)
+      indexMap.current.delete(id)
+      draftMap.current.delete(id)
+    }
+  }, [openTabs])
 
+  // A keypress during replay must not mark an empty tab as permanently seeded.
+  const seedFromEntries = useCallback((tabId: string, entries: readonly JsonlEntryData[]) => {
+    if (!entries.length || seededTabs.current.has(tabId)) return
     const history: string[] = []
-    // Tracks whether the PREVIOUS non-empty user entry carried a
-    // `<command-name>` marker. When a user invokes a slash command, CLI
-    // writes THREE user entries in a row: the `<local-command-caveat>`
-    // wrapper, the `<command-name>` block, then the expanded command body
-    // (skill markdown, prompt text, etc.). The body itself has no marker
-    // that distinguishes it from genuine user typing — so we infer it from
-    // the preceding `<command-name>` entry.
-    let prevWasCommandName = false
+    let count = 0
+    let commandBody = false
     for (const entry of entries) {
-      if (entry.type !== 'user') continue
+      if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) continue
+      if (entry.isMeta) {
+        // A slash command's expansion can itself be a metadata row.
+        commandBody = false
+        continue
+      }
       const content = entry.message?.content
       let text = ''
-      if (typeof content === 'string') {
-        text = content
-      } else if (Array.isArray(content)) {
-        text = content
-          .filter((b: any) => b.type === 'text')
-          .map((b: any) => b.text || '')
-          .join('\n')
+      if (typeof content === 'string') text = content
+      else if (Array.isArray(content)) {
+        if (content.some(b => b.type === 'tool_result')) continue
+        for (const b of content) if (b.type === 'text' && b.text) text += (text ? '\n' : '') + b.text
       }
-      // Skip CLI XML tags (system commands, not user input)
-      if (!text.trim()) continue
-      if (text.includes('<teammate-message')) continue
-      if (text.includes('<local-command-caveat>') && !text.includes('<command-name>')) continue
-      // Snapshot "previous entry was a <command-name> marker" at the top of
-      // the iteration so the flag only survives ONE entry — the expanded
-      // command body — and stale state doesn't leak if the body is
-      // further followed by unrelated entries.
-      const afterCommandName = prevWasCommandName
-      prevWasCommandName = false
-      if (afterCommandName) continue
-      // Skip CLI-injected noise-wrapper user entries (they appear in JSONL as
-      // `type:"user"` but are not real prompts the user typed — arrow-up
-      // history should never surface their contents). List mirrors the tags
-      // already stripped from chat rendering in utils.ts `hasCliXmlTags` /
-      // `isCaveatOnlyEntry`.
-      if (/<command-name>/i.test(text)) { prevWasCommandName = true; continue }
-      if (/<(?:system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|local-command-stdout|local-command-stderr|command-message|command-args|file-history-snapshot)[\s>]/i.test(text)) continue
-      // Synthetic abort/cancel messages CLI injects into the JSONL stream
-      // (SYNTHETIC_MESSAGES set in utils/messages.ts:302) — never a real
-      // user prompt, don't surface in ↑ history.
-      const trimmedRaw = text.trim()
-      if (
-        trimmedRaw === '[Request interrupted by user]' ||
-        trimmedRaw === '[Request interrupted by user for tool use]' ||
-        trimmedRaw === '[Skipped by user]' ||
-        trimmedRaw.startsWith("The user doesn't want to take this action right now.") ||
-        trimmedRaw === 'No response requested.' ||
-        trimmedRaw.startsWith('[Request interrupted') ||
-        trimmedRaw.startsWith('Unknown command:')
-      ) continue
-      // Skill/subcommand expansion payload that the sync system injects into
-      // the JSONL stream — begins with "Base directory for this skill:" and
-      // contains the full SKILL.md body, never a real user prompt.
-      if (trimmedRaw.startsWith('Base directory for this skill:')) continue
-      // Extract plain text from command entries
-      const cmdMatch = text.match(/<command-name>([^<]+)<\/command-name>/)
-      if (cmdMatch) {
-        text = cmdMatch[1]
-      }
-      // Skip tool_result entries
-      if (Array.isArray(content) && content.some((b: any) => b.type === 'tool_result')) continue
-
-      const clean = text.replace(/<[^>]+>/g, '').trim()
-      if (!clean) continue
-      // Deduplicate consecutive
-      if (history.length > 0 && history[history.length - 1] === clean) continue
-      history.push(clean)
+      const clean = text.trim()
+      if (!clean || !isMainChatUserEntry(entry)) continue
+      if (clean.includes('<local-command-caveat>') && !clean.includes('<command-name>')) continue
+      if (commandBody) { commandBody = false; continue }
+      if (/<command-name>/i.test(clean)) { commandBody = true; continue }
+      if (hasCliXmlTags(clean) || isSyntheticUserText(clean) || /<file-history-snapshot[\s>]/i.test(clean) ||
+        clean.startsWith('[Request interrupted') || clean.startsWith('Unknown command:') ||
+        clean.startsWith('Base directory for this skill:')) continue
+      // Keep literal HTML, generics and comparisons intact. Bound temporary
+      // storage even when the transcript contains thousands of prompts.
+      if (count && history[(count - 1) % LIMIT] === clean) continue
+      history[count++ % LIMIT] = clean
     }
-
-    if (history.length > 0) {
-      const existing = historyMap.current.get(tabId) || []
-      // Merge: JSONL history first, then any in-memory sends
-      historyMap.current.set(tabId, [...history, ...existing].slice(-100))
+    if (!count) return
+    seededTabs.current.add(tabId)
+    const head = count > LIMIT ? count % LIMIT : 0
+    const ordered = head ? history.slice(head).concat(history.slice(0, head)) : history
+    const sent = historyMap.current.get(tabId) ?? []
+    // The transcript may already contain some or all local sends.
+    let overlap = Math.min(ordered.length, sent.length)
+    while (overlap > 0) {
+      let i = 0
+      while (i < overlap && ordered[ordered.length - overlap + i] === sent[i]!.trim()) i++
+      if (i === overlap) break
+      overlap--
     }
+    historyMap.current.set(tabId, ordered.slice(0, ordered.length - overlap).concat(sent).slice(-LIMIT))
   }, [])
 
   const push = useCallback((tabId: string, text: string) => {
@@ -98,7 +81,7 @@ export function useInputHistory() {
     const history = historyMap.current.get(tabId) || []
     if (history.length > 0 && history[history.length - 1] === text) return
     history.push(text)
-    if (history.length > 100) history.shift()
+    if (history.length > LIMIT) history.shift()
     historyMap.current.set(tabId, history)
     indexMap.current.delete(tabId)
     draftMap.current.delete(tabId)
@@ -121,7 +104,9 @@ export function useInputHistory() {
       idx++
       if (idx >= history.length) {
         indexMap.current.delete(tabId)
-        return draftMap.current.get(tabId) ?? ''
+        const draft = draftMap.current.get(tabId) ?? ''
+        draftMap.current.delete(tabId)
+        return draft
       }
     }
 

@@ -10,7 +10,7 @@ use crate::budget::admission::Admission;
 use crate::dom::outcome::DocumentFailure;
 use crate::dom::shadow::Scope;
 use crate::style::css::{LayerRegistry, Media, Rule, parse_document_sheet, parse_keyframes};
-use crate::style::select::has::{HasArg, parse_has_arg, retain_valid_rules};
+use crate::style::select::has::{HasArg, retain_valid_rules};
 use crate::values::ValueCx;
 use std::rc::Rc;
 
@@ -22,7 +22,7 @@ pub(super) struct DocumentRules {
     pub has_args: Vec<HasArg>,
     pub layers: LayerRegistry,
     /// Лист документа или тема читают атрибуты вне селекторов (`attr()`).
-    pub reads_attr: bool,
+    pub reads_attr: super::attr_reads::AttrReads,
 }
 
 pub(super) fn document_rules(
@@ -71,7 +71,10 @@ pub(super) fn document_rules(
         &vcx.doc.traversal,
         (&media, vcx),
     )?;
-    let reads_attr = sheets.iter().any(|css| css.contains("attr(")) || extra_css.contains("attr(");
+    let mut reads_attr = super::attr_reads::AttrReads::default();
+    for css in sheets.iter().map(|css| &**css).chain([extra_css]) {
+        reads_attr.scan(css);
+    }
     for css in sheets.iter() {
         let base = rules.len();
         for (i, r) in parse_document_sheet(css, media, &mut layers, vcx)?
@@ -109,12 +112,8 @@ pub(super) fn document_rules(
     // `:has()`: аргументы собираются со всех селекторов, правила с
     // вложенным `:has` выкидываются (спека: cannot be nested), отметки
     // считаются отдельным проходом до обхода.
-    let mut has_args_raw: Vec<String> = vec![];
-    retain_valid_rules(admission, &mut rules, &mut has_args_raw)?;
-    let has_args: Vec<HasArg> = has_args_raw
-        .iter()
-        .filter_map(|a| parse_has_arg(a))
-        .collect();
+    let mut has_args = vec![];
+    retain_valid_rules(admission, &mut rules, &mut has_args)?;
     // Тени (`<template shadowrootmode>`): области стилей и распределение
     // слотов считаются ДО обхода, как отметки `:has`; обход получает их
     // индексом по узлу. Документ без теней предпроход не платит.
