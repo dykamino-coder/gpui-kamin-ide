@@ -157,7 +157,8 @@ test('a person chooses what comes from Claude Code: at the first start, later in
   await evidence.prove('list', async () => {
     await customize('sources')
     await row('skill/review').waitFor()
-    assert.match(await row('skill/changelog').innerText(), /In Bridge/)
+    // Below the edge of the list a row has no innerText until it is painted.
+    assert.match(await row('skill/changelog').textContent(), /In Bridge/)
     await shots(page, 'usual')
     await skill(home, 'changelog', 'Writes the changelog and the notes of a release')
     for (let i = 0; i < 220; i++) await skill(home, `skill-${i}`, `Does the thing number ${i} and says what came of it`)
