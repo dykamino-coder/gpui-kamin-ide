@@ -22,7 +22,7 @@ const draft = { event: 'Stop', handler: { type: 'command', command: 'echo done' 
 const invoke = (name: string, ...args: unknown[]) => handlers.get('hooks:' + name)!({}, ...args)
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-hook-config-'))
-  settings = path.join(root, '.claude', 'settings.json')
+  settings = path.join(root, '.kbridge', 'settings.json')
   fs.mkdirSync(path.dirname(settings))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   vi.resetModules()
@@ -143,7 +143,7 @@ it('does not announce a synced review when plugin uploads are disabled', async (
 })
 
 it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', async array => {
-  const dir = path.join(root, '.claude', 'plugins')
+  const dir = path.join(root, '.kbridge', 'plugins')
   fs.mkdirSync(dir)
   const plugin = 'fixture@local'
   fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { [plugin]: true } }))

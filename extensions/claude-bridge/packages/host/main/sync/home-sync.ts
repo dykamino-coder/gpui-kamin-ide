@@ -1,4 +1,4 @@
-// The user's choice about what this client uploads of `~/.claude` and of each
+// The user's choice about what this client uploads of `~/.kbridge` and of each
 // project's `.claude` to the Bridge server (sync-client.ts): the whole upload
 // on or off, and which categories it carries. Every upload path goes through
 // publishSync, which reads this choice at the moment it collects the files. A
@@ -14,7 +14,7 @@ export const HOME_SYNC_CATEGORIES = [
   { id: 'commands', label: 'Commands' },
   { id: 'rules', label: 'Rules' },
   { id: 'instructions', label: 'CLAUDE.md and AGENTS.md' },
-  { id: 'settings', label: "settings.json (hooks, permissions) and the project's .claude.json" },
+  { id: 'settings', label: "Hooks, status line and the project's settings" },
   { id: 'plugins', label: 'Plugins and their hooks' },
 ] as const
 

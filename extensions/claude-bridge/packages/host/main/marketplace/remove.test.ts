@@ -11,14 +11,12 @@ vi.mock('os', async original => {
 })
 
 let root = ''
-const theirs = (...parts: string[]) => path.join(root, '.claude', 'plugins', ...parts)
 const own = (...parts: string[]) => path.join(root, '.kbridge', 'plugins', ...parts)
 const known = () => JSON.parse(fs.readFileSync(own('known_marketplaces.json'), 'utf8')) as Record<string, unknown>
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'marketplace-remove-'))
   fixture.home = root
-  fs.mkdirSync(theirs(), { recursive: true })
   fs.mkdirSync(own(), { recursive: true })
 })
 afterEach(() => {
@@ -71,17 +69,6 @@ describe('removeMarketplace', () => {
     expect(known()).toHaveProperty('local')
   })
 
-  it('leaves a plugin of Claude Code, off when Bridge had a copy of it', () => {
-    fs.writeFileSync(own('known_marketplaces.json'), JSON.stringify({ shop: { source: { source: 'directory' }, installLocation: root } }))
-    const list = JSON.stringify({ version: 2, plugins: { 'a@shop': [{ installPath: root }], 'b@shop': [{ installPath: root }] } })
-    fs.writeFileSync(theirs('installed_plugins.json'), list)
-    fs.writeFileSync(own('installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'a@shop': [{ installPath: own('cache', 'shop', 'a', '1') }] } }))
-    removeMarketplace('shop')
-    expect(fs.readFileSync(theirs('installed_plugins.json'), 'utf8')).toBe(list)
-    expect(JSON.parse(fs.readFileSync(own('installed_plugins.json'), 'utf8')).plugins).toEqual({})
-    expect(JSON.parse(fs.readFileSync(path.join(root, '.kbridge', 'settings.json'), 'utf8')).enabledPlugins).toEqual({ 'a@shop': false })
-  })
-
   it('deletes the clone of a git marketplace', () => {
     const clone = own('marketplaces', 'remote')
     fs.mkdirSync(clone, { recursive: true })
@@ -98,12 +85,5 @@ describe('removeMarketplace', () => {
     for (const name of ['shop', 'other']) fs.mkdirSync(own('sources', name, 'tool'), { recursive: true })
     removeMarketplace('shop')
     expect(fs.readdirSync(own('sources'))).toEqual(['other'])
-  })
-
-  it('says where to remove a marketplace of Claude Code', () => {
-    const list = JSON.stringify({ shop: { source: { source: 'directory' }, installLocation: root } })
-    fs.writeFileSync(theirs('known_marketplaces.json'), list)
-    expect(() => removeMarketplace('shop')).toThrow('is a marketplace of Claude Code')
-    expect(fs.readFileSync(theirs('known_marketplaces.json'), 'utf8')).toBe(list)
   })
 })

@@ -7,7 +7,7 @@ import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'
 import path from 'path'
-import { claudeHome } from '../bridge-home'
+import { changeUserHooks, userHooks } from '../hooks/user-hooks'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
@@ -38,17 +38,6 @@ interface MinimalHookCmd {
   asyncRewake?: boolean
 }
 interface MinimalMatcher { matcher?: string; hooks: MinimalHookCmd[] }
-interface MinimalSettings { hooks?: Record<string, MinimalMatcher[]> }
-
-const userSettings = () => claudeHome().settings
-
-function readSettings(): MinimalSettings {
-  const settings = readJsonObject(userSettings())
-  if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
-    throw new Error('Expected a hooks object in settings.json')
-  }
-  return settings
-}
 
 interface FlatHook {
   event: string
@@ -60,8 +49,7 @@ interface FlatHook {
 
 function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | null {
   try {
-    const parsed = readJsonObject(filePath) as MinimalSettings
-    return parsed.hooks ?? null
+    return readJsonObject(filePath).hooks ?? null
   } catch {
     return null
   }
@@ -140,8 +128,7 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   }
 
   // 1. user-global
-  const userHooks = readHooksAtPath(userSettings())
-  if (userHooks) pushAll(userHooks, { kind: 'user' })
+  pushAll(userHooks().hooks as Record<string, MinimalMatcher[]>, { kind: 'user' })
 
   // 2. project
   if (cwd) {
@@ -179,10 +166,11 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     const cfg = ctx.configStore.get()
     if (cfg?.serverUrl && cfg?.token) await refreshComponents(cfg.serverUrl, cfg.token)
   }
-  // ── Read user-defined hooks straight from host settings.json. ──
+  // ── The person's hooks. ──
   ipcMain.handle('hooks:list', async () => {
-    const settings = readSettings()
-    return { hooks: settings.hooks ?? {} }
+    const { hooks, broken } = userHooks()
+    if (broken) throw new Error('The hooks in settings.json could not be read')
+    return { hooks }
   })
 
   // ── Merged view of user + project + plugins (with source labels). ──
@@ -237,14 +225,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const tmpl = templates.find(t => t.id === templateId)
       if (!tmpl) return { ok: false, error: `Template "${templateId}" not found` }
 
-      const settings = readSettings()
-      settings.hooks = settings.hooks ?? {}
-      settings.hooks[tmpl.event] = settings.hooks[tmpl.event] ?? []
-      settings.hooks[tmpl.event]!.push({
-        matcher: tmpl.matcher,
-        hooks: [tmpl.handler],
-      })
-      writeJsonAtomic(userSettings(), settings)
+      changeUserHooks<MinimalHookCmd>(hooks => { (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] }) })
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -255,10 +236,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Create a new hook in user settings (HookEditor "Save"). ──
   ipcMain.handle('hooks:save', async (_e, draft: HookDraft<MinimalHookCmd>) => {
     try {
-      const settings = readSettings()
-      settings.hooks = settings.hooks ?? {}
-      editHook(settings.hooks, draft)
-      writeJsonAtomic(userSettings(), settings)
+      changeUserHooks<MinimalHookCmd>(hooks => editHook(hooks, draft))
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -350,15 +328,15 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Delete a hook by index (in user settings only). ──
   ipcMain.handle('hooks:delete', async (_e, event: string, matcherIdx: number, handlerIdx: number) => {
     try {
-      const settings = readSettings()
-      const matchers = settings.hooks?.[event]
-      if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
-        throw new Error('Hook not found. Refresh the list before deleting.')
-      }
-      matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
-      if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
-      if (matchers.length === 0) delete settings.hooks![event]
-      writeJsonAtomic(userSettings(), settings)
+      changeUserHooks(hooks => {
+        const matchers = hooks[event]
+        if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
+          throw new Error('Hook not found. Refresh the list before deleting.')
+        }
+        matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
+        if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
+        if (matchers.length === 0) delete hooks[event]
+      })
       await syncHookConfig()
       return { ok: true }
     } catch (err) {

@@ -9,8 +9,8 @@ export interface SkillRoots {
   /** `<workspace>/.claude`, or null when no folder is open — the host's own
    *  process cwd is never a project, so it must not receive project files. */
   projectClaudeDir: string | null
-  /** `~/.claude`. */
-  userClaudeDir: string
+  /** Bridge's own folder. */
+  userDir: string
 }
 
 /** Skill names are lowercase letters, digits and hyphens (max 64 chars). */
@@ -47,7 +47,7 @@ function refuseLinkedAncestors(directory: string): void {
 export function createSkillFile(roots: SkillRoots, name: string, content: string): { name: string; fileName: string; path: string } {
   const slug = skillSlug(name)
   if (!slug) throw new Error('Skill name must contain letters or digits')
-  const skillsDir = path.join(roots.projectClaudeDir ?? roots.userClaudeDir, 'skills')
+  const skillsDir = path.join(roots.projectClaudeDir ?? roots.userDir, 'skills')
   const skillDir = path.join(skillsDir, slug)
   refuseLinkedAncestors(skillsDir)
   fs.mkdirSync(skillsDir, { recursive: true })
@@ -67,7 +67,7 @@ export function createSkillFile(roots: SkillRoots, name: string, content: string
 export function deleteSkillFile(roots: SkillRoots, skillPath: string): void {
   const target = path.resolve(skillPath)
   const parent = path.dirname(target)
-  const skillsRoots = [roots.projectClaudeDir, roots.userClaudeDir]
+  const skillsRoots = [roots.projectClaudeDir, roots.userDir]
     .filter((dir): dir is string => dir !== null)
     .map(dir => path.resolve(dir, 'skills'))
   if (path.basename(target).toLowerCase() === 'skill.md' && skillsRoots.includes(path.dirname(parent))) {

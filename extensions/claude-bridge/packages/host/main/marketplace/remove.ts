@@ -3,7 +3,6 @@ import path from 'path'
 import { bridgeHome } from '../bridge-home'
 import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { ownedCache } from '../plugins/cache-paths'
-import { installedPluginRows } from '../plugins/installed'
 import { readOwn, writeOwn } from '../own-files'
 import { assertValidName } from '../validators'
 
@@ -13,7 +12,6 @@ export function removeMarketplace(name: string): boolean {
   const known = knownMarketplaces()
   const entry = known[name]
   if (!entry) return false
-  if (entry.from !== 'bridge') throw new Error(name + ' is a marketplace of Claude Code. Remove it there.')
   const { plugins: root, marketplaces, pluginSources } = bridgeHome()
   const data = readOwn('installedPlugins')
   const rows = data.plugins === undefined ? {} : data.plugins
@@ -37,12 +35,6 @@ export function removeMarketplace(name: string): boolean {
       else if (typeof dir === 'string') retain(dir)
     }
   }
-  // Plugins of Claude Code stay, and removing Bridge's copy must not start one.
-  const settings = readOwn('settings')
-  const theirs = Object.entries(installedPluginRows()).flatMap(([id, all]) =>
-    all.filter(row => row.source !== 'bridge').map(row => ({ id, dir: row.installPath })))
-  for (const { dir } of theirs) if (dir) retain(dir)
-  const left = theirs.map(({ id }) => id).filter(id => Object.hasOwn(rows, id) && !Object.hasOwn(keep, id))
   delete known[name]
   for (const other of Object.values(known)) {
     if (other.installLocation) retain(other.installLocation)
@@ -56,10 +48,6 @@ export function removeMarketplace(name: string): boolean {
 
   // Unregister first. Never remove a payload still referenced after a failed write.
   const changed = Object.keys(keep).length !== Object.keys(rows).length
-  if (left.length) {
-    settings.enabledPlugins = { ...settings.enabledPlugins, ...Object.fromEntries(left.map(id => [id, false])) }
-    writeOwn('settings', settings)
-  }
   if (changed) writeOwn('installedPlugins', { ...data, plugins: keep })
   try { updateOwnMarketplaces(own => { delete own[name] }) }
   catch (error) {

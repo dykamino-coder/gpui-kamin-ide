@@ -1,4 +1,4 @@
-import { knownMarketplaces, type KnownMarketplace } from '../marketplace/known-store'
+import { knownMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
 import { readJsonObject } from '../json-settings'
 import { findMarketplaceFile } from './manifest-file'
 import { marketplaceEntries } from './source'
@@ -11,7 +11,7 @@ interface Index {
 
 /** Owned by one registry operation. Never reuse after a marketplace edit. */
 export class PluginCatalog {
-  private known?: Record<string, KnownMarketplace>
+  private known?: Record<string, MarketplaceEntry>
   private readonly indexes = new Map<string, Index>()
 
   root(market: string): string | undefined {

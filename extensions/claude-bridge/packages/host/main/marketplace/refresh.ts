@@ -1,12 +1,9 @@
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
-import { copyMarketplace } from './clone'
-import { knownMarketplaces, updateOwnMarketplaces, type KnownMarketplace } from './known-store'
-import { installedPluginRows } from '../plugins/installed'
+import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import type { PluginPublication } from '../plugins/publish'
 import { updateInstalledSources, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
-import { splitPluginId } from '../plugins/plugin-id'
 import { runGit } from '../lib/git-async'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -39,24 +36,12 @@ export interface RefreshSweepResult {
 // edits files in place — so we no-op. Returns the refreshed metadata so
 // the caller can update its lastUpdated display without re-listing all
 // marketplaces.
-//
-// The checkout of another folder's marketplace is not pulled: the person's
-// Update makes Bridge's own copy, the background one takes it as it is there.
 export async function refreshMarketplaceOnce(
-  name: string, onPublish?: (publication: PluginPublication) => Promise<void>, { background = false } = {},
+  name: string, onPublish?: (publication: PluginPublication) => Promise<void>,
 ): Promise<RefreshResult> {
   assertValidName(name, 'marketplace name')
-  let entry: KnownMarketplace | undefined = knownMarketplaces()[name]
+  const entry = knownMarketplaces()[name]
   if (!entry?.installLocation) return { ok: false, error: `Marketplace "${name}" not found` }
-  const directory = entry.source?.source === 'directory'
-  const pull = entry.from === 'bridge'
-  let changed = false
-  if (!pull && !background && !directory) {
-    try { entry = await copyMarketplace(name) } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-    changed = true
-  }
   const loc: string = entry.installLocation
 
   // The file is re-read when the result is recorded: the pull takes seconds and
@@ -72,19 +57,16 @@ export async function refreshMarketplaceOnce(
   }
 
   // Directory-backed marketplaces are live; skip.
-  if (directory) {
-    return { ok: true, lastUpdated: pull ? stamp() : entry.lastUpdated, changed: false }
+  if (entry.source?.source === 'directory') {
+    return { ok: true, lastUpdated: stamp(), changed: false }
   }
 
   assertAbsolutePath(loc, 'installLocation')
 
   try {
-    let { lastUpdated } = entry
-    if (pull) {
-      const { stdout: out } = await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
-      changed = !/Already up to date\.?/i.test(out)
-      lastUpdated = stamp()
-    }
+    const { stdout: out } = await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
+    let changed = !/Already up to date\.?/i.test(out)
+    const lastUpdated = stamp()
     // Reconcile the installed plugins' sources with their cache even when
     // this pull is unchanged: the previous launch may have advanced source
     // but failed before publishing the cache. A recorded revision avoids
@@ -146,11 +128,7 @@ export async function refreshMarketplaceOnce(
 export async function refreshAllMarketplaces(
   window?: BrowserWindow, reloadPlugins?: () => Promise<void>, review?: (publication: PluginPublication) => Promise<void>,
 ): Promise<RefreshSweepResult> {
-  // Of another folder's marketplaces only those that Bridge's plugins come from.
-  const origins = new Set(Object.entries(installedPluginRows())
-    .filter(([, rows]) => rows[0]?.source === 'bridge').map(([id]) => splitPluginId(id).marketplace))
-  const names = Object.entries(knownMarketplaces())
-    .filter(([name, entry]) => entry.autoUpdate !== false && (entry.from === 'bridge' || origins.has(name))).map(([name]) => name)
+  const names = Object.entries(knownMarketplaces()).filter(([, entry]) => entry.autoUpdate !== false).map(([name]) => name)
   const results: MarketplaceOutcome[] = []
   let published = false
   for (const name of names) {
@@ -159,7 +137,7 @@ export async function refreshAllMarketplaces(
       const result = await refreshMarketplaceOnce(name, async publication => {
         published = true
         await review?.(publication)
-      }, { background: true })
+      })
       outcome = result.ok
         ? { name, ok: true, changed: result.changed }
         : { name, ok: false, error: result.error ?? 'Update failed' }
