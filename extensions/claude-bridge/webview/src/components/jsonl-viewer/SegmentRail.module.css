@@ -35,6 +35,39 @@
 :global([data-theme='light']) .rail button[aria-current='true'] span {
   color: var(--text-primary);
 }
+/* Ten older parts behind one mark: a thick bar, hollow while its parts show. */
+.rail .head {
+  height: 12px;
+}
+.rail .head span {
+  box-sizing: border-box;
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+}
+.rail .head[aria-expanded='true'] span {
+  border: 1px solid currentColor;
+  background: transparent;
+}
+.parts {
+  margin-left: 2px;
+  border-left: 1px solid var(--tint-muted-medium);
+  animation: parts-in var(--transition-fast);
+}
+.parts button {
+  padding-left: 4px;
+}
+@keyframes parts-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .parts {
+    animation: none;
+  }
+}
 .rail + :global(.chat-panel) {
   padding-left: 24px;
 }
