@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo } from 'preact/hooks'
 import { buildToolResultMap } from '../../lib/tool-result-cache'
-import { displaySegments } from '../../signals/compact-segments'
+import { segmentIndexByTab } from '../../signals/all-segments'
+import { displaySegments, leftRows } from '../../signals/compact-segments'
 import { showSystemLines } from '../../signals/turn-steps'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { archiveModel } from './derived-cache'
@@ -31,12 +32,13 @@ export function ArchiveContent({ tab, entries, cursor, ready, above, onDrawn }: 
     return segments.find((seg) => !seg.toTs || timestamp < seg.toTs)?.toTs
   }
   const inline = showSystemLines.value
+  const left = segmentIndexByTab.value.get(tab)?.left
   const { rows, tools } = useMemo(() => {
     const tools = buildToolResultMap(entries)
-    const model = archiveModel(entries, tools)
+    const model = archiveModel(entries, tools, leftRows(entries, left))
     const { rows } = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: inline })
     return { rows, tools }
-  }, [entries, tab, inline])
+  }, [entries, tab, inline, left])
   const drawn = useDrawnRows(ready ? 0 : rows.length)
   const complete = ready || drawn >= rows.length
   useLayoutEffect(() => {
