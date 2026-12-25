@@ -93,6 +93,11 @@ test('the chosen tab looks the same on every page and in a question', { timeout:
   assert.equal(await views.first().innerText(), 'Installed')
   assert.notEqual(await views.first().evaluate(button => getComputedStyle(button).outlineStyle), 'none', 'the keyboard focus is visible')
   await shots('focus')
+  assert.ok(await page.getByText('Test writer', { exact: true }).evaluate(title => {
+    let list = title
+    while (getComputedStyle(list).display !== 'grid') list = list.parentElement
+    return list.scrollWidth <= list.clientWidth
+  }), 'the cards fit the page')
 
   const cards = await page.getByText(/^(Changelog|Code review|Deploy notes|Test writer)$/).allInnerTexts()
   assert.deepEqual(cards, ['Code review', 'Test writer', 'Changelog', 'Deploy notes'], 'the plugins turned off come last')

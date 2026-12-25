@@ -16,7 +16,7 @@ export function PluginCardInfo({ title, version, isInstalled, isCached, enabled 
       {version && <span class={styles.version}>v{version}</span>}
       {isInstalled && (
         isCached
-          ? <span class={styles.cachedIcon} title="Cached locally"><i class="fas fa-check-circle" /></span>
+          ? enabled && <span class={styles.cachedIcon} title="Cached locally"><i class="fas fa-check-circle" /></span>
           : <span class={styles.notCachedIcon} title="Not in cache"><i class="fas fa-exclamation-circle" /></span>
       )}
       {!enabled && <span class={styles.offTag}>Disabled</span>}

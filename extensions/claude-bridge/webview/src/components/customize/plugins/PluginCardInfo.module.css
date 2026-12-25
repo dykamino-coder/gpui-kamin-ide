@@ -19,7 +19,7 @@
 
 .offTag {
   flex: none;
-  margin-left: auto;
+  margin-left: 6px;
   padding: 1px 7px;
   border-radius: var(--radius-md);
   font-size: var(--fs-xs);

@@ -76,7 +76,7 @@ test('the rail folds the older parts of a long conversation into groups', { time
     const head = heads.nth(1)
     await head.scrollIntoViewIfNeeded()
     await head.hover()
-    await page.getByText(/Conversations 11–20 · \d+ messages from/).first().waitFor()
+    await page.getByText(/Conversations 11–20 · \d+ messages\s+from/).first().waitFor()
     await shots(`${parts}-tooltip`)
     await head.click()
     assert.equal(await head.getAttribute('aria-expanded'), 'true')
