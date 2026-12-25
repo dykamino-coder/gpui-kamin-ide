@@ -11,14 +11,8 @@ import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { showToast } from '../../../signals/toasts'
 import {
-  approvalSelectionKey,
-  eventHint,
-  formatHookDeclaration,
-  formatReviewText,
-  handlerTimeout,
-  initiallySelectedHookHashes,
-  isReviewableHandler,
-  looksDangerous,
+  approvalSelectionKey, eventHint, formatHookDeclaration, formatReviewText,
+  handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 

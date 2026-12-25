@@ -131,17 +131,9 @@ export function AgentsPanel(): JSX.Element {
     bridge.readSkill(selectedPath).then(raw => {
       if (cancelled) return
       const body = (raw ?? '').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim()
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, body || null)
-        return next
-      })
+      setBodyCache(prev => new Map(prev).set(selectedPath, body || null))
     }).catch(() => {
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, null)
-        return next
-      })
+      setBodyCache(prev => new Map(prev).set(selectedPath, null))
     })
     return () => { cancelled = true }
   }, [selectedPath, bridge])

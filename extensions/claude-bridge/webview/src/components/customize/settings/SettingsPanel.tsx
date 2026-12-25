@@ -84,10 +84,9 @@ export function SettingsPanel(): JSX.Element {
   // sees that the saved token belongs to a known account.
   // RETRY, don't fire-and-forget. This runs on mount, so it can race the
   // ext-host that actually performs the fetch (serverFetch → `bridge:server-fetch`
-  // invoke). A lost/early invoke NEVER settles — `inv()` has no timeout — so the
-  // old single-shot `.catch(() => {})` left `tokenIdResolved` null FOREVER (the
-  // deps below never change again), which silently hides the whole streaming
-  // section behind its "connect with a valid token" placeholder. Meanwhile "Test
+  // invoke). A lost/early invoke settles only at its deadline, minutes later, so a
+  // single try left `tokenIdResolved` null (the deps below never change again) and
+  // hid the streaming section behind its "connect with a valid token" placeholder. Meanwhile "Test
   // Connect" resolves the SAME endpoint fine because it runs on a click, long
   // after everything is up — the exact "badge says Connected but the checkboxes
   // are gone" report. So: bound each attempt with a timeout and retry a few times.
@@ -104,7 +103,7 @@ export function SettingsPanel(): JSX.Element {
           serverFetch(bridge, httpUrl, '/api/dashboard/tokens/resolve', {
             method: 'POST', body: JSON.stringify({ token }),
           }).catch(() => null),
-          sleep(4000).then(() => null), // the invoke may never settle — bound it
+          sleep(4000).then(() => null),
         ])
         if (cancelled) return
         if (res?.ok) {

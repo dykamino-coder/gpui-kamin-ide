@@ -2,7 +2,6 @@ import { sampleTool } from './hook-display'
 import type { JSX } from 'preact'
 import { useState, useMemo } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   event: string
@@ -136,7 +135,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
     setResult(null)
     try {
       const draft = { event, matcher: matcher || undefined, handler, mockPayload: parsed }
-      const r = await ownErrors(bridge).hooksTest(draft as any)
+      const r = await bridge.hooksTest(draft as any)
       if (r?.ok) {
         const res = r.result ?? { stdout: '', stderr: '', exitCode: 0, outcome: 'unknown', durationMs: 0 }
         setResult({

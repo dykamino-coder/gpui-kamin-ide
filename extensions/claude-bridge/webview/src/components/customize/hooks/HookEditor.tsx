@@ -99,8 +99,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
     border-radius:var(--radius-sm);color:var(--text-primary);
     padding:6px 10px;font-size:var(--fs-base);font-family:inherit;
   `
-  // Field owns the label + column layout now; this wrapper only supplies the
-  // inter-field vertical rhythm the old rowStyle used to.
+  // Field owns the label and the column; this is the space between the fields.
   const rowStyle = `margin-bottom:var(--space-3)`
 
   return (

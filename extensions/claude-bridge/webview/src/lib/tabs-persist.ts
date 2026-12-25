@@ -61,8 +61,7 @@ async function saveNow(): Promise<void> {
   }, delay)
 }
 
-/** Mirror of `normalizeCwd` in SidebarTree.tsx — keep grouping consistent
- *  between the tree (which groups by this key) and the persisted order map. */
+/** Mirror of `normalizeCwd` in SidebarTree.tsx: the tree groups by the same key. */
 function normalizeCwdKey(cwd: string | undefined): string {
   return (cwd || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() || 'unknown'
 }
