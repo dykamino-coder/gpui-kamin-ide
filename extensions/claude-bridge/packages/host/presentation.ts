@@ -1,37 +1,25 @@
-import { endSubmission, obsoleteSubmission, reconcileReturn } from '@kamin/bridge-submissions'
-import { QuestionLedger, TranscriptClaims } from '@kamin/bridge-client/transcript'
-import { PendingReturns, type Returned } from './draft-recovery.js'
-import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { createHash } from 'node:crypto'
-import type { SubmissionStorage } from './submission-state.js'
-import { DEFAULT_WINDOW_LIMITS, finished, SubmissionWindow, type DraftRef, type Held, type Receipt, type SentDraft, type WindowLimits } from './submission-window.js'
+import { QuestionLedger } from '@kamin/bridge-client/transcript'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
-import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
-import { confirmedReceiptIds, LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, retainDeliveryProgress, withoutBridgeContext,
+  type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import type { Returned } from './draft-recovery.js'
+import { RestoredSubmissions } from './restored-submissions.js'
+import { consumeCommitted, SubmissionJournal, type Publish } from './submission-journal.js'
+import type { SubmissionStorage } from './submission-state.js'
+import { DEFAULT_WINDOW_LIMITS, finished, type DraftRef, type Receipt, type SentDraft, type SubmissionWindow, type WindowLimits } from './submission-window.js'
+import { TranscriptReceipts } from './transcript-receipts.js'
 
-function consumeCommitted(receipt: Receipt): void {
-  if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
-    receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true }
-}
-
-function trackPending(tabs: Map<string, Set<string>>, tabId: string, id: string): void {
-  const ids = tabs.get(tabId)
-  if (ids) ids.add(id)
-  else tabs.set(tabId, new Set([id]))
-}
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
-/** Receipt status changes are written together: one write per burst. */
-export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Send it again once storage works.'
 export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge right now. ' +
   'Send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
   'Send it again once some of them are answered.'
-export const NEVER_SENT_WARNING = 'Not sent: the workspace stopped before this message reached the agent, ' +
-  'and neither the server nor the chat has it.'
 
 /** What a refused message returns to the input: the composer's text and
  *  attachments the page sent with it (previews are not kept). */
@@ -46,151 +34,24 @@ function sentDraft(value: unknown): SentDraft | undefined {
 export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
   private questions: QuestionLedger
-  /** Submissions by tab and id; its accept budget counts unfinished ones only. */
-  private submissions: SubmissionWindow
-  private persistTimer: ReturnType<typeof setTimeout> | undefined
-  private consumedQueueRows = new TranscriptClaims()
   private engines = new Map<string, string>()
-  private storageFailed = false
-  /** Restored receipts not yet checked against the transcript on disk. */
-  private awaitingDisk = new Map<string, Set<string>>()
-  /** Restored messages awaiting confirmation (settleUnconfirmed). */
-  private unsettled = new Map<string, Set<string>>()
-  /** The ids the server listed at its last attach, per tab. */
-  private serverKnown = new Map<string, ReadonlySet<string>>()
-  /** Earliest entry on disk. Older messages cannot be ruled out. */
-  private diskFrom = new Map<string, number>()
+  private journal: SubmissionJournal
+  private submissions: SubmissionWindow
+  private receipts: TranscriptReceipts
+  /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
+  readonly restored: RestoredSubmissions
 
-  private readonly returns: PendingReturns
-  constructor(private publish: (channel: string, ...args: unknown[]) => void,
-    private entries: (tabId: string) => readonly QueueEntry[] = () => [],
-    private storage?: SubmissionStorage,
-    limits: WindowLimits = DEFAULT_WINDOW_LIMITS, returned?: Returned) {
-    this.returns = new PendingReturns(returned)
-    // A native UUID still owns its transcript row after the receipt is evicted.
-    // Keep that evidence in the same bounded, durable ledger as text matches.
-    this.submissions = new SubmissionWindow(limits, (tabId, uuid) => {
-      this.consumedQueueRows.remember(tabId, [{ entry: { type: 'user', uuid } }])
-    })
+  constructor(private publish: Publish, entries: (tabId: string) => readonly QueueEntry[] = () => [],
+    storage?: SubmissionStorage, limits: WindowLimits = DEFAULT_WINDOW_LIMITS, returned?: Returned) {
+    this.journal = new SubmissionJournal(publish, storage, limits, returned)
+    this.submissions = this.journal.submissions
+    this.receipts = new TranscriptReceipts(this.journal, entries)
+    this.restored = new RestoredSubmissions(this.journal, this.receipts)
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
-  restore(tabIds: Set<string>, options?: { awaitDisk?: boolean }): Array<{ tabId: string; draft: DraftRef }> {
-    const state = this.storage?.load()
-    for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows))
-    if (state?.submissions.length) for (const id of tabIds) this.returns.track(id)
-    const sent: Array<{ tabId: string; draft: DraftRef }> = []
-    for (const item of state?.submissions ?? []) {
-      if (!tabIds.has(item.tabId)) continue
-      if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
-      const receipt = { ...item.receipt, cancelable: false }
-      reconcileReturn(receipt, this.returns.get(item.tabId)?.lookup(receipt.id))
-      receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt
-      const uncertain = !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
-      if (uncertain) Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed',
-        warning: 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.' }))
-      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
-      if (uncertain && !receipt.fallbackQueue?.dismissed) trackPending(this.unsettled, item.tabId, receipt.id)
-      if (uncertain && options?.awaitDisk) trackPending(this.awaitingDisk, item.tabId, receipt.id)
-    }
-    // Finished messages whose receipts were dropped still block a replay.
-    this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
-    // After the caller has cleared the returned drafts (a draft still holding a
-    // message must be emptied before an unsent one is given back into it).
-    if (!options?.awaitDisk) queueMicrotask(() => { for (const tabId of tabIds) this.settleUnconfirmed(tabId) })
-    return sent
-  }
-
-  /** A restored message without a confirmation is settled by what is known
-   *  of it, never by sending it again. Once the transcript on disk is read and
-   *  the server has listed what it tracks: the transcript or the server has it
-   *  -> it was delivered (its row settles from them); neither has it -> it
-   *  never left, so it is refused like any unsent message: the text goes back
-   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
-  private settleUnconfirmed(tabId: string): void {
-    const known = this.serverKnown.get(tabId)
-    const ids = this.unsettled.get(tabId)
-    if (!known || !ids || this.awaitsDisk(tabId)) return
-    this.reconcileTranscript(tabId, this.entries(tabId))
-    let refused = false
-    this.unsettled.delete(tabId)
-    for (const id of ids) {
-      const held = this.submissions.get(tabId, id)
-      if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
-      // Sent before the part of the transcript that was read: it stays unconfirmed.
-      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
-      this.publish('session:submission', tabId, endSubmission({ id: held.id, text: held.receipt.text },
-        { end: 'returned', warning: NEVER_SENT_WARNING, restore: held.source }))
-      if (!held.receipt.kept) this.submissions.retire(held)
-      refused = true
-    }
-    // Written at once: a second restart must not give the text back again.
-    if (refused) this.save()
-  }
-
-  /** Restored messages of this tab wait for the server's list (its chat has
-   *  not attached since the restart): the embedder attaches it to settle them. */
-  awaitsServer(tabId: string): boolean {
-    return !this.serverKnown.has(tabId) && this.unsettled.has(tabId)
-  }
-
-  awaitsDisk(tabId: string): boolean {
-    return this.awaitingDisk.has(tabId)
-  }
-
-  /** Only receipts absent from the local transcript remain uncertain. */
-  settleRestored(tabId: string, entries: readonly QueueEntry[]): void {
-    const ids = this.awaitingDisk.get(tabId)
-    if (!ids) return
-    this.awaitingDisk.delete(tabId)
-    let earliest = Infinity
-    for (const entry of entries) {
-      const time = Date.parse(String(entry.timestamp ?? ''))
-      if (time < earliest) earliest = time
-    }
-    if (Number.isFinite(earliest)) this.diskFrom.set(tabId, earliest)
-    this.reconcileCommitted(tabId, entries)
-    this.reconcileTranscript(tabId, entries)
-    for (const id of ids) {
-      const held = this.submissions.get(tabId, id)
-      if (held && !held.receipt.committed) this.changed(held)
-    }
-    this.persist()
-    this.settleUnconfirmed(tabId)
-  }
-
-  /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
-  private persist(retry = false): void {
-    if (!this.storage || this.persistTimer) return
-    this.persistTimer = setTimeout(() => { if (!this.save() && !retry) this.persist(true) }, retry ? 1_000 : PERSIST_DELAY_MS)
-    this.persistTimer.unref?.()
-  }
-
   flush(): void {
-    if (this.persistTimer || this.storageFailed) this.save()
-  }
-
-  /** A failed write retains pending returns until the next successful write. */
-  private save(): boolean {
-    clearTimeout(this.persistTimer)
-    this.persistTimer = undefined
-    if (!this.storage) return true
-    try {
-      const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
-        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
-          ...(held.draft ? { draft: held.draft } : {}), ...(held.source ? { source: held.source } : {}) }))
-      this.storage.save({ submissions, consumedRows: this.consumedQueueRows.snapshot(),
-        settled: this.submissions.droppedIdentities() })
-    } catch {
-      if (!this.storageFailed) console.warn('Could not persist workspace submission state; new submissions are refused until it can be saved')
-      this.storageFailed = true
-      return false
-    }
-    if (this.storageFailed) console.warn('Workspace submission state saved again; submissions accepted')
-    this.returns.saved()
-    this.storageFailed = false
-    return true
+    this.journal.flush()
   }
 
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
@@ -210,8 +71,7 @@ export class WorkspacePresentation {
         drafts.observe(frame)
         held = this.submissions.get(args[0], args[1].id)
       }
-      const pending = this.awaitingDisk.get(args[0])
-      if (pending?.delete(args[1].id) && pending.size === 0) this.awaitingDisk.delete(args[0])
+      this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
       const engine = this.engines.get(args[0])
       const receipt: Receipt = { ...(engine ? { engine } : {}), ...previous, ...args[1] }
@@ -221,16 +81,14 @@ export class WorkspacePresentation {
       if (typeof identity === 'string') receipt.text = identity
       retainDeliveryProgress(previous, receipt)
       consumeCommitted(receipt)
-      if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.returns.track(args[0])?.lookup(receipt.id))
+      if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
       if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        const entries = this.entries(args[0])
-        this.reconcileCommitted(args[0], entries)
-        this.reconcileTranscript(args[0], entries)
+        this.receipts.settle(args[0], this.receipts.entries(args[0]))
       }
-      if (receipt.kept !== undefined) this.save()
-      else this.persist()
+      if (receipt.kept !== undefined) this.journal.save()
+      else this.journal.persist()
     }
     if (channel === 'tab:created' && typeof args[0]?.id === 'string' && typeof args[0]?.engine === 'string') {
       this.engines.set(args[0].id, args[0].engine)
@@ -250,10 +108,9 @@ export class WorkspacePresentation {
       this.engines.set(tabId, args[1].engine)
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
-    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.applyKnownSnapshot(args[0], new Set(args[1].known))
+    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known))
     if (channel === 'jsonl-entries' && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
-      this.reconcileCommitted(args[0], args[1])
-      this.reconcileTranscript(args[0], args[1])
+      this.receipts.settle(args[0], args[1])
     }
     if (channel === 'session:submission' && typeof args[1]?.capable === 'boolean') this.latest.set(`submission-capability:${args[0]}`, frame)
     if (channel === 'mcp-activity' && args[1]?.requestId) {
@@ -264,70 +121,6 @@ export class WorkspacePresentation {
     if (channel === 'tab:closed') this.forgetTab(args[0])
   }
 
-  private reconcileCommitted(tabId: string, entries: readonly QueueEntry[]): void {
-    const waiting = this.submissions.waitingForRows(tabId)
-    if (!waiting || !entries.length) return
-    const confirmed = confirmedReceiptIds(entries, this.pendingFor(tabId), this.consumedQueueRows.get(tabId))
-    if (!confirmed.size) return
-    // Publish in submission order. Settling an earlier item can evict a later one.
-    for (const held of this.submissions.of(tabId)) {
-      const receipt = held.receipt
-      if (!confirmed.has(receipt.id)) continue
-      if (this.submissions.get(tabId, held.id) !== held) continue
-      this.consumedQueueRows.rememberIdentities(tabId, [`uuid:${receipt.uuid}`])
-      receipt.committed = true
-      this.changed(held)
-    }
-  }
-
-  private pendingFor(tabId: string): SubmissionUpdate[] {
-    return this.submissions.of(tabId).map(held => held.receipt)
-  }
-
-  /** A receipt changed in place: recount its window place, then tell every view. */
-  private changed(held: Held): void {
-    consumeCommitted(held.receipt)
-    this.submissions.update(held, held.receipt)
-    this.persist()
-    this.publish('session:submission', held.tabId, held.receipt)
-  }
-
-  private claimedRows(receipts: SubmissionUpdate[], used: Set<string>): Set<string> {
-    const claimed = new Set(used)
-    for (const receipt of receipts) if (receipt.uuid) claimed.add(`uuid:${receipt.uuid}`)
-    return claimed
-  }
-  /** One transcript cursor for lost receipts and terminal sends in submission order. */
-  private reconcileTranscript(tabId: string, entries: readonly QueueEntry[]): void {
-    if (!entries.length || !this.awaitingText(tabId)) return
-    const receipts = this.pendingFor(tabId)
-    const used = this.consumedQueueRows.get(tabId) ?? new Set<string>()
-    const matches = matchReceiptsToTranscript(receipts, entries, this.claimedRows(receipts, used), 'host')
-    if (!matches.length) return
-    // Settling one receipt may evict a dismissed match. Its row stays claimed.
-    this.consumedQueueRows.remember(tabId, matches)
-    for (const { id } of matches) {
-      const held = this.submissions.get(tabId, id)
-      if (!held) continue
-      if (held.receipt.state === 'fallback')
-        held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue!, consumed: true }
-      else held.receipt.committed = true
-      this.changed(held)
-    }
-  }
-
-  /** Reattach snapshot: pending receipts the server process does not track
-   *  will never be updated again; stop offering Cancel for them. */
-  private applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
-    const lost = this.pendingFor(tabId).filter(receipt => lostAfterSnapshot(receipt, known))
-    for (const receipt of lost) {
-      Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed', warning: LOST_RECEIPT_WARNING }))
-      this.changed(this.submissions.get(tabId, receipt.id)!)
-    }
-    if (this.awaitingText(tabId)) this.reconcileTranscript(tabId, this.entries(tabId))
-    this.serverKnown.set(tabId, known)
-    this.settleUnconfirmed(tabId)
-  }
   /** Return the unsent draft without retaining a receipt. */
   private refuse(args: unknown[], warning: string): void {
     this.publish('session:submission', args[0], endSubmission({ id: args[2] as string, text: args[1] as string },
@@ -355,7 +148,7 @@ export class WorkspacePresentation {
     const { channel, args } = frame
     if ((channel === 'session:interrupt' || channel === 'session:escape') && typeof args[0] === 'string' && Array.isArray(args[1])) {
       this.dismissQueue(args[0], args[1].filter((id: unknown) => typeof id === 'string'))
-      if (args[1].length) { this.returns.track(args[0]); this.flush() }
+      if (args[1].length) { this.journal.returns.track(args[0]); this.journal.flush() }
     }
     if (channel === 'pty-submit-text' && typeof args[0] === 'string' && typeof args[1] === 'string' && typeof args[2] === 'string') {
       if (!args[2] || args[2].length > 1024) throw new Error('Expected a submission identity')
@@ -377,10 +170,10 @@ export class WorkspacePresentation {
       }
       const now = Date.now()
       const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
-        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now } }
+        fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
       // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      if (!this.save()) {
+      if (!this.journal.save()) {
         this.submissions.remove(held) // the refusal is this identity's first receipt
         refuse(STORAGE_REFUSED_WARNING)
         return false
@@ -397,7 +190,7 @@ export class WorkspacePresentation {
       if (!held || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue
       // Это сброс отображаемой очереди, не подтверждение отмены доставки CLI.
       receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true }
-      this.changed(held)
+      this.journal.changed(held)
     }
   }
 
@@ -405,47 +198,35 @@ export class WorkspacePresentation {
    *  had queued, and the replay re-tags positions, so rows that answered these
    *  items can no longer be matched. Every page drops them from its queue. */
   private endQueueOnEngineSwitch(tabId: string): void {
-    this.consumedQueueRows.delete(tabId)
+    this.journal.rows.delete(tabId)
     const pending = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === 'fallback' && receipt.fallbackQueue &&
         !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed)
     for (const held of pending) {
       held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue!, dismissed: true }
-      this.changed(held)
+      this.journal.changed(held)
     }
   }
 
-  private awaitingText(tabId: string): boolean {
-    const waiting = this.submissions.waitingForRows(tabId)
-    if (waiting) for (const held of waiting) if (needsTextMatch(held.receipt, 'host')) return true
-    return false
-  }
-
   private forgetTab(tabId: unknown): void {
-    this.consumedQueueRows.delete(String(tabId))
+    this.journal.rows.delete(String(tabId))
     this.engines.delete(String(tabId))
-    this.awaitingDisk.delete(String(tabId))
-    this.unsettled.delete(String(tabId))
-    this.serverKnown.delete(String(tabId))
-    this.diskFrom.delete(String(tabId))
+    this.restored.forgetTab(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
-    this.returns.delete(String(tabId))
+    this.journal.returns.delete(String(tabId))
     this.questions.forgetTab(tabId)
     this.submissions.forgetTab(String(tabId))
-    this.persist()
+    this.journal.persist()
   }
 
   forgetSessions(): void {
     this.questions.forgetSessions()
     this.engines.clear()
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
-    this.returns.clear()
+    this.journal.returns.clear()
     this.submissions.clear()
-    this.awaitingDisk.clear()
-    this.unsettled.clear()
-    this.serverKnown.clear()
-    this.diskFrom.clear()
-    this.consumedQueueRows.clear()
-    this.persist()
+    this.restored.clear()
+    this.journal.rows.clear()
+    this.journal.persist()
   }
 
   /** undefined for an ordinary receipt, null once the user resolved it. */
@@ -475,7 +256,7 @@ export class WorkspacePresentation {
         : frame)
     const held = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all()
     for (const { tabId, receipt } of held) {
-      if (!this.awaitingDisk.get(tabId)?.has(receipt.id))
+      if (!this.restored.hides(tabId, receipt.id))
         frames.push({ kind: 'event', channel: 'session:submission', args: [tabId, { ...receipt, snapshot: true }] })
     }
     return only ? frames : frames.concat(this.questions.open())

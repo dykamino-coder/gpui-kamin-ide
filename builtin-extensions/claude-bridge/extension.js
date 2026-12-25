@@ -64406,25 +64406,6 @@ function registerPluginsIPC(ctx = {}) {
 
 // ../packages/host/main/ipc/sessions.ts
 init_host_compat();
-var import_fs30 = __toESM(require("fs"), 1);
-
-// ../packages/host/main/export-transcripts.ts
-var import_node_path39 = __toESM(require("node:path"), 1);
-var import_promises16 = require("node:stream/promises");
-async function exportTranscripts2(serverUrl, token, dir, report2) {
-  const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
-  const http2 = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
-  const result = await exportTranscripts(http2, token, async (state, ranges) => {
-    const file = new TranscriptFile(import_node_path39.default.join(dir, state.conversationId + ".jsonl"));
-    try {
-      await (0, import_promises16.pipeline)(ranges, file.stream);
-      return file.finish(state.size);
-    } catch (error) {
-      return file.finish(state.size, error instanceof Error ? error.message : String(error));
-    }
-  }, report2);
-  return result.count === void 0 ? result : { ...result, dir };
-}
 
 // ../packages/host/main/tab-id.ts
 function requestedTabId(id) {
@@ -64507,8 +64488,254 @@ function registerConsoleIpc(tabs2) {
   });
 }
 
-// ../packages/host/main/ipc/sessions.ts
+// ../packages/host/main/ipc/session-engine.ts
+init_host_compat();
+function registerSessionEngineIpc(ctx) {
+  const tm = ctx.getTabManager;
+  function activeMenuConnection(tabId) {
+    const manager = tm();
+    return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : void 0;
+  }
+  ipcMain.on(
+    "change-permission-mode",
+    (_event, tabId, mode, sessionId, workspaceOnly) => {
+      const conn = activeMenuConnection(tabId);
+      if (conn && (sessionId == null || sessionId === conn.getSessionId()))
+        conn.selectPermissionMode(mode, workspaceOnly);
+    }
+  );
+  ipcMain.on(
+    "claude:change-permission-mode",
+    (_event, tabId, sessionId, mode) => {
+      activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId);
+    }
+  );
+  ipcMain.on("codex:change-collaboration", (_event, tabId, sessionId, mode) => {
+    activeMenuConnection(tabId)?.changeCodexCollaboration(mode, sessionId);
+  });
+  ipcMain.on("change-effort", (_event, tabId, effort) => {
+    tm()?.acts.changeEffort(tabId, effort);
+  });
+  ipcMain.on(
+    "change-model",
+    (_event, tabId, model, engine, shownTurn) => {
+      if (isModelSelection(model, engine)) tm()?.acts.changeModel(tabId, model, engine, shownTurn);
+    }
+  );
+  ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
+    if (isAgentEngine(engine)) tm()?.acts.requestEngineModels(tabId, engine, preferences === true);
+  });
+  const tabHooks = tm()?.hooks;
+  const prevAgentPreferences = tabHooks?.onAgentPreferences;
+  if (tabHooks) tabHooks.onAgentPreferences = (tabId, engine) => {
+    prevAgentPreferences?.(tabId, engine);
+    ctx.configStore.setDefaultEngine(engine);
+  };
+  ipcMain.on("codex:models", (_event, tabId) => {
+    tm()?.getConnection(tabId)?.requestCodexModels();
+  });
+  ipcMain.on("agent:set-default-engine", (_event, tabId, engine) => {
+    if (!isAgentEngine(engine)) return;
+    ctx.configStore.setDefaultEngine(engine);
+    tm()?.getConnection(tabId)?.setDefaultEngine(engine);
+  });
+  ipcMain.handle("get-tab-model", (_event, tabId) => {
+    const conn = tm()?.getConnection(tabId);
+    return conn?.getLastModel() ?? null;
+  });
+}
+
+// ../packages/host/main/ipc/session-export.ts
+var import_fs30 = __toESM(require("fs"), 1);
 init_page_events();
+init_host_compat();
+
+// ../packages/host/main/export-transcripts.ts
+var import_node_path39 = __toESM(require("node:path"), 1);
+var import_promises16 = require("node:stream/promises");
+async function exportTranscripts2(serverUrl, token, dir, report2) {
+  const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
+  const http2 = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
+  const result = await exportTranscripts(http2, token, async (state, ranges) => {
+    const file = new TranscriptFile(import_node_path39.default.join(dir, state.conversationId + ".jsonl"));
+    try {
+      await (0, import_promises16.pipeline)(ranges, file.stream);
+      return file.finish(state.size);
+    } catch (error) {
+      return file.finish(state.size, error instanceof Error ? error.message : String(error));
+    }
+  }, report2);
+  return result.count === void 0 ? result : { ...result, dir };
+}
+
+// ../packages/host/main/ipc/session-export.ts
+function registerSessionExportIpc(ctx) {
+  const tm = ctx.getTabManager;
+  ipcMain.handle("jsonl:download", async (_event, tabId, agentId) => {
+    const conn = tm()?.getConnection(tabId);
+    if (!conn) return { success: false, error: "No connection" };
+    const { dialog: dialog2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
+    const win = ctx.getMainWindow();
+    if (!win) return { success: false, error: "No main window" };
+    const convId = conn.getConversationId();
+    const { canceled, filePath } = await dialog2.showSaveDialog(win, {
+      defaultPath: agentId && /^[a-zA-Z0-9_-]{1,128}$/.test(agentId) ? `${agentId}.jsonl` : convId ? `${convId}.jsonl` : "session.jsonl",
+      filters: [{ name: "JSONL", extensions: ["jsonl"] }]
+    });
+    if (canceled || !filePath) return { success: false, error: "Cancelled" };
+    const result = await conn.requestJsonlDownload(filePath, agentId);
+    if (result.error) return { success: false, error: result.error };
+    return { success: true, filePath };
+  });
+  ipcMain.handle("jsonl:download-all", async () => {
+    const cfg = ctx.configStore.get();
+    if (!cfg.token) return { success: false, error: "No token configured" };
+    const { dialog: dialog2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
+    const win = ctx.getMainWindow();
+    if (!win) return { success: false, error: "No main window" };
+    const picked = await dialog2.showOpenDialog({
+      title: "Choose a folder for the exported session logs",
+      properties: ["openDirectory", "createDirectory"]
+    });
+    if (picked.canceled || !picked.filePaths[0]) return { success: false, error: "Cancelled" };
+    return exportTranscripts2(
+      cfg.serverUrl,
+      cfg.token,
+      picked.filePaths[0],
+      (progress) => emitPageEvent(win.webContents, "jsonl:download-all-progress", progress)
+    );
+  });
+  ipcMain.handle("diag:save", async (_event, fileName, content) => {
+    const { dialog: dialog2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
+    const win = ctx.getMainWindow();
+    if (!win) return { success: false, error: "No main window" };
+    const { canceled, filePath } = await dialog2.showSaveDialog(win, {
+      defaultPath: fileName,
+      filters: [{ name: "JSON", extensions: ["json"] }]
+    });
+    if (canceled || !filePath) return { success: false, error: "Cancelled" };
+    await import_fs30.default.promises.writeFile(filePath, content, "utf-8");
+    return { success: true, filePath };
+  });
+}
+
+// ../packages/host/main/ipc/session-history.ts
+init_page_events();
+init_host_compat();
+function registerSessionHistoryIpc(ctx) {
+  const tm = ctx.getTabManager;
+  ipcMain.on("jsonl:request-replay", (event, tabId) => {
+    const mgr = tm();
+    if (!mgr) return;
+    const { to, replay } = event ?? {};
+    const ids = typeof tabId === "string" && tabId ? [tabId] : mgr.listTabs().map((t) => t.id);
+    for (const id of ids) {
+      const conn = mgr.getConnection(id);
+      if (!conn) {
+        const status = { status: "watching", replayComplete: true, unknownTab: true };
+        if (to) {
+          to("jsonl-status", id, status);
+          continue;
+        }
+        const win = ctx.getMainWindow();
+        if (win && !win.isDestroyed()) {
+          emitPageEvent(win.webContents, "jsonl-status", id, status);
+        }
+        continue;
+      }
+      conn.resendUsage(to);
+      void conn.replayFromMirror(void 0, to).then((painted) => {
+        if (replay) replay(id, painted > 0);
+        else conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
+      }).catch(() => {
+        if (replay) replay(id, false);
+        else conn.replayJsonlToRenderer();
+      });
+    }
+  });
+  ipcMain.on("jsonl:load-older", (_event, tabId, beforePos, count, range) => {
+    if (range && (typeof range.fromTs !== "string" || typeof range.toTs !== "string")) return;
+    const conn = tm()?.getConnection(tabId);
+    if (conn) void conn.loadOlderPage(beforePos, count, range);
+  });
+  ipcMain.on("jsonl:boundaries", (_event, tabId) => {
+    const conn = tm()?.getConnection(tabId);
+    if (conn) void conn.loadBoundaries();
+  });
+  ipcMain.on("jsonl:load-segment", (_event, tabId, fromTs, toTs) => {
+    const conn = tm()?.getConnection(tabId);
+    if (conn) void conn.loadSegment(fromTs, toTs);
+  });
+  ipcMain.on("jsonl:subagent-select", (_event, tabId, agentId) => {
+    tm()?.getConnection(tabId)?.selectSubagent(agentId);
+  });
+  ipcMain.handle("toolusage:entries", (_event, tabId, toolName) => {
+    const conn = tm()?.getConnection(tabId);
+    return conn && typeof toolName === "string" ? conn.toolUsageHistory(toolName) : [];
+  });
+}
+
+// ../packages/host/main/ipc/session-input.ts
+init_host_compat();
+function registerSessionInputIpc(ctx) {
+  const tm = ctx.getTabManager;
+  ipcMain.on("session:interrupt", (_event, tabId) => {
+    tm()?.acts.interruptSession(tabId);
+  });
+  ipcMain.on("session:escape", (_event, tabId) => {
+    tm()?.acts.escapeSession(tabId);
+  });
+  ipcMain.on("session:warm", (_event, tabId) => {
+    tm()?.acts.warmSession(tabId);
+  });
+  ipcMain.on("pty-input", (_event, tabId, data) => {
+    tm()?.acts.sendInput(tabId, data);
+  });
+  ipcMain.on(
+    "pty-submit-text",
+    (_event, tabId, text7, submissionId, original) => {
+      tm()?.acts.submitText(tabId, text7, submissionId, original);
+    }
+  );
+  ipcMain.on(
+    "submission-action",
+    (_event, tabId, id, action, dialogEpoch) => {
+      tm()?.acts.submissionAction(tabId, id, action, dialogEpoch);
+    }
+  );
+  ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
+    tm()?.acts.resize(tabId, cols, rows);
+  });
+  ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
+    tm()?.questions.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
+  });
+  ipcMain.on("mcp-respond", (_event, requestId, result) => {
+    tm()?.questions.respondMcp(requestId, result);
+  });
+  ipcMain.on("mcp-deny", (_event, requestId, reason) => {
+    tm()?.questions.denyMcp(requestId, reason);
+  });
+  ipcMain.on(
+    "elicitation-response",
+    (_event, requestId, action, content, tabId) => {
+      tm()?.questions.respondElicitation(
+        requestId,
+        action,
+        content ?? void 0,
+        typeof tabId === "string" ? tabId : void 0
+      );
+    }
+  );
+  ipcMain.handle("submission:claim-restores", (_event, tabId, ids) => {
+    if (typeof tabId !== "string") return [];
+    const wanted = Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : void 0;
+    const claimed = tm()?.acts.claimRestores(tabId, wanted) ?? [];
+    for (const { id } of claimed) ctx.claimedRestore?.(tabId, id);
+    return claimed;
+  });
+}
+
+// ../packages/host/main/ipc/sessions.ts
 function tabConfigProblem(config) {
   if (!config || typeof config !== "object") return "a connection config is required";
   const { serverUrl, token } = config;
@@ -64517,7 +64744,12 @@ function tabConfigProblem(config) {
   return null;
 }
 function registerSessionsIPC(ctx) {
-  const tm = () => ctx.getTabManager();
+  const tm = ctx.getTabManager;
+  registerSessionInputIpc(ctx);
+  registerConsoleIpc(tm);
+  registerSessionEngineIpc(ctx);
+  registerSessionHistoryIpc(ctx);
+  registerSessionExportIpc(ctx);
   const requireTabs = () => {
     const manager = tm();
     if (!manager) throw new Error("Tab manager is not ready");
@@ -64573,13 +64805,6 @@ function registerSessionsIPC(ctx) {
     }
     return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null };
   });
-  ipcMain.handle("submission:claim-restores", (_event, tabId, ids) => {
-    if (typeof tabId !== "string") return [];
-    const wanted = Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : void 0;
-    const claimed = tm()?.acts.claimRestores(tabId, wanted) ?? [];
-    for (const { id } of claimed) ctx.claimedRestore?.(tabId, id);
-    return claimed;
-  });
   ipcMain.on("connect", (_event, config) => {
     if (tabConfigProblem(config)) return;
     tm()?.createTab(prepareNew(config));
@@ -64610,105 +64835,6 @@ function registerSessionsIPC(ctx) {
       revision: 0
     };
   });
-  ipcMain.on("session:interrupt", (_event, tabId) => {
-    tm()?.acts.interruptSession(tabId);
-  });
-  ipcMain.on("session:escape", (_event, tabId) => {
-    tm()?.acts.escapeSession(tabId);
-  });
-  ipcMain.on("session:warm", (_event, tabId) => {
-    tm()?.acts.warmSession(tabId);
-  });
-  ipcMain.on("pty-input", (_event, tabId, data) => {
-    tm()?.acts.sendInput(tabId, data);
-  });
-  ipcMain.on(
-    "pty-submit-text",
-    (_event, tabId, text7, submissionId, original) => {
-      tm()?.acts.submitText(tabId, text7, submissionId, original);
-    }
-  );
-  ipcMain.on(
-    "submission-action",
-    (_event, tabId, id, action, dialogEpoch) => {
-      tm()?.acts.submissionAction(tabId, id, action, dialogEpoch);
-    }
-  );
-  ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
-    tm()?.acts.resize(tabId, cols, rows);
-  });
-  registerConsoleIpc(tm);
-  ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
-    tm()?.questions.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
-  });
-  ipcMain.on("mcp-respond", (_event, requestId, result) => {
-    tm()?.questions.respondMcp(requestId, result);
-  });
-  ipcMain.on("mcp-deny", (_event, requestId, reason) => {
-    tm()?.questions.denyMcp(requestId, reason);
-  });
-  ipcMain.on(
-    "elicitation-response",
-    (_event, requestId, action, content, tabId) => {
-      tm()?.questions.respondElicitation(
-        requestId,
-        action,
-        content ?? void 0,
-        typeof tabId === "string" ? tabId : void 0
-      );
-    }
-  );
-  function activeMenuConnection(tabId) {
-    const manager = tm();
-    return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : void 0;
-  }
-  ipcMain.on(
-    "change-permission-mode",
-    (_event, tabId, mode, sessionId, workspaceOnly) => {
-      const conn = activeMenuConnection(tabId);
-      if (conn && (sessionId == null || sessionId === conn.getSessionId()))
-        conn.selectPermissionMode(mode, workspaceOnly);
-    }
-  );
-  ipcMain.on(
-    "claude:change-permission-mode",
-    (_event, tabId, sessionId, mode) => {
-      activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId);
-    }
-  );
-  ipcMain.on("codex:change-collaboration", (_event, tabId, sessionId, mode) => {
-    activeMenuConnection(tabId)?.changeCodexCollaboration(mode, sessionId);
-  });
-  ipcMain.on("change-effort", (_event, tabId, effort) => {
-    tm()?.acts.changeEffort(tabId, effort);
-  });
-  ipcMain.on(
-    "change-model",
-    (_event, tabId, model, engine, shownTurn) => {
-      if (isModelSelection(model, engine)) tm()?.acts.changeModel(tabId, model, engine, shownTurn);
-    }
-  );
-  ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
-    if (isAgentEngine(engine)) tm()?.acts.requestEngineModels(tabId, engine, preferences === true);
-  });
-  const tabHooks = tm()?.hooks;
-  const prevAgentPreferences = tabHooks?.onAgentPreferences;
-  if (tabHooks) tabHooks.onAgentPreferences = (tabId, engine) => {
-    prevAgentPreferences?.(tabId, engine);
-    ctx.configStore.setDefaultEngine(engine);
-  };
-  ipcMain.on("codex:models", (_event, tabId) => {
-    tm()?.getConnection(tabId)?.requestCodexModels();
-  });
-  ipcMain.on("agent:set-default-engine", (_event, tabId, engine) => {
-    if (!isAgentEngine(engine)) return;
-    ctx.configStore.setDefaultEngine(engine);
-    tm()?.getConnection(tabId)?.setDefaultEngine(engine);
-  });
-  ipcMain.handle("get-tab-model", (_event, tabId) => {
-    const conn = tm()?.getConnection(tabId);
-    return conn?.getLastModel() ?? null;
-  });
   ipcMain.handle(
     "session:resume",
     async (_event, config) => {
@@ -64734,101 +64860,6 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm());
-  });
-  ipcMain.on("jsonl:request-replay", (event, tabId) => {
-    const mgr = tm();
-    if (!mgr) return;
-    const { to, replay } = event ?? {};
-    const ids = typeof tabId === "string" && tabId ? [tabId] : mgr.listTabs().map((t) => t.id);
-    for (const id of ids) {
-      const conn = mgr.getConnection(id);
-      if (!conn) {
-        const status = { status: "watching", replayComplete: true, unknownTab: true };
-        if (to) {
-          to("jsonl-status", id, status);
-          continue;
-        }
-        const win = ctx.getMainWindow();
-        if (win && !win.isDestroyed()) {
-          emitPageEvent(win.webContents, "jsonl-status", id, status);
-        }
-        continue;
-      }
-      conn.resendUsage(to);
-      void conn.replayFromMirror(void 0, to).then((painted) => {
-        if (replay) replay(id, painted > 0);
-        else conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
-      }).catch(() => {
-        if (replay) replay(id, false);
-        else conn.replayJsonlToRenderer();
-      });
-    }
-  });
-  ipcMain.on("jsonl:load-older", (_event, tabId, beforePos, count, range) => {
-    if (range && (typeof range.fromTs !== "string" || typeof range.toTs !== "string")) return;
-    const conn = tm()?.getConnection(tabId);
-    if (conn) void conn.loadOlderPage(beforePos, count, range);
-  });
-  ipcMain.on("jsonl:boundaries", (_event, tabId) => {
-    const conn = tm()?.getConnection(tabId);
-    if (conn) void conn.loadBoundaries();
-  });
-  ipcMain.on("jsonl:load-segment", (_event, tabId, fromTs, toTs) => {
-    const conn = tm()?.getConnection(tabId);
-    if (conn) void conn.loadSegment(fromTs, toTs);
-  });
-  ipcMain.on("jsonl:subagent-select", (_event, tabId, agentId) => {
-    tm()?.getConnection(tabId)?.selectSubagent(agentId);
-  });
-  ipcMain.handle("toolusage:entries", (_event, tabId, toolName) => {
-    const conn = tm()?.getConnection(tabId);
-    return conn && typeof toolName === "string" ? conn.toolUsageHistory(toolName) : [];
-  });
-  ipcMain.handle("jsonl:download", async (_event, tabId, agentId) => {
-    const conn = tm()?.getConnection(tabId);
-    if (!conn) return { success: false, error: "No connection" };
-    const { dialog: dialog2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
-    const win = ctx.getMainWindow();
-    if (!win) return { success: false, error: "No main window" };
-    const convId = conn.getConversationId();
-    const { canceled, filePath } = await dialog2.showSaveDialog(win, {
-      defaultPath: agentId && /^[a-zA-Z0-9_-]{1,128}$/.test(agentId) ? `${agentId}.jsonl` : convId ? `${convId}.jsonl` : "session.jsonl",
-      filters: [{ name: "JSONL", extensions: ["jsonl"] }]
-    });
-    if (canceled || !filePath) return { success: false, error: "Cancelled" };
-    const result = await conn.requestJsonlDownload(filePath, agentId);
-    if (result.error) return { success: false, error: result.error };
-    return { success: true, filePath };
-  });
-  ipcMain.handle("jsonl:download-all", async () => {
-    const cfg = ctx.configStore.get();
-    if (!cfg.token) return { success: false, error: "No token configured" };
-    const { dialog: dialog2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
-    const win = ctx.getMainWindow();
-    if (!win) return { success: false, error: "No main window" };
-    const picked = await dialog2.showOpenDialog({
-      title: "Choose a folder for the exported session logs",
-      properties: ["openDirectory", "createDirectory"]
-    });
-    if (picked.canceled || !picked.filePaths[0]) return { success: false, error: "Cancelled" };
-    return exportTranscripts2(
-      cfg.serverUrl,
-      cfg.token,
-      picked.filePaths[0],
-      (progress) => emitPageEvent(win.webContents, "jsonl:download-all-progress", progress)
-    );
-  });
-  ipcMain.handle("diag:save", async (_event, fileName, content) => {
-    const { dialog: dialog2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
-    const win = ctx.getMainWindow();
-    if (!win) return { success: false, error: "No main window" };
-    const { canceled, filePath } = await dialog2.showSaveDialog(win, {
-      defaultPath: fileName,
-      filters: [{ name: "JSON", extensions: ["json"] }]
-    });
-    if (canceled || !filePath) return { success: false, error: "Cancelled" };
-    await import_fs30.default.promises.writeFile(filePath, content, "utf-8");
-    return { success: true, filePath };
   });
 }
 
@@ -66706,6 +66737,140 @@ var import_node_path67 = __toESM(require("node:path"), 1);
 // ../packages/host/presentation.ts
 var import_node_crypto27 = require("node:crypto");
 
+// ../packages/host/restored-submissions.ts
+var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
+function track(tabs2, tabId, id) {
+  const ids = tabs2.get(tabId);
+  if (ids) ids.add(id);
+  else tabs2.set(tabId, /* @__PURE__ */ new Set([id]));
+}
+var RestoredSubmissions = class {
+  constructor(journal, receipts) {
+    this.journal = journal;
+    this.receipts = receipts;
+  }
+  journal;
+  receipts;
+  /** Restored receipts not yet checked against the transcript on disk. */
+  awaitingDisk = /* @__PURE__ */ new Map();
+  /** Restored messages awaiting confirmation (settleUnconfirmed). */
+  unsettled = /* @__PURE__ */ new Map();
+  /** The ids the server listed at its last attach, per tab. */
+  serverKnown = /* @__PURE__ */ new Map();
+  /** Earliest entry on disk. Older messages cannot be ruled out. */
+  diskFrom = /* @__PURE__ */ new Map();
+  /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
+  load(tabIds, options) {
+    const state = this.journal.load();
+    for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows));
+    if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id);
+    const sent = [];
+    for (const item of state?.submissions ?? []) {
+      if (!tabIds.has(item.tabId)) continue;
+      if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft });
+      const receipt = { ...item.receipt, cancelable: false };
+      reconcileReturn(receipt, this.journal.returns.get(item.tabId)?.lookup(receipt.id));
+      receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
+      const uncertain = !receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed;
+      if (uncertain) Object.assign(receipt, endSubmission(receipt, {
+        end: "unconfirmed",
+        warning: "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically."
+      }));
+      this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source);
+      if (uncertain && !receipt.fallbackQueue?.dismissed) track(this.unsettled, item.tabId, receipt.id);
+      if (uncertain && options?.awaitDisk) track(this.awaitingDisk, item.tabId, receipt.id);
+    }
+    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+    if (!options?.awaitDisk) queueMicrotask(() => {
+      for (const tabId of tabIds) this.settleUnconfirmed(tabId);
+    });
+    return sent;
+  }
+  /** A restored message without a confirmation is settled by what is known
+   *  of it, never by sending it again. Once the transcript on disk is read and
+   *  the server has listed what it tracks: the transcript or the server has it
+   *  -> it was delivered (its row settles from them); neither has it -> it
+   *  never left, so it is refused like any unsent message: the text goes back
+   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
+  settleUnconfirmed(tabId) {
+    const known = this.serverKnown.get(tabId);
+    const ids = this.unsettled.get(tabId);
+    if (!known || !ids || this.awaitsDisk(tabId)) return;
+    this.receipts.byText(tabId, this.receipts.entries(tabId));
+    let refused2 = false;
+    this.unsettled.delete(tabId);
+    for (const id of ids) {
+      const held = this.journal.submissions.get(tabId, id);
+      if (!held || held.receipt.committed || held.receipt.state !== "uncertain" || known.has(held.id)) continue;
+      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
+      this.journal.publish("session:submission", tabId, endSubmission(
+        { id: held.id, text: held.receipt.text },
+        { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
+      ));
+      if (!held.receipt.kept) this.journal.submissions.retire(held);
+      refused2 = true;
+    }
+    if (refused2) this.journal.save();
+  }
+  /** Restored messages of this tab wait for the server's list (its chat has
+   *  not attached since the restart): the embedder attaches it to settle them. */
+  awaitsServer(tabId) {
+    return !this.serverKnown.has(tabId) && this.unsettled.has(tabId);
+  }
+  awaitsDisk(tabId) {
+    return this.awaitingDisk.has(tabId);
+  }
+  /** Only receipts absent from the local transcript remain uncertain. */
+  settle(tabId, entries2) {
+    const ids = this.awaitingDisk.get(tabId);
+    if (!ids) return;
+    this.awaitingDisk.delete(tabId);
+    let earliest = Infinity;
+    for (const entry of entries2) {
+      const time = Date.parse(String(entry.timestamp ?? ""));
+      if (time < earliest) earliest = time;
+    }
+    if (Number.isFinite(earliest)) this.diskFrom.set(tabId, earliest);
+    this.receipts.settle(tabId, entries2);
+    for (const id of ids) {
+      const held = this.journal.submissions.get(tabId, id);
+      if (held && !held.receipt.committed) this.journal.changed(held);
+    }
+    this.journal.persist();
+    this.settleUnconfirmed(tabId);
+  }
+  /** Reattach snapshot: pending receipts the server process does not track
+   *  will never be updated again; stop offering Cancel for them. */
+  serverTracks(tabId, known) {
+    const lost = this.journal.receipts(tabId).filter((receipt) => lostAfterSnapshot(receipt, known));
+    for (const receipt of lost) {
+      Object.assign(receipt, endSubmission(receipt, { end: "unconfirmed", warning: LOST_RECEIPT_WARNING }));
+      this.journal.changed(this.journal.submissions.get(tabId, receipt.id));
+    }
+    this.receipts.byText(tabId, this.receipts.entries(tabId));
+    this.serverKnown.set(tabId, known);
+    this.settleUnconfirmed(tabId);
+  }
+  /** Not shown yet: the transcript on disk may already have it. */
+  hides(tabId, id) {
+    return !!this.awaitingDisk.get(tabId)?.has(id);
+  }
+  /** A receipt of this message arrived: it no longer waits for the disk. */
+  answered(tabId, id) {
+    const waiting4 = this.awaitingDisk.get(tabId);
+    if (waiting4?.delete(id) && waiting4.size === 0) this.awaitingDisk.delete(tabId);
+  }
+  forgetTab(tabId) {
+    for (const tabs2 of this.all()) tabs2.delete(tabId);
+  }
+  clear() {
+    for (const tabs2 of this.all()) tabs2.clear();
+  }
+  all() {
+    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom];
+  }
+};
+
 // ../packages/host/submission-window.ts
 var DEFAULT_WINDOW_LIMITS = {
   open: 1e3,
@@ -66875,155 +67040,58 @@ var SubmissionWindow = class {
 };
 var droppedKey = (tabId, id) => JSON.stringify([tabId, id]);
 
-// ../packages/host/presentation.ts
+// ../packages/host/submission-journal.ts
+var PERSIST_DELAY_MS = 200;
+var RETRY_DELAY_MS = 1e3;
 function consumeCommitted(receipt) {
   if (receipt.state === "fallback" && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
     receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true };
 }
-function trackPending(tabs2, tabId, id) {
-  const ids = tabs2.get(tabId);
-  if (ids) ids.add(id);
-  else tabs2.set(tabId, /* @__PURE__ */ new Set([id]));
-}
-var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
-var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
-var PERSIST_DELAY_MS = 200;
-var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Send it again once storage works.";
-var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Send it again once the chat is back.";
-var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Send it again once some of them are answered.";
-var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
-function sentDraft(value2) {
-  const checked = draftOf(value2);
-  if (!checked) return void 0;
-  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path109, name, ext }) => ({ path: path109, name, ext })) };
-}
-var WorkspacePresentation = class {
-  constructor(publish2, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS, returned) {
+var SubmissionJournal = class {
+  constructor(publish2, storage, limits, returned) {
     this.publish = publish2;
-    this.entries = entries2;
     this.storage = storage;
     this.returns = new PendingReturns(returned);
     this.submissions = new SubmissionWindow(limits, (tabId, uuid) => {
-      this.consumedQueueRows.remember(tabId, [{ entry: { type: "user", uuid } }]);
+      this.rows.remember(tabId, [{ entry: { type: "user", uuid } }]);
     });
-    this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish("workspace:question-resolved", requestId, tabId, kind));
   }
   publish;
-  entries;
   storage;
-  latest = /* @__PURE__ */ new Map();
-  questions;
-  /** Submissions by tab and id; its accept budget counts unfinished ones only. */
+  /** By tab and id; its accept budget counts unfinished ones only. */
   submissions;
-  persistTimer;
-  consumedQueueRows = new TranscriptClaims();
-  engines = /* @__PURE__ */ new Map();
-  storageFailed = false;
-  /** Restored receipts not yet checked against the transcript on disk. */
-  awaitingDisk = /* @__PURE__ */ new Map();
-  /** Restored messages awaiting confirmation (settleUnconfirmed). */
-  unsettled = /* @__PURE__ */ new Map();
-  /** The ids the server listed at its last attach, per tab. */
-  serverKnown = /* @__PURE__ */ new Map();
-  /** Earliest entry on disk. Older messages cannot be ruled out. */
-  diskFrom = /* @__PURE__ */ new Map();
+  rows = new TranscriptClaims();
   returns;
-  /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
-  restore(tabIds, options) {
-    const state = this.storage?.load();
-    for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows));
-    if (state?.submissions.length) for (const id of tabIds) this.returns.track(id);
-    const sent = [];
-    for (const item of state?.submissions ?? []) {
-      if (!tabIds.has(item.tabId)) continue;
-      if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft });
-      const receipt = { ...item.receipt, cancelable: false };
-      reconcileReturn(receipt, this.returns.get(item.tabId)?.lookup(receipt.id));
-      receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
-      const uncertain = !receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed;
-      if (uncertain) Object.assign(receipt, endSubmission(receipt, {
-        end: "unconfirmed",
-        warning: "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically."
-      }));
-      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source);
-      if (uncertain && !receipt.fallbackQueue?.dismissed) trackPending(this.unsettled, item.tabId, receipt.id);
-      if (uncertain && options?.awaitDisk) trackPending(this.awaitingDisk, item.tabId, receipt.id);
-    }
-    this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
-    if (!options?.awaitDisk) queueMicrotask(() => {
-      for (const tabId of tabIds) this.settleUnconfirmed(tabId);
-    });
-    return sent;
+  timer;
+  storageFailed = false;
+  load() {
+    return this.storage?.load();
   }
-  /** A restored message without a confirmation is settled by what is known
-   *  of it, never by sending it again. Once the transcript on disk is read and
-   *  the server has listed what it tracks: the transcript or the server has it
-   *  -> it was delivered (its row settles from them); neither has it -> it
-   *  never left, so it is refused like any unsent message: the text goes back
-   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
-  settleUnconfirmed(tabId) {
-    const known = this.serverKnown.get(tabId);
-    const ids = this.unsettled.get(tabId);
-    if (!known || !ids || this.awaitsDisk(tabId)) return;
-    this.reconcileTranscript(tabId, this.entries(tabId));
-    let refused2 = false;
-    this.unsettled.delete(tabId);
-    for (const id of ids) {
-      const held = this.submissions.get(tabId, id);
-      if (!held || held.receipt.committed || held.receipt.state !== "uncertain" || known.has(held.id)) continue;
-      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
-      this.publish("session:submission", tabId, endSubmission(
-        { id: held.id, text: held.receipt.text },
-        { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
-      ));
-      if (!held.receipt.kept) this.submissions.retire(held);
-      refused2 = true;
-    }
-    if (refused2) this.save();
+  receipts(tabId) {
+    return this.submissions.of(tabId).map((held) => held.receipt);
   }
-  /** Restored messages of this tab wait for the server's list (its chat has
-   *  not attached since the restart): the embedder attaches it to settle them. */
-  awaitsServer(tabId) {
-    return !this.serverKnown.has(tabId) && this.unsettled.has(tabId);
-  }
-  awaitsDisk(tabId) {
-    return this.awaitingDisk.has(tabId);
-  }
-  /** Only receipts absent from the local transcript remain uncertain. */
-  settleRestored(tabId, entries2) {
-    const ids = this.awaitingDisk.get(tabId);
-    if (!ids) return;
-    this.awaitingDisk.delete(tabId);
-    let earliest = Infinity;
-    for (const entry of entries2) {
-      const time = Date.parse(String(entry.timestamp ?? ""));
-      if (time < earliest) earliest = time;
-    }
-    if (Number.isFinite(earliest)) this.diskFrom.set(tabId, earliest);
-    this.reconcileCommitted(tabId, entries2);
-    this.reconcileTranscript(tabId, entries2);
-    for (const id of ids) {
-      const held = this.submissions.get(tabId, id);
-      if (held && !held.receipt.committed) this.changed(held);
-    }
+  /** A receipt changed in place: recount its window place, then tell every view. */
+  changed(held) {
+    consumeCommitted(held.receipt);
+    this.submissions.update(held, held.receipt);
     this.persist();
-    this.settleUnconfirmed(tabId);
+    this.publish("session:submission", held.tabId, held.receipt);
   }
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false) {
-    if (!this.storage || this.persistTimer) return;
-    this.persistTimer = setTimeout(() => {
+    if (!this.storage || this.timer) return;
+    this.timer = setTimeout(() => {
       if (!this.save() && !retry) this.persist(true);
-    }, retry ? 1e3 : PERSIST_DELAY_MS);
-    this.persistTimer.unref?.();
+    }, retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS);
+    this.timer.unref?.();
   }
   flush() {
-    if (this.persistTimer || this.storageFailed) this.save();
+    if (this.timer || this.storageFailed) this.save();
   }
   /** A failed write retains pending returns until the next successful write. */
   save() {
-    clearTimeout(this.persistTimer);
-    this.persistTimer = void 0;
+    clearTimeout(this.timer);
+    this.timer = void 0;
     if (!this.storage) return true;
     try {
       const submissions = [...this.submissions.all()].filter((held) => held.digest !== void 0).map((held) => ({
@@ -67034,11 +67102,7 @@ var WorkspacePresentation = class {
         ...held.draft ? { draft: held.draft } : {},
         ...held.source ? { source: held.source } : {}
       }));
-      this.storage.save({
-        submissions,
-        consumedRows: this.consumedQueueRows.snapshot(),
-        settled: this.submissions.droppedIdentities()
-      });
+      this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
     } catch {
       if (!this.storageFailed) console.warn("Could not persist workspace submission state; new submissions are refused until it can be saved");
       this.storageFailed = true;
@@ -67048,6 +67112,96 @@ var WorkspacePresentation = class {
     this.returns.saved();
     this.storageFailed = false;
     return true;
+  }
+};
+
+// ../packages/host/transcript-receipts.ts
+function claimedRows(receipts, used) {
+  const claimed = new Set(used);
+  for (const receipt of receipts) if (receipt.uuid) claimed.add(`uuid:${receipt.uuid}`);
+  return claimed;
+}
+var TranscriptReceipts = class {
+  constructor(journal, entries2) {
+    this.journal = journal;
+    this.entries = entries2;
+  }
+  journal;
+  entries;
+  settle(tabId, entries2) {
+    this.byUuid(tabId, entries2);
+    this.byText(tabId, entries2);
+  }
+  byUuid(tabId, entries2) {
+    const { submissions, rows } = this.journal;
+    if (!submissions.waitingForRows(tabId) || !entries2.length) return;
+    const confirmed = confirmedReceiptIds(entries2, this.journal.receipts(tabId), rows.get(tabId));
+    if (!confirmed.size) return;
+    for (const held of submissions.of(tabId)) {
+      const receipt = held.receipt;
+      if (!confirmed.has(receipt.id)) continue;
+      if (submissions.get(tabId, held.id) !== held) continue;
+      rows.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
+      receipt.committed = true;
+      this.journal.changed(held);
+    }
+  }
+  /** One transcript cursor for lost receipts and terminal sends in submission order. */
+  byText(tabId, entries2) {
+    if (!entries2.length || !this.awaitsText(tabId)) return;
+    const { submissions, rows } = this.journal;
+    const receipts = this.journal.receipts(tabId);
+    const claimed = claimedRows(receipts, rows.get(tabId) ?? /* @__PURE__ */ new Set());
+    const matches2 = matchReceiptsToTranscript(receipts, entries2, claimed, "host");
+    if (!matches2.length) return;
+    rows.remember(tabId, matches2);
+    for (const { id } of matches2) {
+      const held = submissions.get(tabId, id);
+      if (!held) continue;
+      if (held.receipt.state === "fallback")
+        held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, consumed: true };
+      else held.receipt.committed = true;
+      this.journal.changed(held);
+    }
+  }
+  awaitsText(tabId) {
+    for (const held of this.journal.submissions.waitingForRows(tabId) ?? [])
+      if (needsTextMatch(held.receipt, "host")) return true;
+    return false;
+  }
+};
+
+// ../packages/host/presentation.ts
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
+var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
+var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Send it again once storage works.";
+var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Send it again once the chat is back.";
+var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Send it again once some of them are answered.";
+function sentDraft(value2) {
+  const checked = draftOf(value2);
+  if (!checked) return void 0;
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path109, name, ext }) => ({ path: path109, name, ext })) };
+}
+var WorkspacePresentation = class {
+  constructor(publish2, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS, returned) {
+    this.publish = publish2;
+    this.journal = new SubmissionJournal(publish2, storage, limits, returned);
+    this.submissions = this.journal.submissions;
+    this.receipts = new TranscriptReceipts(this.journal, entries2);
+    this.restored = new RestoredSubmissions(this.journal, this.receipts);
+    this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish("workspace:question-resolved", requestId, tabId, kind));
+  }
+  publish;
+  latest = /* @__PURE__ */ new Map();
+  questions;
+  engines = /* @__PURE__ */ new Map();
+  journal;
+  submissions;
+  receipts;
+  /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
+  restored;
+  flush() {
+    this.journal.flush();
   }
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame, drafts) {
@@ -67065,8 +67219,7 @@ var WorkspacePresentation = class {
         drafts.observe(frame);
         held = this.submissions.get(args[0], args[1].id);
       }
-      const pending6 = this.awaitingDisk.get(args[0]);
-      if (pending6?.delete(args[1].id) && pending6.size === 0) this.awaitingDisk.delete(args[0]);
+      this.restored.answered(args[0], args[1].id);
       const previous = held?.receipt;
       const engine = this.engines.get(args[0]);
       const receipt = { ...engine ? { engine } : {}, ...previous, ...args[1] };
@@ -67075,16 +67228,14 @@ var WorkspacePresentation = class {
       if (typeof identity2 === "string") receipt.text = identity2;
       retainDeliveryProgress(previous, receipt);
       consumeCommitted(receipt);
-      if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.returns.track(args[0])?.lookup(receipt.id));
+      if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id));
       if (held) this.submissions.update(held, receipt);
       else this.submissions.add(args[0], args[1].id, receipt);
       if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        const entries2 = this.entries(args[0]);
-        this.reconcileCommitted(args[0], entries2);
-        this.reconcileTranscript(args[0], entries2);
+        this.receipts.settle(args[0], this.receipts.entries(args[0]));
       }
-      if (receipt.kept !== void 0) this.save();
-      else this.persist();
+      if (receipt.kept !== void 0) this.journal.save();
+      else this.journal.persist();
     }
     if (channel === "tab:created" && typeof args[0]?.id === "string" && typeof args[0]?.engine === "string") {
       this.engines.set(args[0].id, args[0].engine);
@@ -67104,10 +67255,9 @@ var WorkspacePresentation = class {
       this.engines.set(tabId, args[1].engine);
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId);
     }
-    if (channel === "session:submission" && Array.isArray(args[1]?.known)) this.applyKnownSnapshot(args[0], new Set(args[1].known));
+    if (channel === "session:submission" && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known));
     if (channel === "jsonl-entries" && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
-      this.reconcileCommitted(args[0], args[1]);
-      this.reconcileTranscript(args[0], args[1]);
+      this.receipts.settle(args[0], args[1]);
     }
     if (channel === "session:submission" && typeof args[1]?.capable === "boolean") this.latest.set(`submission-capability:${args[0]}`, frame);
     if (channel === "mcp-activity" && args[1]?.requestId) {
@@ -67116,64 +67266,6 @@ var WorkspacePresentation = class {
       else this.latest.delete(key2);
     }
     if (channel === "tab:closed") this.forgetTab(args[0]);
-  }
-  reconcileCommitted(tabId, entries2) {
-    const waiting4 = this.submissions.waitingForRows(tabId);
-    if (!waiting4 || !entries2.length) return;
-    const confirmed = confirmedReceiptIds(entries2, this.pendingFor(tabId), this.consumedQueueRows.get(tabId));
-    if (!confirmed.size) return;
-    for (const held of this.submissions.of(tabId)) {
-      const receipt = held.receipt;
-      if (!confirmed.has(receipt.id)) continue;
-      if (this.submissions.get(tabId, held.id) !== held) continue;
-      this.consumedQueueRows.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
-      receipt.committed = true;
-      this.changed(held);
-    }
-  }
-  pendingFor(tabId) {
-    return this.submissions.of(tabId).map((held) => held.receipt);
-  }
-  /** A receipt changed in place: recount its window place, then tell every view. */
-  changed(held) {
-    consumeCommitted(held.receipt);
-    this.submissions.update(held, held.receipt);
-    this.persist();
-    this.publish("session:submission", held.tabId, held.receipt);
-  }
-  claimedRows(receipts, used) {
-    const claimed = new Set(used);
-    for (const receipt of receipts) if (receipt.uuid) claimed.add(`uuid:${receipt.uuid}`);
-    return claimed;
-  }
-  /** One transcript cursor for lost receipts and terminal sends in submission order. */
-  reconcileTranscript(tabId, entries2) {
-    if (!entries2.length || !this.awaitingText(tabId)) return;
-    const receipts = this.pendingFor(tabId);
-    const used = this.consumedQueueRows.get(tabId) ?? /* @__PURE__ */ new Set();
-    const matches2 = matchReceiptsToTranscript(receipts, entries2, this.claimedRows(receipts, used), "host");
-    if (!matches2.length) return;
-    this.consumedQueueRows.remember(tabId, matches2);
-    for (const { id } of matches2) {
-      const held = this.submissions.get(tabId, id);
-      if (!held) continue;
-      if (held.receipt.state === "fallback")
-        held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, consumed: true };
-      else held.receipt.committed = true;
-      this.changed(held);
-    }
-  }
-  /** Reattach snapshot: pending receipts the server process does not track
-   *  will never be updated again; stop offering Cancel for them. */
-  applyKnownSnapshot(tabId, known) {
-    const lost = this.pendingFor(tabId).filter((receipt) => lostAfterSnapshot(receipt, known));
-    for (const receipt of lost) {
-      Object.assign(receipt, endSubmission(receipt, { end: "unconfirmed", warning: LOST_RECEIPT_WARNING }));
-      this.changed(this.submissions.get(tabId, receipt.id));
-    }
-    if (this.awaitingText(tabId)) this.reconcileTranscript(tabId, this.entries(tabId));
-    this.serverKnown.set(tabId, known);
-    this.settleUnconfirmed(tabId);
   }
   /** Return the unsent draft without retaining a receipt. */
   refuse(args, warning) {
@@ -67202,8 +67294,8 @@ var WorkspacePresentation = class {
     if ((channel === "session:interrupt" || channel === "session:escape") && typeof args[0] === "string" && Array.isArray(args[1])) {
       this.dismissQueue(args[0], args[1].filter((id) => typeof id === "string"));
       if (args[1].length) {
-        this.returns.track(args[0]);
-        this.flush();
+        this.journal.returns.track(args[0]);
+        this.journal.flush();
       }
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
@@ -67230,10 +67322,10 @@ var WorkspacePresentation = class {
         state: "queued",
         cancelable: true,
         createdAt: now,
-        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now }
+        fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now }
       };
       const held = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
-      if (!this.save()) {
+      if (!this.journal.save()) {
         this.submissions.remove(held);
         refuse(STORAGE_REFUSED_WARNING);
         return false;
@@ -67248,52 +67340,39 @@ var WorkspacePresentation = class {
       const receipt = held?.receipt;
       if (!held || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue;
       receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-      this.changed(held);
+      this.journal.changed(held);
     }
   }
   /** The chat moved to the other agent: the previous CLI is gone with what it
    *  had queued, and the replay re-tags positions, so rows that answered these
    *  items can no longer be matched. Every page drops them from its queue. */
   endQueueOnEngineSwitch(tabId) {
-    this.consumedQueueRows.delete(tabId);
+    this.journal.rows.delete(tabId);
     const pending6 = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
     for (const held of pending6) {
       held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, dismissed: true };
-      this.changed(held);
+      this.journal.changed(held);
     }
-  }
-  awaitingText(tabId) {
-    const waiting4 = this.submissions.waitingForRows(tabId);
-    if (waiting4) {
-      for (const held of waiting4) if (needsTextMatch(held.receipt, "host")) return true;
-    }
-    return false;
   }
   forgetTab(tabId) {
-    this.consumedQueueRows.delete(String(tabId));
+    this.journal.rows.delete(String(tabId));
     this.engines.delete(String(tabId));
-    this.awaitingDisk.delete(String(tabId));
-    this.unsettled.delete(String(tabId));
-    this.serverKnown.delete(String(tabId));
-    this.diskFrom.delete(String(tabId));
+    this.restored.forgetTab(String(tabId));
     for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
-    this.returns.delete(String(tabId));
+    this.journal.returns.delete(String(tabId));
     this.questions.forgetTab(tabId);
     this.submissions.forgetTab(String(tabId));
-    this.persist();
+    this.journal.persist();
   }
   forgetSessions() {
     this.questions.forgetSessions();
     this.engines.clear();
     for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
-    this.returns.clear();
+    this.journal.returns.clear();
     this.submissions.clear();
-    this.awaitingDisk.clear();
-    this.unsettled.clear();
-    this.serverKnown.clear();
-    this.diskFrom.clear();
-    this.consumedQueueRows.clear();
-    this.persist();
+    this.restored.clear();
+    this.journal.rows.clear();
+    this.journal.persist();
   }
   /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId, id) {
@@ -67318,7 +67397,7 @@ var WorkspacePresentation = class {
     const frames = only ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
     const held = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
     for (const { tabId, receipt } of held) {
-      if (!this.awaitingDisk.get(tabId)?.has(receipt.id))
+      if (!this.restored.hides(tabId, receipt.id))
         frames.push({ kind: "event", channel: "session:submission", args: [tabId, { ...receipt, snapshot: true }] });
     }
     return only ? frames : frames.concat(this.questions.open());
@@ -67538,16 +67617,16 @@ var NativeSubmissions = class {
   restored = /* @__PURE__ */ new Set();
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds) {
-    const sent = this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
+    const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
     for (const tabId of tabIds) this.settleFromDisk(tabId);
     return sent;
   }
   settleFromDisk(tabId) {
     const read2 = this.ctx.transcriptOnDisk;
-    if (!read2 || !this.presentation.awaitsDisk(tabId)) return;
+    if (!read2 || !this.presentation.restored.awaitsDisk(tabId)) return;
     const settle = (entries2) => {
-      this.presentation.settleRestored(tabId, entries2);
-      if (this.presentation.awaitsServer(tabId)) this.ctx.attach?.(tabId);
+      this.presentation.restored.settle(tabId, entries2);
+      if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
     let pending6;
     try {
@@ -67597,7 +67676,7 @@ var NativeSubmissions = class {
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     let drafts;
     try {
-      drafts = this.presentation.restore(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk }).map((item) => item.draft);
+      drafts = this.presentation.restored.load(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk }).map((item) => item.draft);
     } finally {
       this.storage.restoring = void 0;
     }

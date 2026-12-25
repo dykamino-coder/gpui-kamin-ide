@@ -1,6 +1,6 @@
 // Extra core IPC handlers + ConnectionManager lifecycle wiring for the VSIX
 // bridge. The bulk of the session/pty/mcp surface comes from the vendored
-// ipc/sessions.ts + ipc/config.ts + ipc/tabs.ts; this file fills the host-
+// ipc/session*.ts + ipc/config.ts + ipc/tabs.ts; this file fills the host-
 // native handlers (dialogs, fs probes, open-external) the Electron app put in
 // ipc/system.ts, and reproduces the slimmed setup-connection-callbacks (minus
 // the external-MCP-server manager, a later phase).
