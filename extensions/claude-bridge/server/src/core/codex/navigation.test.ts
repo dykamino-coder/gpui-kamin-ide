@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CodexNavigation } from './navigation'
 import { NavigationStore } from './navigation-store'
 import { JsonRpcError } from './jsonrpc'
-import type { HistoryPage, HistoryTurn } from './codex-session'
+import type { HistoryPage, HistoryTurn } from './thread-history'
 
 const homes: string[] = []
 afterEach(() => {

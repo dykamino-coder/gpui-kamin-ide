@@ -3,7 +3,8 @@
 // goes to the thread.
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import type { CodexRuntime } from '../codex/codex-runtime'
-import type { CodexAgentSession, TurnContext } from '../codex/codex-session'
+import type { CodexAgentSession } from '../codex/codex-session'
+import type { TurnContext } from '../codex/turn-sender'
 import { CodexConsoleRenderer } from '../codex/console-render'
 import type { CodexNavigation } from '../codex/navigation'
 import type { SwitchMarkerEntry } from '../conversation/switch-record'

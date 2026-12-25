@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { HistoryPage, HistoryTurn } from './codex-session'
+import type { HistoryPage, HistoryTurn } from './thread-history'
 import { JsonRpcError } from './jsonrpc'
 import { NavigationStore, type NavigationChoice } from './navigation-store'
 import type { NavigationPanel } from '@kamin/bridge-submissions/navigation'

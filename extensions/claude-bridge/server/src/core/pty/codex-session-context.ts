@@ -1,7 +1,8 @@
 // What a ChatGPT thread is told about its chat: the standing instructions, the
 // model and the effort it runs on.
 import { createHash } from 'node:crypto'
-import type { CodexAgentSession, TurnContext } from '../codex/codex-session'
+import type { CodexAgentSession } from '../codex/codex-session'
+import type { TurnContext } from '../codex/turn-sender'
 import type { CodexRuntime } from '../codex/codex-runtime'
 import type { CodexModels } from '../codex/models'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
