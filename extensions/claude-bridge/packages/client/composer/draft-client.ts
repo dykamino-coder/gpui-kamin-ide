@@ -1,16 +1,13 @@
 // CAS-клиент черновиков: неподтверждённые записи не воспроизводятся после reconnect.
-import { returnInto, withReturned } from '@kamin/bridge-submissions'
+import { returnInto } from '@kamin/bridge-submissions'
 import { copyDraft, draftSnapshots, equal, equalAttachments } from './draft-copy.js'
-import { newDraftEntry, type DraftEntry, type DraftStatus } from './draft-entry.js'
+import { newDraftEntry, offeredReturn, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'
 import { emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from './draft.js'
 export type { DraftStatus } from './draft-entry.js'
 export interface WorkspaceDraftCalls {
   get(id: string): Promise<WorkspaceDraftState>
   update(id: string, revision: number, value: WorkspaceDraftUpdate): Promise<WorkspaceDraftWireReply>
 }
-
-/** A host clear after Send does not compete with the next local edit. */
-const vacant = (value: WorkspaceDraft) => !value.text && !value.attachments.length
 
 export class WorkspaceDraftClient {
   private entries = new Map<string, DraftEntry>()
@@ -53,15 +50,21 @@ export class WorkspaceDraftClient {
     entry.loaded = true
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
     else if (!own && (entry.blocked || !vacant(state.value))) {
-      // The host put a refused message back before this page's newer text reached it (no
-      // other page wrote the draft); returns that follow each other keep their order.
-      const prior = entry.status === 'returned' ? entry.returned : undefined
-      entry.returned = !incoming.returned || entry.status === 'conflict' ? undefined : !prior ? incoming.returned
-        : withReturned(prior, incoming.returned, { text: prior.text, attachments: prior.attachments.length }).draft
-      entry.blocked = true
-      entry.status = entry.returned ? 'returned' : 'conflict'
+      entry.returned = offeredReturn(entry, incoming)
+      // Only this page's clear after Send is unsaved: the host refuses it by its revision.
+      if (vacant(entry.desired)) { this.take(id, entry, entry.returned ?? state.value); return }
+      Object.assign(entry, { blocked: true, status: entry.returned ? 'returned' : 'conflict' })
     }
     this.changed()
+  }
+  /** The input shows `value` from now on; it is saved unless the host already holds it. */
+  private take(id: string, entry: DraftEntry, value: WorkspaceDraft): void {
+    const held = equal(value, entry.state.value)
+    Object.assign(entry, { returned: undefined, blocked: false, flight: undefined, serial: entry.serial + 1,
+      desired: held ? undefined : value, status: held ? 'saved' : 'saving' })
+    for (const listener of entry.listeners) listener(copyDraft(value))
+    this.changed()
+    void this.pump(id, entry)
   }
   returnedMessage(id: string): WorkspaceDraft | undefined { return this.entries.get(id)?.returned }
   /** `putBack`: the message goes in front of the typed text (the shared return rule, as when
@@ -70,11 +73,7 @@ export class WorkspaceDraftClient {
     const entry = this.entries.get(id)
     if (!entry?.returned || entry.status !== 'returned' || entry.desired === undefined || entry.flight) return
     const next = putBack ? returnInto(entry.desired, entry.returned, undefined, true) : undefined
-    const value = this.snapshot(next?.verdict === 'put' ? next.draft : entry.desired)
-    Object.assign(entry, { returned: undefined, blocked: false, desired: value, status: 'saving', serial: entry.serial + 1 })
-    for (const listener of entry.listeners) listener(copyDraft(value))
-    this.changed()
-    void this.pump(id, entry)
+    this.take(id, entry, this.snapshot(next?.verdict === 'put' ? next.draft : entry.desired))
   }
   save(id: string, value: WorkspaceDraft): void {
     const entry = this.entry(id)
@@ -147,6 +146,7 @@ export class WorkspaceDraftClient {
       const result = await this.calls.update(id, flight.base, patch)
       if (this.entries.get(id) !== entry || entry.flight !== flight) return
       this.observe(id, result.state)
+      if (entry.flight !== flight) return
       // An unknown attachment manifest starts a full read in observe().
       // Until that read confirms the draft, keep local typing and don't
       // send another patch against the previous revision.
@@ -201,7 +201,7 @@ export class WorkspaceDraftClient {
       // Reconnects and changed revisions still require explicit reconciliation.
       const initial = !entry.loaded && !entry.blocked && entry.state.revision === 0 && equal(entry.state.value, emptyDraft())
       entry.loaded = true
-      if (entry.desired === undefined || equal(entry.desired, entry.state.value)) {
+      if (entry.desired === undefined || equal(entry.desired, entry.state.value) || (vacant(entry.desired) && !untouched)) {
         entry.desired = undefined; entry.blocked = false; entry.status = 'saved'; this.emit(entry)
       } else if (initial) void this.pump(id, entry)
       else if (untouched && entry.status === 'unsaved') {
