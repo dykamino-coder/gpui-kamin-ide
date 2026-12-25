@@ -58,7 +58,10 @@ async function shots(page, name) {
     // The page around the list slides to its new width first.
     const fits = await page.waitForFunction(() => [...document.querySelectorAll('[data-source-item]')]
       .every(row => row.scrollWidth <= row.clientWidth + 1), null, { timeout: 3000 }).then(() => true, () => false)
+    const bring = page.getByRole('button', { name: /^(Bring|Done)/ })
+    const [button, frame] = [await bring.count() ? await bring.boundingBox() : null, page.viewportSize()]
     if (output) await page.screenshot({ path: path.join(output, `sources-${name}-${width}.png`) })
+    assert.ok(!button || button.y + button.height <= frame.height, `${name}, ${width}: the main button is out of view`)
     assert.ok(fits, `${name}, ${width}: a row is wider than the list`)
   }
   await page.setViewportSize(WIDTHS.wide)
@@ -169,7 +172,6 @@ test('a person chooses what comes from Claude Code: at the first start, later in
     await outcome.getByRole('button', { name: 'Show' }).click()
     // A row that was never in view has no text until the next frame paints it.
     await page.waitForFunction(() => document.querySelector('[data-source-item="rule/style.md"]').innerText.includes('EEXIST'))
-      .catch(() => shots(page, 'not-in-view'))
     assert.match(await row('rule/style.md').innerText(), /Was not brought: ~\/\.kbridge\/rules is a file, a folder is needed\.\s+EEXIST/)
     assert.ok(await row('rule/style.md').evaluate(element => {
       const at = element.getBoundingClientRect(), list = element.closest('[data-source-list]').getBoundingClientRect()
