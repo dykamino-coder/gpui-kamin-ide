@@ -65,7 +65,7 @@ export function registerCostRoutes(api: Hono): void {
     const days = parseDays(c.req.query('days'))
     const engine = parseEngineFilter(c.req.query('engine'))
     const timezone = costTimezone(c.req.query('timezone'))
-    const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup')
+    const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup-source')
     const build = rollupBuildStatus()
     if (!build.ready) {
       const empty: CostSeries = {

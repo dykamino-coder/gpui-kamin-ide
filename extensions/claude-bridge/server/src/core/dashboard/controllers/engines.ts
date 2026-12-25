@@ -6,7 +6,7 @@ import { engineEnabled, LastEnabledEngineError, setEngineEnabled } from '../../e
 import { denyApiToken } from '../authz'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
 import { getDb } from '../../stats/database/lifecycle'
-import { derivedSource } from '../../stats/database/rollup'
+import { derivedSource } from '../../stats/database/rollup-source'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
 import { trustCause } from '../../network/trust-cause'

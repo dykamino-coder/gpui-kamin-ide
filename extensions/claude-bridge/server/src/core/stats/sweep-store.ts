@@ -3,7 +3,8 @@
 // the file together, so a crash resumes before or after it, never in its middle.
 import type { DuckDBConnection, DuckDBValue } from '@duckdb/node-api'
 import { insertCostGroupsSql, insertEngineCostsSql, insertUsageGroupsSql } from './database/engine-costs'
-import { markDirtySql, markRowsDirtySql } from './database/rollup'
+import { markDirtySql } from './database/rollup-schema'
+import { markRowsDirtySql } from './database/rollup-window'
 import { writeTransaction } from './database/transaction'
 import { dedupeByUuid } from './jsonl-batch'
 import type { TranscriptBatch } from './transcript-rows'

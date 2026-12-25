@@ -126,7 +126,7 @@ async function read(): Promise<void> {
     return show && chats.length ? [{ session, show, chats }] : []
   })
   if (!open.length) return
-  const { rollupReady } = await import('../stats/database/rollup')
+  const { rollupReady } = await import('../stats/database/rollup-source')
   if (!rollupReady()) return // its build ends with a change
   const { getDb } = await import('../stats/database/lifecycle')
   const { agentSpendRows } = await import('../stats/database/engine-costs')
