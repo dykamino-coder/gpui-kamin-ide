@@ -1,5 +1,5 @@
-// Where a person keeps their plugins and what goes with them. The host asks
-// here for every path under the person's home and builds none itself.
+// Where a person keeps their plugins and what goes with them. Ask here for a
+// path under the person's home, do not build one.
 import os from 'os'
 import path from 'path'
 
