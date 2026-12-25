@@ -437,7 +437,7 @@
   }
  },
  "browser-client": {
-  "packed": 43008,
+  "packed": 44032,
   "jsGzip": 19456,
   "modules": {
    "index.js: client/transport/http-client.ts": 3665,
@@ -451,7 +451,7 @@
    "index.js: contracts/message-parts.ts": 1279,
    "index.js: contracts/workspace-protocol.ts": 383,
    "index.js: src/address.ts": 685,
-   "index.js: src/client.ts": 5698,
+   "index.js: src/client.ts": 5718,
    "index.js: src/connection.ts": 1594,
    "index.js: src/deferred.ts": 122,
    "index.js: src/file-view.ts": 447,
@@ -461,6 +461,7 @@
    "index.js: src/monitors.ts": 740,
    "index.js: src/plugins.ts": 1364,
    "index.js: src/socket.ts": 5335,
+   "index.js: src/sources.ts": 270,
    "index.js: src/tab-open.ts": 507,
    "index.js: src/transport.ts": 5203,
    "index.js: src/workspace-http.ts": 1140,
