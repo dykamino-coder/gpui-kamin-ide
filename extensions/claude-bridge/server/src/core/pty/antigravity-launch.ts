@@ -10,7 +10,7 @@ import { AntigravityConversation } from './antigravity-conversation'
 import { loadAntigravityDefaultModel } from './antigravity-default-model'
 import { loadBridgeTools } from './antigravity-first-message'
 import { agyProcessStarted } from './antigravity-forget'
-import { withGatewayViewport } from './antigravity-gateway-viewport'
+import { withViewport } from './pty-viewport'
 import { prepareAntigravityHome } from './antigravity-home'
 import { AntigravityHookEvents } from './antigravity-hook-events'
 import { LateSteer } from './antigravity-late-steer'
@@ -208,7 +208,8 @@ function connectOutput(chat: AntigravityChat, session: PtySession, parts: Parts)
     signInLinks(data)
   })
   prepareAtFirstPrompt(session, (control) =>
-    withGatewayViewport(pty, () => loadBridgeTools(chat, guard, screenText, prompt, control)),
+    // At 111×8 agy hides even the loaded gateway row of /mcp.
+    withViewport(pty, { cols: 120, rows: 40 }, () => loadBridgeTools(chat, guard, screenText, prompt, control)),
   )
   attachOutputDebounce(session)
   wireInteractiveLifecycle(chat.launch, session)

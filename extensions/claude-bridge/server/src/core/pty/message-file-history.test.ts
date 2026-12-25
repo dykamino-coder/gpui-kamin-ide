@@ -165,6 +165,11 @@ it('restores native paste wrappers and queued-command rows while retaining image
     attachment: { type: 'queued_command', prompt: input },
   }
   expect(restoreMessageFileEntry(queued, root)).toMatchObject({ sentAsFile: true, attachment: { prompt: original } })
+  const pictured = {
+    ...queued,
+    attachment: { ...queued.attachment, prompt: [{ type: 'text' as const, text: input }, image] },
+  }
+  expect(restoreMessageFileEntry(pictured, root).attachment?.prompt).toEqual([{ type: 'text', text: original }, image])
 })
 
 it('does not replace a user prompt or follow a transcript-supplied path without exact content proof', async () => {

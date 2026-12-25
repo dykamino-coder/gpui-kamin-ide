@@ -86,6 +86,9 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
             ))}
           </section>
         ))}
+        {!query && filter === 'all' && !!list?.stays?.length && (
+          <p class={styles.stays}>Stays only in {from.name}: {list.stays.join('; ')}.</p>
+        )}
       </div>
     </>
   )

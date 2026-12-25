@@ -35,8 +35,15 @@ export function actionNotTaken(action: string, busy: boolean, why?: string): str
 /** "Interrupt and send" was asked of the engine: the row says so until the turn ends. */
 export const INTERRUPTING = 'Interrupting the current turn before delivering this message.'
 
-/** The turn asked about has ended; the CLI already runs the message that was next. */
-export const INTERRUPTED = 'The turn was interrupted. This message goes after the one the CLI has just taken.'
+/** Nothing but the running turn holds the message. */
+export const TURN_WAIT = 'Waiting for the CLI to finish its current turn.'
+
+/** The CLI already holds a message for this turn; it reads one only between its steps. */
+export const BEHIND_EARLIER =
+  'The CLI takes an earlier message first, when its current step ends. This one goes right after it.'
+
+/** The turn asked about has ended, and the CLI is not ready for the message yet. */
+export const INTERRUPTED = 'The turn was interrupted. This message goes next.'
 
 /** An action on a message that no longer waits (or that this session never held). */
 export function notWaiting(state?: string): string {

@@ -1,6 +1,6 @@
 import type { CliModTransport } from './cli-mod-transport'
 import type { ProgramStatus } from './program-status'
-import { INTERRUPTED } from './submission-cut-in'
+import { INTERRUPTED, TURN_WAIT } from './submission-cut-in'
 import type { TurnInterrupt } from './turn-interrupt'
 
 /** Why the CLI takes no message now. `work`: a turn, or a command without one
@@ -24,7 +24,7 @@ export function bindModReadiness(
 }
 
 const WAITS = {
-  turn: 'Waiting for the CLI to finish its current turn.',
+  turn: TURN_WAIT,
   command: 'Waiting for the CLI to finish its current command.',
   compacting:
     'The CLI is compacting the conversation; this message goes after it. An interrupt drops this compaction, and the next message starts it again.',

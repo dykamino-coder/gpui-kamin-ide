@@ -1,5 +1,6 @@
 // What the conversation digest keeps of a log, and what one line adds to it.
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { asTurnEntry } from '../conversation/turn-entries'
 import { withoutContextBlocks } from './context-block'
 import { TurnDigest, type DigestState } from './turn-digest'
 
@@ -107,7 +108,8 @@ const ts = (e: { timestamp?: unknown }) => (typeof e.timestamp === 'string' ? e.
 const uuidOf = (e: { uuid?: unknown }) => (typeof e.uuid === 'string' && e.uuid ? e.uuid : null)
 
 /** The text of a user's own request (not a tool result, meta line or side chain). */
-function requestText(e: JsonlEntry): string | null {
+function requestText(row: JsonlEntry): string | null {
+  const e = asTurnEntry(row)
   if (e.type !== 'user' || e.isSidechain || e.isMeta) return null
   const c = e.message?.content
   const raw =

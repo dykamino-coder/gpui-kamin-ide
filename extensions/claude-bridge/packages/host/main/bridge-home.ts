@@ -32,6 +32,22 @@ export const claudeHome = (home = os.homedir()) => ({
   connectors: path.join(home, '.claude.json'),
 })
 
+/** Codex's own files. */
+export const codexHome = (home = os.homedir()) => {
+  const root = process.env.CODEX_HOME || path.join(home, '.codex')
+  return {
+    root,
+    config: path.join(root, 'config.toml'),
+    hooks: path.join(root, 'hooks.json'),
+    agents: path.join(root, 'agents'),
+    /** The folder it shares with other programs, and its own older one. */
+    skills: [path.join(home, '.agents', 'skills'), path.join(root, 'skills')],
+    pluginCache: path.join(root, 'plugins', 'cache'),
+    pluginData: path.join(root, 'plugins', 'data'),
+    marketplaces: path.join(root, '.tmp', 'marketplaces'),
+  }
+}
+
 /** The `.claude` folder of a project. The one in the home folder belongs to
  *  Claude Code itself: a chat opened there has none. */
 export const projectClaudeDir = (folder: string, home = os.homedir()): string | null =>

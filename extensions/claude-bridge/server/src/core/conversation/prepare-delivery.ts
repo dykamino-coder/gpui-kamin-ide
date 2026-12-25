@@ -12,7 +12,7 @@ import type { LogItem } from './log-read'
 import type { ConversationSegment } from './manifest'
 import { addressMedia, mergeMedia } from './media-cut'
 import { foreignTo, heldBy } from './native-segments'
-import { hasTurns } from './turn-entries'
+import { asTurnEntry, hasTurns } from './turn-entries'
 
 /** All original conversation items a native session (`target`; null: a new
  *  one) does not hold. The target CLI owns compaction of its own context. */
@@ -26,10 +26,13 @@ export function prepareDelivery(
 }
 
 function originalHistory(items: readonly LogItem[], source: HandoffSource): LogItem[] {
-  // Every original message and tool result on both sides of a compaction, and
-  // the summary the engine wrote (compaction-notice.ts).
+  // Every original message and tool result on both sides of a compaction, what
+  // was said while an engine worked, and the summary it wrote (compaction-notice.ts).
   return stripLegacyContexts(
-    items.map((item) => restoreHistoryItem(item, source.messageFileRoots)),
+    items.map((item) => {
+      const entry = asTurnEntry(item.entry)
+      return restoreHistoryItem(entry === item.entry ? item : { ...item, entry }, source.messageFileRoots)
+    }),
     source.legacyContexts,
   )
 }
