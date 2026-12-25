@@ -23,8 +23,12 @@ function Outcome({ view }: { view: SourceView }): JSX.Element | null {
         {failed.length > 0 && <div>{count(failed.length, 'item')} not brought.</div>}
         {failed.filter(({ key }) => !inRow(key)).map(({ key, name, error }) => <div key={key} class={styles.failed}><b>{name}</b> {error}</div>)}
       </div>
-      {first && <Button variant="ghost" onClick={() => view.reveal(first.key)}>Show</Button>}
-      {failed.length > 0 && <Button icon="fa-rotate" onClick={() => void view.take(failed.map(({ key }) => key))}>Retry</Button>}
+      {failed.length > 0 && (
+        <div class={styles.buttons}>
+          {first && <Button variant="ghost" onClick={() => view.reveal(first.key)}>Show</Button>}
+          <Button icon="fa-rotate" onClick={() => void view.take(failed.map(({ key }) => key))}>Retry</Button>
+        </div>
+      )}
     </div>
   )
 }

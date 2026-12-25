@@ -12,7 +12,7 @@
 .top h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
 .top h2 > i { margin-right: 6px; color: var(--accent-primary); }
 .top p { margin: 6px 0 0; color: var(--text-secondary); font-size: var(--fs-sm); line-height: var(--lh-base); }
-.top .warning { margin: 10px 0 0; }
+.top .warning, .top .note { margin: 10px 0 0; }
 .title { display: flex; align-items: center; gap: 10px; }
 .title > h2 { flex: 1; min-width: 0; }
 
@@ -118,7 +118,7 @@
 .spring { flex: 1; }
 .link { padding: 4px 0; background: transparent; border: none; color: var(--accent-action); font-size: var(--fs-sm); cursor: pointer; }
 
-.warning, .done {
+.warning, .done, .note {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -129,13 +129,15 @@
   line-height: var(--lh-base);
   overflow-wrap: anywhere;
 }
-/* On a narrow panel the button goes below the text. */
+/* On a narrow panel the buttons go below the text. */
 .warning { flex-wrap: wrap; border: 1px solid var(--tint-yellow-border); background: var(--tint-yellow-soft); }
 .warning > i { margin-top: 2px; color: var(--accent-orange); }
 .warning > i + * { max-width: calc(100% - 24px); }
 .left { align-items: center; margin-bottom: 14px; }
-.done { border: 1px solid var(--bg-surface); background: var(--bg-mantle); }
-.done > i { margin-top: 2px; color: var(--accent-green); }
+.done, .note { border: 1px solid var(--bg-surface); background: var(--bg-mantle); }
+.done > i, .note > i { margin-top: 2px; }
+.done > i { color: var(--accent-green); }
+.buttons { display: flex; gap: 8px; margin-left: auto; }
 .outcome { flex: 1 1 200px; min-width: 0; max-height: 168px; overflow-y: auto; }
 .failed { margin-top: 2px; }
 .hook { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-family: var(--font-mono); }

@@ -79,8 +79,9 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
                 chosen={view.chosen.has(item.key)}
                 needs={view.needed.get(item.key)}
                 busy={busy}
+                refused={view.refused?.key === item.key ? view.refused.error : undefined}
                 onChoose={on => view.choose([item.key], on)}
-                onLeave={() => void view.leave([item.key])}
+                onLeave={() => void view.leave(item.key)}
               />
             ))}
           </section>

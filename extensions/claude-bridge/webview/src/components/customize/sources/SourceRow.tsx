@@ -11,11 +11,13 @@ interface Props {
   /** The names of the chosen things that do not work without it. */
   needs: string[] | undefined
   busy: boolean
+  /** Why it could not be given up. */
+  refused: string | undefined
   onChoose: (on: boolean) => void
   onLeave: () => void
 }
 
-export function SourceRow({ item, from, chosen, needs, busy, onChoose, onLeave }: Props): JSX.Element {
+export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, onLeave }: Props): JSX.Element {
   const notes = notesOf(item, needs, from)
   return (
     <div class={styles.row} data-source-item={item.key}>
@@ -35,6 +37,7 @@ export function SourceRow({ item, from, chosen, needs, busy, onChoose, onLeave }
           {notes.length > 0 && <span class={styles.notes}>{notes.join(' · ')}</span>}
           {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}
           {item.detail && <span class={styles.detail}>{item.detail}</span>}
+          {refused && <span class={styles.failure} role="alert">Could not be given up: {refused}</span>}
         </span>
       </label>
       <span class={styles.state} data-state={item.state}>{stateName(item)}</span>

@@ -101,10 +101,14 @@ it('shows how far it is, names what did not come, brings only that again, and gi
   expect(document.activeElement).toBe(box('hook/1f'))
   await click(button('Retry'))
   expect(bridge.takeFromSource).toHaveBeenLastCalledWith('claude', ['hook/1f'])
+  bridge.leaveInSource.mockRejectedValueOnce(new Error('Bridge has no access to ~/.kbridge/sources.json.'))
+  await click(button("Don't bring"))
+  expect(row('hook/1f')).toContain('Could not be given up: Bridge has no access to ~/.kbridge/sources.json.')
+  expect(row('hook/1f')).toContain('Was not brought')
   bridge.listSource.mockResolvedValue(listOf(guard))
   await click(button("Don't bring"))
   expect(bridge.leaveInSource).toHaveBeenCalledWith('claude', ['hook/1f'])
-  expect(root.textContent).not.toContain('The disk is full.')
+  expect(root.textContent).not.toMatch(/The disk is full\.|given up/)
   expect(box('hook/1f').checked).toBe(false)
 })
 
@@ -159,13 +163,13 @@ it('is put off with one button, stays open for what failed, and does not come be
   expect(showToast).not.toHaveBeenCalled()
 })
 
-it('says on a first install what is selected, and names no hook as lost', async () => {
+it('says on a first install what is selected, and names the hooks without speaking of a loss', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2, fresh: true, list: listOf(guard, item('plugin/off', { off: true })) })
   await show(<SourceOfferModal />)
   const text = root.querySelector('[role=dialog]')!.textContent!
   expect(text).toContain('What is turned on in Claude Code is selected.')
   expect(text).not.toMatch(/no longer|until now|do not run/)
-  expect(root.querySelector('[role=note]')).toBeNull()
+  expect(root.querySelector('[role=note]')!.textContent).toBe('These hooks run in Bridge only after you bring them:PreToolUse · Bash: node guard.mjs')
   expect([box('hook/1f').checked, box('plugin/off').checked]).toEqual([true, false])
 })
 
@@ -190,6 +194,14 @@ it('is built from the programs found: one after another at the start, side by si
   bridge.getSources.mockResolvedValue([])
   await show(<SourcesPanel key="none" />)
   expect(root.textContent).toContain('No other program with plugins, hooks or skills was found')
+})
+
+it('asks about the other programs when one cannot be read', async () => {
+  bridge.getSources.mockResolvedValue([CLAUDE, { id: 'other' as 'claude', name: 'Other', folder: '~/.other' }])
+  bridge.getSourceOffer.mockRejectedValueOnce(new Error('busy')).mockResolvedValue({ left: 1, list: listOf(guard) })
+  await show(<SourceOfferModal />)
+  expect(root.querySelector('h2')!.textContent).toBe('Bring your things from Other')
+  expect(bridge.putOffSource).not.toHaveBeenCalled()
 })
 
 it('keeps saying in Settings what was put off, and opens the choice there', async () => {

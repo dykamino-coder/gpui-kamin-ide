@@ -63414,6 +63414,51 @@ function registerMcpIPC(ctx) {
 init_host_compat();
 init_page_events();
 
+// ../packages/host/main/sources/failure.ts
+var import_node_fs24 = __toESM(require("node:fs"), 1);
+var import_node_os6 = __toESM(require("node:os"), 1);
+var import_node_path28 = __toESM(require("node:path"), 1);
+var short = (file) => {
+  const home = import_node_os6.default.homedir();
+  return file.startsWith(home + import_node_path28.default.sep) ? `~${file.slice(home.length).replaceAll("\\", "/")}` : file;
+};
+function inTheWay(file) {
+  for (let at2 = file; ; at2 = import_node_path28.default.dirname(at2)) {
+    const there = import_node_fs24.default.statSync(at2, { throwIfNoEntry: false });
+    if (there) return there.isDirectory() ? void 0 : at2;
+    if (at2 === import_node_path28.default.dirname(at2)) return void 0;
+  }
+}
+var blocking = (file) => {
+  try {
+    return inTheWay(file);
+  } catch {
+    return import_node_path28.default.dirname(file) === file ? void 0 : blocking(import_node_path28.default.dirname(file));
+  }
+};
+var REASONS = {
+  ENOENT: (file) => `${file} is no longer there.`,
+  EACCES: (file) => `Bridge has no access to ${file}.`,
+  EPERM: (file) => `Bridge has no access to ${file}.`,
+  EROFS: (file) => `${file} is on a disk that takes no changes.`,
+  EBUSY: (file) => `${file} is in use by another program.`,
+  EISDIR: (file) => `${file} is a folder, a file is needed.`
+};
+var inWords = (error) => {
+  const { error: reason, detail } = explain(error);
+  return new Error(detail ? `${reason} ${detail}` : reason, { cause: error });
+};
+function explain(error) {
+  const text7 = error instanceof Error ? error.message : String(error);
+  const { code = "", path: file } = Object(error);
+  if (code === "ENOSPC") return { error: "The disk is full.", detail: text7 };
+  if (!file) return { error: text7 };
+  const wall = ["EEXIST", "ENOTDIR", "ENOENT"].includes(code) ? blocking(file) : void 0;
+  if (wall) return { error: `${short(wall)} is a file, a folder is needed.`, detail: text7 };
+  const reason = REASONS[code]?.(short(file));
+  return reason ? { error: reason, detail: text7 } : { error: text7 };
+}
+
 // ../packages/host/main/sources/offer.ts
 init_ledger();
 
@@ -63422,13 +63467,13 @@ var import_node_fs31 = __toESM(require("node:fs"), 1);
 init_bridge_home();
 
 // ../packages/host/main/sources/claude.ts
-var import_node_path34 = __toESM(require("node:path"), 1);
+var import_node_path35 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_json_settings();
 
 // ../packages/host/main/sources/claude-connectors.ts
 var import_node_crypto18 = require("node:crypto");
-var import_node_path29 = __toESM(require("node:path"), 1);
+var import_node_path30 = __toESM(require("node:path"), 1);
 
 // ../packages/host/main/mcp/discovery.ts
 var import_crypto6 = require("crypto");
@@ -63675,14 +63720,14 @@ init_own_files();
 init_found();
 
 // ../packages/host/main/sources/moved-paths.ts
-var import_node_fs24 = __toESM(require("node:fs"), 1);
-var import_node_path28 = __toESM(require("node:path"), 1);
+var import_node_fs25 = __toESM(require("node:fs"), 1);
+var import_node_path29 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_found();
 var KINDS = { skills: "skill", commands: "command", agents: "agent", rules: "rule", plugins: "plugin" };
 var escaped = (text7) => text7.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function homes() {
-  const parts = import_node_path28.default.dirname(claudeHome().root).split(/[\\/]+/);
+  const parts = import_node_path29.default.dirname(claudeHome().root).split(/[\\/]+/);
   const below = (from, rest) => [from, ...rest.map(escaped)].join("[\\\\/]+");
   const drive = /^([a-z]):$/i.exec(parts[0]);
   const names2 = ["HOME", "USERPROFILE"].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`]);
@@ -63700,7 +63745,7 @@ function* placesIn(text7, root) {
       const said2 = tail3.slice(0, tail3.search(stop)).replace(/[\\/]+$/, "");
       const parts = said2.split(/[\\/]+/).filter(Boolean);
       if (!/^[\\/]/.test(said2) || parts.length < 2 || !Object.hasOwn(KINDS, parts[0]) || parts.includes("..")) continue;
-      if (!import_node_fs24.default.existsSync(import_node_path28.default.join(root, ...parts))) continue;
+      if (!import_node_fs25.default.existsSync(import_node_path29.default.join(root, ...parts))) continue;
       found = { ...place, end: from + said2.length, parts };
       break;
     }
@@ -63732,13 +63777,13 @@ function ledInto(value2) {
 var namesClaudeHome = (content) => content.includes(".claude") && !content.includes(0) && !mentions(content.toString("utf8")).next().done;
 function movedText(text7) {
   const root = bridgeHome().root;
-  const beside = import_node_path28.default.dirname(root) === import_node_path28.default.dirname(claudeHome().root);
+  const beside = import_node_path29.default.dirname(root) === import_node_path29.default.dirname(claudeHome().root);
   let out = "";
   let end = 0;
   for (const place of placesIn(text7, root)) {
     if (!place.parts) continue;
     const quoted = place.start === 0 || place.quote !== "" || /["'`]/.test(text7[place.start - 1]);
-    if (beside) out += text7.slice(end, place.name) + import_node_path28.default.basename(root);
+    if (beside) out += text7.slice(end, place.name) + import_node_path29.default.basename(root);
     else if (quoted || !/\s/.test(root)) {
       const slashes = text7.slice(place.start, place.end).includes("/");
       out += text7.slice(end, place.start) + (slashes ? root.replaceAll("\\", "/") : root) + place.quote;
@@ -63796,7 +63841,7 @@ function oneConnector({ mark }, signIns, name, entry, folder) {
     kind: "connector",
     id: folder === void 0 ? name : `${folder}/${name}`,
     name,
-    description: folder === void 0 ? String(runs) : `${runs} \u2014 for ${import_node_path29.default.basename(folder)}`,
+    description: folder === void 0 ? String(runs) : `${runs} \u2014 for ${import_node_path30.default.basename(folder)}`,
     ...ledInto(entry),
     off: entry.disabled === true || void 0,
     signInAgain: signIn.length > 0 && !signIn.some(({ mine }) => mine) || void 0,
@@ -63875,13 +63920,13 @@ function findConnectors(context3, files3) {
 }
 
 // ../packages/host/main/sources/claude-files.ts
-var import_node_fs27 = __toESM(require("node:fs"), 1);
-var import_node_path32 = __toESM(require("node:path"), 1);
+var import_node_fs28 = __toESM(require("node:fs"), 1);
+var import_node_path33 = __toESM(require("node:path"), 1);
 init_bridge_home();
 
 // ../packages/host/main/components/folders.ts
-var import_node_fs25 = __toESM(require("node:fs"), 1);
-var import_node_path30 = __toESM(require("node:path"), 1);
+var import_node_fs26 = __toESM(require("node:fs"), 1);
+var import_node_path31 = __toESM(require("node:path"), 1);
 async function presentOr(read2, missing2) {
   try {
     return await read2;
@@ -63890,11 +63935,11 @@ async function presentOr(read2, missing2) {
     throw error;
   }
 }
-var entriesOf2 = (dir) => presentOr(import_node_fs25.default.promises.readdir(dir, { withFileTypes: true }), []);
+var entriesOf2 = (dir) => presentOr(import_node_fs26.default.promises.readdir(dir, { withFileTypes: true }), []);
 async function commandFiles(dir, prefix = "") {
   const nested = await Promise.all(
     (await entriesOf2(dir)).map((entry) => {
-      const full = import_node_path30.default.join(dir, entry.name);
+      const full = import_node_path31.default.join(dir, entry.name);
       const name = prefix + entry.name.replace(/\.md$/i, "");
       if (entry.isDirectory()) return commandFiles(full, `${prefix}${entry.name}/`);
       return (entry.isFile() || entry.isSymbolicLink()) && /\.md$/i.test(entry.name) ? [{ name, path: full }] : [];
@@ -63903,29 +63948,29 @@ async function commandFiles(dir, prefix = "") {
   return nested.flat();
 }
 async function markdownFiles(dir) {
-  return (await entriesOf2(dir)).filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md")).map((entry) => import_node_path30.default.join(dir, entry.name));
+  return (await entriesOf2(dir)).filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md")).map((entry) => import_node_path31.default.join(dir, entry.name));
 }
 async function skillFilesBelow(dir) {
   const nested = await Promise.all(
     (await entriesOf2(dir)).map((entry) => {
-      const full = import_node_path30.default.join(dir, entry.name);
+      const full = import_node_path31.default.join(dir, entry.name);
       if (entry.isDirectory()) return skillFilesBelow(full);
       return entry.isFile() && isSkillFile(full) ? [full] : [];
     })
   );
   return nested.flat();
 }
-var isSkillFile = (file) => import_node_path30.default.basename(file).toLowerCase() === "skill.md";
+var isSkillFile = (file) => import_node_path31.default.basename(file).toLowerCase() === "skill.md";
 async function skillFolders(dir) {
   const files3 = await Promise.all(
     (await entriesOf2(dir)).map(async (folder) => {
       if (!folder.isDirectory() && !folder.isSymbolicLink()) return [];
-      const inside4 = await import_node_fs25.default.promises.readdir(import_node_path30.default.join(dir, folder.name), { withFileTypes: true }).catch((error) => {
+      const inside4 = await import_node_fs26.default.promises.readdir(import_node_path31.default.join(dir, folder.name), { withFileTypes: true }).catch((error) => {
         if (folder.isSymbolicLink()) return [];
         throw error;
       });
       const file = inside4.find((entry) => !entry.isDirectory() && isSkillFile(entry.name));
-      return file ? [import_node_path30.default.join(dir, folder.name, file.name)] : [];
+      return file ? [import_node_path31.default.join(dir, folder.name, file.name)] : [];
     })
   );
   return files3.flat();
@@ -63936,8 +63981,8 @@ init_frontmatter();
 init_component_resources();
 
 // ../packages/host/main/sources/tree.ts
-var import_node_fs26 = __toESM(require("node:fs"), 1);
-var import_node_path31 = __toESM(require("node:path"), 1);
+var import_node_fs27 = __toESM(require("node:fs"), 1);
+var import_node_path32 = __toESM(require("node:path"), 1);
 var import_node_crypto19 = require("node:crypto");
 init_bridge_home();
 var MADE = /* @__PURE__ */ new Set([".git", "node_modules"]);
@@ -63945,14 +63990,14 @@ var SPARE_BYTES = 200 * 1024 * 1024;
 var windows = process.platform === "win32";
 async function filesOf2(root, enter) {
   const files3 = [];
-  const top = await import_node_fs26.default.promises.realpath(root);
+  const top = await import_node_fs27.default.promises.realpath(root);
   async function visit(full, relative, above) {
-    const linked = relative !== "" && (await import_node_fs26.default.promises.lstat(full)).isSymbolicLink();
-    if (linked && !import_node_fs26.default.existsSync(full)) return;
-    const stat2 = await import_node_fs26.default.promises.stat(full);
+    const linked = relative !== "" && (await import_node_fs27.default.promises.lstat(full)).isSymbolicLink();
+    if (linked && !import_node_fs27.default.existsSync(full)) return;
+    const stat2 = await import_node_fs27.default.promises.stat(full);
     if (linked) {
-      const to = import_node_path31.default.relative(top, await import_node_fs26.default.promises.realpath(full));
-      if (!import_node_path31.default.isAbsolute(to) && to.split(import_node_path31.default.sep)[0] !== "..") {
+      const to = import_node_path32.default.relative(top, await import_node_fs27.default.promises.realpath(full));
+      if (!import_node_path32.default.isAbsolute(to) && to.split(import_node_path32.default.sep)[0] !== "..") {
         files3.push({ full, relative, size: 0, link: { to, folder: stat2.isDirectory() } });
         return;
       }
@@ -63962,10 +64007,10 @@ async function filesOf2(root, enter) {
       return;
     }
     if (!stat2.isDirectory()) return;
-    const real = await import_node_fs26.default.promises.realpath(full);
+    const real = await import_node_fs27.default.promises.realpath(full);
     if (above.includes(real)) throw new Error(`A link leads back to its own folder: ${full}`);
-    for (const name of (await import_node_fs26.default.promises.readdir(full)).sort()) {
-      if (enter(name)) await visit(import_node_path31.default.join(full, name), relative ? `${relative}/${name}` : name, [...above, real]);
+    for (const name of (await import_node_fs27.default.promises.readdir(full)).sort()) {
+      if (enter(name)) await visit(import_node_path32.default.join(full, name), relative ? `${relative}/${name}` : name, [...above, real]);
     }
   }
   await visit(root, "", []);
@@ -63979,7 +64024,7 @@ async function readTree(root, mark) {
       lines2.push([relative, `-> ${link.to.replaceAll("\\", "/")}`]);
       continue;
     }
-    const content = await import_node_fs26.default.promises.readFile(full);
+    const content = await import_node_fs27.default.promises.readFile(full);
     lines2.push([relative, mark(content)]);
     leadsBack ||= namesClaudeHome(content);
   }
@@ -63987,63 +64032,63 @@ async function readTree(root, mark) {
 }
 var megabytes = (bytes) => `${Math.ceil(bytes / 1024 / 1024)} MB`;
 async function requireSpace(folder, bytes) {
-  const { bavail, bsize } = await import_node_fs26.default.promises.statfs(folder);
+  const { bavail, bsize } = await import_node_fs27.default.promises.statfs(folder);
   const free = bavail * bsize;
   if (free < bytes + SPARE_BYTES) throw new Error(`Not enough disk space: ${megabytes(bytes)} to copy, ${megabytes(free)} free`);
 }
 var REPLACED = ".replaced";
 var PLACE = ".place";
-var incoming = () => import_node_path31.default.join(bridgeHome().root, "incoming");
+var incoming = () => import_node_path32.default.join(bridgeHome().root, "incoming");
 async function clearIncoming() {
   const folder = incoming();
-  const names2 = import_node_fs26.default.existsSync(folder) ? await import_node_fs26.default.promises.readdir(folder) : [];
+  const names2 = import_node_fs27.default.existsSync(folder) ? await import_node_fs27.default.promises.readdir(folder) : [];
   for (const name of names2.filter((one) => one.endsWith(PLACE))) {
-    const taken = import_node_path31.default.join(folder, name.slice(0, -PLACE.length) + REPLACED);
-    const to = import_node_path31.default.join(bridgeHome().root, await import_node_fs26.default.promises.readFile(import_node_path31.default.join(folder, name), "utf8"));
-    if (!import_node_fs26.default.existsSync(taken) || import_node_fs26.default.existsSync(to)) continue;
-    await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(to), { recursive: true });
-    await import_node_fs26.default.promises.rename(taken, to);
+    const taken = import_node_path32.default.join(folder, name.slice(0, -PLACE.length) + REPLACED);
+    const to = import_node_path32.default.join(bridgeHome().root, await import_node_fs27.default.promises.readFile(import_node_path32.default.join(folder, name), "utf8"));
+    if (!import_node_fs27.default.existsSync(taken) || import_node_fs27.default.existsSync(to)) continue;
+    await import_node_fs27.default.promises.mkdir(import_node_path32.default.dirname(to), { recursive: true });
+    await import_node_fs27.default.promises.rename(taken, to);
   }
-  await import_node_fs26.default.promises.rm(folder, { recursive: true, force: true });
+  await import_node_fs27.default.promises.rm(folder, { recursive: true, force: true });
 }
 async function copyTree2(from, to) {
   const files3 = await filesOf2(from, () => true);
-  const part = import_node_path31.default.join(incoming(), (0, import_node_crypto19.randomUUID)());
-  await import_node_fs26.default.promises.mkdir(incoming(), { recursive: true });
+  const part = import_node_path32.default.join(incoming(), (0, import_node_crypto19.randomUUID)());
+  await import_node_fs27.default.promises.mkdir(incoming(), { recursive: true });
   await requireSpace(incoming(), files3.reduce((sum, { size }) => sum + size, 0));
   try {
-    if ((await import_node_fs26.default.promises.stat(from)).isDirectory()) await import_node_fs26.default.promises.mkdir(part);
+    if ((await import_node_fs27.default.promises.stat(from)).isDirectory()) await import_node_fs27.default.promises.mkdir(part);
     for (const { full, relative, link } of files3) {
-      const target = import_node_path31.default.join(part, relative);
-      await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(target), { recursive: true });
-      if (link?.folder && windows) await import_node_fs26.default.promises.symlink(import_node_path31.default.join(to, link.to), target, "junction");
-      else if (link && !windows) await import_node_fs26.default.promises.symlink(import_node_path31.default.relative(import_node_path31.default.dirname(import_node_path31.default.join(to, relative)), import_node_path31.default.join(to, link.to)), target);
-      else await import_node_fs26.default.promises.copyFile(full, target);
+      const target = import_node_path32.default.join(part, relative);
+      await import_node_fs27.default.promises.mkdir(import_node_path32.default.dirname(target), { recursive: true });
+      if (link?.folder && windows) await import_node_fs27.default.promises.symlink(import_node_path32.default.join(to, link.to), target, "junction");
+      else if (link && !windows) await import_node_fs27.default.promises.symlink(import_node_path32.default.relative(import_node_path32.default.dirname(import_node_path32.default.join(to, relative)), import_node_path32.default.join(to, link.to)), target);
+      else await import_node_fs27.default.promises.copyFile(full, target);
     }
-    await import_node_fs26.default.promises.mkdir(import_node_path31.default.dirname(to), { recursive: true });
+    await import_node_fs27.default.promises.mkdir(import_node_path32.default.dirname(to), { recursive: true });
     const replaced = part + REPLACED;
-    const had = import_node_fs26.default.existsSync(to);
+    const had = import_node_fs27.default.existsSync(to);
     if (had) {
-      await import_node_fs26.default.promises.writeFile(part + PLACE, import_node_path31.default.relative(bridgeHome().root, to));
-      await import_node_fs26.default.promises.rename(to, replaced);
+      await import_node_fs27.default.promises.writeFile(part + PLACE, import_node_path32.default.relative(bridgeHome().root, to));
+      await import_node_fs27.default.promises.rename(to, replaced);
     }
     try {
-      await import_node_fs26.default.promises.rename(part, to);
+      await import_node_fs27.default.promises.rename(part, to);
     } catch (error) {
-      if (had) await import_node_fs26.default.promises.rename(replaced, to);
+      if (had) await import_node_fs27.default.promises.rename(replaced, to);
       throw error;
     }
-    await import_node_fs26.default.promises.rm(replaced, { recursive: true, force: true });
-    await import_node_fs26.default.promises.rm(part + PLACE, { force: true });
+    await import_node_fs27.default.promises.rm(replaced, { recursive: true, force: true });
+    await import_node_fs27.default.promises.rm(part + PLACE, { force: true });
   } finally {
-    await import_node_fs26.default.promises.rm(part, { recursive: true, force: true });
+    await import_node_fs27.default.promises.rm(part, { recursive: true, force: true });
   }
 }
 
 // ../packages/host/main/sources/claude-files.ts
 async function describe(files3) {
   for (const file of files3) {
-    const text7 = await import_node_fs27.default.promises.readFile(file, "utf8").catch(() => null);
+    const text7 = await import_node_fs28.default.promises.readFile(file, "utf8").catch(() => null);
     if (text7 === null) continue;
     const fields4 = frontmatterFields(text7);
     return (fields4.text("description") || firstBodyLine(text7, "")).slice(0, 300) || void 0;
@@ -64051,22 +64096,22 @@ async function describe(files3) {
   return void 0;
 }
 async function entries2(kind, folder, own) {
-  const names2 = await presentOr(import_node_fs27.default.promises.readdir(folder), []);
+  const names2 = await presentOr(import_node_fs28.default.promises.readdir(folder), []);
   const places = await Promise.all(names2.map(async (name) => {
-    const from = import_node_path32.default.join(folder, name);
-    const stat2 = await import_node_fs27.default.promises.stat(from).catch(() => null);
+    const from = import_node_path33.default.join(folder, name);
+    const stat2 = await import_node_fs28.default.promises.stat(from).catch(() => null);
     const markdown = /\.md$/i.test(name);
     if (!stat2 || (stat2.isDirectory() ? skipComponentDirectory(name) : !markdown)) return [];
     const main = kind === "skill" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${name}.md`];
-    return [{ kind, id: name, from, to: import_node_path32.default.join(own, name), about: stat2.isDirectory() ? main.map((file) => import_node_path32.default.join(from, file)) : [from] }];
+    return [{ kind, id: name, from, to: import_node_path33.default.join(own, name), about: stat2.isDirectory() ? main.map((file) => import_node_path33.default.join(from, file)) : [from] }];
   }));
   return places.flat();
 }
 var pages = async (kind, folder, own) => (await commandFiles(folder)).map(({ path: from }) => {
-  const id = import_node_path32.default.relative(folder, from).split(import_node_path32.default.sep).join("/");
-  return { kind, id, from, to: import_node_path32.default.join(own, id), about: [from] };
+  const id = import_node_path33.default.relative(folder, from).split(import_node_path33.default.sep).join("/");
+  return { kind, id, from, to: import_node_path33.default.join(own, id), about: [from] };
 });
-var instructions = (theirs, own) => ["CLAUDE.md", "AGENTS.md"].filter((name) => import_node_fs27.default.existsSync(import_node_path32.default.join(theirs, name))).map((name) => ({ kind: "instructions", id: name, from: import_node_path32.default.join(theirs, name), to: import_node_path32.default.join(own, name), about: [import_node_path32.default.join(theirs, name)] }));
+var instructions = (theirs, own) => ["CLAUDE.md", "AGENTS.md"].filter((name) => import_node_fs28.default.existsSync(import_node_path33.default.join(theirs, name))).map((name) => ({ kind: "instructions", id: name, from: import_node_path33.default.join(theirs, name), to: import_node_path33.default.join(own, name), about: [import_node_path33.default.join(theirs, name)] }));
 async function findFiles({ mark }, unreadable) {
   const theirs = claudeHome();
   const own = bridgeHome();
@@ -64088,7 +64133,7 @@ async function findFiles({ mark }, unreadable) {
         description: await describe(about),
         theirs: theirPrint,
         leadsBack,
-        ours: import_node_fs27.default.existsSync(to) ? (await readTree(to, mark)).print : void 0,
+        ours: import_node_fs28.default.existsSync(to) ? (await readTree(to, mark)).print : void 0,
         async take() {
           await copyTree2(from, to);
           return (await readTree(to, mark)).print;
@@ -64103,8 +64148,8 @@ async function findFiles({ mark }, unreadable) {
 
 // ../packages/host/main/sources/claude-plugins.ts
 var import_node_crypto20 = require("node:crypto");
-var import_node_fs28 = __toESM(require("node:fs"), 1);
-var import_node_path33 = __toESM(require("node:path"), 1);
+var import_node_fs29 = __toESM(require("node:fs"), 1);
+var import_node_path34 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_known_store();
 init_own_files();
@@ -64113,8 +64158,8 @@ init_plugin_id();
 init_plugin_hooks();
 init_found();
 var isInside2 = (folder, file) => {
-  const relative = import_node_path33.default.relative(folder, file);
-  return relative !== "" && !import_node_path33.default.isAbsolute(relative) && relative.split(import_node_path33.default.sep)[0] !== "..";
+  const relative = import_node_path34.default.relative(folder, file);
+  return relative !== "" && !import_node_path34.default.isAbsolute(relative) && relative.split(import_node_path34.default.sep)[0] !== "..";
 };
 function findMarketplaces({ mark }, theirs) {
   return Object.entries(theirs).flatMap(([name, entry]) => {
@@ -64132,7 +64177,7 @@ function findMarketplaces({ mark }, theirs) {
         assertValidName(name, "marketplace name");
         const from = String(entry.installLocation ?? "");
         const copied = isInside2(claudeHome().root, from);
-        const to = import_node_path33.default.join(bridgeHome().marketplaces, name);
+        const to = import_node_path34.default.join(bridgeHome().marketplaces, name);
         if (copied) await copyTree2(from, to);
         updateOwnMarketplaces((known) => put(known, name, { ...entry, installLocation: copied ? to : from }));
         return mark(entry.source);
@@ -64149,9 +64194,9 @@ async function copyFiles(id, from) {
   const { name, marketplace } = splitPluginId(id);
   const parent = cacheParent(name, marketplace);
   if (!isInside2(claudeHome().root, from)) return from;
-  if (!import_node_fs28.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
-  const base = import_node_path33.default.join(parent, import_node_path33.default.basename(from));
-  const to = import_node_fs28.default.existsSync(base) ? `${base}-${(0, import_node_crypto20.randomUUID)().slice(0, 8)}` : base;
+  if (!import_node_fs29.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
+  const base = import_node_path34.default.join(parent, import_node_path34.default.basename(from));
+  const to = import_node_fs29.default.existsSync(base) ? `${base}-${(0, import_node_crypto20.randomUUID)().slice(0, 8)}` : base;
   await copyTree2(from, to);
   return to;
 }
@@ -64201,8 +64246,8 @@ async function onePlugin({ mark }, files3, id, rows) {
       for (const { installPath } of rows)
         if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath));
       const data = pluginDataDir(id);
-      const theirData = import_node_path33.default.join(claudeHome().pluginData, import_node_path33.default.basename(data));
-      if (import_node_fs28.default.existsSync(theirData) && !import_node_fs28.default.existsSync(data)) await copyTree2(theirData, data);
+      const theirData = import_node_path34.default.join(claudeHome().pluginData, import_node_path34.default.basename(data));
+      if (import_node_fs29.default.existsSync(theirData) && !import_node_fs29.default.existsSync(data)) await copyTree2(theirData, data);
       bringValues(id, files3);
       const installed3 = readOwn("installedPlugins");
       const plugins = { ...objectOf(installed3.plugins) };
@@ -64362,7 +64407,7 @@ async function findInClaude(context3) {
     }
   };
   const settings3 = read2(home.settings);
-  const [older, connectors, credentials] = [read2(import_node_path34.default.join(home.root, ".claude.json")), read2(home.connectors), read2(home.credentials)];
+  const [older, connectors, credentials] = [read2(import_node_path35.default.join(home.root, ".claude.json")), read2(home.connectors), read2(home.credentials)];
   const [marketplaces, installed3] = [read2(home.knownMarketplaces), read2(home.installedPlugins)];
   const all2 = { ...connectors, mcpServers: { ...objectOf(connectors.mcpServers), ...objectOf(older.mcpServers) } };
   const files3 = await findFiles(context3, failed2).catch((error) => {
@@ -64371,47 +64416,6 @@ async function findInClaude(context3) {
   });
   const plugins = await findPlugins(context3, { settings: settings3, credentials, marketplaces, installed: installed3 });
   return { found: [...plugins, ...files3, ...findSettings(context3, settings3), ...findConnectors(context3, { settings: settings3, connectors: all2, credentials })], unreadable };
-}
-
-// ../packages/host/main/sources/failure.ts
-var import_node_fs29 = __toESM(require("node:fs"), 1);
-var import_node_os6 = __toESM(require("node:os"), 1);
-var import_node_path35 = __toESM(require("node:path"), 1);
-var short = (file) => {
-  const home = import_node_os6.default.homedir();
-  return file.startsWith(home + import_node_path35.default.sep) ? `~${file.slice(home.length).replaceAll("\\", "/")}` : file;
-};
-function inTheWay(file) {
-  for (let at2 = file; ; at2 = import_node_path35.default.dirname(at2)) {
-    const there = import_node_fs29.default.statSync(at2, { throwIfNoEntry: false });
-    if (there) return there.isDirectory() ? void 0 : at2;
-    if (at2 === import_node_path35.default.dirname(at2)) return void 0;
-  }
-}
-var blocking = (file) => {
-  try {
-    return inTheWay(file);
-  } catch {
-    return import_node_path35.default.dirname(file) === file ? void 0 : blocking(import_node_path35.default.dirname(file));
-  }
-};
-var REASONS = {
-  ENOENT: (file) => `${file} is no longer there.`,
-  EACCES: (file) => `Bridge has no access to ${file}.`,
-  EPERM: (file) => `Bridge has no access to ${file}.`,
-  EROFS: (file) => `${file} is on a disk that takes no changes.`,
-  EBUSY: (file) => `${file} is in use by another program.`,
-  EISDIR: (file) => `${file} is a folder, a file is needed.`
-};
-function explain(error) {
-  const text7 = error instanceof Error ? error.message : String(error);
-  const { code = "", path: file } = Object(error);
-  if (code === "ENOSPC") return { error: "The disk is full.", detail: text7 };
-  if (!file) return { error: text7 };
-  const wall = ["EEXIST", "ENOTDIR", "ENOENT"].includes(code) ? blocking(file) : void 0;
-  if (wall) return { error: `${short(wall)} is a file, a folder is needed.`, detail: text7 };
-  const reason = REASONS[code]?.(short(file));
-  return reason ? { error: reason, detail: text7 } : { error: text7 };
 }
 
 // ../packages/host/main/sources/transfer.ts
@@ -64605,12 +64609,18 @@ function registerSourcesIPC(reload, firstUse = false) {
   ipcMain.handle("sources:offer", (_event, source) => offerFrom(source, firstUse));
   ipcMain.handle("sources:put-off", (_event, source) => putOff(source));
   ipcMain.handle("sources:leave", (_event, source, keys) => {
-    giveUp(source, keys);
+    try {
+      giveUp(source, keys);
+    } catch (error) {
+      throw inWords(error);
+    }
     void reload();
   });
   ipcMain.handle("sources:take", async (event, source, keys) => {
     try {
       return await takeFromSource(source, keys, (progress) => emitPageEvent(event.sender, "sources:progress", progress));
+    } catch (error) {
+      throw inWords(error);
     } finally {
       pluginStateChanged("changed");
       void reload();

@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { SourceInfo, SourceList } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceList, SourceOffer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
@@ -19,7 +19,7 @@ const SHOWN_HOOKS = 5
 export interface SourceQuestion {
   from: SourceInfo
   list: SourceList
-  /** Bridge never worked with these things: nothing is lost without them. */
+  /** No earlier use of Bridge is known, so nothing is told as lost. */
   fresh: boolean
 }
 
@@ -28,7 +28,7 @@ export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion
   const bridge = useBridge()
   const view = useSource(from, list, wasInUse)
   const dialog = useRef<HTMLDivElement>(null)
-  const idle = fresh ? [] : idleHooks(view.items)
+  const idle = idleHooks(view.items)
   const decided = !!view.result?.brought.length
   useDialogFocus(true, dialog)
   useEscapeLayer(true, escapePriority.dialog, () => { void close() }, () => dialog.current)
@@ -52,10 +52,10 @@ export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion
             {' '}You can also choose later in Customize → Sources.
           </p>
           {idle.length > 0 && (
-            <div class={styles.warning} role="note">
-              <i class="fas fa-triangle-exclamation" aria-hidden="true" />
+            <div class={fresh ? styles.note : styles.warning} role="note">
+              <i class={`fas ${fresh ? 'fa-circle-info' : 'fa-triangle-exclamation'}`} aria-hidden="true" />
               <div class={styles.outcome}>
-                <div><b>These hooks do not run until you bring them:</b></div>
+                <div><b>{fresh ? 'These hooks run in Bridge only after you bring them:' : 'These hooks do not run until you bring them:'}</b></div>
                 {idle.slice(0, SHOWN_HOOKS).map((hook, index) => <div key={index} class={styles.hook} title={hook}>{hook}</div>)}
                 {idle.length > SHOWN_HOOKS && <div>and {idle.length - SHOWN_HOOKS} more</div>}
               </div>
@@ -78,8 +78,12 @@ export function SourceOfferModal(): JSX.Element | null {
 
   useEffect(() => {
     const read = async () => {
-      const asked = await Promise.all((await bridge.getSources()).map(async (from) => ({ from, ...await bridge.getSourceOffer(from.id) })))
-      const open = asked.flatMap(({ from, list, fresh }) => list ? [{ from, list, fresh: !!fresh }] : [])
+      // One that cannot be read does not hide the others, and is asked about at the next start.
+      const asked = await Promise.all((await bridge.getSources()).map(async (from): Promise<SourceQuestion[]> => {
+        const { list, fresh } = await bridge.getSourceOffer(from.id).catch((): SourceOffer => ({ left: 0 }))
+        return list ? [{ from, list, fresh: !!fresh }] : []
+      }))
+      const open = asked.flat()
       setQuestions(current => current.length ? current : open)
     }
     const look = () => { void read().catch(() => { /* asked at the next start */ }) }

@@ -33,6 +33,12 @@ const REASONS: Record<string, (file: string) => string> = {
   EISDIR: file => `${file} is a folder, a file is needed.`,
 }
 
+/** For a call that failed as a whole: its caller gets one text. */
+export const inWords = (error: unknown): Error => {
+  const { error: reason, detail } = explain(error)
+  return new Error(detail ? `${reason} ${detail}` : reason, { cause: error })
+}
+
 export function explain(error: unknown): { error: string; detail?: string } {
   const text = error instanceof Error ? error.message : String(error)
   const { code = '', path: file } = Object(error) as NodeJS.ErrnoException

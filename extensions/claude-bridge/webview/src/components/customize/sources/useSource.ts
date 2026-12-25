@@ -18,6 +18,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
   const [progress, setProgress] = useState<SourceProgress>()
   const [result, setResult] = useState<SourceTransfer>()
+  const [refused, setRefused] = useState<{ key: string; error: string }>()
   const [shown, setShown] = useState<{ key: string }>()
   const runs = useRef(0)
   const items = list?.items ?? []
@@ -48,6 +49,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   async function take(keys: string[]): Promise<SourceTransfer | undefined> {
     setProgress({ source, done: 0, total: keys.length, name: '' })
     setResult(undefined)
+    setRefused(undefined)
     try {
       const done = await bridge.takeFromSource(source, keys)
       setResult(done)
@@ -62,10 +64,13 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     }
   }
 
-  async function leave(keys: string[]): Promise<void> {
-    await bridge.leaveInSource(source, keys)
-    setResult(current => current && { ...current, failed: current.failed.filter(({ key }) => !keys.includes(key)) })
-    setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
+  async function leave(key: string): Promise<void> {
+    setRefused(undefined)
+    try { await bridge.leaveInSource(source, [key]) } catch (failure) {
+      return setRefused({ key, error: text(failure) })
+    }
+    setResult(current => current && { ...current, failed: current.failed.filter(one => one.key !== key) })
+    setChosen(current => new Set([...current].filter(one => one !== key)))
     await load()
   }
 
@@ -85,7 +90,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   }
 
   const keys = [...new Set([...chosen, ...needed.keys()])]
-  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading, load, chosen, choose, needed, keys, progress, result, take, leave }
+  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading, load, chosen, choose, needed, keys, progress, result, refused, take, leave }
 }
 
 export type SourceView = ReturnType<typeof useSource>
