@@ -16,7 +16,7 @@ let modules: string
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-bootstrap-'))
   vi.spyOn(os, 'homedir').mockReturnValue(home)
-  const root = path.join(home, '.claude', 'plugins', 'cache', 'test', 'fixture', 'cache-' + randomUUID())
+  const root = path.join(home, '.kbridge', 'plugins', 'cache', 'test', 'fixture', 'cache-' + randomUUID())
   modules = path.join(root, 'node_modules')
   await fs.mkdir(modules, { recursive: true })
   for (const file of ['boot.cjs', 'boot-logic.cjs', 'package-lock.json', 'package.json', '.mcp.json'])
