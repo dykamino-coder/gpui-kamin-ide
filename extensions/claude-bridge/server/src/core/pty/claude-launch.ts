@@ -31,6 +31,7 @@ import { buildSessionEnv } from './session-env'
 import { attachOutputDebounce, attachStartupAutoResponder } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { buildSessionClaudeArgs } from './session-plugin-args'
+import { linkSessionPlugins } from './session-plugin-generation'
 import { applySyncData, writeSessionClaudeMd, writeSessionSettings } from './session-settings'
 import { startupStep } from './session-startup'
 import { watchSessionStatusLine } from './session-statusline'
@@ -43,11 +44,11 @@ async function applyUserData({ config, sessionId, settingsDir, signal }: EngineL
   const owner = config.bearerHash
   if (!owner) return
   await startupStep(signal, 'Syncing Claude settings', () =>
-    withSyncSnapshotLock(owner, () => {
+    withSyncSnapshotLock(owner, async () => {
       signal?.throwIfAborted()
-      applySyncData(settingsDir, owner, config.cwd, (source, error) =>
-        queueConfigurationNotice({ id: sessionId }, source, error),
-      )
+      const reject = (source: string, error: unknown) => queueConfigurationNotice({ id: sessionId }, source, error)
+      applySyncData(settingsDir, owner, config.cwd, reject)
+      await linkSessionPlugins(settingsDir, owner, config.cwd).catch((error) => reject('plugins', error))
     }),
   )
 }

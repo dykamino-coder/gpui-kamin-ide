@@ -21,7 +21,7 @@ import { getDisallowedBuiltinTools } from './session-env'
 import { ensureTrustFlags, USER_TOOLS_SERVER } from './claude-trust'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { replaceSyncedBlock } from './synced-instruction-blocks'
-import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
+import type { ConfigurationRejection } from './skills-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { declareUserStatusLine, readUserStatusLine, USER_STATUSLINE_EVENT } from './user-statusline'
@@ -292,6 +292,7 @@ export function pickInstructionFile(
  * - User CLAUDE.md (or AGENTS.md without one) → appended to session CLAUDE.md (idempotent strip+append)
  * - Project CLAUDE.md pair, or the AGENTS.md pair when the project has no CLAUDE.md → CLAUDE.md slots
  * - Project files → copied into settingsDir (except .mcp.json and settings.json)
+ * Plugins are not among them: a CLI keeps the ones it started with (linkSessionPlugins).
  */
 export function applySyncData(
   settingsDir: string,
@@ -316,11 +317,6 @@ export function applySyncData(
     // rule); no such file, or no snapshot, removes the earlier synced block.
     const user = fs.existsSync(userDir) ? pickInstructionFile(userDir, 'CLAUDE.md', 'AGENTS.md') : null
     replaceSyncedBlock(settingsDir, 'user', user?.content)
-    // Proxy-plugin roots keep native plugin namespaces and are immutable for
-    // the lifetime of this CLI spawn. Plugin configuration changes require a
-    // session restart (same contract as Claude Code's plugin configuration).
-    // No snapshot (sync turned off) removes the earlier copy.
-    replaceSkillsOverlay(path.join(settingsDir, '.bridge-plugins'), snapshot.pluginRoot, undefined, reject)
     // Never mirrored to the global ~/.claude/CLAUDE.md: all tokens of a server share
     // its HOME, and one user's instructions would reach every other session. The
     // CLI reads the synced content from the session's own CLAUDE.md, its cwd.
