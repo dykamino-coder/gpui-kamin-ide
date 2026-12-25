@@ -36,7 +36,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         sessionId: msg.sessionId,
         ...(Number.isSafeInteger(inputBytes) && (inputBytes as number) > 0 ? { inputBytes: inputBytes as number } : {}),
       })
-      const settingsDir = (msg as any).settingsDir
+      const settingsDir = msg.settingsDir
       if (settingsDir) ctx.setSettingsDir(settingsDir)
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
       const engineNotice = typeof msg.engineNotice === 'string' && msg.engineNotice ? msg.engineNotice : undefined

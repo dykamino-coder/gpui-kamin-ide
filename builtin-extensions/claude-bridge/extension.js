@@ -55405,9 +55405,7 @@ function infoFrame(msg, ctx) {
       ctx.handleHookExecute(msg);
       break;
     case "elicitation:request": {
-      const requestId = msg.requestId;
-      const toolName = msg.toolName;
-      const message = msg.message;
+      const { requestId, toolName, message } = msg;
       if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
       emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
         requestId,
@@ -55747,8 +55745,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "jsonl:subagent-entries": {
-      const agentName = msg.agentName;
-      const agentId = msg.agentId;
+      const { agentName, agentId } = msg;
       const subEntries = msg.entries;
       const revision3 = subEntries[0]?._agentRev;
       if (typeof revision3 === "string") {
@@ -56647,8 +56644,7 @@ function disconnectTab(tab, opts) {
         link.release(),
         (msg, send) => tab.tools.hook(msg, send),
         (msg) => {
-          const entry = msg;
-          if (entry.type === "jsonl:entries" && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead);
+          if (msg.type === "jsonl:entries" && msg.entries && mirrorHead) void mirror?.append(msg.entries, mirrorHead);
         },
         () => {
           void mirror?.close();

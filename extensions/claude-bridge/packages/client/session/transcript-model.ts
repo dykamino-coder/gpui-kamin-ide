@@ -129,6 +129,8 @@ export interface JsonlEntry {
     | 'derived-from'
     | 'data-flow-records'
     | 'data-flow-incomplete'
+  /** What a system row reports (compact_boundary, api_error, ...). */
+  subtype?: string
   uuid: string
   parentUuid?: string | null
   isSidechain?: boolean
@@ -230,11 +232,11 @@ export interface JsonlStatus {
   status: 'searching' | 'watching' | 'error' | 'offline'
   /** Offline on purpose (a restored chat connects when the user acts): the history comes then. */
   historyOffline?: boolean
-  filePath?: string
-  error?: string
+  filePath?: string | undefined
+  error?: string | undefined
   /** True when watcher switched to a new JSONL file (compaction/new conversation).
    * Renderer should clear existing entries for this tab. */
-  compacted?: boolean
+  compacted?: boolean | undefined
   /** True when all historical JSONL entries have been sent (replay phase is done).
    * Renderer can now distinguish historical agents from live ones. */
   replayComplete?: boolean
@@ -247,7 +249,7 @@ export interface JsonlStatus {
   /** Live replay progress, sent per batch while the historical transcript
    *  streams. `sent`/`total` are BYTES of the file (not record counts), so a
    *  client can show "loading history … N%". Absent once replay completes. */
-  replayProgress?: { sent: number; total: number }
+  replayProgress?: { sent: number; total: number } | undefined
   /** Sent with replayComplete so the rail can represent segments outside
    *  the local window. counts[0] precedes the first compaction, and
    *  counts[k+1] follows boundaries[k]. */
