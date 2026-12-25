@@ -3961,9 +3961,10 @@ dependencies = [
 
 [[package]]
 name = "kamin-jobrun"
-version = "1.1.2"
+version = "1.0.0"
 dependencies = [
  "windows 0.62.2",
+ "winres",
 ]
 
 [[package]]
@@ -4026,6 +4027,7 @@ dependencies = [
  "serde_json",
  "termcolor",
  "windows 0.62.2",
+ "winres",
 ]
 
 [[package]]

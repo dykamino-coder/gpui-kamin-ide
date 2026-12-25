@@ -1,0 +1,28 @@
+// Written by hand: a generated file lists the fields in a random order, and the
+// program must come out byte for byte the same from the same source.
+#pragma code_page(65001)
+1 ICON "../shell/assets/app/kaminide.ico"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3f
+FILEOS 0x40004
+FILETYPE 1
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "040904b0"
+    {
+      VALUE "CompanyName", "KaminIDE"
+      VALUE "FileDescription", "KaminIDE command runner"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "OriginalFilename", "kamin-jobrun.exe"
+      VALUE "ProductName", "KaminIDE"
+      VALUE "ProductVersion", "1.0.0"
+    }
+  }
+  BLOCK "VarFileInfo"
+  {
+    VALUE "Translation", 0x0409, 0x04b0
+  }
+}
