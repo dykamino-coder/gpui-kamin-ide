@@ -1,6 +1,6 @@
 import { deferred } from './deferred'
 import type { BridgeSocket, HostPort } from './socket'
-import type { WorkspaceSnapshot } from './client'
+import type { WorkspaceSnapshot } from './api'
 
 type Request = ReturnType<typeof deferred<WorkspaceSnapshot>> & {
   id: number
