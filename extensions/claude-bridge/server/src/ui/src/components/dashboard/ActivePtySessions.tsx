@@ -1,6 +1,7 @@
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
 import { Card, Modal, SectionHeader } from '../shared'
+import { LoadFailed } from '../shared/LoadFailed'
 import { api } from '../../services/api-client'
 import type { PtySessionInfo } from '../../signals/server'
 import { EngineBadge, asEngine } from './engine'
@@ -33,7 +34,15 @@ function elapsed(at: string | number) {
       : `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`
 }
 
-export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) {
+interface Props {
+  sessions: PtySessionInfo[]
+  /** False until the server told which sessions run. */
+  known: boolean
+  failed: boolean
+  retry: () => unknown
+}
+
+export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
   const [prefs, setPrefs] = useState(readPreferences)
   const [error, setError] = useState<string | null>(null)
   const groups = groupPtySessions(sessions, prefs.sort)
@@ -67,7 +76,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
         <SectionHeader
           title="Active PTY Sessions"
           icon="fa-solid fa-terminal"
-          subtitle={`${sessions.length} active · ${groups.length} users`}
+          subtitle={known ? `${sessions.length} active · ${groups.length} users` : undefined}
         />
         <label>
           Sort{' '}
@@ -86,8 +95,10 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
           {error}
         </div>
       )}
-      {sessions.length === 0 ? (
-        <div class={styles.empty}>No active sessions</div>
+      {!known && failed ? (
+        <LoadFailed what="the sessions" retry={retry} />
+      ) : sessions.length === 0 ? (
+        <div class={styles.empty}>{known ? 'No active sessions' : 'Loading…'}</div>
       ) : (
         <div class={styles.scroll}>
           <table class={styles.table}>
