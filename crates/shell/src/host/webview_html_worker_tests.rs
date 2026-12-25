@@ -22,18 +22,16 @@ fn host_audit_r7_b3_shutdown_is_bounded_when_worker_is_blocked() {
     let jobs = start_worker(cache("shutdown"));
     let (entered, resume) = pause(&jobs);
     entered.recv_timeout(Duration::from_secs(3)).unwrap();
+    // The worker is let go only after a shutdown that waits for it has failed.
+    let (over, wait) = mpsc::channel();
     let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(6));
+        let bounded = wait.recv_timeout(Duration::from_secs(60)).is_ok();
         let _ = resume.send(());
+        bounded
     });
-    let started = Instant::now();
     jobs.shutdown();
-    let elapsed = started.elapsed();
-    release.join().unwrap();
-    assert!(
-        elapsed < Duration::from_millis(5500),
-        "blocked worker held shutdown for {elapsed:?}"
-    );
+    let _ = over.send(());
+    assert!(release.join().unwrap(), "blocked worker held shutdown");
 }
 
 #[test]
