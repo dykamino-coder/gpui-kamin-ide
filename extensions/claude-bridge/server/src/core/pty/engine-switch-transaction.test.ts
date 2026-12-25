@@ -361,7 +361,7 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
             message: { role: 'assistant', content: uuid.padEnd(2_000, '.') },
           }) + '\n',
         )
-        if (smaller && engine === to) h.inputLimit = 24_000
+        if (smaller && engine === to) h.inputLimit = 32_000
         const before = h.received.length
         const result = await core.switchSessionEngine(
           current.id,
@@ -397,7 +397,7 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     'accepts %s× capacity without a source model turn, with the same visible boundary',
     async (ratio) => {
       const { source, file } = await start(from, true)
-      h.inputLimit = 24_000 // 4,000 after the driver-declared reserve.
+      h.inputLimit = 28_000 // Compacts at 8,000, after the driver-declared reserve; a new session starts with half.
       fs.writeFileSync(
         file,
         Array.from({ length: ratio * 4 }, (_, i) =>
@@ -440,7 +440,7 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   })
   it.each(['launch', 'interrupt'] as const)('bounds growth at %s without losing the archive', async (moment) => {
     const { source, file } = await start(from, true)
-    h.inputLimit = 24_000
+    h.inputLimit = 28_000
     h.offline = true
     const grow = () => {
       h.onLaunch = null

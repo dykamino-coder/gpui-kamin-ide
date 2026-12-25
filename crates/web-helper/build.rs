@@ -10,11 +10,17 @@
 fn main() {
     #[cfg(windows)]
     {
-        println!("cargo:rerun-if-changed=../shell/assets/app/kaminide.ico");
+        println!("cargo:rerun-if-changed=../shell/assets/app/kaminide-web.ico");
         let mut res = winres::WindowsResource::new();
-        res.set_icon("../shell/assets/app/kaminide.ico");
+        res.set_icon("../shell/assets/app/kaminide-web.ico");
         res.set("FileDescription", "KaminIDE Web");
         res.set("ProductName", "KaminIDE");
+        res.set("CompanyName", "KaminIDE");
+        res.set("LegalCopyright", "KaminIDE");
+        res.set(
+            "Comments",
+            "https://github.com/dykamino-coder/gpui-kamin-ide",
+        );
         res.compile().expect("ресурсы Windows (иконка помощника)");
     }
 }

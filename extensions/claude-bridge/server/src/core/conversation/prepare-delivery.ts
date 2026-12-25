@@ -26,12 +26,10 @@ export function prepareDelivery(
 }
 
 function originalHistory(items: readonly LogItem[], source: HandoffSource): LogItem[] {
-  // Compaction summaries are derived context, not original conversation.
-  // Keep every original message and tool result on both sides of a boundary.
+  // Every original message and tool result on both sides of a compaction, and
+  // the summary the engine wrote (compaction-notice.ts).
   return stripLegacyContexts(
-    items
-      .filter(({ entry }) => !entry.isCompactSummary)
-      .map((item) => restoreHistoryItem(item, source.messageFileRoots)),
+    items.map((item) => restoreHistoryItem(item, source.messageFileRoots)),
     source.legacyContexts,
   )
 }

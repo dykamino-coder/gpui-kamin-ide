@@ -15,6 +15,8 @@ import { settlePositions } from '../conversation/moved-positions'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
 import { unifiedLogPath, type ConversationRef } from '../conversation/conversation-ref'
 import { syncNative } from '../conversation/continuation'
+import { overfilled } from '../conversation/held-context'
+import { keptSessionLimit } from '../engine/native-capacity'
 import { idleNativeSessions, nativeDeltaRows } from '../conversation/native-segments'
 import { prepareSegmentDelivery } from '../conversation/prepare-delivery'
 import { hasTurns, isTurnEntry } from '../conversation/turn-entries'
@@ -108,7 +110,7 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
     const snapshotEnd = UnifiedLog.sizeOf(log)
     let retry = false
     let waitingForReply = false
-    for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
+    for (const { index, segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
       const driver = withWorkspaceAttachments(engineDriver(segment.engine), async (file) => {
         // Resolve only on a cache miss. A resumed conversation can read media
         // through its current host without keeping a retired session alive.
@@ -127,8 +129,29 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
         settingsDir: segment.settingsDir,
         model: segment.model,
       }
+      const source = {
+        conversationId: manifest.id,
+        engine: running.engine,
+        model: running.model,
+        engines: [...new Set(manifest.segments.map((s) => s.engine))],
+        target: segment.engine,
+        legacyContexts: legacyContextReceipts(manifest, log),
+        messageFileRoots: [manifest.dir, ...manifest.segments.map((s) => s.settingsDir)],
+      }
       let from = initialFrom
       try {
+        // A session too full to go on in is not written any more: the switch
+        // back starts a new one (switch-plan.ts).
+        const capacity = await driver.nativeCapacity?.(segment.model)
+        const limit = capacity ? keptSessionLimit(capacity) : null
+        const estimate = continuation.budget?.estimate
+        if (
+          limit !== null &&
+          estimate &&
+          !segment.syncDelivery &&
+          (await overfilled({ log, manifest, index, to: snapshotEnd, source, estimate }, limit))
+        )
+          continue
         while (from < snapshotEnd) {
           const to = Math.min(segment.syncDelivery?.to ?? snapshotEnd, snapshotEnd)
           const start = segment.syncDelivery?.from ?? from
@@ -158,21 +181,8 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
             waitingForReply = true
             break
           }
-          const delivery = prepareSegmentDelivery(
-            segment,
-            target,
-            items,
-            {
-              conversationId: manifest.id,
-              engine: running.engine,
-              model: running.model,
-              engines: [...new Set(manifest.segments.map((s) => s.engine))],
-              target: segment.engine,
-              legacyContexts: legacyContextReceipts(manifest, log),
-              messageFileRoots: [manifest.dir, ...manifest.segments.map((s) => s.settingsDir)],
-            },
-            undefined,
-            () => saveManifest(manifest),
+          const delivery = prepareSegmentDelivery(segment, target, items, source, undefined, () =>
+            saveManifest(manifest),
           )
           // Only the session's own late entries since: nothing to write.
           const outcome =
