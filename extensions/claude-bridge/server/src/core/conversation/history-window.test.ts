@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { engineDescriptor } from '../engine/engines'
 import { isTurnEntry, type DeliveryBudget } from './continuation'
 import { HistoryWindow } from './history-window'

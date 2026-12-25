@@ -28,16 +28,11 @@ import fsp from 'node:fs/promises'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { warnLog } from '../logging'
 import { restoreHistoryMessage } from '../pty/message-file'
-import {
-  HANDOFF_BUDGET_BYTES,
-  TurnDigest,
-  readHandoff,
-  fromDigest,
-  withoutContextBlocks,
-  type DigestState,
-  type Handoff,
-  type HandoffSource,
-} from './handoff'
+import { withoutContextBlocks } from './context-block'
+import { HANDOFF_BUDGET_BYTES, readHandoff } from './handoff'
+import type { Handoff, HandoffSource } from './handoff-source'
+import { fromDigest } from './handoff-text'
+import { TurnDigest, type DigestState } from './turn-digest'
 import { registeredTimers } from '../utils/registered-timers'
 import { copyBounded } from '../utils/bounded-copy'
 import { LongWork } from '../utils/long-work'

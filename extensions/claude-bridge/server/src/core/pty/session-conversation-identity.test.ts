@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { registerSubmission } from './submission-receipts'
 import { submittedAttachments } from '../conversation/submission-attachments'
-import { withContextBlock } from '../engine/handoff'
+import { withContextBlock } from '../engine/context-block'
 
 vi.mock('./session-io', () => ({
   sendToClient: (ws: { send: (value: unknown) => void }, value: unknown) => ws.send(value),

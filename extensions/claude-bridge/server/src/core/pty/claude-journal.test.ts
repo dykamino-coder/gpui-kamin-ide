@@ -29,7 +29,7 @@ import { repairJsonlTail } from './jsonl-repair'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
 import { codexContinuation } from './codex-continuation'
 import { readJournalCursor } from './claude-journal-cursor'
-import { withContextBlock } from '../engine/handoff'
+import { withContextBlock } from '../engine/context-block'
 import { lastModelEntryForResume, repairTranscriptForResume } from './session-resume-helpers'
 
 let home = ''

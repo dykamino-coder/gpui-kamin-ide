@@ -8,7 +8,7 @@
 
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 
 export const KINDS = [
   'user',

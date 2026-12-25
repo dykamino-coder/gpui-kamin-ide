@@ -8,7 +8,7 @@ import {
   updateTrackedAgent,
   type AgentIdentity,
 } from '../conversation/switch-record'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 import { readJsonlLines } from '../pty/jsonl-lines'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
 

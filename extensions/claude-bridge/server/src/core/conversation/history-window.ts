@@ -6,7 +6,7 @@
 // intervening records, form one indivisible interval. No source model call and
 // no rewrite of the archived conversation is involved.
 
-import type { HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { engineDescriptor } from '../engine/engines'
 import { isTurnEntry, type DeliveryBudget } from './continuation'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'

@@ -8,7 +8,7 @@ import type { McpServerStart } from '@kamin/bridge-contracts/types'
 import { flushHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
 import type { PtySession } from '../types/pty'
 import { refusedExternalTools } from './mcp-session-catalog'
-import { CONTEXT_TAG } from '../engine/handoff'
+import { CONTEXT_TAG } from '../engine/context-block'
 import { acceptModelNotes, noteForModel, pendingModelNotes } from './model-notes'
 
 const STAGES = new Set(['spawn', 'initialize', 'tools', 'ready'])

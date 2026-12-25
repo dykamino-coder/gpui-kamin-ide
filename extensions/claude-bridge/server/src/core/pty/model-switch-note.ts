@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
-import { CONTEXT_TAG } from '../engine/handoff'
+import { CONTEXT_TAG } from '../engine/context-block'
 import { getDataDir } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
 import { heldNoticesOf } from './claude-held-notices'

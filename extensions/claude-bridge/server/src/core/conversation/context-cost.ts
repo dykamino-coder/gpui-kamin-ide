@@ -2,7 +2,7 @@
 // leaving engine goes on writing (refreshSwitchContext).
 
 import fs from 'node:fs'
-import type { HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { isTurnEntry, prepareDelivery, type ConversationContinuation } from './continuation'
 import { logRows } from './log-rows'
 import type { ConversationSegment } from './manifest'

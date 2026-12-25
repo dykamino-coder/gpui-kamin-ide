@@ -1,7 +1,8 @@
 // The joining engine has its session open: the history is written into it.
 
 import fs from 'node:fs'
-import { buildHandoff, readHandoff, type HandoffSource } from '../engine/handoff'
+import { buildHandoff, readHandoff } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
 import {
   hasTurns,

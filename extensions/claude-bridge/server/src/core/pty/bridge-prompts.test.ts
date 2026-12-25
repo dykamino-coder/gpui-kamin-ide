@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { submitTextToSession } from './session-io'
 import { componentInvocation } from './user-components'
 import { bridgePromptNames } from './bridge-prompts'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 import { engineDescriptor } from '../engine/engines'
 import {
   BRIDGE_PROMPT_COMMANDS,

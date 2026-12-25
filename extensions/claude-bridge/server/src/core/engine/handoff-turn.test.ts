@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { buildHandoff, fromDigest, TurnDigest, type HandoffSource } from './handoff'
+import { buildHandoff } from './handoff'
+import type { HandoffSource } from './handoff-source'
+import { fromDigest } from './handoff-text'
+import { TurnDigest } from './turn-digest'
 
 const source: HandoffSource = { conversationId: 'chat', engine: 'claude', model: null, target: 'codex' }
 const budget = 8000

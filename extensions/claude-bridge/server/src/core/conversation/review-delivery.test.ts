@@ -10,7 +10,7 @@ import type { ConversationSegment } from './manifest'
 import { nativeMedia } from './media'
 import { portableTurns } from './portable-turns'
 import type { LogItem } from './unified-log'
-import { withContextBlock, withoutContextBlocks } from '../engine/handoff'
+import { withContextBlock, withoutContextBlocks } from '../engine/context-block'
 
 const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']
 const pairs = engines.flatMap((from) => engines.map((to) => [from, to] as const))

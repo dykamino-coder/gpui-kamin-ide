@@ -2,7 +2,8 @@
 
 import path from 'node:path'
 import { engineLabel } from './engine-label'
-import { buildHandoff, readHandoff, type HandoffSource } from '../engine/handoff'
+import { buildHandoff, readHandoff } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
 import {
   hasTurns,

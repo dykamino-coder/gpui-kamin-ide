@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
-import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
+import { withContextBlock, withLeadingContextBlock } from '../engine/context-block'
 import { CodexConsoleRenderer, consoleBanner, plainText } from './console-render'
 
 const at = Date.UTC(2026, 10, 12, 10, 0, 0)

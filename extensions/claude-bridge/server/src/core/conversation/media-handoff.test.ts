@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mediaData, nativeMedia } from './media'
 import { rememberAttachments, submittedAttachments } from './submission-attachments'
 import { portableTurns } from './portable-turns'
-import { withContextBlock } from '../engine/handoff'
+import { withContextBlock } from '../engine/context-block'
 import type { LogItem } from './unified-log'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='

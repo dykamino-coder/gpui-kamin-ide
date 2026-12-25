@@ -1,7 +1,8 @@
 // An engine that ran here before continues its own native session.
 
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import { readHandoff, type HandoffSource } from '../engine/handoff'
+import { readHandoff } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import type { SwitchMarkerEntry } from './switch-record'
 import {
   hasTurns,

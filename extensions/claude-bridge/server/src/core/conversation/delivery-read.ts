@@ -11,7 +11,7 @@ import {
   type NativeSession,
   type PreparedDelivery,
 } from './continuation'
-import type { HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import type { BoundedHistory } from './history-window'
 import type { LogRows } from './log-rows'
 import type { LogItem } from './unified-log'
