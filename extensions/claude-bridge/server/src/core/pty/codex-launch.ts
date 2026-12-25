@@ -32,16 +32,12 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
     throw new Error(classifyCodexError((error as Error).message).message, { cause: error })
   }
 }
-import {
-  choiceFile,
-  codexBinding,
-  codexTranscriptPath,
-  codexEffort,
-  codexModel,
-  createCodexSession,
-  effectiveEffort,
-  saveCodexChoice,
-} from './session-codex'
+import { codexBinding, saveCodexChoice } from './codex-bindings'
+import { choiceFile } from './codex-choice'
+import { codexEffort } from './codex-effort'
+import { codexModel, effectiveEffort } from './codex-session-context'
+import { codexTranscriptPath } from './codex-transcript-state'
+import { createCodexSession } from './session-codex'
 
 export const codexDriver: EngineDriver = {
   id: 'codex',

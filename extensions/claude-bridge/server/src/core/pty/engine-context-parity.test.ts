@@ -23,7 +23,7 @@ import {
   refreshAntigravityUserConfiguration,
   writeLaunchInstructions,
 } from './antigravity-user-config'
-import { sessionContextFor, startedContext } from './session-codex'
+import { sessionContextFor, startedContext } from './codex-session-context'
 import { engineSwitchLaunchContext } from './session-core'
 import { sessionInstructions } from './session-instructions'
 import { sleepAction } from './session-ws'

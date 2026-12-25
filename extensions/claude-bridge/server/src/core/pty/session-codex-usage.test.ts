@@ -3,14 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { codexPlanUsage } from './session-codex-usage'
-import {
-  codexChatCommand,
-  undeclaredCodexCommands,
-  loadCodexChoice,
-  modelLine,
-  sessionContextFor,
-  startedContext,
-} from './session-codex'
+import { codexChatCommand, undeclaredCodexCommands } from './codex-chat-commands'
+import { loadCodexChoice } from './codex-choice'
+import { modelLine, sessionContextFor, startedContext } from './codex-session-context'
 import { parseCodexRateLimits } from '../codex/codex-rate-limits'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 

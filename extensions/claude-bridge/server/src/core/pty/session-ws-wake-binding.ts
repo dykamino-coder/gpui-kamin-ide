@@ -1,7 +1,7 @@
 import type { PtySession } from '../types/pty'
 import { shownHistory, type SleepingChat } from './session-wake'
 import { attachLiveSession, type LiveAttach } from './session-ws-live'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 import { sendFrameNow } from './session-wire'
 
 export function bindWokenSession(
