@@ -62,18 +62,12 @@ function retainDrafts(keep: ReadonlySet<string>): void {
 export function connectDrafts(): void {
   client = connectWorkspaceDrafts({
     invoke: inv,
-    on: (channel, listener) => sub(channel, (...args: unknown[]) => {
-      if (channel === 'workspace:draft:state') {
-        const [id, state] = args as [string, WorkspaceDraftWireState]
-        if (state.returned) setBack(id, state.returned)
-        else followBack(id, state.value)
-      }
-      listener(...args)
-    }),
+    on: sub,
     onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
   }, {
     changed: () => { revision.value++ },
     notice: setNotice,
+    state: (id, { returned, value }) => returned ? setBack(id, returned) : followBack(id, value),
     retained: retainDrafts,
   }).client
   installInputDraftPort({ watch: (id, apply) => {
@@ -110,8 +104,8 @@ function ReturnedNotice({ id, message, files, reason }: { id: string; message: s
   return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
     <span><i class="fas fa-rotate-left" aria-hidden="true" />
       <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
-    <button type="button" onClick={() => settle(true)}>Put it back in front</button>
-    <button type="button" onClick={() => settle(false)}>Discard it</button>
+    <div><button type="button" onClick={() => settle(true)}>Put it back in front</button>
+      <button type="button" onClick={() => settle(false)}>Discard it</button></div>
   </div>
 }
 
@@ -137,8 +131,8 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
       <span>{reason && <>{reason}<br /></>}{text}</span></span>
-    {status === 'conflict' && <><button type="button" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</button>
-      <button type="button" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</button></>}
+    {status === 'conflict' && <div><button type="button" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</button>
+      <button type="button" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</button></div>}
     {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Check saved draft</button>}
   </div>
 }

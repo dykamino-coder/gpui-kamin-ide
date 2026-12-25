@@ -13,6 +13,8 @@ export interface DraftTransport {
 export interface DraftEvents {
   changed?(): void
   notice?(tab: string, text: string): void
+  /** The host's draft of the tab, before the input shows it. */
+  state?(tab: string, state: WorkspaceDraftWireState): void
   retained?(tabs: ReadonlySet<string>): void
 }
 
@@ -30,7 +32,9 @@ export function connectWorkspaceDrafts(port: DraftTransport, events: DraftEvents
   }, events.changed)
   const stops = [
     port.on('workspace:draft:state', (id, state) => {
-      if (typeof id === 'string' && state && typeof state === 'object') client.observe(id, state as WorkspaceDraftWireState)
+      if (typeof id !== 'string' || !state || typeof state !== 'object') return
+      events.state?.(id, state as WorkspaceDraftWireState)
+      client.observe(id, state as WorkspaceDraftWireState)
     }),
     port.on('workspace:draft:notice', (id, text) => {
       if (typeof id === 'string' && typeof text === 'string') events.notice?.(id, text)
