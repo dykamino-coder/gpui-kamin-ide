@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const notices = vi.hoisted(() => ({ showWarningMessage: vi.fn(async (_text: string) => undefined) }))
 vi.mock('../human-window', () => ({ humanWindow: notices }))
 import { ConfigStore } from './config/store'
+import { SettingsFile } from './settings-file'
 import { bindHomeSyncStore, fileHomeSyncStore, homeSyncSettings, saveHomeSyncSettings } from './sync/home-sync'
 
 let dir: string
@@ -65,4 +66,27 @@ it('uploads nothing when the choice about the upload cannot be read, until the u
   expect(asideOf('home-sync.json')).toHaveLength(1)
   saveHomeSyncSettings({ enabled: true, off: [], noticeShown: true })
   expect(homeSyncSettings().enabled).toBe(true)
+})
+
+it('leaves a damaged file in its place for every reader and the next start, until a change replaces it', async () => {
+  const file = path.join(dir, 'own.json')
+  fs.writeFileSync(file, '{"half')
+  const own = new SettingsFile(file, 'Add it again.')
+  expect([own.read(), own.read(), new SettingsFile(file, 'Add it again.').read()]).toEqual(['unreadable', 'unreadable', 'unreadable'])
+  expect(asideOf('own.json')).toEqual([])
+  await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledTimes(2))
+  own.save({ a: 1 })
+  expect(own.read()).toEqual({ a: 1 })
+  expect(fs.readFileSync(path.join(dir, asideOf('own.json')[0]!), 'utf8')).toBe('{"half')
+})
+
+it('takes a file repaired by hand, with a byte order mark, as it is', () => {
+  const file = path.join(dir, 'own.json')
+  fs.writeFileSync(file, '{"half')
+  const own = new SettingsFile(file, 'Add it again.')
+  own.read()
+  fs.writeFileSync(file, '\uFEFF{"a":1}')
+  expect(own.read()).toEqual({ a: 1 })
+  own.save({ a: 2 })
+  expect(asideOf('own.json')).toEqual([])
 })
