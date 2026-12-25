@@ -196,6 +196,21 @@ it('is built from the programs found: one after another at the start, side by si
   expect(root.textContent).toContain('No other program with plugins, hooks or skills was found')
 })
 
+it('reads a program when its turn comes: what came from the one before is not new any more', async () => {
+  const other = { id: 'other' as 'claude', name: 'Other', folder: '~/.other' }
+  bridge.getSources.mockResolvedValue([CLAUDE, other])
+  bridge.getSourceOffer.mockResolvedValueOnce({ left: 1, list: listOf(item('skill/review')) })
+    .mockResolvedValue({ left: 1, list: listOf(item('skill/review', { state: 'both' }), item('skill/deploy')) })
+  bridge.takeFromSource.mockResolvedValue({ brought: ['skill/review'], failed: [] })
+  bridge.listSource.mockResolvedValue(listOf(item('skill/review', { state: 'same' })))
+  await show(<SourceOfferModal />)
+  expect(bridge.getSourceOffer.mock.calls).toEqual([['claude']])
+  await click(button('Bring 1 item'))
+  await click(button('Done'))
+  expect(bridge.getSourceOffer.mock.calls).toEqual([['claude'], ['other']])
+  expect([box('skill/review').checked, box('skill/deploy').checked]).toEqual([false, true])
+})
+
 it('asks about the other programs when one cannot be read', async () => {
   bridge.getSources.mockResolvedValue([CLAUDE, { id: 'other' as 'claude', name: 'Other', folder: '~/.other' }])
   bridge.getSourceOffer.mockRejectedValueOnce(new Error('busy')).mockResolvedValue({ left: 1, list: listOf(guard) })

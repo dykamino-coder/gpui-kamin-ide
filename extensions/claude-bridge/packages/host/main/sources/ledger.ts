@@ -28,6 +28,10 @@ export function readLedger(source: SourceId): Ledger {
   }
 }
 
+/** What was chosen in any program and did not come, by key. */
+export const allFailed = (): Array<[string, Failure]> =>
+  Object.keys(readOwn('sources')).flatMap((source) => Object.entries(readLedger(source as SourceId).failed))
+
 export function changeLedger(source: SourceId, change: (ledger: Ledger) => void): void {
   const all = readOwn('sources')
   const ledger = readLedger(source)

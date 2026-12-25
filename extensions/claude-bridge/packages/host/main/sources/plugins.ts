@@ -1,9 +1,9 @@
-// The marketplaces and plugins of Claude Code. A plugin comes with its files,
+// The marketplaces and plugins of a source, in the form of Claude Code. A plugin comes with its files,
 // its switch, options, secrets and data; what Bridge has of these stays.
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { bridgeHome, claudeHome } from '../bridge-home'
+import { bridgeHome } from '../bridge-home'
 import { updateOwnMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
 import { displaySource } from '../marketplace/url-auth'
 import { readOwn, writeOwn } from '../own-files'
@@ -16,14 +16,23 @@ import { assertValidName } from '../validators'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 import { copyTree } from './tree'
 
-export interface PluginFiles { settings: Json; credentials: Json; marketplaces: Json; installed: Json }
+export interface PluginFiles {
+  /** The folder of the source: a plugin outside of it stays where it is. */
+  root: string
+  /** What its plugins keep for themselves. */
+  data: string
+  settings: Json
+  credentials: Json
+  marketplaces: Json
+  installed: Json
+}
 
 const isInside = (folder: string, file: string): boolean => {
   const relative = path.relative(folder, file)
   return relative !== '' && !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..'
 }
 
-function findMarketplaces({ mark }: Context, theirs: Json): Found[] {
+function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: PluginFiles): Found[] {
   return Object.entries(theirs).flatMap(([name, entry]): Found[] => {
     if (!isObject(entry) || !isObject(entry.source)) return []
     const shown = displaySource(entry.source)
@@ -34,7 +43,7 @@ function findMarketplaces({ mark }: Context, theirs: Json): Found[] {
       async take() {
         assertValidName(name, 'marketplace name')
         const from = String(entry.installLocation ?? '')
-        const copied = isInside(claudeHome().root, from)
+        const copied = isInside(root, from)
         const to = path.join(bridgeHome().marketplaces, name)
         if (copied) await copyTree(from, to)
         updateOwnMarketplaces((known) => put(known, name, { ...entry, installLocation: copied ? to : from } as MarketplaceEntry))
@@ -54,10 +63,10 @@ const versions = (rows: Row[]): unknown =>
   rows.map((row) => [row.projectPath ?? '', row.version && row.version !== 'unknown' ? row.version : row.gitCommitSha ?? '']).sort()
 
 /** Another copy with the same name may be in use: it stays, and this one gets a name of its own. */
-async function copyFiles(id: string, from: string): Promise<string> {
+async function copyFiles(id: string, from: string, root: string): Promise<string> {
   const { name, marketplace } = splitPluginId(id)
   const parent = cacheParent(name, marketplace)
-  if (!isInside(claudeHome().root, from)) return from
+  if (!isInside(root, from)) return from
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
@@ -105,9 +114,9 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
     async take() {
       const moved = new Map<string, string>()
       for (const { installPath } of rows)
-        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath))
+        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath, files.root))
       const data = pluginDataDir(id)
-      const theirData = path.join(claudeHome().pluginData, path.basename(data))
+      const theirData = path.join(files.data, path.basename(data))
       if (fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)
       bringValues(id, files)
       const installed = readOwn('installedPlugins')
@@ -127,5 +136,5 @@ export async function findPlugins(context: Context, files: PluginFiles): Promise
     const rows = rowsOf(files.installed, id)
     if (rows.length) plugins.push(await onePlugin(context, files, id, rows))
   }
-  return [...findMarketplaces(context, files.marketplaces), ...plugins]
+  return [...findMarketplaces(context, files), ...plugins]
 }

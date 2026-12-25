@@ -1,4 +1,4 @@
-// The connectors in the file of Claude Code, for every chat and for one folder,
+// The connectors of a source, in the form of Claude Code, for every chat and for one folder,
 // what the person agreed to there about the connectors of projects, and the
 // sign-ins that Bridge itself once kept in the credentials of Claude Code.
 import { createHash } from 'node:crypto'
@@ -6,9 +6,8 @@ import path from 'node:path'
 import { resolveEnvVars } from '../mcp/discovery'
 import { readOwn, writeOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
-import { ledInto, movedPaths } from './moved-paths'
 
-export interface ClaudeFiles { settings: Json; connectors: Json; credentials: Json }
+export interface ConnectorFiles { settings: Json; connectors: Json; credentials: Json }
 
 /** Of a project: its own connectors aside, what was agreed to. */
 const AGREED = ['enabledMcpjsonServers', 'disabledMcpjsonServers', 'enableAllProjectMcpServers', 'hasTrustDialogAccepted'] as const
@@ -56,7 +55,7 @@ function takeRegistration(url: string, signIns: SignIn[]): void {
   })
 }
 
-function oneConnector({ mark }: Context, signIns: SignIn[], name: string, entry: Json, folder?: string): Found {
+function oneConnector({ mark, paths }: Context, signIns: SignIn[], name: string, entry: Json, folder?: string): Found {
   const serversIn = (own: Json): Json => folder === undefined ? inside(own, 'mcpServers') : inside(inside(inside(own, 'projects'), folder), 'mcpServers')
   const here = field(serversIn(structuredClone(readOwn('connectors'))), name)
   const url = address(entry.url)
@@ -65,13 +64,13 @@ function oneConnector({ mark }: Context, signIns: SignIn[], name: string, entry:
   return {
     kind: 'connector', id: folder === undefined ? name : `${folder}/${name}`, name,
     description: folder === undefined ? String(runs) : `${runs} — for ${path.basename(folder)}`,
-    ...ledInto(entry),
+    ...paths.ledInto(entry),
     off: entry.disabled === true || undefined,
     signInAgain: (signIn.length > 0 && !signIn.some(({ mine }) => mine)) || undefined,
     theirs: mark(entry),
     ours: here === undefined ? undefined : mark(here),
     take() {
-      const moved = movedPaths(entry)
+      const moved = paths.moved(entry)
       change('connectors', (own) => put(serversIn(own), name, moved))
       if (url) takeRegistration(url, signIns)
       return mark(moved)
@@ -94,7 +93,7 @@ function findSignIns({ mark }: Context, signIns: SignIn[], connectors: Found[], 
   })
 }
 
-function findAgreements({ mark }: Context, { settings, connectors }: ClaudeFiles): Found[] {
+function findAgreements({ mark }: Context, { settings, connectors }: ConnectorFiles): Found[] {
   const of = (user: Json, projects: unknown, only?: Json): Json => ({
     user: pick(user, AGREED_EVERYWHERE),
     projects: Object.fromEntries(Object.entries(objectOf(projects)).filter(([folder]) => !only || Object.hasOwn(only, folder))
@@ -120,7 +119,7 @@ function findAgreements({ mark }: Context, { settings, connectors }: ClaudeFiles
   }]
 }
 
-export function findConnectors(context: Context, files: ClaudeFiles): Found[] {
+export function findConnectors(context: Context, files: ConnectorFiles): Found[] {
   const signIns = signInsOf(files.credentials)
   const addressOf = new Map<string, string>()
   const listed = (servers: unknown, folder?: string): Found[] => Object.entries(objectOf(servers)).flatMap(([name, entry]) => {

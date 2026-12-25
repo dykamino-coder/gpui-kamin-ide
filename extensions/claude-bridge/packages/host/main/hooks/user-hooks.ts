@@ -2,7 +2,7 @@
 import { bridgeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
 import { readOwn, writeOwn } from '../own-files'
-import { readLedger } from '../sources/ledger'
+import { allFailed } from '../sources/ledger'
 
 export interface HookGroup<H = Record<string, unknown>> { matcher?: string; hooks: H[] }
 export type HookGroups<H = Record<string, unknown>> = Record<string, HookGroup<H>[]>
@@ -26,7 +26,7 @@ export function userSettingsText(): string | undefined {
   const { hooks, settings: { disableAllHooks, statusLine }, broken } = userHooks()
   const missing = [
     ...(broken ? [`Unreadable hook settings: ${bridgeHome().settings}`] : []),
-    ...Object.entries(readLedger('claude').failed).filter(([key]) => key.startsWith('hook/'))
+    ...allFailed().filter(([key]) => key.startsWith('hook/'))
       .map(([, { name, error }]) => `The hook ${name} you chose is not in Bridge: ${error.replace(/\.$/, '')}. Bring it again or give it up in Customize → Sources.`),
   ]
   const sent = { ...hooks }

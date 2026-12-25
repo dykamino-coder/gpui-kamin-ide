@@ -1,10 +1,13 @@
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { testHome } from './home.test-support'
-import { ledInto, movedPaths } from './moved-paths'
+import { claudeFolders } from './claude'
+import { sourcePaths } from './moved-paths'
 import { listSource, takeFromSource } from './transfer'
 
 const { at, put, json, states } = testHome()
+const ledInto = (value: unknown) => sourcePaths(claudeFolders()).ledInto(value)
+const movedPaths = <T>(value: T) => sourcePaths(claudeFolders()).moved(value)
 const FILES = ['skills/guard/check.sh', 'skills/guard/my rules.json']
 
 beforeEach(() => {
