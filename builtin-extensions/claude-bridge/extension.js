@@ -272,14 +272,14 @@ var init_shell_storage = __esm({
 });
 
 // ../packages/host/main/utils/where-on-path.ts
-async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = process.cwd()) {
+async function whereOnPath(command, env4 = process.env, list2 = listFiles, cwd = process.cwd()) {
   if (!command || /[\\/:*?"<>|]/.test(command)) return null;
   const pathext = (envValue(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim().toLowerCase()).filter(Boolean);
   const lower = command.toLowerCase();
   const names2 = [...pathext.some((ext) => lower.endsWith(ext)) ? [lower] : [], ...pathext.map((ext) => lower + ext)];
   const dirs = [cwd, ...(envValue(env4, "PATH") ?? "").split(";")].map((dir) => dir.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
   const matches2 = [...new Set(dirs)].map(async (dir) => {
-    const entries2 = await sharedListing(list, dir);
+    const entries2 = await sharedListing(list2, dir);
     let best = names2.length;
     let found;
     for (const entry of entries2) {
@@ -297,13 +297,13 @@ async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = 
   }
   return null;
 }
-function sharedListing(list, dir) {
-  let paths2 = pending.get(list);
-  if (!paths2) pending.set(list, paths2 = /* @__PURE__ */ new Map());
+function sharedListing(list2, dir) {
+  let paths2 = pending.get(list2);
+  if (!paths2) pending.set(list2, paths2 = /* @__PURE__ */ new Map());
   const key2 = import_node_path3.default.win32.resolve(dir);
   const active3 = paths2.get(key2);
   if (active3) return active3;
-  const task = Promise.resolve().then(() => list(dir)).catch(() => []).finally(() => paths2.delete(key2));
+  const task = Promise.resolve().then(() => list2(dir)).catch(() => []).finally(() => paths2.delete(key2));
   paths2.set(key2, task);
   return task;
 }
@@ -762,8 +762,8 @@ async function onlyAdoptedZombies(group, until) {
     if (await (0, import_promises.readlink)("/proc/self") !== "1") return false;
     const mounts = await (0, import_promises.readFile)("/proc/self/mounts", "utf8");
     if (!/^\S+ \/proc proc /m.test(mounts) || mounts.includes("hidepid=")) return false;
-    const list = async () => (await (0, import_promises.readdir)("/proc")).filter((name) => /^\d+$/.test(name));
-    const pids = await list();
+    const list2 = async () => (await (0, import_promises.readdir)("/proc")).filter((name) => /^\d+$/.test(name));
+    const pids = await list2();
     if (pids.length > 512) return false;
     let found = false;
     for (let i = 0; i < pids.length; i += 16) {
@@ -779,7 +779,7 @@ async function onlyAdoptedZombies(group, until) {
       }
     }
     if (!found) return false;
-    const current2 = await list();
+    const current2 = await list2();
     return Date.now() < until && current2.length === pids.length && current2.every((id, i) => id === pids[i]);
   } catch {
     return false;
@@ -1144,7 +1144,7 @@ function readJsonFile(file) {
     throw new UnreadableStateError(file, error);
   }
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (error) {
     throw new UnreadableStateError(file, error);
   }
@@ -1320,7 +1320,7 @@ var init_own_files = __esm({
     init_bridge_home();
     init_settings_file();
     LOST = {
-      settings: "Turn plugins on or off and set their options again.",
+      settings: "Turn plugins on or off, set their options and add your hooks again.",
       credentials: "Enter the secrets of your plugins again.",
       installedPlugins: "Install again the plugins you added in Bridge.",
       knownMarketplaces: "Add again the marketplaces you added in Bridge."
@@ -1359,9 +1359,9 @@ var init_json_file = __esm({
 function installedPluginRows() {
   const rows = /* @__PURE__ */ new Map();
   for (const { source, files: files3 } of pluginHomes()) {
-    const list = fields(readPluginJson(files3.installedPlugins));
-    if ((list.version ?? 2) !== 2) continue;
-    for (const [id, entries2] of Object.entries(fields(list.plugins))) {
+    const list2 = fields(readPluginJson(files3.installedPlugins));
+    if ((list2.version ?? 2) !== 2) continue;
+    for (const [id, entries2] of Object.entries(fields(list2.plugins))) {
       if (!Array.isArray(entries2)) continue;
       rows.set(id, [...rows.get(id) ?? [], ...entries2.map((entry) => ({ ...fields(entry), source }))]);
     }
@@ -1403,8 +1403,8 @@ var init_installed = __esm({
 function knownMarketplaces() {
   const known = /* @__PURE__ */ new Map();
   for (const { source, files: files3 } of pluginHomes().reverse()) {
-    const list = source === "bridge" ? readOwn("knownMarketplaces") : readPluginJson(files3.knownMarketplaces);
-    for (const [name, entry] of Object.entries(list ?? {}))
+    const list2 = source === "bridge" ? readOwn("knownMarketplaces") : readPluginJson(files3.knownMarketplaces);
+    for (const [name, entry] of Object.entries(list2 ?? {}))
       if (entry && typeof entry === "object") known.set(name, { ...entry, from: source });
   }
   return Object.fromEntries(known);
@@ -1574,9 +1574,9 @@ var init_scan = __esm({
         if (!index) this.markets.set(market, index = this.index(market));
         return (await index).get(name) ?? null;
       }
-      manifest(root, load) {
+      manifest(root, load2) {
         let result = this.manifests.get(root);
-        if (!result) this.manifests.set(root, result = load(root));
+        if (!result) this.manifests.set(root, result = load2(root));
         return result;
       }
     };
@@ -3099,6 +3099,53 @@ var init_emit_bridge_event = __esm({
   }
 });
 
+// ../packages/host/main/json-settings.ts
+function readJsonObject(file) {
+  let raw;
+  try {
+    raw = import_node_fs17.default.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw error;
+  }
+  try {
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+  }
+  throw new Error("Expected a JSON object in " + import_node_path20.default.basename(file));
+}
+function writeJsonAtomic(file, value2) {
+  import_node_fs17.default.mkdirSync(import_node_path20.default.dirname(file), { recursive: true });
+  const target = import_node_fs17.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs17.default.realpathSync(file) : file;
+  const tmp = target + "." + (0, import_node_crypto13.randomUUID)() + ".tmp";
+  const json = JSON.stringify(value2, null, 2);
+  const fd = import_node_fs17.default.openSync(tmp, "wx", 384);
+  try {
+    try {
+      import_node_fs17.default.writeFileSync(fd, json);
+    } finally {
+      import_node_fs17.default.closeSync(fd);
+    }
+    import_node_fs17.default.renameSync(tmp, target);
+  } catch (error) {
+    try {
+      import_node_fs17.default.unlinkSync(tmp);
+    } catch {
+    }
+    throw error;
+  }
+}
+var import_node_fs17, import_node_path20, import_node_crypto13;
+var init_json_settings = __esm({
+  "../packages/host/main/json-settings.ts"() {
+    "use strict";
+    import_node_fs17 = __toESM(require("node:fs"), 1);
+    import_node_path20 = __toESM(require("node:path"), 1);
+    import_node_crypto13 = require("node:crypto");
+  }
+});
+
 // ../packages/contracts/shell-limits.ts
 function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
@@ -4183,6 +4230,99 @@ var init_project_hooks = __esm({
     OWNER = "project:";
     FILES = ["settings.json", "settings.local.json"];
     openedProjects = /* @__PURE__ */ new Set();
+  }
+});
+
+// ../packages/host/main/hooks/user-hooks.ts
+function load(file) {
+  try {
+    const settings3 = readJsonObject(file);
+    if (settings3.hooks === void 0 || isObject(settings3.hooks)) return { settings: settings3, hooks: settings3.hooks ?? {}, broken: false };
+  } catch {
+  }
+  console.warn(`[hooks] ${file} could not be read`);
+  return { settings: {}, hooks: {}, broken: true };
+}
+function list(hooks, from) {
+  return Object.entries(hooks).flatMap(([event, groups]) => !Array.isArray(groups) ? [] : groups.flatMap((group, matcherIdx) => !Array.isArray(group?.hooks) ? [] : group.hooks.map((handler2) => ({ id: hookId(event, group.matcher, handler2), event, matcherIdx, matcher: group.matcher, handler: handler2, from, enabled: true }))));
+}
+function listUserHooks() {
+  const { settings: settings3, hooks } = load(bridgeHome().settings);
+  const own = list(hooks, "bridge");
+  const known = new Set(own.map(({ id }) => id));
+  const off = new Set(settings3.disabledHooks);
+  return [...own, ...list(load(claudeHome().settings).hooks, "claude").filter(({ id }) => !known.has(id)).map((hook) => ({ ...hook, enabled: !off.has(hook.id) }))];
+}
+function activeUserHooks() {
+  const own = load(bridgeHome().settings);
+  const claude = load(claudeHome().settings);
+  const skip2 = /* @__PURE__ */ new Set([...own.settings.disabledHooks ?? [], ...list(own.hooks, "bridge").map(({ id }) => id)]);
+  const hooks = {};
+  const add = (event, groups) => {
+    (hooks[event] ??= []).push(...Array.isArray(groups) ? groups : [groups]);
+  };
+  for (const [event, groups] of Object.entries(own.hooks)) add(event, groups);
+  for (const [event, groups] of Object.entries(claude.hooks)) {
+    add(event, !Array.isArray(groups) ? groups : groups.flatMap((group) => {
+      if (!Array.isArray(group?.hooks)) return [group];
+      const left = group.hooks.filter((handler2) => !skip2.has(hookId(event, group.matcher, handler2)));
+      return left.length ? [{ ...group, hooks: left }] : [];
+    }));
+  }
+  return {
+    hooks: Object.fromEntries(Object.entries(hooks).filter(([, groups]) => groups.length)),
+    disabled: (own.settings.disableAllHooks ?? claude.settings.disableAllHooks) === true,
+    broken: [...own.broken ? ["~/.kbridge/settings.json"] : [], ...claude.broken ? ["~/.claude/settings.json"] : []]
+  };
+}
+function userSettingsText() {
+  const { hooks, disabled, broken } = activeUserHooks();
+  for (const file of broken) {
+    (hooks.PreToolUse ??= []).push({ hooks: [{ type: "command", command: "", description: `Unreadable hook settings: ${file}` }] });
+  }
+  const { hooks: _, disableAllHooks: __, ...rest } = load(claudeHome().settings).settings;
+  const settings3 = { ...rest, ...disabled ? { disableAllHooks: true } : {}, ...Object.keys(hooks).length ? { hooks } : {} };
+  return Object.keys(settings3).length ? JSON.stringify(settings3) : void 0;
+}
+function changeOwnHooks(change) {
+  const settings3 = readOwn("settings");
+  settings3.hooks ??= {};
+  if (!isObject(settings3.hooks)) throw new Error("Expected a hooks object in settings.json");
+  change(settings3.hooks, settings3);
+  writeOwn("settings", settings3);
+}
+function claudeHook(id) {
+  const hook = listUserHooks().find((row) => row.id === id && row.from === "claude");
+  if (!hook) throw new Error("Hook not found or changed. Refresh the list.");
+  return hook;
+}
+function setHookEnabled(id, enabled) {
+  if (!enabled) claudeHook(id);
+  changeOwnHooks((_hooks, settings3) => {
+    const off = new Set(settings3.disabledHooks);
+    if (enabled) off.delete(id);
+    else off.add(id);
+    settings3.disabledHooks = [...off];
+  });
+}
+function copyHook(id) {
+  const { event, matcher, handler: handler2 } = claudeHook(id);
+  changeOwnHooks((hooks, settings3) => {
+    (hooks[event] ??= []).push({ matcher, hooks: [handler2] });
+    settings3.disabledHooks = [.../* @__PURE__ */ new Set([...settings3.disabledHooks ?? [], id])];
+  });
+}
+var import_node_crypto14, isObject, hookId;
+var init_user_hooks = __esm({
+  "../packages/host/main/hooks/user-hooks.ts"() {
+    "use strict";
+    import_node_crypto14 = require("node:crypto");
+    init_bridge_home();
+    init_json_settings();
+    init_own_files();
+    init_project_hooks();
+    isObject = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+    hookId = (event, matcher, handler2) => (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify(ordered({ event, matcher, handler: handler2 }))).digest("hex").slice(0, 16);
   }
 });
 
@@ -5457,7 +5597,7 @@ var require_sort = __commonJS({
   "node_modules/semver/functions/sort.js"(exports2, module2) {
     "use strict";
     var compareBuild = require_compare_build();
-    var sort = (list, loose) => list.sort((a, b) => compareBuild(a, b, loose));
+    var sort = (list2, loose) => list2.sort((a, b) => compareBuild(a, b, loose));
     module2.exports = sort;
   }
 });
@@ -5467,7 +5607,7 @@ var require_rsort = __commonJS({
   "node_modules/semver/functions/rsort.js"(exports2, module2) {
     "use strict";
     var compareBuild = require_compare_build();
-    var rsort = (list, loose) => list.sort((a, b) => compareBuild(b, a, loose));
+    var rsort = (list2, loose) => list2.sort((a, b) => compareBuild(b, a, loose));
     module2.exports = rsort;
   }
 });
@@ -7113,11 +7253,11 @@ async function fetchArchive(arch, proxy, mirror) {
     agent.destroy();
   }
 }
-var import_node_crypto15, import_node_http2, import_node_https2, githubVersion, releases, sha256, DownloadError;
+var import_node_crypto16, import_node_http2, import_node_https2, githubVersion, releases, sha256, DownloadError;
 var init_github_release = __esm({
   "../packages/host/main/mcp/transports/github-release.ts"() {
     "use strict";
-    import_node_crypto15 = require("node:crypto");
+    import_node_crypto16 = require("node:crypto");
     import_node_http2 = __toESM(require("node:http"), 1);
     import_node_https2 = __toESM(require("node:https"), 1);
     init_download_mirror();
@@ -7139,7 +7279,7 @@ var init_github_release = __esm({
         digest: "afd67ae06e307298d63335ff9621d2294e50bcdd05acf96f2437686593c87c99"
       }
     };
-    sha256 = (bytes) => (0, import_node_crypto15.createHash)("sha256").update(bytes).digest("hex");
+    sha256 = (bytes) => (0, import_node_crypto16.createHash)("sha256").update(bytes).digest("hex");
     DownloadError = class extends Error {
     };
   }
@@ -7182,7 +7322,7 @@ async function install(proxy, mirror) {
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
   await import_promises12.default.mkdir(directory, { recursive: true });
   const target = import_node_path27.default.join(directory, executable);
-  const temp = import_node_path27.default.join(directory, (0, import_node_crypto16.randomUUID)() + ".tmp");
+  const temp = import_node_path27.default.join(directory, (0, import_node_crypto17.randomUUID)() + ".tmp");
   await import_promises12.default.writeFile(temp, image, { flag: "wx" });
   try {
     try {
@@ -7209,11 +7349,11 @@ function installGitHubMcp(env4, mirror = null) {
   pending5 = { proxy, mirror, result };
   return result;
 }
-var import_node_crypto16, import_promises12, import_node_path27, import_node_zlib, executable, pending5;
+var import_node_crypto17, import_promises12, import_node_path27, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
     "use strict";
-    import_node_crypto16 = require("node:crypto");
+    import_node_crypto17 = require("node:crypto");
     import_promises12 = __toESM(require("node:fs/promises"), 1);
     import_node_path27 = __toESM(require("node:path"), 1);
     import_node_zlib = require("node:zlib");
@@ -7990,12 +8130,12 @@ var init_plugin_monitors = __esm({
 });
 
 // ../packages/host/main/plugin-lsp-documents.ts
-var import_promises13, import_node_crypto17, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises13, import_node_crypto18, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "../packages/host/main/plugin-lsp-documents.ts"() {
     "use strict";
     import_promises13 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto17 = require("node:crypto");
+    import_node_crypto18 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
     LSP_MAX_OPEN_DOCUMENTS = 64;
@@ -8067,7 +8207,7 @@ var init_plugin_lsp_documents = __esm({
       sync(uri, content, languageId) {
         const out = [];
         const length = content.length;
-        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto17.createHash)("sha256").update(content).digest("hex") : content;
+        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto18.createHash)("sha256").update(content).digest("hex") : content;
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
@@ -15137,15 +15277,15 @@ var require_parser = __commonJS({
     var node_process = require("process");
     var cst = require_cst();
     var lexer = require_lexer();
-    function includesToken(list, type) {
-      for (let i = 0; i < list.length; ++i)
-        if (list[i].type === type)
+    function includesToken(list2, type) {
+      for (let i = 0; i < list2.length; ++i)
+        if (list2[i].type === type)
           return true;
       return false;
     }
-    function findNonEmptyIndex(list) {
-      for (let i = 0; i < list.length; ++i) {
-        switch (list[i].type) {
+    function findNonEmptyIndex(list2) {
+      for (let i = 0; i < list2.length; ++i) {
+        switch (list2[i].type) {
           case "space":
           case "comment":
           case "newline":
@@ -15704,14 +15844,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs94 = this.flowScalar(this.type);
+              const fs93 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs94, sep: [] });
+                map.items.push({ start, key: fs93, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs94);
+                this.stack.push(fs93);
               } else {
-                Object.assign(it, { key: fs94, sep: [] });
+                Object.assign(it, { key: fs93, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -15839,13 +15979,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs94 = this.flowScalar(this.type);
+              const fs93 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs94, sep: [] });
+                fc.items.push({ start: [], key: fs93, sep: [] });
               else if (it.sep)
-                this.stack.push(fs94);
+                this.stack.push(fs93);
               else
-                Object.assign(it, { key: fs94, sep: [] });
+                Object.assign(it, { key: fs93, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -18768,7 +18908,7 @@ async function notebookEdit(input, context3) {
         delete cell.execution_count;
       }
       if (mode === "insert") {
-        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto19.randomUUID)();
+        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto20.randomUUID)();
         cells.splice(position3, 0, cell);
         message = "Inserted " + type + " cell at position " + position3 + " in " + file;
       } else message = "Replaced cell " + position3 + " in " + file;
@@ -18776,14 +18916,14 @@ async function notebookEdit(input, context3) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises19, import_node_buffer2, import_node_crypto19;
+var import_promises19, import_node_buffer2, import_node_crypto20;
 var init_notebook = __esm({
   "../packages/host/main/mcp/tools/notebook.ts"() {
     "use strict";
     import_promises19 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
-    import_node_crypto19 = require("node:crypto");
+    import_node_crypto20 = require("node:crypto");
     init_file_read_cache();
     init_file_access2();
     init_bounded_file();
@@ -19354,25 +19494,25 @@ function joinShown(base, name, sep = import_node_path46.default.sep) {
 function checkTime(deadline2) {
   if (performance.now() > deadline2) throw new WalkBudgetExceeded("time");
 }
-function sortNames(list) {
-  if (list.some((entry) => supplementary.test(entry.name))) {
-    const bytes = new Map(list.map((entry) => [entry, Buffer.from(entry.name)]));
-    list.sort((a, b) => Buffer.compare(bytes.get(a), bytes.get(b)));
+function sortNames(list2) {
+  if (list2.some((entry) => supplementary.test(entry.name))) {
+    const bytes = new Map(list2.map((entry) => [entry, Buffer.from(entry.name)]));
+    list2.sort((a, b) => Buffer.compare(bytes.get(a), bytes.get(b)));
   } else {
-    list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    list2.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   }
 }
 function boundedDirectory(dir, remaining, deadline2, sortByPath) {
   checkTime(deadline2);
-  const list = [];
+  const list2 = [];
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1);
   try {
     const handle = import_node_fs37.default.opendirSync(dir, { bufferSize });
     try {
       for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
-        if (list.length >= remaining) throw new WalkBudgetExceeded("entries");
-        list.push(entry);
-        if (list.length % DIRECTORY_BATCH === 0) checkTime(deadline2);
+        if (list2.length >= remaining) throw new WalkBudgetExceeded("entries");
+        list2.push(entry);
+        if (list2.length % DIRECTORY_BATCH === 0) checkTime(deadline2);
       }
     } finally {
       handle.closeSync();
@@ -19382,19 +19522,19 @@ function boundedDirectory(dir, remaining, deadline2, sortByPath) {
     throw new WalkAbort();
   }
   checkTime(deadline2);
-  if (sortByPath || process.platform !== "win32") sortNames(list);
-  return list;
+  if (sortByPath || process.platform !== "win32") sortNames(list2);
+  return list2;
 }
 function walk(root, budget, visitor) {
   let entries2 = 0;
   let stopped = false;
   const visit = (dir, relDir) => {
-    const list = boundedDirectory(dir, budget.entries - entries2, budget.deadline, visitor.sortByPath);
-    entries2 += list.length;
-    visitor.enter?.(dir, relDir, list.map((d) => d.name));
-    for (let i = 0; i < list.length; i++) {
+    const list2 = boundedDirectory(dir, budget.entries - entries2, budget.deadline, visitor.sortByPath);
+    entries2 += list2.length;
+    visitor.enter?.(dir, relDir, list2.map((d) => d.name));
+    for (let i = 0; i < list2.length; i++) {
       if (i % DIRECTORY_BATCH === 0) checkTime(budget.deadline);
-      const d = list[i];
+      const d = list2[i];
       const abs = joinShown(dir, d.name);
       const rel = relDir ? `${relDir}/${d.name}` : d.name;
       if (d.isSymbolicLink()) throw new WalkAbort();
@@ -20398,7 +20538,7 @@ var require_fill_range = __commonJS({
     "use strict";
     var util = require("util");
     var toRegexRange = require_to_regex_range();
-    var isObject2 = (val) => val !== null && typeof val === "object" && !Array.isArray(val);
+    var isObject3 = (val) => val !== null && typeof val === "object" && !Array.isArray(val);
     var transform = (toNumber) => {
       return (value2) => toNumber === true ? Number(value2) : String(value2);
     };
@@ -20567,14 +20707,14 @@ var require_fill_range = __commonJS({
       if (typeof step === "function") {
         return fill(start, end, 1, { transform: step });
       }
-      if (isObject2(step)) {
+      if (isObject3(step)) {
         return fill(start, end, 0, step);
       }
       let opts = { ...options };
       if (opts.capture === true) opts.wrap = true;
       step = step || opts.step || 1;
       if (!isNumber(step)) {
-        if (step != null && !isObject2(step)) return invalidStep(step, opts);
+        if (step != null && !isObject3(step)) return invalidStep(step, opts);
         return fill(start, end, 1, step);
       }
       if (isNumber(start) && isNumber(end)) {
@@ -22737,7 +22877,7 @@ var require_picomatch = __commonJS({
     var parse2 = require_parse3();
     var utils = require_utils2();
     var constants2 = require_constants3();
-    var isObject2 = (val) => val && typeof val === "object" && !Array.isArray(val);
+    var isObject3 = (val) => val && typeof val === "object" && !Array.isArray(val);
     var picomatch = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
         const fns = glob.map((input) => picomatch(input, options, returnState));
@@ -22750,7 +22890,7 @@ var require_picomatch = __commonJS({
         };
         return arrayMatcher;
       }
-      const isState = isObject2(glob) && glob.tokens && glob.input;
+      const isState = isObject3(glob) && glob.tokens && glob.input;
       if (glob === "" || typeof glob !== "string" && !isState) {
         throw new TypeError("Expected pattern to be a non-empty string");
       }
@@ -22890,9 +23030,9 @@ var require_micromatch = __commonJS({
       const index = v.indexOf("{");
       return index > -1 && v.indexOf("}", index) > -1;
     };
-    var micromatch2 = (list, patterns, options) => {
+    var micromatch2 = (list2, patterns, options) => {
       patterns = [].concat(patterns);
-      list = [].concat(list);
+      list2 = [].concat(list2);
       let omit = /* @__PURE__ */ new Set();
       let keep = /* @__PURE__ */ new Set();
       let items = /* @__PURE__ */ new Set();
@@ -22907,7 +23047,7 @@ var require_micromatch = __commonJS({
         let isMatch = picomatch(String(patterns[i]), { ...options, onResult }, true);
         let negated = isMatch.state.negated || isMatch.state.negatedExtglob;
         if (negated) negatives++;
-        for (let item of list) {
+        for (let item of list2) {
           let matched = isMatch(item, true);
           let match = negated ? !matched.isMatch : matched.isMatch;
           if (!match) continue;
@@ -22935,7 +23075,7 @@ var require_micromatch = __commonJS({
     micromatch2.matcher = (pattern, options) => picomatch(pattern, options);
     micromatch2.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     micromatch2.any = micromatch2.isMatch;
-    micromatch2.not = (list, patterns, options = {}) => {
+    micromatch2.not = (list2, patterns, options = {}) => {
       patterns = [].concat(patterns).map(String);
       let result = /* @__PURE__ */ new Set();
       let items = [];
@@ -22943,7 +23083,7 @@ var require_micromatch = __commonJS({
         if (options.onResult) options.onResult(state);
         items.push(state.output);
       };
-      let matches2 = new Set(micromatch2(list, patterns, { ...options, onResult }));
+      let matches2 = new Set(micromatch2(list2, patterns, { ...options, onResult }));
       for (let item of items) {
         if (!matches2.has(item)) {
           result.add(item);
@@ -22977,8 +23117,8 @@ var require_micromatch = __commonJS({
       for (let key2 of keys) res[key2] = obj[key2];
       return res;
     };
-    micromatch2.some = (list, patterns, options) => {
-      let items = [].concat(list);
+    micromatch2.some = (list2, patterns, options) => {
+      let items = [].concat(list2);
       for (let pattern of [].concat(patterns)) {
         let isMatch = picomatch(String(pattern), options);
         if (items.some((item) => isMatch(item))) {
@@ -22987,8 +23127,8 @@ var require_micromatch = __commonJS({
       }
       return false;
     };
-    micromatch2.every = (list, patterns, options) => {
-      let items = [].concat(list);
+    micromatch2.every = (list2, patterns, options) => {
+      let items = [].concat(list2);
       for (let pattern of [].concat(patterns)) {
         let isMatch = picomatch(String(pattern), options);
         if (!items.every((item) => isMatch(item))) {
@@ -23372,8 +23512,8 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs94 = require_fs();
-    exports2.fs = fs94;
+    var fs93 = require_fs();
+    exports2.fs = fs93;
     var path105 = require_path();
     exports2.path = path105;
     var pattern = require_pattern();
@@ -23557,12 +23697,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs94 = require("fs");
+    var fs93 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs94.lstat,
-      stat: fs94.stat,
-      lstatSync: fs94.lstatSync,
-      statSync: fs94.statSync
+      lstat: fs93.lstat,
+      stat: fs93.stat,
+      lstatSync: fs93.lstatSync,
+      statSync: fs93.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -23579,12 +23719,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs94 = require_fs2();
+    var fs93 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs94.createFileSystemAdapter(this._options.fs);
+        this.fs = fs93.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -23739,8 +23879,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs94 = require_fs3();
-    exports2.fs = fs94;
+    var fs93 = require_fs3();
+    exports2.fs = fs93;
   }
 });
 
@@ -23935,14 +24075,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs94 = require("fs");
+    var fs93 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs94.lstat,
-      stat: fs94.stat,
-      lstatSync: fs94.lstatSync,
-      statSync: fs94.statSync,
-      readdir: fs94.readdir,
-      readdirSync: fs94.readdirSync
+      lstat: fs93.lstat,
+      stat: fs93.stat,
+      lstatSync: fs93.lstatSync,
+      statSync: fs93.statSync,
+      readdir: fs93.readdir,
+      readdirSync: fs93.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -23961,12 +24101,12 @@ var require_settings2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var path105 = require("path");
     var fsStat = require_out();
-    var fs94 = require_fs4();
+    var fs93 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs94.createFileSystemAdapter(this._options.fs);
+        this.fs = fs93.createFileSystemAdapter(this._options.fs);
         this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path105.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
@@ -25347,16 +25487,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs94 = require("fs");
+    var fs93 = require("fs");
     var os14 = require("os");
     var CPU_COUNT = Math.max(os14.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs94.lstat,
-      lstatSync: fs94.lstatSync,
-      stat: fs94.stat,
-      statSync: fs94.statSync,
-      readdir: fs94.readdir,
-      readdirSync: fs94.readdirSync
+      lstat: fs93.lstat,
+      lstatSync: fs93.lstatSync,
+      stat: fs93.stat,
+      statSync: fs93.statSync,
+      readdir: fs93.readdir,
+      readdirSync: fs93.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -27111,11 +27251,11 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto20, import_node_fs43, import_node_path57, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto21, import_node_fs43, import_node_path57, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
     "use strict";
-    import_node_crypto20 = require("node:crypto");
+    import_node_crypto21 = require("node:crypto");
     import_node_fs43 = __toESM(require("node:fs"), 1);
     init_shell_storage();
     import_node_path57 = __toESM(require("node:path"), 1);
@@ -27184,7 +27324,7 @@ var init_shell_output = __esm({
         try {
           ensurePrivateDirectory(this.directory);
           sweepOutputDirectory(this.directory);
-          this.file = import_node_path57.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto20.randomBytes)(6).toString("hex")}.txt`);
+          this.file = import_node_path57.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto21.randomBytes)(6).toString("hex")}.txt`);
           this.fd = import_node_fs43.default.openSync(this.file, "wx", 384);
           activeFiles.add(this.file);
         } catch (err) {
@@ -28001,28 +28141,28 @@ var require_EventTarget = __commonJS({
         if (capture3 === void 0) capture3 = false;
         if (!this._listeners) this._listeners = /* @__PURE__ */ Object.create(null);
         if (!this._listeners[type]) this._listeners[type] = [];
-        var list = this._listeners[type];
-        for (var i = 0, n = list.length; i < n; i++) {
-          var l = list[i];
+        var list2 = this._listeners[type];
+        for (var i = 0, n = list2.length; i < n; i++) {
+          var l = list2[i];
           if (l.listener === listener && l.capture === capture3)
             return;
         }
         var obj = { listener, capture: capture3 };
         if (typeof listener === "function") obj.f = listener;
-        list.push(obj);
+        list2.push(obj);
       },
       removeEventListener: function removeEventListener(type, listener, capture3) {
         if (capture3 === void 0) capture3 = false;
         if (this._listeners) {
-          var list = this._listeners[type];
-          if (list) {
-            for (var i = 0, n = list.length; i < n; i++) {
-              var l = list[i];
+          var list2 = this._listeners[type];
+          if (list2) {
+            for (var i = 0, n = list2.length; i < n; i++) {
+              var l = list2[i];
               if (l.listener === listener && l.capture === capture3) {
-                if (list.length === 1) {
+                if (list2.length === 1) {
                   this._listeners[type] = void 0;
                 } else {
-                  list.splice(i, 1);
+                  list2.splice(i, 1);
                 }
                 return;
               }
@@ -28081,12 +28221,12 @@ var require_EventTarget = __commonJS({
                 break;
             }
           }
-          var list = target._listeners && target._listeners[type];
-          if (!list) return;
-          list = list.slice();
-          for (var i2 = 0, n2 = list.length; i2 < n2; i2++) {
+          var list2 = target._listeners && target._listeners[type];
+          if (!list2) return;
+          list2 = list2.slice();
+          for (var i2 = 0, n2 = list2.length; i2 < n2; i2++) {
             if (event2._immediatePropagationStopped) return;
-            var l = list[i2];
+            var l = list2[i2];
             if (phase === Event.CAPTURING_PHASE && !l.capture || phase === Event.BUBBLING_PHASE && l.capture)
               continue;
             if (l.f) {
@@ -29455,37 +29595,37 @@ var require_DOMTokenList = __commonJS({
         return this._length;
       } },
       item: { value: function(index) {
-        var list = getList(this);
-        if (index < 0 || index >= list.length) {
+        var list2 = getList(this);
+        if (index < 0 || index >= list2.length) {
           return null;
         }
-        return list[index];
+        return list2[index];
       } },
       contains: { value: function(token) {
         token = String(token);
-        var list = getList(this);
-        return list.indexOf(token) > -1;
+        var list2 = getList(this);
+        return list2.indexOf(token) > -1;
       } },
       add: { value: function() {
-        var list = getList(this);
+        var list2 = getList(this);
         for (var i = 0, len = arguments.length; i < len; i++) {
           var token = handleErrors(arguments[i]);
-          if (list.indexOf(token) < 0) {
-            list.push(token);
+          if (list2.indexOf(token) < 0) {
+            list2.push(token);
           }
         }
-        this._update(list);
+        this._update(list2);
       } },
       remove: { value: function() {
-        var list = getList(this);
+        var list2 = getList(this);
         for (var i = 0, len = arguments.length; i < len; i++) {
           var token = handleErrors(arguments[i]);
-          var index = list.indexOf(token);
+          var index = list2.indexOf(token);
           if (index > -1) {
-            list.splice(index, 1);
+            list2.splice(index, 1);
           }
         }
-        this._update(list);
+        this._update(list2);
       } },
       toggle: { value: function toggle(token, force) {
         token = handleErrors(token);
@@ -29509,23 +29649,23 @@ var require_DOMTokenList = __commonJS({
         }
         token = handleErrors(token);
         newToken = handleErrors(newToken);
-        var list = getList(this);
-        var idx = list.indexOf(token);
+        var list2 = getList(this);
+        var idx = list2.indexOf(token);
         if (idx < 0) {
           return false;
         }
-        var idx2 = list.indexOf(newToken);
+        var idx2 = list2.indexOf(newToken);
         if (idx2 < 0) {
-          list[idx] = newToken;
+          list2[idx] = newToken;
         } else {
           if (idx < idx2) {
-            list[idx] = newToken;
-            list.splice(idx2, 1);
+            list2[idx] = newToken;
+            list2.splice(idx2, 1);
           } else {
-            list.splice(idx, 1);
+            list2.splice(idx, 1);
           }
         }
-        this._update(list);
+        this._update(list2);
         return true;
       } },
       toString: { value: function() {
@@ -29541,22 +29681,22 @@ var require_DOMTokenList = __commonJS({
         }
       },
       // Called when the setter is called from outside this interface.
-      _update: { value: function(list) {
-        if (list) {
-          fixIndex(this, list);
-          this._setString(list.join(" ").trim());
+      _update: { value: function(list2) {
+        if (list2) {
+          fixIndex(this, list2);
+          this._setString(list2.join(" ").trim());
         } else {
           fixIndex(this, getList(this));
         }
         this._lastStringValue = this._getString();
       } }
     });
-    function fixIndex(clist, list) {
+    function fixIndex(clist, list2) {
       var oldLength = clist._length;
       var i;
-      clist._length = list.length;
-      for (i = 0; i < list.length; i++) {
-        clist[i] = list[i];
+      clist._length = list2.length;
+      for (i = 0; i < list2.length; i++) {
+        clist[i] = list2[i];
       }
       for (; i < oldLength; i++) {
         clist[i] = void 0;
@@ -45374,7 +45514,7 @@ async function exitWorktree(input, context3) {
   }
 }
 async function enterWorktree(input, context3) {
-  const name = input.name === void 0 ? `worktree-${import_node_crypto21.default.randomBytes(4).toString("hex")}` : input.name;
+  const name = input.name === void 0 ? `worktree-${import_node_crypto22.default.randomBytes(4).toString("hex")}` : input.name;
   if (typeof name !== "string" || !validName2.test(name)) {
     return errorResult("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
@@ -45402,7 +45542,7 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util4, import_node_child_process12, import_node_path59, import_promises30, import_node_crypto21, git, validName2;
+var import_node_util4, import_node_child_process12, import_node_path59, import_promises30, import_node_crypto22, git, validName2;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
@@ -45410,7 +45550,7 @@ var init_git = __esm({
     import_node_child_process12 = require("node:child_process");
     import_node_path59 = __toESM(require("node:path"), 1);
     import_promises30 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto21 = __toESM(require("node:crypto"), 1);
+    import_node_crypto22 = __toESM(require("node:crypto"), 1);
     init_tool_result();
     git = (0, import_node_util4.promisify)(import_node_child_process12.execFile);
     validName2 = /^[a-zA-Z0-9_-]+$/;
@@ -46227,13 +46367,13 @@ var require_buffer_util = __commonJS({
     var { websocketMask, websocketUnmask } = require("http");
     var { EMPTY_BUFFER } = require_constants5();
     var FastBuffer = Buffer[Symbol.species];
-    function concat(list, totalLength) {
-      if (list.length === 0) return EMPTY_BUFFER;
-      if (list.length === 1) return list[0];
+    function concat(list2, totalLength) {
+      if (list2.length === 0) return EMPTY_BUFFER;
+      if (list2.length === 1) return list2[0];
       const target = Buffer.allocUnsafe(totalLength);
       let offset = 0;
-      for (let i = 0; i < list.length; i++) {
-        const buf = list[i];
+      for (let i = 0; i < list2.length; i++) {
+        const buf = list2[i];
         target.set(buf, offset);
         offset += buf.length;
       }
@@ -48032,14 +48172,14 @@ var require_sender = __commonJS({
        * @param {Function} [cb] Callback
        * @private
        */
-      sendFrame(list, cb) {
-        if (list.length === 2) {
+      sendFrame(list2, cb) {
+        if (list2.length === 2) {
           this._socket.cork();
-          this._socket.write(list[0]);
-          this._socket.write(list[1], cb);
+          this._socket.write(list2[0]);
+          this._socket.write(list2[1], cb);
           this._socket.uncork();
         } else {
-          this._socket.write(list[0], cb);
+          this._socket.write(list2[0], cb);
         }
       }
     };
@@ -48451,7 +48591,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash20 } = require("crypto");
+    var { randomBytes: randomBytes6, createHash: createHash21 } = require("crypto");
     var { Duplex, Readable: Readable2 } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate = require_permessage_deflate();
@@ -49142,7 +49282,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest2 = createHash20("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash21("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest2) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -49527,7 +49667,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http2 = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash20 } = require("crypto");
+    var { createHash: createHash21 } = require("crypto");
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
@@ -49837,7 +49977,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest2 = createHash20("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash21("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -49955,17 +50095,13 @@ __export(verify_codex_tool_hook_exports, {
   verifyCodexToolHook: () => verifyCodexToolHook
 });
 async function verifyCodexToolHook(req, declaration2, cwd) {
-  let settings3;
-  try {
-    settings3 = JSON.parse(await import_promises34.default.readFile(claudeHome().settings, "utf-8"));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw new Error("Cannot verify the current hook settings");
-  }
+  const user2 = activeUserHooks();
+  if (user2.broken.length) throw new Error("Cannot verify the current hook settings");
   let verifiedPluginRoot;
   let hooks;
-  if (!settings3?.disableAllHooks && declaration2.source === "user" && !req.pluginId) hooks = settings3?.hooks;
-  if (!settings3?.disableAllHooks && declaration2.source === "project" && !req.pluginId && cwd) hooks = await approvedProjectHooks(cwd);
-  if (!settings3?.disableAllHooks && declaration2.source === "plugin" && req.pluginId) {
+  if (!user2.disabled && declaration2.source === "user" && !req.pluginId) hooks = user2.hooks;
+  if (!user2.disabled && declaration2.source === "project" && !req.pluginId && cwd) hooks = await approvedProjectHooks(cwd);
+  if (!user2.disabled && declaration2.source === "plugin" && req.pluginId) {
     const plugin = (await listEnabledInstalledPlugins({ cwd })).find((p) => p.key === req.pluginId);
     if (plugin) {
       verifiedPluginRoot = plugin.installPath;
@@ -49986,17 +50122,16 @@ async function verifyCodexToolHook(req, declaration2, cwd) {
   }
   return verifiedPluginRoot;
 }
-var import_promises34, import_node_util5;
+var import_node_util5;
 var init_verify_codex_tool_hook = __esm({
   "../packages/host/main/hooks/verify-codex-tool-hook.ts"() {
     "use strict";
-    import_promises34 = __toESM(require("node:fs/promises"), 1);
     import_node_util5 = require("node:util");
-    init_bridge_home();
     init_effective_manifest();
     init_enabled();
     init_plugin_hooks();
     init_project_hooks();
+    init_user_hooks();
   }
 });
 
@@ -50084,7 +50219,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
 }
 
 // src/bridge-host.ts
-var import_node_crypto33 = require("node:crypto");
+var import_node_crypto34 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/bridge-host.ts
@@ -55285,7 +55420,7 @@ function infoFrame(msg, ctx) {
       break;
     }
     case "session:open-requests": {
-      const ids = (list) => Array.isArray(list) ? list.filter((id) => typeof id === "string") : null;
+      const ids = (list2) => Array.isArray(list2) ? list2.filter((id) => typeof id === "string") : null;
       const elicitations = ids(msg.elicitations);
       const mcpCalls = ids(msg.mcpCalls);
       if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls });
@@ -60369,52 +60504,45 @@ function editHook(hooks, draft2) {
   hooks[event] = destination;
 }
 
+// ../packages/host/main/ipc/user-hooks.ts
+init_host_compat();
+init_user_hooks();
+init_own_files();
+function hookFailure(err) {
+  return { ok: false, error: err instanceof Error ? err.message : String(err) };
+}
+function registerUserHooksIPC(published2) {
+  const change = async (run2) => {
+    try {
+      run2();
+      await published2();
+      return { ok: true };
+    } catch (err) {
+      return hookFailure(err);
+    }
+  };
+  ipcMain.handle("hooks:list", () => ({
+    hooks: readOwn("settings").hooks ?? {},
+    others: listUserHooks().filter(({ from }) => from !== "bridge")
+  }));
+  ipcMain.handle("hooks:save", (_e, draft2) => change(() => changeOwnHooks((hooks) => editHook(hooks, draft2))));
+  ipcMain.handle("hooks:delete", (_e, event, matcherIdx, handlerIdx) => change(() => changeOwnHooks((hooks) => {
+    const matchers = hooks[event];
+    if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
+      throw new Error("Hook not found. Refresh the list before deleting.");
+    }
+    matchers[matcherIdx].hooks.splice(handlerIdx, 1);
+    if (matchers[matcherIdx].hooks.length === 0) matchers.splice(matcherIdx, 1);
+    if (matchers.length === 0) delete hooks[event];
+  })));
+  ipcMain.handle("hooks:set-enabled", (_e, id, enabled) => change(() => setHookEnabled(id, enabled)));
+  ipcMain.handle("hooks:copy", (_e, id) => change(() => copyHook(id)));
+}
+
 // ../packages/host/main/ipc/hooks.ts
+init_user_hooks();
 var import_path15 = __toESM(require("path"), 1);
-init_bridge_home();
-
-// ../packages/host/main/json-settings.ts
-var import_node_fs17 = __toESM(require("node:fs"), 1);
-var import_node_path20 = __toESM(require("node:path"), 1);
-var import_node_crypto13 = require("node:crypto");
-function readJsonObject(file) {
-  let raw;
-  try {
-    raw = import_node_fs17.default.readFileSync(file, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return {};
-    throw error;
-  }
-  try {
-    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-  } catch {
-  }
-  throw new Error("Expected a JSON object in " + import_node_path20.default.basename(file));
-}
-function writeJsonAtomic(file, value2) {
-  import_node_fs17.default.mkdirSync(import_node_path20.default.dirname(file), { recursive: true });
-  const target = import_node_fs17.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs17.default.realpathSync(file) : file;
-  const tmp = target + "." + (0, import_node_crypto13.randomUUID)() + ".tmp";
-  const json = JSON.stringify(value2, null, 2);
-  const fd = import_node_fs17.default.openSync(tmp, "wx", 384);
-  try {
-    try {
-      import_node_fs17.default.writeFileSync(fd, json);
-    } finally {
-      import_node_fs17.default.closeSync(fd);
-    }
-    import_node_fs17.default.renameSync(tmp, target);
-  } catch (error) {
-    try {
-      import_node_fs17.default.unlinkSync(tmp);
-    } catch {
-    }
-    throw error;
-  }
-}
-
-// ../packages/host/main/ipc/hooks.ts
+init_json_settings();
 init_bridge_state();
 
 // ../packages/host/main/sync/hook-approvals.ts
@@ -60757,6 +60885,7 @@ function failure(target, error) {
 }
 
 // ../packages/host/main/sync/sync-client.ts
+init_user_hooks();
 init_plugin_hooks();
 
 // ../packages/host/main/sync/plugin-snapshot.ts
@@ -61186,7 +61315,7 @@ async function userData(budget) {
     readEntrypointMd(home.agents, "agents"),
     readEntrypointMd(home.commands, "commands", componentSources),
     buildPluginSnapshots(void 0, budget, localSkills),
-    safeReadFile(home.settings),
+    userSettingsText(),
     safeReadFile(import_path14.default.join(home.root, "CLAUDE.md")),
     safeReadFile(import_path14.default.join(home.root, "AGENTS.md")),
     scopedToolHookPlugins(),
@@ -61293,18 +61422,9 @@ async function forceSync(ctx) {
 
 // ../packages/host/main/ipc/hooks.ts
 init_project_hooks();
-var userSettings = () => claudeHome().settings;
-function readSettings() {
-  const settings3 = readJsonObject(userSettings());
-  if (settings3.hooks !== void 0 && (!settings3.hooks || typeof settings3.hooks !== "object" || Array.isArray(settings3.hooks))) {
-    throw new Error("Expected a hooks object in settings.json");
-  }
-  return settings3;
-}
 function readHooksAtPath(filePath) {
   try {
-    const parsed = readJsonObject(filePath);
-    return parsed.hooks ?? null;
+    return readJsonObject(filePath).hooks ?? null;
   } catch {
     return null;
   }
@@ -61376,8 +61496,9 @@ function mergeHooksOnHost(cwd) {
       });
     }
   }
-  const userHooks = readHooksAtPath(userSettings());
-  if (userHooks) pushAll(userHooks, { kind: "user" });
+  for (const { event, matcherIdx, matcher, handler: handler2, from, enabled } of listUserHooks()) {
+    if (enabled) flat.push({ event, matcherIdx, matcher, handler: handler2, source: { kind: "user", from } });
+  }
   if (cwd) {
     for (const file of ["settings.json", "settings.local.json"]) {
       const projectHooks = readHooksAtPath(import_path15.default.join(cwd, ".claude", file));
@@ -61398,18 +61519,12 @@ function bridgeCall(ctx, name, ...args) {
   const token = cfg.token;
   return new BridgeHttp(bridgeHttpBase(cfg.serverUrl), void 0, { bearer: () => token, timeoutMs: 15e3 }).call(name, ...args);
 }
-function hookFailure(err) {
-  return { ok: false, error: err instanceof Error ? err.message : String(err) };
-}
 function registerHooksIPC(ctx) {
   const syncHookConfig = async () => {
     const cfg = ctx.configStore.get();
     if (cfg?.serverUrl && cfg?.token) await refreshComponents(cfg.serverUrl, cfg.token);
   };
-  ipcMain.handle("hooks:list", async () => {
-    const settings3 = readSettings();
-    return { hooks: settings3.hooks ?? {} };
-  });
+  registerUserHooksIPC(syncHookConfig);
   ipcMain.handle("hooks:list-all", async (_e, cwd) => mergeHooksOnHost(cwd));
   ipcMain.handle("hooks:get-library", async () => {
     const r = await bridgeCall(ctx, "hooks.library");
@@ -61448,26 +61563,7 @@ function registerHooksIPC(ctx) {
       }
       const tmpl = templates.find((t) => t.id === templateId);
       if (!tmpl) return { ok: false, error: `Template "${templateId}" not found` };
-      const settings3 = readSettings();
-      settings3.hooks = settings3.hooks ?? {};
-      settings3.hooks[tmpl.event] = settings3.hooks[tmpl.event] ?? [];
-      settings3.hooks[tmpl.event].push({
-        matcher: tmpl.matcher,
-        hooks: [tmpl.handler]
-      });
-      writeJsonAtomic(userSettings(), settings3);
-      await syncHookConfig();
-      return { ok: true };
-    } catch (err) {
-      return hookFailure(err);
-    }
-  });
-  ipcMain.handle("hooks:save", async (_e, draft2) => {
-    try {
-      const settings3 = readSettings();
-      settings3.hooks = settings3.hooks ?? {};
-      editHook(settings3.hooks, draft2);
-      writeJsonAtomic(userSettings(), settings3);
+      changeOwnHooks((hooks) => editHook(hooks, tmpl));
       await syncHookConfig();
       return { ok: true };
     } catch (err) {
@@ -61539,23 +61635,6 @@ function registerHooksIPC(ctx) {
       announceHookReview(pluginId);
       const { enabled, off } = homeSyncSettings();
       return { ok: true, live: enabled && !off.includes("plugins") };
-    } catch (err) {
-      return hookFailure(err);
-    }
-  });
-  ipcMain.handle("hooks:delete", async (_e, event, matcherIdx, handlerIdx) => {
-    try {
-      const settings3 = readSettings();
-      const matchers = settings3.hooks?.[event];
-      if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
-        throw new Error("Hook not found. Refresh the list before deleting.");
-      }
-      matchers[matcherIdx].hooks.splice(handlerIdx, 1);
-      if (matchers[matcherIdx].hooks.length === 0) matchers.splice(matcherIdx, 1);
-      if (matchers.length === 0) delete settings3.hooks[event];
-      writeJsonAtomic(userSettings(), settings3);
-      await syncHookConfig();
-      return { ok: true };
     } catch (err) {
       return hookFailure(err);
     }
@@ -61682,17 +61761,19 @@ init_host_compat();
 
 // ../packages/host/main/plugins/publish.ts
 var import_node_fs23 = __toESM(require("node:fs"), 1);
+init_json_settings();
 var import_path20 = __toESM(require("path"), 1);
 
 // ../packages/host/main/plugins/registry.ts
 var import_fs18 = __toESM(require("fs"), 1);
 var import_path19 = __toESM(require("path"), 1);
-var import_node_crypto14 = require("node:crypto");
+var import_node_crypto15 = require("node:crypto");
 init_bridge_home();
 init_own_files();
 
 // ../packages/host/main/plugins/catalog.ts
 init_known_store();
+init_json_settings();
 init_manifest_file();
 
 // ../packages/host/main/plugins/source.ts
@@ -62091,7 +62172,7 @@ var PluginRegistry = class {
     const staging = await import_fs18.default.promises.mkdtemp(import_path19.default.join(parent, ".staging-"));
     const slot = this.pending.push(staging) - 1;
     await copyTree(from, staging);
-    const dir = import_path19.default.join(parent, "cache-" + (0, import_node_crypto14.randomUUID)());
+    const dir = import_path19.default.join(parent, "cache-" + (0, import_node_crypto15.randomUUID)());
     import_fs18.default.renameSync(staging, dir);
     this.pending[slot] = dir;
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -62661,6 +62742,7 @@ init_installed();
 // ../packages/host/main/plugins/sub-clone.ts
 var import_fs22 = __toESM(require("fs"), 1);
 var import_path24 = __toESM(require("path"), 1);
+init_json_settings();
 init_manifest_file();
 init_installed();
 async function updatePluginSource(baseDir, marketplace, pluginName) {
@@ -63597,6 +63679,7 @@ function registerContentHandlers() {
 
 // ../packages/host/main/ipc/plugins/handlers-options.ts
 init_host_compat();
+init_json_settings();
 init_own_files();
 init_installed();
 init_effective_manifest();
@@ -63972,7 +64055,7 @@ init_host_compat();
 init_page_events();
 
 // ../packages/host/main/plugins/compatibility-report.ts
-var import_node_crypto18 = require("node:crypto");
+var import_node_crypto19 = require("node:crypto");
 init_http2();
 
 // ../packages/contracts/server-unreachable.ts
@@ -64009,7 +64092,7 @@ var CompatibilityReports = class {
   }
   answer(read2, version2) {
     const state = { ...read2, mcp: this.sources.servers().filter((server) => server.pluginName) };
-    const now = (0, import_node_crypto18.createHash)("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16);
+    const now = (0, import_node_crypto19.createHash)("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16);
     return now === version2 ? { version: now, unchanged: true } : { version: now, state };
   }
   of(server, cwd) {
@@ -64621,7 +64704,7 @@ function saveTabsState(tabs2, token) {
   try {
     const saved = readJsonFile(file);
     if (saved?.version === 1 && Array.isArray(saved.tabs))
-      others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list) => list.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs3 }) => ({ tokenHash: tokenHash2, tabs: tabs3 }));
+      others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list2) => list2.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs3 }) => ({ tokenHash: tokenHash2, tabs: tabs3 }));
   } catch {
   }
   const payload = { version: 1, tokenHash: own, tabs: tabs2, ...others.length && { others } };
@@ -64643,7 +64726,7 @@ function loadTabsState(token) {
   }
   if (!parsed || parsed.version !== 1) return null;
   const own = hashToken(token);
-  return parsed.tokenHash === own ? parsed.tabs : parsed.others?.find((list) => list.tokenHash === own)?.tabs ?? null;
+  return parsed.tokenHash === own ? parsed.tabs : parsed.others?.find((list2) => list2.tokenHash === own)?.tabs ?? null;
 }
 
 // ../packages/host/main/ipc/console.ts
@@ -65278,8 +65361,8 @@ function chatMenu(table) {
 }
 
 // ../packages/contracts/session-commands.ts
-function skillCommands(list) {
-  return list.map((r) => {
+function skillCommands(list2) {
+  return list2.map((r) => {
     const source = typeof r.source === "string" ? r.source : "user";
     const isPlugin = source.startsWith("plugin:");
     const pluginName = isPlugin ? source.slice("plugin:".length) : "";
@@ -66318,12 +66401,12 @@ init_host_compat();
 init_bridge_state();
 
 // ../packages/host/main/ipc/drafts.ts
-var import_node_crypto26 = require("node:crypto");
+var import_node_crypto27 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/draft-recovery.ts
-var import_node_crypto22 = require("node:crypto");
-var digest = (id) => (0, import_node_crypto22.createHash)("sha256").update(id).digest("base64url");
+var import_node_crypto23 = require("node:crypto");
+var digest = (id) => (0, import_node_crypto23.createHash)("sha256").update(id).digest("base64url");
 var ReturnMarker = class _ReturnMarker {
   constructor(hashes) {
     this.hashes = hashes;
@@ -66383,12 +66466,12 @@ var PendingReturns = class extends Map {
 // ../packages/host/draft-state.ts
 var import_node_fs48 = __toESM(require("node:fs"), 1);
 var import_node_path63 = __toESM(require("node:path"), 1);
-var import_node_crypto25 = require("node:crypto");
+var import_node_crypto26 = require("node:crypto");
 
 // ../packages/host/atomic-state.ts
 var import_node_fs46 = __toESM(require("node:fs"), 1);
 var import_node_path61 = __toESM(require("node:path"), 1);
-var import_node_crypto23 = require("node:crypto");
+var import_node_crypto24 = require("node:crypto");
 function syncDirectory2(directory) {
   if (process.platform === "win32" || !import_node_fs46.default.existsSync(directory)) return;
   const fd = import_node_fs46.default.openSync(directory, "r");
@@ -66399,7 +66482,7 @@ function syncDirectory2(directory) {
   }
 }
 function replaceState(file, data) {
-  const temp = file + "." + (0, import_node_crypto23.randomUUID)() + ".tmp";
+  const temp = file + "." + (0, import_node_crypto24.randomUUID)() + ".tmp";
   const fd = import_node_fs46.default.openSync(temp, "wx", 384);
   try {
     try {
@@ -66446,9 +66529,9 @@ function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
 }
 
 // ../packages/host/workspace-credentials.ts
-var import_node_crypto24 = require("node:crypto");
+var import_node_crypto25 = require("node:crypto");
 function workspaceScope(root, serverUrl, token) {
-  return (0, import_node_crypto24.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+  return (0, import_node_crypto25.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
 }
 
 // ../packages/host/draft-state.ts
@@ -66493,7 +66576,7 @@ var WorkspaceDrafts = class {
         const file = import_node_path63.default.join(this.manifests, hash + ".json");
         if (import_node_fs48.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
         const json = import_node_fs48.default.readFileSync(file, "utf8");
-        if ((0, import_node_crypto25.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
+        if ((0, import_node_crypto26.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
         attachments = value({ text: "", attachments: JSON.parse(json) }).attachments;
         loaded.set(hash, attachments);
         this.persisted.add(hash);
@@ -66550,7 +66633,7 @@ var WorkspaceDrafts = class {
     if (this.total("bytes") > MAX_STORE || this.total("physical") > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
   }
   fileName(id) {
-    return (0, import_node_crypto25.createHash)("sha256").update(id).digest("hex") + ".json";
+    return (0, import_node_crypto26.createHash)("sha256").update(id).digest("hex") + ".json";
   }
   total(kind, except) {
     let sum = 0;
@@ -66592,7 +66675,7 @@ var WorkspaceDrafts = class {
     let encoded = this.encoded.get(attachments);
     if (!encoded) {
       const json = JSON.stringify(attachments);
-      const hash = (0, import_node_crypto25.createHash)("sha256").update(json).digest("hex");
+      const hash = (0, import_node_crypto26.createHash)("sha256").update(json).digest("hex");
       encoded = { hash, json: this.persisted.has(hash) ? void 0 : json, bytes: Buffer.byteLength(json) };
       for (const item of attachments) Object.freeze(item);
       Object.freeze(attachments);
@@ -66667,7 +66750,7 @@ var WorkspaceDrafts = class {
     }
     import_node_fs48.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
     const file = import_node_path63.default.join(this.manifests, manifest.hash + ".json");
-    if (!import_node_fs48.default.existsSync(file) || (0, import_node_crypto25.createHash)("sha256").update(import_node_fs48.default.readFileSync(file)).digest("hex") !== manifest.hash)
+    if (!import_node_fs48.default.existsSync(file) || (0, import_node_crypto26.createHash)("sha256").update(import_node_fs48.default.readFileSync(file)).digest("hex") !== manifest.hash)
       replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
@@ -66848,7 +66931,7 @@ function sentSource(message, draft2) {
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft2) => (0, import_node_crypto26.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
+var draftDigest = (draft2) => (0, import_node_crypto27.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -66966,7 +67049,7 @@ var import_node_fs50 = __toESM(require("node:fs"), 1);
 var import_node_path65 = __toESM(require("node:path"), 1);
 
 // ../packages/host/presentation.ts
-var import_node_crypto27 = require("node:crypto");
+var import_node_crypto28 = require("node:crypto");
 
 // ../packages/host/restored-submissions.ts
 var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
@@ -67531,7 +67614,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest2 = (0, import_node_crypto27.createHash)("sha256").update(args[1]).digest("hex");
+      const digest2 = (0, import_node_crypto28.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest2) throw new Error("Submission identity already used for different text");
@@ -67636,7 +67719,7 @@ var WorkspacePresentation = class {
 };
 
 // ../packages/host/submission-state.ts
-var import_node_crypto28 = require("node:crypto");
+var import_node_crypto29 = require("node:crypto");
 var import_node_fs49 = __toESM(require("node:fs"), 1);
 var import_node_path64 = __toESM(require("node:path"), 1);
 var MAX_TEXT = 32 * 1024 * 1024;
@@ -67692,7 +67775,7 @@ var WorkspaceSubmissionState = class {
     if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
     const known = this.verified.get(receipt);
     if (known?.text === value2) return known.bytes === bytes && known.digest === digest2;
-    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto28.createHash)("sha256").update(value2).digest("hex")) return false;
+    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto29.createHash)("sha256").update(value2).digest("hex")) return false;
     this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
     return true;
   }
@@ -68266,9 +68349,9 @@ function resyncParts(tabId) {
 function catchUp(host, views, parts, sink) {
   const tabs2 = host.getTabManager();
   const send = sink ?? host.catchUpSink(views, parts.bracket?.syncId);
-  const list = parts.list || parts.bracket ? tabs2.tabListSnapshot() : void 0;
-  if (parts.bracket) send("workspace:snapshot-start", list.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
-  if (list) send("tab:list-changed", list.tabs, list.revision);
+  const list2 = parts.list || parts.bracket ? tabs2.tabListSnapshot() : void 0;
+  if (parts.bracket) send("workspace:snapshot-start", list2.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
+  if (list2) send("tab:list-changed", list2.tabs, list2.revision);
   if (parts.switched) {
     const { tabId, seq, generation: generation3 } = tabs2.activeSwitch();
     send("tab:switched", tabId, seq, generation3);
@@ -68482,9 +68565,9 @@ var DeferredReplies = class {
 init_human_interaction();
 
 // ../packages/host/invoke-diagnostics.ts
-var import_node_crypto29 = require("node:crypto");
-var key = (0, import_node_crypto29.randomBytes)(32);
-var boot = (0, import_node_crypto29.randomBytes)(8).toString("hex");
+var import_node_crypto30 = require("node:crypto");
+var key = (0, import_node_crypto30.randomBytes)(32);
+var boot = (0, import_node_crypto30.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -68505,7 +68588,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto29.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto30.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -69968,6 +70051,7 @@ var import_path35 = __toESM(require("path"), 1);
 var import_crypto9 = __toESM(require("crypto"), 1);
 init_host_compat();
 init_bridge_home();
+init_json_settings();
 var credentialsFile = () => claudeHome().credentials;
 var credsToChange = () => readJsonObject(credentialsFile());
 function readCreds() {
@@ -70652,11 +70736,11 @@ function report(ctx, state, kind, error) {
 }
 async function refreshCatalog(ctx, id, state, kind) {
   const current2 = begin(state, kind);
-  const list = (method, key2) => collectMcpList((name, params) => ctx.rpcRequest(id, name, params), method, key2).catch((error) => {
+  const list2 = (method, key2) => collectMcpList((name, params) => ctx.rpcRequest(id, name, params), method, key2).catch((error) => {
     if (kind !== "tools" && isUnknownMethod(error)) return [];
     throw error;
   });
-  const reads = kind !== "resources" ? [list(`${kind}/list`, kind)] : [list("resources/list", "resources"), list("resources/templates/list", "resourceTemplates")];
+  const reads = kind !== "resources" ? [list2(`${kind}/list`, kind)] : [list2("resources/list", "resources"), list2("resources/templates/list", "resourceTemplates")];
   const [main, templates] = await Promise.allSettled(reads);
   if (!current2() || state.status === "disconnected" || state.status === "error") return false;
   if (main?.status === "fulfilled") apply(state, kind, main.value);
@@ -72013,9 +72097,9 @@ var LazyTools = class {
 };
 
 // ../packages/host/main/mcp/plugin-bootstrap.ts
-var import_promises35 = __toESM(require("node:fs/promises"), 1);
+var import_promises34 = __toESM(require("node:fs/promises"), 1);
 var import_node_path68 = __toESM(require("node:path"), 1);
-var import_node_crypto30 = require("node:crypto");
+var import_node_crypto31 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
@@ -72027,17 +72111,17 @@ async function incompleteInstall(state) {
   if (!missing2 || !import_node_path68.default.isAbsolute(missing2)) return;
   const relative = import_node_path68.default.relative(modules, missing2);
   if (!relative || relative === ".." || relative.startsWith(".." + import_node_path68.default.sep) || import_node_path68.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises35.default.lstat(import_node_path68.default.join(root, file)).catch(() => null))?.isFile();
+  const regular = async (file) => (await import_promises34.default.lstat(import_node_path68.default.join(root, file)).catch(() => null))?.isFile();
   if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
-  if (!(await import_promises35.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  if (!(await import_promises34.default.lstat(modules).catch(() => null))?.isDirectory()) return;
   try {
-    await import_promises35.default.lstat(missing2);
+    await import_promises34.default.lstat(missing2);
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
   }
   try {
-    await import_promises35.default.lstat(import_node_path68.default.join(modules, ".package-lock.json"));
+    await import_promises34.default.lstat(import_node_path68.default.join(modules, ".package-lock.json"));
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
@@ -72052,8 +72136,8 @@ async function connectPluginStdio(ctx, id, signal) {
     if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
-    const backup = modules + ".incomplete-" + (0, import_node_crypto30.randomUUID)();
-    await import_promises35.default.rename(modules, backup);
+    const backup = modules + ".incomplete-" + (0, import_node_crypto31.randomUUID)();
+    await import_promises34.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path68.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
     teardownServer(state);
@@ -72141,9 +72225,9 @@ var ProjectConsent = class {
       if (this.asked.get(folder) === question) continue;
       if (this.asked.has(folder)) this.forget(folder);
       this.asked.set(folder, question);
-      const list = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
+      const list2 = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
       const project = `The project ${import_node_path69.default.basename(folder) || folder}`;
-      const text7 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list}`;
+      const text7 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list2}`;
       const whole = text7.length <= MAX_QUESTION;
       const shown = showOwnedNotice(
         ownerOf(folder),
@@ -72478,15 +72562,15 @@ var import_node_path71 = __toESM(require("node:path"), 1);
 init_enabled();
 
 // ../packages/host/main/mcp/project-scope.ts
-var import_node_crypto31 = require("node:crypto");
+var import_node_crypto32 = require("node:crypto");
 var import_node_fs52 = __toESM(require("node:fs"), 1);
 var import_node_path70 = __toESM(require("node:path"), 1);
 init_bridge_home();
-var isObject = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+var isObject2 = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
 async function readObject(file) {
   try {
     const parsed = JSON.parse(await import_node_fs52.default.promises.readFile(file, "utf-8"));
-    return isObject(parsed) ? parsed : void 0;
+    return isObject2(parsed) ? parsed : void 0;
   } catch {
     return void 0;
   }
@@ -72515,17 +72599,17 @@ async function repository(folders) {
   return { inside: folders.slice(0, 1) };
 }
 var names = (settings3, field) => {
-  const list = settings3?.[field];
-  return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
+  const list2 = settings3?.[field];
+  return Array.isArray(list2) ? list2.filter((name) => typeof name === "string") : [];
 };
 async function projectScope(folder, home, user2) {
   const folders = upwards(folder);
   const { inside: inside3, main } = await repository(folders);
   const projectFolder = inside3[inside3.length - 1];
-  const projects = new Map(Object.entries(isObject(home?.projects) ? home.projects : {}).map(([key2, value2]) => [sameFolder(key2), value2]));
+  const projects = new Map(Object.entries(isObject2(home?.projects) ? home.projects : {}).map(([key2, value2]) => [sameFolder(key2), value2]));
   const entryOf2 = (at2) => {
     const entry = projects.get(sameFolder(at2));
-    return isObject(entry) ? entry : void 0;
+    return isObject2(entry) ? entry : void 0;
   };
   const project = entryOf2(projectFolder) ?? (main ? entryOf2(main) : void 0);
   const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf2(at2)?.hasTrustDialogAccepted === true);
@@ -72535,17 +72619,17 @@ async function projectScope(folder, home, user2) {
   const everything = agreed.some((settings3) => settings3?.enableAllProjectMcpServers === true);
   const refused2 = new Set([user2, project, ...local].flatMap((settings3) => names(settings3, "disabledMcpjsonServers")));
   const found = /* @__PURE__ */ new Map();
-  const own = isObject(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, claudeHome().connectors) : [];
+  const own = isObject2(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, claudeHome().connectors) : [];
   for (const config of own) {
     found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path70.default.basename(projectFolder)}` });
   }
   const files3 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path70.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path70.default.join(at2, ".mcp.json")) })));
   for (const { at: at2, file, parsed } of files3) {
     if (!parsed) continue;
-    const entries2 = isObject(parsed.mcpServers) ? parsed.mcpServers : parsed;
+    const entries2 = isObject2(parsed.mcpServers) ? parsed.mcpServers : parsed;
     for (const config of parseMcpJson(parsed, file)) {
       if (found.has(config.name) || refused2.has(config.name)) continue;
-      const key2 = (0, import_node_crypto31.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries2[config.name]])).digest("hex");
+      const key2 = (0, import_node_crypto32.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries2[config.name]])).digest("hex");
       found.set(config.name, {
         ...config,
         sourceType: "project",
@@ -72608,7 +72692,7 @@ function newServerState(config) {
 }
 
 // ../packages/host/main/mcp/content-catalog.ts
-var import_node_crypto32 = require("node:crypto");
+var import_node_crypto33 = require("node:crypto");
 function toolScopePart(value2) {
   return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
 }
@@ -72619,7 +72703,7 @@ function exposedToolName(state, raw, shared2) {
   const name = primaryToolName(state, raw);
   if (!shared2?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
   const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
-  const key2 = (0, import_node_crypto32.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  const key2 = (0, import_node_crypto33.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
   return `connector_${scope}_${key2}__${name}`;
 }
 function primaryToolName(state, raw) {
@@ -73701,7 +73785,7 @@ var BridgeHost2 = class extends BridgeHost {
   cmdSendMessage(text7, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.getTabManager().acts.submitText(a.id, text7, (0, import_node_crypto33.randomUUID)());
+    return this.getTabManager().acts.submitText(a.id, text7, (0, import_node_crypto34.randomUUID)());
   }
   cmdChangeModel(model, engine, expectedTabId) {
     const a = this.activeConn(expectedTabId);
@@ -74955,13 +75039,13 @@ function activate(context3) {
         const pages = vscode9.Uri.joinPath(context3.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
         let loads = 0;
-        const load = () => {
+        const load2 = () => {
           const html = loadWebviewHtml(context3.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
         };
-        load();
+        load2();
         const webview = view.webview;
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load });
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load2 });
         const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
