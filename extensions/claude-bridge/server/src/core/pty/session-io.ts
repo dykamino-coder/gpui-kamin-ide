@@ -38,9 +38,6 @@ export function resendSessionTitle(session: PtySession): void {
   if (!session.sessionTitle) return
   sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
 }
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
 import {
   OUTPUT_DEBOUNCE_MS,
   OUTPUT_MAX_WAIT_MS,
@@ -71,10 +68,6 @@ const INPUT_EMIT_INTERVAL = 2000
 export function clearInputThrottle(sessionId: string): void {
   lastInputEmit.delete(sessionId)
 }
-
-// ---------------------------------------------------------------------------
-// Send helper (shared)
-// ---------------------------------------------------------------------------
 
 // Hard cap on a single connection's outbound buffer. A stalled or slow client
 // (dead socket not yet detected, or a genuinely slow link) would otherwise let
@@ -137,10 +130,6 @@ export const REPLAY_HIGH_WATER = 4 * 1024 * 1024
 export function socketWritable(ws: WS): boolean {
   return ws.readyState === 1 && (ws.bufferedAmount ?? 0) <= REPLAY_HIGH_WATER
 }
-
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
 
 /**
  * Write PTY stdin data.
@@ -348,10 +337,6 @@ export function resizeSessionTerminal(session: PtySession, cols: number, rows: n
   sessionPolicyChanged(session.id)
 }
 
-// ---------------------------------------------------------------------------
-// Startup auto-responder
-// ---------------------------------------------------------------------------
-
 /**
  * Auto-respond to interactive startup prompts.
  * Watches PTY output for known prompts and sends Enter/selection.
@@ -397,7 +382,7 @@ export function attachOutputDebounce(session: PtySession): void {
     endFlow()
     flowWs = ws
     flow = new OutputFlow({
-      buffered: () => ws.bufferedAmount ?? 0,
+      buffered: () => (ws.bufferedAmount ?? 0) + (held ? outputBuffer.length : 0),
       onWritable: (listener) => onSocketWritable(ws, listener),
       pause: () => pty.pause(),
       resume: () => {
@@ -423,6 +408,24 @@ export function attachOutputDebounce(session: PtySession): void {
     }
   }
 
+  function add(data: string) {
+    // Held output cannot make room by being sent: it is cut into frames after.
+    const limit = held ? Infinity : OUTPUT_BATCH_MAX_CHARS
+    for (let offset = 0; offset < data.length;) {
+      if (outputBuffer.length >= limit) flush()
+      let end = Math.min(data.length, offset + limit - outputBuffer.length)
+      // Keep a surrogate pair together when splitting a large chunk.
+      if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]!)) end--
+      if (end === offset) {
+        flush()
+        continue
+      }
+      outputBuffer += data.slice(offset, end)
+      offset = end
+    }
+    if (held) flowFor(session.ws).settle()
+  }
+
   function reset() {
     outputBuffer = ''
     flush()
@@ -433,7 +436,12 @@ export function attachOutputDebounce(session: PtySession): void {
     reset,
     hold(on: boolean) {
       held = on
-      if (!on) flush()
+      if (on) return
+      const kept = outputBuffer
+      outputBuffer = ''
+      add(kept)
+      flush()
+      flow?.settle()
     },
     unsent: () => outputBuffer.length,
     taken(total: unknown) {
@@ -639,18 +647,7 @@ export function attachOutputDebounce(session: PtySession): void {
         reset()
         return
       }
-      for (let offset = 0; offset < data.length;) {
-        if (outputBuffer.length >= OUTPUT_BATCH_MAX_CHARS) flush()
-        let end = Math.min(data.length, offset + OUTPUT_BATCH_MAX_CHARS - outputBuffer.length)
-        // Keep a surrogate pair together when splitting a large chunk.
-        if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]!)) end--
-        if (end === offset) {
-          flush()
-          continue
-        }
-        outputBuffer += data.slice(offset, end)
-        offset = end
-      }
+      add(data)
       if (trailTimer) clearTimeout(trailTimer)
       trailTimer = setTimeout(flush, OUTPUT_DEBOUNCE_MS)
       if (!maxTimer) {

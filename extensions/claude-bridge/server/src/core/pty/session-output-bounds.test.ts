@@ -151,3 +151,23 @@ it('bounds a console that writes without line breaks', () => {
   expect(session.outputBufferBytes).toBeLessThan(650_000)
   expect(session.outputBuffer.join('\n').endsWith(chunk)).toBe(true)
 })
+
+// The console is held while agy is asked about a sign-in link. A full batch
+// that could not be sent never made room: the loop did not end and the whole
+// server stopped. On that code this test does not finish.
+it('keeps output of any size while the console is held and sends it in frames after', () => {
+  const output = Array.from({ length: 4000 }, (_, i) => `row ${i} 😀`).join('\n')
+  emit('before ')
+  session.outputDebounce!.hold(true)
+  for (let i = 0; i < output.length; i += 5000) emit(output.slice(i, i + 5000))
+  vi.advanceTimersByTime(1000)
+  expect(ws.send).not.toHaveBeenCalled()
+  expect(session.outputDebounce!.unsent()).toBe('before '.length + output.length)
+  session.outputDebounce!.hold(false)
+  emit(' after')
+  vi.advanceTimersByTime(32)
+  const frames = ws.send.mock.calls.map(([raw]) => JSON.parse(raw) as { data: string; total: number })
+  expect(frames.map((frame) => frame.data).join('')).toBe(`before ${output} after`)
+  expect(Math.max(...frames.map((frame) => frame.data.length))).toBeLessThanOrEqual(8192)
+  expect(frames.at(-1)!.total).toBe(`before ${output} after`.length)
+})
