@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { bridgeHome } from '../bridge-home'
 import { readOwn, writeOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
-import { movedPaths, neededBy } from './moved-paths'
+import { ledInto, movedPaths } from './moved-paths'
 
 const changeSettings = (change: (settings: Json) => void): void => {
   const settings = readOwn('settings')
@@ -65,7 +65,7 @@ function findHooks({ mark, taken }: Context, theirs: Json): Found[] {
       kind: 'hook', id, theirs: id,
       name: hook.matcher ? `${hook.event} · ${hook.matcher}` : hook.event,
       description: whatRuns(hook.handler),
-      needs: neededBy(hook.handler),
+      ...ledInto(hook.handler),
       off: theirs.disableAllHooks === true || undefined,
       ours: own.has(id) ? id : kept && own.has(kept.ours) ? kept.ours : before?.ours,
       was: before?.id,
@@ -111,7 +111,7 @@ function findValue({ mark }: Context, theirs: Json, id: string, name: string, de
   if (value === undefined || value === false) return []
   const own = readOwn('settings')[id]
   return [{
-    kind: 'setting', id, name, description, needs: neededBy(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
+    kind: 'setting', id, name, description, ...ledInto(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
     take() {
       const moved = movedPaths(value)
       changeSettings((settings) => { settings[id] = moved })

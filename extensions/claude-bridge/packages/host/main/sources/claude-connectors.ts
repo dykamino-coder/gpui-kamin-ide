@@ -6,7 +6,7 @@ import path from 'node:path'
 import { resolveEnvVars } from '../mcp/discovery'
 import { readOwn, writeOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
-import { movedPaths, neededBy } from './moved-paths'
+import { ledInto, movedPaths } from './moved-paths'
 
 export interface ClaudeFiles { settings: Json; connectors: Json; credentials: Json }
 
@@ -65,7 +65,7 @@ function oneConnector({ mark }: Context, signIns: SignIn[], name: string, entry:
   return {
     kind: 'connector', id: folder === undefined ? name : `${folder}/${name}`, name,
     description: folder === undefined ? String(runs) : `${runs} — for ${path.basename(folder)}`,
-    needs: neededBy(entry),
+    ...ledInto(entry),
     off: entry.disabled === true || undefined,
     signInAgain: (signIn.length > 0 && !signIn.some(({ mine }) => mine)) || undefined,
     theirs: mark(entry),

@@ -4,19 +4,23 @@ import path from 'node:path'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { listSource } from './transfer'
 
-/** A person's home folder that lives as long as one test. */
+/** A person's home folder that lives as long as one test. There is a space in
+ *  it, as in the name of many people. */
 export function testHome() {
+  let folder = ''
   let root = ''
   const at = (file: string) => path.join(root, file)
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sources-'))
+    folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sources-')))
+    root = path.join(folder, 'Ivan Petrov')
+    fs.mkdirSync(root)
     vi.spyOn(os, 'homedir').mockReturnValue(root)
     vi.stubEnv('KBRIDGE_HOME', '')
   })
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
-    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(folder, { recursive: true, force: true })
   })
   return {
     at,

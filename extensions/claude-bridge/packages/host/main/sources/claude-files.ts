@@ -8,7 +8,7 @@ import { commandFiles, presentOr } from '../components/folders'
 import { firstBodyLine, frontmatterFields } from '../frontmatter'
 import { skipComponentDirectory } from '../sync/component-resources'
 import type { Context, Found } from './found'
-import { copyTree, fingerprintTree } from './tree'
+import { copyTree, readTree } from './tree'
 
 interface Place { kind: SourceItemKind; id: string; from: string; to: string; about: string[] }
 
@@ -59,13 +59,14 @@ export async function findFiles({ mark }: Context, unreadable: (file: string, er
   // One after another: the list is opened by hand, and a skill may be large.
   for (const { kind, id, from, to, about } of places) {
     try {
+      const { print: theirPrint, leadsBack } = await readTree(from, mark)
       found.push({
         kind, id, name: kind === 'instructions' ? id : id.replace(/\.md$/i, ''), description: await describe(about),
-        theirs: await fingerprintTree(from, mark),
-        ours: fs.existsSync(to) ? await fingerprintTree(to, mark) : undefined,
+        theirs: theirPrint, leadsBack,
+        ours: fs.existsSync(to) ? (await readTree(to, mark)).print : undefined,
         async take() {
           await copyTree(from, to)
-          return fingerprintTree(to, mark)
+          return (await readTree(to, mark)).print
         },
       })
     } catch (error) {
