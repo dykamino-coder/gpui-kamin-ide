@@ -12,7 +12,7 @@ import { lspEvidence } from '../acceptance/lsp-evidence.mjs'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 
 async function installPeer({ root, home }) {
-  const plugin = path.join(home, '.claude', 'plugins', 'cache', 'fixture')
+  const plugin = path.join(home, '.kbridge', 'plugins', 'cache', 'fixture')
   await mkdir(path.join(plugin, '.claude-plugin'), { recursive: true })
   await copyFile(new URL('./fixtures/lsp-server.cjs', import.meta.url), path.join(plugin, 'server.cjs'))
   const json = (file, value) => writeFile(file, JSON.stringify(value))
@@ -21,9 +21,9 @@ async function installPeer({ root, home }) {
       extensionToLanguage: { '.proof': 'plaintext' },
       env: { BRIDGEWEB_LSP_TRACE: path.join(root, 'lsp-trace.jsonl') }, restartOnCrash: false },
   } })
-  await json(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2,
+  await json(path.join(home, '.kbridge', 'plugins', 'installed_plugins.json'), { version: 2,
     plugins: { 'fixture@local': [{ installPath: plugin }] } })
-  await json(path.join(home, '.claude', 'settings.json'), { enabledPlugins: { 'fixture@local': true } })
+  await json(path.join(home, '.kbridge', 'settings.json'), { enabledPlugins: { 'fixture@local': true } })
 }
 
 async function eventually(read, assertion, label) {

@@ -49,7 +49,7 @@ export function expandHome(value: string): string {
 /** Parse a .mcp.json file into ExternalMcpServerConfig entries. When the
  *  source is a plugin (pluginId = `name@marketplace`), also resolves
  *  `${user_config.KEY}` refs using the saved plugin options from
- *  `settings.json:pluginConfigs` + `.credentials.json:pluginSecrets`. */
+ *  `settings.json:pluginConfigs` + `credentials.json:pluginSecrets`. */
 export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pluginId?: string): ExternalMcpServerConfig[] {
   const configs: ExternalMcpServerConfig[] = []
 
@@ -70,7 +70,7 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
   // CLAUDE_PLUGIN_DATA / ROOT next for the same reason. Tilde is last so
   // paths that come out of an env var expansion also get expanded.
   const userConfig = pluginId ? loadPluginOptions(pluginId) : null
-  // Mirror CLI's `getPluginDataDir`: ~/.claude/plugins/data/<sanitizedId>/
+  // Mirror CLI's `getPluginDataDir`: ~/.kbridge/plugins/data/<sanitizedId>/
   // (sanitized: non-alnum/`-`/`_` → `-`). Created lazily on first access
   // so the dir exists before subprocesses try to write to it.
   const dataDir = pluginId ? pluginDataDir(pluginId) : null
@@ -168,7 +168,7 @@ async function loadMarketplaceDescriptionsAsync(): Promise<Map<string, string>> 
 
 // Discover MCP servers declared by installed+enabled plugins.
 //
-// Source of truth is `~/.claude/plugins/installed_plugins.json` →
+// Source of truth is `~/.kbridge/plugins/installed_plugins.json` →
 // `entry.installPath`. We do NOT walk `marketplaces/<m>/external_plugins/`
 // or `marketplaces/<m>/plugins/mcp/` anymore — different CLI versions
 // lay plugins out differently (current versions use `plugins/cache/<m>/<p>/<version>/`),

@@ -1,11 +1,12 @@
 // The JSON files Bridge keeps for itself in its own folder. Of one that cannot
-// be read the person is told, and a change keeps it aside (SettingsFile).
+// be read the person is told, and a change keeps it aside (SettingsFile), except
+// for the settings: a new file would no longer say that hooks are missing.
 import path from 'path'
 import { bridgeHome } from './bridge-home'
 import { SettingsFile } from './settings-file'
 
 const LOST = {
-  settings: 'Turn plugins on or off, set their options and add your hooks again.',
+  settings: 'Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.',
   credentials: 'Enter the secrets of your plugins again.',
   installedPlugins: 'Install again the plugins you added in Bridge.',
   knownMarketplaces: 'Add again the marketplaces you added in Bridge.',
@@ -19,7 +20,7 @@ const files = new Map<string, SettingsFile>()
 function ownFile(name: OwnFile): SettingsFile {
   const file = bridgeHome()[name]
   let kept = files.get(file)
-  if (!kept) files.set(file, kept = new SettingsFile(file, LOST[name]))
+  if (!kept) files.set(file, kept = new SettingsFile(file, LOST[name], name !== 'settings'))
   return kept
 }
 

@@ -114,7 +114,7 @@ describe('cold MCP startup', () => {
       user: { type: 'http', url: '${MCP_FIXTURE_ORIGIN}/user' },
       disabled: { type: 'http', url: '${MCP_FIXTURE_ORIGIN}/hidden', disabled: true },
     } })
-    await json('.claude/plugins/installed_plugins.json', { version: 2, plugins: {
+    await json('.kbridge/plugins/installed_plugins.json', { version: 2, plugins: {
       'sample@fixture': [{ scope: 'user', installPath: path.join(home, 'installed') }],
       'other@fixture': [{ scope: 'project', projectPath: path.join(home, 'other-project'), installPath: path.join(home, 'other-plugin') }],
     } })

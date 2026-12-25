@@ -1250,12 +1250,14 @@ var init_settings_file = __esm({
     init_durable_file();
     SettingsFile = class {
       /** `lost`: what the user has to do again, in a sentence of its own. */
-      constructor(file, lost) {
+      constructor(file, lost, replaceable = true) {
         this.file = file;
         this.lost = lost;
+        this.replaceable = replaceable;
       }
       file;
       lost;
+      replaceable;
       /** What the last read could not read. */
       inTheWay = false;
       told = false;
@@ -1272,7 +1274,7 @@ var init_settings_file = __esm({
           if (!this.told) {
             this.told = true;
             console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`);
-            void tell(`Bridge could not read ${import_path3.default.basename(this.file)}. ${this.lost} The next change keeps the old file beside the new one.`).catch(() => {
+            void tell(`Bridge could not read ${import_path3.default.basename(this.file)}. ${this.lost}${this.replaceable ? " The next change keeps the old file beside the new one." : ""}`).catch(() => {
             });
           }
           return "unreadable";
@@ -1280,6 +1282,7 @@ var init_settings_file = __esm({
       }
       /** Throws when the file did not reach the disk. */
       save(value2) {
+        if (!this.replaceable && this.read() === "unreadable") throw new Error(`mend or delete ${this.file} first`);
         if (this.inTheWay && import_fs2.default.existsSync(this.file) && !keepUnreadable(this.file))
           throw new Error("the unreadable file could not be moved aside");
         this.inTheWay = false;
@@ -1303,7 +1306,7 @@ var init_settings_file = __esm({
 function ownFile(name) {
   const file = bridgeHome()[name];
   let kept2 = files.get(file);
-  if (!kept2) files.set(file, kept2 = new SettingsFile(file, LOST[name]));
+  if (!kept2) files.set(file, kept2 = new SettingsFile(file, LOST[name], name !== "settings"));
   return kept2;
 }
 function readOwn(name) {
@@ -1326,7 +1329,7 @@ var init_own_files = __esm({
     init_bridge_home();
     init_settings_file();
     LOST = {
-      settings: "Turn plugins on or off, set their options and add your hooks again.",
+      settings: "Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.",
       credentials: "Enter the secrets of your plugins again.",
       installedPlugins: "Install again the plugins you added in Bridge.",
       knownMarketplaces: "Add again the marketplaces you added in Bridge.",
@@ -60801,7 +60804,7 @@ function explainHomeSyncOnce(base) {
   if (settings3.noticeShown || !bound) return;
   saveHomeSyncSettings({ ...settings3, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
-  const text7 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
+  const text7 = `Bridge uploads your ~/.kbridge folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
   void notices().then((window10) => window10.showInformationMessage(text7)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
@@ -60810,7 +60813,7 @@ function reportSyncFailure(base, error) {
   for (const [text7, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text7);
   if (reported.has(error)) return;
   reported.set(error, now);
-  void notices().then((window10) => window10.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  void notices().then((window10) => window10.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)).catch(() => {
   });
 }
 

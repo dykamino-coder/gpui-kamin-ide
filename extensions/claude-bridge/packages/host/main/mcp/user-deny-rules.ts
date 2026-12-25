@@ -1,5 +1,5 @@
 // Enforces Claude Code `permissions.deny` rules from user/project settings
-// (`~/.claude/settings.json`, `<cwd>/.claude/settings.json`,
+// (`~/.kbridge/settings.json`, `<cwd>/.claude/settings.json`,
 // `<cwd>/.claude/settings.local.json`) on Bridge tool calls for every engine,
 // including in `bypassPermissions` mode.
 //

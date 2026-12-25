@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Customize → Synced data: the upload of ~/.claude can be turned off as a
+// Customize → Synced data: the upload of ~/.kbridge can be turned off as a
 // whole or per category, and the panel shows where the files go.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'

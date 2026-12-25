@@ -202,7 +202,8 @@ Listing, renaming, reading and writing are available through
 
 These groups manage what the agent can use in this workspace. Every member was
 run against a workspace host without a window with the packaged client; state
-lives in the workspace (`.claude/` of the project and of the host user), so the
+lives in the workspace (`.claude/` of the project and `.kbridge/` of the host
+user; the host user's `.claude/` is only a source to bring from), so the
 embedding deployment decides what persists by what it mounts.
 
 - **MCP servers** are run by the workspace host. `addServer` takes

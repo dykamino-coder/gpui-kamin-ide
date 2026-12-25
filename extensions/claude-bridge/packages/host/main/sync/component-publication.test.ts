@@ -37,12 +37,12 @@ function home() {
       return new Response('{}')
     }),
   )
-  const claude = path.join(root, '.claude')
+  const claude = path.join(root, '.kbridge')
   const write = (relative: string, text: string | Buffer) => {
     fs.mkdirSync(path.dirname(path.join(claude, relative)), { recursive: true })
     fs.writeFileSync(path.join(claude, relative), text)
   }
-  write('settings.json', '{"model":"x"}')
+  write('settings.json', '{"statusLine":"x","model":"stays here"}')
   write('CLAUDE.md', 'MEMORY')
   write('commands/cmd.md', 'COMMAND')
   write('skills/good/SKILL.md', 'GOOD')
@@ -95,7 +95,7 @@ it.each(Object.keys(FAILURES))('publishes everything else when one component fai
   const reads = failure === 'entry limit' ? vi.spyOn(fs.promises, 'open') : undefined
   expect((await syncUserData('ws://test', 'token')).ok).toBe(true)
   const body = JSON.parse(bodies.at(-1)!)
-  expect(body.settings).toBe('{"model":"x"}')
+  expect(body.settings).toBe('{"statusLine":"x"}')
   expect(body.claudeMd).toBe('MEMORY')
   expect(body.commands['cmd.md']).toContain('COMMAND')
   expect(body.skills['good/SKILL.md']).toContain('GOOD')
@@ -229,7 +229,7 @@ it('counts JSON escaping before upload without splitting resource sets or losing
   const raw = bodies[0]!
   expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(SYNC_MAX_BODY_BYTES)
   const body = JSON.parse(raw)
-  expect(body.settings).toBe('{"model":"x"}')
+  expect(body.settings).toBe('{"statusLine":"x"}')
   expect(body.skills['b/SKILL.md']).toBeDefined()
   expect(body.skills['good/ref.md']).toBe('REF')
   for (let i = 0; i < 3; i++) {

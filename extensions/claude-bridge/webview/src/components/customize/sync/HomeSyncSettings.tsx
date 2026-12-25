@@ -1,4 +1,4 @@
-// What this client uploads of ~/.claude and each project's .claude
+// What this client uploads of ~/.kbridge and each project's .claude
 // (packages/host/main/sync/home-sync-control.ts): the whole upload and each
 // category. Turning it off also removes the server's earlier copy.
 import type { JSX } from 'preact'
@@ -38,7 +38,7 @@ export function HomeSyncSettings({ onChanged }: { onChanged: () => void }): JSX.
         checked={view.enabled}
         disabled={busy}
         onChange={enabled => change({ enabled })}
-        label={`Upload ~/.claude and project .claude folders to ${where}`}
+        label={`Upload ~/.kbridge and project .claude folders to ${where}`}
         description={view.enabled
           ? 'Sent when a chat connects, so the server-side engine uses your agents, skills and settings.'
           : view.error ? 'Nothing is sent.' : 'Nothing is sent, and the server keeps no earlier copy.'}

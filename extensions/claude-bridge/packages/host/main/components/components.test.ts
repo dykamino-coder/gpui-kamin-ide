@@ -17,7 +17,7 @@ function put(relative: string, content: unknown): void {
 
 /** One installed plugin, `kit@local`, with these files. */
 function plugin(files: Record<string, unknown>): void {
-  put('.claude/plugins/installed_plugins.json', {
+  put('.kbridge/plugins/installed_plugins.json', {
     version: 2,
     plugins: { 'kit@local': [{ scope: 'user', installPath: path.join(root, 'kit') }] },
   })

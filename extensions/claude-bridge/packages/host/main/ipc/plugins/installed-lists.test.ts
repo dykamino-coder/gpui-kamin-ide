@@ -18,7 +18,7 @@ const put = (file: string, value: unknown) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
 }
-const registry = (value: unknown) => put(path.join(home, '.claude/plugins/installed_plugins.json'), value)
+const registry = (value: unknown) => put(path.join(home, '.kbridge/plugins/installed_plugins.json'), value)
 const call = async (name: string, ...args: unknown[]) => handlers.get(name)!({ sender: { send() {} } }, ...args)
 
 beforeEach(() => {
@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.spyOn(os, 'homedir').mockReturnValue(home)
   market = path.join(home, 'market')
   cache = path.join(home, 'cache')
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), { shop: { installLocation: market } })
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), { shop: { installLocation: market } })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
     name: 'shop', plugins: ['lint', 'other'].map(name => ({ name, source: './plugins/' + name })),
   })
@@ -79,9 +79,9 @@ it.each([
   ['plugins:list-installed', undefined],
 ])('%s lets other work run between plugins and reads the marketplace file once', async (channel, argument) => {
   const names = Array.from({ length: 5 }, (_, index) => `p${index}`)
-  const market = path.join(home, '.claude/plugins/marketplaces/shop')
+  const market = path.join(home, '.kbridge/plugins/marketplaces/shop')
   const file = path.join(market, '.claude-plugin/marketplace.json')
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), { shop: { installLocation: market } })
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), { shop: { installLocation: market } })
   put(file, { name: 'shop', plugins: names.map(name => ({ name, source: './plugins/' + name, lspServers: { ts: {} } })) })
   for (const name of names) put(path.join(market, 'plugins', name, '.claude-plugin/plugin.json'), { name })
   registry({ version: 2, plugins: Object.fromEntries(names.map(name =>

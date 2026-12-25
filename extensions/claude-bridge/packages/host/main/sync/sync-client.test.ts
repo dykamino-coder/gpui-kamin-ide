@@ -32,15 +32,16 @@ it('publishes edits, renames and deletion before use even inside the ordinary sy
       return new Response('{}')
     }),
   )
-  for (const base of [root, cwd]) {
-    fs.mkdirSync(path.join(base, '.claude/commands'), { recursive: true })
-    fs.writeFileSync(path.join(base, '.claude/commands/before.md'), 'BEFORE')
+  const folders = [path.join(root, '.kbridge/commands'), path.join(cwd, '.claude/commands')]
+  for (const folder of folders) {
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'before.md'), 'BEFORE')
   }
   await syncUserData('ws://test', root)
   await syncProjectData('ws://test', root, cwd)
-  for (const base of [root, cwd]) {
-    fs.renameSync(path.join(base, '.claude/commands/before.md'), path.join(base, '.claude/commands/after.md'))
-    fs.writeFileSync(path.join(base, '.claude/commands/after.md'), 'AFTER')
+  for (const folder of folders) {
+    fs.renameSync(path.join(folder, 'before.md'), path.join(folder, 'after.md'))
+    fs.writeFileSync(path.join(folder, 'after.md'), 'AFTER')
   }
   await refreshComponents('ws://test', root, cwd)
   expect(uploads).toHaveLength(4)
@@ -49,7 +50,7 @@ it('publishes edits, renames and deletion before use even inside the ordinary sy
     expect(upload.body.commands['after.md']).toContain('AFTER')
     expect(Object.keys(upload.body.componentSources)).toContain('commands/after.md')
   }
-  for (const base of [root, cwd]) fs.unlinkSync(path.join(base, '.claude/commands/after.md'))
+  for (const folder of folders) fs.unlinkSync(path.join(folder, 'after.md'))
   await refreshComponents('ws://test', root, cwd)
   expect(uploads).toHaveLength(6)
   for (const upload of uploads.slice(4)) expect(upload.body.commands).toEqual({})
@@ -107,7 +108,7 @@ it('ordinary sync joins forced publication instead of racing it with an older up
 it('collects fresh files once for all refreshes arriving during an older upload', async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-refresh-order-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
-  const file = path.join(root, '.claude/skills/check/SKILL.md')
+  const file = path.join(root, '.kbridge/skills/check/SKILL.md')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, 'before')
   const uploaded: string[] = []
@@ -147,7 +148,7 @@ it('bounds parallel work across a wide tree of nested commands and retains all p
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   const files = Array.from({ length: 96 }, (_, i) => 'group-' + i + '/sub/test.md')
   for (const file of files) {
-    const full = path.join(root, '.claude/commands', file)
+    const full = path.join(root, '.kbridge/commands', file)
     fs.mkdirSync(path.dirname(full), { recursive: true })
     fs.writeFileSync(full, 'body')
   }
@@ -164,7 +165,7 @@ it('bounds parallel work across a wide tree of nested commands and retains all p
       active--
     }
   })
-  const result = await readEntrypointMd(path.join(root, '.claude/commands'), 'commands')
+  const result = await readEntrypointMd(path.join(root, '.kbridge/commands'), 'commands')
   expect(Object.keys(result).sort()).toEqual(files.sort())
   expect(peak).toBeGreaterThan(0)
   expect(peak).toBeLessThanOrEqual(16)
@@ -173,7 +174,7 @@ it('bounds parallel work across a wide tree of nested commands and retains all p
 it('sends byte-identical file maps when disk operations finish in opposite orders', async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-refresh-order-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
-  const commands = path.join(root, '.claude/commands')
+  const commands = path.join(root, '.kbridge/commands')
   fs.mkdirSync(commands, { recursive: true })
   for (const file of ['a.md', 'z.md']) fs.writeFileSync(path.join(commands, file), file)
   const uploads: string[] = []
@@ -202,7 +203,7 @@ it('sends byte-identical file maps when disk operations finish in opposite order
 it('publishes a linked skill with its text resources, but not what is linked inside it', async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-linked-skill-'))
   const installed = path.join(root, '.agents/skills/linked')
-  const skills = path.join(root, '.claude/skills')
+  const skills = path.join(root, '.kbridge/skills')
   fs.mkdirSync(path.join(installed, 'references'), { recursive: true })
   fs.mkdirSync(path.join(root, 'outside'))
   fs.mkdirSync(skills, { recursive: true })

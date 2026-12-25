@@ -137,7 +137,7 @@ describe('plugins of a project', () => {
     return at(folder)
   }
   const installed = (...entries: unknown[]) =>
-    write(at('home', '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'kit@shop': entries } })
+    write(at('home', '.kbridge', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'kit@shop': entries } })
 
   it('starts the connector of a plugin installed for the project, for its chats alone', async () => {
     installed({ scope: 'project', projectPath: at('repo'), installPath: plugin('kit-1', 'own') })

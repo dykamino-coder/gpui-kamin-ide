@@ -160,10 +160,10 @@ it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', 
 
 it('lists the hooks of both project settings files', async () => {
   const cwd = path.join(root, 'project')
-  fs.mkdirSync(path.join(cwd, '.kbridge'), { recursive: true })
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true })
   for (const file of ['settings.json', 'settings.local.json']) {
     const hooks = { Stop: [{ hooks: [{ type: 'command', command: file }] }] }
-    fs.writeFileSync(path.join(cwd, '.kbridge', file), JSON.stringify({ hooks }))
+    fs.writeFileSync(path.join(cwd, '.claude', file), JSON.stringify({ hooks }))
   }
   const { hooks } = await invoke('list-all', cwd)
   expect(hooks.map((item: any) => [item.handler.command, item.source.kind])).toEqual([

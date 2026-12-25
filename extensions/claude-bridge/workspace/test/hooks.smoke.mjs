@@ -15,13 +15,13 @@ async function prepare({ root, home }) {
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, JSON.stringify(data))
   }
-  const plugin = path.join(home, '.claude/plugins/cache/example')
+  const plugin = path.join(home, '.kbridge/plugins/cache/example')
   const hooks = { Stop: [{ hooks: [handler] }] }
   await put(path.join(plugin, '.claude-plugin/plugin.json'), { name: 'example', hooks })
-  await put(path.join(home, '.claude/plugins/installed_plugins.json'), {
+  await put(path.join(home, '.kbridge/plugins/installed_plugins.json'), {
     version: 2, plugins: { [pluginId]: [{ installPath: plugin }] },
   })
-  await put(path.join(home, '.claude/settings.json'), { enabledPlugins: { [pluginId]: true } })
+  await put(path.join(home, '.kbridge/settings.json'), { enabledPlugins: { [pluginId]: true } })
   await put(path.join(root, '.claude/settings.json'), { hooks })
 }
 
@@ -88,7 +88,7 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     assert.equal((await call('hooksDelete', 'Stop', 0, 0)).ok, true)
     assert.equal((await call('hooksSave', { ...draft, index })).ok, false)
     assert.deepEqual((await call('hooksList')).hooks, {})
-    const stored = JSON.parse(await readFile(path.join(cwd, 'home/.claude/settings.json'), 'utf8'))
+    const stored = JSON.parse(await readFile(path.join(cwd, 'home/.kbridge/settings.json'), 'utf8'))
     assert.deepEqual(stored.enabledPlugins, { [pluginId]: true })
   })
   await evidence.prove('local', async () => {

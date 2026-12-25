@@ -1,4 +1,4 @@
-// The user's choice about the upload of ~/.claude holds on every upload path
+// The user's choice about the upload of ~/.kbridge holds on every upload path
 // (user and project scope), and the user is told what is sent, where, and
 // when it fails.
 import fs from 'node:fs'
@@ -39,11 +39,11 @@ const store: HomeSyncStore & { get: () => { serverUrl: string; token: string } }
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-home-sync-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
-  for (const base of [root, path.join(root, 'project')]) {
+  for (const base of [path.join(root, '.kbridge'), path.join(root, 'project/.claude')]) {
     for (const [file, text] of [['agents/a.md', 'agent'], ['commands/c.md', 'command'], ['rules/r.md', 'rule'],
       ['skills/s/SKILL.md', 'skill'], ['CLAUDE.md', 'instructions'], ['settings.json', '{}']]) {
-      fs.mkdirSync(path.dirname(path.join(base, '.claude', file)), { recursive: true })
-      fs.writeFileSync(path.join(base, '.claude', file), text)
+      fs.mkdirSync(path.dirname(path.join(base, file)), { recursive: true })
+      fs.writeFileSync(path.join(base, file), text)
     }
   }
   saved = {}

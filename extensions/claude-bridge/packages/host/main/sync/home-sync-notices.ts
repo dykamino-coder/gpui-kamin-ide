@@ -1,4 +1,4 @@
-// What the user is told about the upload of `~/.claude`: once, before the
+// What the user is told about the upload of `~/.kbridge`: once, before the
 // first upload goes out, what is sent, where, and where to turn it off (a plain
 // notice: in the browser host a notice with buttons is a modal dialog); and
 // every failure, in the IDE's notices (at most once per message every few
@@ -33,7 +33,7 @@ export function explainHomeSyncOnce(base: string): void {
   if (settings.noticeShown || !bound) return
   saveHomeSyncSettings({ ...settings, noticeShown: true })
   const categories = HOME_SYNC_CATEGORIES.map(category => category.label).join(', ')
-  const text = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)}`
+  const text = `Bridge uploads your ~/.kbridge folder and each chat's project .claude folder to ${serverHost(base)}`
     + ` when a chat connects: ${categories}. Turn it off or choose what is sent in Customize → Synced data.`
   void notices()
     .then(window => window.showInformationMessage(text))
@@ -47,6 +47,6 @@ export function reportSyncFailure(base: string, error: string): void {
   if (reported.has(error)) return
   reported.set(error, now)
   void notices()
-    .then(window => window.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`))
+    .then(window => window.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`))
     .catch(() => { /* no notice host: the console line below stays */ })
 }

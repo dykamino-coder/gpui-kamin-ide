@@ -43,7 +43,7 @@ export function userSettingsText(): string | undefined {
 }
 
 export function changeUserHooks<H = Record<string, unknown>>(change: (hooks: HookGroups<H>) => void): void {
-  // A new file in its place would no longer say that hooks are missing.
+  // Also for hooks of an unknown form, which a change would lose.
   if (userHooks().broken) throw new Error('settings.json could not be read')
   const settings = readOwn('settings')
   settings.hooks ??= {}
