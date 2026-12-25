@@ -8,7 +8,8 @@ import type { McpServerManager } from './main/mcp/manager'
 import { pluginLspManager, setPluginLspProjectResolver } from './main/plugin-lsp'
 import { setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab } from './main/plugin-monitors'
 import { resetSyncTimers, syncUserData } from './main/sync/sync-client'
-import type { Tab, TabManager } from './main/tab-manager'
+import type { TabManager } from './main/tab-manager'
+import type { Tab } from './main/tabs/tab'
 
 const monitorNotice = (pluginId: string, monitorName: string, line: string): string => [
   '<plugin-monitor-notification>',

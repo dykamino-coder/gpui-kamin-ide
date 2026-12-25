@@ -53,7 +53,7 @@ function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = fals
   })
   const stalled = vi.fn()
   host.setResyncStalledHandler(stalled)
-  return { host, forgotten: tabs.forgetTerminalView, view, page, state, resyncs, stalled }
+  return { host, forgotten: tabs.acts.forgetTerminalView, view, page, state, resyncs, stalled }
 }
 
 it('the refused frames of a resync never start the next one, even when other frames get through', async () => {

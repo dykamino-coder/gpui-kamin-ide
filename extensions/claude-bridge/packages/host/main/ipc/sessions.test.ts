@@ -38,8 +38,7 @@ function setup(ready = true) {
     disconnectTab: vi.fn(),
     closeTab: vi.fn(),
     disconnectAll: vi.fn(),
-    changeModel: vi.fn(),
-    requestEngineModels: vi.fn(),
+    acts: { changeModel: vi.fn(), requestEngineModels: vi.fn() },
     getFirstConnection: () => null,
   }
   const forgetDeliverySessions = vi.fn()
@@ -68,7 +67,7 @@ describe('the model menu of a chat without a socket', () => {
     const { tabs, connection } = setup()
     ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', true)
     ipc.handlers.get('engine:models')!({}, 'dormant', 'Not an engine', true)
-    expect(tabs.requestEngineModels).toHaveBeenCalledExactlyOnceWith('dormant', 'codex', true)
+    expect(tabs.acts.requestEngineModels).toHaveBeenCalledExactlyOnceWith('dormant', 'codex', true)
     expect(connection.requestEngineModels).not.toHaveBeenCalled()
   })
 
@@ -78,13 +77,13 @@ describe('the model menu of a chat without a socket', () => {
     change({}, 'dormant', 'opus', 'wrong engine')
     change({}, 'dormant', 'bad id', 'claude')
     change({}, 'dormant', 'opus')
-    expect(tabs.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'opus', undefined, undefined)
+    expect(tabs.acts.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'opus', undefined, undefined)
   })
 
   it('hands a model or engine pick to the tab manager, which wakes the chat', () => {
     const { tabs } = setup()
     ipc.handlers.get('change-model')!({}, 'dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
-    expect(tabs.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
+    expect(tabs.acts.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
   })
 })
 

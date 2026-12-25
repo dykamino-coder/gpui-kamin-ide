@@ -26,7 +26,7 @@ afterEach(() => { for (const chat of chats.splice(0)) chat.disconnect({ endSessi
 /** A chat whose server keeps its console, and the host its pages attach to. */
 function setup(protocol: object = { consoleReplay: 1 }) {
   const { host: bridge, attach } = pageHostOf({ tabs: {
-    forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null),
+    acts: { forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null) },
     getConnection: (id: string) => id === 'tab' ? chat : undefined,
     tabListSnapshot: () => ({ tabs: [{ id: 'tab' }], revision: 1 }),
   } })

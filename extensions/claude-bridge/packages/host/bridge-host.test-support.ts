@@ -36,7 +36,7 @@ export function pageHostOf<H = PageHost>(options: {
 } = {}) {
   const records: SafeInvokeBoundary[] = []
   const tabs = {
-    forgetTerminalView: vi.fn(), getConnection: () => undefined,
+    acts: { forgetTerminalView: vi.fn() }, getConnection: () => undefined,
     tabListSnapshot: () => ({ revision: 1, tabs: [] }), activeSwitch: () => ({ tabId: 'tab', seq: 1, generation: 'g' }),
     ...options.tabs,
   }

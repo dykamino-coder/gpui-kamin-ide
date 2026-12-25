@@ -41,17 +41,17 @@ it('exposes the missing conversation to native callers and refuses sends before 
     isIdentityHeld: () => true, getEngine: () => 'claude', getLastModel: () => null, lastEffort: null,
     getExtendedState: () => ({ status: 'error', resumeNotFound: true, error: 'private diagnostic' }),
   }
-  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => conn, getTab: () => ({ connection: conn }), submitText: vi.fn() }
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => conn, getTab: () => ({ connection: conn }), acts: { submitText: vi.fn() } }
   const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
   expect(host.cmdGetSessionInfo()).toEqual({ tabId: 'chat', engine: 'claude', model: null, effort: null, status: 'error', resumeNotFound: true })
   expect(host.cmdSendMessage('hello', 'chat')).toBe(false)
   expect(host.regenerateTitle('chat')).toBe(false)
-  expect(tabManager.submitText).not.toHaveBeenCalled()
+  expect(tabManager.acts.submitText).not.toHaveBeenCalled()
 })
 
 it('rejects malformed model and engine ids without falling back to the active engine', () => {
   const changeModel = vi.fn()
-  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({}), changeModel }
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({}), acts: { changeModel } }
   const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
   expect(host.cmdChangeModel('opus', 'bad engine')).toBe(false)
   expect(host.cmdChangeModel('invalid id', 'claude')).toBe(false)
@@ -61,7 +61,7 @@ it('rejects malformed model and engine ids without falling back to the active en
 
 it('reports a rejected prompt or effort instead of confirming the presence of a tab', () => {
   const decline = vi.fn(() => false)
-  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({ isIdentityHeld: () => false }), submitText: decline, changeEffort: decline }
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({ isIdentityHeld: () => false }), acts: { submitText: decline, changeEffort: decline } }
   const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
   expect(host.cmdSendMessage('first', 'chat')).toBe(false)
   expect(host.cmdChangeEffort('high', 'chat')).toBe(false)
@@ -71,7 +71,7 @@ it('reports a rejected prompt or effort instead of confirming the presence of a 
 it('uses the chat queue with distinct receipt IDs and the engine interrupt command', () => {
   const submitText = vi.fn().mockReturnValue(true)
   const interruptSession = vi.fn()
-  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({ isIdentityHeld: () => false }), submitText, interruptSession }
+  const tabManager = { getActiveTabId: () => 'chat', getConnection: () => ({ isIdentityHeld: () => false }), acts: { submitText, interruptSession } }
   const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost
   expect(host.cmdSendMessage('repeat')).toBe(true)
   host.cmdSendMessage('repeat', 'chat')
@@ -87,10 +87,7 @@ it.each(['previous', '', null, 0, {}, 'active', undefined])('guards direct comma
   const tabManager = {
     getActiveTabId: () => 'active',
     getConnection: () => ({ selectPermissionMode: invoke, isIdentityHeld: () => false }),
-    submitText: invoke,
-    interruptSession: invoke,
-    changeEffort: invoke,
-    changeModel: invoke,
+    acts: { submitText: invoke, interruptSession: invoke, changeEffort: invoke, changeModel: invoke },
     closeTab: invoke,
   }
   const host = Object.assign(Object.create(BridgeHost.prototype), { tabManager }) as BridgeHost

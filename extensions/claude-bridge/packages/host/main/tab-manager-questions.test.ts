@@ -40,31 +40,31 @@ function fixture() {
 
 it('a permission answer reaches only the named tab', () => {
   const f = fixture()
-  f.tabs.respondPermission('same', 'allow_once', f.b)
+  f.tabs.questions.respondPermission('same', 'allow_once', f.b)
   expect(f.conn(f.a).respondPermission).not.toHaveBeenCalled()
   expect(f.conn(f.b).respondPermission).toHaveBeenCalledWith('same', 'allow_once')
 })
 
 it('an elicitation answer reaches only the named tab', () => {
   const f = fixture()
-  f.tabs.respondElicitation('same', 'accept', { response: 'ok' }, f.a)
+  f.tabs.questions.respondElicitation('same', 'accept', { response: 'ok' }, f.a)
   expect(f.conn(f.a).respondElicitation).toHaveBeenCalledWith('same', 'accept', { response: 'ok' })
   expect(f.conn(f.b).respondElicitation).not.toHaveBeenCalled()
 })
 
 it('input reports whether the tab took it', () => {
   const f = fixture()
-  expect(f.tabs.sendInput(f.a, 'x')).toBe(true)
+  expect(f.tabs.acts.sendInput(f.a, 'x')).toBe(true)
   f.conn(f.a).open = false
-  expect(f.tabs.sendInput(f.a, 'x')).toBe(false)
-  expect(f.tabs.sendInput('closed-tab', 'x')).toBe(false)
+  expect(f.tabs.acts.sendInput(f.a, 'x')).toBe(false)
+  expect(f.tabs.acts.sendInput('closed-tab', 'x')).toBe(false)
 })
 
 it('an answer the named tab no longer holds settles that card', () => {
   const f = fixture()
-  f.tabs.respondPermission('gone', 'deny', f.a)
-  f.tabs.respondElicitation('gone', 'dismiss', undefined, f.b)
-  f.tabs.respondPermission('lost', 'deny', 'closed-tab')
+  f.tabs.questions.respondPermission('gone', 'deny', f.a)
+  f.tabs.questions.respondElicitation('gone', 'dismiss', undefined, f.b)
+  f.tabs.questions.respondPermission('lost', 'deny', 'closed-tab')
   expect(f.send).toHaveBeenCalledWith('permission-resolved', f.a, { requestId: 'gone' })
   expect(f.send).toHaveBeenCalledWith('elicitation-resolved', f.b, { requestId: 'gone' })
   expect(f.send).toHaveBeenCalledWith('permission-resolved', 'closed-tab', { requestId: 'lost' })
@@ -72,18 +72,18 @@ it('an answer the named tab no longer holds settles that card', () => {
 
 it.each(['respondMcp', 'denyMcp'] as const)('requires one owner for %s', handler => {
   const f = fixture()
-  f.tabs[handler]('same', 'value')
+  f.tabs.questions[handler]('same', 'value')
   for (const id of [f.a, f.b]) expect(f.conn(id)[handler]).not.toHaveBeenCalled()
   f.conn(f.a).pending.delete('same')
-  f.tabs[handler]('same', 'value')
+  f.tabs.questions[handler]('same', 'value')
   expect(f.conn(f.b)[handler]).toHaveBeenCalledWith('same', 'value')
 })
 
 it.each(['permission', 'elicitation'])('requires one owner for a legacy %s response', kind => {
   const f = fixture()
   const respond = () => kind === 'permission'
-    ? f.tabs.respondPermission('same', 'allow_once')
-    : f.tabs.respondElicitation('same', 'accept', { response: 'ok' })
+    ? f.tabs.questions.respondPermission('same', 'allow_once')
+    : f.tabs.questions.respondElicitation('same', 'accept', { response: 'ok' })
   const handler = kind === 'permission' ? 'respondPermission' : 'respondElicitation'
   respond()
   for (const id of [f.a, f.b]) {

@@ -69,23 +69,23 @@ export class BridgeHost extends BridgeHostCore {
   cmdSendMessage(text: string, expectedTabId?: unknown): boolean {
     const a = this.activeConn(expectedTabId)
     if (!a?.conn || a.conn.isIdentityHeld()) return false
-    return this.getTabManager().submitText(a.id, text, randomUUID())
+    return this.getTabManager().acts.submitText(a.id, text, randomUUID())
   }
   cmdChangeModel(model: string, engine?: unknown, expectedTabId?: unknown): boolean {
     const a = this.activeConn(expectedTabId)
     if (!a?.conn || !isModelSelection(model, engine)) return false
-    this.getTabManager().changeModel(a.id, model, engine)
+    this.getTabManager().acts.changeModel(a.id, model, engine)
     return true
   }
   cmdChangeEffort(effort: string, expectedTabId?: unknown): boolean {
     const a = this.activeConn(expectedTabId)
     if (!a?.conn) return false
-    return this.getTabManager().changeEffort(a.id, effort)
+    return this.getTabManager().acts.changeEffort(a.id, effort)
   }
   cmdInterrupt(expectedTabId?: unknown): boolean {
     const a = this.activeConn(expectedTabId)
     if (!a?.conn) return false
-    this.getTabManager().interruptSession(a.id)
+    this.getTabManager().acts.interruptSession(a.id)
     return true
   }
   cmdGetSessionInfo() {
