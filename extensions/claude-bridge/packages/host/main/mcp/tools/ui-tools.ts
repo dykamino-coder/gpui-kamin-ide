@@ -1,30 +1,12 @@
 // UI tools — AskUserQuestion, PlanMode, Skill
 // These show interactive widgets in the KaminIDE webview.
 
-import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
-import { ipcMain } from '@kaminide/host-compat'
+import type { BrowserWindow } from '@kaminide/host-compat'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
-import { randomUUID } from 'crypto'
+import { askInTab, closeQuestionCards, openQuestionCards, planWaits, type QuestionChats } from './question-cards'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
-import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-import type { AskUserQuestionCard, AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
-
-// ─── Pending question bookkeeping ───────────────────────
-// A question is the tool call itself: the call stays open until its card is
-// answered, and the answer is the call's result, keyed by the card's request
-// id. Every engine reaches these tools through the same Bridge MCP call, whose
-// deadline is unbounded for interactive tools (server `interactive-tools.ts`),
-// so the answer can never arrive as a free-standing user message, in another
-// chat, or after the question ended.
-type PendingQuestion = {
-  /** The asking tab: its answer can reach no other chat. */
-  tabId: string
-  plan: boolean
-  /** Ends the waiting tool call with the user's answer; `null`: withdrawn. */
-  settle: (answer: string | null) => void
-}
-const pendingQuestions = new Map<string, PendingQuestion>()
+import type { AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
 
 let mainWindow: BrowserWindow | null = null
 let activeTab: (() => string | null) | undefined
@@ -54,6 +36,7 @@ export function setupUiTools(
   getActiveTabId: () => string | null,
   planApprover?: PlanApprover,
   planEnterer?: (tabId: string) => boolean,
+  chats?: QuestionChats,
 ): void {
   if (mainWindow) disposeUiTools(mainWindow)
   mainWindow = win
@@ -61,77 +44,18 @@ export function setupUiTools(
   captureApproval = planApprover
   enterPlan = planEnterer
 
-  ipcMain.on('ask-user-response', receiveAnswer)
+  openQuestionCards(win, chats)
 }
 
 export function disposeUiTools(win: BrowserWindow): void {
   if (mainWindow !== win) return
-  ipcMain.off('ask-user-response', receiveAnswer)
-  for (const pending of [...pendingQuestions.values()]) pending.settle(null)
+  closeQuestionCards()
   mainWindow = null
   activeTab = captureApproval = enterPlan = undefined
 }
 
-function receiveAnswer(_event: IpcMainEvent, requestId: string, answer: string, tabId?: string): void {
-  const pending = pendingQuestions.get(requestId)
-  if (!pending) return publishResolved(typeof tabId === 'string' ? tabId : null, requestId)
-  if (typeof tabId === 'string' && pending.tabId !== tabId) return
-  pending.settle(typeof answer === 'string' ? answer.trim() : '')
-}
-
-/** The receipt a question card waits for: the question left this host
- *  (answered, cancelled, or no longer known). */
-function publishResolved(tabId: string | null, requestId: string): void {
-  try {
-    if (mainWindow && !mainWindow.isDestroyed()) emitPageEvent(mainWindow.webContents, 'ask-user-resolved', tabId, { requestId })
-  } catch {
-    // A detached view drops the card with the closed tab or on its next sync.
-  }
-}
-
-/** A closed tab has no one to answer its questions: drop them, with receipts. */
-export function cancelTabQuestions(tabId: string): void {
-  for (const pending of pendingQuestions.values()) {
-    if (pending.tabId === tabId) pending.settle(null)
-  }
-}
-
 function sourceTab(context?: ToolContext) {
   return context ? context.tabId : activeTab?.()
-}
-
-/** Shows the card in the asking tab and waits for its answer. `null` when the
- *  call was stopped first: the card is withdrawn and no answer is taken. */
-function askInTab(
-  tabId: string,
-  card: AskUserQuestionCard,
-  signal: AbortSignal | undefined,
-): Promise<string | null> {
-  if (signal?.aborted) return Promise.resolve(null)
-  const requestId = randomUUID()
-  return new Promise<string | null>((resolve, reject) => {
-    const stop = () => entry.settle(null)
-    const entry: PendingQuestion = {
-      tabId,
-      plan: card.isPlanApproval === true,
-      settle: (answer) => {
-        if (pendingQuestions.get(requestId) !== entry) return
-        pendingQuestions.delete(requestId)
-        signal?.removeEventListener('abort', stop)
-        publishResolved(tabId, requestId)
-        resolve(answer)
-      },
-    }
-    // Register first: publication can synchronously answer.
-    pendingQuestions.set(requestId, entry)
-    signal?.addEventListener('abort', stop, { once: true })
-    try {
-      emitPageEvent(mainWindow!.webContents, 'ask-user-question', tabId, { requestId, ...card, askedAt: Date.now() })
-    } catch (error) {
-      reject(error)
-      stop()
-    }
-  })
 }
 
 type Question = AskUserQuestionItem
@@ -193,7 +117,10 @@ export async function askUserQuestion(input: Record<string, unknown>, context?: 
     question: first.header ? first.header + '\n\n' + first.question : first.question,
     options: first.options,
     questions: questionsList,
-  }, context?.signal)
+  }, {
+    signal: context?.signal,
+    message: (answer) => answer ? `${questionsList.map(q => `You asked: ${q.question}`).join('\n')}\nMy answer: ${answer}` : null,
+  })
   if (answer === null) return errorResult(STOPPED)
   if (!answer) return textResult('The user dismissed the question without answering.')
   return textResult(`The user answered: ${answer}`)
@@ -209,6 +136,14 @@ export async function enterPlanMode(_input: Record<string, unknown>, context?: T
   return textResult('Entered plan mode. Changes will be planned but not executed until approved.')
 }
 
+/** The decision about a plan whose call ended. It is about the chat as it is now. */
+function planMessage(tabId: string, plan: string, answer: string): string | null {
+  if (!answer || answer === PLAN_REJECTED) return null
+  const about = `You proposed this plan:\n${plan}\n\n`
+  if (answer !== PLAN_APPROVED) return `${about}I do not approve it yet: ${answer}`
+  return captureApproval?.(tabId)?.() ? `${about}I approve the plan. Carry it out.` : `${about}I approve the plan. Request the approval again.`
+}
+
 export async function exitPlanMode(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
   if (context?.signal?.aborted) return errorResult(STOPPED)
   const owner = mainWindow
@@ -220,9 +155,7 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: Too
     return textResult(`Plan submitted:\n${plan.slice(0, 500)}\n\n(No UI window available — approve via terminal)`)
   }
 
-  for (const pending of pendingQuestions.values()) {
-    if (pending.plan && pending.tabId === targetTabId) return errorResult('Another plan is awaiting approval.')
-  }
+  if (planWaits(targetTabId)) return errorResult('Another plan is awaiting approval.')
   const approve = captureApproval?.(targetTabId)
   if (captureApproval && !approve) return errorResult('Enter plan mode before requesting approval.')
   const answer = await askInTab(targetTabId, {
@@ -230,7 +163,7 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: Too
     options: [PLAN_APPROVED, PLAN_REJECTED, 'Edit'],
     plan,
     isPlanApproval: true,
-  }, context?.signal)
+  }, { signal: context?.signal, message: (answer) => planMessage(targetTabId, plan, answer) })
   if (answer === null || context?.signal?.aborted || owner !== mainWindow || owner.isDestroyed()) return errorResult(STOPPED)
   if (answer === PLAN_APPROVED) {
     if (!approve?.()) return errorResult('The current chat or plan changed. Request approval again.')
