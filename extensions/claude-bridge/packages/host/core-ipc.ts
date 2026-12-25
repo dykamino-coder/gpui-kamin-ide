@@ -185,11 +185,11 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     confirmConversation(tab, conversationId)
     if (conversationId === null) {
       tab.sessionTitle = undefined
-      tabManager.notifyTabListChangedPublic()
+      tabManager.notifyTabListChanged()
       return
     }
     configStore.addSavedSession(savedChat(tab, conversationId), continues)
-    tabManager.notifyTabListChangedPublic()
+    tabManager.notifyTabListChanged()
   }
 
   // The history opens a chat again with the permission it was left with.

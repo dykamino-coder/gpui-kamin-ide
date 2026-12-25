@@ -12,7 +12,7 @@ vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './kaminide-tab'
 import { ConfigStore } from '../config/store'
 import { rememberPermission, savedChat, savedOpening } from '../config/saved-chat'
-import type { Tab } from '../tab-manager'
+import type { Tab } from '../tabs/tab'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'

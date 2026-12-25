@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { TabCreation } from '@kamin/bridge-client/host'
 import type { SavedSession } from '../../shared/types'
-import type { Tab } from '../tab-manager'
+import type { Tab } from '../tabs/tab'
 import type { ConfigStore } from './store'
 
 /** The entry of the chat `conversationId` as its tab knows it now. */

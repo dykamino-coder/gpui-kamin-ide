@@ -1,4 +1,4 @@
-import type { Tab } from './tab-manager'
+import type { Tab } from './tabs/tab'
 import type { ConnectionConfig } from '../shared/types'
 
 // A resume can open an older transcript in a compact/engine-switch chain.

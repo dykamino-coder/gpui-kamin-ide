@@ -9,7 +9,8 @@ import { pluginLspManager, setPluginLspProjectResolver } from './main/plugin-lsp
 import { startMonitorsForTab, stopMonitorsForTab } from './main/plugin-monitors'
 import { setMonitorsWindow } from './main/plugins/monitors/page'
 import { resetSyncTimers, syncUserData } from './main/sync/sync-client'
-import type { Tab, TabManager } from './main/tab-manager'
+import type { TabManager } from './main/tab-manager'
+import type { Tab } from './main/tabs/tab'
 
 const monitorNotice = (pluginId: string, monitorName: string, line: string): string => [
   '<plugin-monitor-notification>',

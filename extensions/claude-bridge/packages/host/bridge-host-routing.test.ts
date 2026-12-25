@@ -38,7 +38,7 @@ it('names the view a console report came from and ignores one from a view that i
 
 it('stops counting a view for console flow when it is hidden or refuses delivery', async () => {
   const f = refusingPage('tools')
-  const forget = f.tabs.forgetTerminalView
+  const forget = f.tabs.acts.forgetTerminalView
   f.host.setWebviewVisible(f.view as never, false)
   expect(forget).toHaveBeenCalledWith(f.view)
   f.host.setWebviewVisible(f.view as never, true)

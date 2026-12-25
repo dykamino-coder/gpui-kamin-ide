@@ -61,10 +61,10 @@ describe('createTab: the caller names the tab', () => {
     const old = tabs.createTab(config)
     // The caller gave up before the host answered; it still holds the id and
     // targets it explicitly. Before the create lands, the send reaches nobody.
-    tabs.submitText('caller-minted-2', 'hello', 'sub-1')
+    tabs.acts.submitText('caller-minted-2', 'hello', 'sub-1')
     expect(tabs.getConnection(old)!.submitText).not.toHaveBeenCalled()
     tabs.createTab(config, { id: 'caller-minted-2' })
-    tabs.submitText('caller-minted-2', 'hello', 'sub-2')
+    tabs.acts.submitText('caller-minted-2', 'hello', 'sub-2')
     expect(tabs.getConnection('caller-minted-2')!.submitText).toHaveBeenCalledExactlyOnceWith(
       'hello',
       'sub-2',
@@ -169,9 +169,9 @@ describe('restored tabs are dormant until the user acts', () => {
   it('typing attaches once; the message is handed to the attaching connection', async () => {
     const { tabs } = manager()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
-    tabs.warmSession(id)
-    tabs.warmSession(id)
-    tabs.submitText(id, 'continue', 'sub-3')
+    tabs.acts.warmSession(id)
+    tabs.acts.warmSession(id)
+    tabs.acts.submitText(id, 'continue', 'sub-3')
     await flush()
     const connection = tabs.getConnection(id)!
     expect(connection.connect).toHaveBeenCalledTimes(1)
@@ -182,7 +182,7 @@ describe('restored tabs are dormant until the user acts', () => {
   it('a model or engine pick attaches it too, and the connection gets the pick', async () => {
     const { tabs } = manager()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
-    tabs.changeModel(id, 'gpt-6.2-sol', 'codex', 'turn-1')
+    tabs.acts.changeModel(id, 'gpt-6.2-sol', 'codex', 'turn-1')
     await flush()
     const connection = tabs.getConnection(id)!
     expect(connection.connect).toHaveBeenCalledTimes(1)
@@ -194,7 +194,7 @@ describe('restored tabs are dormant until the user acts', () => {
     const { tabs } = manager()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
     const other = tabs.resumeSession({ ...config, conversationId: 'other' }, { dormant: true })
-    tabs.changeEffort(id, 'medium')
+    tabs.acts.changeEffort(id, 'medium')
     await flush()
     const connection = tabs.getConnection(id)!
     expect(connection.connect).toHaveBeenCalledTimes(1)
@@ -214,7 +214,7 @@ describe('restored tabs are dormant until the user acts', () => {
     const live = tabs.createTab(config)
     await flush()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
-    tabs.requestEngineModels(id, 'codex', true)
+    tabs.acts.requestEngineModels(id, 'codex', true)
     expect(tabs.getConnection(live)!.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)
     expect(tabs.getConnection(id)!.connect).not.toHaveBeenCalled()
     expect(tabs.isDormant(id)).toBe(true)
@@ -223,7 +223,7 @@ describe('restored tabs are dormant until the user acts', () => {
   it('with no chat attached, its model menu attaches it and the request waits for it', async () => {
     const { tabs } = manager()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
-    tabs.requestEngineModels(id, 'codex', false)
+    tabs.acts.requestEngineModels(id, 'codex', false)
     await flush()
     const connection = tabs.getConnection(id)!
     expect(connection.requestEngineModels).toHaveBeenLastCalledWith('codex', false, true)
