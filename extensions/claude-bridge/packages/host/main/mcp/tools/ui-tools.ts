@@ -5,7 +5,7 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { askInTab, closeQuestionCards, openQuestionCards, planWaits, type QuestionChats } from './question-cards'
-import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
+import { PLAN_APPROVED, PLAN_REJECTED, approvedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
 import type { AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
 
 let mainWindow: BrowserWindow | null = null
@@ -139,9 +139,8 @@ export async function enterPlanMode(_input: Record<string, unknown>, context?: T
 /** The decision about a plan whose call ended. It is about the chat as it is now. */
 function planMessage(tabId: string, plan: string, answer: string): string | null {
   if (!answer || answer === PLAN_REJECTED) return null
-  const about = `You proposed this plan:\n${plan}\n\n`
-  if (answer !== PLAN_APPROVED) return `${about}I do not approve it yet: ${answer}`
-  return captureApproval?.(tabId)?.() ? `${about}I approve the plan. Carry it out.` : `${about}I approve the plan. Request the approval again.`
+  if (answer !== PLAN_APPROVED) return `You proposed this plan:\n${plan}\n\nI do not approve it yet: ${answer}`
+  return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true)
 }
 
 export async function exitPlanMode(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {

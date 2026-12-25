@@ -395,6 +395,11 @@
   margin-bottom: 12px;
   white-space: pre-wrap;
 }
+.widget-plan {
+  font-size: var(--fs-md);
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
 .widget-schema-field {
   margin-bottom: 8px;
 }

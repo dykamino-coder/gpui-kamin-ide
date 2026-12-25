@@ -2,7 +2,10 @@ import { expect, it, vi } from 'vitest'
 import { CONNECTION_LOST, TabElicitations, type ElicitationAction } from '../host/elicitations'
 
 function fixture() {
-  const port = { send: vi.fn(() => false), asked: vi.fn(), resolved: vi.fn() }
+  const port = {
+    send: vi.fn(() => false), asked: vi.fn(), resolved: vi.fn(),
+    plans: { conversation: vi.fn((): string | undefined => 'chat'), approve: vi.fn((_plan: string, _mode: unknown) => true), undelivered: vi.fn() },
+  }
   const questions = new TabElicitations(port)
   questions.asked({ requestId: 'q', toolName: 'tool', message: '?' })
   return { questions, port }
@@ -50,4 +53,50 @@ it('retains an answer when the socket throws during send', () => {
   port.send.mockReturnValue(true)
   questions.reconcile(['q'])
   expect(port.resolved).toHaveBeenCalledExactlyOnceWith('q')
+})
+
+function planFixture() {
+  const made = fixture()
+  made.questions.asked({ requestId: 'plan', toolName: 'ExitPlanMode', message: '# Plan' })
+  return made
+}
+
+it('keeps a plan whose session ended and sends its approval to the same chat', () => {
+  const { questions, port } = planFixture()
+  questions.withdrawAll()
+  questions.reconcile([])
+  expect(port.resolved.mock.calls).toEqual([['q', CONNECTION_LOST]])
+  port.plans.approve.mockReturnValueOnce(false)
+  expect(questions.respond('plan', 'accept', { mode: 'acceptEdits' })).toBe('answered')
+  expect(port.plans.undelivered).toHaveBeenCalledExactlyOnceWith('plan')
+  questions.respond('plan', 'accept', { mode: 'acceptEdits' })
+  expect(port.plans.approve).toHaveBeenLastCalledWith('# Plan', 'acceptEdits')
+  expect(port.resolved).toHaveBeenLastCalledWith('plan')
+  expect(questions.has('plan')).toBe(false)
+  expect(port.send).not.toHaveBeenCalled()
+})
+
+it('sends an approval given while the session was already gone', () => {
+  const { questions, port } = planFixture()
+  questions.respond('plan', 'accept')
+  questions.withdrawAll()
+  expect(port.plans.approve).toHaveBeenCalledExactlyOnceWith('# Plan', undefined)
+})
+
+it('says nothing to the chat about a plan that was turned down', () => {
+  const { questions, port } = planFixture()
+  questions.withdrawAll()
+  questions.respond('plan', 'deny')
+  expect(port.plans.approve).not.toHaveBeenCalled()
+  expect(port.resolved).toHaveBeenLastCalledWith('plan')
+})
+
+it('drops a kept plan when the tab shows another chat or the agent proposes a new one', () => {
+  const { questions, port } = planFixture()
+  questions.withdrawAll()
+  questions.asked({ requestId: 'plan2', toolName: 'ExitPlanMode', message: '# Better' })
+  expect(port.resolved).toHaveBeenLastCalledWith('plan')
+  port.plans.conversation.mockReturnValue('another')
+  questions.withdrawAll()
+  expect(port.resolved).toHaveBeenLastCalledWith('plan2', CONNECTION_LOST)
 })
