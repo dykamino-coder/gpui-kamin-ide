@@ -23,7 +23,8 @@ rows that settled a submission (`transcript-claims`). `host/` holds the chat
 tab a host runs (`host/session-tab.ts` is what the host holds; `host/tab-session.ts`
 puts its protocol, history store, permissions, engine, tool calls and their
 outcomes together from the `host/tab-*.ts` parts) with the Node history store, transcript
-files and handler context it uses. What only the host can do (its tools, shells,
+files, the questions a chat still asks after its tab closed (`host/left-questions.ts`)
+and handler context it uses. What only the host can do (its tools, shells,
 hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
 events through `WindowPort` and `TabPort`. The package never imports an application.
 
@@ -392,6 +393,9 @@ function agentCards(records: readonly JsonlEntry[]) {
 page draws exactly these. The records of one message become one row, calls in a row one burst,
 rows only the model reads are left out, and the steps of each turn fold into one row that knows
 how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
+A call that ended without a result says why in words for the person (`ToolResult.unfinished`).
+A question or a plan answered after its call had ended is `answeredLater`: its answer is a later message,
+so draw no result for it.
 
 ```ts
 import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'
@@ -502,7 +506,10 @@ rows of a long chat. A change shows at once and is taken back when its result is
 
 The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
-to restore unanswered cards when a tab reconnects.
+to restore unanswered cards when a tab reconnects. `LeftQuestions` of the `host`
+entry keeps, in a store of yours, the questions and plans of chats whose tab closed: `leave` them
+with the tab, show those of `of(chat)` in its next tab, and pass every page event
+to `observe`, which drops the answered ones.
 
 A transcript reader can pass the stored records and its own `PendingSubmission[]`
 to `pendingSubmissionRows(records, sends)` from the same entry. It returns

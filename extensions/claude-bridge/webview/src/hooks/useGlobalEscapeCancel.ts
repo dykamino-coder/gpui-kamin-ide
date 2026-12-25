@@ -32,6 +32,7 @@ import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeTabId } from '../signals/tabs'
 import { turnBusy } from '../lib/turn-busy'
+import { cliPanelHeld } from '../lib/cli-panel'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
@@ -63,6 +64,7 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // the engine still reports as working, and a reloaded page that has not
       // heard readiness yet still stops the running turn.
       const isBusy = turnBusy(tabId)
+      const panel = cliPanelHeld(tabId)
       const shouldCancel = isBusy || queued.length > 0 || held
       if (!shouldCancel) return false
 
@@ -78,7 +80,9 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // path (handleCancel priority 2 / Esc-driven popAllCommandsFromQueue
       // when the runner already finalized). Ctrl+U is Ink TextInput's
       // standard "clear-line" binding and is a safe no-op on empty input.
-      setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
+      // A panel closes on Escape alone: the CLI reads Escape and Ctrl+U this
+      // close together as one key, Alt+Ctrl+U, and the panel stays open.
+      if (!panel) setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
 
       if (!queued.length || hostRestore) return true
 

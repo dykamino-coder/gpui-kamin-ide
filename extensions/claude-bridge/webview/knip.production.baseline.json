@@ -4,6 +4,5 @@
   "[\"package.json\",\"devDependencies\",\"@rspack/plugin-react-refresh\"]",
   "[\"package.json\",\"devDependencies\",\"webpack-dev-server\"]",
   "[\"src/browser/browser-renderer.tsx\",\"exports\",\"mount\"]",
-  "[\"src/components/agent-tiles/agents-panel-fixture.ts\",\"files\"]",
-  "[\"src/signals/turn-steps.ts\",\"exports\",\"resetTurnStepsState\"]"
+  "[\"src/components/agent-tiles/agents-panel-fixture.ts\",\"files\"]"
 ]

@@ -9,7 +9,7 @@
 //! несколько, показан будет последний — поэтому их прямоугольники копятся.
 
 use super::super::gpu_texture::GpuTexture;
-use super::super::open_shared::open_by_handle;
+use super::super::open_shared::{Refusal, open_by_handle};
 use super::device;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -37,7 +37,13 @@ pub(crate) struct Incoming {
 struct Views {
     latest: HashMap<String, Incoming>,
     damage: HashMap<String, Rect>,
+    /// Frames in a row that belong to another adapter.
+    foreign: HashMap<String, u8>,
 }
+
+/// A view that has shown frames survives this many foreign ones in a row. A view
+/// that has shown none is given up at the first: its panel is empty.
+const FOREIGN_LIMIT: u8 = 3;
 
 static VIEWS: LazyLock<Mutex<Views>> = LazyLock::new(Default::default);
 
@@ -56,6 +62,7 @@ pub(crate) fn resource_counts() -> [Option<usize>; 2] {
 /// тогда остаётся пустой (наступал на это дважды). Копировать с этого потока
 /// нельзя: контекст D3D11 не потокобезопасен, копия делается в отрисовке.
 /// `dirty` — перерисованное Chromium, `None` — неизвестно (весь буфер).
+/// `false`: the frames of this page do not open here, it needs the software path.
 pub(crate) fn put(
     id: &str,
     handle: isize,
@@ -63,13 +70,15 @@ pub(crate) fn put(
     height: i32,
     content: Rect,
     dirty: Option<Rect>,
-) {
+) -> bool {
     if handle == 0 || width <= 0 || height <= 0 {
-        return;
+        return true;
     }
-    let Some(device) = device() else { return };
-    let Some(shared) = open_by_handle(device.raw() as isize, handle) else {
-        return;
+    let Some(device) = device() else { return true };
+    let shared = match open_by_handle(device.raw() as isize, handle) {
+        Ok(shared) => shared,
+        Err(Refusal::Foreign) => return !gives_up(id),
+        Err(Refusal::Device) => return true,
     };
     // Размер спрашиваем У САМОЙ текстуры: номера буферов Chromium
     // переиспользует, и кэш открытых мог отдать буфер ПРОШЛОГО размера —
@@ -78,10 +87,22 @@ pub(crate) fn put(
     if desc.Width as i32 != width || desc.Height as i32 != height {
         // Открыли не тот буфер — Chromium уже пересоздал его под другой размер.
         super::super::diag::mismatch();
-        return;
+        return true;
     }
     let dirty = dirty.unwrap_or((0, 0, width, height));
     let _ = super::with_current_device(&device, || store(id, shared, content, dirty));
+    true
+}
+
+/// Count a frame of another adapter; `true` when the view has to change its path.
+fn gives_up(id: &str) -> bool {
+    let Ok(mut views) = VIEWS.lock() else {
+        return false;
+    };
+    let shown = views.latest.contains_key(id);
+    let foreign = views.foreign.entry(id.to_string()).or_default();
+    *foreign = foreign.saturating_add(1);
+    !shown || *foreign >= FOREIGN_LIMIT
 }
 
 /// Запомнить последний кадр вью и сложить его повреждение с непоказанными.
@@ -102,6 +123,7 @@ fn store(id: &str, shared: GpuTexture, content: Rect, dirty: Rect) {
             .get(id)
             .map_or(dirty, |prev| union(*prev, dirty));
         views.damage.insert(id.to_string(), next);
+        views.foreign.remove(id);
     }
 }
 
@@ -136,6 +158,7 @@ pub(crate) fn forget(id: Option<&str>) {
             Some(id) => {
                 views.latest.remove(id);
                 views.damage.remove(id);
+                views.foreign.remove(id);
             }
             None => *views = Views::default(),
         }
@@ -188,3 +211,7 @@ mod tests {
         assert_eq!(bounding(&[]), None);
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "foreign_tests.rs"]
+mod foreign_tests;

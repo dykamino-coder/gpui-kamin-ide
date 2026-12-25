@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
+import { reconnectNonce } from '../../signals/connection'
 import { markOpen } from '../../signals/open-timeline'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
@@ -34,7 +35,9 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
 
   // The host repaints its session list and title bar at the click, long before
   // the rows are here. Only the chat page reports: the tool panels show no transcript.
+  // Said again after a reconnection: the host forgot this page with its connection.
   const shown = shownTabId.value
+  const connection = reconnectNonce.value
   useLayoutEffect(() => {
     if (!shown || shown !== tab) return
     try {
@@ -42,7 +45,7 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
     } catch {
       /* older host without the channel */
     }
-  }, [shown, tab])
+  }, [shown, tab, connection])
 
   // A missing conversation already has recovery actions in the composer.
   useEffect(() => {

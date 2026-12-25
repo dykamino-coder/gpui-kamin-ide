@@ -4,6 +4,9 @@
 // started and connected: chats, drafts, delivery state, connectors, plugins, sync.
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
+import type { LeftQuestions } from '@kamin/bridge-client/host'
+import { chatNotices } from './chat-notices'
+import { keepChatQuestions } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
 import { installIncidentDiagnostics } from './incident-diagnostics'
 import { initBridgeState } from './main/bridge-state'
@@ -26,7 +29,6 @@ import { registerTabsIPC } from './main/ipc/tabs'
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
 import type { McpServerManager } from './main/mcp/manager'
 import { randomUUID } from 'crypto'
-import { cancelTabQuestions } from './main/mcp/tools/question-cards'
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
@@ -63,6 +65,9 @@ export class BridgeHost extends PageHost {
   protected readonly mcpManager: McpServerManager
   private readonly connectors: SessionConnectors
   private readonly plugins: PluginRuntime
+  /** What chats without a tab still ask (chat-questions.ts). */
+  private leftQuestions?: LeftQuestions
+  private notices?: ReturnType<typeof chatNotices>
   private readonly releases: Array<() => unknown> = []
 
   constructor(context: vscode.ExtensionContext, opts: BridgeHostOptions) {
@@ -91,8 +96,11 @@ export class BridgeHost extends PageHost {
     this.submissions = submissions
     this.registerPages(window, context, opts)
     this.followTabs(drafts)
+    this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
+    const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
+    submissions.onQuestions(() => notices.update())
 
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
@@ -107,6 +115,23 @@ export class BridgeHost extends PageHost {
   }
 
   getConfigStore(): ConfigStore { return this.configStore }
+
+  override broadcast(channel: string, ...args: unknown[]): void {
+    this.leftQuestions?.observe(channel, args)
+    super.broadcast(channel, ...args)
+    if (channel === 'tab:switched') this.notices?.update()
+  }
+
+  override setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
+    super.setWebviewVisible(webview, visible)
+    this.notices?.update()
+  }
+
+  /** Whether the person can see the chat in a page that is shown and gets its events. */
+  setChatVisible(webview: vscode.Webview, visible: boolean): void {
+    this.views.coverChat(webview, !visible)
+    this.notices?.update()
+  }
 
   /** The handlers behind the pages' calls. */
   private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine }: BridgeHostOptions): void {
@@ -160,8 +185,6 @@ export class BridgeHost extends PageHost {
     const closing = tabs.onTabClosing
     tabs.onTabClosing = (tab) => {
       closing?.(tab)
-      // Its pending questions have no one left to answer them.
-      cancelTabQuestions(tab.id)
       this.plugins.stopped(tab.id)
       // A closed chat's draft goes with it, once the chat has left the list.
       queueMicrotask(() => drafts.prune())

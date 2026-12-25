@@ -30,6 +30,7 @@
 .ws-session-open > span:not(.session-time),.ws-saved > span:not(.session-time) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ws-status { display:block; width:4px; height:4px; border-radius:50%; background:var(--text-muted); flex-shrink:0; }
 .ws-status.connected { background:var(--accent-green); }
+.ws-status.asks { width:8px; height:8px; margin:0 -2px; background:var(--accent-orange); }
 .ws-session-row .session-time { font-size:var(--fs-xs); font-weight:600; opacity:.7; flex-shrink:0; }
 .ws-row-pin { width:16px; opacity:0; font-size:9px !important; }
 .ws-session-row:hover .ws-row-pin,.ws-row-pin.pinned { opacity:.8; }

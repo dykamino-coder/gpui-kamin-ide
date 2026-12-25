@@ -1,10 +1,16 @@
 import type { ChatRow, ChatBlock } from './chat-row.js'
+import { AskedQuestions } from './asked-questions.js'
+import { unfinishedCall } from './unfinished-calls.js'
 
 /** tool_use_id → the result that came back for it. */
 export interface ToolResult {
   content: string | ChatBlock[]
   isError: boolean
   fullLen?: number | undefined
+  /** The CLI recorded no result: `content` says why, in words for the person. */
+  unfinished?: true
+  /** A question or a plan whose call had ended: the answer is a later message. */
+  answeredLater?: true
 }
 export type ToolResultMap = Map<string, ToolResult>
 
@@ -37,24 +43,37 @@ function resultContent(value: ChatBlock['content']): ToolResult['content'] {
  *  single window doing exactly this, because a structure bump (every arriving
  *  entry) triggered a full rebuild. Appends can extend the map in place instead,
  *  which is what makes the cost proportional to what actually arrived. */
-function foldToolResultDelta(map: ToolResultMap, entries: ChatRow[], from: number, end = entries.length): number | undefined {
+function foldToolResultDelta(map: ToolResultMap, entries: ChatRow[], from: number, end = entries.length, asked?: AskedQuestions): number | undefined {
   let delta: number | undefined
   for (let i = from; i < end; i++) {
     const entry = entries[i]
+    if (entry) asked?.read(entry)
     if (!entry || entry.type !== 'user') continue
     const content = entry.message?.content
     if (!Array.isArray(content)) continue
     for (const block of content as ChatBlock[]) {
       if (block.type !== 'tool_result' || !block.tool_use_id) continue
-      const value = resultContent(block.content)
+      const recorded = resultContent(block.content)
+      const unfinished = typeof recorded === 'string' ? unfinishedCall(recorded) : undefined
+      const value = unfinished ?? recorded
       const prev = map.get(block.tool_use_id)
       const isError = block.is_error === true
       if (!prev || prev.content !== value || prev.isError !== isError || prev.fullLen !== block._fullLen) {
-        map.set(block.tool_use_id, { content: value, isError, fullLen: block._fullLen })
+        map.set(block.tool_use_id, { content: value, isError, fullLen: block._fullLen, ...(unfinished ? { unfinished: true } : {}) })
         delta = (delta ?? 0) + resultChars(value) - (prev ? resultChars(prev.content) : 0)
       }
     }
   }
+  return delta
+}
+
+/** Settles the questions whose answer came after their call ended. As the fold: the change in characters. */
+function settleQuestions(map: ToolResultMap, asked: AskedQuestions): number | undefined {
+  let delta: number | undefined
+  asked.settle(map, (id, result) => {
+    delta = (delta ?? 0) + resultChars(result.content) - resultChars(map.get(id)!.content)
+    map.set(id, result)
+  })
   return delta
 }
 
@@ -64,7 +83,9 @@ export function foldToolResultsInto(map: ToolResultMap, entries: ChatRow[], from
 
 export function buildToolResultMap(entries: ChatRow[]): ToolResultMap {
   const map: ToolResultMap = new Map()
-  foldToolResultsInto(map, entries, 0)
+  const asked = new AskedQuestions()
+  foldToolResultDelta(map, entries, 0, entries.length, asked)
+  settleQuestions(map, asked)
   return map
 }
 
@@ -91,6 +112,7 @@ export interface ToolResultsEntry {
    *  which on a 23k-entry session was still 200MB of allocation per window. */
   builtUpTo: number
   lastEntry: ChatRow | undefined
+  asked: AskedQuestions
 }
 
 let nextRevision = 0
@@ -163,7 +185,9 @@ export class ToolResults {
     // handled below only when the store verified the old window stayed intact.
     if (hit?.map && hit.builtUpTo > 0 && currentEntries.length >= hit.builtUpTo
       && currentEntries[hit.builtUpTo - 1] === hit.lastEntry) {
-      const delta = foldToolResultDelta(hit.map, currentEntries, hit.builtUpTo)
+      const folded = foldToolResultDelta(hit.map, currentEntries, hit.builtUpTo, currentEntries.length, hit.asked)
+      const settled = settleQuestions(hit.map, hit.asked)
+      const delta = folded === undefined ? settled : folded + (settled ?? 0)
       // Zero also means a change: replacing text or flipping isError can cost no characters.
       if (delta !== undefined) {
         hit.capped ||= hit.totalChars + delta > MAX_TOOL_RESULT_CHARS
@@ -181,9 +205,11 @@ export class ToolResults {
     // for repeated IDs. A capped cache cannot prove what an older ID replaced.
     const added = hit?.map && !hit.capped ? this.prependedSince(tabId, hit.structureVersion, structureVersion) : 0
     let map: ToolResultMap | undefined = currentEntries.length ? new Map() : undefined
-    let chars = map ? foldToolResultDelta(map, currentEntries, 0, added || currentEntries.length) ?? 0 : 0
+    const asked = new AskedQuestions()
+    let chars = map ? foldToolResultDelta(map, currentEntries, 0, added || currentEntries.length, asked) ?? 0 : 0
     if (added && map && hit?.map) {
       chars += hit.totalChars
+      asked.append(hit.asked)
       if (!map.size) map = hit.map
       else {
         for (const [id, result] of hit.map) {
@@ -193,6 +219,8 @@ export class ToolResults {
         }
       }
     }
+    const settled = map && settleQuestions(map, asked)
+    chars += settled ?? 0
     const totalChars = map ? capToolResultMap(map, chars) : 0
     const committed = committedCount(currentEntries)
     const entry: ToolResultsEntry = {
@@ -200,9 +228,10 @@ export class ToolResults {
       map,
       totalChars,
       capped: totalChars < chars,
-      revision: hit && map === hit.map ? hit.revision : ++nextRevision,
+      revision: hit && map === hit.map && settled === undefined ? hit.revision : ++nextRevision,
       builtUpTo: committed,
       lastEntry: committed > 0 ? currentEntries[committed - 1] : undefined,
+      asked,
     }
     this.byTab.delete(tabId)
     this.byTab.set(tabId, entry)

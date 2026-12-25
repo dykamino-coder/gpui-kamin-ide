@@ -13,6 +13,8 @@ export interface WorkspacePageSends {
   /** A full snapshot. Older pages send no argument. */
   'workspace:sync': [request?: WorkspaceSyncRequest]
   'workspace:file-panel': [state: import('./file-panel-state.js').FilePanelState]
+  /** Whether the person can see the chat in this page. Until a page says it, they can. */
+  'workspace:chat-visible': [visible: boolean]
 }
 
 /** `workspace:sync` as it is on the wire: the page names the request (the

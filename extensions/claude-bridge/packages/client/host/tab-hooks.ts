@@ -77,4 +77,6 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning: ((tabId: string) => void) | null = null
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
+  // A card of the chat waits for the person, who does not see it; false: no more.
+  onAsking: ((tabId: string, asks: boolean) => void) | null = null
 }

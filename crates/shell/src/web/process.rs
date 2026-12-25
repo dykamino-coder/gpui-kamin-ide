@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod browser_process;
 pub(super) mod exit;
 
 use cef::rc::*;
@@ -66,25 +67,7 @@ cef::wrap_app! {
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
-            Some(KaminBrowserProcess::new())
-        }
-    }
-}
-
-cef::wrap_browser_process_handler! {
-    struct KaminBrowserProcess;
-    impl BrowserProcessHandler {
-        /// Новый процесс KaminIDE постучался в наш профиль (`cef_browser_process_
-        /// handler.h:100-122`). По умолчанию CEF открыл бы здесь окно Chromium
-        /// «New Tab» (воспроизведено); новый процесс сам
-        /// покажет своё окно и восстановится — нам делать нечего.
-        fn on_already_running_app_relaunch(
-            &self,
-            _command_line: Option<&mut CommandLine>,
-            _current_directory: Option<&CefString>,
-        ) -> ::std::os::raw::c_int {
-            super::diag_sink::emit_line("[cef] already-running relaunch handled".into());
-            1
+            Some(browser_process::KaminBrowserProcess::new())
         }
     }
 }

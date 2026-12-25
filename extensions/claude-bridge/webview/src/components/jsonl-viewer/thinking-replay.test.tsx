@@ -3,7 +3,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
-import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
+import { setTurnStepsMode } from '../../signals/turn-steps'
 import { getRenderModel } from '../../signals/render-models'
 import { displayRows } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from './JsonlEntry'
@@ -11,7 +11,7 @@ import { JsonlEntry } from './JsonlEntry'
 const root = document.createElement('div')
 afterEach(() => {
   act(() => render(null, root))
-  resetTurnStepsState()
+  setTurnStepsMode('folded')
 })
 
 it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete prose through streaming and replay', (engine) => {

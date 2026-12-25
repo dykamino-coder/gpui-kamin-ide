@@ -102,7 +102,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     },
     onDidReceiveMessage() { return { dispose() {} } },
   } as unknown as Webview
-  const observation = host.attach(observer)
+  // No page: it shows no chat, and follows only what every page is told.
+  const observation = host.attach(observer, 'customize')
   host.setWebviewVisible(observer, true)
   const saved = sessionState.load()
   for (const tab of saved.tabs) {
@@ -172,6 +173,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
             snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
             return
           }
+          if (frame.kind === 'send' && frame.channel === 'workspace:chat-visible') { host.setChatVisible(webview, frame.args[0] !== false); return }
           // A network client names only drafts of the tabs this workspace has.
           if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update') &&
               (typeof frame.args[0] !== 'string' || !sessions.getConnection(frame.args[0]))) throw new Error('Unknown draft session')

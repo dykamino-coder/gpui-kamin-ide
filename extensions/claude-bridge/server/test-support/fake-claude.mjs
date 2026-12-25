@@ -59,8 +59,12 @@ const prior = fs.existsSync(file)
       }, 0)
   : 0
 const rec = records(conversation, prior)
+const effort = args[args.indexOf('--effort') + 1] // as the CLI writes it on every answer
 const emit = (...entries) => {
-  fs.appendFileSync(file, entries.map((e) => JSON.stringify(e) + '\n').join(''))
+  fs.appendFileSync(
+    file,
+    entries.map((e) => JSON.stringify(e.type === 'assistant' ? { ...e, effort } : e) + '\n').join(''),
+  )
   if (stream)
     for (const e of entries)
       process.stdout.write(
