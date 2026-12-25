@@ -140,7 +140,7 @@ it('a chat starts and answers while the start-up marketplace update hangs, and a
     await runGit(['remote', 'add', 'origin', `http://127.0.0.1:${port}/market`], { cwd: checkout })
     await runGit(['config', 'branch.main.remote', 'origin'], { cwd: checkout })
     await runGit(['config', 'branch.main.merge', 'refs/heads/main'], { cwd: checkout })
-    const plugins = path.join(root, '.claude', 'plugins')
+    const plugins = path.join(root, '.kbridge', 'plugins')
     fs.mkdirSync(plugins, { recursive: true })
     fs.writeFileSync(path.join(plugins, 'known_marketplaces.json'),
       JSON.stringify({ slow: { source: { source: 'git' }, installLocation: checkout } }))
