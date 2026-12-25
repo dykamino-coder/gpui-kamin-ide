@@ -11,7 +11,8 @@ vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly Lo
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { wire } from '../../../test-support/native-format-map/protobuf'
-import { digestOf, handoffFromLog, resetDigestsForTests } from '../engine/transcript-digest'
+import { handoffFromLog } from '../engine/digest-handoff'
+import { digestOf, resetDigestsForTests } from '../engine/transcript-digest'
 import { claudeRecords } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'

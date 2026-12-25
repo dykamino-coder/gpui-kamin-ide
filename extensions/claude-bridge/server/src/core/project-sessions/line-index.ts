@@ -15,7 +15,9 @@
 
 import fs from 'node:fs'
 import type fsp from 'node:fs/promises'
-import { DIGEST_STRIDE, digestOf, sidecarOf } from '../engine/transcript-digest'
+import { DIGEST_STRIDE } from '../engine/digest-records'
+import { sidecarOf } from '../engine/digest-sidecar'
+import { digestOf } from '../engine/transcript-digest'
 import { CHUNK_BYTES, MAX_LINE_BYTES, readWindow, type Line } from './line-reader'
 
 export const STRIDE = DIGEST_STRIDE

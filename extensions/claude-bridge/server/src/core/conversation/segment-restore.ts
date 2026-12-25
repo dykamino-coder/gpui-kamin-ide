@@ -1,7 +1,7 @@
 // Native sessions that were lost, cleaned up or have to be kept.
 
 import fs from 'node:fs'
-import { handoffFromLog } from '../engine/transcript-digest'
+import { handoffFromLog } from '../engine/digest-handoff'
 import { nativeTranscriptPath, projectsDir, transcriptPathOf } from './native-paths'
 import { archiveTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { warnLog } from '../logging'

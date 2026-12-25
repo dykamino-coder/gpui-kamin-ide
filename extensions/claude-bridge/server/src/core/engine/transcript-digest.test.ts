@@ -4,15 +4,14 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readHandoff } from './handoff'
 import type { HandoffSource } from './handoff-source'
+import { handoffFromLog } from './digest-handoff'
+import { digestStats, sidecarOf } from './digest-sidecar'
 import {
   copyDigest,
   digestOf,
-  digestStats,
   forgetDigest,
-  handoffFromLog,
   resetDigestsForTests,
   setCheckpointBytesForTests,
-  sidecarOf,
 } from './transcript-digest'
 
 const source: HandoffSource = { conversationId: 'c1', engine: 'claude', model: 'm', target: 'codex' }

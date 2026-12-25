@@ -144,11 +144,6 @@
       "count": 1
     }
   },
-  "src/core/engine/transcript-digest.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/hooks/bridge-status-hooks.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4

@@ -20,9 +20,9 @@
 import fs from 'node:fs'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { restoreHistoryMessage } from '../pty/message-file'
-import { LongWork } from '../utils/long-work'
 import type { Handoff, HandoffSource } from './handoff-source'
 import { fromDigest } from './handoff-text'
+import { eachLine } from './log-lines'
 import { TurnDigest } from './turn-digest'
 
 /** History budget in UTF-8 bytes (~12-20k tokens; Cyrillic or CJK text takes
@@ -46,9 +46,6 @@ export function buildHandoff(
   entries.forEach((e, line) => d.add(restoreHistoryMessage(e, source.messageFileRoots), line))
   return fromDigest(d.finish(), source, budget)
 }
-
-/** Lines of a transcript handed to the digest per event-loop turn. */
-const READ_CHUNK_BYTES = 1024 * 1024
 
 /**
  * `buildHandoff` of a transcript file, read in chunks with the event loop
@@ -82,9 +79,6 @@ export async function readHandoff(
     return fromDigest(d.finish(), source, budget)
   }
   try {
-    const [buf, work] = [Buffer.allocUnsafe(READ_CHUNK_BYTES), new LongWork()]
-    let pos = options.from ?? 0
-    let carry: Buffer[] = []
     let line = options.firstLine ?? 0
     const take = (raw: Buffer) => {
       const n = line++
@@ -97,22 +91,8 @@ export async function readHandoff(
         /* torn line */
       }
     }
-    while (pos < (options.to ?? Infinity)) {
-      const length = Math.min(READ_CHUNK_BYTES, (options.to ?? Infinity) - pos)
-      const { bytesRead } = await fh.read(buf, 0, length, pos)
-      if (bytesRead === 0) break
-      pos += bytesRead
-      let from = 0
-      for (let nl = buf.indexOf(10, 0); nl !== -1 && nl < bytesRead; nl = buf.indexOf(10, from)) {
-        const piece = buf.subarray(from, nl)
-        take(carry.length ? Buffer.concat([...carry, piece]) : piece)
-        carry = []
-        from = nl + 1
-        if (work.over()) await work.pause()
-      }
-      if (from < bytesRead) carry.push(Buffer.from(buf.subarray(from, bytesRead)))
-    }
-    if (carry.length) take(Buffer.concat(carry))
+    const tail = await eachLine(fh, options.from ?? 0, options.to ?? Infinity, take)
+    if (tail.length) take(tail)
   } finally {
     await fh.close()
   }
