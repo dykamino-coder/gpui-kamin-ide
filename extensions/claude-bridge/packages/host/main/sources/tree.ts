@@ -6,18 +6,30 @@ import { randomUUID } from 'node:crypto'
 import { bridgeHome } from '../bridge-home'
 import type { Context } from './found'
 
-interface TreeFile { full: string; relative: string; size: number }
+/** link: where in the same tree it leads. */
+interface TreeFile { full: string; relative: string; size: number; link?: { to: string; folder: boolean } }
 
 /** What a package manager or git makes again: a change in it is no change of a skill. */
 const MADE = new Set(['.git', 'node_modules'])
 /** Left free for everything else on the disk. */
 const SPARE_BYTES = 200 * 1024 * 1024
+const windows = process.platform === 'win32'
 
-/** Every file at or below a path. A link is what it leads to. */
+/** Every file at or below a path. A link that leads out of it is what it leads to. */
 async function filesOf(root: string, enter: (name: string) => boolean): Promise<TreeFile[]> {
   const files: TreeFile[] = []
+  const top = await fs.promises.realpath(root)
   async function visit(full: string, relative: string, above: string[]): Promise<void> {
+    const linked = relative !== '' && (await fs.promises.lstat(full)).isSymbolicLink()
+    if (linked && !fs.existsSync(full)) return // It leads to nothing there too.
     const stat = await fs.promises.stat(full)
+    if (linked) {
+      const to = path.relative(top, await fs.promises.realpath(full))
+      if (!path.isAbsolute(to) && to.split(path.sep)[0] !== '..') {
+        files.push({ full, relative, size: 0, link: { to, folder: stat.isDirectory() } })
+        return
+      }
+    }
     if (stat.isFile()) { files.push({ full, relative, size: stat.size }); return }
     if (!stat.isDirectory()) return
     const real = await fs.promises.realpath(full)
@@ -32,7 +44,8 @@ async function filesOf(root: string, enter: (name: string) => boolean): Promise<
 
 export async function fingerprintTree(root: string, mark: Context['mark']): Promise<string> {
   const lines: [string, string][] = []
-  for (const { full, relative } of await filesOf(root, (name) => !MADE.has(name))) lines.push([relative, mark(await fs.promises.readFile(full))])
+  for (const { full, relative, link } of await filesOf(root, (name) => !MADE.has(name)))
+    lines.push([relative, link ? `-> ${link.to.replaceAll('\\', '/')}` : mark(await fs.promises.readFile(full))])
   return mark(lines)
 }
 
@@ -57,10 +70,13 @@ export async function copyTree(from: string, to: string): Promise<void> {
   await requireSpace(incoming(), files.reduce((sum, { size }) => sum + size, 0))
   try {
     if ((await fs.promises.stat(from)).isDirectory()) await fs.promises.mkdir(part)
-    for (const { full, relative } of files) {
+    for (const { full, relative, link } of files) {
       const target = path.join(part, relative)
       await fs.promises.mkdir(path.dirname(target), { recursive: true })
-      await fs.promises.copyFile(full, target)
+      // Windows lets anyone link folders, by the whole path, and few people link files.
+      if (link?.folder && windows) await fs.promises.symlink(path.join(to, link.to), target, 'junction')
+      else if (link && !windows) await fs.promises.symlink(path.relative(path.dirname(path.join(to, relative)), path.join(to, link.to)), target)
+      else await fs.promises.copyFile(full, target)
     }
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
     const replaced = `${part}.replaced`

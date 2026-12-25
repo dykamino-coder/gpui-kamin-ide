@@ -7,7 +7,7 @@ import { pluginManifestObject, pluginManifestObjectAsync } from './manifest-file
 
 interface PluginDependency { id: string; version?: string }
 
-function pluginDependencies(manifest: any, marketplace: string): PluginDependency[] {
+export function pluginDependencies(manifest: any, marketplace: string): PluginDependency[] {
   if (!Array.isArray(manifest?.dependencies)) return []
   const out: PluginDependency[] = []
   const seen = new Set<string>()

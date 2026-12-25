@@ -30,6 +30,7 @@ export function neededBy(value: unknown): string[] {
     const kind = KINDS[folder!.toLowerCase() as keyof typeof KINDS]
     if (kind === 'plugin') {
       if (parts[0] === 'cache' && parts[2]) needs.add(`plugin/${parts[2]}@${parts[1]}`)
+      else if (parts[0] === 'marketplaces' && parts[1]) needs.add(`marketplace/${parts[1]}`)
     } else if (parts[0]) needs.add(`${kind}/${kind === 'command' || kind === 'rule' ? parts.join('/') : parts[0]}`)
   }
   return [...needs]
