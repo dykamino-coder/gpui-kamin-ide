@@ -1538,13 +1538,14 @@ function redactUrl(url) {
   try {
     const u = new URL(url);
     if (u.password) u.password = "***";
+    else if (u.username && /^https?:$/.test(u.protocol)) u.username = "***";
     return u.toString();
   } catch {
     return redactUrlsInText(url);
   }
 }
 function redactUrlsInText(text7) {
-  return text7.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
+  return text7.replace(/(https?:\/\/)(?:([^@\s/:]*:)[^@\s/]*|[^@\s/]+)@/gi, "$1$2***@");
 }
 function sourceUrl(source = {}) {
   if (source.source === "github" && typeof source.repo === "string") return `https://github.com/${source.repo}.git`;
@@ -1552,6 +1553,10 @@ function sourceUrl(source = {}) {
 }
 function displaySource(source) {
   return typeof source.url === "string" ? { ...source, url: redactUrl(source.url) } : source;
+}
+function marketplaceAddress(source = {}) {
+  const address2 = [source.repo, source.url, source.path].find((value2) => typeof value2 === "string");
+  return (address2 ?? "").replace(/^(https?:\/\/)[^@\s/]*@/i, "$1").replace(/^(https?:\/\/[^?#]*)[?#].*$/i, "$1");
 }
 var init_url_auth = __esm({
   "../packages/host/main/marketplace/url-auth.ts"() {
@@ -2459,19 +2464,12 @@ var init_host_compat = __esm({
       async openPath(p) {
         try {
           await vscode2.window.showTextDocument(vscode2.Uri.file(p));
-          return "";
-        } catch {
-          try {
-            await vscode2.env.openExternal(vscode2.Uri.file(p));
-            return "";
-          } catch (e) {
-            return String(e);
-          }
+        } catch (error) {
+          if (await vscode2.env.openExternal(vscode2.Uri.file(p)) === false) throw error;
         }
       },
-      showItemInFolder(p) {
-        void vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p)).then(void 0, () => {
-        });
+      async showItemInFolder(p) {
+        await vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p));
       }
     };
     app = {
@@ -60001,12 +59999,9 @@ function registerCoreIpc(context3, configStore, tabs2) {
   ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
     return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto6.randomUUID)());
   });
-  const revealInOs = (_e, p) => {
-    void vscode3.commands.executeCommand("revealFileInOS", vscode3.Uri.file(p)).then(void 0, () => {
-    });
-  };
-  ipcMain.on("open-folder", revealInOs);
-  ipcMain.on("reveal-in-explorer", revealInOs);
+  ipcMain.handle("open-folder", async (_e, p) => {
+    await vscode3.commands.executeCommand("revealFileInOS", vscode3.Uri.file(p));
+  });
   ipcMain.handle("fs:path-exists", async (_e, p) => {
     try {
       await import_fs8.default.promises.access(p);
@@ -62806,6 +62801,7 @@ function listMarketplaces() {
   return Object.entries(knownMarketplaces()).map(([name, info]) => ({
     name,
     source: displaySource(info.source || {}),
+    address: marketplaceAddress(info.source),
     installLocation: info.installLocation || "",
     lastUpdated: info.lastUpdated || "",
     // Mirror known_marketplaces.json semantics: missing ⇒ true (auto-update on).
@@ -64707,6 +64703,7 @@ var import_path31 = __toESM(require("path"), 1);
 var import_fs28 = __toESM(require("fs"), 1);
 var import_promises14 = require("timers/promises");
 init_known_store();
+init_url_auth();
 
 // ../packages/host/main/ipc/plugins/plugin-metadata.ts
 init_hook_declarations();
@@ -64969,6 +64966,7 @@ function registerContentHandlers() {
         rows.push({
           name,
           marketplace: marketplace || "",
+          marketplaceAddress: marketplaceAddress(known[marketplace ?? ""]?.source),
           enabled: enabledMap.get(key2) !== false,
           version: entry?.version || "unknown",
           scope: entry?.scope || "user",
@@ -65132,6 +65130,7 @@ function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
     description: p.description || "",
     pluginPath: pluginDir,
     isInstalled: !!installed3[key2],
+    ...isCached ? { installPath } : {},
     isCached,
     isRemoteSource: source.kind === "git"
   };
@@ -65186,11 +65185,8 @@ function registerBrowseHandlers() {
         }
         const key2 = `${name}@${marketplaceName}`;
         const counts = countPluginContents(dir, { marketplaceRoot: baseDir });
-        let isCached = false;
-        if (installedKeys.has(key2)) {
-          const ie = installedPluginsMap[key2]?.[0];
-          if (ie?.installPath && import_fs29.default.existsSync(ie.installPath)) isCached = true;
-        }
+        const installPath = installedPluginsMap[key2]?.[0]?.installPath;
+        const isCached = !!installPath && import_fs29.default.existsSync(installPath);
         results.push({
           name,
           version: version2,
@@ -65200,6 +65196,7 @@ function registerBrowseHandlers() {
           keywords,
           pluginPath: dir,
           isInstalled: installedKeys.has(key2),
+          ...isCached ? { installPath } : {},
           isCached,
           hasCommands,
           counts
@@ -65874,12 +65871,8 @@ function registerSkillsAgentsIPC(ctx) {
     deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath);
     skillsChanged();
   });
-  ipcMain.handle("skills:open", (_event, filePath) => {
-    shell.openPath(filePath);
-  });
-  ipcMain.handle("skills:show-in-folder", (_event, filePath) => {
-    shell.showItemInFolder(filePath);
-  });
+  ipcMain.handle("skills:open", (_event, filePath) => shell.openPath(filePath));
+  ipcMain.handle("skills:show-in-folder", (_event, filePath) => shell.showItemInFolder(filePath));
   ipcMain.handle("skills:read", async (_event, filePath) => {
     try {
       return await readCatalogText(filePath);
