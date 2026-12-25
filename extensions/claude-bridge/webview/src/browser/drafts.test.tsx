@@ -123,3 +123,56 @@ it('a refused message without a reason is offered as before', async () => {
   expect(root.querySelector('[role="alert"] > span')!.textContent).toBe(OFFER)
   page.unbind()
 })
+
+const notice = () => root.querySelector('[role="alert"] > span')!.textContent
+const buttons = () => [...root.querySelectorAll('button')].map(button => button.textContent)
+const save = (id: string, text: string) => act(async () => {
+  writeDraft(draftOwner(id), { text, attachments: [] })
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+})
+/** The refused message went into the empty input, and its reason was told. */
+async function refusedIntoInput(id: string) {
+  f.invoke.mockImplementation(async (channel: string, _id: string, base: number, value: { text: string }) =>
+    channel === 'workspace:draft:update' ? { accepted: true, state: { revision: base + 1, value: { text: value.text, attachments: [] } } } : { revision: 1, value: { text: '', attachments: [] } })
+  connectDrafts()
+  activeTabId.value = id
+  const unbind = bindOwnedDraft(id, () => {})
+  act(() => render(<DraftNotice problemsOnly />, root))
+  await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+  const refused = { text: 'the refused message', attachments: [] }
+  act(() => f.listeners.get('workspace:draft:state')!(id, { revision: 2, value: refused, returned: refused }))
+  act(() => f.listeners.get('workspace:draft:notice')!(id, 'Blocked by a hook.'))
+  return unbind
+}
+
+it('a notice says that the message is back in the input only while it is there', async () => {
+  const unbind = await refusedIntoInput('back-in-input')
+  expect(notice()).toBe('Blocked by a hook.Your message is back in the input.')
+  await save('back-in-input', 'the refused message, edited behind it')
+  expect(notice()).toBe('Blocked by a hook.Your message is back in the input.')
+  await save('back-in-input', 'something else')
+  expect(notice()).toBe('Blocked by a hook.')
+  expect(buttons()).toEqual(['Dismiss'])
+  unbind()
+})
+
+it('the reason stands beside a draft changed in another page, and one choice settles both', async () => {
+  const unbind = await refusedIntoInput('reason-and-conflict')
+  const other = { revision: 3, value: { text: 'other page', attachments: [] } }
+  f.invoke.mockResolvedValue({ accepted: false, state: other })
+  await save('reason-and-conflict', 'mine')
+  expect(notice()).toBe('Blocked by a hook.Draft changed in another page. Your local text is still here.')
+  expect(buttons()).toEqual(['Use workspace draft', 'Keep this draft'])
+  act(() => root.querySelectorAll('button')[0]!.click())
+  expect(root.textContent).toBe('')
+  unbind()
+})
+
+it('the reason does not hide that the draft is not saved', async () => {
+  const unbind = await refusedIntoInput('reason-and-unsaved')
+  f.invoke.mockRejectedValue(new Error('disk full'))
+  await save('reason-and-unsaved', 'mine')
+  expect(notice()).toBe('Blocked by a hook.Draft could not be saved. Keep this page open.')
+  expect(buttons()).toEqual(['Check saved draft'])
+  unbind()
+})

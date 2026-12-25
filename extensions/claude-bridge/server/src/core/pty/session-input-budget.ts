@@ -20,7 +20,7 @@ export class SessionInputBudget {
     if (this.messages.has(id)) return undefined
     const size = Buffer.byteLength(text)
     if (this.messages.size >= this.limits.messages)
-      return `Not sent: ${this.messages.size} messages already wait to reach the CLI. Your text is back in the input; send it again once some are delivered.`
+      return `Not sent: ${this.messages.size} messages already wait to reach the CLI. Send it again once some are delivered.`
     const over = this.room(size)
     if (over) return over
     this.messages.set(id, size)
@@ -53,7 +53,7 @@ export class SessionInputBudget {
 
   private room(size: number): string | undefined {
     if (this.bytes + size <= this.limits.bytes) return undefined
-    return `Not sent: input waiting for the CLI would exceed ${mib(this.limits.bytes)}. Your text is back in the input; send it again once the CLI has taken what waits.`
+    return `Not sent: input waiting for the CLI would exceed ${mib(this.limits.bytes)}. Send it again once the CLI has taken what waits.`
   }
 }
 
