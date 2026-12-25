@@ -61321,13 +61321,7 @@ function registerHooksIPC(ctx) {
     const settings3 = readSettings();
     return { hooks: settings3.hooks ?? {} };
   });
-  ipcMain.handle("hooks:list-all", async (_e, cwd) => {
-    try {
-      return mergeHooksOnHost(cwd);
-    } catch {
-      return { hooks: [] };
-    }
-  });
+  ipcMain.handle("hooks:list-all", async (_e, cwd) => mergeHooksOnHost(cwd));
   ipcMain.handle("hooks:get-library", async () => {
     const r = await bridgeCall(ctx, "hooks.library");
     if (!r.ok) throw new Error("Could not load hook library data");

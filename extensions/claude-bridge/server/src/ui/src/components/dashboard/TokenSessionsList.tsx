@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'preact/compat'
 import { TOKEN_KEY } from '../../services/http'
+import { messageOf } from '../../utils/formatters'
 import { createJsonlDownloader } from '../../utils/jsonl-download'
 import { BuildProgress } from './BuildProgress'
 import { engineFilter, EngineFilterTabs, engineLabel } from './engine'
@@ -22,8 +23,6 @@ const numberHeadStyle = { ...headStyle, textAlign: 'right' as const }
 
 const DELETE_QUESTION =
   'Delete this chat from the server with all its files, for every engine it used? This cannot be undone. What it cost stays in the statistics.'
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 interface TokenSessionsListProps {
   tokenId: string
