@@ -174,8 +174,8 @@ export function listenToTranscript(
   // Compact index for the chat strip; agents and lists older than the page's rows.
   const unsubBoundaries = !agentData && !lists ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
     if (isClosedTab(tabId)) return
-    if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists }); return }
-    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], left: p.left, agentRows: p.agentRows, lists: p.lists, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
+    if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists, listsReadTo: p.listsReadTo }); return }
+    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], left: p.left, agentRows: p.agentRows, lists: p.lists, listsReadTo: p.listsReadTo, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
   }) ?? (() => {})
 
   // One archived compact segment loaded from the mirror → REPLACE the window

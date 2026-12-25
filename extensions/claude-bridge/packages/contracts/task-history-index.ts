@@ -175,6 +175,11 @@ export class TaskHistoryIndex {
     return { rows, end: this.end }
   }
 
+  /** Where the rows read so far end. */
+  get readTo(): number {
+    return this.end
+  }
+
   /** What reading the transcript again needs to arrive at this state: positions
    *  and call ids, no text. */
   checkpoint(): { calls: string[]; spans: Span[]; end: number } {

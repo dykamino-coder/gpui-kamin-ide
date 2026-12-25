@@ -20,6 +20,8 @@ export interface SegmentIndex {
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript. */
   lists?: TaskHistory
+  /** The lists did not change up to this place of the file: sent in place of `lists`. */
+  listsReadTo?: number
   /** Every child agent of the session at any depth, independent of the open reader. */
   childAgents?: ChildAgentRecord[]
   /** One count per segment, including the open segment. */

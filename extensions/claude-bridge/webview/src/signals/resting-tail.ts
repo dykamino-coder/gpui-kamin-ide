@@ -6,7 +6,7 @@
 import { dropRenderModelCache } from './render-models'
 import { isPromptRow, projectTaskRows } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
-import { segmentIndexByTab } from './all-segments'
+import { tasksListedTo } from './all-segments'
 import { heldConversation } from './archived-view'
 import { heldRows, replaceRows } from './jsonl-store'
 import { STORE_WINDOW } from './jsonl-window'
@@ -67,7 +67,7 @@ export function restingStart(rows: readonly JsonlEntryData[], cover = rows.lengt
 /** The first record with a task the server's index does not hold yet: the Todos
  *  and Plan panels read it from here. */
 function firstOwnTask(tabId: string, rows: readonly JsonlEntryData[], end: number): number {
-  const indexed = segmentIndexByTab.peek().get(tabId)?.lists?.end ?? -1
+  const indexed = tasksListedTo(tabId)
   for (let i = 0; i < end; i++) {
     const row = rows[i]!
     if ((row._pos ?? Infinity) >= indexed && projectTaskRows([row]).length) return i
