@@ -8,7 +8,6 @@ import { warnLog } from '../logging'
 import { compactionMarker } from './compaction-request'
 import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import type { NativeMitmOptions } from './mitm-options'
-import type { MitmRequestBody } from './mitm-request-body'
 import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 
 /** Between two counts of a summary that is being written. */
@@ -17,13 +16,13 @@ const COMPACTION_COUNT_MS = 1000
 type Callbacks = ConstructorParameters<typeof EntrySynthesizer>[0]['callbacks']
 
 /** The agent that asked. The CLI stamps `x-claude-code-agent-id`
- *  (`<name>-<n>@<team>`) on every teammate/subagent request and NOTHING on the
+ *  (`<name>-<n>@<team>`, or the id of the agent) on every teammate/subagent request and NOTHING on the
  *  main agent's. A teammate runs on a non-Haiku model, so the response-side
  *  side-quest heuristics can't tell its stream from a main turn: marking its
  *  entry sidechain from the first byte keeps it out of the main chat. */
-export function requestingAgent(req: http.IncomingMessage, body: MitmRequestBody): string | undefined {
+export function requestingAgent(req: http.IncomingMessage): string | undefined {
   const header = req.headers['x-claude-code-agent-id']
-  return (Array.isArray(header) ? header[0] : header) || body.subagentId()
+  return (Array.isArray(header) ? header[0] : header) || undefined
 }
 
 export class LiveView {
