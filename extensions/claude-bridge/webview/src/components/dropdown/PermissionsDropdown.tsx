@@ -35,9 +35,7 @@ export function PermissionsDropdown(): JSX.Element {
   const bridge = useBridge();
   const tab = tabs.value.find((t) => t.id === activeTabId.value);
   const info = engineInfo(tab?.engine);
-  const target = tab
-    ? JSON.stringify([tab.id, tab.engine, tab.sessionId])
-    : null;
+  const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null;
   const open = target !== null && openedFor === target;
   const native = info.modes === "session" ? tab?.claudePermissions : undefined;
   const consolePolicy = useTabPolicy(consoleTabPermission);
