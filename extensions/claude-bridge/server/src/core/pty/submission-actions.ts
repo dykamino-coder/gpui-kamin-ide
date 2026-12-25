@@ -6,7 +6,7 @@ import type { SubmissionTransport } from './submission-transport'
 import { getSessionInputSnapshot, sessionInputPanelOpen } from './session-input-coordinator'
 import { hasPendingTerminalCommand } from './terminal-command-receipts'
 import { launchRefusal } from './launch-phase'
-import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import { waitsForTurn } from './submission-cut-in'
 
 /** One the CLI already holds goes with the turn that follows the interruption. */
 export function interruptible(item: Submission, mod: SubmissionTransport): boolean {
@@ -43,7 +43,7 @@ export function submissionActions(
     !item.interrupt &&
     !occupied &&
     !input.rawInputDirty &&
-    !TERMINAL_COMMAND.test(item.userText) &&
+    !waitsForTurn(session, item.userText) &&
     !hasPendingTerminalCommand(session) &&
     !launchRefusal(session) &&
     !mod.steerWait?.() &&

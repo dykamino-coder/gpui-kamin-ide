@@ -73,7 +73,7 @@ it('Send now delivers into the running turn through steer exactly once without a
   f.queue.close()
 })
 
-it.each([{ steer: false }, { text: '/help' }, { dialog: true }])(
+it.each([{ steer: false }, { text: '/compact' }, { dialog: true }])(
   'does not advertise or execute unavailable Send now: %j',
   (options) => {
     const f = fixture(options)
@@ -122,7 +122,7 @@ describe('Send now by default (Claude and Antigravity)', () => {
   })
 
   it('a terminal command waits for the turn; a Send now click on it is answered, not dropped', () => {
-    const f = fixture({ text: '/help' })
+    const f = fixture({ text: '/compact' })
     expect(f.steer).not.toHaveBeenCalled()
     const before = f.frames.length
     expect(f.queue.action('queued', 'push')).toBeUndefined()

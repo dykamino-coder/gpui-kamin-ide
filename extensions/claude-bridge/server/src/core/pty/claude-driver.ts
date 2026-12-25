@@ -24,6 +24,14 @@ import { warnLog } from '../logging'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+
+/** What Claude Code 2.1.354 ran during a turn, each command tried there (CLI_MOD_VERSION pins the CLI). */
+const CLAUDE_TURN_COMMANDS: ReadonlySet<string> = new Set(
+  (
+    'add-dir btw color config cost effort fast help hooks mcp model permissions plugin rename sandbox ' +
+    'skills stats status tasks theme usage'
+  ).split(' '),
+)
 export const claudeDriver: EngineDriver = {
   id: 'claude',
   reattached: claudeReattached,
@@ -39,6 +47,7 @@ export const claudeDriver: EngineDriver = {
     new: 'clear',
     compact: 'compact',
   },
+  turnCommands: CLAUDE_TURN_COMMANDS,
   terminalCommandPromptFallback: ['resume', 'clear', 'compact'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {

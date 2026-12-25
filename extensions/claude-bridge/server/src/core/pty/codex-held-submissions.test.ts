@@ -10,6 +10,7 @@ function fixture() {
   const frames: any[] = []
   const session = {
     id: 'codex',
+    engine: 'codex',
     ws: { send: (frame: any) => frames.push(frame) },
     pendingElicitations: new Map(),
   } as unknown as PtySession
