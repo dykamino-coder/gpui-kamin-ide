@@ -4,9 +4,9 @@
 // new PTY-spawns pick up the latest values without restart.
 // ============================================================================
 
-import { warnLog } from "../logging"
-import { getDb } from "../stats/database/lifecycle"
-import { ReadCache } from "../utils/read-cache"
+import { warnLog } from '../logging'
+import { getDb } from '../stats/database/lifecycle'
+import { ReadCache } from '../utils/read-cache'
 
 export interface StreamingSettings {
   enabled: boolean
@@ -21,7 +21,7 @@ export interface StreamingSettings {
 // regression in 6.2.5/6.2.6 caused ECONNRESETs on api.anthropic.com for some
 // users; opt-in keeps the failure mode contained.
 export const DEFAULT_STREAMING_SETTINGS: StreamingSettings = {
-  enabled: process.env.OCB_STREAMING_DEFAULT === "enabled",
+  enabled: process.env.OCB_STREAMING_DEFAULT === 'enabled',
   showSideQuests: false,
   showThinkingStream: true,
   captureRequestBodies: false,
@@ -33,11 +33,13 @@ export async function getStreamingSettings(tokenId: string): Promise<StreamingSe
   try {
     return await cache.get(tokenId, async () => {
       const db = await getDb()
-      const [row] = (await db.runAndReadAll(
-        `SELECT streaming_enabled, show_side_quests, show_thinking_stream, capture_request_bodies
+      const [row] = (
+        await db.runAndReadAll(
+          `SELECT streaming_enabled, show_side_quests, show_thinking_stream, capture_request_bodies
          FROM user_token_settings WHERE token_id = ?`,
-        [tokenId],
-      )).getRowObjects()
+          [tokenId],
+        )
+      ).getRowObjects()
       if (!row) return { ...DEFAULT_STREAMING_SETTINGS }
       return {
         enabled: !!row.streaming_enabled,
@@ -47,7 +49,7 @@ export async function getStreamingSettings(tokenId: string): Promise<StreamingSe
       }
     })
   } catch (error) {
-    warnLog("Streaming settings could not be read, using the defaults", { error: String(error) })
+    warnLog('Streaming settings could not be read, using the defaults', { error: String(error) })
     return { ...DEFAULT_STREAMING_SETTINGS }
   }
 }
@@ -65,7 +67,14 @@ export async function setStreamingSettings(tokenId: string, settings: StreamingS
        show_thinking_stream = excluded.show_thinking_stream,
        capture_request_bodies = excluded.capture_request_bodies,
        updated_at = excluded.updated_at`,
-    [tokenId, settings.enabled, settings.showSideQuests, settings.showThinkingStream, settings.captureRequestBodies, now],
+    [
+      tokenId,
+      settings.enabled,
+      settings.showSideQuests,
+      settings.showThinkingStream,
+      settings.captureRequestBodies,
+      now,
+    ],
   )
   cache.set(tokenId, { ...settings })
 }

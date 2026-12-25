@@ -56,21 +56,26 @@ export function closeQuestionCards(): void {
 
 function receiveAnswer(_event: IpcMainEvent, requestId: string, answer: string, tabId?: string): void {
   const card = cards.get(requestId)
-  if (!card) return tellPage('ask-user-resolved', typeof tabId === 'string' ? tabId : null, { requestId })
+  if (!card) return resolved(typeof tabId === 'string' ? tabId : null, requestId)
   if (typeof tabId === 'string' && card.tabId !== tabId) return
   card.answer(typeof answer === 'string' ? answer.trim() : '')
 }
 
-/** `ask-user-resolved` is the receipt a card waits for: the question left this
- *  host (answered, withdrawn, or no longer known). `question-undelivered`
- *  opens an answered card again. */
-function tellPage(channel: 'ask-user-resolved' | 'question-undelivered', tabId: string | null, data: { requestId: string; kind?: 'askUser'; reason?: string }): void {
+/** Tells the page. A detached view drops the card with the closed tab or on its next sync. */
+function tell(emit: (page: BrowserWindow['webContents']) => void): void {
   try {
-    if (window && !window.isDestroyed()) emitPageEvent(window.webContents, channel, tabId, data)
-  } catch {
-    // A detached view drops the card with the closed tab or on its next sync.
-  }
+    if (window && !window.isDestroyed()) emit(window.webContents)
+  } catch { /* detached */ }
 }
+
+/** The receipt a card waits for: the question left this host (answered,
+ *  withdrawn, or no longer known). */
+const resolved = (tabId: string | null, requestId: string): void =>
+  tell((page) => emitPageEvent(page, 'ask-user-resolved', tabId, { requestId }))
+
+/** Opens an answered card again. */
+const undelivered = (tabId: string, requestId: string, reason: string): void =>
+  tell((page) => emitPageEvent(page, 'question-undelivered', tabId, { requestId, kind: 'askUser', reason }))
 
 /** A closed tab has no one to answer its questions: drop them, with receipts. */
 export function cancelTabQuestions(tabId: string): void {
@@ -93,7 +98,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
       // An answered call is still on its way to the server: its end matters until then.
       if (answer === null) signal?.removeEventListener('abort', ended)
       if (!cards.delete(requestId)) return
-      tellPage('ask-user-resolved', tabId, { requestId })
+      resolved(tabId, requestId)
       resolve(answer)
     }
     const sameChat = () => !!conversation && chats?.conversation(tabId) === conversation
@@ -113,7 +118,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
         return close(text)
       }
       if (say(text)) return close(null)
-      tellPage('question-undelivered', tabId, { requestId, kind: 'askUser', reason: 'The chat is not connected yet. Answer again in a moment.' })
+      undelivered(tabId, requestId, 'The chat is not connected yet. Answer again in a moment.')
     }
     const ended = () => {
       if (signal!.reason !== CALL_SESSION_ENDED) return close(null)
