@@ -28,16 +28,18 @@ export function PluginCardSubPlugins({
   const [subPlugins, setSubPlugins] = useState<any[] | null>(null)
   const [subExpanded, setSubExpanded] = useState(false)
   const [subLoading, setSubLoading] = useState(false)
+  const [subFailure, setSubFailure] = useState('')
 
   async function handleToggle(): Promise<void> {
     if (subExpanded) { setSubExpanded(false); return }
     if (!installPath && !pluginPath) { setSubExpanded(true); return }
     if (subPlugins === null) {
       setSubLoading(true)
+      setSubFailure('')
       try {
         const list = await bridge.browseNestedMarketplace?.(installPath || pluginPath || '')
         setSubPlugins(Array.isArray(list) ? list : [])
-      } catch { setSubPlugins([]) }
+      } catch (error) { setSubFailure(error instanceof Error ? error.message : String(error)) }
       setSubLoading(false)
     }
     setSubExpanded(true)
@@ -70,7 +72,8 @@ export function PluginCardSubPlugins({
       </button>
       {subExpanded && (
         <div class={styles.subPluginsPanel}>
-          {subPlugins === null && !subLoading && (
+          {subFailure && <div class={styles.placeholder} role="alert">Could not read the sub-plugins: {subFailure}</div>}
+          {subPlugins === null && !subLoading && !subFailure && (
             <div class={styles.placeholder}>No sub-plugins discovered</div>
           )}
           {subPlugins && subPlugins.length === 0 && (

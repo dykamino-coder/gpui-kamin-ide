@@ -1,7 +1,6 @@
 import type { WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import { signal } from '@preact/signals'
 import type { CodexStatus } from '../components/dashboard/codex-account-model'
-import type { HealthCheck } from '../types'
 
 export interface PtySessionInfo {
   id: string
@@ -40,8 +39,6 @@ export interface PtySessionInfo {
   detachedForSec?: number | null
 }
 
-export const serverHealth = signal<HealthCheck | null>(null)
-export const healthCheckedAt = signal<Date | null>(null)
 export const serverStartedAt = signal<string | null>(null)
 export const isConnected = signal(false)
 /** The server and this dashboard do not speak one feed wire: why, shown instead of reconnecting. */

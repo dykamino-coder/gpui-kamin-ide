@@ -190,13 +190,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // bridge container only sees synced copies of these files, and freshly
   // installed user-hooks haven't propagated there yet, so a server-side
   // merge would lag the host's true state.
-  ipcMain.handle('hooks:list-all', async (_e: IpcMainInvokeEvent, cwd?: string) => {
-    try {
-      return mergeHooksOnHost(cwd)
-    } catch {
-      return { hooks: [] }
-    }
-  })
+  ipcMain.handle('hooks:list-all', async (_e: IpcMainInvokeEvent, cwd?: string) => mergeHooksOnHost(cwd))
 
   // ── Library templates (static catalog from bridge). ──
   ipcMain.handle('hooks:get-library', async () => {

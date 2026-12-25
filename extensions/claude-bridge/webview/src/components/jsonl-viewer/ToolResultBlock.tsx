@@ -22,7 +22,10 @@ interface AttachmentSummary {
   detail?: string
 }
 
-function attachmentSummary(src: any): AttachmentSummary {
+/** An image or attachment source as an engine wrote it: any field may be missing. */
+interface MediaSource { type?: string; media_type?: string; data?: string; url?: string }
+
+function attachmentSummary(src: MediaSource | undefined): AttachmentSummary {
   if (src?.type === 'base64') {
     const mime = typeof src.media_type === 'string' && src.media_type ? src.media_type : 'application/octet-stream'
     const approxBytes = typeof src.data === 'string' ? Math.floor((src.data.length * 3) / 4) : 0
@@ -47,36 +50,36 @@ function splitStructuredContent(
   const attachments: AttachmentSummary[] = []
   const toolRefs: string[] = []
   for (const b of blocks) {
-    const anyB = b as any
-    if ((anyB.type === 'image' || (anyB.type === 'attachment' &&
-        (anyB.source?.media_type?.startsWith?.('image/') || hasImageDataPrefix(anyB.source?.url)))) && anyB.source) {
-      if (anyB.source.type === 'base64' && typeof anyB.source.data === 'string') {
-        const media = anyB.source.media_type || 'image/png'
-        images.push(`data:${media};base64,${anyB.source.data}`)
+    const source: MediaSource | undefined = b.source
+    if ((b.type === 'image' || (b.type === 'attachment' &&
+        (source?.media_type?.startsWith?.('image/') || hasImageDataPrefix(source?.url)))) && source) {
+      if (source.type === 'base64' && typeof source.data === 'string') {
+        const media = source.media_type || 'image/png'
+        images.push(`data:${media};base64,${source.data}`)
         continue
       }
-      if (anyB.source.type === 'url' && typeof anyB.source.url === 'string') {
-        const safe = extractDataUri(anyB.source.url)
+      if (source.type === 'url' && typeof source.url === 'string') {
+        const safe = extractDataUri(source.url)
         if (safe) { images.push(safe); continue }
-        attachments.push({ label: 'Image', detail: anyB.source.url })
+        attachments.push({ label: 'Image', detail: source.url })
         continue
       }
     }
-    if (anyB.type === 'attachment') {
-      attachments.push(attachmentSummary(anyB.source))
+    if (b.type === 'attachment') {
+      attachments.push(attachmentSummary(source))
       continue
     }
-    if (anyB.type === 'tool_reference' && typeof anyB.tool_name === 'string') {
-      toolRefs.push(anyB.tool_name)
+    if (b.type === 'tool_reference' && typeof b.tool_name === 'string') {
+      toolRefs.push(b.tool_name)
       continue
     }
-    if (anyB.text) {
-      const embedded = extractDataUri(String(anyB.text))
+    if (b.text) {
+      const embedded = extractDataUri(String(b.text))
       if (embedded) { images.push(embedded); continue }
-      textParts.push(String(anyB.text))
+      textParts.push(String(b.text))
       continue
     }
-    textParts.push(JSON.stringify(anyB))
+    textParts.push(JSON.stringify(b))
   }
   return { text: textParts.join('\n'), images, attachments, toolRefs }
 }

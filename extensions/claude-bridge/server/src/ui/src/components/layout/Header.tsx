@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { NetworkCheckModal } from '../dashboard/NetworkCheckModal'
 import { theme, toggleTheme } from '../../signals/ui'
 import { api } from '../../services/api-client'
+import { messageOf } from '../../utils/formatters'
 import styles from './Header.module.css'
 import { callJson } from '../../services/http'
 
@@ -27,7 +28,7 @@ const ASCII_BANNER = `\
 
 function handleClearHistory() {
   if (!confirm('Clear all request history? This cannot be undone.')) return
-  api.clearHistory().catch(() => {})
+  api.clearHistory().catch((error) => alert(`The history was not cleared: ${messageOf(error)}`))
 }
 
 export function Header() {

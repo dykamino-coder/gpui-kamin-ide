@@ -29,7 +29,7 @@ export function failTabsRestore(reason: string): void {
 }
 
 async function saveNow(): Promise<void> {
-  const bridge = (window as any).kaminBridge
+  const bridge = window.kaminBridge
   if (!bridge?.saveTabsState) return
   const version = tabsPersistState.peek().dirty
   let error: string | null = null
@@ -161,7 +161,7 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   // Restore top-strip linear order.
   const topEntries: Array<{ id: string; topOrder: number }> = []
   for (const p of persisted) {
-    const topOrder = (p as any).topOrder
+    const topOrder = p.topOrder
     if (typeof topOrder !== 'number' || topOrder < 0) continue
     let match: TabInfo | undefined
     if (p.conversationId) match = byConv.get(p.conversationId)

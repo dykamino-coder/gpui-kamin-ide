@@ -55062,9 +55062,7 @@ function infoFrame(msg, ctx) {
       ctx.handleHookExecute(msg);
       break;
     case "elicitation:request": {
-      const requestId = msg.requestId;
-      const toolName = msg.toolName;
-      const message = msg.message;
+      const { requestId, toolName, message } = msg;
       if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
       emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
         requestId,
@@ -55404,8 +55402,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "jsonl:subagent-entries": {
-      const agentName = msg.agentName;
-      const agentId = msg.agentId;
+      const { agentName, agentId } = msg;
       const subEntries = msg.entries;
       const revision3 = subEntries[0]?._agentRev;
       if (typeof revision3 === "string") {
@@ -56304,8 +56301,7 @@ function disconnectTab(tab, opts) {
         link.release(),
         (msg, send) => tab.tools.hook(msg, send),
         (msg) => {
-          const entry = msg;
-          if (entry.type === "jsonl:entries" && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead);
+          if (msg.type === "jsonl:entries" && msg.entries && mirrorHead) void mirror?.append(msg.entries, mirrorHead);
         },
         () => {
           void mirror?.close();
@@ -56666,6 +56662,10 @@ var TabEngine = class {
   }
   noteSessionInfo(effort, model, frame) {
     if (effort) this.lastEffort = effort;
+    else if (effort === null) {
+      this.lastEffort = null;
+      this.host.config = { ...this.host.config, effort: void 0 };
+    }
     if (this.unsentEffort && (frame.type === "session:created" || frame.type === "session:started")) {
       if (this.unsentEffort === effort) this.unsentEffort = void 0;
       else this.changeEffort(this.unsentEffort);
@@ -61324,13 +61324,7 @@ function registerHooksIPC(ctx) {
     const settings3 = readSettings();
     return { hooks: settings3.hooks ?? {} };
   });
-  ipcMain.handle("hooks:list-all", async (_e, cwd) => {
-    try {
-      return mergeHooksOnHost(cwd);
-    } catch {
-      return { hooks: [] };
-    }
-  });
+  ipcMain.handle("hooks:list-all", async (_e, cwd) => mergeHooksOnHost(cwd));
   ipcMain.handle("hooks:get-library", async () => {
     const r = await bridgeCall(ctx, "hooks.library");
     if (!r.ok) throw new Error("Could not load hook library data");
@@ -65025,7 +65019,7 @@ function sessionSettings(current2, report2) {
   return {
     engine,
     model: report2.model ?? (changed2 ? void 0 : current2.model),
-    effort: report2.effort ?? (changed2 ? void 0 : current2.effort)
+    effort: report2.effort === null ? void 0 : report2.effort ?? (changed2 ? void 0 : current2.effort)
   };
 }
 

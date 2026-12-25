@@ -175,8 +175,8 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
   if (!Array.isArray(content)) return []
   const names: string[] = []
   for (const b of content as ContentBlock[]) {
-    if (b.type === 'tool_use' && typeof (b as any).name === 'string') {
-      names.push((b as any).name)
+    if (b.type === 'tool_use' && typeof b.name === 'string') {
+      names.push(b.name)
     }
   }
   return names

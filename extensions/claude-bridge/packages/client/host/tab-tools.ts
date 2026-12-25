@@ -12,6 +12,7 @@ import { handleMcpCall } from './mcp-pipeline.js'
 import type { McpCallCtx, McpPermissionPolicy, PendingMcpExecution } from './mcp-pipeline-types.js'
 import { McpTaskExecutor } from './mcp-task-executor.js'
 import type { McpCallsPort } from './mcp-types.js'
+import type { FrameOf } from './server-frame-types.js'
 import type { HookResult } from './session-tab-ports.js'
 import { commandSnapshot, mcpActivity } from './tab-command-events.js'
 import type { TabToolCatalog } from './tab-hooks.js'
@@ -80,7 +81,7 @@ export class TabTools {
   }
 
   /** Run a server's hook command on the host; a failure answers as a failed hook. */
-  async hook(msg: any, reply: (frame: ClientMessage) => void): Promise<void> {
+  async hook(msg: FrameOf<'hook:execute'>, reply: (frame: ClientMessage) => void): Promise<void> {
     let result: HookResult
     try {
       result = await this.runHook(msg)
