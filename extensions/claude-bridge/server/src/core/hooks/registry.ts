@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from 'crypto'
 import { forgetModelNotes } from '../pty/model-notes'
 import { runtimeCounter } from '../utils/runtime-counters'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource, RegisteredHook } from './types'
@@ -42,6 +43,11 @@ export function listSession(sessionId: string): RegisteredHook[] {
 export function registeredBy(session: PtySession, hook: RegisteredHook): boolean {
   const mark = hook.antigravityHook ? 'antigravityHook' : hook.codexToolHook ? 'codexToolHook' : null
   return mark === (capabilitiesOf(session.engine)?.hookMark ?? null)
+}
+
+/** The engine that registered it: a plugin's command gets that engine's environment. */
+export function hookEngine(hook: RegisteredHook): AgentEngineId {
+  return hook.antigravityHook ? 'antigravity' : hook.codexToolHook ? 'codex' : 'claude'
 }
 
 export function removeSessionHooks(sessionId: string, predicate: (hook: RegisteredHook) => boolean): void {

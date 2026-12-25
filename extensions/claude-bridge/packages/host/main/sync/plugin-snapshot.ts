@@ -3,12 +3,13 @@ import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contrac
 import type { SyncPluginData } from '../../shared/sync-types'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
+import { collectPluginHooks } from '../plugins/hook-declarations'
 import { buildMonitorTriggerHooks } from '../plugins/monitors/declarations'
 import { attachSkillResources, skippedComponent } from './component-resources'
 import { orderedFiles } from './component-walk'
 import { addDeclaredCommands, collectComponentFiles, loadNonSensitiveOptions } from './plugin-components'
 import { manifestPathRefs, readText } from './plugin-files'
-import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from './plugin-hooks'
+import { filterApprovedHooks, rewritePluginMcpMatchers } from './plugin-hooks'
 import { collectPluginModuleTree } from './plugin-modules'
 
 function proxyManifest(manifest: Record<string, unknown>, fallbackName: string): Record<string, unknown> {
@@ -84,7 +85,6 @@ export async function buildPluginSnapshots(
         workflows,
         outputStyles,
         themes,
-        hooks,
         monitorHooks,
         settings,
         moduleTree,
@@ -96,7 +96,6 @@ export async function buildPluginSnapshots(
         collectComponentFiles(plugin.installPath, workflowRefs, 'workflows', options),
         collectComponentFiles(plugin.installPath, outputStyleRefs, 'outputStyles', options),
         collectComponentFiles(plugin.installPath, themeRefs, 'themes', options),
-        collectPluginHooks(plugin.installPath, manifest),
         buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
         readText(path.join(plugin.installPath, 'settings.json')),
         collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
@@ -107,7 +106,7 @@ export async function buildPluginSnapshots(
 
       await addDeclaredCommands(plugin.installPath, manifest, options, commands, componentSources)
       const pluginName = plugin.name
-      const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks))
+      const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)))
       for (const [event, matchers] of Object.entries(monitorHooks)) {
         approvedHooks[event] = [...(approvedHooks[event] ?? []), ...matchers]
       }

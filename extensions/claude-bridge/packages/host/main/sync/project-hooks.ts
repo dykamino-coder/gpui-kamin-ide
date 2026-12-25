@@ -4,7 +4,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { projectClaudeDir } from '../bridge-home'
-import { filterApprovedHooks, type HookSettings } from './plugin-hooks'
+import type { HookSettings } from '../plugins/hook-declarations'
+import { filterApprovedHooks } from './plugin-hooks'
 
 const OWNER = 'project:'
 const FILES = ['settings.json', 'settings.local.json']

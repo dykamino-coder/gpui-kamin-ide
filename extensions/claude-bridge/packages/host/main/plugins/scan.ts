@@ -1,13 +1,7 @@
-import fs from 'node:fs/promises'
 import { knownMarketplaces } from '../marketplace/known-store'
-import { findMarketplaceFile } from './manifest-file'
+import { readMarketplace } from './marketplace-file'
 
 type Entry = Record<string, any>
-
-async function read(file: string): Promise<Entry | null> {
-  try { return JSON.parse(await fs.readFile(file, 'utf-8')) }
-  catch { return null }
-}
 
 /** Read-only discovery. Keep both marketplace and local declarations for one scan only. */
 export class PluginScan {
@@ -23,10 +17,7 @@ export class PluginScan {
     this.signal?.throwIfAborted()
     const entries = new Map<string, Entry>()
     if (typeof root !== 'string') return entries
-    const catalog = await read(findMarketplaceFile(root) ?? '')
-    for (const entry of Array.isArray(catalog?.plugins) ? catalog.plugins : []) {
-      if (typeof entry?.name === 'string' && !entries.has(entry.name)) entries.set(entry.name, entry)
-    }
+    for (const entry of readMarketplace(root)?.plugins ?? []) entries.set(entry.name, entry)
     return entries
   }
 

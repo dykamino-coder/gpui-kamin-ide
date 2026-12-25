@@ -8,8 +8,8 @@ import { setImmediate as nextTurn } from 'timers/promises'
 import { knownMarketplaces } from '../../marketplace/known-store'
 import { countPluginContents, listPluginContents } from './content-scan'
 import { installedPluginRows, pluginSwitches } from '../../plugins/installed'
-import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
-import { readPluginJson } from '../../plugins/json-file'
+import { findPluginManifest } from '../../plugins/manifest-file'
+import { readMarketplace } from '../../plugins/marketplace-file'
 
 export function registerContentHandlers(): void {
   ipcMain.handle('plugins:get-contents', (_event: IpcMainInvokeEvent, pluginDir: string) => {
@@ -28,9 +28,7 @@ export function registerContentHandlers(): void {
       const catalogues = new Map<string, any[]>()
       const declaredEntry = (marketplace: string, name: string): any => {
         if (!catalogues.has(marketplace)) {
-          const root = known[marketplace]?.installLocation
-          const mkt = root ? readPluginJson(findMarketplaceFile(root)) : null
-          catalogues.set(marketplace, Array.isArray(mkt?.plugins) ? mkt.plugins : [])
+          catalogues.set(marketplace, readMarketplace(known[marketplace]?.installLocation)?.plugins ?? [])
         }
         return catalogues.get(marketplace)?.find((p: any) => p?.name === name) ?? null
       }
@@ -43,7 +41,7 @@ export function registerContentHandlers(): void {
         let description = ''
         let rawDeps: unknown = null
         if (entry?.installPath) {
-          const manifest = readPluginJson(findPluginManifest(entry.installPath)?.file)
+          const manifest = findPluginManifest(entry.installPath)?.manifest as any
           description = manifest?.description || ''
           rawDeps = manifest?.dependencies
           if (!description && declared) {

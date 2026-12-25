@@ -9,7 +9,7 @@ const told = new Map<string, string>()
 export function readPluginJson(file: string | undefined): any {
   if (!file) return null
   try {
-    const value = JSON.parse(fs.readFileSync(file, 'utf-8'))
+    const value = JSON.parse(fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, ''))
     told.delete(file)
     return value
   } catch (error) {

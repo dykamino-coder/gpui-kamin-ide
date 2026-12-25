@@ -298,6 +298,8 @@ export type ServerMessage =
       requestId: string
       sessionId: string
       hookId: string
+      /** The engine whose hook this is; an older server does not say. */
+      engine?: string
       event: string
       command: string
       args?: string[]

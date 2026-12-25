@@ -17,7 +17,8 @@ import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import { bridgeHome } from '../bridge-home'
 import { readOwn } from '../own-files'
-import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
+import { findPluginManifest } from '../plugins/manifest-file'
+import { readMarketplace } from '../plugins/marketplace-file'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
@@ -147,23 +148,14 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
   return configs
 }
 
-/** Load plugin descriptions from marketplace.json files (async). */
-async function loadMarketplaceDescriptionsAsync(): Promise<Map<string, string>> {
+/** What each marketplace says about its plugins. */
+function marketplaceDescriptions(): Map<string, string> {
   const descriptions = new Map<string, string>()
-  await Promise.allSettled(Object.entries(knownMarketplaces()).map(async ([marketplace, { installLocation }]) => {
-    const manifestPath = findMarketplaceFile(installLocation) ?? ''
-    let raw: string
-    try { raw = await fs.promises.readFile(manifestPath, 'utf-8') } catch { return }
-    try {
-      const data = JSON.parse(raw)
-      if (!Array.isArray(data.plugins)) return
-      for (const p of data.plugins) {
-        if (p.name && p.description) {
-          descriptions.set(`${p.name}@${marketplace}`, p.description)
-        }
-      }
-    } catch { /* skip */ }
-  }))
+  for (const [marketplace, { installLocation }] of Object.entries(knownMarketplaces())) {
+    for (const p of readMarketplace(installLocation)?.plugins ?? []) {
+      if (p.description) descriptions.set(`${p.name}@${marketplace}`, p.description)
+    }
+  }
   return descriptions
 }
 
@@ -179,11 +171,9 @@ async function loadMarketplaceDescriptionsAsync(): Promise<Map<string, string>> 
 //   1. `<installPath>/.mcp.json` (standalone)
 //   2. `<installPath>/.claude-plugin/plugin.json:mcpServers` (inline, 3 shapes)
 export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise<ExternalMcpServerConfig[]> {
-  const [plugins, marketplaceDescriptions] = await Promise.all([
-    // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
-    chosen ?? listEnabledInstalledPlugins({}),
-    loadMarketplaceDescriptionsAsync(),
-  ])
+  // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
+  const plugins = chosen ?? await listEnabledInstalledPlugins({})
+  const descriptions = marketplaceDescriptions()
 
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
     const sources: Array<{ path: string; raw: string }> = []
@@ -225,6 +215,7 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`)
             continue
           }
+          if (sources.some(one => one.path === resolved)) continue
           const raw = await fs.promises.readFile(resolved, 'utf-8').catch(() => null)
           if (raw !== null) sources.push({ path: resolved, raw })
         } else if (item && typeof item === 'object' && !Array.isArray(item)) {
@@ -237,9 +228,10 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
     } catch { /* ignore malformed effective manifest */ }
 
     if (sources.length === 0) return []
-    const desc = manifestDescription || marketplaceDescriptions.get(`${name}@${marketplace}`)
+    const desc = manifestDescription || descriptions.get(`${name}@${marketplace}`)
     const pluginId = `${name}@${marketplace}`
-    const out: ExternalMcpServerConfig[] = []
+    // As the CLI: .mcp.json always counts, and a later server replaces one of its name.
+    const servers = new Map<string, ExternalMcpServerConfig>()
     for (const src of sources) {
       let parsed: any
       try { parsed = JSON.parse(src.raw) } catch { continue }
@@ -252,10 +244,10 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
         config.pluginServerName = pluginServerName
         config.marketplace = marketplace
         if (desc) config.description = desc
+        servers.set(pluginServerName, config)
       }
-      out.push(...configs)
     }
-    return out
+    return [...servers.values()]
   }))
   return nested.flat()
 }

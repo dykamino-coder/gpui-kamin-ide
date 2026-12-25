@@ -8,7 +8,7 @@ import { confirmedOffer } from './asked-calls'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
-import { listSession, registeredBy } from './registry'
+import { hookEngine, listSession, registeredBy } from './registry'
 import { resultNeedsHook } from './stopped-call-notice'
 import { claimOnce, clientHookOperations } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
@@ -36,6 +36,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
     if (handler.once && !claimOnce(session.id, hook.id, tool, input)) continue
     postHooks.push({
       hookId: hook.id,
+      engine: hookEngine(hook),
       event: hook.event as PostHookCall['event'],
       command: handler.command,
       ...(handler.args ? { args: handler.args } : {}),
