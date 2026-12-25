@@ -15,8 +15,13 @@ const MARK = '.kbridge-unused'
 const foldersIn = async (folder: string): Promise<string[]> =>
   (await fs.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => path.join(folder, name))
 
-/** By its last folders: the same home may be mounted elsewhere, where the list was written. */
-const asListed = (file: string): string => `/${file.replaceAll('\\', '/').toLowerCase()}/`
+const CACHE = '/plugins/cache/'
+/** Its place in the cache; the same home may be mounted elsewhere, where the list was written. */
+function inCache(file: string): string[] {
+  const all = `${file.replaceAll('\\', '/').toLowerCase()}/`
+  const at = all.lastIndexOf(CACHE)
+  return at < 0 ? [] : [all.slice(at + CACHE.length)]
+}
 
 async function settle(copy: string, named: boolean): Promise<void> {
   const mark = path.join(copy, MARK)
@@ -31,9 +36,10 @@ export async function removeUnusedCopies(): Promise<void> {
   if (!fs.existsSync(pluginCache)) return
   // A list that cannot be read names nothing, and says nothing of what is used.
   if ((readJsonObject(installedPlugins).version ?? 2) !== 2) return
-  const used = Object.values(installedPluginRows()).flat().map(({ installPath }) => asListed(installPath ?? ''))
+  const used = Object.values(installedPluginRows()).flat().flatMap(({ installPath }) => inCache(installPath ?? ''))
+  const named = (copy: string) => inCache(copy).some((here) => used.some((file) => file.startsWith(here) || here.startsWith(file)))
   for (const marketplace of await foldersIn(pluginCache))
     for (const plugin of await foldersIn(marketplace))
       for (const copy of await foldersIn(plugin))
-        await settle(copy, used.some((file) => file.includes(asListed(path.relative(pluginCache, copy))))).catch((error) => console.warn(`[plugins] ${copy} could not be removed`, String(error)))
+        await settle(copy, named(copy)).catch((error) => console.warn(`[plugins] ${copy} could not be removed`, String(error)))
 }

@@ -70784,7 +70784,12 @@ init_installed();
 var KEPT_MS = 7 * 24 * 60 * 6e4;
 var MARK = ".kbridge-unused";
 var foldersIn = async (folder) => (await import_node_fs56.default.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => import_node_path72.default.join(folder, name));
-var asListed = (file) => `/${file.replaceAll("\\", "/").toLowerCase()}/`;
+var CACHE = "/plugins/cache/";
+function inCache(file) {
+  const all2 = `${file.replaceAll("\\", "/").toLowerCase()}/`;
+  const at2 = all2.lastIndexOf(CACHE);
+  return at2 < 0 ? [] : [all2.slice(at2 + CACHE.length)];
+}
 async function settle(copy, named) {
   const mark = import_node_path72.default.join(copy, MARK);
   const since = import_node_fs56.default.statSync(mark, { throwIfNoEntry: false })?.mtimeMs;
@@ -70796,11 +70801,12 @@ async function removeUnusedCopies() {
   const { installedPlugins, pluginCache } = bridgeHome();
   if (!import_node_fs56.default.existsSync(pluginCache)) return;
   if ((readJsonObject(installedPlugins).version ?? 2) !== 2) return;
-  const used = Object.values(installedPluginRows()).flat().map(({ installPath }) => asListed(installPath ?? ""));
+  const used = Object.values(installedPluginRows()).flat().flatMap(({ installPath }) => inCache(installPath ?? ""));
+  const named = (copy) => inCache(copy).some((here) => used.some((file) => file.startsWith(here) || here.startsWith(file)));
   for (const marketplace of await foldersIn(pluginCache))
     for (const plugin of await foldersIn(marketplace))
       for (const copy of await foldersIn(plugin))
-        await settle(copy, used.some((file) => file.includes(asListed(import_node_path72.default.relative(pluginCache, copy))))).catch((error) => console.warn(`[plugins] ${copy} could not be removed`, String(error)));
+        await settle(copy, named(copy)).catch((error) => console.warn(`[plugins] ${copy} could not be removed`, String(error)));
 }
 
 // ../packages/host/plugin-runtime.ts
