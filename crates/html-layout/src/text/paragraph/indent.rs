@@ -116,7 +116,7 @@ mod tests {
         )
     }
 
-    /// Отступ первой строки: кому он достаётся при `each-line` и `hanging`.
+    /// Which lines get the indent under `each-line` and `hanging`.
     #[test]
     fn indent_goes_to_the_right_lines() {
         let mut para = para("a", Wrap::default());
@@ -126,29 +126,33 @@ mod tests {
             ..Default::default()
         }
         .into();
-        assert_eq!(of(&para, true, true), 40., "первая строка блока");
-        assert_eq!(of(&para, true, false), 0., "первая строка ВТОРОГО куска");
-        assert_eq!(of(&para, false, true), 0., "перенесённая строка");
+        assert_eq!(of(&para, true, true), 40., "the first line of the block");
+        assert_eq!(
+            of(&para, true, false),
+            0.,
+            "the first line of the SECOND piece"
+        );
+        assert_eq!(of(&para, false, true), 0., "a wrapped line");
         para.indent = Indent {
             px: 40.,
             each_line: true,
             ..Default::default()
         }
         .into();
-        assert_eq!(of(&para, true, false), 40., "each-line: каждый кусок");
-        assert_eq!(of(&para, false, true), 0., "each-line: не перенос");
+        assert_eq!(of(&para, true, false), 40., "each-line: every piece");
+        assert_eq!(of(&para, false, true), 0., "each-line: not a wrapped line");
         para.indent = Indent {
             px: 40.,
             hanging: true,
             ..Default::default()
         }
         .into();
-        assert_eq!(of(&para, true, true), 0., "hanging: кроме первой");
+        assert_eq!(of(&para, true, true), 0., "hanging: all but the first");
         assert_eq!(of(&para, false, true), 40.);
         assert_eq!(of(&para, true, false), 40.);
     }
 
-    /// Доля берётся от ширины строки, а при замере по содержимому её нет.
+    /// The share is of the line width, which a measure by content does not have.
     #[test]
     fn indent_share_needs_a_limit() {
         let mut para = para("a", Wrap::default());
