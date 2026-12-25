@@ -15,14 +15,14 @@ pub struct Indent {
     /// The length part in pixels: the whole indent when the width is unknown.
     pub px: f32,
     /// The share of the containing block's width: `10%` is `0.1`.
-    pub pct: f32,
+    pub(crate) pct: f32,
     /// `max(24px, 50% - 1em)`: a function of the width that `px + pct` cannot
     /// express. `px` then holds its value at a zero width.
-    pub math: Option<Arc<MathExpr>>,
+    pub(crate) math: Option<Arc<MathExpr>>,
     /// `each-line`: repeated after every forced break.
-    pub each_line: bool,
+    pub(crate) each_line: bool,
     /// `hanging`: every line BUT the one that would have it.
-    pub hanging: bool,
+    pub(crate) hanging: bool,
 }
 
 /// The indent as a paragraph keeps it. Few paragraphs have one, and their frame
