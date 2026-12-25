@@ -3,37 +3,31 @@ import fs from 'fs'
 import path from 'path'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
-import type { ExtensionSource } from '@kamin/bridge-contracts/extension-source'
-import { installedPluginRows, pluginHomes, pluginSwitches, type InstalledRow } from './installed'
+import { bridgeHome } from '../bridge-home'
+import { installedPluginRows, pluginSwitches, type InstalledRow } from './installed'
 import { readPluginJson } from './json-file'
 import { splitPluginId } from './plugin-id'
 import { PluginScan } from './scan'
 
 /** The install a chat in `cwd` uses: this folder's own, else the person's. */
 function installFor(rows: readonly InstalledRow[], cwd: string | undefined): InstalledRow | undefined {
-  for (const { source } of pluginHomes()) {
-    const own = rows.filter(row => row.source === source && row.installPath)
-    const found = own.find(row => cwd && typeof row.projectPath === 'string' && path.relative(cwd, row.projectPath) === '')
-      ?? own.find(row => !row.projectPath && (!row.scope || row.scope === 'user' || row.scope === 'managed'))
-    if (found) return found
-  }
-  return undefined
+  const present = rows.filter(row => row.installPath)
+  return present.find(row => cwd && typeof row.projectPath === 'string' && path.relative(cwd, row.projectPath) === '')
+    ?? present.find(row => !row.projectPath && (!row.scope || row.scope === 'user' || row.scope === 'managed'))
 }
 
 /** Where each plugin is, switched off or not. */
-export function installedPluginPaths(workspace?: { cwd?: string }): Map<string, { installPath: string; source: ExtensionSource }> {
-  const out = new Map<string, { installPath: string; source: ExtensionSource }>()
+export function installedPluginPaths(workspace?: { cwd?: string }): Map<string, string> {
+  const out = new Map<string, string>()
   for (const [key, rows] of Object.entries(installedPluginRows())) {
     const row = workspace ? installFor(rows, workspace.cwd) : rows[0]
-    if (typeof row?.installPath === 'string') out.set(key, { installPath: row.installPath, source: row.source })
+    if (typeof row?.installPath === 'string') out.set(key, row.installPath)
   }
   return out
 }
 
 /** A plugin that is both installed (its folder is there) and switched on. */
 export interface InstalledPlugin {
-  /** Whose folder it comes from. */
-  source: ExtensionSource
   /** Plugin name as used in marketplace (no `@marketplace` suffix). */
   name: string
   /** Marketplace name (the suffix after `@` in the installed_plugins key). */
@@ -70,17 +64,15 @@ export function assertUniqueEnabledPluginNames(pluginIds: Iterable<string>): voi
 
 /** Legacy settings may already contain two enabled `name@marketplace` keys.
  * Keep the runtime safe and deterministic: an explicit `true` beats an
- * implicit default-enabled entry, then Bridge's own plugin beats another's, and
- * the lexicographically smaller id wins.
+ * implicit default-enabled entry, and the lexicographically smaller id wins.
  * New mutations are rejected by assertUniqueEnabledPluginNames instead. */
 export function selectPluginNamespaceWinners(
   plugins: readonly InstalledPlugin[],
   explicitlyEnabledKeys: ReadonlySet<string>,
 ): InstalledPlugin[] {
-  const order = pluginHomes().map(home => home.source)
   const ranked = [...plugins].sort((a, b) => {
     const explicitDelta = Number(explicitlyEnabledKeys.has(b.key)) - Number(explicitlyEnabledKeys.has(a.key))
-    return explicitDelta || order.indexOf(a.source) - order.indexOf(b.source) || a.key.localeCompare(b.key)
+    return explicitDelta || a.key.localeCompare(b.key)
   })
   const claimed = new Set<string>()
   const winners: InstalledPlugin[] = []
@@ -92,7 +84,7 @@ export function selectPluginNamespaceWinners(
   return winners.sort((a, b) => a.key.localeCompare(b.key))
 }
 
-/** List plugins that are BOTH installed (listed in one of the plugin folders
+/** List plugins that are BOTH installed (listed in Bridge's folder
  *  with a valid `installPath` on disk) AND enabled (not switched off).
  *
  *  Single source of truth for every plugin-sourced feature: MCP servers, LSP
@@ -114,22 +106,21 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
   }
   const out: InstalledPlugin[] = []
   const signal = catalog instanceof PluginScan ? catalog.signal : undefined
-  for (const [key, entry] of installedMap) {
+  for (const [key, installPath] of installedMap) {
     signal?.throwIfAborted()
     if (enabled.get(key) === false) continue
-    if (!entry.installPath) continue
-    if (!fs.existsSync(entry.installPath)) continue
+    if (!fs.existsSync(installPath)) continue
 
     const { name, marketplace } = splitPluginId(key)
     // An explicit settings value wins. Otherwise `defaultEnabled: false`
     // from the marketplace entry (which itself wins over plugin.json) keeps
     // externally-installed opt-in plugins inert until the user enables them.
     if (!enabled.has(key)) {
-      const manifest = await readEffectivePluginManifest(entry.installPath, name, marketplace, catalog)
+      const manifest = await readEffectivePluginManifest(installPath, name, marketplace, catalog)
       signal?.throwIfAborted()
       if (manifest.defaultEnabled === false) continue
     }
-    out.push({ name, marketplace, key, installPath: entry.installPath, source: entry.source })
+    out.push({ name, marketplace, key, installPath })
   }
   const explicitlyEnabled = new Set(
     [...enabled].filter(([, value]) => value === true).map(([key]) => key),
@@ -167,8 +158,8 @@ export async function listEnabledPluginBinDirs(): Promise<string[]> {
 let binDirsCache: { key: string; dirs: string[] } | null = null
 
 function pluginStateKey(): string {
-  return pluginHomes()
-    .flatMap(({ files }) => [files.settings, files.installedPlugins])
+  const { settings, installedPlugins } = bridgeHome()
+  return [settings, installedPlugins]
     .map(file => {
       try {
         const s = fs.statSync(file)

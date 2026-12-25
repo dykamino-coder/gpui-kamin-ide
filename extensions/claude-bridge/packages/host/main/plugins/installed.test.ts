@@ -3,10 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { installedPluginPaths, listEnabledInstalledPlugins } from './enabled'
-import { installedPluginRows } from './installed'
 import { loadPluginOptions } from './options'
 
-type Folder = '.kbridge' | '.claude'
 let home: string
 const put = (file: string, value: unknown) => {
   const target = path.join(home, file)
@@ -14,15 +12,14 @@ const put = (file: string, value: unknown) => {
   fs.writeFileSync(target, typeof value === 'string' ? value : JSON.stringify(value))
   return target
 }
-/** An installed copy of a plugin; its folder says whose it is. */
-const row = (folder: Folder, id: string, extra = {}) => {
+/** An installed copy of a plugin. */
+const row = (id: string, extra = {}, folder = '.kbridge') => {
   const installPath = path.dirname(put(`${folder}/copy/${id}/plugin.json`, { name: id.split('@')[0] }))
   return { installPath, ...extra }
 }
-const installed = (folder: Folder, plugins: Record<string, object[]>) =>
+const installed = (plugins: Record<string, object[]>, folder = '.kbridge') =>
   put(`${folder}/plugins/installed_plugins.json`, { version: 2, plugins })
-const active = async (cwd?: string) =>
-  (await listEnabledInstalledPlugins(cwd ? { cwd } : undefined)).map((plugin) => [plugin.key, plugin.source])
+const active = async () => (await listEnabledInstalledPlugins()).map(({ key }) => key)
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sources-'))
@@ -34,61 +31,40 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-it('lists the plugins of both folders and uses the own copy of one that is in both', async () => {
-  installed('.claude', { 'lint@shop': [row('.claude', 'lint@shop')], 'format@shop': [row('.claude', 'format@shop')] })
-  installed('.kbridge', { 'lint@shop': [row('.kbridge', 'lint@shop')], 'own@shop': [row('.kbridge', 'own@shop')] })
-  expect(await active()).toEqual([['format@shop', 'claude'], ['lint@shop', 'bridge'], ['own@shop', 'bridge']])
-  expect(installedPluginRows()['lint@shop']!.map((entry) => entry.source)).toEqual(['bridge', 'claude'])
-})
-
-it('switches a plugin of Claude Code without its settings', async () => {
-  installed('.claude', { 'lint@shop': [row('.claude', 'lint@shop')], 'format@shop': [row('.claude', 'format@shop')] })
-  put('.claude/settings.json', { enabledPlugins: { 'lint@shop': true, 'format@shop': false } })
-  expect(await active()).toEqual([['lint@shop', 'claude']])
-  put('.kbridge/settings.json', { enabledPlugins: { 'lint@shop': false, 'format@shop': true } })
-  expect(await active()).toEqual([['format@shop', 'claude']])
-})
-
-it('takes all options of a plugin from one folder', () => {
-  installed('.claude', { 'lint@shop': [row('.claude', 'lint@shop')] })
-  put('.claude/settings.json', { pluginConfigs: { 'lint@shop': { options: { level: 'high', removed: 'later' } } } })
+it('uses the plugins of its own folder, their switches and options, and nothing of Claude Code', async () => {
+  installed({ 'theirs@shop': [row('theirs@shop', {}, '.claude')], 'lint@shop': [row('lint@shop', {}, '.claude')] }, '.claude')
+  put('.claude/settings.json', { enabledPlugins: { 'lint@shop': false }, pluginConfigs: { 'lint@shop': { options: { level: 'theirs' } } } })
   put('.claude/.credentials.json', { pluginSecrets: { 'lint@shop': { key: 'theirs' } } })
-  expect(loadPluginOptions('lint@shop')).toEqual({ level: 'high', removed: 'later', key: 'theirs' })
-  put('.kbridge/settings.json', { pluginConfigs: { 'lint@shop': { options: { level: 'low' } } } })
+  expect(await active()).toEqual([])
+  expect(loadPluginOptions('lint@shop')).toEqual({})
+  installed({ 'lint@shop': [row('lint@shop')], 'off@shop': [row('off@shop')] })
+  put('.kbridge/settings.json', { enabledPlugins: { 'off@shop': false }, pluginConfigs: { 'lint@shop': { options: { level: 'low' } } } })
   put('.kbridge/credentials.json', { pluginSecrets: { 'lint@shop': { key: 'ours' } } })
+  expect(await active()).toEqual(['lint@shop'])
   expect(loadPluginOptions('lint@shop')).toEqual({ level: 'low', key: 'ours' })
 })
 
-it('uses an install for the project before the one for the person, folder by folder', () => {
+it('uses an install for the project before the one for the person', () => {
   const project = path.join(home, 'work')
-  const theirs = row('.claude', 'lint@shop', { scope: 'project', projectPath: project })
-  installed('.claude', { 'lint@shop': [theirs, row('.claude', 'lint@shop', { scope: 'user' })] })
-  expect(installedPluginPaths({ cwd: project }).get('lint@shop')).toMatchObject({ source: 'claude', installPath: theirs.installPath })
-  installed('.kbridge', { 'lint@shop': [row('.kbridge', 'lint@shop')] })
-  expect(installedPluginPaths({ cwd: project }).get('lint@shop')).toMatchObject({ source: 'bridge' })
+  const forProject = row('lint@shop', { scope: 'project', projectPath: project })
+  const forPerson = { ...row('lint@shop-user'), scope: 'user' }
+  installed({ 'lint@shop': [forPerson, forProject] })
+  expect(installedPluginPaths({ cwd: project }).get('lint@shop')).toBe(forProject.installPath)
+  expect(installedPluginPaths({ cwd: home }).get('lint@shop')).toBe(forPerson.installPath)
 })
 
-it('of two active plugins with one name uses its own', async () => {
-  installed('.claude', { 'lint@a': [row('.claude', 'lint@a')] })
-  installed('.kbridge', { 'lint@b': [row('.kbridge', 'lint@b')] })
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  expect(await active()).toEqual([['lint@b', 'bridge']])
-})
-
-it.each(['.claude', '.kbridge'] as const)('keeps the other list when %s cannot be read, names the file and leaves it', async (broken) => {
-  const other = broken === '.claude' ? '.kbridge' : '.claude'
-  installed(other, { 'lint@shop': [row(other, 'lint@shop')] })
-  const file = put(`${broken}/plugins/installed_plugins.json`, '{"version": 2,')
+it('names a list that cannot be read and leaves it', async () => {
+  const file = put('.kbridge/plugins/installed_plugins.json', '{"version": 2,')
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  expect((await active()).map(([key]) => key)).toEqual(['lint@shop'])
+  expect(await active()).toEqual([])
   expect(warn).toHaveBeenCalledWith(expect.stringContaining(file))
   expect(fs.readFileSync(file, 'utf-8')).toBe('{"version": 2,')
 })
 
 it('reads its own folder where KBRIDGE_HOME says', async () => {
-  installed('.kbridge', { 'lint@shop': [row('.kbridge', 'lint@shop')] })
+  installed({ 'lint@shop': [row('lint@shop')] })
   vi.stubEnv('KBRIDGE_HOME', path.join(home, 'elsewhere'))
   expect(await active()).toEqual([])
   vi.stubEnv('KBRIDGE_HOME', path.join(home, '.kbridge'))
-  expect(await active()).toEqual([['lint@shop', 'bridge']])
+  expect(await active()).toEqual(['lint@shop'])
 })

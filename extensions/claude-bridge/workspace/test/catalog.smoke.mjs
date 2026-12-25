@@ -12,14 +12,14 @@ async function seed({ root, home }) {
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, typeof data === 'string' ? data : JSON.stringify(data))
   }
-  const plugin = path.join(home, '.claude/plugins/cache/catalog')
+  const plugin = path.join(home, '.kbridge/plugins/cache/catalog')
   await put(path.join(plugin, '.claude-plugin/plugin.json'), { name: 'catalog' })
   await put(path.join(plugin, 'output-styles/brief.md'), '---\ndescription: Concise answers\n---\nKeep it short')
-  await put(path.join(home, '.claude/plugins/installed_plugins.json'), {
+  await put(path.join(home, '.kbridge/plugins/installed_plugins.json'), {
     version: 2, plugins: { 'catalog@local': [{ installPath: plugin }] },
   })
-  await put(path.join(home, '.claude/settings.json'), { enabledPlugins: { 'catalog@local': true } })
-  await put(path.join(home, '.claude/commands/user.md'), 'User command')
+  await put(path.join(home, '.kbridge/settings.json'), { enabledPlugins: { 'catalog@local': true } })
+  await put(path.join(home, '.kbridge/commands/user.md'), 'User command')
   await put(path.join(root, '.claude/commands/check/diff.md'), 'Check changes')
   await put(path.join(root, '.claude/agents/checker.md'), '---\nmodel: sonnet\ntools: Read, Grep\n---\nReview changes')
 }

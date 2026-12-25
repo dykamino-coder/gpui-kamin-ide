@@ -74,7 +74,7 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
             />
           </div>
           <div class={styles.hint}>
-            Rewrites <code>source.url</code> in <code>~/.claude/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
+            Rewrites <code>source.url</code> in <code>~/.kbridge/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
           </div>
         </div>
         <div class={styles.footer}>

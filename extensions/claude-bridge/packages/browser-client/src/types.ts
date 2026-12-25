@@ -145,7 +145,6 @@ export interface Agent {
   skills?: string[]
 }
 
-import type { ExtensionSource } from '@kamin/bridge-contracts/extension-source'
 import type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
 export type { PluginContentCounts, PluginContentItem, PluginContents } from '@kamin/bridge-contracts/plugin-contents'
 export interface PluginDependency { name: string; requested: string | null; installed: boolean; enabled: boolean }
@@ -153,10 +152,6 @@ export interface PluginDependency { name: string; requested: string | null; inst
 export interface InstalledPlugin {
   name: string
   marketplace: string
-  /** Whose copy is used; absent on an older host. */
-  source?: ExtensionSource
-  /** Who else has the plugin. */
-  alsoIn?: ExtensionSource[]
   enabled: boolean
   version: string
   scope: string

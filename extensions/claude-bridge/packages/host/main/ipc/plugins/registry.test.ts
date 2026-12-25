@@ -67,7 +67,7 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   put(path.join(market, '.claude-plugin/marketplace.json'), {
     plugins: [{ name: 'sample', source: { source: 'url', url: 'https://example.invalid/sample.git' } }],
   })
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
     local: { installLocation: market },
   })
   fs.mkdirSync(path.join(dir, '.git'))
@@ -170,7 +170,7 @@ it('commits all dependency switches in one settings replacement', async () => {
 
 it('reads each marketplace catalog once for the source and once per dependency scan and observes the next edit', async () => {
   const market = path.join(home, 'market')
-  const known = path.join(home, '.claude/plugins/known_marketplaces.json')
+  const known = path.join(home, '.kbridge/plugins/known_marketplaces.json')
   const catalog = path.join(market, '.claude-plugin/marketplace.json')
   const names = Array.from({ length: 40 }, (_, i) => 'dep-' + i)
   const plugins = Object.fromEntries(names.map((name) => [name + '@fixture', [{ installPath: fixture(name) }]]))
@@ -270,7 +270,7 @@ it('keeps the existing cache when a declared source goes missing despite a same-
   const reload = vi.fn(async () => {})
   registerSourceHandlers(reload)
   const market = path.join(home, 'market')
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
     test: { installLocation: market },
   })
   put(path.join(market, '.claude-plugin/marketplace.json'), {

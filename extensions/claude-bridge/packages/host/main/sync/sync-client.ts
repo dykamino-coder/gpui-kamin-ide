@@ -4,7 +4,8 @@
 
 import fs from 'fs'
 import path from 'path'
-import { claudeHome } from '../bridge-home'
+import { bridgeHome } from '../bridge-home'
+import { userSettingsText } from '../hooks/user-hooks'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { scopedToolHookPlugins } from './plugin-hooks'
@@ -122,17 +123,16 @@ async function localSettings(file: string): Promise<string | undefined> {
 }
 
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
-  const home = claudeHome()
+  const home = bridgeHome()
   const componentSources: Record<string, string> = {}
 
   // User skills and plugin skills share one body, hence one resource budget.
   const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget)
-  const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+  const [skills, agents, commands, plugins, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
     readEntrypointMd(home.agents, 'agents'),
     readEntrypointMd(home.commands, 'commands', componentSources),
     buildPluginSnapshots(undefined, budget, localSkills),
-    safeReadFile(home.settings),
     safeReadFile(path.join(home.root, 'CLAUDE.md')),
     safeReadFile(path.join(home.root, 'AGENTS.md')),
     scopedToolHookPlugins(),
@@ -144,7 +144,7 @@ async function userData(budget: ResourceBudget): Promise<SyncUserData> {
     agents,
     commands,
     plugins,
-    settings,
+    settings: userSettingsText(),
     claudeMd,
     agentsMd,
     toolHookPlugins,

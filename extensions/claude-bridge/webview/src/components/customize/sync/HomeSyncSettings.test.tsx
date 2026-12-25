@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Customize → Synced data: the upload of ~/.claude can be turned off as a
+// Customize → Synced data: the upload of ~/.kbridge can be turned off as a
 // whole or per category, and the panel shows where the files go.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
@@ -38,7 +38,7 @@ it('names the server and turns a single category off', async () => {
   await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
   await flush()
   expect(root.textContent).toContain('to bridge.example:8443')
-  expect(switches().map(item => item.textContent)).toEqual([expect.stringContaining('Upload'), 'Agents', 'Skills'])
+  expect(switches().map(item => item.textContent)).toEqual([expect.stringMatching(/^Send .*Keys and sign-ins of Bridge stay on this computer/), 'Agents', 'Skills'])
   await act(() => switches()[2]!.click())
   await flush()
   expect(bridge.setHomeSync).toHaveBeenLastCalledWith({ off: ['skills'] })

@@ -35,8 +35,8 @@ beforeEach(async () => {
   profile.home = await fs.mkdtemp(path.join(os.tmpdir(), 'verified-hook-'))
   profile.enabled = true
   vi.spyOn(os, 'homedir').mockReturnValue(profile.home)
-  await fs.mkdir(path.join(profile.home, '.claude'))
-  settings = path.join(profile.home, '.claude', 'settings.json')
+  await fs.mkdir(path.join(profile.home, '.kbridge'))
+  settings = path.join(profile.home, '.kbridge', 'settings.json')
 })
 afterEach(async () => {
   vi.restoreAllMocks()

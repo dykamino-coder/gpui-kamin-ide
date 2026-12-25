@@ -1,10 +1,11 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'node:path'
-import { claudeHome } from '../bridge-home'
+import { bridgeHome } from '../bridge-home'
 import { scanAgents } from '../components/agents'
 import { scanOutputStyles } from '../components/output-styles'
 import { scanSkills } from '../components/skills'
+import { resetSyncTimers } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import { readCatalogText } from './catalog-read'
 import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
@@ -21,10 +22,16 @@ export function invalidateSkillsCache(): void {
   skillsCache = undefined
 }
 
+/** The page's list and the next chat both read the folders anew. */
+function skillsChanged(): void {
+  invalidateSkillsCache()
+  resetSyncTimers()
+}
+
 function skillRoots(cwd: string | null): SkillRoots {
   return {
     projectClaudeDir: cwd ? path.join(cwd, '.claude') : null,
-    userClaudeDir: claudeHome().root,
+    userDir: bridgeHome().root,
   }
 }
 
@@ -71,13 +78,13 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
 
   ipcMain.handle('skills:create', (_event: IpcMainInvokeEvent, name: string, content: string) => {
     const created = createSkillFile(skillRoots(ctx.getUserCwd()), name, content)
-    invalidateSkillsCache()
+    skillsChanged()
     return created
   })
 
   ipcMain.handle('skills:delete', (_event: IpcMainInvokeEvent, skillPath: string) => {
     deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath)
-    invalidateSkillsCache()
+    skillsChanged()
   })
 
   ipcMain.handle('skills:open', (_event: IpcMainInvokeEvent, filePath: string) => {

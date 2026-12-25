@@ -1,4 +1,3 @@
-import type { ExtensionSource } from './extension-source.js'
 import type { MarketplaceInfo, MarketplacePlugin } from './mcp-types.js'
 import type { CompatibilityAnswer, CompatibilityAsk } from './plugin-compatibility.js'
 import type { PluginContents } from './plugin-contents.js'
@@ -20,10 +19,6 @@ export interface PluginsApi {
     {
       name: string
       marketplace: string
-      /** The folder whose files, switch and options are used. */
-      source: ExtensionSource
-      /** Other folders that hold the same plugin. */
-      alsoIn: ExtensionSource[]
       version: string
       scope: string
       installPath: string
