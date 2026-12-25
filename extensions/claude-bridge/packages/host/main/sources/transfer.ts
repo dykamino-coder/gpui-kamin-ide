@@ -36,7 +36,7 @@ function shown(found: Found, ledger: Ledger): SourceItem {
   const key = keyOf(kind, id)
   return {
     ...rest, kind, key, state: stateOf(found, takenOf(found, ledger)),
-    ...(needs?.length ? { needs } : {}), ...(ledger.failed[key] ? { error: ledger.failed[key] } : {}),
+    ...(needs?.length ? { needs } : {}), ...(ledger.failed[key] ? { error: ledger.failed[key].error } : {}),
   }
 }
 
@@ -71,7 +71,7 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error)
         result.failed.push({ key, name: item.name, error: text })
-        changeLedger(source, ({ failed }) => { failed[key] = text })
+        changeLedger(source, ({ failed }) => { failed[key] = { name: item.name, error: text } })
       }
     }
     for (const key of chosen) {

@@ -38,9 +38,9 @@ export function HomeSyncSettings({ onChanged }: { onChanged: () => void }): JSX.
         checked={view.enabled}
         disabled={busy}
         onChange={enabled => change({ enabled })}
-        label={`Upload ~/.kbridge and project .claude folders to ${where}`}
+        label={`Send skills, agents, hooks and instructions to ${where}`}
         description={view.enabled
-          ? 'Sent when a chat connects, so the server-side engine uses your agents, skills and settings.'
+          ? 'Sent from ~/.kbridge and the project when a chat connects, for the engines on the server. Keys and sign-ins of Bridge stay on this computer.'
           : view.error ? 'Nothing is sent.' : 'Nothing is sent, and the server keeps no earlier copy.'}
       />
       {view.enabled && (

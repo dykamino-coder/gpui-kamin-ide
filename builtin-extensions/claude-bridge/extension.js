@@ -4272,7 +4272,7 @@ function userSettingsText() {
   const { hooks, settings: { disableAllHooks, statusLine }, broken } = userHooks();
   const missing2 = [
     ...broken ? [`Unreadable hook settings: ${bridgeHome().settings}`] : [],
-    ...Object.entries(readLedger("claude").failed).filter(([key2]) => key2.startsWith("hook/")).map(([, error]) => `A hook you chose in Sources was not brought: ${error}`)
+    ...Object.entries(readLedger("claude").failed).filter(([key2]) => key2.startsWith("hook/")).map(([, { name, error }]) => `The hook ${name} you chose is not in Bridge: ${error.replace(/\.$/, "")}. Bring it again or give it up in Customize \u2192 Sources.`)
   ];
   const sent = { ...hooks };
   if (missing2.length) {
@@ -60713,7 +60713,7 @@ var HOME_SYNC_CATEGORIES = [
   { id: "commands", label: "Commands" },
   { id: "rules", label: "Rules" },
   { id: "instructions", label: "CLAUDE.md and AGENTS.md" },
-  { id: "settings", label: "settings.json (hooks, status line) and the project's .claude.json" },
+  { id: "settings", label: "Hooks, status line and the project's settings" },
   { id: "plugins", label: "Plugins and their hooks" }
 ];
 function fileHomeSyncStore(storageDir) {
@@ -60804,7 +60804,7 @@ function explainHomeSyncOnce(base) {
   if (settings3.noticeShown || !bound) return;
   saveHomeSyncSettings({ ...settings3, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
-  const text7 = `Bridge uploads your ~/.kbridge folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
+  const text7 = `When a chat connects, Bridge sends to ${serverHost(base)} from your ~/.kbridge folder and from the project: ${categories}. Keys and sign-ins of Bridge stay on this computer. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
   void notices().then((window10) => window10.showInformationMessage(text7)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
@@ -64368,7 +64368,7 @@ function shown(found, ledger) {
     key: key2,
     state: stateOf(found, takenOf(found, ledger)),
     ...needs?.length ? { needs } : {},
-    ...ledger.failed[key2] ? { error: ledger.failed[key2] } : {}
+    ...ledger.failed[key2] ? { error: ledger.failed[key2].error } : {}
   };
 }
 async function listSource(source) {
@@ -64401,7 +64401,7 @@ function takeFromSource(source, keys, progress = () => {
         const text7 = error instanceof Error ? error.message : String(error);
         result.failed.push({ key: key2, name: item.name, error: text7 });
         changeLedger(source, ({ failed: failed2 }) => {
-          failed2[key2] = text7;
+          failed2[key2] = { name: item.name, error: text7 };
         });
       }
     }

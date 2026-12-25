@@ -74,8 +74,9 @@ it('explains once, before the first upload, what is sent and to which server', a
   expect(notices.showInformationMessage).toHaveBeenCalledTimes(1)
   const [text, action] = notices.showInformationMessage.mock.calls[0]!
   expect(text).toContain('bridge.example:8443')
-  for (const category of ['Agents', 'Skills', 'Commands', 'Rules', 'CLAUDE.md', 'settings.json', 'Plugins'])
+  for (const category of ['Agents', 'Skills', 'Commands', 'Rules', 'CLAUDE.md', 'Hooks', 'Plugins'])
     expect(text).toContain(category)
+  expect(text).toContain('Keys and sign-ins of Bridge stay on this computer')
   expect(text).toContain('Customize → Synced data')
   // No buttons: in the browser host a notice with buttons is a modal dialog.
   expect(action).toBeUndefined()

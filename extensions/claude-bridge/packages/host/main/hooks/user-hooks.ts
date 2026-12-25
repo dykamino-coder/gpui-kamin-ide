@@ -27,7 +27,7 @@ export function userSettingsText(): string | undefined {
   const missing = [
     ...(broken ? [`Unreadable hook settings: ${bridgeHome().settings}`] : []),
     ...Object.entries(readLedger('claude').failed).filter(([key]) => key.startsWith('hook/'))
-      .map(([, error]) => `A hook you chose in Sources was not brought: ${error}`),
+      .map(([, { name, error }]) => `The hook ${name} you chose is not in Bridge: ${error.replace(/\.$/, '')}. Bring it again or give it up in Customize → Sources.`),
   ]
   const sent = { ...hooks }
   if (missing.length) {

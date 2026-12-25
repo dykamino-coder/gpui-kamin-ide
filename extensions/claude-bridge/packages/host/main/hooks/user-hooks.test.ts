@@ -57,9 +57,10 @@ it('is not replaced by another change either, until the person mends the file', 
 
 it('names a chosen hook that was not brought, beside the hooks that work', () => {
   put('settings.json', { hooks: { PreToolUse: [guard] } })
-  put('sources.json', { version: 1, claude: { taken: {}, failed: { 'hook/PreToolUse/x': 'disk is full', 'skill/y': 'other' } } })
+  put('sources.json', { version: 1, claude: { taken: {}, failed: {
+    'hook/1f': { name: 'PreToolUse · Bash', error: 'The disk is full.' }, 'skill/y': { name: 'y', error: 'other' } } } })
   expect(sent().hooks.PreToolUse[0]).toEqual(guard)
-  expect(reasons()).toEqual(['A hook you chose in Sources was not brought: disk is full'])
+  expect(reasons()).toEqual(['The hook PreToolUse · Bash you chose is not in Bridge: The disk is full. Bring it again or give it up in Customize → Sources.'])
 })
 
 it('keeps the other settings when the hooks change', () => {

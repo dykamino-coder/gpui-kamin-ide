@@ -38,7 +38,7 @@ it('names the server and turns a single category off', async () => {
   await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
   await flush()
   expect(root.textContent).toContain('to bridge.example:8443')
-  expect(switches().map(item => item.textContent)).toEqual([expect.stringContaining('Upload'), 'Agents', 'Skills'])
+  expect(switches().map(item => item.textContent)).toEqual([expect.stringMatching(/^Send .*Keys and sign-ins of Bridge stay on this computer/), 'Agents', 'Skills'])
   await act(() => switches()[2]!.click())
   await flush()
   expect(bridge.setHomeSync).toHaveBeenLastCalledWith({ off: ['skills'] })
