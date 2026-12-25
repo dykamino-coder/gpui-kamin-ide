@@ -2,7 +2,9 @@
 
 use crate::{actions, assets, theme_sync};
 
+mod ahead;
 mod gpu;
+pub use ahead::begin as begin_ahead;
 pub use gpu::run;
 #[cfg(windows)]
 pub use gpu::window_adapter_luid;

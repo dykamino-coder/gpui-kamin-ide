@@ -225,6 +225,11 @@ pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
         .unwrap_or(9333);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let timeout = std::time::Duration::from_millis(700);
+    // Порт свободен — живого инстанса нет. Соединением это не узнать быстро:
+    // Windows повторяет SYN на закрытый порт, и каждый запуск ждал весь таймаут.
+    if std::net::TcpListener::bind(addr).is_ok() {
+        return false;
+    }
     let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
         return false;
     };
