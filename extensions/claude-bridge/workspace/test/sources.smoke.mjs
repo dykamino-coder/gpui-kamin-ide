@@ -47,9 +47,11 @@ async function shots(page, name) {
   const output = process.env.BRIDGE_BROWSER_SCREENSHOT && path.dirname(process.env.BRIDGE_BROWSER_SCREENSHOT)
   for (const [width, size] of Object.entries(WIDTHS)) {
     await page.setViewportSize(size)
-    const wider = await page.evaluate(() => [...document.querySelectorAll('[data-source-item]')].filter(row => row.scrollWidth > row.clientWidth + 1).length)
-    assert.equal(wider, 0, `${name}, ${width}: a row is wider than the list`)
+    // The page around the list slides to its new width first.
+    const fits = await page.waitForFunction(() => [...document.querySelectorAll('[data-source-item]')]
+      .every(row => row.scrollWidth <= row.clientWidth + 1), null, { timeout: 3000 }).then(() => true, () => false)
     if (output) await page.screenshot({ path: path.join(output, `sources-${name}-${width}.png`) })
+    assert.ok(fits, `${name}, ${width}: a row is wider than the list`)
   }
   await page.setViewportSize(WIDTHS.wide)
 }

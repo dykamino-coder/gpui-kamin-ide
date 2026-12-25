@@ -132,12 +132,12 @@
 .warning { flex-wrap: wrap; border: 1px solid var(--tint-yellow-border); background: var(--tint-yellow-soft); }
 .warning > i { margin-top: 2px; color: var(--accent-orange); }
 .warning > i + * { max-width: calc(100% - 24px); }
-.left { align-items: center; }
+.left { align-items: center; margin-bottom: 14px; }
 .done { border: 1px solid var(--bg-surface); background: var(--bg-mantle); }
 .done > i { margin-top: 2px; color: var(--accent-green); }
 .outcome { flex: 1 1 200px; min-width: 0; max-height: 168px; overflow-y: auto; }
 .failed { margin-top: 2px; }
-.hook { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.hook { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-family: var(--font-mono); }
 
 .progress {
   position: relative;

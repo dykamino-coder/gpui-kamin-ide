@@ -26,7 +26,7 @@ test('production browser uploads actual bytes, downloads exports and mediates cl
     ['vscode:is-available', false], ['mcp:status', []], ['mic-connected', false],
     ['get-editor-selection', null], ['bridge:server-version', null],
     ['get-machine-id', 'browser-fixture'], ['hooks:list-pending-plugin-approvals', []],
-    ['base-prompt:get', ''], ['notifications:get', {}], ['terminal:get-prefs', {}],
+    ['base-prompt:get', ''], ['notifications:get', {}], ['sources:offer', { left: 0 }], ['terminal:get-prefs', {}],
     ['view:start', { config, tabs: [], persisted: [], activeTabId: null }],
   ])
   const unexpected = new Set()

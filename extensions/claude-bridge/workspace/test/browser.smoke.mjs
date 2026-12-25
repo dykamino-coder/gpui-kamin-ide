@@ -39,7 +39,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
     ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tab:list-snapshot', { revision: 1, tabs: [] }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []],
     ['get-editor-selection', null], ['bridge:server-version', null],
-    ['get-machine-id', 'browser-fixture-machine'], ['hooks:list-pending-plugin-approvals', []],
+    ['get-machine-id', 'browser-fixture-machine'], ['sources:offer', { left: 0 }], ['hooks:list-pending-plugin-approvals', []],
     ['base-prompt:get', ''], ['base-prompt:set', true],
     ['bridge:server-fetch', { ok: false, status: 404, data: null }],
     ['notifications:get', {}], ['terminal:get-prefs', {}],

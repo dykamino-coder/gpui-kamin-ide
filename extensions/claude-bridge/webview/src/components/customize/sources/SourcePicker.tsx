@@ -4,7 +4,7 @@ import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { EmptyState } from '../../ui/EmptyState'
 import { PanelTabs } from '../../ui/PanelTabs'
 import { SourceRow } from './SourceRow'
-import { count, found, GROUPS, inFilter, replacesNothing, type SourceFilter } from './source-choice'
+import { canBring, count, found, GROUPS, inFilter, replacesNothing, type SourceFilter } from './source-choice'
 import type { SourceView } from './useSource'
 import styles from './Sources.module.css'
 
@@ -16,14 +16,16 @@ function GroupHead({ group, view, busy }: { group: Group; view: SourceView; busy
   const all = keys.length > 0 && chosen === keys.length
   return (
     <label class={styles.head}>
-      <input
-        type="checkbox"
-        class={styles.box}
-        checked={all}
-        ref={(box) => { if (box) box.indeterminate = chosen > 0 && !all }}
-        disabled={busy || keys.length === 0}
-        onChange={() => view.choose(keys, !all)}
-      />
+      {group.items.some(canBring)
+        ? <input
+            type="checkbox"
+            class={styles.box}
+            checked={all}
+            ref={(box) => { if (box) box.indeterminate = chosen > 0 && !all }}
+            disabled={busy || keys.length === 0}
+            onChange={() => view.choose(keys, !all)}
+          />
+        : <i class={`fas fa-check ${styles.mark}`} aria-hidden="true" />}
       <i class={`fas ${group.icon}`} aria-hidden="true" />
       <span>{group.title}</span>
       <span class={styles.size}>{group.items.length}</span>
