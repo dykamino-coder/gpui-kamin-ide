@@ -33,7 +33,8 @@ import {
 import { engines, type Engine, type Snapshot } from './model.js'
 import { claudeRecords } from '../../src/core/pty/claude-journal.js'
 import { codexItems } from '../../src/core/pty/codex-continuation.js'
-import { antigravityContinuation, antigravityDatabase } from '../../src/core/pty/antigravity-journal.js'
+import { antigravityDatabase } from '../../src/core/pty/antigravity-home.js'
+import { antigravityContinuation } from '../../src/core/pty/antigravity-journal.js'
 
 vi.mock('../../src/core/conversation/media', async (real) => ({
   ...(await real<object>()),

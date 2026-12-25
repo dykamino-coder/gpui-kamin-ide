@@ -10,7 +10,7 @@ import { clearSession, listSession, registerSessionHooks } from './registry'
 import { cancelSessionLocalExecs, dispatchHook, handleLocalHookResponse } from './dispatcher'
 import { buildClaudeArgs, buildSessionEnv } from '../pty/session-env'
 import type { HookSettings } from './types'
-import { findOwnedLiveSession } from './routes'
+import { findOwnedLiveSession } from './admin-routes'
 
 const sessions = ['plugin-async-test', 'plugin-sync-test', 'cancel-a', 'cancel-b']
 afterEach(() => sessions.forEach(clearSession))

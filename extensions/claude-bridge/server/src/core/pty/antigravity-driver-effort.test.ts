@@ -168,7 +168,8 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
       { conversationId: 'legacy', log: '' },
     )
     if (seeded.kind !== 'seeded') throw new Error('not seeded')
-    const file = journal.antigravityDatabase(seeded.nativeId)!
+    const { antigravityDatabase } = await import('./antigravity-home')
+    const file = antigravityDatabase(seeded.nativeId)!
     const userInput = (payload: Buffer) => wire(wire(payload).find((field) => field.number === 19)!.value as Buffer)
     const db = new Database(file)
     try {
