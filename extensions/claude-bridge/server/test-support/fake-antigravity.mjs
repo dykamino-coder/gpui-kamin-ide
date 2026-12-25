@@ -929,14 +929,6 @@ process.stdin.on('data', (chunk) => {
   /* eslint-disable no-control-regex */
   const data = chunk.replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
-  // Alt+M sends the composer into the running turn; here it runs right after it.
-  // What agy does with the key and no turn is not known: the worst case, nothing.
-  if (data === '\x1bm') {
-    if (!running || !line) return
-    fs.appendFileSync(state('fake-steered.txt'), `${line}\n`)
-    enter()
-    return
-  }
   if (picker) {
     picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
     if (data === '\x1b') {
@@ -988,6 +980,14 @@ process.stdin.on('data', (chunk) => {
       line = edit.line
       cursor = edit.cursor
       if (edit.echo) process.stdout.write(edit.echo)
+      continue
+    }
+    // Alt+M sends the composer into the running turn; here it runs right after it.
+    // What agy does with the key and no turn is not known: the worst case, nothing.
+    if (edit === '\x1bm') {
+      if (!running || !line) continue
+      fs.appendFileSync(state('fake-steered.txt'), `${line}\n`)
+      enter()
       continue
     }
     if ((char === '\r' || char === '\n') && line === '/mcp') {

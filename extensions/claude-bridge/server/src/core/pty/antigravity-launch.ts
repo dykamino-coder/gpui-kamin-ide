@@ -82,7 +82,7 @@ import { trackChunkStats } from './chunk-stats'
 import { JournalActivity } from './journal-activity'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { PromptFooter } from './prompt-footer'
-import { AGY_STEER_KEY, LateSteer } from './antigravity-late-steer'
+import { LateSteer } from './antigravity-late-steer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { toolArgs } from './antigravity-steps'
 import { bridgeToolGate, imageHook } from './antigravity-tool-gate'
@@ -1353,7 +1353,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
       inputScreen,
-      steering: { key: AGY_STEER_KEY, wait: () => promptFooter.wait(0, true), takeBack: () => lateSteer.takeBack() },
+      steering: { key: lateSteer.key, wait: () => promptFooter.wait(0, true), takeBack: () => lateSteer.takeBack() },
       repaint: () => promptFooter.repaintNow(),
       programStatusApp: 'antigravity',
       promptWait: (since, turnEnded) => {
