@@ -2694,7 +2694,7 @@
     "status": "supported-in-browser-host",
     "provider": "routes",
     "routes": [
-      "send:set-config"
+      "invoke:set-config"
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1

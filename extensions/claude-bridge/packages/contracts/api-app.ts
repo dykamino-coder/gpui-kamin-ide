@@ -40,7 +40,8 @@ export interface AppApi {
   saveTextAs(text: string, defaultName?: string): Promise<{ ok: boolean; error?: string; filePath?: string }>
   // ─── Settings ─────────────────────────────────────────
   getConfig(): Promise<ConnectionConfig>
-  setConfig(config: ConnectionConfig): void
+  /** Rejects when the settings were not saved. */
+  setConfig(config: ConnectionConfig): Promise<void>
   forceSync(): Promise<{
     ok: boolean
     error?: string

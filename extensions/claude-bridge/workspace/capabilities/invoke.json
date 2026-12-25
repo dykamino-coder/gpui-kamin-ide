@@ -106,6 +106,7 @@
   {"id":"invoke:session:menu","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE owns native sessions and local project launchers. Browser sessions use tab persistence and session:delete-data.","evidence":"extension/src/session-menu.ts","sources":{"extension/src/index.ts":1}},
   {"id":"invoke:session:remove-saved","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"invoke:session:resume","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
+  {"id":"invoke:set-config","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/config.ts":1}},
   {"id":"invoke:shells:list","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"packages/contracts/page-channels.ts":1,"workspace/src/terminals.ts":2}},
   {"id":"invoke:skills:create","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/skills-agents.ts":1}},
   {"id":"invoke:skills:delete","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/skills-agents.ts":1}},

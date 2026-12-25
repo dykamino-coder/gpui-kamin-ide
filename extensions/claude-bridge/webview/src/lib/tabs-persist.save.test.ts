@@ -41,7 +41,7 @@ it('another token brings its own pins, and nothing is saved over them', async ()
   api.saveTabsState.mockImplementation(async () => { calls.push('save'); return { ok: true } })
   const bridge = {
     getConfig: async () => ({ token: 'first' }),
-    setConfig: () => { calls.push('config') },
+    setConfig: async () => { calls.push('config') },
     restoreTabsState: async () => { calls.push('restore'); return [pin] },
   }
   pinnedTabs.value = new Set(['a'])

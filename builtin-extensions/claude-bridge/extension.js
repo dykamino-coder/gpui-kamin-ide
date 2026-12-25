@@ -60098,6 +60098,7 @@ var ConfigStore = class {
   persistToken;
   data;
   file;
+  listeners = /* @__PURE__ */ new Set();
   load() {
     const base = {
       config: { ...defaults },
@@ -60111,8 +60112,11 @@ var ConfigStore = class {
     const raw = this.file.read();
     return raw === "unreadable" ? base : { ...base, ...raw };
   }
+  stored(data) {
+    return this.persistToken ? data : { ...data, config: { ...data.config, token: "" } };
+  }
   persist() {
-    this.file.write(this.persistToken ? this.data : { ...this.data, config: { ...this.data.config, token: "" } });
+    this.file.write(this.stored(this.data));
   }
   getTerminalPrefs() {
     return { ...terminalPrefsDefaults, ...this.data.terminal };
@@ -60139,9 +60143,25 @@ var ConfigStore = class {
   get() {
     return this.data.config;
   }
+  /** Throws when the connection did not reach the disk; the previous one stays in use then. */
   set(config) {
+    const previous = this.data.config;
+    this.file.save(this.stored({ ...this.data, config }));
+    this.data.config = config;
+    for (const listener of [...this.listeners]) listener(config, previous);
+  }
+  /** The connection this process was started with. It comes again with every
+   *  start, so a disk that takes no writes does not stop the host. */
+  useStarted(config) {
     this.data.config = config;
     this.persist();
+  }
+  /** Called after a new connection was saved, in the order of registration. */
+  onDidChange(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
   currentKey() {
     return tokenKey(this.get().token);
@@ -60268,14 +60288,10 @@ function registerConfigIPC(ctx) {
     }
     return true;
   });
-  ipcMain.on("set-config", (_event, config) => {
-    const prev = ctx.configStore.get();
-    ctx.configStore.set(config);
-    const tm = ctx.getTabManager();
-    if (prev?.token && config?.token && prev.token !== config.token && tm) {
-      tm.closeAllTabs();
-    }
+  ctx.configStore.onDidChange((config, previous) => {
+    if (previous?.token && config?.token && previous.token !== config.token) ctx.getTabManager()?.closeAllTabs();
   });
+  ipcMain.handle("set-config", (_event, config) => ctx.configStore.set(config));
   ipcMain.handle("layout:get", () => ctx.configStore.getLayout());
   ipcMain.on("layout:set", (_event, patch) => {
     ctx.configStore.setLayout(patch);
@@ -74466,11 +74482,11 @@ var SessionsBridge = class {
         this.pendingChoice = null;
       });
     });
-    this.onIpc("set-config", () => {
-      if (!this.host.getConfigStore().get().token) return;
+    this.subs.push({ dispose: this.host.getConfigStore().onDidChange(({ token }) => {
+      if (!token) return;
       this.onActive(kaminide8.sessions.active);
       this.warm.schedule();
-    });
+    }) });
     this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()));
     const respawned = this.storageDir ? this.recover(this.storageDir) : false;
     if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide8.sessions.active, respawned);
@@ -74717,7 +74733,6 @@ var SessionsBridge = class {
 
 // src/native-session-titles.ts
 var kaminide9 = __toESM(require("kaminide"), 1);
-init_host_compat();
 
 // src/native-title-sync.ts
 var NativeTitleSync = class {
@@ -74805,11 +74820,11 @@ function installNativeSessionTitles(host) {
     if (args[1] === "connected") update();
   };
   hooks.onStatus = status;
-  ipcMain.on("set-config", update);
+  const stopConfig = host.getConfigStore().onDidChange(update);
   update();
   return { dispose() {
     changed2.dispose();
-    ipcMain.removeListener("set-config", update);
+    stopConfig();
     if (hooks.onStatus === status) hooks.onStatus = previous;
     sync.dispose();
   } };
