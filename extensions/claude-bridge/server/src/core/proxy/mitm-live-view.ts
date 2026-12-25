@@ -11,6 +11,9 @@ import type { NativeMitmOptions } from './mitm-options'
 import type { MitmRequestBody } from './mitm-request-body'
 import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 
+/** Between two counts of a summary that is being written. */
+const COMPACTION_COUNT_MS = 1000
+
 type Callbacks = ConstructorParameters<typeof EntrySynthesizer>[0]['callbacks']
 
 /** The agent that asked. The CLI stamps `x-claude-code-agent-id`
@@ -119,8 +122,13 @@ function answerCallbacks(opts: NativeMitmOptions): Callbacks {
 }
 
 /** The summary text is not a chat answer. Clients get only a contentless
- *  marker that opens and closes the "Compacting" state. */
+ *  marker that opens and closes the "Compacting" state and counts in between. */
 function compactionCallbacks(opts: NativeMitmOptions, subagentId: string | undefined): Callbacks {
+  let told = 0
+  const tell = (entry: SynthAssistantEntry) => {
+    told = Date.now()
+    opts.onSnapshot?.(compactionMarker(entry))
+  }
   return {
     onUpdate: (entry: SynthAssistantEntry) => {
       if (!entry.__streaming) opts.onUsage?.(entry)
@@ -128,9 +136,8 @@ function compactionCallbacks(opts: NativeMitmOptions, subagentId: string | undef
       if (!entry.__streaming && entry.message.stop_reason && !!entry.isSidechain === !!subagentId)
         opts.compaction?.()?.answered(subagentId)
       opts.onEntryUpdate(compactionMarker(entry), !!entry.isSidechain)
+      if (entry.__streaming && told && Date.now() - told >= COMPACTION_COUNT_MS) tell(entry)
     },
-    ...(opts.onSnapshot
-      ? { onSnapshot: (entry: SynthAssistantEntry) => opts.onSnapshot!(compactionMarker(entry)) }
-      : {}),
+    onSnapshot: tell,
   }
 }

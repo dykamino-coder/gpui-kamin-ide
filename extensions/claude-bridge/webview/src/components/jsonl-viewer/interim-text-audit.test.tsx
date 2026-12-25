@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Opt-in local audit: no private path or transcript content is stored here.
+// Opt-in local audit of a journal as the server sends it (leanEntries).
+// No private path or transcript content is stored here.
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
@@ -18,27 +19,15 @@ import { setTurnStepsMode } from '../../signals/turn-steps'
 // A progress note comes from a different block type. Keep the exact prose
 // count and independently compare notes using the original per-message rows.
 function texts(entries: JsonlEntryData[], projected = false): string[] {
-  const tools = new Set<string>()
-  const prose = new Set<string>()
-  if (!projected) for (const entry of entries) {
-    const id = entry.message?.id
-    const blocks = entry.message?.content
-    if (!id || entry.type !== 'assistant' || entry.isSidechain || !Array.isArray(blocks)) continue
-    if (blocks.some(b => b.type === 'tool_use')) tools.add(id)
-    if (blocks.some(b => b.type === 'text' && b.text?.trim())) prose.add(id)
-  }
   return entries.flatMap(entry => {
     if (entry.type !== 'assistant' || entry.isSidechain) return []
     const content = entry.message?.content
     if (typeof content === 'string') return content.trim() ? [content] : []
     if (!Array.isArray(content)) return []
-    const id = entry.message?.id
-    const calls = id ? tools.has(id) && !prose.has(id)
-      : content.some(b => b.type === 'tool_use') && !content.some(b => b.type === 'text' && b.text?.trim())
-    const note = !projected && (!entry.engine || entry.engine === 'claude') &&
-      (entry.thinkingDisplay === 'updates' || (entry.thinkingDisplay === 'summarized' && calls))
+    const claude = !projected && (!entry.engine || entry.engine === 'claude')
     return content.flatMap(b => {
       if (b.type === 'text' && b.text?.trim()) return [(b.progressSummary === undefined ? 'text:' : 'note:') + b.text]
+      const note = claude && (b.narration || entry.thinkingDisplay === 'updates')
       return note && b.type === 'thinking' && b.thinking?.trim() ? ['note:' + b.thinking] : []
     })
   })
