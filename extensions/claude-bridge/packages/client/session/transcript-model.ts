@@ -87,8 +87,7 @@ export interface CompactMetadata {
 /** An `attachment` row's payload; the chat draws a queued prompt and an edited file. */
 export interface EntryAttachment {
   type?: string
-  /** Blocks when the message carries a pasted picture. */
-  prompt?: string | ContentBlock[]
+  prompt?: string
   filename?: string
   snippet?: string
   [k: string]: unknown

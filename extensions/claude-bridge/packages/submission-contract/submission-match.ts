@@ -26,7 +26,7 @@ export interface QueueEntry extends TranscriptScope {
   timestamp?: string | undefined
   content?: unknown
   message?: { content?: unknown }
-  attachment?: { type?: string; prompt?: unknown }
+  attachment?: { type?: string; prompt?: string }
 }
 
 export function queueWatermark(entries: readonly QueueEntry[]): number {
