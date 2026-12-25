@@ -29,11 +29,8 @@ function record(i, kind) {
   }
 }
 
-// BR-16. Heights that settle and pages that land above the view must not move
-// the text: the browser holds the first visible row, and that row must have its
-// real height by then (webview useNearRows). Only a real browser lays rows out.
-for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step up moves the text being read by the wheel and by nothing else: ${kind} turns`, { timeout: 90000 }, async t => {
-  const WHEEL = kind === 'answer' ? 400 : 150 // its rows are tall: far enough for the window to slide several times
+/** The shipped page on a chat whose host reads older records page by page. */
+async function openChat(t, { records, first = PAGE, delay = 30 }) {
   const tab = { id: 'reading-tab', status: 'connected', sessionTitle: 'Reading', cwd: '/workspace' }
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const replies = {
@@ -48,9 +45,8 @@ for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step 
   const browser = await chromium.launch({ headless: true, args: ['--enable-smooth-scrolling'] }) // as in the client
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 900, height: 800 } })
-  const total = kind === 'archive' ? HELD + 600 : 1200
-  await page.addInitScript(({ replies, records, size, first }) => {
-    const send = (channel, ...args) => setTimeout(() => window.postMessage({ kind: 'event', channel, args }, '*'), 30)
+  await page.addInitScript(({ replies, records, size, first, delay }) => {
+    const send = (channel, ...args) => setTimeout(() => window.postMessage({ kind: 'event', channel, args }, '*'), delay)
     window.pagesRead = 0
     window.acquireVsCodeApi = () => ({ getState: () => null, setState() {}, postMessage(frame) {
       if (frame.kind === 'invoke') window.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
@@ -67,13 +63,23 @@ for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step 
           fromTs: range?.fromTs ?? '', toTs: range?.toTs ?? '' })
       }
     } })
-  }, { replies, records: Array.from({ length: total }, (_, i) => record(i, kind)), size: PAGE,
-    first: kind === 'archive' ? HELD : PAGE })
+  }, { replies, records, size: PAGE, first, delay })
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const panel = page.locator('.chat-panel')
   await panel.locator('[data-row-key]').first().waitFor()
   await page.waitForTimeout(500)
   await panel.hover()
+  return { page, panel }
+}
+
+// BR-16. Heights that settle and pages that land above the view must not move
+// the text: the browser holds the first visible row, and that row must have its
+// real height by then (webview useNearRows). Only a real browser lays rows out.
+for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step up moves the text being read by the wheel and by nothing else: ${kind} turns`, { timeout: 90000 }, async t => {
+  const WHEEL = kind === 'answer' ? 400 : 150 // its rows are tall: far enough for the window to slide several times
+  const total = kind === 'archive' ? HELD + 600 : 1200
+  const { page, panel } = await openChat(t, { records: Array.from({ length: total }, (_, i) => record(i, kind)),
+    first: kind === 'archive' ? HELD : PAGE })
   if (kind === 'folded') {
     // At its end the chat follows what is written, but not a row the reader opens.
     const fold = panel.locator('.turn-steps-summary').last()
@@ -119,4 +125,36 @@ for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step 
   assert.equal(written, 0, 'the chat at rest writes no scroll position')
   assert.ok(await page.evaluate(() => window.pagesRead) >= 2, 'the way up goes through pages read from disk')
   assert.deepEqual(wrong, [], `the text moved by something else on ${wrong.length} of ${STEPS} steps`)
+})
+
+// At the very top the browser holds no row, and a page that opens inside a
+// folded turn renames its line. The reader stays; the history must not run by.
+test('a reader who stops at the very top keeps the place while older pages come', { timeout: 60000 }, async t => {
+  // Turns of 60 records, all steps but the prompt and the answer: pages end inside them.
+  const records = Array.from({ length: 1200 }, (_, i) => {
+    const { message, ...row } = record(i, 'short'), at = i % 60
+    const said = (role, content) => ({ ...row, type: role, message: { ...message, role, content } })
+    if (!at) return said('user', prose(i, 30))
+    if (at === 59) return said('assistant', [{ type: 'text', text: prose(i, 90) }])
+    return at % 2 ? said('assistant', [{ type: 'tool_use', id: `call-${i}`, name: 'Bash', input: { command: `echo ${i}` } }])
+      : said('user', [{ type: 'tool_result', tool_use_id: `call-${i - 1}`, content: 'done' }])
+  })
+  const { page, panel } = await openChat(t, { records, first: 290, delay: 400 })
+  // Faster than the pages come: the wheel stops at the first line that is loaded.
+  for (let tries = 0; await panel.evaluate(host => host.scrollTop) > 0; tries++) {
+    assert.ok(tries < 100, 'the reader gets to the top')
+    await page.mouse.wheel(0, -20000)
+    await page.waitForTimeout(30)
+  }
+  const seen = await panel.evaluate(host => new Promise(done => {
+    const { top, bottom } = host.getBoundingClientRect()
+    window.line = [...host.querySelectorAll('[data-row-key] p, [data-row-key] li, [data-row-key] .entry-text')]
+      .find(line => { const at = line.getBoundingClientRect().top; return at > top && at < bottom - 100 })
+    const from = window.line.getBoundingClientRect().top, read = window.pagesRead, moves = []
+    const watch = setInterval(() => moves.push(window.line.isConnected ? Math.round(window.line.getBoundingClientRect().top - from) : null), 50)
+    setTimeout(() => { clearInterval(watch); done({ moves, pages: window.pagesRead - read, at: Math.round(host.scrollTop) }) }, 5000)
+  }))
+  assert.ok(seen.pages > 0, 'older pages came while the reader rested')
+  assert.deepEqual(seen.moves.filter(px => px === null || Math.abs(px) > 2), [], `the line moved: ${JSON.stringify(seen)}`)
+  assert.ok(seen.at > 0, 'the older text stands above the reader')
 })

@@ -7,10 +7,16 @@
 // survive that: restore draws a window that contains the row, then puts the row
 // back at the same offset.
 
-export interface ScrollAnchor {
+export interface ScrollPlace {
   key: string
   /** Row top minus viewport top, in px (negative when the row starts above it). */
   offset: number
+}
+
+export interface ScrollAnchor extends ScrollPlace {
+  /** The next rows. A folded turn is named by its first step: an older page that
+   *  brings an earlier one renames it, and these still tell where the reader was. */
+  below?: ScrollPlace[]
 }
 
 /** Only anchor is persisted. The other fields describe this DOM projection. */
@@ -22,6 +28,8 @@ export interface ScrollSample {
 }
 
 export type ScrollReader = (sample: ScrollSample | null, pinned: boolean) => void
+
+const BELOW = 3
 
 /** Attribute that carries a drawn row's key. */
 export const ROW_KEY_ATTR = 'data-row-key'
@@ -58,29 +66,40 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
   }
   if (found < 0) return null
   const row = rows[found]!
-  const key = row.getAttribute(ROW_KEY_ATTR)
-  if (key == null) return null
+  const places: ScrollPlace[] = []
+  for (let i = found; i < rows.length && i <= found + BELOW; i++) {
+    const key = rows[i]!.getAttribute(ROW_KEY_ATTR)
+    if (key != null) places.push({ key, offset: rows[i]!.getBoundingClientRect().top - top })
+  }
+  const [first, ...below] = places
+  if (!first || row.getAttribute(ROW_KEY_ATTR) !== first.key) return null
   const index = row.getAttribute('data-history-index')
   return {
-    anchor: { key, offset: row.getBoundingClientRect().top - top },
+    anchor: { ...first, below },
     row,
     index: index === null ? null : Number(index),
     historyEnd: row.getAttribute('data-history-end'),
   }
 }
 
-export function drawnRow(container: Rows, key: string): RowEl | null {
+/** The anchored row, or the nearest one below it that is still drawn, with the
+ *  offset it had. */
+export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl; offset: number } | null {
   const rows = container.querySelectorAll(`[${ROW_KEY_ATTR}]`)
-  for (let i = 0; i < rows.length; i++) if (rows[i]!.getAttribute(ROW_KEY_ATTR) === key) return rows[i]!
+  const drawn = new Map(Array.from(rows, (row) => [row.getAttribute(ROW_KEY_ATTR), row]))
+  for (const { key, offset } of [anchor, ...(anchor.below ?? [])]) {
+    const row = drawn.get(key)
+    if (row) return { row, offset }
+  }
   return null
 }
 
-/** Put the anchored row back at its offset. False when the row is not drawn.
+/** Put the anchored row back at its offset. False when nothing of it is drawn.
  *  Any write, even of the same number, ends a wheel step that is under way. */
 export function restoreAnchor(host: Host & { scrollTop: number }, container: Rows, anchor: ScrollAnchor): boolean {
-  const row = drawnRow(container, anchor.key)
-  if (!row) return false
-  const off = row.getBoundingClientRect().top - host.getBoundingClientRect().top - anchor.offset
+  const place = drawnPlace(container, anchor)
+  if (!place) return false
+  const off = place.row.getBoundingClientRect().top - host.getBoundingClientRect().top - place.offset
   if (Math.abs(off) >= 1) host.scrollTop += off
   return true
 }

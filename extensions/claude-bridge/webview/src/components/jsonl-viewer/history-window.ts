@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { captureAnchor, drawnRow, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
+import { captureAnchor, drawnPlace, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
 
 export const readingSegment = signal<{ tab: string; toTs: string } | null>(null)
 const ESTIMATE = 80
@@ -161,7 +161,7 @@ export function useHistoryWindow(
       return
     }
     const place = anchor.current ?? saved?.anchor
-    const row = place && drawnRow(el, place.key)
+    const row = place && drawnPlace(el, place)?.row
     if (!place || !row) return recoverTop()
     // While the row being read stays in the page the browser holds it, and keeps
     // a wheel step going. At zero, or for a row drawn anew, it does not.
