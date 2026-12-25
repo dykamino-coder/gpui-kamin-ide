@@ -2,7 +2,10 @@
 // clear after Send may still be on its way when the refusal arrives; that clear
 // was taken for newer typing and the input stayed empty. Here the real page
 // client and the real host store go through every order the frames can take.
-import { expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { WorkspaceDraft, WorkspaceDraftState } from '@kamin/bridge-contracts/workspace-draft'
@@ -23,6 +26,9 @@ const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve()
 type Step = { type: string } | { add: string } | 'send'
 interface Outcome { input: string; stored: string; status: string; offered?: string; kept: string[]; reached: boolean; order: string[] }
 
+let dir: string
+beforeAll(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refused-orders-')) })
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 let runs = 0
 /** One run: at every step `choices` picks which of the possible things happens next. */
 async function run(steps: Step[], choices: number[], drops: boolean): Promise<Outcome & { widths: number[] }> {
@@ -33,7 +39,7 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
   const kept: string[] = []
   const call = (channel: string, ...args: unknown[]) => structuredClone(ipc.handlers.get(channel)!({}, ...args))
   const drafts = registerDraftsIPC({
-    storageDir: () => `/no-such-directory/${tab}`, config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic' }),
+    storageDir: () => path.join(dir, tab), config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic' }),
     published: (id, state) => { const sent = structuredClone(state); toPage.push(() => client.observe(id, sent as never)) },
     tabIds: () => [tab], savedRestore: () => undefined, keptNotice: () => {},
     keepRestore: (_tab, _id, value) => { kept.push(value.text) },
