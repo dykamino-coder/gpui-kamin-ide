@@ -25,7 +25,7 @@
 // (`conversation.json`), on the same persistent volume as the sessions.
 // ============================================================================
 
-import type { PumpPosition } from './segment-pump'
+import type { PumpPosition } from './pump-options'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SharedWhileHeld } from './shared-while-held'

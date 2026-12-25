@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SegmentPump, skippedLinesPath } from './segment-pump'
+import { SegmentPump } from './segment-pump'
+import { skippedLinesPath } from './skipped-lines'
 import { UnifiedLog } from './unified-log'
 
 vi.mock('../logging', () => ({ warnLog: vi.fn(), infoLog: vi.fn() }))
@@ -22,7 +23,7 @@ it('releases committed error markers while deduplicating a failed append retry',
   const corrupt = vi.fn()
   const pump = new SegmentPump({ dir: root, log, from: { file, pos: 0 }, since: 0, onCorruptLine: corrupt })
   // These sets are the retained-memory contract, independent of GC timing.
-  const markers = pump as unknown as { kept: Set<string>; reported: Set<string> }
+  const { skipped: markers } = pump as unknown as { skipped: { kept: Set<string>; reported: Set<string> } }
   const bad = '{broken}\n'
   const valid = JSON.stringify({ type: 'user', uuid: 'after', message: { role: 'user', content: 'ok' } }) + '\n'
   fs.writeFileSync(file, bad.repeat(1_000) + valid)

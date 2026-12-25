@@ -19,77 +19,21 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { UnifiedLog } from './unified-log'
 import { infoLog, warnLog } from '../logging'
-import { anchorHolds, anchorOf, relocate, type LineAnchor } from './pump-anchor'
-import { pendingWork, successors } from './pump-listing'
+import { anchorHolds, relocate } from './pump-anchor'
+import { anchorAt, firstNewline, lastNewline, lineBatches } from './pump-lines'
+import { ListingClock, pendingWork, successors } from './pump-listing'
+import type { PumpPosition, SegmentPumpOptions } from './pump-options'
+import { CopyRetry } from './pump-retry'
 import { PumpTrigger } from './pump-trigger'
+import { SkippedLines } from './skipped-lines'
 
 /** The next pass after one that did not finish: the loop serves others first. */
 const CONTINUE_MS = 10
-/** A directory listing at least this often, whatever its mtime says. */
-const RESCAN_MS = 5_000
-const READ_CHUNK = 64 * 1024
-/** Entries appended to the log per batch (source bytes). */
-const BATCH_BYTES = 4 * 1024 * 1024
-const RETRY_MIN_MS = 1_000
-const RETRY_MAX_MS = 30_000
-const NEWLINE = 0x0a
 /** Source bytes one timer pass may copy. */
 const PASS_BYTES = 16 * 1024 * 1024
 /** A longer line is skipped instead of buffered. */
 const MAX_LINE_BYTES = 64 * 1024 * 1024
-/** Bytes of a skipped line kept for analysis. */
-const KEEP_RAW_BYTES = 64 * 1024
-
-/** Where skipped native lines of a unified log are kept (no `.jsonl`: engines list those). */
-export function skippedLinesPath(logFile: string): string {
-  return `${logFile}.skipped`
-}
-
-export interface PumpPosition {
-  file: string | null
-  pos: number
-  tail?: LineAnchor
-}
-
-export interface CorruptLine {
-  file: string
-  from: number
-  to: number
-  reason: string
-}
-
-interface SkippedLine extends CorruptLine {
-  /** The line's bytes (only the head of a line past the line limit). */
-  raw: Buffer
-}
-
-export interface SegmentPumpOptions {
-  /** Slug directory holding the segment's native transcript(s). */
-  dir: string
-  log: UnifiedLog
-  from: PumpPosition
-  /** Native files modified before this are not the segment's (ms). */
-  since: number
-  onProgress?: (position: PumpPosition) => void
-  onCopiedRange?: (range: { from: number; to: number }) => void
-  /** Native session id, from the transcript file name. */
-  onNativeId?: (id: string) => void
-  /** After the final copy of stop(). */
-  onStop?: (position: PumpPosition) => void
-  /** A complete line that is not JSON: skipped, with its byte range. */
-  onCorruptLine?: (line: CorruptLine) => void
-  /** Whether a newer transcript of `dir` continues the segment (default: any). */
-  accepts?: (nativeId: string) => boolean
-  now?: () => number
-  /** Source bytes per timer pass (PASS_BYTES). */
-  passBytes?: number
-  /** Longest line that is parsed (MAX_LINE_BYTES). */
-  maxLineBytes?: number
-}
-
 export class SegmentPump {
   private position: PumpPosition
   private trigger: PumpTrigger | null = null
@@ -99,23 +43,21 @@ export class SegmentPump {
   private seenSize = -1
   private seenMtime = -Infinity
   private seenCtime = -1
-  private dirMtime: number | null = null
-  private scannedAt = -Infinity
-  private fault: { since: number; delay: number; nextAt: number } | null = null
+  private readonly listing: ListingClock
+  private readonly retry: CopyRetry
   /** Source bytes the running flush may still copy. */
   private budget = Infinity
   private listingOwed = false
-  /** Error markers needed only while retrying an uncommitted batch. */
-  private readonly reported = new Set<string>()
-  /** Skipped lines already kept next to the log for that batch (file:from). */
-  private readonly kept = new Set<string>()
-  private readonly now: () => number
+  private readonly skipped: SkippedLines
   private accepts: SegmentPumpOptions['accepts']
 
   constructor(private readonly options: SegmentPumpOptions) {
     this.position = { ...options.from }
     this.scanned = this.position.pos
-    this.now = options.now ?? Date.now
+    const now = options.now ?? Date.now
+    this.retry = new CopyRetry(now)
+    this.listing = new ListingClock(options.dir, now)
+    this.skipped = new SkippedLines(options.log.file, options.onCorruptLine)
     this.accepts = options.accepts
   }
 
@@ -125,23 +67,27 @@ export class SegmentPump {
 
   /** True while copies fail and are being retried. */
   get faulted(): boolean {
-    return this.fault !== null
+    return this.retry.active
   }
 
   start(): void {
     if (this.trigger) return
     const { dir, since } = this.options
-    const copied = () => ({ dir, since, accepts: this.accepts, ...this.seen() })
+    const copied = () => ({
+      dir,
+      since,
+      accepts: this.accepts,
+      file: this.position.file,
+      size: this.seenSize,
+      mtime: this.seenMtime,
+      ctime: this.seenCtime,
+    })
     this.trigger = new PumpTrigger(
       dir,
       () => this.tick(),
       () => pendingWork(copied()),
     )
     this.trigger.start()
-  }
-
-  private seen() {
-    return { file: this.position.file, size: this.seenSize, mtime: this.seenMtime, ctime: this.seenCtime }
   }
 
   /** `leaving`: no newer transcript is copied. */
@@ -165,32 +111,24 @@ export class SegmentPump {
   /** The trigger's copy: a failure is this pump's, never the process's.
    * Returns when to copy again: a pass left work, or a failure's retry. */
   private tick(): number | undefined {
-    const now = this.now()
-    if (this.fault && now < this.fault.nextAt) return this.fault.nextAt - now
+    const { wait } = this.retry
+    if (wait > 0) return wait
     try {
       if (!this.options.log.ready) return CONTINUE_MS // the rows wait in the native transcript
       const drained = this.flush(this.options.passBytes ?? PASS_BYTES)
-      if (this.fault) {
-        infoLog('Conversation copy recovered', {
-          dir: this.options.dir,
-          file: this.position.file,
-          failedForMs: now - this.fault.since,
-        })
-        this.fault = null
-      }
+      const failedForMs = this.retry.recovered()
+      if (failedForMs !== undefined)
+        infoLog('Conversation copy recovered', { dir: this.options.dir, file: this.position.file, failedForMs })
       return drained ? undefined : CONTINUE_MS
     } catch (error) {
-      if (!this.fault) {
+      if (!this.retry.active)
         warnLog('Conversation copy failed; retrying', {
           dir: this.options.dir,
           file: this.position.file,
           pos: this.position.pos,
           error: String(error),
         })
-        this.fault = { since: now, delay: RETRY_MIN_MS, nextAt: 0 }
-      } else this.fault.delay = Math.min(this.fault.delay * 2, RETRY_MAX_MS)
-      this.fault.nextAt = now + this.fault.delay
-      return this.fault.delay
+      return this.retry.failed()
     }
   }
 
@@ -205,7 +143,7 @@ export class SegmentPump {
     try {
       // The directory and its first journal may have the same mtime.
       if (this.position.file && !this.copyTail()) return false
-      if (budget !== Infinity && !this.listingOwed && !this.directoryChanged() && this.position.file) return true
+      if (budget !== Infinity && !this.listingOwed && !this.listing.due() && this.position.file) return true
       this.listingOwed = true
       const { dir, since } = this.options
       const files = successors(dir, since, this.position.file, this.seenMtime, this.accepts)
@@ -221,23 +159,6 @@ export class SegmentPump {
     } finally {
       this.copying = false
     }
-  }
-
-  /** Whether the directory may hold a new transcript: its entries changed, or
-   *  the periodic reconciliation is due. Records the listing it allows. */
-  private directoryChanged(): boolean {
-    let mtime: number
-    try {
-      mtime = fs.statSync(this.options.dir).mtimeMs
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return false
-    }
-    const now = this.now()
-    if (mtime === this.dirMtime && now - this.scannedAt < RESCAN_MS) return false
-    this.dirMtime = mtime
-    this.scannedAt = now
-    return true
   }
 
   private adopt(file: string): void {
@@ -278,7 +199,7 @@ export class SegmentPump {
       }
       const window = Math.min(size, from + Math.max(0, this.budget))
       if (window <= from) return false
-      const end = this.lastNewline(fd, Math.max(this.scanned, from), window)
+      const end = lastNewline(fd, Math.max(this.scanned, from), window)
       if (end >= 0) {
         this.copyLines(fd, file, from, end + 1)
         this.budget -= end + 1 - from
@@ -292,7 +213,7 @@ export class SegmentPump {
       if (window < size) {
         // One line longer than the pass: it is copied (or skipped, past the
         // line limit) on its own once its end is written.
-        const lineEnd = this.firstNewline(fd, Math.max(this.scanned, window), size)
+        const lineEnd = firstNewline(fd, Math.max(this.scanned, window), size)
         if (lineEnd >= 0) {
           this.copyLines(fd, file, from, lineEnd + 1)
           this.budget -= lineEnd + 1 - from
@@ -306,24 +227,6 @@ export class SegmentPump {
     } finally {
       fs.closeSync(fd)
     }
-  }
-
-  /** Offset of the first newline in [from, to), read forwards; -1 if none. */
-  private firstNewline(fd: number, from: number, to: number): number {
-    const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK, Math.max(1, to - from)))
-    for (let lo = from; lo < to;) {
-      const n = readFully(fd, buf, lo, Math.min(buf.length, to - lo))
-      const nl = buf.subarray(0, n).indexOf(NEWLINE)
-      if (nl >= 0) return lo + nl
-      lo += n
-    }
-    return -1
-  }
-
-  private anchorAt(fd: number, from: number, to: number): LineAnchor {
-    const line = Buffer.allocUnsafe(to - from)
-    readFully(fd, line, from, line.length)
-    return anchorOf(line)
   }
 
   /** Move to the end of the copied line in the rewritten file (pump-anchor.ts). */
@@ -342,151 +245,21 @@ export class SegmentPump {
     this.options.onProgress?.(this.at)
   }
 
-  /** Offset of the last newline in [from, to), read backwards; -1 if none. */
-  private lastNewline(fd: number, from: number, to: number): number {
-    if (from >= to) return -1
-    const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK, to - from))
-    for (let hi = to; hi > from;) {
-      const lo = Math.max(from, hi - buf.length)
-      const n = readFully(fd, buf, lo, hi - lo)
-      const nl = buf.subarray(0, n).lastIndexOf(NEWLINE)
-      if (nl >= 0) return lo + nl
-      hi = lo
-    }
-    return -1
-  }
-
-  /** Parse the complete lines of [from, to) and append them in batches; the
-   *  position follows each appended batch. */
+  /** Append the complete lines of [from, to); the position follows each batch. */
   private copyLines(fd: number, file: string, from: number, to: number): void {
-    const maxLine = this.options.maxLineBytes ?? MAX_LINE_BYTES
-    const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK, to - from))
-    let carry: Buffer[] = []
-    let carryBytes = 0
-    // The line being read passed the line limit: only its head is held.
-    let oversized: Buffer | null = null
-    let carryStart = from
-    let entries: JsonlEntry[] = []
-    let skipped: SkippedLine[] = []
-    let batchBytes = 0
-    // Start of the last complete line read: the anchor of the next position.
-    let lastLineStart = from
-    let lastLineAnchored = true
-    const commit = (upTo: number) => {
+    const { log, maxLineBytes = MAX_LINE_BYTES, onCopiedRange, onProgress } = this.options
+    for (const { entries, skipped, end, last } of lineBatches(fd, file, from, to, maxLineBytes)) {
       // The skipped lines are kept before the position moves past them.
-      this.keep(skipped)
-      skipped = []
+      this.skipped.keep(skipped)
       if (entries.length > 0) {
-        const before = this.options.log.size()
-        this.options.log.append(entries)
-        const after = this.options.log.size()
-        if (after > before) this.options.onCopiedRange?.({ from: before, to: after })
+        const before = log.size()
+        log.append(entries)
+        const after = log.size()
+        if (after > before) onCopiedRange?.({ from: before, to: after })
       }
-      entries = []
-      batchBytes = 0
-      this.position = {
-        file,
-        pos: upTo,
-        ...(upTo > lastLineStart && lastLineAnchored ? { tail: this.anchorAt(fd, lastLineStart, upTo) } : {}),
-      }
-      this.kept.clear()
-      this.reported.clear()
-      this.options.onProgress?.(this.at)
+      this.position = { file, pos: end, ...(last && { tail: anchorAt(fd, last) }) }
+      this.skipped.committed()
+      onProgress?.(this.at)
     }
-    const skip = (raw: Buffer, start: number, end: number, reason: string) =>
-      skipped.push({ file, from: start, to: end, reason, raw: Buffer.from(raw.subarray(0, KEEP_RAW_BYTES)) })
-    const take = (bytes: Buffer, start: number, end: number) => {
-      batchBytes += end - start
-      lastLineAnchored = true
-      if (oversized) {
-        skip(oversized, start, end, `line exceeds ${maxLine} bytes`)
-        lastLineAnchored = false
-        return
-      }
-      const text = bytes.toString('utf8')
-      if (!text.trim()) return
-      try {
-        entries.push(JSON.parse(text) as JsonlEntry)
-      } catch (error) {
-        skip(bytes, start, end, error instanceof Error ? error.message : String(error))
-      }
-    }
-    const hold = (piece: Buffer) => {
-      if (oversized) return
-      if (carryBytes + piece.length > maxLine) {
-        oversized = Buffer.concat([...carry, piece], Math.min(KEEP_RAW_BYTES, carryBytes + piece.length))
-        carry = []
-        carryBytes = 0
-        return
-      }
-      carry.push(Buffer.from(piece))
-      carryBytes += piece.length
-    }
-    for (let pos = from; pos < to;) {
-      const n = readFully(fd, buf, pos, Math.min(buf.length, to - pos))
-      let lineStart = 0
-      for (let i = buf.indexOf(NEWLINE, 0); i >= 0 && i < n; i = buf.indexOf(NEWLINE, i + 1)) {
-        const piece = buf.subarray(lineStart, i)
-        if (!oversized && carryBytes + piece.length > maxLine) hold(piece)
-        const bytes = oversized ?? (carry.length ? Buffer.concat([...carry, piece]) : piece)
-        take(bytes, carryStart, pos + i + 1)
-        lastLineStart = carryStart
-        carry = []
-        carryBytes = 0
-        oversized = null
-        lineStart = i + 1
-        carryStart = pos + i + 1
-        if (batchBytes >= BATCH_BYTES) commit(carryStart)
-      }
-      if (lineStart < n) hold(buf.subarray(lineStart, n))
-      pos += n
-    }
-    commit(carryStart)
   }
-
-  /** Keep skipped lines next to the unified log, then report them. Throws
-   *  when they cannot be kept: the caller's position must not move. */
-  private keep(lines: SkippedLine[]): void {
-    const fresh = lines.filter((line) => !this.kept.has(`${line.file}:${line.from}`))
-    if (fresh.length > 0) {
-      const records = fresh.map(({ file, from, to, reason, raw }) => {
-        const truncated = raw.length > KEEP_RAW_BYTES || raw.length < to - from - 1
-        return (
-          JSON.stringify({
-            file,
-            from,
-            to,
-            reason,
-            raw: raw.subarray(0, KEEP_RAW_BYTES).toString('utf8'),
-            ...(truncated ? { truncated: true } : {}),
-          }) + '\n'
-        )
-      })
-      fs.mkdirSync(path.dirname(this.options.log.file), { recursive: true })
-      fs.appendFileSync(skippedLinesPath(this.options.log.file), records.join(''))
-      for (const line of fresh) this.kept.add(`${line.file}:${line.from}`)
-    }
-    for (const { file, from, to, reason } of lines) this.corrupt({ file, from, to, reason })
-  }
-
-  private corrupt(line: CorruptLine): void {
-    const key = `${line.file}:${line.from}`
-    if (this.reported.has(key)) return
-    this.reported.add(key)
-    warnLog('Conversation copy skipped an unreadable transcript line', {
-      ...line,
-      keptIn: skippedLinesPath(this.options.log.file),
-    })
-    this.options.onCorruptLine?.(line)
-  }
-}
-
-function readFully(fd: number, buf: Buffer, position: number, length: number): number {
-  let read = 0
-  while (read < length) {
-    const n = fs.readSync(fd, buf, read, length - read, position + read)
-    if (n === 0) throw new Error('Native transcript shrank while it was copied')
-    read += n
-  }
-  return read
 }

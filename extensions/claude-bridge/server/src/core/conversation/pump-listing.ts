@@ -77,3 +77,34 @@ export async function pendingWork(state: CopiedState): Promise<boolean> {
   }
   return false
 }
+
+/** A directory listing at least this often, whatever its mtime says. */
+const RESCAN_MS = 5_000
+
+/** When a directory has to be listed: its entries changed, or the periodic
+ *  reconciliation is due. */
+export class ListingClock {
+  private mtime: number | null = null
+  private at = -Infinity
+
+  constructor(
+    private readonly dir: string,
+    private readonly now: () => number,
+  ) {}
+
+  /** Records the listing it allows. */
+  due(): boolean {
+    let mtime: number
+    try {
+      mtime = fs.statSync(this.dir).mtimeMs
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      return false
+    }
+    const now = this.now()
+    if (mtime === this.mtime && now - this.at < RESCAN_MS) return false
+    this.mtime = mtime
+    this.at = now
+    return true
+  }
+}
