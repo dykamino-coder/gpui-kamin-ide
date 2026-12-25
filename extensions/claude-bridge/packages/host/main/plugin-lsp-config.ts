@@ -1,7 +1,9 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from './plugin-helpers'
+import { readEffectivePluginManifest } from './plugins/effective-manifest'
+import { listEnabledInstalledPlugins } from './plugins/enabled'
+import { loadPluginOptions, substituteUserConfig } from './plugins/options'
+import { pluginDataDir } from './plugins/plugin-id'
 
 export interface PluginLspConfig {
   id: string
@@ -64,7 +66,7 @@ export async function discoverPluginLspConfigs(): Promise<PluginLspConfig[]> {
       if (!config.extensionToLanguage || typeof config.extensionToLanguage !== 'object' || Array.isArray(config.extensionToLanguage)) continue
       const subst = (value: string, project = '${CLAUDE_PROJECT_DIR}'): string => substituteUserConfig(value, options)
         .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, plugin.installPath)
-        .replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, path.join(os.homedir(), '.claude', 'plugins', 'data', plugin.key.replace(/[^a-zA-Z0-9\-_]/g, '-')))
+        .replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, pluginDataDir(plugin.key))
         .replace(/\$\{CLAUDE_PROJECT_DIR\}/g, project)
         .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match: string, name: string) =>
           name === 'CLAUDE_PROJECT_DIR' ? match : (process.env[name] ?? ''))

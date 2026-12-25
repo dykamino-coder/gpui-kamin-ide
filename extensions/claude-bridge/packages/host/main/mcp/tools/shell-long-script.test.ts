@@ -9,7 +9,7 @@ import { disposeShellSnapshot } from './shell-snapshot'
 import { scriptDirectory } from '../../utils/script-file'
 
 afterAll(disposeShellSnapshot)
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
+vi.mock('../../plugins/enabled', () => ({ listEnabledPluginBinDirs: async () => [] }))
 
 const { bashExecute, powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } = await import('./shell')
 

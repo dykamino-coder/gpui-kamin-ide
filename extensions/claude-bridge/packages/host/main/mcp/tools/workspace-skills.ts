@@ -10,7 +10,9 @@ import { SkillMetadata, rememberLeaf } from './skill-metadata'
 import { readTextCached, type CachedText } from '../../utils/file-read-cache'
 import { componentContent, skipComponentDirectory } from '../../sync/component-resources'
 import type { ToolCallContext } from '../executor'
-import { extractFrontmatter, listEnabledInstalledPlugins, parseYamlBool, pluginSkillRefs, readEffectivePluginManifest } from '../../plugin-helpers'
+import { extractFrontmatter, flagOf } from '../../frontmatter'
+import { pluginSkillRefs, readEffectivePluginManifest } from '../../plugins/effective-manifest'
+import { listEnabledInstalledPlugins } from '../../plugins/enabled'
 
 interface Entry {
   name: string
@@ -146,7 +148,7 @@ function parseSummary(file: string, cached: CachedText): Summary | null {
   const requiresNativeRuntime = ['hooks', 'allowed-tools', 'disallowed-tools', 'context', 'agent', 'paths', 'shell', 'model', 'effort']
   if (requiresNativeRuntime.some(k => k in meta) || /!`|^\s*```!/m.test(text)) return { name }
   const disable = meta['disable-model-invocation'] ?? meta.disableModelInvocation
-  if (disable !== undefined && parseYamlBool(String(disable)) !== false) return { name }
+  if (disable !== undefined && flagOf(disable) !== false) return { name }
   const description = typeof meta.description === 'string' ? meta.description : name
   return { name, description: description.slice(0, 600) }
 }

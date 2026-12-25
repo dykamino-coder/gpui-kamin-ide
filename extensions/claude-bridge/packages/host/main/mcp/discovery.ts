@@ -16,7 +16,10 @@ import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
-import { type InstalledPlugin, listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
+import { readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
+import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
+import { pluginDataDir } from '../plugins/plugin-id'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
  *  The `:-default` form matches POSIX `${var:-default}` expansion: when the
@@ -68,15 +71,15 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
   // Mirror CLI's `getPluginDataDir`: ~/.claude/plugins/data/<sanitizedId>/
   // (sanitized: non-alnum/`-`/`_` → `-`). Created lazily on first access
   // so the dir exists before subprocesses try to write to it.
-  const pluginDataDir = pluginId ? path.join(os.homedir(), '.claude', 'plugins', 'data', pluginId.replace(/[^a-zA-Z0-9\-_]/g, '-')) : null
+  const dataDir = pluginId ? pluginDataDir(pluginId) : null
   let dataDirEnsured = false
   const ensureDataDir = (): string | null => {
-    if (!pluginDataDir) return null
+    if (!dataDir) return null
     if (!dataDirEnsured) {
-      try { fs.mkdirSync(pluginDataDir, { recursive: true }) } catch { /* best effort */ }
+      try { fs.mkdirSync(dataDir, { recursive: true }) } catch { /* best effort */ }
       dataDirEnsured = true
     }
-    return pluginDataDir
+    return dataDir
   }
   const resolveAll = (s: string): string => {
     let out = s

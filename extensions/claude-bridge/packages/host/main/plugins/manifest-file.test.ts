@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AGENT_PLUGIN_SCHEMAS } from '@kamin/bridge-contracts/plugin-manifest'
 import { findMarketplaceFile, findPluginManifest, hasPluginManifest, pluginManifestObject } from './manifest-file'
-import { readEffectivePluginManifestSync } from '../plugin-helpers'
+import { readEffectivePluginManifestSync } from './effective-manifest'
 import { pluginMetadata } from '../ipc/plugins/plugin-metadata'
 
 const roots: string[] = []

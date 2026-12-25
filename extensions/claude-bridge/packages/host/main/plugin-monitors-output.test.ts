@@ -4,10 +4,9 @@ import os from 'node:os'
 import { PassThrough } from 'node:stream'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import {
-  buildMonitorTriggerHooks, getMonitorLog, handleMonitorTriggerCommand, listMonitors,
-  setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab,
-} from './plugin-monitors'
+import { getMonitorLog, handleMonitorTriggerCommand, listMonitors, startMonitorsForTab, stopMonitorsForTab } from './plugin-monitors'
+import { buildMonitorTriggerHooks } from './plugins/monitors/declarations'
+import { setMonitorsWindow } from './plugins/monitors/page'
 
 const stub = vi.hoisted(() => ({ spawn: vi.fn(), home: '', when: 'always' }))
 vi.mock('child_process', async load => ({ ...await load<typeof import('child_process')>(), spawn: stub.spawn }))
@@ -15,8 +14,10 @@ vi.mock('os', async load => {
   const real = await load<typeof import('os')>()
   return { ...real, default: { ...real, homedir: () => stub.home } }
 })
-vi.mock('./plugin-helpers', () => ({
+vi.mock('./plugins/enabled', () => ({
   listEnabledInstalledPlugins: async () => [{ key: 'sample@local', name: 'sample', installPath: stub.home }],
+}))
+vi.mock('./plugins/effective-manifest', () => ({
   readEffectivePluginManifest: async () => manifest(),
 }))
 function manifest() {

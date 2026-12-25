@@ -2,7 +2,7 @@
 import { fixtureEvidence } from './fixture-evidence.mjs'
 
 export const monitorCases = Object.freeze({
-  failure: { ids: ['api:onMonitorError', 'event:monitor:error', 'forward:packages/host/main/plugin-monitors.ts#channel'],
+  failure: { ids: ['api:onMonitorError', 'event:monitor:error', 'forward:packages/host/main/plugins/monitors/page.ts#channel'],
     assertion: 'Both pages receive one rejected declaration per tab through the shared monitor broadcaster while valid processes start' },
   list: { ids: ['api:listMonitors', 'invoke:monitors:list'],
     assertion: 'Both browser pages list independently traced project-owned processes and their exact plugin metadata' },
