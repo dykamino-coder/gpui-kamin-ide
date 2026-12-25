@@ -474,7 +474,7 @@
   }
  },
  "client": {
-  "packed": 163840,
+  "packed": 180224,
   "jsGzip": 87040,
   "modules": {
    "dist/http.js": 649,
