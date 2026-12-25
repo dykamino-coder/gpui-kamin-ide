@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'node:crypto'
+import { EXTENSION_LEFT_OUT } from '@kamin/bridge-contracts/component-limits'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { readOwn, writeOwn } from '../own-files'
@@ -9,7 +10,7 @@ import { cacheParent, ownedCache } from './cache-paths'
 import { pluginSwitches, type InstalledRow } from './installed'
 import { pluginStateChanged } from './plugin-state'
 
-const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
+const skip = new Set(EXTENSION_LEFT_OUT)
 
 // Limit in-flight copies and wait for every open file before rollback.
 // Copy linked files as regular files, never descend into linked directories.
@@ -30,7 +31,8 @@ async function copyTree(source: string, destination: string): Promise<void> {
       const from = path.join(dir.source, entry.name)
       const to = path.join(dir.destination, entry.name)
       if (entry.isDirectory()) pending.push({ source: from, destination: to })
-      else if (entry.isFile() || (entry.isSymbolicLink() && (await fs.promises.stat(from)).isFile())) {
+      // Package managers leave links that lead nowhere.
+      else if (entry.isFile() || (entry.isSymbolicLink() && (await fs.promises.stat(from).catch(() => null))?.isFile())) {
         batch.push({ from, to })
         if (batch.length === 16) await flush()
       }

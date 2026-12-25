@@ -21,10 +21,12 @@ const session = (name: string, conversationId: string, nameSetByUser?: boolean) 
   name,
   metadata: { bridge: { conversationId }, ...(nameSetByUser === undefined ? {} : { nameSetByUser }) },
 })
+const hooks: { onStatus?: (id: string, status: string) => void } = {}
+const connected = () => hooks.onStatus?.('tab', 'connected')
 function install() {
   const host = {
     getConfigStore: () => ({ onDidChange: () => () => {}, get: () => ({ serverUrl: 'ws://bridge.invalid', token: 'test-owner' }) }),
-    getTabManager: () => ({ hooks: {} }),
+    getTabManager: () => ({ hooks }),
   }
   return installNativeSessionTitles(host as unknown as BridgeHost)
 }
@@ -44,6 +46,8 @@ it('never sends the automatic or server-echoed IDE name, only the name the perso
     session('Parser project', 'renamed-chat', true),
   ]
   const titles = install()
+  expect(request).not.toHaveBeenCalled()
+  connected()
   await Promise.resolve()
   expect(sent()).toEqual([['renamed-chat', { title: 'Parser project', source: 'custom' }]])
   titles.dispose()
