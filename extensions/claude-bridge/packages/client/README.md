@@ -398,11 +398,12 @@ function onStored(batch: readonly ChatRow[]) {
   rows = mergeRows(rows, batch, { seen, older: false, onRepeat: () => {} })?.rows ?? rows
 }
 
-/** `stream` frames: a snapshot opens each block, deltas follow it. */
+/** The `entry` of a `streaming:entry` frame: a snapshot opens each block. */
 function onSnapshot(snapshot: ChatRow) {
   rows = showSnapshot(rows, snapshot, Date.now())?.rows ?? rows
 }
 
+/** `streaming:delta` frames: the text between the snapshots. */
 const grown = new Set<string>()
 function onDelta(delta: StreamingTextDelta) {
   if (growAnswer(rows, delta)) grown.add(delta.msgId)
