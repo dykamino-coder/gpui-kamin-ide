@@ -87,7 +87,7 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     await page.locator('.ws-compact').waitFor()
     const panel = page.locator('.ws-panel-content:visible')
     const select = name => page.getByRole('button', { name, exact: true }).click()
-    for (const [button, title] of [['Show Agents', 'AGENTS'], ['Show Bridge Console', 'Bridge Console'], ['Show KBridge', 'KBridge']]) {
+    for (const [button, title] of [['Show Agents', 'AGENTS'], ['Show KBridge Console', 'KBridge Console'], ['Show KBridge', 'KBridge']]) {
       await select(button)
       assert.equal(await panel.getAttribute('aria-label'), title)
       assert.equal(await panel.evaluate(el => el.clientWidth), 282)

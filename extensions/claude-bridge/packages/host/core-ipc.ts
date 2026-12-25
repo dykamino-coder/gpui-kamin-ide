@@ -23,8 +23,7 @@ import type { TabManager } from "./main/tab-manager"
 import type { ConfigStore } from "./main/config/store"
 import type { HttpRequest as ServerFetchInit } from '@kamin/bridge-client/host'
 import { BridgeHttp } from '@kamin/bridge-client/host'
-import { spawnToast, closeToastsMatching, showTimedNotice } from "./main/notifications/toast-window"
-import { getDisplayedTab } from "./displayed-tab"
+import { showTimedNotice } from "./main/notifications/toast-window"
 
 export function registerCoreIpc(context: vscode.ExtensionContext, configStore: Pick<ConfigStore, "get">, tabs: TabManager): void {
   ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""))
@@ -155,9 +154,8 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   })
 }
 
-/** Slimmed setup-connection-callbacks: saved-session
- *  persistence, and elicitation/idle toasts. External-MCP-tool registration is
- *  deferred to a later phase. */
+/** Slimmed setup-connection-callbacks: saved-session persistence.
+ *  External-MCP-tool registration is deferred to a later phase. */
 export function wireConnectionCallbacks(tabManager: TabManager, configStore: ConfigStore): void {
   tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model)
@@ -199,24 +197,5 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     const tab = tabManager.getTab(tabId)
     if (!tab) return
     configStore.addSavedSession(savedChat(tab, conversationId))
-  }
-
-  tabManager.hooks.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
-    spawnToast({ kind: "question", tabId, requestId, title: `${toolName} needs your answer`, message: (message || "").slice(0, 240), sticky: true })
-  }
-
-  tabManager.hooks.onElicitationResolved = (tabId, requestId) => {
-    closeToastsMatching((o) => o.kind === "question" && o.requestId === requestId && o.tabId === tabId)
-  }
-
-  tabManager.hooks.onSessionIdle = (tabId, rawTitle) => {
-    // The user is LOOKING at this very chat (it is the active tab AND the
-    // viewer confirmed it is what's on screen) — a "finished" toast tells them
-    // nothing they aren't watching happen. Only notify about a session the
-    // user is away from: another tab, or a chat that isn't showing.
-    if (tabManager.getActiveTabId() === tabId && getDisplayedTab() === tabId) return
-    const tab = tabManager.getTab(tabId)
-    const label = tab?.sessionTitle || tab?.label || rawTitle || "Session"
-    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab «${label}» is ready.` })
   }
 }

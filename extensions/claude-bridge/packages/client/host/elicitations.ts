@@ -4,6 +4,7 @@
 // the chat, not about the session: its card stays, and the approval goes to the
 // chat as a message.
 import { PLAN_TOOL } from '@kamin/bridge-contracts/plan-approval'
+import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 
 export type ElicitationAction = 'accept' | 'deny' | 'dismiss'
 
@@ -35,6 +36,8 @@ export interface PlanPort {
   /** Leaves Plan (for `mode`, when the person picked one) and tells the chat that
    *  its plan is approved; false: the chat could not take the message now. */
   approve(plan: string, mode: unknown): boolean
+  /** Draws the card of a plan that an earlier tab left open. */
+  show(card: ElicitationRequest): void
   /** The approval did not reach the chat: the card opens again. */
   undelivered(requestId: string): void
 }
@@ -59,6 +62,13 @@ export class TabElicitations {
     this.pending.set(question.requestId, { ...question, chat: this.port.plans?.conversation() })
     this.port.asked(question)
     return true
+  }
+
+  /** A plan of this chat that an earlier tab left open. */
+  reopen(card: ElicitationRequest): void {
+    const { requestId, toolName, message } = card
+    this.pending.set(requestId, { requestId, toolName, message, chat: this.port.plans?.conversation(), kept: true })
+    this.port.plans?.show(card)
   }
 
   /** The question ended without an answer from this chat: its card goes. */
@@ -102,6 +112,12 @@ export class TabElicitations {
       if (!asked.has(requestId)) this.close(requestId)
       else this.deliver(requestId)
     }
+  }
+
+  /** Another client took the session over, and the server asks its questions
+   *  there. An answer given here and not sent yet waits for the chat to come back. */
+  taken(): void {
+    for (const [requestId, { kept }] of [...this.pending]) if (!kept && !this.answers.has(requestId)) this.settle(requestId)
   }
 
   /** Ended by the connection, not answered: the card says so. */

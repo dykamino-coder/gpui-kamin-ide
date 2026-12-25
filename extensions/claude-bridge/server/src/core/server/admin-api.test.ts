@@ -152,7 +152,7 @@ describe('admin API discovery', () => {
     const response = await createApp().request('/api/docs')
     expect(response.status).toBe(200)
     const html = await response.text()
-    expect(html).toContain('Bridge API')
+    expect(html).toContain('KBridge API')
     expect(html).toContain('/ui/assets/')
     expect(html).not.toMatch(/https?:\/\/(?:cdn|unpkg|fonts)\./)
   })

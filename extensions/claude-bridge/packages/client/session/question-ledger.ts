@@ -78,6 +78,11 @@ export class QuestionLedger {
     return [...this.questions.values()].filter(question => !question.answered).map(question => question.frame)
   }
 
+  /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
+  unsettled(tabId: string): QuestionFrame[] {
+    return [...this.questions.values()].filter(question => question.tabId === tabId).map(question => question.frame)
+  }
+
   forgetTab(tabId: unknown): void {
     for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
   }
