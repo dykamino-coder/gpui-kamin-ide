@@ -99,8 +99,7 @@ export class BridgeHost extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
-    const notices = this.notices = chatNotices(tabs, () => this.chatVisible())
-    this.releases.push(() => notices.dispose())
+    this.notices = chatNotices(tabs, () => this.chatVisible())
 
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
@@ -119,6 +118,7 @@ export class BridgeHost extends PageHost {
   override broadcast(channel: string, ...args: unknown[]): void {
     this.leftQuestions?.observe(channel, args)
     super.broadcast(channel, ...args)
+    if (channel === 'tab:switched') this.notices?.seen()
   }
 
   override setWebviewVisible(webview: vscode.Webview, visible: boolean): void {

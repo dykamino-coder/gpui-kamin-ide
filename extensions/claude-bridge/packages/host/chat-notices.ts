@@ -1,14 +1,14 @@
 // What a chat tells the person who is not looking at it: it waits for them, or
 // it is done. A chat on the screen says both itself, so it needs no notice.
 import { PLAN_TOOL } from '@kamin/bridge-contracts/plan-approval'
-import { getDisplayedTab, onDisplayedTabChange } from './displayed-tab'
 import { closeToastsMatching, spawnToast } from './main/notifications/toast-window'
 import type { TabManager } from './main/tab-manager'
 
-/** `pageVisible`: a chat page is on the screen (it may be behind another panel). */
+/** `pageVisible`: a chat page is on the screen (it may be behind another panel)
+ *  and takes what it is sent. Such a page draws the cards of the active chat at
+ *  once, also while the history of that chat is still on its way. */
 export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 'getTab'>, pageVisible: () => boolean) {
-  // The active tab is what was asked for; the page confirms what it has painted.
-  const onScreen = (tabId: string) => tabs.getActiveTabId() === tabId && getDisplayedTab() === tabId && pageVisible()
+  const onScreen = (tabId: string) => tabs.getActiveTabId() === tabId && pageVisible()
   const nameOf = (tabId: string, otherwise = 'Session') => {
     const tab = tabs.getTab(tabId)
     return tab?.sessionTitle || tab?.label || otherwise
@@ -28,7 +28,8 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
     spawnToast({ kind: 'finished', tabId, title: 'Session finished', message: `Tab «${nameOf(tabId, rawTitle)}» is ready.` })
   }
 
-  /** The person may see another chat now: its question is in front of them. */
-  const seen = () => closeToastsMatching(({ kind, tabId }) => kind === 'question' && onScreen(tabId))
-  return { seen, dispose: onDisplayedTabChange(seen) }
+  return {
+    /** The person may see another chat now: its question is in front of them. */
+    seen: () => closeToastsMatching(({ kind, tabId }) => kind === 'question' && onScreen(tabId)),
+  }
 }
