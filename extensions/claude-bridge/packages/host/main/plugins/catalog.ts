@@ -1,5 +1,5 @@
 import { knownMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
-import { requireMarketplace } from './marketplace-file'
+import { readMarketplace, requireMarketplace } from './marketplace-file'
 
 type Entry = Record<string, any>
 interface Index {
@@ -21,18 +21,28 @@ export class PluginCatalog {
   private index(market: string): Index {
     const cached = this.indexes.get(market)
     if (cached) return cached
-    const root = this.root(market)
-    const file = root ? requireMarketplace(root) : { plugins: [] }
-    const entries = new Map<string, Entry>()
-    for (const row of file.plugins) entries.set(row.name, row)
-    const allow = file.allowCrossMarketplaceDependenciesOn
-    const index = { entries, allowed: new Set<string>(Array.isArray(allow) ? allow : []) }
+    const file = readMarketplace(this.root(market))
+    const allow = file?.allowCrossMarketplaceDependenciesOn
+    const index = {
+      entries: new Map<string, Entry>((file?.plugins ?? []).map(row => [row.name, row])),
+      allowed: new Set<string>(Array.isArray(allow) ? allow : []),
+    }
     this.indexes.set(market, index)
     return index
   }
 
+  /** What the marketplace adds to a plugin that is installed. A marketplace that
+   *  is gone or cannot be read adds nothing: the installed copy stands alone. */
   entry(name: string, market: string): Entry | undefined {
     return this.index(market).entries.get(name)
+  }
+
+  /** The plugin to take files of: a list that cannot be read is an error here. */
+  listed(name: string, market: string): Entry | undefined {
+    const entry = this.entry(name, market)
+    const root = entry ? undefined : this.root(market)
+    if (root) requireMarketplace(root)
+    return entry
   }
 
   allows(root: string, target: string): boolean {

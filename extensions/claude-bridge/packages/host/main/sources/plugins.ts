@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { bridgeHome } from '../bridge-home'
-import { updateOwnMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
+import { knownMarketplaces, updateOwnMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
 import { displaySource } from '../marketplace/url-auth'
 import { readOwn, writeOwn } from '../own-files'
 import { cacheParent } from '../plugins/cache-paths'
@@ -36,7 +36,7 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
   return Object.entries(theirs).flatMap(([name, entry]): Found[] => {
     if (!isObject(entry) || !isObject(entry.source)) return []
     const shown = displaySource(entry.source)
-    const own = objectOf(field(readOwn('knownMarketplaces'), name))
+    const own = objectOf(field(knownMarketplaces(), name))
     return [{
       kind: 'marketplace', id: name, name, description: String(shown.repo ?? shown.url ?? shown.path ?? ''),
       theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
