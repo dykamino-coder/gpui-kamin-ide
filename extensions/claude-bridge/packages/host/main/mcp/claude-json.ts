@@ -3,9 +3,8 @@
 // fields Bridge does not know stay, and so does a `${VAR}` reference whose
 // value is what Bridge holds in memory.
 import fs from 'fs'
-import os from 'os'
-import path from 'path'
 import type { ExternalMcpServerConfig } from '../../shared/types'
+import { claudeHome } from '../bridge-home'
 import { writeFileDurably } from '../durable-file'
 import { resolveEnvVars } from './discovery'
 
@@ -16,8 +15,6 @@ const OWNED = ['type', 'url', 'headers', 'command', 'args', 'env', 'oauth'] as c
 
 const isEntry = (value: unknown): value is Entry =>
   !!value && typeof value === 'object' && !Array.isArray(value)
-
-export const claudeJsonPath = (): string => path.join(os.homedir(), '.claude.json')
 
 /** The connector type an entry's `type` means; anything unknown is stdio. */
 export function entryType(type: unknown): ExternalMcpServerConfig['type'] {
@@ -74,7 +71,7 @@ export function mergeClaudeJsonEntry(written: unknown, config: ExternalMcpServer
  *  Read, change and replacement are one synchronous step, so the CLI cannot
  *  write in between, and a failure leaves the previous file. */
 export async function mutateClaudeJson(mutate: (mcpServers: Servers) => void): Promise<void> {
-  const file = claudeJsonPath()
+  const file = claudeHome().connectors
   let raw: string | undefined
   let parsed: unknown = {}
   try {

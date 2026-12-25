@@ -45,7 +45,7 @@ Files that are not listed are internal.
 | Hooks | `api-hooks`, `hook-decision`, `hook-events`, `hook-operations` |
 | Pages and their host: channels, events, limits | `api-app`, `api-prompts`, `browser-file-limits`, `chat-preview`, `file-panel-state`, `invoke-policy`, `page-channels`, `page-events`, `renderer-sample`, `socket-limits`, `terminal-colors`, `workspace-draft`, `workspace-protocol`, `workspace-shell` |
 | Commands and menus of a chat | `antigravity-chat-commands`, `attention`, `bridge-prompt-commands`, `chat-menu`, `claude-chat-commands`, `codex-chat-commands`, `commands`, `session-commands`, `session-menu`, `session-settings`, `skill-item` |
-| Plugins | `plugin-contents`, `plugin-manifest` |
+| Plugins | `extension-source`, `plugin-contents`, `plugin-manifest` |
 | Dashboard | `chat-disk`, `dashboard-engines`, `dashboard-wire` |
 | Files, logs and small parts | `bridge-log`, `circular-buffer`, `download-mirror`, `folder-transfer`, `monitor-log`, `voice` |
 

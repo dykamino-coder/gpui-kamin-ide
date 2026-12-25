@@ -4,7 +4,7 @@ export type { PluginContentCounts, PluginContents as PluginContentList } from '@
 import path from 'path'
 import fs from 'fs'
 import { frontmatterFields } from '../../frontmatter'
-import { installedPluginsFile } from '../../plugins/installed'
+import { installedPluginRows } from '../../plugins/installed'
 import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 import { readPluginJson } from '../../plugins/json-file'
 
@@ -48,19 +48,8 @@ export function countPluginContents(
         if (Array.isArray(m?.plugins)) counts.subPluginTotal = m.plugins.length
         if (typeof m?.name === 'string') counts.nestedMarketplaceName = m.name
         if (counts.nestedMarketplaceName && counts.subPluginTotal !== undefined) {
-          const installedPath = installedPluginsFile()
-          if (fs.existsSync(installedPath)) {
-            const inst = JSON.parse(fs.readFileSync(installedPath, 'utf-8'))
-            if (inst?.version === 2 && inst?.plugins) {
-              const keys = Object.keys(inst.plugins)
-              const prefix = `@${counts.nestedMarketplaceName}`
-              counts.subPluginInstalled = keys.filter(k => k.endsWith(prefix)).length
-            } else {
-              counts.subPluginInstalled = 0
-            }
-          } else {
-            counts.subPluginInstalled = 0
-          }
+          const suffix = `@${counts.nestedMarketplaceName}`
+          counts.subPluginInstalled = Object.keys(installedPluginRows()).filter(id => id.endsWith(suffix)).length
         }
       } catch { /* malformed marketplace.json — keep just the flag */ }
       return counts

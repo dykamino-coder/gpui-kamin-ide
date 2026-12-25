@@ -1,7 +1,7 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import os from 'node:os'
 import path from 'node:path'
+import { claudeHome } from '../bridge-home'
 import { scanAgents } from '../components/agents'
 import { scanOutputStyles } from '../components/output-styles'
 import { scanSkills } from '../components/skills'
@@ -24,7 +24,7 @@ export function invalidateSkillsCache(): void {
 function skillRoots(cwd: string | null): SkillRoots {
   return {
     projectClaudeDir: cwd ? path.join(cwd, '.claude') : null,
-    userClaudeDir: path.join(os.homedir(), '.claude'),
+    userClaudeDir: claudeHome().root,
   }
 }
 

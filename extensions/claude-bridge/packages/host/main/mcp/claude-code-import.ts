@@ -21,8 +21,7 @@
 //   }
 
 import fs from 'fs'
-import path from 'path'
-import os from 'os'
+import { claudeHome } from '../bridge-home'
 
 export interface ClaudeCodeMcpOAuthEntry {
   serverName?: string
@@ -40,9 +39,8 @@ export interface ClaudeCodeMcpOAuthEntry {
 }
 
 function readCredentialsFile(): Record<string, ClaudeCodeMcpOAuthEntry> | null {
-  const file = path.join(os.homedir(), '.claude', '.credentials.json')
   let raw: string
-  try { raw = fs.readFileSync(file, 'utf-8') } catch { return null }
+  try { raw = fs.readFileSync(claudeHome().credentials, 'utf-8') } catch { return null }
   try {
     const parsed = JSON.parse(raw)
     const map = parsed?.mcpOAuth

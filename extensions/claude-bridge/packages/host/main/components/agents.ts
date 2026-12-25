@@ -1,14 +1,14 @@
 // The subagents the CLI can run: the projects', the person's and those of the
 // enabled plugins.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
+import { claudeHome } from '../bridge-home'
 import { readCatalogText } from '../ipc/catalog-read'
 import { firstBodyLine } from '../frontmatter'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
-import { installedPluginsFile } from '../plugins/installed'
+import { pluginHomes } from '../plugins/installed'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
 import { frontmatterFields } from '../frontmatter'
 import { present } from './declared'
@@ -70,11 +70,13 @@ async function pluginAgents({ name, marketplace, installPath: root }: InstalledP
 
 /** A broken list of plugins is an error here: without it their agents would just be missing. */
 async function requirePluginList(): Promise<void> {
-  const raw = await presentOr(fs.promises.readFile(installedPluginsFile(), 'utf-8'), '{}')
-  try {
-    JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
+  for (const { files } of pluginHomes()) {
+    const raw = await presentOr(fs.promises.readFile(files.installedPlugins, 'utf-8'), '{}')
+    try {
+      JSON.parse(raw)
+    } catch (error) {
+      throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 }
 
@@ -82,7 +84,7 @@ export async function scanAgents(cwd: string | null, projects: Iterable<string>)
   await requirePluginList()
   const [project, user, plugins] = await Promise.all([
     Promise.all([...projects].map((folder) => agentsIn(path.join(folder, '.claude', 'agents'), 'project'))),
-    agentsIn(path.join(os.homedir(), '.claude', 'agents'), 'user'),
+    agentsIn(claudeHome().agents, 'user'),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginAgents))),
   ])
   return [...project.flat(), ...user, ...plugins.flat()]

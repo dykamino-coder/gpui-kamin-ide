@@ -4,8 +4,8 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { setImmediate as nextTurn } from 'timers/promises'
+import { knownMarketplaces } from '../../marketplace/known-store'
 import { marketplaceEntries, pluginSource, presentPluginDir } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { readPluginJson } from '../../plugins/json-file'
@@ -21,7 +21,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
   const installPath = installed[key]?.[0]?.installPath
   const isCached = !!installPath && fs.existsSync(installPath)
   const source = pluginSource(p, baseDir)
-  const pluginDir = presentPluginDir(p, baseDir) ?? (isCached ? installPath : '')
+  const pluginDir = presentPluginDir(p, marketplace, baseDir) ?? (isCached ? installPath : '')
   const named = (author: any): string => author?.name || (typeof author === 'string' ? author : '')
   const row = {
     name: p.name, marketplace,
@@ -64,9 +64,8 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
-    const knownFile = path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json')
     try {
-      const marketplace = readPluginJson(knownFile)?.[marketplaceName]
+      const marketplace = knownMarketplaces()[marketplaceName]
       if (!marketplace?.installLocation) return []
 
       const baseDir = marketplace.installLocation

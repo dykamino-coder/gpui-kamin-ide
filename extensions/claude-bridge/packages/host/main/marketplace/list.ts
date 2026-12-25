@@ -1,8 +1,10 @@
+import type { ExtensionSource } from '@kamin/bridge-contracts/extension-source'
 import { displaySource } from './url-auth'
-import { readKnownMarketplaces } from './known-store'
+import { knownMarketplaces } from './known-store'
 
 export interface MarketplaceListItem {
   name: string
+  from: ExtensionSource
   source: Record<string, unknown>
   installLocation: string
   lastUpdated: string
@@ -11,9 +13,9 @@ export interface MarketplaceListItem {
 }
 
 export function listMarketplaces(): MarketplaceListItem[] {
-  const data = readKnownMarketplaces()
-  return Object.entries(data).map(([name, info]: [string, any]) => ({
+  return Object.entries(knownMarketplaces()).map(([name, info]) => ({
     name,
+    from: info.from,
     source: displaySource(info.source || {}),
     installLocation: info.installLocation || '',
     lastUpdated: info.lastUpdated || '',

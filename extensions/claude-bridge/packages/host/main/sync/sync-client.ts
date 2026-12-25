@@ -4,7 +4,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
+import { claudeHome } from '../bridge-home'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { scopedToolHookPlugins } from './plugin-hooks'
@@ -122,21 +122,21 @@ async function localSettings(file: string): Promise<string | undefined> {
 }
 
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
-  const claudeDir = path.join(os.homedir(), '.claude')
+  const home = claudeHome()
   const componentSources: Record<string, string> = {}
 
   // User skills and plugin skills share one body, hence one resource budget.
-  const localSkills = readEntrypointMd(path.join(claudeDir, 'skills'), 'skills', componentSources, undefined, budget)
+  const localSkills = readEntrypointMd(home.skills, 'skills', componentSources, undefined, budget)
   const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
-    readEntrypointMd(path.join(claudeDir, 'agents'), 'agents'),
-    readEntrypointMd(path.join(claudeDir, 'commands'), 'commands', componentSources),
+    readEntrypointMd(home.agents, 'agents'),
+    readEntrypointMd(home.commands, 'commands', componentSources),
     buildPluginSnapshots(undefined, budget, localSkills),
-    safeReadFile(path.join(claudeDir, 'settings.json')),
-    safeReadFile(path.join(claudeDir, 'CLAUDE.md')),
-    safeReadFile(path.join(claudeDir, 'AGENTS.md')),
+    safeReadFile(home.settings),
+    safeReadFile(path.join(home.root, 'CLAUDE.md')),
+    safeReadFile(path.join(home.root, 'AGENTS.md')),
     scopedToolHookPlugins(),
-    readEntrypointMd(path.join(claudeDir, 'rules'), 'commands'),
+    readEntrypointMd(home.rules, 'commands'),
   ])
   return {
     skills,

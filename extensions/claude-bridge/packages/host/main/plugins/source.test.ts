@@ -103,7 +103,7 @@ it('follows the branch of a plugin without a pin', async () => {
 
 it('says which source type it cannot download instead of taking the marketplace folder', async () => {
   const entry = { name: 'tool', source: { source: 'npm', package: 'tool' } }
-  expect(presentPluginDir(entry, market)).toBeNull()
+  expect(presentPluginDir(entry, 'fixture', market)).toBeNull()
   expect(await resolvePluginSource(entry, 'fixture', market)).toMatchObject({ dir: null, error: expect.stringContaining('"npm"') })
 })
 
@@ -111,7 +111,7 @@ it('completes bare folder names and keeps the marketplace inside its folder', ()
   put(path.join(market, 'plugins/tool/a.txt'), 'x')
   const [entry, second] = marketplaceEntries({ metadata: { pluginRoot: './plugins' },
     plugins: [{ name: 'tool', source: 'tool' }, { name: 'up', source: '../repository' }, { name: 'tool', source: 'again' }] })
-  expect(presentPluginDir(entry, market)).toBe(path.join(market, 'plugins', 'tool'))
+  expect(presentPluginDir(entry, 'fixture', market)).toBe(path.join(market, 'plugins', 'tool'))
   expect(pluginSource(second, market).kind).toBe('unavailable')
 })
 
@@ -120,7 +120,7 @@ it('updates installed plugins only, by the version of their own folder', async (
   git(market, 'init', '-q', '-b', 'main')
   const list = { plugins: ['mine', 'other'].map(name => ({ name, source: './' + name })) }
   commit({ '.claude-plugin/marketplace.json': JSON.stringify(list), 'mine/a.txt': '1', 'other/a.txt': '1' })
-  put(path.join(root, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'mine@fixture': [{ installPath: root }] } }))
+  put(path.join(root, '.kbridge/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'mine@fixture': [{ installPath: root }] } }))
   const [before, ...rest] = await updateInstalledSources(market, 'fixture')
   expect(rest).toEqual([])
   expect(before).toMatchObject({ pluginName: 'mine', ok: true, dir: path.join(market, 'mine') })
@@ -133,11 +133,18 @@ it('updates installed plugins only, by the version of their own folder', async (
 it('does not ask the repository again when the installed copy is the pinned commit', async () => {
   const sha = commit({ 'a.txt': 'approved' })
   put(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ name: 'tool', source: { source: 'url', url: url(), sha } }] }))
-  const installed = (sourceRevision?: string) => put(path.join(root, '.claude/plugins/installed_plugins.json'),
+  const installed = (sourceRevision?: string) => put(path.join(root, '.kbridge/plugins/installed_plugins.json'),
     JSON.stringify({ version: 2, plugins: { 'tool@fixture': [{ installPath: root, sourceRevision }] } }))
   installed(sha)
   expect(await updateInstalledSources(market, 'fixture')).toEqual([{ pluginName: 'tool', ok: true, skipped: 'current' }])
   expect(fs.existsSync(path.join(market, 'plugins'))).toBe(false)
   installed()
   expect(await updateInstalledSources(market, 'fixture')).toMatchObject([{ ok: true, revision: sha }])
+})
+
+it('leaves a plugin of Claude Code to Claude Code', async () => {
+  put(path.join(market, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ name: 'tool', source: { source: 'url', url: url() } }] }))
+  put(path.join(root, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'tool@fixture': [{ installPath: root }] } }))
+  expect(await updateInstalledSources(market, 'fixture')).toEqual([{ pluginName: 'tool', ok: true, skipped: 'read-only' }])
+  expect(fs.existsSync(path.join(market, 'plugins'))).toBe(false)
 })

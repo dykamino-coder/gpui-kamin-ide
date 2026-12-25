@@ -14,6 +14,7 @@ import { readDenyRulesFromFile } from './user-deny-settings'
 export { clearUserDenyRuleCache } from './user-deny-settings'
 import os from 'node:os'
 import path from 'node:path'
+import { claudeHome } from '../bridge-home'
 import {
   expandShellGlob,
   isWindowsPath,
@@ -64,7 +65,7 @@ function normalizeToolName(name: string): string {
 /** `/path` anchor per Claude Code: user settings -> `~/.claude`, project settings -> cwd, other files -> their folder. */
 function anchorFor(file: string, cwd: string | undefined, homeDir: string): string {
   const dir = path.dirname(file)
-  if (path.resolve(file) === path.resolve(homeDir, '.claude', 'settings.json')) return dir
+  if (path.resolve(file) === path.resolve(claudeHome(homeDir).settings)) return dir
   return path.basename(dir) === '.claude' ? (cwd ?? path.dirname(dir)) : dir
 }
 
@@ -77,7 +78,7 @@ function parseRule(raw: string, anchorDir: string): DenyRule | null {
 
 function collectDenyRules(cwd: string | undefined, homeDir: string, options?: UserDenyOptions): DenyRule[] {
   const files = options?.settingsFiles ?? [
-    path.join(homeDir, '.claude', 'settings.json'),
+    claudeHome(homeDir).settings,
     ...(cwd ? [path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')] : []),
   ]
   const rules: DenyRule[] = []

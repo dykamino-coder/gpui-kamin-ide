@@ -6,13 +6,13 @@ import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@ka
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'
-import os from 'os'
 import path from 'path'
+import { claudeHome } from '../bridge-home'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
-import { installedPluginsFile } from '../plugins/installed'
+import { installedPluginRows, pluginSwitches } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
@@ -40,10 +40,10 @@ interface MinimalHookCmd {
 interface MinimalMatcher { matcher?: string; hooks: MinimalHookCmd[] }
 interface MinimalSettings { hooks?: Record<string, MinimalMatcher[]> }
 
-const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json')
+const userSettings = () => claudeHome().settings
 
 function readSettings(): MinimalSettings {
-  const settings = readJsonObject(USER_SETTINGS)
+  const settings = readJsonObject(userSettings())
   if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
     throw new Error('Expected a hooks object in settings.json')
   }
@@ -69,17 +69,13 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
 
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
-    const parsed = readJsonObject(installedPluginsFile())
-    let enabledMap: Record<string, boolean> = {}
-    try {
-      enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
-    } catch { /* default to the manifest */ }
+    const enabledMap = pluginSwitches()
     const out: Array<{ pluginId: string; installPath: string }> = []
-    for (const [key, entries] of Object.entries(parsed.plugins ?? {})) {
-      if (enabledMap[key] === false) continue
-      const entry = Array.isArray(entries) ? entries[0] : null
+    for (const [key, entries] of Object.entries(installedPluginRows())) {
+      if (enabledMap.get(key) === false) continue
+      const entry = entries[0]
       if (!entry?.installPath) continue
-      if (!Object.prototype.hasOwnProperty.call(enabledMap, key)) {
+      if (!enabledMap.has(key)) {
         const at = key.lastIndexOf('@')
         const name = at > 0 ? key.slice(0, at) : key
         const marketplace = at > 0 ? key.slice(at + 1) : ''
@@ -144,7 +140,7 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   }
 
   // 1. user-global
-  const userHooks = readHooksAtPath(USER_SETTINGS)
+  const userHooks = readHooksAtPath(userSettings())
   if (userHooks) pushAll(userHooks, { kind: 'user' })
 
   // 2. project
@@ -248,7 +244,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
         matcher: tmpl.matcher,
         hooks: [tmpl.handler],
       })
-      writeJsonAtomic(USER_SETTINGS, settings)
+      writeJsonAtomic(userSettings(), settings)
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -262,7 +258,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const settings = readSettings()
       settings.hooks = settings.hooks ?? {}
       editHook(settings.hooks, draft)
-      writeJsonAtomic(USER_SETTINGS, settings)
+      writeJsonAtomic(userSettings(), settings)
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -362,7 +358,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
       if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
       if (matchers.length === 0) delete settings.hooks![event]
-      writeJsonAtomic(USER_SETTINGS, settings)
+      writeJsonAtomic(userSettings(), settings)
       await syncHookConfig()
       return { ok: true }
     } catch (err) {

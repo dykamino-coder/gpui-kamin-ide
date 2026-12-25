@@ -45,8 +45,8 @@ function fixture(name: string, dependencies: string[] = []) {
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-registry-'))
-  settings = path.join(home, '.claude/settings.json')
-  installed = path.join(home, '.claude/plugins/installed_plugins.json')
+  settings = path.join(home, '.kbridge/settings.json')
+  installed = path.join(home, '.kbridge/plugins/installed_plugins.json')
   vi.spyOn(os, 'homedir').mockReturnValue(home)
   registerInstallHandlers(async () => {})
   put(settings, { keep: 42 })
@@ -61,7 +61,7 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   const reload = vi.fn(async () => {})
   registerSourceHandlers(reload)
   const market = path.join(home, 'market')
-  const dir = path.join(market, 'plugins', 'sample')
+  const dir = path.join(home, '.kbridge/plugins/sources/local/sample')
   const manifest = path.join(dir, '.claude-plugin/plugin.json')
   put(manifest, { name: 'sample', version: '1.0.0' })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
@@ -220,7 +220,7 @@ it('rolls back registry and staged files if the settings replacement fails', asy
   })
   await expect(call('install', 'two', 'local', fixture('two'))).rejects.toThrow('Settings busy')
   expect(read(installed)).toEqual(before)
-  expect(fs.readdirSync(path.join(home, '.claude/plugins/cache/local/two'))).toEqual([])
+  expect(fs.readdirSync(path.join(home, '.kbridge/plugins/cache/local/two'))).toEqual([])
 })
 
 it('keeps the previous copy on a failed batch and skips nested dependencies', async () => {
@@ -239,7 +239,7 @@ it('keeps the previous copy on a failed batch and skips nested dependencies', as
 
 it('rejects redirected cache parents before staging', async () => {
   const external = fixture('external')
-  const parent = path.join(home, '.claude/plugins/cache/local')
+  const parent = path.join(home, '.kbridge/plugins/cache/local')
   fs.mkdirSync(parent, { recursive: true })
   fs.symlinkSync(external, path.join(parent, 'one'), 'junction')
   await expect(call('install', 'one', 'local', fixture('one'))).rejects.toThrow('Linked')
@@ -247,7 +247,7 @@ it('rejects redirected cache parents before staging', async () => {
 })
 
 it('does not publish an install when settings are malformed', async () => {
-  fs.writeFileSync(settings, '{')
+  put(settings, { enabledPlugins: [] })
   await expect(call('install', 'one', 'local', fixture('one'))).rejects.toThrow()
   expect(fs.existsSync(installed)).toBe(false)
 })

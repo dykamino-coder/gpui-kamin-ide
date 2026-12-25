@@ -1,9 +1,8 @@
 // A synced declaration is a session snapshot. Confirm the command against
 // this profile at execution time, including plugin enablement and approvals.
 import fs from 'node:fs/promises'
-import path from 'node:path'
-import os from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
+import { claudeHome } from '../bridge-home'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-hooks'
@@ -17,10 +16,9 @@ interface Declaration {
 }
 
 export async function verifyCodexToolHook(req: HookExecuteRequest, declaration: Declaration, cwd?: string): Promise<string | undefined> {
-  const settingsPath = path.join(os.homedir(), '.claude', 'settings.json')
   let settings
   try {
-    settings = JSON.parse(await fs.readFile(settingsPath, 'utf-8'))
+    settings = JSON.parse(await fs.readFile(claudeHome().settings, 'utf-8'))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Cannot verify the current hook settings')
   }

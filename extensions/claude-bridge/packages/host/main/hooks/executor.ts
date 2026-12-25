@@ -6,7 +6,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadInstalledPluginsMap } from '../plugins/enabled'
+import { installedPluginPaths } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
 import { pluginDataDir } from '../plugins/plugin-id'
 import {
@@ -141,7 +141,7 @@ export async function executeHook(
   const pluginEnv: Record<string, string> = {}
   if (shell?.kind === 'powershell') command = powerShellEnvPlaceholders(command)
   if (req.pluginId) {
-    const pluginRoot = execution.verifiedPluginRoot ?? (await loadInstalledPluginsMap()).get(req.pluginId)?.installPath
+    const pluginRoot = execution.verifiedPluginRoot ?? installedPluginPaths().get(req.pluginId)?.installPath
     if (!pluginRoot || !fs.existsSync(pluginRoot)) {
       return {
         stdout: '', stderr: `Plugin ${req.pluginId} is not installed on the client host`,

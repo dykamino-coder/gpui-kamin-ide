@@ -14,7 +14,7 @@ export async function declaredFiles(name: string, marketplace: string, { downloa
   // A failed declared source must never fall back to copying a different
   // folder over the last working plugin.
   if (entry?.source) {
-    const present = download ? null : presentPluginDir(entry, root)
+    const present = download ? null : presentPluginDir(entry, marketplace, root)
     if (present) return { source: present }
     const result = await resolvePluginSource(entry, marketplace, root)
     if (!result.dir) throw new Error(result.error ?? 'Plugin source unavailable')

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import YAML from 'yaml'
+import { claudeHome } from '../../bridge-home'
 import { PluginScan } from '../../plugins/scan'
 import { textResult } from '../tool-result'
 import { SkillMetadata, rememberLeaf } from './skill-metadata'
@@ -191,7 +192,7 @@ export async function listWorkspaceSkills(input: Record<string, unknown>, contex
   // Inspect project overrides first. If a project scan was truncated it may
   // contain an opt-out, so omit the lower-priority user catalog for this call.
   if (cwd) await add(cwd, ['.claude/skills'], 'project', false)
-  if (!budget.incomplete) await add(os.homedir(), ['.claude/skills'], 'user', false)
+  if (!budget.incomplete) await add(os.homedir(), [path.relative(os.homedir(), claudeHome().skills)], 'user', false)
   signal?.throwIfAborted()
   const scan = new PluginScan(signal)
   const plugins = budget.remaining > 0 ? await listEnabledInstalledPlugins({ cwd }, scan) : []
