@@ -42,6 +42,9 @@ export async function installListed(name: string, marketplace: string, shownPath
   const files = shownPath === undefined ? await declaredFiles(name, marketplace) : await filesToInstall(name, marketplace, shownPath)
   return installPluginCache({ name, marketplace, preserveEnabled, ...files })
 }
+/** A plugin of no marketplace. `refuse`: when one with this name came from a folder before. */
+export const installFolder = (source: string, refuse?: (id: string) => void) =>
+  installPluginCache({ marketplace: 'local', source, preserveEnabled: true, refuse })
 export const toldInstalled = ({ key, version, cacheDir }: Pick<PluginPublication, 'key' | 'version' | 'cacheDir'>) =>
   tellHooks('PluginInstalled', { pluginId: key, version, installPath: cacheDir })
 

@@ -11,6 +11,8 @@ export interface PluginInstall {
   name?: string
   version?: string
   preserveEnabled?: boolean
+  /** Refuses when a plugin with this id is installed. */
+  refuse?: (id: string) => void
   /** The commit the source is from, when it was downloaded. */
   revision?: string
   update?: { revision: string; manifest: Record<string, unknown> }
@@ -19,7 +21,7 @@ export interface PluginInstall {
 /** Resolve metadata once inside the registry transaction. Only a manual
  * folder selection derives its name from the manifest or directory. */
 export function publishPlugin(input: PluginInstall) {
-  const { source, marketplace, preserveEnabled, update } = input
+  const { source, marketplace, preserveEnabled, update, refuse } = input
   return changePlugins(async data => {
     const found = update ?? findPluginManifest(source)
     if (!found && marketplaceFiles(source).length) {
@@ -32,6 +34,7 @@ export function publishPlugin(input: PluginInstall) {
     const version = String(input.version || manifest.version ||
       (marketplace !== 'local' && data.catalog.entry(pluginName, marketplace)?.version) || '1.0.0')
     const key = pluginName + '@' + marketplace
+    if (data.plugins[key]) refuse?.(key)
     if (update) {
       const previous = data.plugins[key]?.[0]
       if (!previous) return null

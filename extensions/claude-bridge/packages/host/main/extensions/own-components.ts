@@ -10,7 +10,7 @@ import { refuseLinkedAncestors, skillSlug, withSkillFrontmatter } from '../ipc/s
 
 export type ComponentKind = 'skill' | 'agent' | 'command'
 /** The upload leaves out a longer file (sync-client.ts), so no engine would see it. */
-const MAX_BYTES = 100_000
+export const ENTRYPOINT_MAX_BYTES = 100_000
 
 const folderOf = (kind: ComponentKind): string => bridgeHome()[`${kind}s`]
 
@@ -40,7 +40,7 @@ export function writeComponent(kind: ComponentKind, { name, text }: ExtensionTex
   const place = (kind === 'command' ? name.split('/') : [name]).map(skillSlug)
   if (place.includes('')) throw new Error(`The name of a ${kind} needs letters or digits.`)
   const content = kind === 'command' ? text : withSkillFrontmatter(place[0]!, text)
-  if (Buffer.byteLength(content) > MAX_BYTES) throw new Error(`The text of a ${kind} can have ${MAX_BYTES / 1000} KB at most.`)
+  if (Buffer.byteLength(content) > ENTRYPOINT_MAX_BYTES) throw new Error(`The text of a ${kind} can have ${ENTRYPOINT_MAX_BYTES / 1000} KB at most.`)
   const target = path.join(folderOf(kind), ...place)
   refuseLinkedAncestors(path.dirname(target))
   if (!replace && fs.lstatSync(pathOf(kind, place.join('/')), { throwIfNoEntry: false })) refuseTaken(`${kind}/${place.join('/')}`)
@@ -58,6 +58,18 @@ export function writeComponent(kind: ComponentKind, { name, text }: ExtensionTex
     }
   }
   return place.join('/')
+}
+
+/** Puts a whole folder in place as a skill; answers its place in the id. The folder is on the same disk. */
+export function adoptSkill(folder: string, name: string, replace: boolean): string {
+  const place = skillSlug(name) || skillSlug(path.basename(folder))
+  if (!place) throw new Error('The name of a skill needs letters or digits.')
+  const target = path.join(folderOf('skill'), place)
+  refuseLinkedAncestors(path.dirname(target))
+  if (!replace && fs.lstatSync(target, { throwIfNoEntry: false })) refuseTaken(`skill/${place}`)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  putFolder(folder, target)
+  return place
 }
 
 /** Its folder or file. `place`: as the id of the item has it. */

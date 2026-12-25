@@ -8,6 +8,7 @@ import * as homeSync from '../sync/home-sync'
 import { readEntrypointMd } from '../sync/sync-client'
 import { switchedOff } from '../components/switched-off'
 import { ExtensionOperations } from './operations'
+import { ReceivedFolders } from './received-folder'
 import { Extensions } from './service'
 
 vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
@@ -35,6 +36,7 @@ const connectors = {
   removeServer: (id: string) => { servers = servers.filter((one) => one.id !== id) },
   toggleServer: async (id: string, enabled: boolean) => { servers.find((one) => one.id === id)!.enabled = enabled },
 }
+let received: ReceivedFolders
 let operations: ExtensionOperations
 
 beforeEach(() => {
@@ -43,7 +45,8 @@ beforeEach(() => {
   for (const mock of [sync, restartPlugins, connectors.testServer]) mock.mockClear()
   const folder = () => home.at('site')
   const extensions = new Extensions({ folder, connectors, report: async () => ({ report: null, error: null }), announce: () => {} })
-  operations = new ExtensionOperations({ extensions, folder, connectors, restartPlugins, connected: () => connected, sync })
+  received = new ReceivedFolders()
+  operations = new ExtensionOperations({ extensions, received, folder, connectors, restartPlugins, connected: () => connected, sync })
 })
 
 /** A marketplace of one folder with these plugins. */
@@ -149,6 +152,69 @@ it('takes what is off out of the upload and the list of a person, and gives it b
   await operations.disable('skill/tidy')
   expect((await operations.remove('skill/tidy')).item).toBeNull()
   expect((await operations.install({ skill: { name: 'tidy', text: 'New' } })).item).toMatchObject({ enabled: true })
+})
+
+/** What a client sends: these files under a folder of this name. */
+async function send(name: string, files: Record<string, string>) {
+  const id = await received.request({ op: 'begin', name })
+  await received.request({ op: 'write', id, items: Object.entries(files).map(([file, text]) => ({ path: file.split('/'), data: Buffer.from(text).toString('base64') })) })
+  return { folder: id }
+}
+const left = () => fs.readdirSync(home.at('.kbridge/.received'))
+
+it('installs a skill with everything in its folder, named by itself', async () => {
+  const files = { 'tidy-main/SKILL.md': '---\nname: Tidy\ndescription: Cleans\n---\n', 'tidy-main/scripts/run.sh': '#!/bin/sh\n', 'tidy-main/notes.md': 'n' }
+  const change = await operations.install(await send('tidy-main', files))
+  expect(change).toMatchObject({ item: { id: 'skill/tidy', enabled: true, description: 'Cleans' }, server: { state: 'accepted' } })
+  expect(fs.readdirSync(home.at('.kbridge/skills/tidy')).sort()).toEqual(['SKILL.md', 'notes.md', 'scripts'])
+  if (process.platform !== 'win32') expect(fs.statSync(home.at('.kbridge/skills/tidy/scripts/run.sh')).mode & 0o777).toBe(0o700)
+
+  home.put('.kbridge/skills/tidy/mine.md', 'mine')
+  await expect(operations.install(await send('tidy', { 'SKILL.md': 'Other' }))).rejects.toMatchObject({ code: 'EXTENSION_EXISTS' })
+  expect(home.text('.kbridge/skills/tidy/mine.md')).toBe('mine')
+  await operations.install(await send('tidy', { 'SKILL.md': 'Other' }), { replace: true })
+  expect(fs.readdirSync(home.at('.kbridge/skills/tidy'))).toEqual(['SKILL.md'])
+  expect(left()).toEqual([])
+})
+
+it('installs a plugin of a folder as one of no marketplace, and replaces it with its switch', async () => {
+  const plugin = (version: string) => send('lint', { '.claude-plugin/plugin.json': JSON.stringify({ name: 'lint', version }), 'skills/check/SKILL.md': 'Checks' })
+  expect((await operations.install(await plugin('1.0.0'))).item).toMatchObject({ id: 'plugin/lint@local', enabled: true, version: '1.0.0', contents: { skills: 1 } })
+  await operations.disable('plugin/lint@local')
+  await expect(operations.install(await plugin('2.0.0'))).rejects.toMatchObject({ code: 'EXTENSION_EXISTS' })
+  expect((await operations.install(await plugin('2.0.0'), { replace: true })).item).toMatchObject({ enabled: false, version: '2.0.0' })
+  // One without a manifest is known by its folder.
+  expect((await operations.install(await send('helpers', { 'commands/hi.md': 'Hi' }))).item).toMatchObject({ id: 'plugin/helpers@local', contents: { commands: 1 } })
+  expect(left()).toEqual([])
+})
+
+it('refuses a folder that is nothing to install, and keeps none of it', async () => {
+  const refused: Array<[Record<string, string>, string]> = [
+    [{ 'readme.md': 'x' }, 'no plugin and no SKILL.md'],
+    [{ '.claude-plugin/marketplace.json': '{"name":"shop","plugins":[]}' }, 'is a marketplace'],
+    [{ 'SKILL.md': 'x'.repeat(100_001) }, '100 KB at most'],
+    [{ 'SKILL.md': 'x', ...Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`text${i}.md`, 'x'.repeat(1024 * 1024 - 200_000)])) }, 'MB of text at most'],
+    [{ '.claude-plugin/plugin.json': '{' }, ''],
+  ]
+  for (const [files, why] of refused) {
+    const id = await received.request({ op: 'begin', name: 'given' })
+    for (const [file, text] of Object.entries(files)) await received.request({ op: 'write', id, items: [{ path: file.split('/'), data: Buffer.from(text).toString('base64') }] })
+    await expect(operations.install({ folder: id })).rejects.toThrow(why)
+  }
+  await expect(send('given', { '../out/SKILL.md': 'x' })).rejects.toThrow('Invalid folder attachment name')
+  await expect(operations.install({ folder: 'none' })).rejects.toThrow('expired')
+  await expect(received.request({ op: 'finish', id: 'none' })).rejects.toThrow('Install the folder by its id')
+  expect(left()).toEqual([])
+  expect(fs.existsSync(home.at('.kbridge/skills'))).toBe(false)
+  expect((await operations.install({ skill: { name: 'after', text: 'Fine' } })).item).toMatchObject({ enabled: true })
+})
+
+it('removes what a host that stopped left, once it is a day old', async () => {
+  for (const name of ['old', 'new']) home.put(`.kbridge/.received/${name}/SKILL.md`, 'x')
+  fs.utimesSync(home.at('.kbridge/.received/old'), 0, 0)
+  const id = await received.request({ op: 'begin', name: 'tidy' })
+  await received.request({ op: 'abort', id })
+  expect(left()).toEqual(['new'])
 })
 
 it('answers with why a connector did not start, and replaces it as a whole', async () => {

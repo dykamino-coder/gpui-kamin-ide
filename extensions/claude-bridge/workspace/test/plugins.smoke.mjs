@@ -67,9 +67,9 @@ test('local marketplace installs dependencies and refreshes without replacing an
     },
     extensions: {
       ids: ['api:listExtensions', 'invoke:extensions:list', 'api:checkExtensions', 'invoke:extensions:check',
-        'api:onExtensionsChanged', 'event:extensions:changed',
+        'api:onExtensionsChanged', 'event:extensions:changed', 'api:sendExtensionFolder', 'invoke:extensions:folder',
         ...['install', 'update', 'enable', 'disable', 'remove'].flatMap(name => [`api:${name}Extension`, `invoke:extensions:${name}`])],
-      assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id',
+      assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id, and a skill sent as a folder keeps its files',
     },
     refresh: {
       ids: ['api:setPluginEnabled', 'invoke:plugins:set-enabled', 'api:syncPluginCache', 'invoke:plugins:sync-cache',
@@ -194,6 +194,13 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.match(await readFile(file, 'utf8'), /Clean the folder/)
     assert.equal((await call('removeExtension', 'skill/tidy')).item, null)
     await assert.rejects(readFile(file), { code: 'ENOENT' })
+    const sent = await call('sendExtensionFolder', { op: 'begin', name: 'tidy' })
+    await call('sendExtensionFolder', { op: 'write', id: sent, items: [['SKILL.md'], ['notes', 'more.md']]
+      .map(path => ({ path, data: Buffer.from(path.at(-1)).toString('base64') })) })
+    assert.equal((await call('installExtension', { folder: sent })).item.id, 'skill/tidy')
+    assert.equal(await readFile(path.join(path.dirname(file), 'notes/more.md'), 'utf8'), 'more.md')
+    await assert.rejects(call('installExtension', { folder: sent }), /expired/)
+    await call('removeExtension', 'skill/tidy')
     // The steps below know the copy that is installed now.
     previous = (await call('listInstalledPlugins')).find(p => p.name === 'sample').installPath
   })

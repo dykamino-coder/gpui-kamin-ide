@@ -3092,6 +3092,17 @@
     }
   },
   {
+    "id": "api:sendExtensionFolder",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:folder"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
     "id": "api:getSources",
     "status": "supported-in-browser-host",
     "provider": "routes",

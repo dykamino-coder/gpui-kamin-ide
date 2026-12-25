@@ -49,6 +49,8 @@ export type ExtensionSource =
   /** A plugin of a marketplace this host knows. */
   | { marketplace: string; name: string }
   | { connector: Omit<ExternalMcpServerConfig, 'id' | 'enabled'> }
+  /** A plugin or a skill as a folder sent over `extensions:folder`: the id that `begin` gave. */
+  | { folder: string }
   /** One text file. The name of a command can hold folders: `git/undo`. */
   | { skill: ExtensionText }
   | { agent: ExtensionText }
@@ -58,8 +60,8 @@ export interface ExtensionText { name: string; text: string }
 export interface ExtensionInstallOptions {
   /** Puts it in place of the person's own with the same id: a skill's whole folder,
    *  the text of an agent or a command, all settings of a connector. Without it the
-   *  install rejects with the code `EXTENSION_EXISTS`. A plugin needs none: what is
-   *  replaced there is the marketplace's own copy. */
+   *  install rejects with the code `EXTENSION_EXISTS`. A plugin of a marketplace needs
+   *  none: what is replaced there is the marketplace's own copy. */
   replace?: boolean
 }
 

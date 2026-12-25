@@ -47,6 +47,7 @@ export const INVOKE = {
   listExtensions: 'extensions:list',
   checkExtensions: 'extensions:check',
   installExtension: 'extensions:install',
+  sendExtensionFolder: 'extensions:folder',
   updateExtension: 'extensions:update',
   enableExtension: 'extensions:enable',
   disableExtension: 'extensions:disable',

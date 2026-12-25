@@ -1,8 +1,10 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { ExtensionAsk, ExtensionInstallOptions, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
+import type { FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { onExtensionsTouched } from '../extensions/changes'
 import { ExtensionOperations } from '../extensions/operations'
+import { ReceivedFolders } from '../extensions/received-folder'
 import { Extensions } from '../extensions/service'
 import { livePages } from '../live-pages'
 import type { McpServerManager } from '../mcp/manager'
@@ -27,8 +29,10 @@ export function registerExtensionsIPC(context: ExtensionsContext): () => void {
   })
   ipcMain.handle('extensions:list', (_event: IpcMainInvokeEvent, ask?: ExtensionAsk) => extensions.list(ask))
   ipcMain.handle('extensions:check', (_event: IpcMainInvokeEvent, ask?: ExtensionAsk & { id?: string }) => extensions.check(ask))
+  const received = new ReceivedFolders()
+  ipcMain.handle('extensions:folder', (_event: IpcMainInvokeEvent, request: FolderRequest) => received.request(request))
   const operations = new ExtensionOperations({
-    extensions, folder, connectors, restartPlugins: context.restartPlugins,
+    extensions, received, folder, connectors, restartPlugins: context.restartPlugins,
     connected: () => {
       const { serverUrl, token } = context.configStore.get() ?? {}
       return !!serverUrl && !!token

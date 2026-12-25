@@ -6,17 +6,19 @@ import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/types'
 import { switchComponent } from '../components/switched-off'
 import type { McpServerManager } from '../mcp/manager'
 import { isOwnConnector } from '../mcp/own-connectors'
-import { installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin, updatePlugin } from '../plugins/operations'
+import { installFolder, installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin, updatePlugin } from '../plugins/operations'
 import { homeSyncSettings, type HomeSyncCategory } from '../sync/home-sync'
 import { extensionsTouched } from './changes'
 import { connectorItems } from './connector-items'
-import { hasComponent, refuseTaken, removeComponent, writeComponent, type ComponentKind } from './own-components'
+import { recognize, refuseOversized, type ReceivedFolders } from './received-folder'
+import { adoptSkill, hasComponent, refuseTaken, removeComponent, writeComponent, type ComponentKind } from './own-components'
 import type { Extensions } from './service'
 
 type Connectors = Pick<McpServerManager, 'getServers' | 'addServer' | 'updateServer' | 'removeServer' | 'toggleServer' | 'testServer'>
 
 export interface OperationSources {
   extensions: Pick<Extensions, 'refreshed'>
+  received: Pick<ReceivedFolders, 'take'>
   folder: () => string | null
   connectors: Connectors
   /** Starts anew what runs from plugins on this host. */
@@ -45,9 +47,10 @@ export class ExtensionOperations {
         await toldInstalled(installed)
         return change
       }
+      if ('folder' in source) return this.sources.received.take(source.folder, (folder) => this.putReceived(folder, replace === true))
       if ('connector' in source) return this.done('connector', `connector/${await this.putConnector(source.connector, replace === true)}`)
       const [kind, text] = Object.entries(source)[0] ?? []
-      if (!kind || !isComponent(kind)) throw new Error('Name a plugin of a marketplace, a connector, a skill, an agent or a command to install.')
+      if (!kind || !isComponent(kind)) throw new Error('Name a plugin of a marketplace, a folder, a connector, a skill, an agent or a command to install.')
       return this.done(kind, `${kind}/${writeComponent(kind, text, replace === true)}`)
     })
   }
@@ -116,6 +119,19 @@ export class ExtensionOperations {
   /** The manager's id of the connector with this id in the list. */
   private connector(id: string): string | undefined {
     return connectorItems(this.sources.connectors.getServers(), this.sources.folder()).find(({ item }) => item.id === id)?.server
+  }
+
+  /** A plugin or a skill that a client sent as a folder. */
+  private async putReceived(folder: string, replace: boolean): Promise<ExtensionChange> {
+    const found = await recognize(folder)
+    if (found.kind === 'skill') {
+      await refuseOversized(found.root)
+      return this.done('skill', `skill/${adoptSkill(found.root, found.name, replace)}`)
+    }
+    const installed = await installFolder(found.root, replace ? undefined : (id) => refuseTaken(`plugin/${id}`))
+    const change = await this.pluginChanged(installed.key)
+    await toldInstalled(installed)
+    return change
   }
 
   /** Saves the person's own connector and waits for its first start. */
