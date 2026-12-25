@@ -9,13 +9,12 @@ export interface CoreCtx {
   setState(state: ExtendedConnectionState): void
   scheduleReconnect(): void
   isIntentionallyDisconnected(): boolean
-  noteSessionExit(): void
+  noteSessionExit(code?: number): void
   noteIdentityConfirmed(): void
-  identityCreated(): void
   adoptConversationId(id: string, revision?: number, sessionId?: string): boolean
-  resetReconnectAttempt(): void
   terminateSessionWithError(error: string, awaitClosed?: boolean): void
   holdRefusal(error: string): void
+  noteRefusal(error: string, retry: boolean): void
   rejectConfiguration(error: string): void
   /** Reattach the session, restore history selection, then flush its queued input. */
   notifyAuthenticated(historyStarted: () => void): void
@@ -51,12 +50,11 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     setState: (state) => core.setState(state),
     terminateSessionWithError: (error, awaitClosed) => core.terminateSessionWithError(error, awaitClosed),
     holdRefusal: (error) => core.holdRefusal(error),
+    noteRefusal: (error, retry) => core.noteRefusal(error, retry),
     rejectConfiguration: (error) => core.rejectConfiguration(error),
     setConversationId: (id, revision, sessionId) => core.adoptConversationId(id, revision, sessionId),
     scheduleReconnect: () => core.scheduleReconnect(),
-    resetReconnectAttempt: () => core.resetReconnectAttempt(),
-    noteSessionCreated: () => core.identityCreated(),
-    noteSessionExit: () => core.noteSessionExit(),
+    noteSessionExit: (code) => core.noteSessionExit(code),
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head) => history.noteTranscriptFingerprint(head),

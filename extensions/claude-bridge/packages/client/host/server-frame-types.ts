@@ -39,11 +39,9 @@ export interface HandlerCtx {
    *  hold): the id must then not be persisted as the tab's conversation. */
   setConversationId: (id: string, revision?: number, sessionId?: string) => boolean
   scheduleReconnect: () => void
-  resetReconnectAttempt: () => void
-  /** Ghost-resume loop breaker: mark session:created, and on session:exit decide
-   *  whether to drop the (dead) conversationId before the next resume. */
-  noteSessionCreated: () => void
-  noteSessionExit: () => void
+  /** On session:exit: whether the engine keeps ending at its start, so that the
+   *  chat waits for the user instead of starting it again. */
+  noteSessionExit: (code?: number) => void
   /** session:created resumed/created as requested — ends any identity hold. */
   noteIdentityConfirmed: () => void
   clearJsonlCache: () => void
@@ -75,6 +73,7 @@ export interface HandlerCtx {
   terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
   /** Stop automatic retries until the user retries; `error` stays shown. */
   holdRefusal: (error: string) => void
+  noteRefusal: (error: string, retry: boolean) => void
   rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
