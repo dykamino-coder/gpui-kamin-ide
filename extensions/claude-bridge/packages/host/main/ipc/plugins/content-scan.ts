@@ -16,10 +16,10 @@ import { manifestPathRefs, safeResolve } from '../../sync/plugin-files'
  *  "plugin" ships `.claude-plugin/marketplace.json` instead of plugin.json,
  *  it's a broken install — a marketplace packaged as a plugin. CLI ignores
  *  it, so we report 0. `declared`: the plugin's marketplace entry, or null when it has none. */
-export function countPluginContents(
+export async function countPluginContents(
   pluginDir: string,
   { marketplaceRoot, declared: entry }: { marketplaceRoot?: string; declared?: { lspServers?: unknown } | null } = {},
-): PluginContentCounts {
+): Promise<PluginContentCounts> {
   const counts: PluginContentCounts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
   if (!pluginDir || !fs.existsSync(pluginDir)) {
     counts.lspServers = countPluginLspServers(entry, '', undefined)
@@ -57,13 +57,13 @@ export function countPluginContents(
     const { manifest: m, primary, servers, hooks } = pluginMetadata(pluginDir)
     const declared = (field: unknown, folder: string): string[] => field === undefined ? [folder] : manifestPathRefs(field)
     const markdown = (name: string) => name.endsWith('.md')
-    counts.commands = filesOf(pluginDir, declared(m?.commands, 'commands'), markdown).size + namedEntries(m?.commands)
-    counts.agents = filesOf(pluginDir, declared(m?.agents, 'agents'), markdown).size
+    counts.commands = (await filesOf(pluginDir, declared(m?.commands, 'commands'), markdown)).size + namedEntries(m?.commands)
+    counts.agents = (await filesOf(pluginDir, declared(m?.agents, 'agents'), markdown)).size
     const skillRefs = pluginSkillRefs(pluginDir, m ?? {})
-    counts.skills = filesOf(pluginDir, skillRefs, name => name.toLowerCase() === 'skill.md').size
+    counts.skills = (await filesOf(pluginDir, skillRefs, name => name.toLowerCase() === 'skill.md')).size
     // An older layout: `skills/<name>.md`.
     if (skillRefs.includes('skills')) {
-      counts.skills += filesOf(pluginDir, ['skills'], (name, depth) => depth === 0 && markdown(name) && !/^(?:readme|skill)\.md$/i.test(name)).size
+      counts.skills += (await filesOf(pluginDir, ['skills'], name => markdown(name) && !/^(?:readme|skill)\.md$/i.test(name), false)).size
     }
     counts.mcpServers = servers.length
     for (const group of hookGroups(hooks)) counts.hooks += group.handlers.length
@@ -74,19 +74,22 @@ export function countPluginContents(
   return counts
 }
 
-/** The files under `refs` that `accept` takes, by their path. */
-function filesOf(root: string, refs: string[], accept: (name: string, depth: number) => boolean): Set<string> {
+/** The files under `refs` that `accept` takes, by their path; `deep`: also in the
+ *  folders below. A plugin can have hundreds of folders, so nothing waits for the disk. */
+async function filesOf(root: string, refs: string[], accept: (name: string) => boolean, deep = true): Promise<Set<string>> {
   const files = new Set<string>()
-  const walk = (dir: string, depth: number): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) walk(path.join(dir, entry.name), depth + 1)
-      else if (entry.isFile() && accept(entry.name, depth)) files.add(path.join(dir, entry.name))
+  const walk = async (dir: string): Promise<void> => {
+    const below: Promise<void>[] = []
+    for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) { if (deep) below.push(walk(path.join(dir, entry.name))) }
+      else if (entry.isFile() && accept(entry.name)) files.add(path.join(dir, entry.name))
     }
+    await Promise.all(below)
   }
   for (const ref of refs) {
     const place = safeResolve(root, ref)
     const stat = place ? fs.statSync(place, { throwIfNoEntry: false }) : undefined
-    if (stat?.isDirectory()) walk(place!, 0)
+    if (stat?.isDirectory()) await walk(place!)
     else if (stat?.isFile()) files.add(place!)
   }
   return files

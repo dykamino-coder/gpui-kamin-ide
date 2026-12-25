@@ -55,17 +55,17 @@ it('runs the hooks of the only manifest on every engine', () => {
   expect(hooksOf(plugin({ ...files, '.claude-plugin/plugin.json': manifest, '.codex-plugin/plugin.json': { name: 'both' } }))).toEqual(all)
 })
 
-it('reads the options of the manifest for Claude and counts every file once', () => {
+it('reads the options of the manifest for Claude and counts every file once', async () => {
   const root = both()
   expect(pluginManifestObject(root)?.userConfig).toEqual({ profile: { type: 'string' } })
-  expect(countPluginContents(root)).toMatchObject({ skills: 2, commands: 1, mcpServers: 1, hooks: 3 })
+  expect(await countPluginContents(root)).toMatchObject({ skills: 2, commands: 1, mcpServers: 1, hooks: 3 })
   expect(listPluginContents(root).mcpServers).toEqual(['browser'])
 })
 
-it('takes skills from the manifest for Codex where the plugin has none for Claude', () => {
+it('takes skills from the manifest for Codex where the plugin has none for Claude', async () => {
   const files = { '.codex-plugin/plugin.json': { name: 'both', skills: './codex/' }, 'codex/three/SKILL.md': 'three', '.claude-plugin/plugin.json': { name: 'both' } }
-  expect(countPluginContents(plugin(files)).skills).toBe(1)
-  expect(countPluginContents(plugin({ ...files, 'skills/three/SKILL.md': 'three' })).skills).toBe(1)
+  expect((await countPluginContents(plugin(files))).skills).toBe(1)
+  expect((await countPluginContents(plugin({ ...files, 'skills/three/SKILL.md': 'three' }))).skills).toBe(1)
 })
 
 it('connects .mcp.json when the manifest names no servers, and a server of both manifests once', async () => {
