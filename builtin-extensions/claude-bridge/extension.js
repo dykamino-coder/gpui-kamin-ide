@@ -43,38 +43,41 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // ../packages/host/main/mcp/tools/windows-job-runner.ts
-function findWindowsJobRunner(probe2) {
-  if (probe2.platform !== "win32") return null;
+function installedRunner(probe2) {
+  if (probe2.platform !== "win32") return void 0;
   const hostDir = (0, import_node_path.dirname)(probe2.execPath);
   const candidates = [
     probe2.env.KAMIN_JOBRUN_EXE,
     (0, import_node_path.join)(hostDir, "..", RUNNER),
     (0, import_node_path.join)(hostDir, RUNNER)
   ];
-  for (const candidate of candidates) {
-    if (candidate && probe2.exists(candidate)) return probe2.works(candidate) ? candidate : null;
-  }
-  return null;
+  return candidates.find((candidate) => candidate && probe2.exists(candidate));
+}
+function findWindowsJobRunner(probe2) {
+  const runner = installedRunner(probe2);
+  return runner && probe2.works(runner) ? runner : null;
 }
 function works(runner) {
   try {
-    return (0, import_node_child_process.spawnSync)(runner, ["--probe"], { windowsHide: true, timeout: 5e3 }).status === 0;
+    return (0, import_node_child_process.spawnSync)(runner, PROBE, PROBE_OPTIONS).status === 0;
   } catch {
     return false;
   }
 }
+async function prepareWindowsJobRunner() {
+  const runner = cached === void 0 ? installedRunner(here()) : void 0;
+  if (!runner) return;
+  const works2 = await new Promise((resolve2) => {
+    (0, import_node_child_process.execFile)(runner, PROBE, PROBE_OPTIONS, (error) => resolve2(!error));
+  });
+  cached ??= works2 ? runner : null;
+}
 function windowsJobRunner() {
   if (cached !== void 0) return cached;
-  cached = findWindowsJobRunner({
-    platform: process.platform,
-    env: process.env,
-    execPath: process.execPath,
-    exists: import_node_fs.existsSync,
-    works
-  });
+  cached = findWindowsJobRunner({ ...here(), works });
   return cached;
 }
-var import_node_child_process, import_node_fs, import_node_path, RUNNER, cached;
+var import_node_child_process, import_node_fs, import_node_path, RUNNER, PROBE, PROBE_OPTIONS, here, cached;
 var init_windows_job_runner = __esm({
   "../packages/host/main/mcp/tools/windows-job-runner.ts"() {
     "use strict";
@@ -82,6 +85,9 @@ var init_windows_job_runner = __esm({
     import_node_fs = require("node:fs");
     import_node_path = require("node:path");
     RUNNER = "kamin-jobrun.exe";
+    PROBE = ["--probe"];
+    PROBE_OPTIONS = { windowsHide: true, timeout: 5e3 };
+    here = () => ({ platform: process.platform, env: process.env, execPath: process.execPath, exists: import_node_fs.existsSync });
   }
 });
 
@@ -2555,7 +2561,7 @@ function prewarmShellTools() {
   const current2 = generation2;
   started ??= (async () => {
     await Promise.allSettled([
-      findBashExecutable().then((bash) => current2 === generation2 ? getOrCreateSnapshot(bash) : null),
+      Promise.all([findBashExecutable(), prepareWindowsJobRunner()]).then(([bash]) => current2 === generation2 ? getOrCreateSnapshot(bash) : null),
       process.platform === "win32" ? findPowerShellExecutable() : Promise.resolve(),
       ripgrepPath(),
       listEnabledPluginBinDirs()
@@ -2580,6 +2586,7 @@ var init_shell_prewarm = __esm({
     init_enabled();
     init_command_runtime();
     init_warm_search();
+    init_windows_job_runner();
     started = null;
     generation2 = 0;
   }
@@ -66110,7 +66117,7 @@ function takeRegistration(url, signIns) {
 }
 function oneConnector({ mark, paths: paths2 }, signIns, name, entry, folder) {
   const serversIn = (own) => folder === void 0 ? inside2(own, "mcpServers") : inside2(inside2(inside2(own, "projects"), folder), "mcpServers");
-  const here = field(serversIn(structuredClone(readOwn("connectors"))), name);
+  const here2 = field(serversIn(structuredClone(readOwn("connectors"))), name);
   const url = address(entry.url);
   const signIn = url ? signIns.filter((one) => address(one.entry.serverUrl) === url && signedIn(one)) : [];
   const runs = entry.url ?? [entry.command, ...Array.isArray(entry.args) ? entry.args : []].filter(Boolean).join(" ");
@@ -66123,7 +66130,7 @@ function oneConnector({ mark, paths: paths2 }, signIns, name, entry, folder) {
     off: entry.disabled === true || void 0,
     signInAgain: signIn.length > 0 && !signIn.some(({ mine }) => mine) || void 0,
     theirs: mark(entry),
-    ours: here === void 0 ? void 0 : mark(here),
+    ours: here2 === void 0 ? void 0 : mark(here2),
     take() {
       const moved2 = paths2.moved(entry);
       change("connectors", (own) => put(serversIn(own), name, moved2));
@@ -66134,7 +66141,7 @@ function oneConnector({ mark, paths: paths2 }, signIns, name, entry, folder) {
 }
 function findSignIns({ mark }, signIns, connectors, addressOf) {
   return signIns.filter((signIn) => signIn.mine && signedIn(signIn)).map(({ key: key2, entry }) => {
-    const here = field(objectOf(readOwn("credentials").mcpOAuth), key2);
+    const here2 = field(objectOf(readOwn("credentials").mcpOAuth), key2);
     const needs = connectors.filter(({ id }) => addressOf.get(id) === address(entry.serverUrl)).map(({ id }) => `connector/${id}`);
     return {
       kind: "sign-in",
@@ -66143,7 +66150,7 @@ function findSignIns({ mark }, signIns, connectors, addressOf) {
       description: `Made in Bridge for ${entry.serverUrl}`,
       needs,
       theirs: mark(entry),
-      ours: signedIn({ key: key2, entry: objectOf(here), mine: true }) ? mark(here) : void 0,
+      ours: signedIn({ key: key2, entry: objectOf(here2), mine: true }) ? mark(here2) : void 0,
       take() {
         change("credentials", (own) => put(inside2(own, "mcpOAuth"), key2, entry));
         return mark(entry);
@@ -66159,7 +66166,7 @@ function findAgreements({ mark }, { settings: settings3, connectors }) {
   const theirs = of(settings3, connectors.projects);
   const folders = objectOf(theirs.projects);
   if (!Object.keys(folders).length && !Object.keys(objectOf(theirs.user)).length) return [];
-  const here = of(readOwn("settings"), readOwn("connectors").projects, folders);
+  const here2 = of(readOwn("settings"), readOwn("connectors").projects, folders);
   const none = mark(of({}, {}));
   return [{
     kind: "setting",
@@ -66167,7 +66174,7 @@ function findAgreements({ mark }, { settings: settings3, connectors }) {
     name: "Agreements about connectors of projects",
     description: `What you allowed or refused in Claude Code, for ${Object.keys(folders).length} folders`,
     theirs: mark(theirs),
-    ours: mark(here) === none ? void 0 : mark(here),
+    ours: mark(here2) === none ? void 0 : mark(here2),
     take() {
       if (Object.keys(objectOf(theirs.user)).length) change("settings", (own) => {
         Object.assign(own, theirs.user);
@@ -66468,7 +66475,7 @@ async function onePlugin({ mark }, files3, id, rows2) {
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files3.installed, one.id).length).map((one) => `plugin/${one.id}`)
   ];
   const hooks = Object.keys(collectPluginHooks(from, manifest));
-  const [here, there] = [own[0]?.version, rows2[0].version];
+  const [here2, there] = [own[0]?.version, rows2[0].version];
   return {
     kind: "plugin",
     id,
@@ -66476,7 +66483,7 @@ async function onePlugin({ mark }, files3, id, rows2) {
     needs: wanted,
     notes: await files3.form?.notes(from),
     ...hooks.length ? { hooks } : {},
-    ...here && there && here !== there ? { change: `${here} \u2192 ${there}` } : {},
+    ...here2 && there && here2 !== there ? { change: `${here2} \u2192 ${there}` } : {},
     off: field(objectOf(files3.settings.enabledPlugins), id) === false || void 0,
     description: [marketplace, rows2[0].version, manifest.description].filter((part) => typeof part === "string" && part).join(" \xB7 "),
     theirs: mark(versions(rows2)),
@@ -74458,7 +74465,7 @@ async function removeUnusedCopies() {
   if (!import_node_fs70.default.existsSync(pluginCache)) return;
   if ((readJsonObject(installedPlugins2).version ?? 2) !== 2) return;
   const used = Object.values(installedPluginRows()).flat().flatMap(({ installPath }) => inCache(installPath ?? ""));
-  const named = (copy) => inCache(copy).some((here) => used.some((file) => file.startsWith(here) || here.startsWith(file)));
+  const named = (copy) => inCache(copy).some((here2) => used.some((file) => file.startsWith(here2) || here2.startsWith(file)));
   for (const marketplace of await foldersIn2(pluginCache))
     for (const plugin of await foldersIn2(marketplace))
       for (const copy of await foldersIn2(plugin))
@@ -76899,8 +76906,8 @@ async function discoverFolders(folders) {
   };
   await Promise.all([...scopes].map(async ([folder, configs]) => {
     const plugins = await listEnabledInstalledPlugins({ cwd: folder });
-    const [here, everywhere] = [same(plugins), same(common)];
-    const gone = common.filter((plugin) => !here(plugin));
+    const [here2, everywhere] = [same(plugins), same(common)];
+    const gone = common.filter((plugin) => !here2(plugin));
     if (gone.length) hidden.set(folder, new Set(gone.map((plugin) => plugin.key)));
     const own = plugins.filter((plugin) => !everywhere(plugin));
     if (own.length) configs.push(...(await discoverPluginConfigs(own)).map((config) => ({ ...config, projectRoot: folder })));
@@ -79172,7 +79179,6 @@ function installNativeSessionTitles(host) {
   };
   hooks.onStatus = status;
   const stopConfig = host.getConfigStore().onDidChange(update);
-  update();
   return { dispose() {
     changed2.dispose();
     stopConfig();
