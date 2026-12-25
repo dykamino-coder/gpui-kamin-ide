@@ -5,7 +5,7 @@ import {
   networkRowsByPriority,
   type NetworkSnapshot,
 } from '../../../../shared/network-check'
-import { EngineIcon } from './EngineCards'
+import { EngineIcon } from './EngineIcon'
 import { api } from '../../services/api-client'
 import { AddressRow } from './NetworkAddressRow'
 import { NetworkCustomAddress } from './NetworkCustomAddress'

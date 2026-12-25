@@ -12,6 +12,7 @@ vi.mock('preact/jsx-dev-runtime', () => ({ Fragment: 'fragment', jsxDEV: jsx }))
 vi.mock('preact/hooks', () => ({
   useEffect: (run: () => unknown) => void effects.push(run),
   useRef: () => ({ current: null }),
+  useState: (value: unknown) => [value, () => {}],
 }))
 vi.mock('./engine', async () => {
   const { signal } = await import('@preact/signals')
@@ -29,8 +30,10 @@ let UsageChart: () => unknown
 function nodes(tree: unknown, out: Node[] = []): Node[] {
   if (Array.isArray(tree)) for (const child of tree) nodes(child, out)
   else if (tree && typeof tree === 'object' && 'props' in tree) {
-    out.push(tree as Node)
-    nodes((tree as Node).props.children, out)
+    const node = tree as Node
+    if (typeof node.type === 'function') return nodes(node.type(node.props), out)
+    out.push(node)
+    nodes(node.props.children, out)
   }
   return out
 }
