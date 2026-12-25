@@ -1,0 +1,34 @@
+.text {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.close,
+.agree {
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+}
+
+.close {
+  color: var(--text-secondary);
+}
+
+.agree {
+  color: var(--accent-red);
+  border-color: var(--accent-red);
+}
+
+.close:hover,
+.agree:hover {
+  background: var(--bg-hover);
+}

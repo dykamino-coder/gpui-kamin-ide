@@ -68,8 +68,10 @@ export class NewerTranscript {
   }
 
   /** Two chats in one folder can be open at once, each with its own CLI: a
-   *  chat this session's CLI did not report belongs to the other one. Before
-   *  the first report the file's age tells: a CLI cannot have started a chat
+   *  chat this session's CLI did not report belongs to the other one, also when
+   *  it repeats this chat's history (a branch made elsewhere, or the chat this
+   *  one was branched from). `report` takes the CLI's own new chat back, whose
+   *  file comes up to half a second before its report. Before the first report the file's age tells: a CLI cannot have started a chat
    *  whose file is older than itself. A chat opened from the history used to
    *  show the one an earlier `/clear` had left beside it, until the report. */
   private foreign(candidate: string): boolean {
@@ -86,6 +88,7 @@ export class NewerTranscript {
     // The CLI said so itself: nothing to read, and no other question holds it up.
     if (this.cleared !== null && this.cleared === transcriptIdOf(path.basename(next))) return follow('separate')
     if (this.judging || this.leftByResume(next)) return
+    if (this.reported !== null && this.foreign(next)) return
     this.judging = true
     let continues: boolean | null = null
     try {

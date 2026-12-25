@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals'
 import { useState } from 'preact/hooks'
 import { NetworkCheckModal } from '../dashboard/NetworkCheckModal'
+import { ask, tell } from '../../signals/ask'
 import { theme, toggleTheme } from '../../signals/ui'
 import { api } from '../../services/api-client'
 import { messageOf } from '../../utils/formatters'
@@ -26,9 +27,13 @@ const ASCII_BANNER = `\
 ╚██████╔╝██║     ███████╗██║ ╚████║    ╚██████╗███████╗██║  ██║╚██████╔╝██████╔╝███████╗    ██║ ╚═╝ ██║██║  ██║██╔╝ ██╗    ██████╔╝██║  ██║██║██████╔╝╚██████╔╝███████╗
  ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═══╝     ╚═════╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝    ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝╚═════╝  ╚═════╝ ╚══════╝`
 
-function handleClearHistory() {
-  if (!confirm('Clear all request history? This cannot be undone.')) return
-  api.clearHistory().catch((error) => alert(`The history was not cleared: ${messageOf(error)}`))
+async function handleClearHistory() {
+  const agreed = await ask({
+    title: 'Clear history?',
+    text: 'The whole request history will be deleted. This cannot be undone.',
+    action: 'Clear history',
+  })
+  if (agreed) await api.clearHistory().catch((error) => tell('The history was not cleared', messageOf(error)))
 }
 
 export function Header() {

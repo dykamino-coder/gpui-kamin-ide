@@ -1,6 +1,7 @@
 // A user's chats with their counters: download or delete one.
 
 import { useEffect, useMemo, useState } from 'preact/compat'
+import { ask, tell } from '../../signals/ask'
 import { TOKEN_KEY } from '../../services/http'
 import { messageOf } from '../../utils/formatters'
 import { createJsonlDownloader } from '../../utils/jsonl-download'
@@ -21,8 +22,11 @@ const headStyle = {
 }
 const numberHeadStyle = { ...headStyle, textAlign: 'right' as const }
 
-const DELETE_QUESTION =
-  'Delete this chat from the server with all its files, for every engine it used? This cannot be undone. What it cost stays in the statistics.'
+const DELETE_QUESTION = {
+  title: 'Delete chat?',
+  text: 'This chat will be deleted from the server with all its files, for every engine it used. This cannot be undone. What it cost stays in the statistics.',
+  action: 'Delete',
+}
 
 interface TokenSessionsListProps {
   tokenId: string
@@ -53,16 +57,16 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     try {
       await downloader.start(sessionId, localStorage.getItem(TOKEN_KEY))
     } catch (error) {
-      alert(`Download failed: ${messageOf(error)}`)
+      tell('Download failed', messageOf(error))
     }
   }
 
   async function remove(sessionId: string) {
-    if (!confirm(DELETE_QUESTION)) return
+    if (!(await ask(DELETE_QUESTION))) return
     try {
       await list.remove(sessionId)
     } catch (error) {
-      alert(`Delete failed: ${messageOf(error)}`)
+      tell('The chat was not deleted', messageOf(error))
     }
   }
 
