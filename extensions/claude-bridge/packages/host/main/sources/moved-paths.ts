@@ -61,6 +61,7 @@ function* textsOf(value: unknown): Generator<string> {
 function keyOf([folder, ...rest]: string[]): string | undefined {
   const kind = KINDS[folder as keyof typeof KINDS]
   if (kind !== 'plugin') return `${kind}/${kind === 'command' || kind === 'rule' ? rest.join('/') : rest[0]}`
+  if (rest[0] === 'marketplaces' && rest[1]) return `marketplace/${rest[1]}`
   return rest[0] === 'cache' && rest[2] ? `plugin/${rest[2]}@${rest[1]}` : undefined
 }
 
