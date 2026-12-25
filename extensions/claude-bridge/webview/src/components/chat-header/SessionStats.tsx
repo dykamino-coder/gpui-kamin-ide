@@ -229,4 +229,3 @@ export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: str
     </span>
   )
 }
-
