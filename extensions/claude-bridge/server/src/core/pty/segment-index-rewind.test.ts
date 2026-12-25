@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { SegmentIndex } from './segment-index'
 import { SegmentIndexBuilder } from './segment-index-builder'
 import { segmentRange } from './transcript-reader'
@@ -107,7 +108,7 @@ it('announces a rewind that arrives while the chat is open', async () => {
     watcher.stop()
     rmSync(dir, { recursive: true, force: true })
   })
-  ;(watcher as unknown as { filePath: string }).filePath = file
+  partsOf(watcher).at.filePath = file
   watcher.replayAll()
   await expect.poll(() => indexes.at(-1)?.boundaries.length, { timeout: 5_000 }).toBe(1)
   expect(indexes.at(-1)!.left).toBeUndefined()
