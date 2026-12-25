@@ -9,6 +9,8 @@ pub(in crate::web) enum Failure {
     RendererExit,
     Deadline,
     BlankFrame,
+    /// Its frames are textures of another adapter (`open_shared`).
+    ForeignFrame,
 }
 
 pub(in crate::web) fn failed(id: &str, token: u64, reason: Failure) {
