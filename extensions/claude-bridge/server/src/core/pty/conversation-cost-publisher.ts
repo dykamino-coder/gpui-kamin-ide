@@ -1,6 +1,6 @@
 // The one source of a chat's cost figure (`session:cost`): the conversation's
 // per-engine totals folded over every record of its journal, in file order,
-// exactly once (the watcher's stats fold, jsonl-watcher.ts foldStats). The page
+// exactly once (the watcher's counters, live-segment-index.ts). The page
 // only displays it; it no longer sums the history pages it happens to hold.
 //
 // A fold restarts from byte 0 on a full replay and in every new session of the

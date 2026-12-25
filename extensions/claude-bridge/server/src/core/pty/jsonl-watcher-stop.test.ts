@@ -2,6 +2,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { fileActivityCounts } from '../utils/file-activity'
 
 vi.mock('../engine/transcript-digest', () => ({ noteAppended: vi.fn() }))
@@ -47,15 +48,15 @@ it.each(['before response', 'after response'])('serializes main discovery and st
 })
 
 it.each(['stop', 'replace poller'])('cancels a queued main filesystem debounce on %s', async (action) => {
-  Object.assign(watcher, { filePath: '/fixture/main.jsonl' })
-  const polling = watcher as unknown as { startPolling(): void }
-  polling.startPolling()
+  Object.assign(partsOf(watcher).at, { filePath: '/fixture/main.jsonl' })
+  const { tail } = partsOf(watcher)
+  tail.start()
   await flush()
   const callback = (vi.mocked(fs.watch).mock.calls[0] as unknown as [unknown, unknown, (event: string) => void])[2]
   callback('change')
   expect(vi.getTimerCount()).toBe(2)
   if (action === 'replace poller') {
-    polling.startPolling()
+    tail.start()
     expect(vi.getTimerCount()).toBe(1)
   }
   watcher.stop()

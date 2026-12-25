@@ -82,6 +82,20 @@ export function batchBackward(idx: RecordIndex, to: number, limit: number): numb
 
 export type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number; _ord?: number }
 
+// Monotonic base for reverse-replay `_ord` tags. Process-global (not
+// per-watcher) so ords stay unique across compaction file-switches AND
+// across watcher instances (model/effort restart, exit→reconnect on the
+// same tab). The client dedups replayed entries on `_ord`: a counter restarting
+// at 0 made it drop never-seen entries.
+let nextOrd = 0
+
+/** The first of `count` `_ord` values nobody else gets. */
+export function reserveOrds(count: number): number {
+  const base = nextOrd
+  nextOrd += count
+  return base
+}
+
 /** Read records `[from, to)` back from disk and tag them. A record that no
  *  longer parses (file changed under us) is skipped; the caller's identity
  *  check turns a real rewrite into a fresh replay. */

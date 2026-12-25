@@ -105,7 +105,7 @@ it.each([
     const watcher = session.jsonlWatcher as JsonlWatcher
     // Keep the real fixed-file discovery and public switch, but isolate its
     // native subagent directory from the user's ~/.claude/projects tree.
-    ;(watcher as any).slugDir = dir
+    ;(watcher as any).at.slugDir = dir
     if (paged) watcher.selectSubagent('one')
     await entered.promise
     expect(manager.getConversationId()).toBe(A)
@@ -116,13 +116,13 @@ it.each([
     if (phase === 'read') await closed.promise
     // Settles after the crossing scan and one more pass for the new owner.
     await watcher.scanSubagents()
-    const stale = (watcher as any).subagentWatchers.get(child(A))
+    const stale = (watcher as any).subagents.watchers.get(child(A))
     if (stale) await vi.waitFor(() => expect(stale.getLastOffset()).toBeGreaterThan(0))
     client.history.batcher.flushSubagent()
     expect.soft(client.history.cachedSubagentEntries.size).toBe(0)
     expect.soft(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toEqual([])
     expect.soft(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B)).toEqual([])
-    expect((watcher as any).subagentWatchers.has(child(A))).toBe(false)
+    expect((watcher as any).subagents.watchers.has(child(A))).toBe(false)
 
     // A new owner still gets its own child, even with the same agent filename.
     await fsp.mkdir(path.dirname(child(B)), { recursive: true })
@@ -141,7 +141,7 @@ it.each([
     const replacement = ['new-1', 'new-2'].map(uuid => JSON.stringify({ type: 'assistant', uuid }) + '\n').join('')
     await fsp.rename(child(B), child(B) + '.previous')
     await fsp.writeFile(child(B), replacement)
-    const reader = (watcher as any).subagentWatchers.get(child(B))
+    const reader = (watcher as any).subagents.watchers.get(child(B))
     await vi.waitFor(async () => {
       await reader.checkForNew()
       expect(cached().map((row: any) => row.uuid)).toEqual(['new-1', 'new-2'])

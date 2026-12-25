@@ -10,6 +10,7 @@ import { initSchema } from '../stats/database/schema'
 import { pagedIndexStore, type PagedIndexStore } from '../stats/database/paged-index-store'
 import { accumulateJsonlStats, checkpointJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { ConversationCostPublisher } from './conversation-cost-publisher'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
 
@@ -114,7 +115,7 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
     undefined,
     { mode: 'paged' },
   )
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   let saved = false
   if (store)
     w.openIndexCache = () =>

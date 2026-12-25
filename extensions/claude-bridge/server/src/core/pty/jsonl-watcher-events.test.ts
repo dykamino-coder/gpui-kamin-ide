@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 
 const watchers: JsonlWatcher[] = []
 
@@ -25,14 +26,14 @@ async function fixture() {
     () => {},
   )
   watchers.push(watcher)
-  const state = watcher as unknown as { filePath: string; startPolling(): void; checkForNewContent(): Promise<void> }
-  const read = vi.spyOn(state, 'checkForNewContent').mockResolvedValue(undefined)
-  state.filePath = 'synthetic.jsonl'
-  state.startPolling()
+  const { at, tail } = partsOf(watcher)
+  const read = vi.spyOn(tail, 'check').mockResolvedValue(undefined)
+  at.filePath = 'synthetic.jsonl'
+  tail.start()
   await vi.advanceTimersByTimeAsync(0)
   expect(read).toHaveBeenCalledOnce() // closes the registration gap
   read.mockClear()
-  return { watcher, state, read, sources, first: sources[0]! }
+  return { watcher, at, tail, read, sources, first: sources[0]! }
 }
 
 afterEach(() => {
@@ -67,9 +68,9 @@ it.each(['rename', 'error'])('reconciles %s from events without a short poll and
 })
 
 it('ignores delayed events and errors from a previous directory', async () => {
-  const { first, state, read, sources } = await fixture()
-  state.filePath = 'next/next.jsonl'
-  state.startPolling()
+  const { first, at, tail, read, sources } = await fixture()
+  at.filePath = 'next/next.jsonl'
+  tail.start()
   await vi.advanceTimersByTimeAsync(0)
   read.mockClear()
   first.emit('change', 'rename')

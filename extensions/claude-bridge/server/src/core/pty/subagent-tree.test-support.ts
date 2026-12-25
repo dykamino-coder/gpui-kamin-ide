@@ -6,6 +6,7 @@ import path from 'node:path'
 import { expect } from 'vitest'
 import type { JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { ChildAgentRecord } from './child-agent-index'
 import type { SegmentIndex } from './segment-index'
 
@@ -54,7 +55,7 @@ export async function agentTree(file: string, subagents: string, children = 3): 
     { mode: 'paged' },
   )
   try {
-    Object.assign(watcher, { filePath: file, slugDir: path.dirname(file) })
+    Object.assign(partsOf(watcher).at, { filePath: file, slugDir: path.dirname(file) })
     watcher.subagentsDirOf = () => subagents
     watcher.childDirsOf = () => [subagents]
     watcher.replayAll({ mode: 'paged' })

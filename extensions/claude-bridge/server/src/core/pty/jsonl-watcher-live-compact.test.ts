@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, statSync, rmSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 /** A live `/compact` appends a compact_boundary to the SAME transcript file, so
@@ -51,7 +52,7 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
       },
     )
     watchers.push(w)
-    ;(w as unknown as { filePath: string }).filePath = file
+    partsOf(w).at.filePath = file
 
     w.replayAll()
     // Initial replay: index carries exactly the one existing boundary.
@@ -61,14 +62,14 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
     // offsets diverge from JS string lengths after the first live append.
     const times = ['2026-07-24T00:01:00.000Z']
     const offsets = [0, Buffer.byteLength(user('u1', '2026-07-24T00:00:00.000Z', 'hello'))]
-    const tail = w as unknown as { checkForNewContent(): Promise<void> }
+    const { tail } = partsOf(w)
     for (let i = 2; i <= 5; i++) {
       const ts = `2026-07-24T0${i}:00:00.000Z`
       times.push(ts)
       offsets.push(statSync(file).size)
       statuses.length = 0
       appendFileSync(file, boundary('b' + i, ts) + assistant('a' + i, `2026-07-24T0${i}:01:00.000Z`, 'после сжатия 📝'))
-      await tail.checkForNewContent()
+      await tail.check()
       await expect.poll(() => lastIndex(statuses)?.boundaries.length, { timeout: 2000 }).toBe(i)
       expect(lastIndex(statuses)?.counts).toEqual(Array(i + 1).fill(1))
     }
@@ -100,7 +101,7 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
       },
     )
     watchers.push(w)
-    ;(w as unknown as { filePath: string }).filePath = file
+    partsOf(w).at.filePath = file
 
     w.replayAll()
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 5000 }).toBe(true)
@@ -108,7 +109,7 @@ describe('JsonlWatcher — live /compact rebuilds the segment index', () => {
     // A plain assistant turn — no boundary, so no segmentIndex resend.
     appendFileSync(file, assistant('a1', '2026-07-24T00:01:00.000Z', 'hi'))
     statuses.length = 0
-    await (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+    await partsOf(w).tail.check()
     await new Promise((r) => setTimeout(r, 100))
 
     expect(statuses.some((s) => s.segmentIndex)).toBe(false)
