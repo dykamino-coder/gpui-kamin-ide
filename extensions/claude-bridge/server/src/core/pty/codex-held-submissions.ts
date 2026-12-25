@@ -7,7 +7,7 @@
 // the moment the running turn can take it.
 import { publishSubmission } from './submission-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { RETURNED_BY_ESCAPE } from './cli-submissions'
+import { RETURNED_BY_ESCAPE } from './cli-submission-requests'
 import { SESSION_ENDED, type CarriedSubmission } from './cli-submission-state'
 import { CodexSteers } from './codex-steered-submissions'
 import type { PtySession } from '../types/pty'
