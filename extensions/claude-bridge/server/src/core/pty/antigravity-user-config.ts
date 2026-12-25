@@ -24,6 +24,7 @@ import { projectSnapshotMissing } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
 import { antigravityAgentTools } from './antigravity-agent'
+import { antigravityName } from './antigravity-names'
 import { antigravitySubagents } from './antigravity-steps'
 
 /** A failed upload is not permission to launch against old data; sync turned off means server defaults. */
@@ -117,14 +118,6 @@ export function configuredAntigravityAgentTool(settingsDir: string, call: unknow
   return subagents.every((subagent) => names.has(subagent.typeName))
 }
 
-function nameOf(relative: string): string {
-  return relative
-    .replace(/(?:\/SKILL|\/agent)?\.md$/i, '')
-    .replaceAll('/', '-')
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '-')
-}
-
 function description(meta: Metadata, body: string, name: string): string {
   return typeof meta.description === 'string' && meta.description.trim()
     ? meta.description
@@ -158,7 +151,7 @@ function convertAgent(
 ): void {
   if (!relative.endsWith('.md')) return
   const { meta, body } = markdown(source, file)
-  const name = typeof meta.name === 'string' ? meta.name : nameOf(relative)
+  const name = typeof meta.name === 'string' ? meta.name : antigravityName(relative)
   const allowed = antigravityAgentTools(meta, availableTools)
   // AgentFrontmatter.McpServers is a sequence of inline McpServerYaml values.
   // MCP names are not native component names in the tools field (agy 1.5.21).
@@ -213,7 +206,7 @@ function convert(
   const skills = path.join(root, 'skills')
   if (fs.existsSync(skills)) {
     const convertFlat = component((file, relative) => {
-      const name = nameOf(relative)
+      const name = antigravityName(relative)
       const target = path.join(skills, name, 'SKILL.md')
       if (fs.existsSync(target)) throw new Error(`Duplicate Antigravity skill: ${name}`)
       const content = skillDeclaration(file, name)
@@ -229,7 +222,7 @@ function convert(
     component((file, relative) => {
       if (!relative.endsWith('.md')) return
       const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
-      const name = nameOf(relative)
+      const name = antigravityName(relative)
       const target = path.join(root, 'skills', name, 'SKILL.md')
       if (fs.existsSync(target)) throw new Error(`Command and skill share the Antigravity name: ${name}`)
       write(
