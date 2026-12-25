@@ -36,9 +36,10 @@ export function SlashAutocomplete({ visible, matches, selectedIndex, onSelect, o
     <div ref={containerRef} class={`slash-autocomplete${visible ? ' visible' : ''}`} id="slash-autocomplete">
       {matches.map((cmd, i) => (
         <SlashItem
-          key={cmd.name}
+          key={`${cmd.name}${cmd.shadowed ? ':shadowed' : ''}`}
           name={cmd.name}
           description={cmd.description}
+          shadowed={cmd.shadowed}
           isSelected={i === selectedIndex}
           onClick={() => onSelect(cmd.name === '/model' ? cmd.name + ' ' : cmd.name)}
           onMouseEnter={() => onHover(i)}

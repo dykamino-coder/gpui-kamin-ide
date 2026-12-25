@@ -77,6 +77,7 @@ mod group_root;
 mod grouped_layer;
 mod layer_box;
 mod layer_band;
+mod layer_host;
 pub use scene_layer::{NoLayer, RecordedLayer};
 mod frame_capture;
 mod paint_scope;
@@ -85,15 +86,30 @@ mod paint_record;
 mod retained; mod group_replay;
 mod hover_view;
 pub use hover_view::HoverView;
+mod hit_entries;
 mod scroll_deferred;
+mod local_deferred;
 mod scroll_masks;
 mod scroll_nodes;
 mod scroll_replay; mod scroll_refusal; mod scroll_still;
-pub use scroll_nodes::{ScrollNodeId, ScrollSegment};
+// KaminIDE patch: subtrees far from the window are not drawn.
+mod far_subtree;
+pub use far_subtree::take_far_env_refusals;
+pub use scroll_nodes::{ScrollMotion, ScrollNodeId, ScrollSegment};
 pub use scroll_replay::ScrollReplay; pub use scroll_refusal::ScrollRefusal;
 pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
 pub(crate) use retained::InkSinks;
 pub use retained::{InkScope, InkSink, InkSinkList, LayoutSnapshot, ink_scope_tainted, RetainedPaint, RetainedSubtree, RetainedPrepaint};
+mod retained_continuity;
+// KaminIDE patch: live host properties are sampled after document recording.
+mod animated_opacity;
+mod host_quad;
+pub use animated_opacity::AnimatedOpacity;
+#[doc(hidden)]
+pub use host_quad::HostQuad;
+mod live_group;
+pub use live_group::{LiveEffect, LiveGroup, LiveSample};
+pub use retained_continuity::RetainedContinuity;
 mod hit_transform;
 pub use hit_transform::PaintHitScope;
 pub use paint_record::{PaintRecord, PaintRecordError, PaintPlacement, PaintPlan, PaintSegment, PaintSegmentId, PaintSegmentRecords, PaintSegmentSlice, PaintSegmentClips,
@@ -119,12 +135,13 @@ use isolated::{IsolatedDraw, RootRanges};
 mod retained_layout_inputs;
 pub use retained_layout_inputs::RetainedLayoutInputs;
 mod retained_layout;
+mod solved_layout;
 mod update_rendering;
 pub use update_rendering::ElementPlace;
 pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout};
 use layout_inputs::PrepaintRoots;
 pub use layout_inputs::LayoutInputId;
-pub use plane3d::PlaneSpec;
+pub use plane3d::{PlaneBuild, PlaneSpec};
 pub use image_sampling::ImageSampling;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -821,6 +838,25 @@ pub(crate) type AnyMouseListener =
 pub(crate) struct CursorStyleRequest {
     pub(crate) hitbox_id: Option<HitboxId>,
     pub(crate) style: CursorStyle,
+    pub(crate) class: CursorClass,
+}
+
+/// KaminIDE patch: who asks for a cursor over a hitbox, by priority (Blink
+/// `EventHandler::SelectCursor`): a control's own cursor (a scrollbar, a
+/// resize corner) over an element's `cursor`, that over the I-beam of
+/// selectable text, that over the default. Of hovered requests the highest
+/// class wins, of one class the last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CursorClass {
+    /// The cursor where nothing asks for one (the arrow).
+    Default,
+    /// The I-beam over selectable text.
+    Text,
+    /// An element's own cursor (`set_cursor_style`).
+    #[default]
+    Element,
+    /// A control's own cursor: it wins over the element it lies on.
+    Control,
 }
 
 #[derive(Default, Eq, PartialEq)]
@@ -1056,6 +1092,9 @@ pub(crate) struct TooltipRequest {
 }
 
 pub(crate) struct DeferredDraw {
+    // A stacking root already painted this draw inside its retained scene.
+    // KaminIDE patch: a retained root owns these draws, including cache replay.
+    local: bool,
     current_view: EntityId,
     priority: usize,
     parent_node: DispatchNodeId,
@@ -1070,6 +1109,8 @@ pub(crate) struct DeferredDraw {
     absolute_offset: Point<Pixels>,
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
+    // KaminIDE patch: local draws move with copies of their containing scene.
+    paint_space: Option<crate::scene::scroll_marks::SceneSpace>,
     // KaminIDE patch: the composition groups its paint made in the frame's
     // list; a reused draw copies them (`scroll_deferred::reuse_deferred_paint`).
     pub(crate) groups: Range<usize>,
@@ -1149,6 +1190,12 @@ pub(crate) struct PaintIndex {
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
+    /// KaminIDE patch: the edge in the order of hit entries (`hits::Edge`):
+    /// the command `hit_at` and how many entries stood before it, so a range
+    /// of boxes owns the entries they recorded, whatever command an entry
+    /// stands before. A copy moves it, not `scene_index`, into its entries.
+    hit_at: usize,
+    hit_index: usize,
 }
 
 /// KaminIDE patch: a frame list index in a 32-bit word (`PackedPaintIndex`).
@@ -1198,12 +1245,20 @@ impl PackedPrepaintIndex {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PackedPaintIndex {
     words: [u32; 6],
+    /// `PaintIndex::hit_at` and `hit_index`: an edge, not a linear index.
+    hits: [u32; 2],
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_index: u32,
     line: [u32; 5],
 }
 
 impl PaintIndex {
+    /// KaminIDE patch: its edge in the order of hit entries: a range of
+    /// boxes owns the entries between its edges on every replay path.
+    pub(crate) fn hit_edge(&self) -> crate::scene::hits::Edge {
+        (self.hit_at as u32, self.hit_index as u32)
+    }
+
     pub(crate) fn pack(&self) -> PackedPaintIndex {
         PackedPaintIndex {
             words: [
@@ -1215,6 +1270,7 @@ impl PaintIndex {
                 self.tab_handle_index,
             ]
             .map(pack_index),
+            hits: [self.hit_at, self.hit_index].map(pack_index),
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_index: pack_index(self.debug_bounds_index),
             line: self.line_layout_index.pack(),
@@ -1226,6 +1282,7 @@ impl PackedPaintIndex {
     pub(crate) fn unpack(&self) -> PaintIndex {
         let [scene_index, mouse_listeners_index, input_handlers_index, cursor_styles_index, accessed_element_states_index, tab_handle_index] =
             self.words.map(|w| w as usize);
+        let [hit_at, hit_index] = self.hits.map(|w| w as usize);
         PaintIndex {
             scene_index,
             #[cfg(any(test, feature = "test-support"))]
@@ -1236,6 +1293,8 @@ impl PackedPaintIndex {
             accessed_element_states_index,
             tab_handle_index,
             line_layout_index: LineLayoutIndex::unpack(self.line),
+            hit_at,
+            hit_index,
         }
     }
 }
@@ -1324,18 +1383,21 @@ impl Frame {
     }
 
     pub(crate) fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
+        // KaminIDE patch: a window request wins; else the highest class of
+        // the hovered requests, of one class the last (`CursorClass`).
         self.cursor_styles
             .iter()
             .rev()
-            .fold_while(None, |style, request| match request.hitbox_id {
-                None => Done(Some(request.style)),
-                Some(hitbox_id) => Continue(style.or_else(|| {
-                    hitbox_id
-                        .is_hovered_ignoring_last_input(window)
-                        .then_some(request.style)
-                })),
+            .fold_while(None::<(CursorClass, CursorStyle)>, |best, request| match request.hitbox_id {
+                None => Done(Some((CursorClass::Control, request.style))),
+                Some(hitbox_id) => Continue(match best {
+                    Some((class, _)) if class >= request.class => best,
+                    _ if hitbox_id.is_hovered_ignoring_last_input(window) => Some((request.class, request.style)),
+                    _ => best,
+                }),
             })
             .into_inner()
+            .map(|(_, style)| style)
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
@@ -1456,6 +1518,8 @@ pub struct Window {
     /// KaminIDE patch: open 3D rendering contexts (`paint_plane_context`).
     pub(crate) plane_contexts: Vec<plane3d::PlaneContext>,
     pub(crate) element_opacity: f32,
+    /// KaminIDE patch: vertical corner radii (logical px) of the quads now painted (`with_corner_ellipse`).
+    pub(crate) corner_ellipse: Option<([Pixels; 4], u32, Option<[Hsla; 4]>)>,
     /// KaminIDE patch: the fill bounds of the box recorded again (layer_box).
     pub(crate) box_fill: Option<Bounds<Pixels>>,
     /// KaminIDE patch: the hover hitbox of the box whose own paint opens a run next (layer_box).
@@ -1486,6 +1550,23 @@ pub struct Window {
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     /// KaminIDE patch: `set_scroll_interest_margin`.
     pub(crate) scroll_interest_margin: Pixels,
+    /// KaminIDE patch: the solved-layout mode and its frame state (`set_solved_layout`).
+    pub(crate) solved: std::cell::RefCell<Option<crate::solved::Session>>,
+    /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
+    pub(crate) hit_space: u64,
+    /// KaminIDE patch: the effect of the live group paint_group opens now
+    /// (paint_live_group), which sizes the group by its ink and reach.
+    pub(crate) live_reach: Option<std::rc::Rc<dyn LiveEffect>>,
+    pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
+    /// KaminIDE patch: the curve node of the rounded overflow clips of the
+    /// boxes painting now (`scene::corner_clip`): the innermost box's curve,
+    /// under its outer boxes' node, at the paint node open when it was set.
+    /// A primitive painted now names it (`insert_scene_primitive`).
+    pub(crate) corner_clip: Option<crate::scene::Curve>,
+    /// KaminIDE patch: the nodes the open rounded boxes replaced, innermost
+    /// last (`with_child_style`): kept here, not in the frame each level of a
+    /// deep document paints through.
+    corner_clips_outer: Vec<Option<crate::scene::Curve>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -1513,6 +1594,8 @@ pub struct Window {
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
+    /// KaminIDE patch: takes the keys while the focused element is not drawn.
+    focus_fallback: Option<FocusId>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
@@ -1562,8 +1645,12 @@ pub struct Window {
     interaction_epoch: u64,
     /// KaminIDE patch: invalidations hover styles made (`Window::notify_hover`).
     pub(crate) hover_notifies: usize,
+    /// KaminIDE patch: live host property refreshes that leave elements unchanged.
+    host_refreshes: usize,
     /// KaminIDE patch: frames drawn so far (Window::frame_serial).
     pub(crate) frame_serial: u64,
+    /// Records whose slots must survive cached ancestor replays.
+    retained_continuity: Vec<std::rc::Weak<retained_continuity::Continuity>>,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SubscriberSet<(), AnyObserver>,
@@ -2056,24 +2143,15 @@ impl Window {
                     });
                     (foreground_turn, window_id)
                 };
-                // This must be checked before accessing App: if this request
-                // arrived re-entrantly while a draw is on this thread's stack
-                // (e.g. via a nested message pump in the Windows window
-                // procedure), drawing would nest draws, and even touching the
-                // App would panic on its already-mutable borrow. Skip instead;
-                // the platform leaves the window invalidated (or re-invalidates
-                // it), so a fresh request arrives once the in-progress draw
-                // unwinds. Remember force_render so the deferred frame still
-                // bypasses the view cache.
-                //
-                // Returning here skips `complete_frame`, which on Wayland would
-                // stall the window's frame callbacks (no `surface.commit()`) —
-                // but calling it would hit the App borrow panic above, and this
-                // branch is unreachable there in practice: only Windows pumps
-                // platform events (and thus requests frames) mid-draw.
+                // A nested native callback must not borrow App. Retain both
+                // presentation and render demand, then ask the platform to
+                // retry after this draw unwinds.
                 if draw_in_progress() {
                     log::debug!("deferring re-entrant window draw request");
                     deferred_force_render |= request_frame_options.force_render;
+                    needs_present
+                        .set(needs_present.get() || request_frame_options.require_presentation);
+                    invalidator.wake_platform();
                     #[cfg(feature = "profiler")]
                     profiler::journal::record_reentrant_frame_skipped(window_id, Instant::now());
                     return;
@@ -2092,7 +2170,8 @@ impl Window {
                 // - Thermal pressure (Serious/Critical): cap to ~60fps
                 // - Inactive window (not focused): cap to ~30fps to save energy
                 let min_frame_interval = if request_frame_options.require_presentation
-                    || (!request_frame_options.force_render
+                    || needs_present.get()
+                    || (!force_render
                         && next_frame_callbacks.borrow().is_empty())
                 {
                     None
@@ -2155,12 +2234,12 @@ impl Window {
                 // Keep presenting if input was recently arriving at a high rate (>= 60fps).
                 // Once high-rate input is detected, we sustain presentation for 1 second
                 // to prevent display underclocking during active input.
-                let needs_present = request_frame_options.require_presentation
+                let should_present = request_frame_options.require_presentation
                     || needs_present.get()
                     || input_rate_tracker.borrow_mut().is_high_rate();
 
                 let should_draw = invalidator.is_dirty() || force_render;
-                log::debug!(target: "gpui::frame", "decision draw={should_draw} force={force_render} present={needs_present}");
+                log::debug!(target: "gpui::frame", "decision draw={should_draw} force={force_render} present={should_present}");
                 if should_draw {
                     measure("frame duration", || {
                         handle
@@ -2177,7 +2256,7 @@ impl Window {
                                 let t1 = std::time::Instant::now();
                                 // KaminIDE patch: a drawn frame that changed
                                 // nothing on screen is neither rastered nor presented.
-                                window.present_drawn(request_frame_options.require_presentation);
+                                window.present_drawn(should_present);
                                 {
                                     use crate::frame_perf::*;
                                     use std::sync::atomic::Ordering::Relaxed;
@@ -2192,7 +2271,7 @@ impl Window {
                             })
                             .log_err();
                     })
-                } else if needs_present {
+                } else if should_present {
                     handle
                         .update(&mut cx, |_, window, _| {
                             // KaminIDE patch: presenting the drawn frame again
@@ -2222,13 +2301,17 @@ impl Window {
                 // after this frame (the window was re-invalidated mid-draw, or
                 // animations scheduled next-frame callbacks), re-arm the frame
                 // source explicitly.
-                if invalidator.is_dirty() || !next_frame_callbacks.borrow().is_empty() {
+                if invalidator.is_dirty()
+                    || !next_frame_callbacks.borrow().is_empty()
+                    || needs_present.get()
+                    || input_rate_tracker.borrow_mut().is_high_rate()
+                {
                     invalidator.wake_platform();
                 }
                 log::debug!(target: "gpui::frame", "complete dirty={} next={}",
                     invalidator.is_dirty(), next_frame_callbacks.borrow().len());
                 #[cfg(feature = "profiler")]
-                if !should_draw {
+                if !should_draw && !should_present {
                     profiler::journal::record_frame_skipped(
                         window_id,
                         Instant::now(),
@@ -2428,7 +2511,7 @@ impl Window {
             is_resizable,
             is_minimizable,
             sprite_atlas,
-            natural_images: Default::default(),
+            natural_images: natural_image::Cache::new(cx.instrumentation()),
             sprite_pattern: None,
             image_uploads: Default::default(),
             text_system,
@@ -2456,8 +2539,15 @@ impl Window {
             plane_contexts: Vec::new(),
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
+            solved: Default::default(),
+            hit_space: 0,
+            live_reach: None,
+            hit_clip: None,
+            corner_clip: None,
+            corner_clips_outer: Vec::new(),
             hit_scope: None,
             element_opacity: 1.0,
+            corner_ellipse: None,
             box_fill: None,
             run_hover: None,
             band_split: false,
@@ -2487,6 +2577,7 @@ impl Window {
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
+            focus_fallback: None,
             default_prevented: true,
             mouse_position,
             mouse_hit_test: HitTest::default(),
@@ -2528,7 +2619,9 @@ impl Window {
             focus_generation: 0,
             interaction_epoch: 0,
             hover_notifies: 0,
+            host_refreshes: 0,
             frame_serial: 0,
+            retained_continuity: Vec::new(),
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SubscriberSet::new(),
@@ -2764,6 +2857,13 @@ impl Window {
         self.clear_pending_keystrokes(cx);
 
         self.refresh();
+    }
+
+    /// KaminIDE patch: the element that takes the keys while the focused one is
+    /// not drawn, as `<body>` does in a page. The focus itself stays: a row that
+    /// scrolled out of a list has it again when it is drawn.
+    pub fn set_focus_fallback(&mut self, handle: &FocusHandle) {
+        self.focus_fallback = Some(handle.id);
     }
 
     /// Remove focus from all elements within this context's window.
@@ -3193,6 +3293,13 @@ impl Window {
             .render_to_image(&self.rendered_frame.scene)
     }
 
+    /// KaminIDE patch: the calculations the window's layout tree registers
+    /// (`calc()` pairs and math function uses), for tests of their bound.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn layout_calc_entries(&self) -> usize {
+        self.layout_engine.as_ref().map_or(0, |engine| engine.calc_entries())
+    }
+
     /// Returns the quads in the most recently rendered frame's scene, so tests can assert on
     /// painted output without rasterizing the frame. Quad bounds are in scaled pixels and are
     /// not clipped; each quad carries the content mask it will be clipped to when drawn. Quads
@@ -3205,6 +3312,17 @@ impl Window {
             quads.extend(layer.scene().quads.iter().copied());
         }
         quads
+    }
+
+    /// Paths in the rendered frame, including retained layers.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_paths(&self) -> Vec<Path<ScaledPixels>> {
+        let scene = &self.rendered_frame.scene;
+        let mut paths = scene.paths.clone();
+        for layer in scene.layer_contents() {
+            paths.extend(layer.scene().paths.iter().cloned());
+        }
+        paths
     }
 
     /// KaminIDE patch: the areas the most recently rendered frame hit-tests
@@ -3441,6 +3559,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -3485,6 +3604,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -3767,6 +3887,7 @@ impl Window {
         Underline {
             order: 0,
             pad: 0,
+            corner_clip: crate::CurveId::NONE,
             bounds: self.underline_bounds(origin, width, style),
             content_mask: self.snapped_content_mask(),
             color: style
@@ -3914,15 +4035,19 @@ impl Window {
         // and which caller drew (the platform frame request or a forced draw).
         crate::dirty_sources::trace::mark("draw");
         crate::scene::no_run::drawn();
+        // KaminIDE patch: a solved-layout mode names what this draw requests.
+        let names = self.solved_begin_draw();
         // KaminIDE patch: the hosts lay out before the paint pass (`update_rendering`).
         self.update_rendering(cx);
         let drawn = self.with_paint_pass(|window| window.draw_frame(cx));
+        self.solved_end_draw(names);
         self.trace_unpainted_anchors();
         // A frame takes what reads set aside; the rest is stale, like the
         // states a frame does not access.
         self.read_states.states.clear();
         // KaminIDE patch: the empty base style new elements share must not outlive them.
         crate::elements::refinement_share::release_empty();
+        self.natural_images.release_unused();
         self.image_uploads.release_unused();
         drawn
     }
@@ -4022,7 +4147,12 @@ impl Window {
         retained_layout::release_frame_layouts();
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
+        self.sample_host_quads(cx);
+        self.sample_live_groups(cx);
         self.next_frame.finish(&mut self.rendered_frame);
+        // KaminIDE patch: the curve nodes landing made live while a scene or
+        // a record holds them (`scene::corner_clip`).
+        crate::scene::corner_clip::unpin();
         let damage_start = std::time::Instant::now();
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
@@ -4136,6 +4266,13 @@ impl Window {
         self.invalidator.replace_views(views);
     }
 
+    /// KaminIDE patch: whether a view's rendering step is invalidated for the next draw.
+    /// Includes descendant notifications and explicit window refreshes.
+    pub fn view_needs_rendering(&mut self, view: EntityId, cx: &App) -> bool {
+        self.invalidate_entities();
+        self.refreshing || self.dirty_views.contains(&view) || self.is_inspector_picking(cx)
+    }
+
     #[profiling::function]
     fn present(&mut self) {
         #[cfg(feature = "profiler")]
@@ -4165,6 +4302,13 @@ impl Window {
         if self.needs_present.get() {
             self.present();
         }
+    }
+
+    // KaminIDE patch: recording handlers capture identity before end_input journals it.
+    /// Exact monotonic start of the input dispatch currently calling a handler.
+    #[cfg(feature = "profiler")]
+    pub fn input_dispatch_start(&self) -> Option<profiler::Instant> {
+        self.window_profiler.input_dispatch_start()
     }
 
     /// Returns a snapshot of the current input-latency histograms.
@@ -4392,7 +4536,49 @@ impl Window {
 
     fn prepaint_deferred_draws(&mut self, cx: &mut App) {
         assert_eq!(self.element_id_stack.len(), 0);
+        self.prepaint_deferred_range(0, false, cx);
+    }
 
+    /// KaminIDE patch: resolve deferred descendants inside a retained stacking root, before
+    /// the host continues prepainting its following siblings.
+    pub fn prepaint_local_deferred(
+        &mut self,
+        root: &RetainedPrepaint,
+        cx: &mut App,
+    ) -> Range<usize> {
+        let start = root.range().start.deferred_draws_index;
+        self.prepaint_deferred_range(start, true, cx);
+        start..self.next_frame.deferred_draws.len()
+    }
+
+    fn prepaint_deferred_range(&mut self, start: usize, local: bool, cx: &mut App) {
+        self.with_deferred_environment(|window| {
+            window.prepaint_deferred_range_inner(start, local, cx)
+        });
+    }
+
+    // KaminIDE patch: local deferred passes preserve their caller, including unwind.
+    fn with_deferred_environment<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let state = (
+            self.element_id_stack.clone(),
+            self.text_style_stack.clone(),
+            self.next_frame.dispatch_tree.active_node_id(),
+        );
+        self.with_restore(
+            state,
+            |window, state| {
+                window.element_id_stack = mem::take(&mut state.0);
+                window.text_style_stack = mem::take(&mut state.1);
+                if let Some(node) = state.2 {
+                    window.next_frame.dispatch_tree.set_active_node(node);
+                }
+            },
+            f,
+        )
+        .0
+    }
+
+    fn prepaint_deferred_range_inner(&mut self, start: usize, local: bool, cx: &mut App) {
         // Process deferred draws in multiple rounds to support nesting.
         // Each round processes all current deferred draws, which may push new ones.
         //
@@ -4403,7 +4589,7 @@ impl Window {
         // slices on the next frame. Moving the draws out and re-appending them
         // shifts the indices of nested draws, causing reused subtrees to graft
         // the wrong deferred draws and panic in the dispatch tree.
-        let mut round_start = 0;
+        let mut round_start = start;
         let mut depth = 0;
         loop {
             let round_end = self.next_frame.deferred_draws.len();
@@ -4419,8 +4605,14 @@ impl Window {
             traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
 
             for deferred_draw_ix in traversal_order {
+                if !local && self.next_frame.deferred_draws[deferred_draw_ix].local {
+                    continue;
+                }
+                self.next_frame.deferred_draws[deferred_draw_ix].local = local;
                 let _render_scope = self.render_contexts.enter_snapshot(
-                    self.next_frame.deferred_draws[deferred_draw_ix].render_contexts.clone(),
+                    self.next_frame.deferred_draws[deferred_draw_ix]
+                        .render_contexts
+                        .clone(),
                 );
                 // KaminIDE patch: a dirty isolated view is drawn again alone.
                 self.rebuild_isolated(deferred_draw_ix, cx);
@@ -4445,7 +4637,8 @@ impl Window {
                 let entered = self.enter_deferred_prepaint(deferred_draw_ix);
                 if let Some(mut element) = element {
                     let mut layout_owner = self.next_frame.deferred_draws[deferred_draw_ix]
-                        .layout_owner.clone();
+                        .layout_owner
+                        .clone();
                     self.with_retained_layout(&mut layout_owner, |window| {
                         window.with_rendered_view(current_view, |window| {
                             window.with_rem_size(Some(rem_size), |window| {
@@ -4473,21 +4666,42 @@ impl Window {
 
     fn paint_deferred_draws(&mut self, cx: &mut App) {
         assert_eq!(self.element_id_stack.len(), 0);
+        self.paint_deferred_range(0..self.next_frame.deferred_draws.len(), false, cx);
+    }
 
+    /// KaminIDE patch: paint deferred descendants in their stacking root's scene. These draws
+    /// are omitted from the window's later overlay pass, including cache reuse.
+    pub fn paint_local_deferred(&mut self, range: Range<usize>, cx: &mut App) {
+        self.paint_deferred_range(range, true, cx);
+    }
+
+    fn paint_deferred_range(&mut self, range: Range<usize>, local: bool, cx: &mut App) {
+        self.with_deferred_environment(|window| {
+            window.paint_deferred_range_inner(range, local, cx)
+        });
+    }
+
+    fn paint_deferred_range_inner(&mut self, range: Range<usize>, local: bool, cx: &mut App) {
         // Paint all deferred draws in priority order.
         // Since prepaint has already processed nested deferreds, we just paint them all.
         if self.next_frame.deferred_draws.len() == 0 {
             return;
         }
 
-        let traversal_order = self.deferred_draw_traversal_order();
+        let mut traversal_order = range.collect::<SmallVec<[usize; 8]>>();
+        traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
         let mut deferred_draws = mem::take(&mut self.next_frame.deferred_draws);
         for deferred_draw_ix in traversal_order {
             let mut deferred_draw = &mut deferred_draws[deferred_draw_ix];
-            let _render_scope = self.render_contexts
+            if deferred_draw.local != local {
+                continue;
+            }
+            let _render_scope = self
+                .render_contexts
                 .enter_snapshot(deferred_draw.render_contexts.clone());
             self.element_id_stack
                 .clone_from(&deferred_draw.element_id_stack);
+            self.text_style_stack = deferred_draw.text_style_stack.clone();
             self.next_frame
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
@@ -4510,21 +4724,18 @@ impl Window {
                 self.leave_deferred_paint(entered);
             } else {
                 let range = deferred_draw.paint_range.clone();
-                self.reuse_deferred_paint(&mut deferred_draw.scroll, range, deferred_draw.groups.clone());
+                self.reuse_deferred_paint(
+                    &mut deferred_draw.scroll,
+                    range,
+                    deferred_draw.groups.clone(),
+                );
             }
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
+            deferred_draw.paint_space = Some(self.next_frame.scene.scroll.space);
             deferred_draw.groups = groups_start..self.next_frame.scene.groups.len();
         }
         self.next_frame.deferred_draws = deferred_draws;
-        self.element_id_stack.clear();
-    }
-
-    fn deferred_draw_traversal_order(&mut self) -> SmallVec<[usize; 8]> {
-        let deferred_count = self.next_frame.deferred_draws.len();
-        let mut sorted_indices = (0..deferred_count).collect::<SmallVec<[_; 8]>>();
-        sorted_indices.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
-        sorted_indices
     }
 
     pub(crate) fn prepaint_index(&self) -> PrepaintStateIndex {
@@ -4540,6 +4751,7 @@ impl Window {
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+        let landing = self.prepaint_index();
         // KaminIDE patch: the scroll nodes prepainted in the range, and where
         // they land (deferred draws keep their owner node, `scroll_deferred`).
         let owners = scroll_deferred::OwnerMap::new(&range, self);
@@ -4577,7 +4789,7 @@ impl Window {
                 .map(|(id, type_id)| (id.clone(), *type_id)),
         );
         self.text_system
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
 
         let reused_subtree = self.next_frame.dispatch_tree.reuse_subtree(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
@@ -4594,6 +4806,7 @@ impl Window {
                 [range.start.deferred_draws_index..range.end.deferred_draws_index]
                 .iter()
                 .map(|deferred_draw| DeferredDraw {
+                    local: deferred_draw.local,
                     current_view: deferred_draw.current_view,
                     parent_node: reused_subtree.refresh_node_id(deferred_draw.parent_node),
                     element_id_stack: deferred_draw.element_id_stack.clone(),
@@ -4607,6 +4820,7 @@ impl Window {
                     absolute_offset: deferred_draw.absolute_offset,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
                     paint_range: deferred_draw.paint_range.clone(),
+                    paint_space: deferred_draw.paint_space,
                     groups: deferred_draw.groups.clone(),
                     isolated: deferred_draw.isolated.clone(),
                     scroll: owners.copy(&deferred_draw.scroll),
@@ -4622,6 +4836,7 @@ impl Window {
                 isolated.insert(draw.view.entity_id());
             }
         }
+        self.carry_retained_prepaint(&range, landing..self.prepaint_index());
     }
 
     pub(crate) fn paint_index(&self) -> PaintIndex {
@@ -4635,11 +4850,13 @@ impl Window {
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
+            hit_at: self.next_frame.scene.len(),
+            hit_index: self.next_frame.scene.hits.standing(self.next_frame.scene.len()) as usize,
         }
     }
 
     /// KaminIDE patch: `reuse_paint` of everything but the scene commands.
-    pub(crate) fn reuse_paint_state(&mut self, range: &Range<PaintIndex>) {
+    pub(crate) fn reuse_paint_state(&mut self, range: &Range<PaintIndex>) -> bool {
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -4678,25 +4895,30 @@ impl Window {
         );
 
         self.text_system
-            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
+            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone())
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+        let landing = self.paint_index();
         self.reuse_paint_state(&range);
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
+        let hits = Some(range.start.hit_edge()..range.end.hit_edge());
         let landed = self.next_frame.scene.paint_operations.len();
         let from = match self.replay_source() {
             Some(source) => {
-                self.next_frame.scene.replay(scenes.clone(), source.scene());
+                self.next_frame.scene.replay_boxes(scenes.clone(), hits, source.scene());
                 source.scene().scroll.space
             }
             None => {
-                self.next_frame.scene.replay(scenes.clone(), &self.rendered_frame.scene);
+                self.next_frame.scene.replay_boxes(scenes.clone(), hits, &self.rendered_frame.scene);
                 self.rendered_frame.scene.scroll.space
             }
         };
+        let here = self.next_frame.scene.scroll.space;
+        self.land_local_deferred(&scenes, from, here, |at| landed + at - scenes.start);
         self.land_scroll_paint(scenes, landed, from);
+        self.carry_retained_paint(&range, landing..self.paint_index());
     }
 
     /// KaminIDE patch: read the host context of type `T` for this traversal.
@@ -4747,11 +4969,77 @@ impl Window {
         if let Some(text) = style.text_style() {
             self.push_text_style_ref(text);
         }
-        let _clip_scope = self.push_content_mask(style.overflow_mask_snapped(bounds, self));
-        self.with_restore(depth, |window, depth| {
+        let mask = style.overflow_mask_snapped(bounds, self);
+        let _clip_scope = self.push_content_mask(mask);
+        // KaminIDE patch: a rounded overflow clip clips the hit entries of
+        // the children by its curve (the content mask is its rectangle).
+        // Deep documents paint through this frame once per level: the clip
+        // is computed out of line and only a clipping box nests a scope.
+        let outer = mask.and_then(|_| self.rounded_overflow_hit_clip(style, bounds)).map(|clip| self.hit_clip.replace(clip));
+        // KaminIDE patch: and the pixels of the children by the same curve.
+        let curved = mask.is_some_and(|mask| self.enter_corner_clip(style, bounds, mask.bounds));
+        let result = self.with_restore(depth, |window, depth| {
             window.text_style_stack = std::mem::take(&mut depth.0);
             window.content_mask_stack.truncate(depth.1);
-        }, f).0
+        }, f).0;
+        if let Some(outer) = outer {
+            self.hit_clip = outer;
+        }
+        if curved {
+            self.leave_corner_clip();
+        }
+        result
+    }
+
+    /// KaminIDE patch: set the rounded overflow clip of a box's children,
+    /// keeping the one it replaces (`corner_clips_outer`); whether it did.
+    #[inline(never)]
+    fn enter_corner_clip(&mut self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> bool {
+        let Some(clip) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
+            return false;
+        };
+        // Its own node under the boxes' around it, at the paint node open now:
+        // a landing or a scroll step finds each box's curve by its node.
+        let curve = crate::scene::Curve::intern(clip, self.current_curve(), self.curve_level());
+        let outer = self.corner_clip.replace(curve);
+        self.corner_clips_outer.push(outer);
+        true
+    }
+
+    /// KaminIDE patch: restore the clip `enter_corner_clip` replaced.
+    #[inline(never)]
+    fn leave_corner_clip(&mut self) {
+        if let Some(outer) = self.corner_clips_outer.pop() {
+            self.corner_clip = outer;
+        }
+    }
+
+    /// KaminIDE patch: the rounded overflow clip of the children of a box
+    /// with `style` at `bounds` whose clip rectangle is `rect` (the snapped
+    /// content mask, so the curve's straight sides fall on the mask's), in
+    /// device pixels. Through a matrix that is not a scale and a translation
+    /// the curve is not a rounded rectangle on the device and only the mask
+    /// clips.
+    #[inline(never)]
+    fn rounded_overflow_corner_clip(&self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> Option<crate::CornerClip> {
+        if !matches!(self.invalidator.phase(), DrawPhase::Paint) {
+            return None;
+        }
+        let (edge, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        // The curve's rectangle is the mask's (snapped, so their straight sides
+        // meet) past what the mask alone cuts (a scrollbar's gutter, a clamp).
+        let mask = style.overflow_mask(bounds, self.rem_size())?.bounds;
+        let rect = Bounds::from_corners(
+            point(rect.left() - (mask.left() - edge.left()), rect.top() - (mask.top() - edge.top())),
+            point(rect.right() + (edge.right() - mask.right()), rect.bottom() + (edge.bottom() - mask.bottom())),
+        );
+        let scale = self.scale_factor();
+        let mut clip = crate::CornerClip { bounds: rect.scale(scale), radii_x: rx.map(|r| r * scale), radii_y: ry.map(|r| r * scale) };
+        let m = self.current_transformation();
+        if m != TransformationMatrix::unit() {
+            clip = crate::scene::affine_transform::corner_mapped(clip, &m);
+        }
+        (!clip.is_none()).then_some(clip)
     }
 
     #[inline(never)]
@@ -4762,10 +5050,17 @@ impl Window {
     /// Updates the cursor style at the platform level. This method should only be called
     /// during the paint phase of element drawing.
     pub fn set_cursor_style(&mut self, style: CursorStyle, hitbox: &Hitbox) {
+        self.set_cursor_style_of(style, hitbox, CursorClass::Element);
+    }
+
+    /// KaminIDE patch: `set_cursor_style` asked for by `class`: over the
+    /// hovered hitboxes the highest class wins (`CursorClass`).
+    pub fn set_cursor_style_of(&mut self, style: CursorStyle, hitbox: &Hitbox, class: CursorClass) {
         self.invalidator.debug_assert_paint();
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: Some(hitbox.id),
             style,
+            class,
         });
     }
 
@@ -4778,6 +5073,7 @@ impl Window {
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: None,
             style,
+            class: CursorClass::Control,
         })
     }
 
@@ -5029,6 +5325,15 @@ impl Window {
         self.with_restore(previous_opacity, |window, previous| window.element_opacity = *previous, f).0
     }
 
+    /// KaminIDE patch: paint `f` with elliptical corners: every quad it
+    /// paints takes `radii_y` (logical px; top left, top right, bottom
+    /// right, bottom left) as the vertical radii of its corners, its own
+    /// corner radii being the horizontal ones, and `style` as its border's
+    /// paints circular corners.
+    pub fn with_corner_ellipse<R>(&mut self, radii_y: Option<([Pixels; 4], u32, Option<[Hsla; 4]>)>, f: impl FnOnce(&mut Self) -> R) -> R {
+        let previous = std::mem::replace(&mut self.corner_ellipse, radii_y);
+        self.with_restore(previous, |window, previous| window.corner_ellipse = *previous, f).0
+    }
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
     /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
     /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
@@ -5426,6 +5731,7 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
         let parent_node = self.next_frame.dispatch_tree.active_node_id().unwrap();
         self.next_frame.deferred_draws.push(DeferredDraw {
+            local: false,
             current_view: self.current_view(),
             parent_node,
             element_id_stack: self.element_id_stack.clone(),
@@ -5439,6 +5745,7 @@ impl Window {
             absolute_offset,
             prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
             paint_range: PaintIndex::default()..PaintIndex::default(),
+            paint_space: None,
             groups: 0..0,
             isolated: None,
             scroll,
@@ -5577,6 +5884,7 @@ impl Window {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
             self.insert_scene_primitive(Shadow {
                 order: 0,
+                corner_clip: crate::CurveId::NONE,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(shadow_bounds),
                 content_mask,
@@ -5622,6 +5930,7 @@ impl Window {
             };
             self.insert_scene_primitive(Shadow {
                 order: 0,
+                corner_clip: crate::CurveId::NONE,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(hole),
                 content_mask,
@@ -5697,6 +6006,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let quad = Quad {
             transformation,
+            corner_clip: crate::CurveId::NONE,
             order: 0,
             bounds: quad.bounds.scale(scale_factor),
             content_mask: self.content_mask().scale(scale_factor),
@@ -5705,6 +6015,17 @@ impl Window {
             corner_radii: quad.corner_radii.scale(scale_factor),
             border_widths: quad.border_widths.scale(scale_factor),
             border_style: quad.border_style,
+            ellipse: match self.corner_ellipse {
+                Some((r, style, sides)) => crate::CornerEllipse {
+                    radii_y: r.map(|v| (v * scale_factor).0),
+                    on: 1,
+                    style,
+                    sides: u32::from(sides.is_some()),
+                    pad: 0,
+                    side_colors: sides.unwrap_or_default().map(|c| c.opacity(opacity)),
+                },
+                None => crate::CornerEllipse::default(),
+            },
         };
 
         // The strip split below restricts screen-space content masks, which
@@ -5815,6 +6136,7 @@ impl Window {
         self.insert_scene_primitive(Underline {
             order: 0,
             pad: 0,
+            corner_clip: crate::CurveId::NONE,
             bounds,
             content_mask: self.snapped_content_mask(),
             thickness: self.snap_stroke(style.thickness),
@@ -5919,6 +6241,7 @@ impl Window {
             if subpixel_rendering {
                 self.insert_scene_primitive(SubpixelSprite {
                     order: 0,
+                    corner_clip: crate::CurveId::NONE,
                     pad: 0,
                     bounds,
                     content_mask,
@@ -5929,6 +6252,7 @@ impl Window {
             } else {
                 self.insert_scene_primitive(MonochromeSprite {
                     order: 0,
+                    corner_clip: crate::CurveId::NONE,
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6007,6 +6331,7 @@ impl Window {
             let transformation = self.current_transformation();
             self.insert_scene_primitive(PolychromeSprite {
                 pattern: crate::Size::default(),
+                corner_clip: crate::CurveId::NONE,
                 transformation,
                 order: 0,
                 pad: 0,
@@ -6075,6 +6400,7 @@ impl Window {
 
         self.insert_scene_primitive(MonochromeSprite {
             order: 0,
+            corner_clip: crate::CurveId::NONE,
             pad: 0,
             bounds: final_bounds,
             content_mask,
@@ -6182,6 +6508,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -6254,6 +6581,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -6432,11 +6760,26 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let scaled = bounds.scale(scale_factor);
+        let mut scaled = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
+        let live = self.live_reach.take();
 
-        let (result, mut inner) = self.with_isolated_scene_runs(true, f);
+        // KaminIDE patch: the group's rounded corners and `clip-path` clip
+        // what its boxes are hit by; a mask image does not (css-masking-1 §5).
+        let clip = self.group_hit_clip(bounds, corner_radii, polygon, mask_clip);
+        let (result, mut inner) = self.with_hit_clip(clip, |window| window.with_isolated_scene_runs(true, f));
         inner.finish();
+        // KaminIDE patch: a live group covers its ink and every place its
+        // effect moves it to, within the clip (LiveEffect::reach).
+        if let Some(live) = live {
+            scaled = live_group::reach(&inner, &*live, scaled);
+        }
+        // In a segment capture the group keeps its entries: each segment
+        // places them with the copy of the group it shows (`freeze_segment`).
+        let hits = match inner.segment_capture {
+            Some(_) => std::rc::Rc::default(),
+            None => inner.hits.take(),
+        };
         // KaminIDE patch: подложки, поднятые из группы (`paint_backdrop_filter`
         // с `hoist`), — в объемлющую сцену; до кадра — сквозь все уровни.
         let hoisted = inner.take_backdrops();
@@ -6469,8 +6812,11 @@ impl Window {
             mask_once,
             mask_clip,
             projection: None,
+            plane: None,
             fragments: Vec::new(),
             label_dropped: false,
+            host_quad: None,
+            live: None,
         });
         self.adopt_group_runs(runs, index, base);
         // Поднятые подложки ложатся ПЕРЕД меткой группы: проход подложки
@@ -6478,6 +6824,8 @@ impl Window {
         // (фон, рамка, дети — filter-effects-2 §3 шаг 5) композитится поверх.
         self.next_frame.scene.adopt_backdrops(hoisted);
         let unbounded = self.content_mask_stack.len() == 1;
+        let label = self.next_frame.scene.paint_operations.len();
+        self.next_frame.scene.adopt_hits(&hits, label, None);
         // KaminIDE patch: a label under a scroll node is marked there (`scroll_marks`).
         self.next_frame.with_scene_node(scale_factor, |scene| scene.insert_group_surface(PaintSurface {
             order: 0,
@@ -6579,17 +6927,21 @@ impl Window {
 
         cx.layout_id_buffer.clear();
         cx.layout_id_buffer.extend(children);
+        if let Some(id) = self.solved_stub(&cx.layout_id_buffer, false) {
+            return id;
+        }
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         self.reserve_layout_nodes();
 
-        self.layout_engine.as_mut().unwrap().request_layout_refined(
+        let id = self.layout_engine.as_mut().unwrap().request_layout_refined(
             style,
             refinement,
             rem_size,
             scale_factor,
             &cx.layout_id_buffer,
-        )
+        );
+        self.solved_note(id, false)
     }
 
     /// KaminIDE patch: borrow the style so recursive elements need not move it on the stack.
@@ -6604,16 +6956,20 @@ impl Window {
 
         cx.layout_id_buffer.clear();
         cx.layout_id_buffer.extend(children);
+        if let Some(id) = self.solved_stub(&cx.layout_id_buffer, false) {
+            return id;
+        }
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         self.reserve_layout_nodes();
 
-        self.layout_engine.as_mut().unwrap().request_layout(
+        let id = self.layout_engine.as_mut().unwrap().request_layout(
             style,
             rem_size,
             scale_factor,
             &cx.layout_id_buffer,
-        )
+        );
+        self.solved_note(id, false)
     }
 
     /// KaminIDE patch: key the next measured leaf request of the frame tree.
@@ -6623,6 +6979,10 @@ impl Window {
     /// key must cover every input of the measure function. The window's rem
     /// size and scale factor are part of the key.
     pub fn set_next_layout_key(&mut self, key: u64) {
+        // A serving window claims nothing: the key would wait for a later request.
+        if self.solved_layout_serving() {
+            return;
+        }
         use std::hash::{Hash, Hasher};
         let mut hasher = collections::FxHasher::default();
         key.hash(&mut hasher);
@@ -6646,14 +7006,22 @@ impl Window {
     /// node's whole subtree has the same inputs (styles, children, keyed
     /// measurements) as then.
     pub fn layout_stamp(&mut self, id: LayoutId) -> Option<u64> {
+        // A stub has no inputs of an earlier pass (`crate::solved`).
+        if id.stub_index().is_some() {
+            return None;
+        }
         self.layout_engine
             .as_mut()
             .and_then(|engine| engine.layout_stamp(id))
     }
 
     /// KaminIDE patch: a host value attached to a layout node by
-    /// `set_layout_memo`, while the node keeps its stamp.
+    /// `set_layout_memo`, while the node keeps its stamp; a stub's is the
+    /// value the recorded node was given.
     pub fn layout_memo(&self, id: LayoutId) -> Option<std::rc::Rc<dyn std::any::Any>> {
+        if let Some(index) = id.stub_index() {
+            return self.solved_answer(index, crate::solved::Read::Memo, 0).flatten();
+        }
         self.layout_engine
             .as_ref()
             .and_then(|engine| engine.layout_memo(id))
@@ -6662,6 +7030,10 @@ impl Window {
     /// KaminIDE patch: attach a value that the host derived only from the
     /// node's subtree inputs. It is dropped when a pass does not claim the node.
     pub fn set_layout_memo(&mut self, id: LayoutId, memo: std::rc::Rc<dyn std::any::Any>) {
+        if id.stub_index().is_some() {
+            return;
+        }
+        self.solved_keep(id, crate::solved::Read::Memo, 0, &Some(memo.clone()));
         if let Some(engine) = self.layout_engine.as_mut() {
             engine.set_layout_memo(id, memo);
         }
@@ -6696,17 +7068,21 @@ impl Window {
             + 'static,
     {
         self.invalidator.debug_assert_prepaint();
+        if let Some(id) = self.solved_stub(&[], true) {
+            return id;
+        }
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.reserve_layout_nodes();
-        self.layout_engine
+        let id = self.layout_engine
             .as_mut()
             .unwrap()
             .request_measured_layout(style, rem_size, scale_factor, move |known, available, window, cx| {
                 scope.enter(window, |window| measure(known, available, window, cx))
-            })
+            });
+        self.solved_note(id, true)
     }
 
     /// То же, что `request_measured_layout`, но замер отдаёт ещё и первую
@@ -6729,18 +7105,22 @@ impl Window {
         measure: F,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        if let Some(id) = self.solved_stub(&[], true) {
+            return id;
+        }
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.reserve_layout_nodes();
         let mut measure = measure;
-        self.layout_engine
+        let id = self.layout_engine
             .as_mut()
             .unwrap()
             .request_measured_layout_with_baseline(style, rem_size, scale_factor, move |known, available, window, cx| {
                 scope.enter(window, |window| measure(known, available, window, cx))
-            })
+            });
+        self.solved_note(id, true)
     }
 
     /// KaminIDE patch: то же, но замер отдаёт ПЕРВУЮ и ПОСЛЕДНЮЮ базовые
@@ -6760,23 +7140,30 @@ impl Window {
         measure: F,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        if let Some(id) = self.solved_stub(&[], true) {
+            return id;
+        }
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.reserve_layout_nodes();
         let mut measure = measure;
-        self.layout_engine
+        let id = self.layout_engine
             .as_mut()
             .unwrap()
             .request_measured_layout_with_baselines(style, rem_size, scale_factor, move |known, available, window, cx| {
                 scope.enter(window, |window| measure(known, available, window, cx))
-            })
+            });
+        self.solved_note(id, true)
     }
 
     /// KaminIDE patch: размер узла без округления к физической точке (см.
     /// `TaffyLayoutEngine::layout_size_unrounded`).
     pub fn layout_size_unrounded(&mut self, layout_id: LayoutId) -> Size<Pixels> {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_exact(index).1;
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_ref()
@@ -6787,23 +7174,28 @@ impl Window {
     /// KaminIDE patch: the bars the last layout decided for a node whose bars layout
     /// decides (see `TaffyLayoutEngine::layout_scrollbars`).
     pub fn layout_scrollbars(&self, layout_id: LayoutId) -> Option<[bool; 2]> {
-        self.layout_engine.as_ref()?.layout_scrollbars(layout_id)
+        self.solved_read(layout_id, crate::solved::Read::Scrollbars, 0, || {
+            self.layout_engine.as_ref()?.layout_scrollbars(layout_id)
+        })
     }
 
     /// KaminIDE patch: the descendants reaching farthest along an axis in the last
-    /// layout of a node (see `TaffyLayoutEngine::overflow_reach`); diagnostics only.
+    /// layout of a node (see `TaffyLayoutEngine::overflow_reach`); diagnostics only
+    /// (none for a stub).
     pub fn layout_overflow_reach(&self, layout_id: LayoutId, vertical: bool) -> Vec<String> {
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_ref()
+            .filter(|_| layout_id.stub_index().is_none())
             .map_or_else(Vec::new, |engine| engine.overflow_reach(layout_id, vertical, scale_factor))
     }
 
     /// KaminIDE patch: a node and its ancestors' sizing styles (see
-    /// `TaffyLayoutEngine::layout_ancestry`); diagnostics only.
+    /// `TaffyLayoutEngine::layout_ancestry`); diagnostics only (none for a stub).
     pub fn layout_ancestry(&self, layout_id: LayoutId, depth: usize) -> Vec<String> {
         self.layout_engine
             .as_ref()
+            .filter(|_| layout_id.stub_index().is_none())
             .map_or_else(Vec::new, |engine| engine.layout_ancestry(layout_id, depth))
     }
 
@@ -6811,16 +7203,21 @@ impl Window {
     /// `TaffyLayoutEngine::layout_content_size_unrounded`).
     pub fn layout_content_size_unrounded(&mut self, layout_id: LayoutId) -> Size<Pixels> {
         let scale_factor = self.scale_factor();
-        self.layout_engine
-            .as_ref()
-            .unwrap()
-            .layout_content_size_unrounded(layout_id, scale_factor)
+        self.solved_read(layout_id, crate::solved::Read::ContentSize, 0, || {
+            self.layout_engine
+                .as_ref()
+                .unwrap()
+                .layout_content_size_unrounded(layout_id, scale_factor)
+        })
     }
 
     /// KaminIDE patch: начало узла в окне без округления к физической точке
     /// (см. `TaffyLayoutEngine::layout_origin_unrounded`); как `layout_bounds`,
     /// со смещением текущего элемента.
     pub fn layout_origin_unrounded(&mut self, layout_id: LayoutId) -> Point<Pixels> {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_origin(index) + self.element_offset();
+        }
         let scale_factor = self.scale_factor();
         let origin = self
             .layout_engine
@@ -6833,44 +7230,72 @@ impl Window {
     /// KaminIDE patch: охват линий элемента по физической оси из завершённого размещения Taffy.
     /// Возвращает индексы линий с 1, включая ведущие неявные дорожки.
     pub fn grid_item_lines(&self, child: LayoutId, axis: crate::Axis) -> Option<(u16, u16)> {
-        self.layout_engine.as_ref()?.grid_item_lines(child, axis)
+        self.solved_read(child, crate::solved::Read::GridItemLines, axis as u64, || {
+            self.layout_engine.as_ref()?.grid_item_lines(child, axis)
+        })
     }
 
     /// KaminIDE patch: layout parent identity, independent of physical coordinates.
     pub fn parent_layout_id(&self, child: LayoutId) -> Option<LayoutId> {
+        if let Some(index) = child.stub_index() {
+            return self.solved_parent(index);
+        }
         self.layout_engine.as_ref()?.parent_layout_id(child)
     }
 
     /// KaminIDE patch: registration identity survives neither a frame clear nor a nested engine.
     pub fn layout_tree_id(&self) -> crate::LayoutTreeId {
+        if let Some(tree) = self.solved_tree() {
+            return tree;
+        }
         self.layout_engine.as_ref().expect("layout engine during registration").layout_tree_id()
     }
 
     /// KaminIDE patch: final normal geometry excludes element/paint/transform offsets.
     pub fn final_layout(&self, id: LayoutId, tree: crate::LayoutTreeId) -> Option<crate::FinalLayout> {
-        self.layout_engine.as_ref()?.final_layout(id, tree, self.scale_factor())
+        let mut layout = self.solved_final(id, tree, crate::solved::Read::FinalLayout, 0, || {
+            self.layout_engine.as_ref()?.final_layout(id, tree, self.scale_factor())
+        })?;
+        // A stub's layout space names this frame's tree and its root stub.
+        if id.stub_index().is_some() {
+            layout.space.epoch.tree = tree;
+            layout.space.root = std::iter::successors(Some(id), |&n| self.parent_layout_id(n))
+                .last()
+                .unwrap_or(id);
+        }
+        Some(layout)
     }
 
     /// KaminIDE patch: static-position geometry from the matching performed measurement.
     pub fn final_static_position(&self, id: LayoutId, tree: crate::LayoutTreeId, key: usize) -> Option<crate::MeasuredStaticPosition> {
-        self.layout_engine.as_ref()?.final_static_position(id, tree, key, self.scale_factor())
+        self.solved_final(id, tree, crate::solved::Read::FinalStaticPosition, key as u64, || {
+            self.layout_engine.as_ref()?.final_static_position(id, tree, key, self.scale_factor())
+        })
     }
 
     /// KaminIDE patch: completed flex-line geometry, before visual translation.
     pub fn final_flex_line(&self, id: LayoutId, tree: crate::LayoutTreeId) -> Option<Bounds<Pixels>> {
-        self.layout_engine.as_ref()?.final_flex_line(id, tree, self.scale_factor())
+        self.solved_final(id, tree, crate::solved::Read::FinalFlexLine, 0, || {
+            self.layout_engine.as_ref()?.final_flex_line(id, tree, self.scale_factor())
+        })
     }
 
     /// KaminIDE patch: реальные линии родителя-flex и начало его border box.
     pub fn parent_flex_layout(&mut self, child: LayoutId) -> Option<(Point<Pixels>, crate::FlexLayout)> {
+        if let Some(index) = child.stub_index() {
+            return self.solved_parent_flex(index);
+        }
         let scale = self.scale_factor();
-        let (origin, layout) = self.layout_engine.as_mut()?.parent_flex_layout(child, scale)?;
+        let found = self.layout_engine.as_mut()?.parent_flex_layout(child, scale);
+        self.solved_keep_flex(child, found.as_ref().map(|(_, layout)| layout));
+        let (origin, layout) = found?;
         Some((origin + self.element_offset(), layout))
     }
 
     /// KaminIDE patch: select the writing-mode block axis before applying flex constraints.
     pub fn set_flex_fragmentation_axis(&mut self, id: LayoutId, axis: crate::Axis, reversed: bool) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        // A stub's layout is recorded: inputs of layout change nothing.
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_fragmentation_axis(id, axis, reversed);
         }
     }
@@ -6878,7 +7303,7 @@ impl Window {
     /// KaminIDE patch: consumed cross extent of a row flex continuation.
     pub fn set_flex_item_fragmentation_consumed(&mut self, id: LayoutId, consumed: f32) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_item_fragmentation_consumed(id, consumed, scale);
         }
     }
@@ -6886,28 +7311,28 @@ impl Window {
     /// KaminIDE patch: consumed block space before a column flex item.
     pub fn set_flex_item_fragmentation_offset(&mut self, id: LayoutId, offset: f32) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_item_fragmentation_offset(id, offset, scale);
         }
     }
 
     /// KaminIDE patch: монолит не растёт из-за внутренних разрывов.
     pub fn set_fragmentation_monolithic(&mut self, id: LayoutId, on: bool) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_fragmentation_monolithic(id, on);
         }
     }
 
     /// KaminIDE patch: flex-контейнер раскладывается в контексте фрагментации.
     pub fn set_flex_fragmentation(&mut self, id: LayoutId, on: bool) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_fragmentation(id, on);
         }
     }
 
     /// KaminIDE patch: flex-линия элемента, закреплённая до фрагментации.
     pub fn set_flex_item_fragmentation_line(&mut self, id: LayoutId, line: Option<usize>) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_item_fragmentation_line(id, line);
         }
     }
@@ -6915,7 +7340,7 @@ impl Window {
     /// KaminIDE patch: пространство, занятое фрагментацией после flex-линий.
     pub fn set_flex_line_fragmentation_growth(&mut self, id: LayoutId, growth: &[f32]) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_line_fragmentation_growth(id, growth, scale);
         }
     }
@@ -6923,7 +7348,7 @@ impl Window {
     /// KaminIDE patch: пространство, вставленное фрагментацией после дорожек сетки по оси `axis`.
     pub fn set_grid_fragmentation_growth(&mut self, id: LayoutId, axis: crate::Axis, growth: &[f32]) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_grid_fragmentation_growth(id, axis, growth, scale);
         }
     }
@@ -6936,11 +7361,15 @@ impl Window {
         &mut self,
         child: LayoutId,
     ) -> Option<(Point<Pixels>, Vec<(f32, f32)>, Vec<(f32, f32)>)> {
+        if let Some(index) = child.stub_index() {
+            let parent = self.solved_parent(index)?;
+            return self.solved_tracks(index, parent, crate::solved::Read::ParentGridTracks);
+        }
         let scale_factor = self.scale_factor();
-        let ((x, y), cols, rows) = self
-            .layout_engine
-            .as_mut()?
-            .parent_grid_tracks(child, scale_factor)?;
+        let found = self.layout_engine.as_mut()?.parent_grid_tracks(child, scale_factor);
+        let tracks = found.as_ref().map(|(_, cols, rows)| (cols.clone(), rows.clone()));
+        self.solved_keep(child, crate::solved::Read::ParentGridTracks, 0, &tracks);
+        let ((x, y), cols, rows) = found?;
         Some((point(Pixels(x), Pixels(y)) + self.element_offset(), cols, rows))
     }
 
@@ -6950,11 +7379,14 @@ impl Window {
         &mut self,
         grid: LayoutId,
     ) -> Option<(Point<Pixels>, Vec<(f32, f32)>, Vec<(f32, f32)>)> {
+        if let Some(index) = grid.stub_index() {
+            return self.solved_tracks(index, grid, crate::solved::Read::GridTracks);
+        }
         let scale_factor = self.scale_factor();
-        let ((x, y), cols, rows) = self
-            .layout_engine
-            .as_mut()?
-            .grid_tracks(grid, scale_factor)?;
+        let found = self.layout_engine.as_mut()?.grid_tracks(grid, scale_factor);
+        let tracks = found.as_ref().map(|(_, cols, rows)| (cols.clone(), rows.clone()));
+        self.solved_keep(grid, crate::solved::Read::GridTracks, 0, &tracks);
+        let ((x, y), cols, rows) = found?;
         Some((point(Pixels(x), Pixels(y)) + self.element_offset(), cols, rows))
     }
 
@@ -6970,16 +7402,24 @@ impl Window {
         cx: &mut App,
     ) {
         self.invalidator.debug_assert_prepaint();
+        // A stub tree is laid out already: its geometry is recorded.
+        if self.solved_compute(layout_id) {
+            return;
+        }
 
         let mut layout_engine = self.layout_engine.take().unwrap();
         layout_engine.compute_layout(layout_id, available_space, self, cx);
         self.layout_engine = Some(layout_engine);
+        self.solved_computed(layout_id);
     }
 
     /// KaminIDE patch: дробное абсолютное место корня отдельного дерева
     /// (см. `TaffyLayoutEngine::set_root_origin`); готовить такой элемент
     /// надо с нулевым смещением — его границы уже абсолютные.
     pub fn set_layout_root_origin(&mut self, layout_id: LayoutId, origin: Point<Pixels>) {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_place(index, origin, true);
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_mut()
@@ -6991,6 +7431,9 @@ impl Window {
     /// Its containing-block geometry and intrinsic size remain unchanged.
     /// Prepaint it with zero element offset after this call.
     pub fn set_layout_placed_origin(&mut self, layout_id: LayoutId, origin: Point<Pixels>) {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_place(index, origin, false);
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_mut()
@@ -7008,15 +7451,25 @@ impl Window {
         width: Pixels,
     ) -> bool {
         let scale_factor = self.scale_factor();
-        self.layout_engine
+        let args = ((index as u64) << 32) | u64::from(width.0.to_bits());
+        if let Some(stub) = parent.stub_index() {
+            return self.solved_answer(stub, crate::solved::Read::CapChild, args).unwrap_or(false);
+        }
+        let capped = self
+            .layout_engine
             .as_mut()
             .unwrap()
-            .cap_child_outer_width(parent, index, width, scale_factor)
+            .cap_child_outer_width(parent, index, width, scale_factor);
+        self.solved_keep(parent, crate::solved::Read::CapChild, args, &capped);
+        capped
     }
 
     /// KaminIDE patch: смещение узла от родителя и его размер без округления
     /// к точке устройства (см. `TaffyLayoutEngine::layout_exact`).
     pub fn layout_exact(&mut self, layout_id: LayoutId) -> (Point<Pixels>, Size<Pixels>) {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_exact(index);
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_ref()
@@ -7032,12 +7485,15 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let scale_factor = self.scale_factor();
-        let mut bounds = self
-            .layout_engine
-            .as_mut()
-            .unwrap()
-            .layout_bounds(layout_id, scale_factor)
-            .map(Into::into);
+        let mut bounds = match layout_id.stub_index() {
+            Some(index) => self.solved_bounds(index),
+            None => self
+                .layout_engine
+                .as_mut()
+                .unwrap()
+                .layout_bounds(layout_id, scale_factor),
+        }
+        .map(Into::into);
         let offset = if self.exact_element_offset_depth > 0 {
             self.element_offset()
         } else {
@@ -7390,6 +7846,7 @@ impl Window {
         // replay through their scroll nodes (`retained_scrolled`).
         let wheel = matches!(event, PlatformInput::ScrollWheel(_));
         let hovers_before = self.hover_notifies;
+        let host_before = self.host_refreshes;
         // Track input modality for focus-visible styling and hover suppression.
         // Hover is suppressed during keyboard modality so that keyboard navigation
         // doesn't show hover highlights on the item under the mouse cursor.
@@ -7549,7 +8006,10 @@ impl Window {
         // itself (`layer_hover_changes`). An input that changes nothing (a pointer
         // move over content without hover styles) keeps every retained record.
         let invalidated = self.invalidator.update_count().wrapping_sub(update_count_before);
-        if !wheel && invalidated > self.hover_notifies.wrapping_sub(hovers_before) {
+        // Host properties leave elements unchanged; other refreshes still invalidate them.
+        let host_only = self.hover_notifies.wrapping_sub(hovers_before)
+            .wrapping_add(self.host_refreshes.wrapping_sub(host_before));
+        if !wheel && invalidated > host_only {
             self.interaction_epoch = self.interaction_epoch.wrapping_add(1);
         }
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
@@ -8274,8 +8734,11 @@ impl Window {
     }
 
     fn focus_node_id_in_rendered_frame(&self, focus_id: Option<FocusId>) -> DispatchNodeId {
-        focus_id
-            .and_then(|focus_id| {
+        // KaminIDE patch: the fallback before the bare root (`focus_fallback`).
+        [focus_id, self.focus_fallback]
+            .into_iter()
+            .flatten()
+            .find_map(|focus_id| {
                 self.rendered_frame
                     .dispatch_tree
                     .focusable_node_id(focus_id)
@@ -9746,8 +10209,12 @@ impl Window {
             engine.heap_report(sink);
         }
         self.text_system.heap_report(sink);
+        self.natural_images.heap_report(sink);
     }
 }
+
+#[cfg(all(test, feature = "profiler"))]
+mod frame_demand_tests;
 
 #[cfg(test)]
 mod tests {
@@ -9821,10 +10288,17 @@ mod tests {
             (Some(Instant::now()), FrameRequestSource::LocalSchedule),
             (None, FrameRequestSource::NativeCallback),
         ] {
+            let input_at = Instant::now();
+            journal::record_input(journal::InputTiming {
+                kind: "test",
+                start: input_at,
+                end: input_at,
+                caused_invalidation: false,
+            });
             platform_window.simulate_frame_request(RequestFrameOptions {
                 signal_at,
                 signal_source: source,
-                require_presentation: true,
+                require_presentation: false,
                 ..Default::default()
             });
             let entries = collector.collect_unseen().entries;
@@ -9854,6 +10328,18 @@ mod tests {
                 .expect("completed no-render boundary");
             assert!(signal_index < skip_index);
         }
+        platform_window.simulate_frame_request(RequestFrameOptions {
+            require_presentation: false,
+            ..Default::default()
+        });
+        let entries = collector.collect_unseen().entries;
+        assert!(entries.iter().any(|entry| matches!(
+            entry, ForegroundJournalEntry::PlatformSignal(signal)
+                if signal.window_id == window.window_id()
+        )));
+        assert!(!entries.iter().any(|entry| matches!(
+            entry, ForegroundJournalEntry::Boundary(IntervalBoundary::FrameSkipped(_))
+        )), "an idle request must not seal an empty interval");
     }
 
     #[cfg(feature = "profiler")]

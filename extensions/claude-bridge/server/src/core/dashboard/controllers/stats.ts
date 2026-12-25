@@ -1,102 +1,42 @@
-// ============================================================================
-// Dashboard stats & request log endpoints — powered by OTel telemetry store
-// ============================================================================
+// Dashboard usage statistics endpoints
 
-import type { Context, Hono } from 'hono'
-import fsp from 'node:fs/promises'
-import { issueJsonlDownload, jsonlAttachment, jsonlExportCaller, JsonlExportBusy } from '../jsonl-download'
-import path from 'path'
-import {
-  getTokenUsageSummary,
-  getCostSummary,
-  getMetricsSummary,
-  queryEvents,
-  getEventById,
-  deleteEventById,
-  clearOtelDataForUser,
-} from '../../telemetry/store'
-import { parseDeleteFilter, parseListQuery, toRequestLogEntry } from './request-log'
-import { getUserTimeSeries } from '../../stats/database/aggregates'
-import { clearAll, deleteRequestsByFilter } from '../../stats/database/crud'
+import type { Hono } from 'hono'
 import { getAllSessions } from '../../pty/session-manager'
-import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
-import { engineClause, nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
-import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
+import { getUserTimeSeries } from '../../stats/database/aggregates'
 import type { CardData } from '../../stats/database/cards-overview'
-import { warnLog } from '../../logging'
-import { forgetDigest } from '../../engine/transcript-digest'
+import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
+import { rollupReady, rollupRevision } from '../../stats/database/rollup-source'
+import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-window'
+import { parseEngineFilter } from '../../stats/engine-filter'
+import { apiUserName, denyApiToken } from '../authz'
+import { registerErrorStatsRoutes } from './error-stats'
+import { registerHistoryDeleteRoutes } from './history-delete'
+import { registerSessionDeleteRoute } from './session-delete'
+import { registerSessionJsonlRoutes } from './session-jsonl'
+import { registerSessionListRoute } from './session-list'
+import { rollupBuilding, sweepThrottled } from './stats-freshness'
+import { userUsage } from './user-usage'
 
-/** Resolve the owning user_name for a sessionId (session_tokens is the
- *  authoritative owner map). Returns undefined if unknown. */
-async function sessionOwner(sessionId: string): Promise<string | undefined> {
-  const { getDb } = await import('../../stats/database/lifecycle')
-  const db = await getDb()
-  const row = (
-    await db.runAndReadAll(`SELECT user_name FROM session_tokens WHERE session_id = ? LIMIT 1`, [sessionId])
-  ).getRowObjects()[0] as { user_name?: string } | undefined
-  return row?.user_name
-}
-
-// In-memory cache for the Usage chart timeseries — see /timeseries
-// handler. Key = `${period}|${days}`, TTL ~30s. Avoids re-running the
-// DuckDB scan on every dashboard refresh.
-const timeseriesCache: Map<string, { at: number; data: unknown }> = new Map()
-
-// Same idea for /stats/overview — with many users each panel mount fired
-// 4 DuckDB scans; concurrent dashboards saturated the connection pool and
-// the panel sat on "Loading…" forever. Key = range|token|agg|tz.
-const overviewCache: Map<string, { at: number; data: unknown }> = new Map()
-const OVERVIEW_CACHE_TTL_MS = 30_000
-const OVERVIEW_CACHE_MAX = 128
-
-/** Bounded insert: keys carry the rollup revision, so old ones go stale. */
-function cachePut(cache: Map<string, { at: number; data: unknown }>, key: string, data: unknown): void {
-  cache.delete(key)
-  cache.set(key, { at: Date.now(), data })
-  while (cache.size > OVERVIEW_CACHE_MAX) cache.delete(cache.keys().next().value!)
-}
+// Coalesce concurrent cold reads and bound both caches, including arbitrary
+// chart ranges. After 30 seconds wait for a new result on these routes.
+const dashboardCache = { max: 128, maxStaleMs: 0, ttlMs: 30_000 }
+const timeseriesCache = createRevisionCache<Awaited<ReturnType<typeof getUserTimeSeries>>>(dashboardCache)
+const overviewCache = createRevisionCache<Record<string, unknown>>(dashboardCache)
 
 // Batched user cards: served stale-while-revalidate across rollup revisions.
-const cardsCache = createRevisionCache<Record<string, CardData>>({ max: OVERVIEW_CACHE_MAX, maxStaleMs: 60_000 })
+const cardsCache = createRevisionCache<Record<string, CardData>>({ max: dashboardCache.max, maxStaleMs: 60_000 })
 
 /** Bench/test hook: drop cached overview answers. */
 export function clearOverviewCache(): void {
-  overviewCache.clear()
   clearRevisionCaches()
 }
 
-// Request-triggered catch-up sweeps used to run on EVERY stats request.
-// The background sweeper already runs every 5 min — throttle the extra
-// per-request kick so a burst of dashboard opens can't stack sweeps on
-// top of the heavy scans they're waiting for.
-let lastRequestSweepAt = 0
-function sweepThrottled(sweepAll: () => Promise<unknown>): void {
-  const now = Date.now()
-  if (now - lastRequestSweepAt < 60_000) return
-  lastRequestSweepAt = now
-  sweepAll().catch((error) => {
-    warnLog('dashboard catch-up sweep failed', { error: String(error) })
-  })
-}
-
-/** Build progress while the one-time rollup build runs, else null. Until then
- *  stats readers answer with this status instead of scanning raw events. */
-async function rollupBuilding() {
-  const { rollupBuildStatus } = await import('../../stats/database/rollup')
-  const s = rollupBuildStatus()
-  return s.ready ? null : s
-}
-
 export function registerStatsRoutes(api: Hono): void {
-  // GET /api/dashboard/stats -- OTel-based statistics. Admin-only: returns every
+  // GET /api/dashboard/stats -- usage from the stats rollup. Admin-only: returns every
   // user's session cwd (absolute paths) + per-user token/model breakdown.
   api.get('/api/dashboard/stats', async (c) => {
     const denied = denyApiToken(c)
     if (denied) return denied
-    const tokenUsage = await getTokenUsageSummary()
-    const cost = await getCostSummary()
-    const metrics = await getMetricsSummary()
-
     // Build session summary from PTY session manager
     const ptySessions = getAllSessions()
     const sessions = ptySessions.map((s) => ({
@@ -110,153 +50,25 @@ export function registerStatsRoutes(api: Hono): void {
       inputCount: s.inputCount,
     }))
 
-    // Compute aggregated totals compatible with the ExtendedStats shape
-    const totalInput = tokenUsage.total.input + tokenUsage.total.cacheRead + tokenUsage.total.cacheCreation
-    const totalOutput = tokenUsage.total.output
-
-    // Build per-user token maps in the shape the frontend expects
-    const userTokens: Record<string, { input: number; output: number }> = {}
-    const userModelTokens: Record<
-      string,
-      Record<
-        string,
-        {
-          input: number
-          output: number
-          cacheRead: number
-          cacheWrite: number
-        }
-      >
-    > = {}
-
-    for (const [user, entry] of Object.entries(tokenUsage.byUser)) {
-      userTokens[user] = {
-        input: entry.input + entry.cacheRead + entry.cacheCreation,
-        output: entry.output,
-      }
-    }
-
-    // Build per-user per-model tokens from cost summary + token usage
-    for (const [model, entry] of Object.entries(tokenUsage.byModel)) {
-      // Associate model tokens with each user that has usage
-      for (const [user] of Object.entries(tokenUsage.byUser)) {
-        if (!userModelTokens[user]) userModelTokens[user] = {}
-        userModelTokens[user]![model] = {
-          input: entry.input,
-          output: entry.output,
-          cacheRead: entry.cacheRead,
-          cacheWrite: entry.cacheCreation,
-        }
-      }
-    }
-
-    // Build per-user request counts from metrics
-    const userRequests: Record<string, number> = {}
-    for (const [user] of Object.entries(tokenUsage.byUser)) {
-      userRequests[user] = 1 // at least 1 request if they have token usage
-    }
+    const { getDb } = await import('../../stats/database/lifecycle')
+    const { errors, ...usage } = await userUsage(await getDb())
 
     return c.json({
       // Base Stats fields
-      requests: metrics.totalEvents,
-      errors: 0,
+      requests: Object.values(usage.userRequests).reduce((sum, n) => sum + n, 0),
+      errors,
       webSearches: 0,
       startedAt: new Date().toISOString(),
       lastRequestAt: null,
       lastResponse: null,
 
       // ExtendedStats fields
-      userRequests,
-      userTokens,
-      userModelTokens,
+      ...usage,
       requestLog: [],
       lastRequestTimes: {},
 
-      // OTel-specific data
-      tokenUsage,
-      cost,
-      metrics,
       sessions,
     })
-  })
-
-  // GET /api/dashboard/requests -- recent OTel events
-  api.get('/api/dashboard/requests', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    // Смещение и фильтры раньше молча игнорировались, и запрошенная страница
-    // подменялась первой. Непосильный для набора OTel фильтр теперь отвергается
-    // с причиной, а не исполняется наполовину (INC-2026-0016).
-    const parsed = parseListQuery({
-      limit: c.req.query('limit'),
-      offset: c.req.query('offset'),
-      userName: c.req.query('userName'),
-      status: c.req.query('status'),
-      endpoint: c.req.query('endpoint'),
-    })
-    if (!parsed.ok) return c.json({ error: parsed.error }, 400)
-    const events = await queryEvents(parsed.value)
-    return c.json(events.map(toRequestLogEntry))
-  })
-
-  // DELETE /api/dashboard/requests -- clear ALL history (requests + OTel) for
-  // every user. Admin-only destructive op.
-  api.delete('/api/dashboard/requests', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    // One transaction over requests + OTel: all cleared or none.
-    await clearAll()
-    return c.json({ ok: true })
-  })
-
-  // DELETE /api/dashboard/requests/filter -- delete by filter. A per-user token
-  // may only clear its OWN userName; admin may target anyone.
-  api.delete('/api/dashboard/requests/filter', async (c) => {
-    // Здесь и была потеря данных: фильтр «пользователь + ошибки» сужал только
-    // устаревшую таблицу, а затем стирал ВСЕ события и метрики пользователя.
-    // Набор OTel статус отдельным полем не хранит, поэтому такой фильтр
-    // отвергается — молча проигнорированный фильтр в запросе на УДАЛЕНИЕ и
-    // есть потеря данных (INC-2026-0016).
-    const parsed = parseDeleteFilter({
-      userName: c.req.query('userName'),
-      status: c.req.query('status'),
-      endpoint: c.req.query('endpoint'),
-    })
-    if (!parsed.ok) return c.json({ error: parsed.error }, 400)
-    const { userName } = parsed.value
-    const denied = denyForeignUser(c, userName)
-    if (denied) return denied
-    const legacy = await deleteRequestsByFilter({ userName })
-    const otel = await clearOtelDataForUser(userName)
-    // Счёт описывает то, что действительно удалено, по каждому набору.
-    return c.json({ ok: true, deleted: legacy + otel.events, events: otel.events, metrics: otel.metrics, legacy })
-  })
-
-  // GET /api/dashboard/requests/:id -- single event detail
-  api.get('/api/dashboard/requests/:id', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const idParam = c.req.param('id')
-    const numericId = parseInt(idParam, 10)
-    if (isNaN(numericId)) return c.json({ error: 'Invalid ID' }, 400)
-
-    const event = await getEventById(numericId)
-    if (!event) return c.json({ error: 'Request not found' }, 404)
-
-    return c.json(toRequestLogEntry(event))
-  })
-
-  // DELETE /api/dashboard/requests/:id -- delete a single request
-  api.delete('/api/dashboard/requests/:id', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied // was unguarded: cross-user row delete
-    // Удаляем из ТОГО ЖЕ набора, который отдаёт подробность выше. Раньше
-    // удаление ходило в устаревшую таблицу `requests`, и один идентификатор
-    // обозначал в двух API разные записи: GET отвечал 200, DELETE — 404.
-    const numericId = parseInt(c.req.param('id'), 10)
-    if (isNaN(numericId)) return c.json({ error: 'Invalid ID' }, 400)
-    const ok = await deleteEventById(numericId)
-    return ok ? c.json({ ok: true }) : c.json({ error: 'Not found' }, 404)
   })
 
   // GET /api/dashboard/stats/timeseries -- user usage over time
@@ -269,18 +81,13 @@ export function registerStatsRoutes(api: Hono): void {
   api.get('/api/dashboard/stats/timeseries', async (c) => {
     const denied = denyApiToken(c)
     if (denied) return denied
-    const { sweepAll } = await import('../../stats/jsonl-sweeper')
-    sweepThrottled(sweepAll)
+    sweepThrottled()
     const period = (c.req.query('period') || 'day') as 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
     const days = parseInt(c.req.query('days') || '0', 10)
     const engine = parseEngineFilter(c.req.query('engine'))
-    const cacheKey = `${period}|${days}|${engine ?? ''}`
-    const cached = timeseriesCache.get(cacheKey)
-    const now = Date.now()
-    if (cached && now - cached.at < 30_000) return c.json(cached.data)
-    const data = await getUserTimeSeries(period, days, engine)
-    timeseriesCache.set(cacheKey, { at: now, data })
-    return c.json(data)
+    const key = JSON.stringify([period, days, engine])
+    const hit = await timeseriesCache.get(key, '', () => getUserTimeSeries(period, days, engine))
+    return c.json(hit.data)
   })
 
   // GET /api/dashboard/stats/overview?range=all|30d|7d&token=<userName>
@@ -303,40 +110,32 @@ export function registerStatsRoutes(api: Hono): void {
   //   effectiveInputTokens = input + cache_read + cache_write  (no output)
   api.get('/api/dashboard/stats/overview', async (c) => {
     const { getDb } = await import('../../stats/database/lifecycle')
-    const { sweepAll } = await import('../../stats/jsonl-sweeper')
-    sweepThrottled(sweepAll)
-    const building = await rollupBuilding()
+    sweepThrottled()
+    const building = rollupBuilding()
     if (building) {
       c.header('Retry-After', '5')
       return c.json({ error: `Statistics are being prepared (${building.pct}%)`, building }, 503)
     }
 
-    const db = await getDb()
     const range = (c.req.query('range') || 'all') as 'all' | '30d' | '7d'
     // API-token callers are pinned to their own userName by the auth
     // middleware; admin/session callers may pass ?token to slice by user.
-    const apiUserName = (c as any).get('apiUserName') as string | undefined
-    const tokenId = apiUserName || c.req.query('token') || null
+    const ownName = apiUserName(c)
+    const tokenId = ownName || c.req.query('token') || null
     const compact = c.req.query('agg') === 'hm'
     // JS getTimezoneOffset() semantics: UTC − local, minutes. Clamped to
     // the real-world range so the interpolated INTERVAL stays a plain int.
     const tzRaw = parseInt(c.req.query('tz') || '0', 10)
-    const tzOffsetMin = Math.max(-840, Math.min(840, Number.isFinite(tzRaw) ? tzRaw : 0))
+    const tzOffsetMin = zoneOffset(Number.isFinite(tzRaw) ? tzRaw : 0)
     const engine = parseEngineFilter(c.req.query('engine'))
     // Keyed by the rollup revision: a refresh of any session invalidates it.
-    const { rollupRevision } = await import('../../stats/database/rollup')
-    const cacheKey = `${rollupRevision()}|${range}|${tokenId ?? ''}|${compact ? 'hm' : 'v1'}|${tzOffsetMin}|${engine ?? ''}`
-    const cachedOverview = overviewCache.get(cacheKey)
-    if (cachedOverview && Date.now() - cachedOverview.at < OVERVIEW_CACHE_TTL_MS) {
-      return c.json(cachedOverview.data)
-    }
-
-    // Read model over the incremental rollup (stats-queries.ts) — same
-    // formulas as the former raw jsonl_events scans.
-    const { legacyOverview } = await import('../../stats/database/stats-queries')
-    const payload = await legacyOverview(db, { range, tokenId, compact, tzOffsetMin, engine })
-    cachePut(overviewCache, cacheKey, payload)
-    return c.json(payload)
+    const { legacyOverview, rangeStart } = await import('../../stats/database/stats-queries')
+    const now = Date.now()
+    const key = JSON.stringify([rollupRevision(), range, rangeStart(range, now), tokenId, compact, tzOffsetMin, engine])
+    const hit = await overviewCache.get(key, '', async () =>
+      legacyOverview(await getDb(), { range, tokenId, compact, tzOffsetMin, engine, now }),
+    )
+    return c.json(hit.data)
   })
 
   // GET /api/dashboard/stats/users-overview?range=&tz=<IANA>&tzOffset=<min>&subject=<user|*>&rev=
@@ -348,7 +147,7 @@ export function registerStatsRoutes(api: Hono): void {
   // when nothing changed the answer is `{ unchanged: true }` and the page
   // keeps its state without re-rendering.
   api.get('/api/dashboard/stats/users-overview', async (c) => {
-    const apiUser = (c as any).get('apiUserName') as string | undefined
+    const apiUser = apiUserName(c)
     const subjectRaw = c.req.query('subject') || null
     // A per-user token may only see its own card.
     const subject = apiUser ?? subjectRaw
@@ -356,311 +155,27 @@ export function registerStatsRoutes(api: Hono): void {
       'all' | '30d' | '7d'
     const tz = c.req.query('tz') || null
     const tzOffsetMin = parseInt(c.req.query('tzOffset') || '0', 10) || 0
-    const { rollupRevision, rollupReady } = await import('../../stats/database/rollup')
     const { getDb } = await import('../../stats/database/lifecycle')
     const { cardsOverview } = await import('../../stats/database/cards-overview')
     const engine = parseEngineFilter(c.req.query('engine'))
     const ready = rollupReady()
-    const building = await rollupBuilding()
+    const building = rollupBuilding()
     if (building) return c.json({ revision: rollupRevision(), ready, range, building })
+    const query = { range, tz, tzOffsetMin, subject, engine, now: Date.now() }
+    const zone = cardZone(query)
+    const window = cardWindow(range, query.now, zone)
     const hit = await cardsCache.get(
-      `${range}|${tz ?? tzOffsetMin}|${subject ?? ''}|${engine ?? ''}`,
-      rollupRevision(),
-      async () => cardsOverview(await getDb(), { range, tz, tzOffsetMin, subject, engine }),
+      JSON.stringify([range, zone, subject, engine, window]),
+      rollupRevision() + '.' + window,
+      async () => cardsOverview(await getDb(), query),
     )
     if (c.req.query('rev') === hit.revision) return c.json({ unchanged: true, revision: hit.revision })
     return c.json({ revision: hit.revision, ready, range, cards: hit.data })
   })
 
-  // ── GET /api/dashboard/tokens/:tokenId/sessions
-  //    Per-token sessions list — JOINed against session_tokens.deleted=0
-  //    so the list stays consistent with the Sessions counter on the
-  //    overview endpoint and with the client's savedSessions sidebar.
-  //    Each row carries enough metadata to render a card: human title
-  //    (CLI's `summary` entry, or first user message), counts of user /
-  //    assistant / compact (summary) entries, total tokens, model.
-  //    Served from the per-session rollup level (stats_session_live, looked
-  //    up by its `u` index), newest first. `limit` + `before` (the previous
-  //    page's last `lastActivityAt`) page the list; `total` is the full count.
-  api.get('/api/dashboard/tokens/:tokenId/sessions', async (c) => {
-    const denied = denyForeignSubject(c, c.req.param('tokenId'))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const { sweepAll } = await import('../../stats/jsonl-sweeper')
-    sweepThrottled(sweepAll)
-    const tokenId = c.req.param('tokenId')
-    const building = await rollupBuilding()
-    if (building) return c.json({ tokenId, sessions: [], total: 0, building })
-    const db = await getDb()
-    const limitRaw = parseInt(c.req.query('limit') || '0', 10)
-    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 5000) : 0
-    const before = c.req.query('before') || null
-    // Live PTY sessions hold the real cwd in memory — use them as a
-    // fallback for historical session_tokens rows that pre-date the
-    // `cwd` column migration.
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const liveCwdByConvId = new Map<string, string>()
-    for (const ps of getAllSessions()) {
-      if (ps.cliConversationId && ps.cwd) liveCwdByConvId.set(ps.cliConversationId, ps.cwd)
-    }
-    const { userSessionsPage } = await import('../../stats/database/stats-queries')
-    const { rows, total } = await userSessionsPage(db, tokenId, { limit, before, engine })
-
-    // All metadata (title, compact_boundaries, last_context,
-    // pre_boundary_snapshots, context_tokens) is persisted in
-    // session_tokens by the sweeper as JSONL is read incrementally.
-    // Endpoint is PURE SQL — no file IO at request time. Download
-    // endpoint (`/sessions/:id/jsonl`) handles missing-file 404 itself.
-
-    function folderFromPath(filePath: string | null): string | null {
-      if (!filePath) return null
-      const slug = path.basename(path.dirname(filePath))
-      const uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
-      const matches = slug.match(uuidRe) ?? []
-      if (matches.length === 0) return null
-      const idx = slug.indexOf(matches[0]!) + matches[0]!.length
-      let tail = slug.slice(idx).replace(/^-/, '')
-      if (matches.length >= 2) {
-        const sessionUuid = matches[matches.length - 1]!
-        const sIdx = tail.indexOf(sessionUuid)
-        if (sIdx >= 0) tail = tail.slice(0, sIdx).replace(/-+$/, '')
-      }
-      return tail || null
-    }
-
-    const sessions = rows.map((r) => ({
-      sessionId: r.session_id,
-      title: r.session_title,
-      folder: r.session_cwd || liveCwdByConvId.get(r.session_id) || folderFromPath(r.file_path),
-      startedAt: r.started_at,
-      lastActivityAt: r.last_activity_at,
-      engines: String(r.engines ?? 'claude')
-        .split(',')
-        .filter(Boolean)
-        .sort(),
-      userMessages: Number(r.user_messages ?? 0),
-      assistantMessages: Number(r.assistant_messages ?? 0),
-      compactCount: Number(r.session_compact_boundaries ?? 0),
-      inTokens: Number(r.in_tokens ?? 0),
-      cacheReadTokens: Number(r.cache_read_tokens ?? 0),
-      cacheWriteTokens: Number(r.cache_write_tokens ?? 0),
-      outTokens: Number(r.out_tokens ?? 0),
-      contextTokens: Number(r.session_context_tokens ?? r.session_last_context ?? 0),
-      model: r.model,
-      jsonlPath: r.file_path,
-      // We optimistically claim availability when the offset table has
-      // a path entry. If the file was rm'd externally, the download
-      // endpoint returns 404 — UI will gracefully handle that.
-      jsonlAvailable: !!r.file_path,
-    }))
-    const last = rows.at(-1)
-    const next = limit && rows.length === limit && last ? `${last.last_activity_at}|${last.session_id}` : null
-    return c.json({ tokenId, sessions, total, next })
-  })
-
-  // Preserve the authenticated fetch API, now with a bounded byte stream.
-  const jsonlPath = async (c: Context, sessionId: string): Promise<string | Response> => {
-    const denied = denyForeignUser(c, await sessionOwner(sessionId))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const row = (
-      await db.runAndReadAll(`SELECT file_path FROM jsonl_offsets WHERE file_path LIKE '%/' || ? || '.jsonl' LIMIT 1`, [
-        sessionId,
-      ])
-    ).getRowObjects()[0] as { file_path: string } | undefined
-    return row?.file_path ?? c.json({ error: 'JSONL not available — file deleted' }, 404)
-  }
-  const attachment = async (c: Context, requireGrant: boolean) => {
-    const sessionId = c.req.param('sessionId')!
-    if (requireGrant && c.get('jsonlDownloadSession') !== sessionId)
-      return c.json({ error: 'Download authorization required' }, 401)
-    // Ownership is rechecked when the one-use grant is consumed, not only issued.
-    const resolved = await jsonlPath(c, sessionId)
-    if (resolved instanceof Response) return resolved
-    try {
-      return await jsonlAttachment(
-        resolved,
-        sessionId,
-        c.get('jsonlExportCaller') ?? jsonlExportCaller(c),
-        c.req.raw.signal,
-      )
-    } catch (error) {
-      if (error instanceof JsonlExportBusy) return c.json({ error: error.message }, 429)
-      warnLog('dashboard JSONL export failed', { error: String(error) })
-      return c.json({ error: 'JSONL not available — file deleted or unreadable' }, 404)
-    }
-  }
-  api.get('/api/dashboard/sessions/:sessionId/jsonl', (c) => attachment(c, false))
-  api.get('/api/dashboard/sessions/:sessionId/jsonl-download', (c) => attachment(c, true))
-  api.post('/api/dashboard/sessions/:sessionId/jsonl-download', async (c) => {
-    const sessionId = c.req.param('sessionId')
-    const resolved = await jsonlPath(c, sessionId)
-    if (resolved instanceof Response) return resolved
-    try {
-      if (!(await fsp.stat(resolved)).isFile()) throw new Error('not a file')
-    } catch (error) {
-      warnLog('dashboard JSONL download unavailable', { error: String(error) })
-      return c.json({ error: 'JSONL not available — file deleted' }, 404)
-    }
-    const url = issueJsonlDownload(c, sessionId)
-    if (!url) return c.json({ error: 'Export busy; try again shortly' }, 429)
-    c.header('Cache-Control', 'no-store')
-    return c.json({ url })
-  })
-
-  // ── DELETE /api/dashboard/sessions/:sessionId?rmFile=1
-  //    Soft-delete the session (drops it from Stats grid, sessions list,
-  //    and Sessions counter without losing jsonl_events history). With
-  //    `?rmFile=1` also unlinks the underlying JSONL file from disk.
-  api.delete('/api/dashboard/sessions/:sessionId', async (c) => {
-    const sessionId = c.req.param('sessionId')
-    const denied = denyForeignUser(c, await sessionOwner(sessionId))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const fs = await import('fs')
-    const db = await getDb()
-    const rmFile = c.req.query('rmFile') === '1'
-
-    // DuckDB run() doesn't return row counts — count first to detect
-    // whether the soft-delete actually flipped anything.
-    const beforeRow = (
-      await db.runAndReadAll(`SELECT COUNT(*) AS n FROM session_tokens WHERE session_id = ? AND deleted = 0`, [
-        sessionId,
-      ])
-    ).getRowObjects()[0] as { n: bigint | number } | undefined
-    const matched = Number(beforeRow?.n ?? 0)
-    if (matched > 0) {
-      const { writeSessionToken } = await import('../../stats/database/session-owners')
-      // The sweeper may be healing this very row — one writer at a time (write-lock.ts).
-      await writeSessionToken(db, sessionId, () =>
-        db.run(`UPDATE session_tokens SET deleted = 1 WHERE session_id = ?`, [sessionId]),
-      )
-      // The rollup carries the live owner: refresh this session at every level now.
-      const { markRollupSessionsDirty, drainRollup } = await import('../../stats/database/rollup')
-      await markRollupSessionsDirty(db, [sessionId])
-      await drainRollup()
-    }
-
-    let fileRemoved = false
-    if (rmFile) {
-      const row = (
-        await db.runAndReadAll(
-          `SELECT file_path FROM jsonl_offsets WHERE file_path LIKE '%/' || ? || '.jsonl' LIMIT 1`,
-          [sessionId],
-        )
-      ).getRowObjects()[0] as { file_path: string } | undefined
-      if (row?.file_path && fs.existsSync(row.file_path)) {
-        try {
-          fs.unlinkSync(row.file_path)
-          forgetDigest(row.file_path)
-          fileRemoved = true
-        } catch (error) {
-          warnLog('dashboard JSONL removal failed', { error: String(error) })
-        }
-      }
-    }
-    return c.json({ ok: true, softDeleted: matched > 0, fileRemoved })
-  })
-
-  // ── GET /api/dashboard/errors/count — total + last 24h count
-  api.get('/api/dashboard/errors/count', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const since = new Date(Date.now() - 86_400_000).toISOString()
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const row = (
-      await db.runAndReadAll(
-        `SELECT
-         COUNT(*) AS total,
-         SUM(CASE WHEN timestamp >= ? THEN 1 ELSE 0 END) AS last24h,
-         MAX(timestamp) AS last_at,
-         SUM(CASE WHEN COALESCE(engine, 'claude') = 'codex' THEN 1 ELSE 0 END) AS codex
-       FROM api_errors WHERE TRUE${nullableEngineClause('engine', engine)}`,
-        [since],
-      )
-    ).getRowObjects()[0] as any
-    return c.json({
-      total: Number(row?.total ?? 0),
-      last24h: Number(row?.last24h ?? 0),
-      lastAt: row?.last_at ?? null,
-      byEngine: { claude: Number(row?.total ?? 0) - Number(row?.codex ?? 0), codex: Number(row?.codex ?? 0) },
-    })
-  })
-
-  // ── GET /api/dashboard/errors/timeseries?period=hour|day&days=N
-  // Returns per-period error counts for the chart in the errors modal.
-  // Same shape as /stats/timeseries but no per-user split — just count
-  // bucketed by UTC hour/day so the client can re-bucket into local TZ.
-  api.get('/api/dashboard/errors/timeseries', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const period = (c.req.query('period') || 'day') as 'hour' | 'day'
-    const days = parseInt(c.req.query('days') || '7', 10)
-    const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString()
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const groupCol =
-      period === 'hour'
-        ? `strftime(timestamp::TIMESTAMP, '%Y-%m-%d') || ' ' || strftime(timestamp::TIMESTAMP, '%H')`
-        : `strftime(timestamp::TIMESTAMP, '%Y-%m-%d')`
-    const rows = (
-      await db.runAndReadAll(
-        `SELECT ${groupCol} AS period, COUNT(*) AS cnt,
-        SUM(CASE WHEN error_type = 'ConnectionRefused' THEN 1 ELSE 0 END) AS connection_refused,
-        SUM(CASE WHEN error_type LIKE '%timeout%' OR error_type LIKE '%Timeout%' THEN 1 ELSE 0 END) AS timeouts,
-        SUM(CASE WHEN error_type IN ('429') OR error_type LIKE '%rate%' THEN 1 ELSE 0 END) AS rate_limited
-       FROM api_errors
-       WHERE timestamp >= ?${nullableEngineClause('engine', engine)}
-       GROUP BY period
-       ORDER BY period ASC`,
-        [sinceIso],
-      )
-    ).getRowObjects() as any[]
-    return c.json(
-      rows.map((r) => ({
-        period: String(r.period),
-        count: Number(r.cnt ?? 0),
-        connectionRefused: Number(r.connection_refused ?? 0),
-        timeouts: Number(r.timeouts ?? 0),
-        rateLimited: Number(r.rate_limited ?? 0),
-      })),
-    )
-  })
-
-  // ── GET /api/dashboard/errors/recent?limit=50 — most recent errors
-  api.get('/api/dashboard/errors/recent', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const db = await getDb()
-    const limit = Math.min(500, parseInt(c.req.query('limit') || '50', 10))
-    const engine = parseEngineFilter(c.req.query('engine'))
-    const rows = (
-      await db.runAndReadAll(
-        `SELECT timestamp, session_id, user_name, error_type, url, attempt, max_attempts, retry_ms, raw,
-         COALESCE(engine, 'claude') AS engine
-       FROM api_errors WHERE TRUE${nullableEngineClause('engine', engine)}
-       ORDER BY timestamp DESC LIMIT ?`,
-        [limit],
-      )
-    ).getRowObjects() as any[]
-    return c.json(
-      rows.map((r) => ({
-        timestamp: String(r.timestamp),
-        sessionId: r.session_id,
-        userName: r.user_name,
-        engine: r.engine,
-        errorType: r.error_type,
-        url: r.url,
-        attempt: Number(r.attempt ?? 0),
-        maxAttempts: Number(r.max_attempts ?? 0),
-        retryMs: Number(r.retry_ms ?? 0),
-        raw: r.raw,
-      })),
-    )
-  })
+  registerHistoryDeleteRoutes(api)
+  registerSessionListRoute(api)
+  registerSessionJsonlRoutes(api)
+  registerSessionDeleteRoute(api)
+  registerErrorStatsRoutes(api)
 }

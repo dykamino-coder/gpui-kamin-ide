@@ -46,6 +46,8 @@ impl TraversalState {
         let mut elements = self.elements.borrow_mut();
         elements.retain(|a| !dropped.contains(a));
         elements.extend_from_slice(built);
+        drop(elements);
+        self.prune_keys();
     }
 
     /// Leave the subtree walks of one edit with the document's records as

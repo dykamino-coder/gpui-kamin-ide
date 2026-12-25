@@ -1,8 +1,7 @@
 //! Инфо-элемент статус-бара: глиф, метка, тон, тултип.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -28,8 +27,8 @@ pub(crate) fn item(
     let hover_bg = tint(rgba(p.bg_surface), 0.6);
     // `.item:hover { color: text-primary }` (0,2,0) перебивает `.ok`/`.warn`:
     // на ховере И глиф, И подпись уходят в `--text-primary`. Собственный
-    // `.hover().text_color()` до дочерних элементов не доходит (замерено
-    // ревью ц.20) — красим через группу.
+    // `.hover().text_color()` до дочерних элементов не доходит (замерено)
+    // — красим через группу.
     let group = SharedString::from(format!("sb-{tip}"));
     let hover_fg = rgba(p.text_primary);
     let mut el = div()
@@ -67,18 +66,13 @@ pub(crate) fn item(
     );
     let clickable = on_click.is_some();
     if let Some(cb) = on_click {
-        el = el
-            .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                cx.stop_propagation();
-                cb();
-            });
+        el = el.cursor_pointer().on_press(move |_, _| cb());
     }
     // `tabIndex={-1}` (`StatusBar.tsx:154`, комментарий оригинала прямо
     // говорит: «keeps them out of the tab order — no no-op activation»).
     // Мы чеканили таб-стоп ВСЕМ, включая «N failed», «N off», UTF-8 и EOL —
     // и сами себе противоречили: `contrib()` некликабельный элемент из
-    // таб-порядка исключает (ревью ц.25)
+    // таб-порядка исключает
     if !clickable {
         return el.into_any_element();
     }

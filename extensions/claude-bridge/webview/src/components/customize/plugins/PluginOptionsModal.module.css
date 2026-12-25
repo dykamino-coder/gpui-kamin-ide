@@ -59,7 +59,7 @@
   padding: 30px 18px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-style: italic;
 }
 
@@ -76,7 +76,7 @@
 }
 
 .keyName {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-primary);
   font-weight: 500;
   display: flex;
@@ -89,7 +89,7 @@
 }
 
 .desc {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   line-height: 1.3;
 }
@@ -100,7 +100,7 @@
   border-radius: var(--radius-xs);
   padding: 8px 10px;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   outline: none;
   font-family: inherit;
 }
@@ -113,7 +113,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -134,7 +134,7 @@
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .cancelBtn:hover:not(:disabled) { background: var(--bg-surface); }
@@ -146,7 +146,7 @@
   background: var(--accent-action);
   color: var(--accent-action-fg);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 

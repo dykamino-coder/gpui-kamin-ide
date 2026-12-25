@@ -50,7 +50,7 @@ export async function checkConsoleScroll({ step, web, probe, rpc, report }) {
   // A single Windows ConPTY burst can repaint only the last screen. The
   // existing streamed fixture emits a numbered line at each time interval.
   await step("write-numbered-normal-lines", async () => {
-    const { value } = await web("return window.bridgeCmd.send('/fake-stream 80 80 native-scroll')");
+    const { value } = await web("return window.bridgeCmd.send('/fake-stream 80 80 native-scroll', window.bridgeCmd.state().activeTabId)");
     assert.equal(value, tab);
   });
   let bottomState;

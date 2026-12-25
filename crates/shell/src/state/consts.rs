@@ -1,10 +1,18 @@
 //! Числа и имена, общие для всего корневого вида: шрифт, лимиты, debounce.
 //!
-//! Значения перенесены как есть (`plan/100-refactor-250.md`); рядом с каждым
+//! Рядом с каждым
 //! — место в оригинале, откуда оно взято.
 
 /// Шрифт интерфейса.
 pub const UI_FONT: &str = "Bricolage Grotesque";
+
+/// Шрифт корня окна и слоя оверлеев, цифры одной ширины.
+pub(crate) fn ui_font() -> gpui::Font {
+    gpui::Font {
+        features: gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])),
+        ..gpui::font(UI_FONT)
+    }
+}
 
 /// Лимит файл-табов (как оригинал): 13-й выталкивает самый старый чистый.
 pub(crate) const MAX_EDITOR_TABS: usize = 12;

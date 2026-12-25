@@ -25,7 +25,7 @@ fn items(last: u32, hover: &str) -> String {
         })
         .collect();
     format!(
-        "<!doctype html><html><head><style>body{{margin:0;line-height:20px}} \
+        "<!doctype html><html><head><style>body{{margin:0;line-height:20px}} p{{margin:0}} \
          .item{{padding:2px;border:1px solid #333}} \
          .h{{display:inline-block;width:200px;background:#eee}} {hover} \
          [data-x]{{height:{last}px}}</style></head>\
@@ -132,6 +132,7 @@ fn the_pointer_moving_over_hover_boxes_shows_their_hover(cx: &mut TestAppContext
         ("leaves", AWAY),
     ];
     let fresh: Vec<_> = steps.iter().map(|(_, p)| fresh(cx, &html, *p)).collect();
+    assert_ne!(fresh[0], fresh[2], "the fixture hovers a box");
     let (view, vcx) = open(cx, &items(20, HOVER));
     frame(vcx);
     update(&view, vcx, &html);
@@ -145,4 +146,42 @@ fn the_pointer_moving_over_hover_boxes_shows_their_hover(cx: &mut TestAppContext
             "the pointer {step}: the frame differs from a fresh one"
         );
     }
+}
+
+/// The scene after the pointer goes to `pointer` and the root scrolls by one
+/// item, in the order `scroll_first` says, two frames later.
+fn scrolled(
+    cx: &mut TestAppContext,
+    html: &str,
+    pointer: Point<Pixels>,
+    scroll_first: bool,
+) -> Vec<String> {
+    let (view, vcx) = open(cx, html);
+    frame(vcx);
+    let scroll = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| view.update(cx, |v, _| v.doc.set_root_scroll_offset((0., 26.))));
+        frame(vcx);
+    };
+    if scroll_first {
+        scroll(vcx);
+    }
+    vcx.simulate_mouse_move(pointer, None, Modifiers::default());
+    frame(vcx);
+    if !scroll_first {
+        scroll(vcx);
+    }
+    frame(vcx);
+    scene(vcx)
+}
+
+/// A scroll under a still pointer hovers the box that comes under it, as a
+/// move there would: the frame equals the one that scrolled first.
+#[gpui::test]
+fn a_scroll_under_a_still_pointer_moves_the_hover(cx: &mut TestAppContext) {
+    let html = items(600, HOVER);
+    let before = scrolled(cx, &html, hover_box(4), true);
+    let after = scrolled(cx, &html, hover_box(4), false);
+    same(&after, &before, "the hover after the scroll");
+    let away = scrolled(cx, &html, AWAY, false);
+    assert_ne!(after, away, "the fixture hovers a box");
 }

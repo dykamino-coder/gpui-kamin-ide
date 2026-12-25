@@ -7,11 +7,13 @@ import { coreToolCases, coreToolEvidence } from './core-tool-evidence.mjs'
 test('reviewed core tool cases match independently maintained supported handler bindings', async () => {
   const tools = JSON.parse(await readFile(new URL('../capabilities/tool.json', import.meta.url)))
   const handlers = JSON.parse(await readFile(new URL('../capabilities/handler.json', import.meta.url)))
-  for (const [tool, [handler]] of Object.entries(coreToolCases)) {
+  for (const [tool, [handler, , ...helpers]] of Object.entries(coreToolCases)) {
     const row = tools.find(row => row.id === `tool:${tool}`)
     assert.equal(row?.status, 'supported-in-browser-host')
     assert.equal(row.handler, handler)
-    assert.equal(handlers.find(row => row.id === `handler:${handler}`)?.status, 'supported-in-browser-host')
+    for (const name of [handler, ...helpers]) {
+      assert.equal(handlers.find(row => row.id === 'handler:' + name)?.status, 'supported-in-browser-host')
+    }
   }
 })
 
@@ -37,7 +39,7 @@ test('collector waits for assertions and emits only fixed reviewed fields', asyn
   release(); await pending
   for (const tool of Object.keys(coreToolCases).filter(tool => tool !== 'Read')) await evidence.prove(tool, () => {})
   const checks = evidence.finish()
-  assert.equal(checks.length, 22)
+  assert.equal(checks.length, 36)
   assert.equal(new Set(checks.map(check => check.id)).size, checks.length)
   assert.ok(checks.every(check => check.status === 'PASS' && check.assertion.length > 20))
   checks[0].status = 'FAIL'

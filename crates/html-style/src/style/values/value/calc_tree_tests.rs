@@ -38,7 +38,7 @@ fn bases_arrive_in_separate_steps() {
 }
 
 #[test]
-fn deferred_trees_check_types_and_reject_percentages() {
+fn deferred_trees_check_types() {
     let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
     let vcx = doc.values();
     for raw in [
@@ -46,8 +46,6 @@ fn deferred_trees_check_types_and_reject_percentages() {
         "clamp(1px, 2vw)",
         "max(1em, 1deg)",
         "min(1em * 1vw, 2px)",
-        // A percentage basis is known only to layout.
-        "min(300px, 50%)",
     ] {
         assert_eq!(Len::parse(raw, vcx), None, "{raw}");
     }
@@ -75,4 +73,38 @@ fn line_and_glyph_terms_resolve_with_their_bases() {
         glyphs.resolve_math(vcx, |s| s.fold_line(20.0)),
         Len::Px(40.0)
     );
+}
+
+#[test]
+fn a_percentage_keeps_the_tree_until_the_basis_is_known() {
+    let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
+    let vcx = doc.values();
+    // css-values-4 §10.10: `max(24px, 50% - 630px)` cannot be simplified
+    // before layout knows what 50% is.
+    let tree = Len::parse("max(24px, 50% - 630px)", vcx).unwrap();
+    assert!(matches!(tree, Len::Math(_)));
+    let font = crate::style::computed::FontCx::FALLBACK;
+    assert_eq!(tree.to_px(Some(2000.0), font, vcx), Some(370.0));
+    assert_eq!(tree.to_px(Some(800.0), font, vcx), Some(24.0));
+    assert_eq!(tree.to_px(None, font, vcx), None);
+    use gpui::CalcExpr;
+    let expr = tree.math_evaluator(vcx, |_| false).unwrap();
+    assert_eq!((expr.eval(2000.0), expr.eval(800.0)), (370.0, 24.0));
+    // Equal expressions are the same expression, with one hash.
+    let again = Len::parse("max(24px, 50% - 630px)", vcx).unwrap();
+    let again = again.math_evaluator(vcx, |_| false).unwrap();
+    assert!(again.same(&expr) && again.hash64() == expr.hash64());
+    // Nested in calc, with font units folded first.
+    let nested = Len::parse("calc(1em + clamp(10px, 10%, 30px))", vcx).unwrap();
+    let nested = nested
+        .math_evaluator(vcx, |s| s.fold_font(16.0, || [0.0; 4]))
+        .unwrap();
+    assert!(!nested.same(&expr));
+    assert_eq!(
+        (nested.eval(50.0), nested.eval(200.0), nested.eval(1000.0)),
+        (26.0, 36.0, 46.0)
+    );
+    // A tree without a percentage has no layout evaluator.
+    let viewport = Len::parse("min(3em, 8vw)", vcx).unwrap();
+    assert!(viewport.math_evaluator(vcx, |_| false).is_none());
 }

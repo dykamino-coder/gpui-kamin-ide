@@ -4,26 +4,52 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::{CzEvent, EdEvent, TreeEvent};
+use crate::events::{CzEvent, EdEvent, TreeEvent};
+use crate::file_names::norm_path;
 use crate::host_link::{self, ShellEvent};
 use crate::root::RootView;
-use crate::state::fs_ops::fs_paste;
+use crate::state::fs_ops::{fs_paste, report_failure};
 use gpui::Context;
 
 impl RootView {
+    /// Copy или Cut: пути уходят в буфер ОС, у себя помним, вырезаны ли они.
+    fn take_files(&mut self, paths: Vec<String>, is_cut: bool) {
+        match crate::os_clipboard::write_files(&paths) {
+            Ok(()) => self.fs_clipboard = Some((paths, is_cut)),
+            Err(error) => {
+                let first = paths.first().map_or("", String::as_str);
+                report_failure(&self.tx, "put on the clipboard", first, &error);
+            }
+        }
+    }
+
+    /// Копия или перенос файлов в папку: в фоне, с undo на каждый путь.
+    fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            for src in sources {
+                match fs_paste(&src, &target_dir, is_cut) {
+                    Ok(dst) => {
+                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                            crate::host_link::FsUndo::Paste {
+                                dst: dst.display().to_string(),
+                                cut_src: is_cut.then_some(src),
+                            },
+                        )));
+                    }
+                    Err(e) => {
+                        let what = if is_cut { "move" } else { "copy" };
+                        report_failure(&tx, what, &src, &e.to_string());
+                    }
+                }
+            }
+            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
+        });
+    }
+
     /// Дерево файлов: декорации (git-бейджи и цвета), метаданные узлов.
     pub(crate) fn apply_tree_decorations(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
-            ShellEvent::Tree(TreeEvent::ShowMoreDir(dir)) => {
-                // Оригинал: childCap += TREE_CHILD_STEP (не «раскрыть всё»)
-                self.tree_mut(cx, |tree| {
-                    let cap = tree
-                        .child_cap
-                        .entry(dir)
-                        .or_insert(crate::ui::file_list::DIR_RENDER_CAP);
-                    *cap += crate::ui::file_list::DIR_RENDER_STEP;
-                });
-            }
             ShellEvent::Tree(TreeEvent::DecoSet(batch)) => {
                 let batch: Vec<_> = batch.into_iter().collect();
                 self.tree_mut(cx, |tree| {
@@ -65,7 +91,6 @@ impl RootView {
                 self.tree_mut(cx, |tree| tree.indexing = indexing);
             }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
-                // `applyClickSelection` (`file-selection.ts:26-47`)
                 if ctrl {
                     // Ctrl/Cmd — тоггл; кликнутый путь становится якорем
                     self.tree_mut(cx, |tree| {
@@ -99,87 +124,21 @@ impl RootView {
                     });
                 }
             }
-            ShellEvent::Ed(EdEvent::FsCut(paths)) => {
-                // Дублируем в OS-клипборд (CF_HDROP) — вставится в Проводнике
-                let _ = crate::os_clipboard::write_files(&paths);
-                self.fs_clipboard = Some((paths, true));
-            }
-            ShellEvent::Ed(EdEvent::FsCopy(paths)) => {
-                let _ = crate::os_clipboard::write_files(&paths);
-                self.fs_clipboard = Some((paths, false));
-            }
+            ShellEvent::Ed(EdEvent::FsCut(paths)) => self.take_files(paths, true),
+            ShellEvent::Ed(EdEvent::FsCopy(paths)) => self.take_files(paths, false),
             ShellEvent::Ed(EdEvent::FsPaste(target_dir)) => {
-                // Внутренний буфер пуст → пробуем CF_HDROP из Проводника
-                if self.fs_clipboard.is_none() {
-                    let os_files = crate::os_clipboard::read_files();
-                    if !os_files.is_empty() {
-                        let tx = self.tx.clone();
-                        std::thread::spawn(move || {
-                            for src in os_files {
-                                match fs_paste(&src, &target_dir, false) {
-                                    Ok(dst) => {
-                                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
-                                            crate::host_link::FsUndo::Paste {
-                                                dst: dst.display().to_string(),
-                                                cut_src: None,
-                                            },
-                                        )));
-                                    }
-                                    Err(e) => {
-                                        eprintln!("paste (os) failed: {e}");
-                                        let _ = tx.try_send(ShellEvent::Toast(
-                                            crate::ui::toasts::Toast {
-                                                id: format!("paste-{src}"),
-                                                severity: "error".into(),
-                                                title: None,
-                                                message: format!("Вставка не удалась: {e}"),
-                                                actions: Vec::new(),
-                                                duration_ms: None,
-                                                sticky: false,
-                                            },
-                                        ));
-                                    }
-                                }
-                            }
-                            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
-                        });
-                        return;
-                    }
-                }
-                if let Some((srcs, is_cut)) = self.fs_clipboard.clone() {
-                    if is_cut {
-                        self.fs_clipboard = None; // cut одноразовый
-                    }
-                    let tx = self.tx.clone();
-                    std::thread::spawn(move || {
-                        for src in srcs {
-                            match fs_paste(&src, &target_dir, is_cut) {
-                                Ok(dst) => {
-                                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
-                                        crate::host_link::FsUndo::Paste {
-                                            dst: dst.display().to_string(),
-                                            cut_src: is_cut.then_some(src),
-                                        },
-                                    )));
-                                }
-                                Err(e) => {
-                                    eprintln!("paste failed: {e}");
-                                    let _ =
-                                        tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                                            id: format!("paste2-{src}"),
-                                            severity: "error".into(),
-                                            title: None,
-                                            message: format!("Вставка не удалась: {e}"),
-                                            actions: Vec::new(),
-                                            duration_ms: None,
-                                            sticky: false,
-                                        }));
-                                }
-                            }
-                        }
-                        let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
-                    });
-                } else {
+                // Буфер ОС — источник правды: Copy и Cut дерева кладут пути и
+                // туда. Свой буфер помнит только, что те же пути вырезаны.
+                let os_files = crate::os_clipboard::read_files();
+                let own = self.fs_clipboard.take_if(|(paths, _)| {
+                    os_files.is_empty()
+                        || paths
+                            .iter()
+                            .map(|p| norm_path(p))
+                            .eq(os_files.iter().map(|p| norm_path(p)))
+                });
+                let (sources, is_cut) = own.unwrap_or((os_files, false));
+                if sources.is_empty() {
                     let _ = self
                         .tx
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
@@ -191,47 +150,21 @@ impl RootView {
                             duration_ms: None,
                             sticky: false,
                         }));
+                    return;
                 }
+                if !is_cut {
+                    self.fs_clipboard = Some((sources.clone(), false)); // cut одноразовый
+                }
+                self.put_files(sources, target_dir, is_cut);
             }
             ShellEvent::Ed(EdEvent::FsDropMove { dest, paths, copy }) => {
-                // Drop на папку (plan/99 п.34): свой драг = MOVE, внешний из
-                // ОС = COPY. fs_paste: rename/копия + cross-device фолбэк +
-                // guard «папку в саму себя». MOVE в СВОЙ каталог — no-op
-                // (без него dst==src уходил в ветку «name copy»).
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    for src in paths {
-                        let same_dir = std::path::Path::new(&src)
-                            .parent()
-                            .is_some_and(|par| par == std::path::Path::new(&dest));
-                        if !copy && (same_dir || src == dest) {
-                            continue;
-                        }
-                        match fs_paste(&src, &dest, !copy) {
-                            Ok(dst) => {
-                                let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
-                                    crate::host_link::FsUndo::Paste {
-                                        dst: dst.display().to_string(),
-                                        cut_src: (!copy).then_some(src),
-                                    },
-                                )));
-                            }
-                            Err(e) => {
-                                eprintln!("drop-move failed: {e}");
-                                let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                                    id: format!("dropmove-{src}"),
-                                    severity: "error".into(),
-                                    title: None,
-                                    message: format!("Перемещение не удалось: {e}"),
-                                    actions: Vec::new(),
-                                    duration_ms: None,
-                                    sticky: false,
-                                }));
-                            }
-                        }
-                    }
-                    let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
-                });
+                // Drop на папку: свой драг = MOVE, внешний из ОС = COPY.
+                // MOVE в СВОЙ каталог — no-op.
+                let moved = |src: &String| {
+                    copy || *src != dest
+                        && std::path::Path::new(src).parent() != Some(std::path::Path::new(&dest))
+                };
+                self.put_files(paths.into_iter().filter(moved).collect(), dest, !copy);
             }
             ShellEvent::Cz(CzEvent::ToggleProblemsFile(uri)) => {
                 if !self.problems_collapsed.remove(&uri) {
@@ -256,11 +189,10 @@ impl RootView {
                 self.trees.entry(view).or_default().meta = meta;
             }
             ShellEvent::Tree(TreeEvent::TreeChanged(view)) => {
-                // Рефреш от провайдера: перечитываем корень и все раскрытые
-                // уровни (оригинал перемонтирует TreeLevel по version).
+                // Перечитываем корень и раскрытые уровни после смены провайдера.
                 if let Some(st) = self.trees.get(&view) {
                     // Старое содержимое остаётся на экране до прихода нового —
-                    // оригинал не сбрасывает состояние уровня (ревью ц.7)
+                    // оригинал не сбрасывает состояние уровня
                     let parents: Vec<String> = st.levels.keys().cloned().collect();
                     for parent in parents {
                         host_link::request_tree_children(self.tx.clone(), view.clone(), parent);

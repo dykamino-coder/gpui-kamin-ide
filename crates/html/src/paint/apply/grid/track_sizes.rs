@@ -5,9 +5,12 @@ use super::*;
 /// Дорожка сетки в терминах GPUI. Нижняя грань всегда `min-content`: без неё
 /// колонка на узкой панели схлопывается в ноль и содержимое обрезается.
 /// Одна грань дорожки.
-fn bound(t: &Track) -> gpui::GridTrack {
+fn bound(t: &Track, vcx: ValueCx<'_>) -> gpui::GridTrack {
     match t {
         Track::Px(v) => gpui::GridTrack::Pixels(px(*v)),
+        // A calc sum or a math function: layout resolves it with the grid's
+        // size, as every other `<length-percentage>`.
+        Track::Len(l) => gpui::GridTrack::Length(crate::paint::apply::len_to_gpui(*l, vcx)),
         Track::Auto => gpui::GridTrack::Auto,
         Track::MinContent => gpui::GridTrack::MinContent,
         Track::MaxContent => gpui::GridTrack::MaxContent,
@@ -28,17 +31,19 @@ fn bound(t: &Track) -> gpui::GridTrack {
 /// с Chrome: колонка 120px выходила 200). Исключение — доля свободного места:
 /// `1fr` в CSS и есть `minmax(auto, 1fr)`, иначе она схлопывается под
 /// содержимым.
-pub(super) fn track(t: &TrackSize) -> gpui::GridTrack {
+pub(super) fn track(t: &TrackSize, vcx: ValueCx<'_>) -> gpui::GridTrack {
     match t {
-        TrackSize::MinMax(lo, hi) => gpui::GridTrack::MinMax(Box::new((bound(lo), bound(hi)))),
+        TrackSize::MinMax(lo, hi) => {
+            gpui::GridTrack::MinMax(Box::new((bound(lo, vcx), bound(hi, vcx))))
+        }
         TrackSize::Single(Track::Fr(f)) => gpui::GridTrack::MinMax(Box::new((
             gpui::GridTrack::Auto,
             gpui::GridTrack::Fraction(*f),
         ))),
-        TrackSize::Single(one) => bound(one),
+        TrackSize::Single(one) => bound(one, vcx),
         TrackSize::AutoRepeat { fit, tracks } => gpui::GridTrack::AutoRepeat {
             fit: *fit,
-            tracks: tracks.iter().map(track).collect(),
+            tracks: tracks.iter().map(|t| track(t, vcx)).collect(),
         },
     }
 }

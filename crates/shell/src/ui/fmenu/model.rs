@@ -1,27 +1,12 @@
 //! Модель файлового меню: пункты, вклады расширений, гейт when.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-/// `nameError` оригинала (`signals/file-context-menu.ts:57-63`) — тексты
-/// ошибок дословные; гоняется на каждый ввод prompt-модалки.
-pub fn name_error(v: &str) -> Option<&'static str> {
-    let t = v.trim();
-    if t.is_empty() {
-        return Some("Name required");
-    }
-    if t.contains('/') || t.contains('\\') {
-        return Some("Name cannot contain path separators");
-    }
-    if t == ".." || t == "." {
-        return Some("Invalid name");
-    }
-    None
-}
 /// Открытое меню: узел + позиция; open_in — развёрнут ли «Open In ▸».
 #[derive(Clone)]
 pub struct FileMenu {
     pub path: String,
     pub is_dir: bool,
+    /// The folder of the project: no Cut, Rename or Delete.
+    pub is_root: bool,
     pub x: f32,
     pub y: f32,
     pub open_in: bool,
@@ -70,10 +55,4 @@ pub(crate) fn group_key(g: &str) -> (String, i64) {
     )
 }
 /// Имя файла из пути (для seed переименования).
-pub(crate) fn base_name(path: &str) -> String {
-    path.replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_string()
-}
+pub(crate) use crate::file_names::base_name;

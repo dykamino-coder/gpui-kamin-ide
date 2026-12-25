@@ -3,19 +3,21 @@
 // host-service RPC the child needs, and pushes mirror deltas. Exposes `invoke`
 // so the renderer-facing method table routes calls into the child, plus a
 // `ready` promise the boot sequence waits on.
-import { type ChildProcess, execFile, fork } from "node:child_process"
+import { type ChildProcess, fork } from "node:child_process"
+import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { EnvCollectionSnapshot, HostFs, IndexedFileRef, WatchEvent } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
-import { RpcEndpoint } from "../rpc.js"
+import { RpcEndpoint, RpcPeerDisconnectedError } from "../rpc.js"
 import { dropEnvCollection, syncEnvCollection } from "../services/env-collection.js"
+import { serveBroadcast } from "./broadcast.js"
 import {
   CHILD_INVOKE, CHILD_READY,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostEnvOp, type HostFsOp, type HostSessionOp,
-  HOST_BROADCAST, HOST_ENV, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
+  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_ENV, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 
@@ -26,19 +28,18 @@ import {
 // eslint-disable-next-line no-magic-numbers -- the ladder of ms delays IS the schedule
 const RESPAWN_BACKOFF_MS = [200, 1000, 5000, 15_000]
 const RESPAWN_GIVE_UP = 6
+/** One card for the state of the extension host: a newer one replaces it. */
+const HOST_NOTICE = "exthost-state"
 
 /** Kill an exthost child AND its descendants (the language servers extensions
  *  fork — gopls, rust-analyzer, volar…). Without this, a crash-respawn stacks a
  *  fresh generation of LS processes on top of the orphaned old ones (up to
  *  RESPAWN_GIVE_UP generations, each hundreds of MB); the app-level Job Object
- *  only reaps them on full exit. Best-effort + fire-and-forget. */
-function killProcessTree(pid: number | undefined): void {
-  if (!pid) return
-  if (process.platform === "win32") {
-    try { execFile("taskkill", ["/F", "/T", "/PID", String(pid)], { windowsHide: true }, () => { /* ignore */ }) } catch { /* ignore */ }
-  } else {
-    try { process.kill(-pid, "SIGKILL") } catch { try { process.kill(pid, "SIGKILL") } catch { /* gone */ } }
-  }
+ *  only reaps them on full exit. Fire-and-forget through the shared tree end.
+ *  It takes the child, not its pid: the pid of an exited child may already
+ *  belong to another program, and only the child tells that it has exited. */
+function killProcessTree(root: ChildProcess | null): void {
+  if (root) void endProcessTree(root)
 }
 
 export interface ParentDeps {
@@ -46,7 +47,7 @@ export interface ParentDeps {
   builtinDir: string
   userExtDir: string
   /** ws.broadcast — host→renderer fire-and-forget. */
-  broadcast: (channel: string, payload: unknown) => void
+  broadcast: (channel: string, payload: unknown) => unknown
   /** ws.request — host→renderer request/response. */
   request: <T>(method: string, ...params: unknown[]) => Promise<T>
   fs: HostFs
@@ -59,7 +60,7 @@ export interface ParentDeps {
     onActiveChange: (fn: (s: KaminSession | null) => void) => void
     create: (projectId?: string, name?: string) => KaminSession
     setActive: (id: string) => void
-    update: (id: string, patch: { name?: string; metadata?: Record<string, unknown> }) => KaminSession | null
+    update: (id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }) => KaminSession | null
     delete: (id: string) => void
   }
   watch: { subscribe: (fn: (events: readonly WatchEvent[]) => void) => void }
@@ -73,9 +74,16 @@ export interface ExtHostHandle {
 
 function childPort(child: ChildProcess): MessagePortLike {
   return {
-    // Guard `connected`: a send after the child died (crash → respawn window)
-    // would otherwise emit an IPC 'error' event that, unhandled, crashes US.
-    post: (frame) => { if (child.connected) child.send(frame) },
+    // A send after the child died (crash → respawn window) must not surface as
+    // an unhandled IPC 'error' event, and the call that sent it must not wait.
+    post: (frame, refused) => {
+      if (!child.connected) { refused?.(new RpcPeerDisconnectedError("extension host is not running")); return }
+      child.send(frame, (error) => {
+        if (!error) return
+        console.error("exthost child: ipc error", error.message)
+        refused?.(error)
+      })
+    },
     onFrame: (fn) => {
       child.on("message", (m: unknown) => {
         if (!isRpcFrame(m)) return
@@ -181,7 +189,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     switch (op) {
       case "create": return deps.sessions.create(a[0] as string | undefined, a[1] as string | undefined)
       case "setActive": deps.sessions.setActive(a[0] as string); return
-      case "update": return deps.sessions.update(a[0] as string, a[1] as { name?: string; metadata?: Record<string, unknown> })
+      case "update": return deps.sessions.update(a[0] as string, a[1] as { name?: string; pinned?: boolean; metadata?: Record<string, unknown> })
       case "delete": deps.sessions.delete(a[0] as string); return
       default: throw new Error(`exthost bridge: unknown session op "${String(op)}"`)
     }
@@ -200,10 +208,11 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     ep.handle(HOST_SESSION, (op, ...a) => onSession(op as HostSessionOp, a))
     ep.handle(HOST_ENV, (op, ...a) => { onEnv(op as HostEnvOp, a) })
     ep.handle(HOST_REQUEST_RENDERER, (method, params) => deps.request(method as string, ...(params as unknown[])))
+    serveBroadcast(ep, deps.broadcast)
     ep.onEvent((channel, payload) => {
       if (channel === HOST_BROADCAST) {
         const b = payload as { channel: string; payload: unknown }
-        deps.broadcast(b.channel, b.payload)
+        if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
       } else if (channel === CHILD_READY) {
         respawnAttempts = 0 // a clean activation clears the crash-loop backoff
         // A RE-ready (after a crash) means the child's mirror/registry restarted
@@ -271,21 +280,23 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       ready = false // next generation must re-signal CHILD_READY before invokes fire
       // Reap any language servers this generation forked before respawning, so
       // crash-loops don't stack generations of gopls/rust-analyzer.
-      killProcessTree(proc.pid)
+      killProcessTree(proc)
       if (disposed) return
       respawnAttempts += 1
       if (respawnAttempts > RESPAWN_GIVE_UP) {
         failReadyWaiters("extension host disabled") // no child is coming — fail waiters now
         deps.broadcast("kamin:notification:show", {
-          severity: "error", title: "Extension host disabled",
+          id: HOST_NOTICE, severity: "error", title: "Extension host disabled",
           message: "The extension host crashed repeatedly and was not restarted. Reload the window to retry.",
           timestamp: Date.now(),
         })
         return
       }
       deps.broadcast("kamin:notification:show", {
-        severity: "error", title: "Extension host restarted",
-        message: `The extension host process exited (code ${String(code)}) and was restarted.`,
+        id: HOST_NOTICE, severity: "error", title: "Extension host restarted",
+        message: childGeneration === 1
+          ? `The extension host process exited (code ${String(code)}) and was restarted.`
+          : `The extension host process was restarted ${childGeneration} times. Last exit code: ${String(code)}.`,
         timestamp: Date.now(),
       })
       const delay = RESPAWN_BACKOFF_MS[Math.min(respawnAttempts - 1, RESPAWN_BACKOFF_MS.length - 1)]
@@ -310,7 +321,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     dispose: () => {
       disposed = true
       failReadyWaiters("exthost disposed")
-      killProcessTree(child?.pid)
+      killProcessTree(child)
       child?.kill()
       logs.close()
     },

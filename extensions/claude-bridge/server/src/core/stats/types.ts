@@ -2,8 +2,6 @@
 // Stats Types — shared interfaces for the stats module
 // ============================================================================
 
-import type { Stats } from "../types"
-
 // ---------------------------------------------------------------------------
 // Request log entry — represents a single proxied request
 // ---------------------------------------------------------------------------
@@ -41,63 +39,4 @@ export interface RequestLogEntry {
   clientTaskId?: string
   /** Raw request headers (JSON) for future analysis */
   rawHeaders?: Record<string, string>
-}
-
-// ---------------------------------------------------------------------------
-// Request filter — used for querying the request log
-// ---------------------------------------------------------------------------
-
-export interface RequestFilter {
-  endpoint?: 'anthropic' | 'openai' | 'pty'
-  pluginId?: string
-  userName?: string
-  status?: 'success' | 'error' | 'streaming' | 'cancelled'
-  isUserRequest?: boolean
-  sessionKey?: string
-}
-
-// ---------------------------------------------------------------------------
-// Aggregates — summary statistics from the database
-// ---------------------------------------------------------------------------
-
-export interface Aggregates {
-  total: number
-  anthropic: number
-  openai: number
-  errors: number
-  webSearches: number
-  userMessages: number
-  anthropicUserMessages: number
-  openaiUserMessages: number
-  pluginRequests: Record<string, number>
-  userRequests: Record<string, number>
-  userMessageCounts: Record<string, number>
-  pluginMessageCounts: Record<string, number>
-  userTokens: Record<string, { input: number; output: number }>
-  userModelTokens: Record<string, Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>>
-  lastRequestTimes: Record<string, string>
-}
-
-// ---------------------------------------------------------------------------
-// Extended stats — full dashboard snapshot
-// ---------------------------------------------------------------------------
-
-export interface ExtendedStats extends Stats {
-  anthropicRequests: number
-  openaiRequests: number
-  anthropicUserMessages: number
-  openaiUserMessages: number
-  pluginRequests: Record<string, number>
-  userRequests: Record<string, number>
-  userMessageRequests: number
-  userMessageCounts: Record<string, number>
-  pluginMessageCounts: Record<string, number>
-  userTokens: Record<string, { input: number; output: number }>
-  userModelTokens: Record<string, Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>>
-  activePlugin: string
-  queueActive: number
-  queueDepth: number
-  modelQueues?: Record<string, { active: number; depth: number; max: number }>
-  requestLog: readonly RequestLogEntry[]
-  lastRequestTimes: Record<string, string>
 }

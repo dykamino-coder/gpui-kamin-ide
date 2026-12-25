@@ -1,9 +1,8 @@
 //! Шапка панели файлов: заголовок и кнопки инструментов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
+use crate::ui::activate::Activate;
 use crate::ui::file_tree::model::TreeState;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
@@ -38,7 +37,7 @@ pub(crate) fn tool_btn(
         .group(btn_group.clone())
         .child(
             // `.btn:hover:not([disabled]) { color: text-primary }` красит и
-            // ГЛИФ; собственный `.hover()` до него не доходит (замеры ц.21)
+            // ГЛИФ; собственный `.hover()` до него не доходит
             codicon(glyph, 14.0)
                 .text_color(rgba(p.text_muted))
                 .group_hover(btn_group, {
@@ -58,7 +57,7 @@ pub(crate) fn tool_btn(
             .cursor_pointer()
             .tooltip(crate::ui::tooltip::tooltip(tip))
             .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| on_click());
+            .on_press(move |_, _| on_click());
     }
     // `:focus-visible`: кольцо только у активной кнопки — `[disabled]` в
     // браузере из таб-порядка выпадает
@@ -116,7 +115,7 @@ pub(crate) fn tree_header(
         // `text-overflow: ellipsis` (`FileTreeHeader.module.css:16-17`):
         // движок «…» не рисует, дописываем сами — как у строк дерева.
         // Бюджет = ширина панели минус паддинги 8+12 и три кнопки 22 с гэпом 4
-        // (ревью ц.25: титул просто обрезался)
+        // (титул просто обрезался)
         .child(crate::ui::text_fit::fit_approx(
             &title.to_uppercase(),
             (crate::probe::registry::bounds_of("file-tree")
@@ -139,7 +138,7 @@ pub(crate) fn tree_header(
         .flex()
         .items_center()
         .gap(px(m::SPACE_1))
-        .pl(px(12.0))
+        .pl(px(m::SPACE_3))
         .pr(px(m::SPACE_2))
         .py(px(m::SPACE_2))
         .flex_shrink_0()
@@ -150,7 +149,7 @@ pub(crate) fn tree_header(
                     .id("file-tree-indexing")
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(m::SPACE_1))
                     .flex_shrink_0()
                     .text_size(px(m::FS_XS))
                     .text_color(rgba(p.text_muted))

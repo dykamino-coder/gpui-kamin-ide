@@ -1,6 +1,6 @@
 // Regression cases sampled against the native CLI 2.1.322 PowerShell matcher.
 import { describe, expect, it } from 'vitest'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 describe('PowerShell hook conditions with nested expressions', () => {
   it.each([

@@ -1,0 +1,90 @@
+import type { NavigationPanel, SubmissionDraft } from './wire-types.js'
+import type { LocalResponseKind, SubmissionAction, SubmissionState, SubmissionWireVersion } from './wire-version.js'
+
+export type { SubmissionAction, SubmissionState }
+
+export interface SubmissionContext {
+  original?: SubmissionDraft
+}
+
+// Отсутствующая версия означает формат 1 (включая выпуск 1.0.179).
+interface SubmissionVersion {
+  wireVersion?: SubmissionWireVersion
+}
+
+export interface SubmissionRequest extends SubmissionVersion {
+  type: 'session:submitText'
+  data: string
+  submissionId?: string
+  submissionContext?: SubmissionContext
+}
+
+export interface SubmissionActionRequest extends SubmissionVersion {
+  type: 'session:submission-action'
+  id: string
+  action: SubmissionAction
+  dialogEpoch?: string
+}
+
+// Поля квитанции в сети; локальная очередь и представление описаны отдельно.
+export interface SubmissionReceiptFields {
+  id: string
+  text?: string
+  state?: SubmissionState
+  uuid?: string
+  cancelable?: boolean
+  /** Server-authoritative actions for this message; absent means none. */
+  actions?: SubmissionAction[]
+  retryable?: boolean
+  warning?: string | undefined
+  notice?: string
+  /** The complete original is stored as a session text attachment. */
+  sentAsFile?: boolean
+  capable?: boolean
+  createdAt?: number
+  known?: string[]
+  navigation?: NavigationPanel
+  actionRejected?: boolean
+  localResponse?: string
+  localResponseKind?: LocalResponseKind
+  localResponseEngine?: string
+  localResponseTitle?: string
+  receiptMissing?: boolean
+  dialogEpoch?: string
+  rejected?: boolean
+  restore?: SubmissionDraft
+  snapshot?: boolean
+  committed?: boolean
+  /** The server delivered it into the running turn without a click (Send now by default). */
+  cutIn?: boolean
+}
+
+export type PublishedSubmissionReceipt = SubmissionReceiptFields &
+  Partial<Pick<SubmissionReceipt, 'type' | 'sessionId' | 'wireVersion'>>
+
+export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVersion {
+  type: 'session:submission'
+  /** Absent before a session exists (a send refused because its start failed):
+   *  the receipt belongs to the chat of the socket that carries it. */
+  sessionId?: string
+}
+
+export interface SubmissionClientState {
+  engine?: string
+  kept?: { bytes: number } | null
+  fallbackQueue?:
+    | {
+        afterOrd: number
+        enqueuedAt: number
+        consumed?: boolean
+        dismissed?: boolean
+      }
+    | undefined
+}
+
+export interface SubmissionPresentation {
+  preview?: string
+  truncated?: boolean
+}
+
+export interface SubmissionUpdate extends SubmissionReceiptFields, SubmissionClientState, SubmissionPresentation {}

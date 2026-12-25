@@ -3,24 +3,29 @@
 // host platform and the name of the place where they run come from the host.
 // A session without a declaration (older clients) keeps the full list and the
 // legacy texts.
+import { readHookOperations } from '@kamin/bridge-contracts/hook-operations'
+import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import type { HostDeclaration } from '../types/pty'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY, readToolDescription } from '@kamin/bridge-contracts/mcp-tools'
+import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 
 export type { HostDeclaration }
 
 type McpTool = (typeof MCP_TOOLS)[number]
 
-/** Older hosts retain their native skill behavior. This optional catalog needs
- * an explicit host implementation and the normal client Read tool. */
+/** Authenticated, synchronized components are served by Bridge, not the host. */
 export const WORKSPACE_SKILLS_TOOL = {
   name: 'ListWorkspaceSkills',
   description:
-    'List the model-invocable text skills of this client, project and its enabled plugins. Use Read on a returned file_path for the complete instructions.',
+    'List synchronized user, project and enabled plugin text skills. Use Read on the exact returned bridge-component:// file_path for instructions and resources; these are Bridge-owned copies, not client filesystem paths.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: READ_ONLY,
 }
 
 export function hasWorkspaceSkills(engine?: string, host?: HostDeclaration): boolean {
-  return engine === 'codex' && !!host?.tools.includes(WORKSPACE_SKILLS_TOOL.name) && host.tools.includes('Read')
+  return (
+    isAgentEngineId(engine) && engineDescriptor(engine).userComponents === 'bridge-text' && hostHasTool(host, 'Read')
+  )
 }
 
 const PLATFORM_LABELS: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }
@@ -48,17 +53,27 @@ export function normalizeHostDeclaration(raw: unknown): HostDeclaration | undefi
     tools: [...MCP_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name].filter((name) => declared.has(name)),
     platform: /^[A-Za-z0-9_.-]+$/.test(platform) ? platform : 'unknown',
     place: phrase(input.place, 80) || DEFAULT_PLACE,
+    ...(input.taskCreationProtocol === 1 ? { taskCreationProtocol: 1 } : {}),
+    ...(input.taskCompletionProtocol === 1 ? { taskCompletionProtocol: 1 } : {}),
+    ...(Array.isArray(input.hookOperations) ? { hookOperations: readHookOperations(input.hookOperations) } : {}),
     ...(typeof input.home === 'string' && input.home ? { home: input.home } : {}),
   }
 }
 
 export function sameHostDeclaration(a?: HostDeclaration, b?: HostDeclaration): boolean {
   if (!a || !b) return a === b
-  return a.platform === b.platform && a.place === b.place && a.tools.join('\n') === b.tools.join('\n')
+  return (
+    a.taskCreationProtocol === b.taskCreationProtocol &&
+    a.taskCompletionProtocol === b.taskCompletionProtocol &&
+    a.hookOperations?.join('\n') === b.hookOperations?.join('\n') &&
+    a.platform === b.platform &&
+    a.place === b.place &&
+    a.tools.join('\n') === b.tools.join('\n')
+  )
 }
 
 export function hostPlatformLabel(host: HostDeclaration): string {
-  return PLATFORM_LABELS[host.platform] ?? ''
+  return Object.hasOwn(PLATFORM_LABELS, host.platform) ? (PLATFORM_LABELS[host.platform] ?? '') : ''
 }
 
 /** "the workspace host (Linux)"; the bare place when the platform is unknown. */
@@ -78,63 +93,38 @@ export function hostHasTool(host: HostDeclaration | undefined, name: string): bo
 
 /** A built-in tool the declared host cannot execute; never true without a declaration. */
 export function isUndeclaredBuiltin(host: HostDeclaration | undefined, name: string): boolean {
-  return !!host && !host.tools.includes(name) && MCP_TOOLS.some((tool) => tool.name === name)
+  return !!unavailableClientTool(name, host?.tools)
 }
 
 export function undeclaredToolMessage(host: HostDeclaration, name: string): string {
   return `Tool ${name} is not available in this session: ${hostPlace(host)} did not declare it. Use one of the tools listed for this session.`
 }
 
-/** Host wording of one description string, tool-level or inside the input schema. */
-function reword(text: string, host: HostDeclaration, shells: string[]): string {
-  return text
-    .replaceAll("on the user's Windows host", `on ${hostPlace(host)}`)
-    .replaceAll("from the user's filesystem", `from the filesystem of ${host.place}`)
-    .replaceAll('to the local filesystem', `to the filesystem of ${host.place}`)
-    .replaceAll("on the user's machine", `on ${host.place}`)
-    .replaceAll('Bash/PowerShell', shells.join('/') || 'a shell tool')
-    .replaceAll('for Bash or PowerShell', shells.length ? `for ${shells.join(' or ')}` : 'for a shell tool')
-}
-
-function rewordSchema<T>(value: T, host: HostDeclaration, shells: string[]): T {
-  if (typeof value === 'string') return reword(value, host, shells) as T
-  if (Array.isArray(value)) return value.map((item) => rewordSchema(item, host, shells)) as T
-  if (!value || typeof value !== 'object') return value
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [
-      key,
-      key === 'description' ? rewordSchema(item, host, shells) : walk(item, host, shells),
-    ]),
-  ) as T
-}
-
-/** Descends without touching enum values, defaults or property names. */
-function walk<T>(value: T, host: HostDeclaration, shells: string[]): T {
-  return value && typeof value === 'object' && !Array.isArray(value) ? rewordSchema(value, host, shells) : value
-}
-
+// Parameter schemas are host-independent. Only localize the tool summaries.
 function describe(tool: McpTool, host: HostDeclaration, shells: string[]): string {
-  let text: string = tool.description
-  if (tool.name === 'PowerShell' && host.platform !== 'win32') {
-    // The Windows-only first paragraph does not apply to pwsh on another OS.
-    const notes = text.indexOf('\n\nNotes:')
-    text =
-      `Executes a PowerShell 7+ command on ${hostPlace(host)} and returns its output. This host is not Windows: registry, COM and Win32 operations are unavailable; use it when a task needs PowerShell itself.` +
-      (notes < 0 ? '' : text.slice(notes))
+  const text = tool.description
+  switch (tool.name) {
+    case 'Read':
+      return readToolDescription(host.place)
+    case 'WebFetch':
+      return text.replace("on the user's machine", () => `on ${host.place}`)
+    case 'PowerShell':
+      return host.platform === 'win32'
+        ? text.replace("on the user's Windows host", () => `on ${hostPlace(host)}`)
+        : `Run PowerShell 7+ on ${hostPlace(host)}. This host is not Windows. Registry, COM and Win32 are unavailable.\n${POWERSHELL_GUIDANCE}`
+    case 'BashOutput':
+    case 'KillShell':
+      return text.replace('Bash/PowerShell', shells.join('/') || 'client')
+    default:
+      return text
   }
-  return reword(text, host, shells)
 }
 
-/** Built-in tools served to the session: exactly the declared ones, worded for the declared place. */
 export function mcpToolsFor(host?: HostDeclaration): readonly McpTool[] {
   if (!host) return MCP_TOOLS
   const shells = hostShells(host)
-  return MCP_TOOLS.filter((tool) => host.tools.includes(tool.name)).map(
-    (tool) =>
-      ({
-        ...tool,
-        description: describe(tool, host, shells),
-        inputSchema: walk(tool.inputSchema, host, shells),
-      }) as McpTool,
-  )
+  return MCP_TOOLS.filter((tool) => host.tools.includes(tool.name)).map((tool) => {
+    const description = describe(tool, host, shells)
+    return description === tool.description ? tool : ({ ...tool, description } as McpTool)
+  })
 }

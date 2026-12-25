@@ -4,8 +4,8 @@
 //! «default»-тег у дефолтного; новые табы «+»-кнопкой без выбора — им.
 //! (Overflow-шевроны табов — след. итерация.)
 
-use crate::host::events::TermEvent;
-use crate::ui::term_tb_parts::{TAB_W, scroll_btn};
+use crate::events::TermEvent;
+use crate::ui::terminal_tab_controls::{TAB_W, scroll_btn};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -34,7 +34,7 @@ pub fn term_toolbar(
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
     // `.tabs { overflow-x: auto }` — полоса СКРОЛЛИТСЯ, все табы живут в
-    // дереве; шевроны включаются по факту переполнения (ревью ц.23)
+    // дереве; шевроны включаются по факту переполнения
     let content_w = terminals.len() as f32 * TAB_W;
     let overflow = content_w > (panel_w - 70.0).max(0.0);
     let mut tabs = div()
@@ -94,7 +94,7 @@ pub fn term_toolbar(
     if menu_open {
         let menu =
             crate::ui::term_shell_menu::shell_menu(default_shell, viewport_w, viewport_h, p, tx);
-        add = add.child(gpui::deferred(menu).with_priority(60));
+        add = add.child(crate::ui::overlay_cover::window_overlay(menu, 60));
     }
 
     // .bar: align-end, gap space-1, px 25, min-height 30 — активный таб
@@ -110,7 +110,7 @@ pub fn term_toolbar(
         .min_h(px(30.0));
     // `canLeft = scrollLeft > 1`, `canRight = scrollLeft + clientWidth <
     // scrollWidth − 1` (`TerminalToolbar.tsx:46-47`) — по РЕАЛЬНОМУ скроллу,
-    // а не по индексу окна (ревью ц.23)
+    // а не по индексу окна
     let scrolled = -f32::from(tab_scroll.offset().x);
     let max_scroll = f32::from(tab_scroll.max_offset().x);
     if overflow {

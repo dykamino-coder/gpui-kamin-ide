@@ -31,6 +31,9 @@ pub(super) fn bytes(sel: &Selector, admission: &Admission) -> Result<usize, Erro
         for attr in &sel.attrs {
             add(std::mem::size_of_val(attr))?;
             add(attr.name.capacity())?;
+            if let Some(namespace) = &attr.namespace {
+                add(namespace.capacity())?;
+            }
             if let Some((_, value)) = &attr.op {
                 add(value.capacity())?;
             }

@@ -11,16 +11,19 @@ const MAX_MESSAGES_PER_VIEW = 256
 export class EarlyViewMessages {
   private readonly byView = new Map<string, unknown[]>()
 
-  /** Keep a message for a view that is not resolved yet (bounded, oldest dropped). */
-  keep(id: string, msg: unknown): void {
-    if (PANEL_ID.test(id)) return
+  clear(): void { this.byView.clear() }
+
+  /** Admission is explicit: an accepted message is never displaced by a later one. */
+  keep(id: string, msg: unknown): boolean {
+    if (PANEL_ID.test(id)) return false
     const queue = this.byView.get(id)
     if (queue) {
-      if (queue.length >= MAX_MESSAGES_PER_VIEW) queue.shift()
+      if (queue.length >= MAX_MESSAGES_PER_VIEW) return false
       queue.push(msg)
     } else if (this.byView.size < MAX_VIEWS) {
       this.byView.set(id, [msg])
-    }
+    } else return false
+    return true
   }
 
   /** Remove and return the messages kept for a view, oldest first. */

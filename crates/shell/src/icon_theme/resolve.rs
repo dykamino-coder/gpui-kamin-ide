@@ -1,6 +1,4 @@
 //! Подбор иконки по имени файла и папки в icon-теме.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::icon_theme::IconTheme;
 use crate::icon_theme::lang::EXT_TO_LANGUAGE_ID;

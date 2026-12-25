@@ -7,7 +7,7 @@ import { isVisibleAttachment, RENDERABLE_ENTRY_TYPES } from './utils'
 
 describe('CLI 2.1.328 transcript rows', () => {
   it('has no rendering branch for the api-request family', () => {
-    for (const type of ['api-request', 'api-request-shape', 'api-request-blob', 'api-request-resumed']) {
+    for (const type of ['api-request', 'api-request-shape', 'api-request-blob', 'api-request-resumed', 'api-request-route']) {
       expect(RENDERABLE_ENTRY_TYPES.has(type)).toBe(false)
     }
   })

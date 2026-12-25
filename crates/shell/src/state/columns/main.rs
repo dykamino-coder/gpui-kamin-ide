@@ -1,8 +1,5 @@
 //! Колонка чата и её нижняя карта.
-//!
-//! Блок `render` вынесен как есть (`plan/100-refactor-250.md`).
 
-use crate::host_link::{self};
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
@@ -15,7 +12,7 @@ use kamin_theme::Palette;
 impl RootView {
     pub(crate) fn main_column(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
         no_sessions: bool,
@@ -30,9 +27,9 @@ impl RootView {
                 .min_w(px(0.))
                 .child(
                     div()
-                        .h(gpui::relative(main_split)) // без min-h (ревью ц.1)
+                        .h(gpui::relative(main_split)) // без min-h
                         // `.main { flex-shrink: 0 }` — секция не сжимается
-                        // соседями (ревью ц.14)
+                        // соседями
                         .flex_shrink_0()
                         .w_full()
                         .child(gap_wrap(chat_content)),
@@ -57,7 +54,7 @@ impl RootView {
                 ))
                 .child(div().flex_1().min_h(px(0.)).min_w(px(0.)).child(gap_wrap({
                     let slot = crate::activity::PanelSlot::MainBottom;
-                    let body = self.tool_body(slot, p, cx);
+                    let body = self.tool_body(slot, p, window, cx);
                     crate::ui::glint::glint_surface_wv_holed(
                         p,
                         div()
@@ -92,7 +89,7 @@ impl RootView {
 
     pub(crate) fn chat_content(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
         has_active: bool,
@@ -101,7 +98,7 @@ impl RootView {
         if has_active {
             // Main-слот СО СТРИПОМ («Claude Bridge»-таб + «…»), как оригинал
             let slot = crate::activity::PanelSlot::Main;
-            let body = self.tool_body(slot, p, cx);
+            let body = self.tool_body(slot, p, window, cx);
             crate::ui::glint::glint_surface_wv_holed(
                 p,
                 div()
@@ -162,14 +159,10 @@ impl RootView {
                             && let Some(path) = paths.first()
                         {
                             let path = path.to_string_lossy().to_string();
-                            std::thread::spawn(move || {
-                                if let Some(c) = host_link::client() {
-                                    let _ = c.request(
-                                        "kamin:sessions:newSessionInFolder",
-                                        vec![serde_json::json!(path)],
-                                    );
-                                }
-                            });
+                            crate::host::rpc::fire(
+                                "kamin:sessions:newSessionInFolder",
+                                vec![serde_json::json!(path)],
+                            );
                         }
                     })
                     .detach();

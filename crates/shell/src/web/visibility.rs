@@ -77,18 +77,42 @@ pub(crate) fn visible_set() -> HashSet<String> {
     VIEWS.lock().map(|v| v.visible.clone()).unwrap_or_default()
 }
 
+/// Не усыплено ли вью: на экране оно или ещё не успело уйти с него (усыпление
+/// отложено на тик, см. «про асимметрию»). Для попадания клика это устойчивее
+/// состава видимых, который дребезжит между кадрами.
+pub(crate) fn is_awake(id: &str) -> bool {
+    VIEWS.lock().is_ok_and(|v| !v.asleep.contains(id))
+}
+
 /// На экране ли вью прямо сейчас.
 pub(crate) fn is_visible(id: &str) -> bool {
     VIEWS.lock().is_ok_and(|v| v.visible.contains(id))
 }
 
-/// Значение для `was_hidden` при создании браузера: создание асинхронное, и
-/// пока оно шло, вью могло уйти с экрана. Свёрнутость окна здесь не
-/// учитывается: такой браузер не записан в усыплённые, и разворот окна его бы
-/// не разбудил.
-pub(crate) fn hidden_flag(id: &str) -> ::std::os::raw::c_int {
-    if is_visible(id) { 0 } else { 1 }
+impl Views {
+    // До первого тика sleep_hidden панель ещё не усыплена. Если скрыть её
+    // раньше, wake не найдёт её в asleep и первый кадр так и не придёт.
+    fn start_hidden(&mut self, id: &str, retained: bool) -> bool {
+        if self.window_hidden && self.visible.contains(id) {
+            self.asleep.insert(id.to_owned());
+            return true;
+        }
+        !retained && self.asleep.contains(id)
+    }
 }
+
+pub(crate) fn hidden_flag(id: &str) -> ::std::os::raw::c_int {
+    let retained = crate::host::webview_page::retained(id);
+    VIEWS.lock().is_ok_and(|mut v| v.start_hidden(id, retained)) as _
+}
+
+pub(super) fn sleeping() -> HashSet<String> {
+    VIEWS.lock().map(|v| v.asleep.clone()).unwrap_or_default()
+}
+
+#[cfg(test)]
+#[path = "visibility_start_tests.rs"]
+mod start_tests;
 
 /// Окно свернули или развернули (`WindowVisibility` GPUI).
 ///
@@ -126,18 +150,35 @@ pub(crate) fn sleep_hidden() {
     // Список браузеров берём ДО своего замка: два чужих замка разом — верный
     // способ однажды получить взаимную блокировку.
     let ids = super::browsers::ids();
-    let Ok(mut views) = VIEWS.lock() else {
-        return;
-    };
-    for id in ids {
-        // `insert` вернёт false, если это вью уже усыплено: повторять нечего,
-        // а канал exthost не должен получать одно и то же каждую секунду, пока
-        // панель закрыта.
-        if views.visible.contains(&id) || !views.asleep.insert(id.clone()) {
-            continue;
+    let mut fell_asleep = Vec::new();
+    {
+        let Ok(mut views) = VIEWS.lock() else {
+            return;
+        };
+        for id in ids {
+            // `insert` вернёт false, если это вью уже усыплено: повторять
+            // нечего, а канал exthost не должен получать одно и то же каждую
+            // секунду, пока панель закрыта.
+            if views.visible.contains(&id) || !views.asleep.insert(id.clone()) {
+                continue;
+            }
+            put_to_sleep(&id);
+            fell_asleep.push(id);
         }
-        set_hidden(&id, true);
-        notify_view_state(&id, false);
+    }
+    // Фокус — после замка: у него свой замок, два разом не берём.
+    for id in fell_asleep {
+        super::focus::release_hidden(&id);
+    }
+}
+
+/// Сказать уснувшему вью и exthost, что оно скрыто.
+fn put_to_sleep(id: &str) {
+    if !crate::host::webview_page::retained(id) {
+        set_hidden(id, true);
+    }
+    if crate::host::webview_page::editor_owner(id).is_none() {
+        notify_view_state(id, false);
     }
 }
 
@@ -160,7 +201,9 @@ fn wake(views: &mut Views, appeared: Vec<String>) {
         } else if views.asleep.remove(&id) {
             set_hidden(&id, false);
         }
-        notify_view_state(&id, true);
+        if crate::host::webview_page::editor_owner(&id).is_none() {
+            notify_view_state(&id, true);
+        }
     }
 }
 
@@ -184,17 +227,18 @@ fn set_hidden(id: &str, hidden: bool) {
 
 /// Сообщить exthost, что вью скрыто/показано (`kamin:webview:viewState`).
 pub(crate) fn notify_view_state(id: &str, visible: bool) {
-    let id = id.to_string();
-    std::thread::spawn(move || {
-        if let Some(c) = crate::host_link::client() {
-            let _ = c.request(
-                "kamin:webview:viewState",
-                vec![
-                    serde_json::json!(id),
-                    serde_json::json!(visible), // active
-                    serde_json::json!(visible),
-                ],
-            );
-        }
-    });
+    // Редакторские панели получают active/visible/column только от модели групп.
+    if crate::host::webview_page::editor_owner(id).is_some() {
+        return;
+    }
+    if let Some(c) = crate::host_link::client() {
+        c.send(
+            "kamin:webview:viewState",
+            vec![
+                serde_json::json!(id),
+                serde_json::json!(visible), // active
+                serde_json::json!(visible),
+            ],
+        );
+    }
 }

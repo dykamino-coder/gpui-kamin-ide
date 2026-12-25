@@ -48,7 +48,7 @@ fn a_shared_shell_compares_like_its_box() {
         &a
     ));
     let layered = Element {
-        hover: Some(Computed::default().into()),
+        first_letter: Some(Computed::default().into()),
         ..a.clone()
     };
     assert!(!same_tree_as(
@@ -212,3 +212,5 @@ fn a_memo_decides_pairs_of_the_same_group_owners_once_and_each_box_by_itself() {
         "same owners, another decorating box"
     );
 }
+
+mod document_order;

@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use crate::activity::PanelSlot;
-use crate::host::events::{TermEvent, TreeEvent};
+use crate::events::{TermEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 use crate::probe::wv_eval;
 use serde_json::{Value, json};

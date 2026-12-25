@@ -1,8 +1,7 @@
 import type { CodexHost } from './codex-host'
 
-export type CollaborationMode = 'default' | 'plan'
-export const isCollaborationMode = (value: unknown): value is CollaborationMode =>
-  value === 'default' || value === 'plan'
+import { isCollaborationMode, type CollaborationMode } from '@kamin/bridge-contracts/collaboration'
+export { isCollaborationMode, type CollaborationMode }
 
 const catalogs = new WeakMap<CodexHost, Promise<CollaborationMode[]>>()
 

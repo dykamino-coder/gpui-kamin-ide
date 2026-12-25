@@ -3,13 +3,13 @@
 // ============================================================================
 
 import { claudeInvocation } from './core/pty/dev-cli'
-import { serve } from '@hono/node-server'
 import {
   createApp,
   config,
   args,
   attachWebSocket,
   installUpgradeHandler,
+  stopAcceptingClients,
   attachTerminalWebSocket,
   cleanupTerminal,
   attachSessionWebSocket,
@@ -22,17 +22,20 @@ import {
   SERVICE_NAME,
 } from './core'
 import type { HealthCheck } from './core'
+import type { Server } from 'node:http'
 import { errorLog } from './core/logging'
-import { getSetting, injectProxyEnv } from './core/config/settings'
+import { listen } from './core/server/listen'
+import { getSetting } from './core/config/settings'
+import { engineProcessEnv } from './core/network/process-env'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
+import { registeredTimers } from './core/utils/registered-timers'
 
+const { setTimeout } = registeredTimers('index')
 // --help
 if (args.help) {
   console.log(`
 ${SERVICE_NAME} v${VERSION}
-
 Usage: open-claude-bridge [options]
-
 Options:
   -p, --port <port>       Server port (default: 3456)
   -H, --host <host>       Server host (default: 127.0.0.1)
@@ -67,39 +70,12 @@ Dashboard: http://HOST:PORT/ui
 // node-pty adds process exit listeners per PTY; raise limit to accommodate
 process.setMaxListeners(50)
 
-let server: ReturnType<typeof serve> | null = null
-
-/** While the stats database opens (a large WAL left by a crash can take a
- *  minute or more to replay), answer every request with `503 starting` on the
- *  real port instead of refusing connections, so health checks and clients see
- *  a live, starting server rather than a dead one. Returns the closer. */
-async function listenWhileStarting(): Promise<() => Promise<void>> {
-  const { createServer } = await import('node:http')
-  const boot = createServer((_req, res) => {
-    res.writeHead(503, { 'content-type': 'application/json', 'retry-after': '5' })
-    res.end('{"status":"starting"}')
-  })
-  boot.on('upgrade', (_req, socket) => {
-    socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\n\r\n')
-  })
-  try {
-    await new Promise<void>((resolve, reject) => {
-      boot.once('error', reject)
-      boot.listen(config.port, config.host, () => resolve())
-    })
-  } catch (e) {
-    console.warn(`[bridge] starting listener unavailable: ${e instanceof Error ? e.message : e}`)
-    return async () => {}
-  }
-  return () =>
-    new Promise<void>((resolve) => {
-      boot.close(() => resolve())
-      boot.closeAllConnections()
-    })
-}
+let server: Server | null = null
 
 async function startup(): Promise<void> {
-  const stopStartingListener = await listenWhileStarting()
+  // First of all: a taken port ends the start before the database is touched.
+  const { server: nodeServer, ready } = await listen(config.port, config.host)
+  server = nodeServer
   // Initialize DuckDB (migrates from SQLite proxy.db on first boot).
   try {
     const { initStatsDb } = await import('./core/stats/database/lifecycle')
@@ -124,45 +100,17 @@ async function startup(): Promise<void> {
 
   initializeOutboundTls(getSetting('caCert'))
 
-  // Create HTTP server
   const app = createApp()
-  await stopStartingListener()
-
-  const nodeServer = serve({
-    fetch: app.fetch,
-    port: config.port,
-    hostname: config.host,
-  })
-
-  // MCP elicitation/tool calls can legitimately hang for hours while a user
-  // decides. Node's default requestTimeout (300s in 18+) kills the connection
-  // mid-wait. We're a local bridge — not exposed — so disabling is safe.
-  try {
-    const raw = nodeServer as unknown as {
-      requestTimeout?: number
-      keepAliveTimeout?: number
-      headersTimeout?: number
-      timeout?: number
-    }
-    raw.requestTimeout = 0 // no per-request timeout
-    raw.keepAliveTimeout = 7_200_000 // 2h idle between requests on a socket
-    raw.headersTimeout = 60_000 // headers must still arrive in 60s
-    raw.timeout = 0 // legacy socket timeout off
-  } catch {
-    /* older node-server — ignore */
-  }
-
-  server = nodeServer
 
   // Attach WebSocket servers (noServer mode — register routes)
-  attachWebSocket(nodeServer as any) // /ws/dashboard
-  attachTerminalWebSocket(nodeServer as any) // /ws/terminal
-  attachSessionWebSocket(nodeServer as any) // /ws/session (PTY + MCP)
+  attachWebSocket(nodeServer) // /ws/dashboard
+  attachTerminalWebSocket(nodeServer) // /ws/terminal
+  attachSessionWebSocket(nodeServer) // /ws/session (PTY + MCP)
   // Install central upgrade handler AFTER all WS routes are registered
-  installUpgradeHandler(nodeServer as any)
+  installUpgradeHandler(nodeServer)
+  ready(app.fetch)
 
-  // Start the JSONL → SQLite sweeper. Catches up missed entries from
-  // ~/.claude/projects/ on boot and runs every 5 min thereafter.
+  // The JSONL → DuckDB sweeper: catches up with ~/.claude/projects/ now, then every 5 min.
   try {
     const { startJsonlSweeper } = await import('./core/stats/jsonl-sweeper')
     startJsonlSweeper()
@@ -176,9 +124,8 @@ async function startup(): Promise<void> {
     .then(({ startRollupBuild }) => startRollupBuild())
     .catch((e) => console.warn(`[bridge] stats rollup build failed: ${e instanceof Error ? e.message : e}`))
 
-  // Start automated DB maintenance: daily retention (age out unread otel/error
-  // rows + CHECKPOINT) and threshold-triggered compaction (reclaims the file's
-  // high-water mark that historic churn left behind).
+  // DB maintenance: daily retention (old unread otel/error rows, then CHECKPOINT) and
+  // compaction past a threshold (reclaims the high-water mark historic churn left).
   try {
     const { startDbMaintenance } = await import('./core/stats/database/maintenance')
     startDbMaintenance()
@@ -190,16 +137,11 @@ async function startup(): Promise<void> {
     console.warn(`[bridge] db-maintenance unavailable: ${e instanceof Error ? e.message : e}`)
   }
 
-  // Pin the global ~/.claude/CLAUDE.md to the bridge default so even non-PTY
-  // CLI invocations (slash commands, /init) see the right "you're in a
-  // container, tools are remote" preamble instead of stale per-tenant content
-  // left over by older bridge builds.
-  try {
-    const { ensureGlobalBridgeClaudeMd } = await import('./core/pty/session-settings')
-    ensureGlobalBridgeClaudeMd()
-  } catch (e) {
-    console.warn(`[bridge] global CLAUDE.md init failed: ${e instanceof Error ? e.message : e}`)
-  }
+  // The user's own ~/.claude/CLAUDE.md stays as it is; only text an older Bridge wrote there goes.
+  const { removeBridgeGlobalClaudeMd } = await import('./core/pty/global-claude-md')
+  removeBridgeGlobalClaudeMd()
+  const { startCredentialCleanup } = await import('./core/pty/credential-leftovers')
+  startCredentialCleanup()
 
   const base = `http://${config.host}:${config.port}`
   console.log(`[bridge] Server running at ${base}`)
@@ -215,21 +157,13 @@ async function startup(): Promise<void> {
   // hot-path processes. No-op unless the env flag is set.
   startConsoleShrinkSweep()
 
-  // Start background refresh jobs (health, account, usage)
-  import('./core/dashboard/background-jobs')
-    .then(({ startBackgroundJobs }) => {
-      startBackgroundJobs()
-    })
-    .catch(() => {})
-
   // Check auth status with retries for slow CLI startup
   const startupHealthCheck = async (attempt: number): Promise<void> => {
     try {
       const { execFile } = await import('child_process')
       const { promisify } = await import('util')
       const execFileAsync = promisify(execFile)
-      const env = { ...process.env, HOME: process.env.HOME || '/home/bridge' } as Record<string, string>
-      injectProxyEnv(env)
+      const env = engineProcessEnv('claude', process.env, { HOME: process.env.HOME || '/home/bridge' })
       const cli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'], 'claude')
       const { stdout } = await execFileAsync(cli.command, cli.args, {
         timeout: 10_000,
@@ -289,38 +223,21 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
   console.log('\n[bridge] Shutting down...')
-  // Hard deadline: keepAliveTimeout is 2h, so server.close() can hang on a live
-  // keep-alive socket, and a dynamic import() could stall — never let a graceful
-  // shutdown wedge the process forever. .unref() so it can't keep us alive.
+  // Hard deadline: an import() or a session's teardown could stall. .unref(): it must not keep us alive.
   setTimeout(() => {
     console.error('[bridge] Shutdown watchdog fired — forcing exit')
     process.exit(1)
   }, SHUTDOWN_WATCHDOG_MS).unref()
 
-  // Stop background jobs and session reaper
+  stopAcceptingClients()
   stopSessionReaper()
-  try {
-    const { stopBackgroundJobs } = await import('./core/dashboard/background-jobs')
-    stopBackgroundJobs()
-  } catch {}
 
-  // Kill all PTY sessions and reject pending MCP calls
-  shutdownAll()
+  // Stop all PTY sessions (each waits for its CLI's exit, bounded by the kill
+  // escalation, before its folder goes), reject pending MCP calls, stop the admin consoles
+  await Promise.all([shutdownAll(), cleanupTerminal()])
 
-  // The shared codex app-server (one per server) goes with its sessions.
-  try {
-    const { shutdownCodexRuntime } = await import('./core/codex/codex-runtime')
-    await shutdownCodexRuntime()
-  } catch {}
-
-  // Clean up standalone terminal
-  cleanupTerminal()
-
-  // Close SQLite database
-  try {
-    const { closeDb } = await import('./core/stats/database')
-    closeDb()
-  } catch {}
+  const { closeStores } = await import('./core/close-stores')
+  await closeStores()
 
   if (server) {
     server.close()

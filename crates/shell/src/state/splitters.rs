@@ -1,15 +1,12 @@
 //! Драг сплиттеров раскладки: пределы роста панели, старт/движение/конец
 //! перетаскивания, показ грипа и «раскрыть файловую панель».
-//!
-//! Вынесено из `root.rs` без изменения поведения.
-
 use kamin_metrics as m;
 
 use crate::root::{DragKind, DragState, PanelSide, RootView};
 
 impl RootView {
     pub(crate) fn max_panel_w(&self, viewport_w: f32, side: PanelSide) -> f32 {
-        let sidebar_w = if self.sidebar_visible {
+        let sidebar_w = if self.layout.sidebar_visible {
             (self.layout.sidebar_width_px as f32).round()
         } else {
             0.0
@@ -25,7 +22,7 @@ impl RootView {
         } else {
             0.0
         };
-        let right_w = if self.layout.right_panel_visible {
+        let right_w = if crate::layout_visibility::right_column_visible(&self.layout) {
             (self.layout.right_panel_width_px as f32).round()
         } else {
             0.0
@@ -39,7 +36,7 @@ impl RootView {
 
     /// Начало драга сплиттера: снять стартовые размеры пары.
     pub(crate) fn begin_drag(&mut self, kind: DragKind, pos: f32, viewport_w: f32) {
-        crate::state::drag_flag::set(true);
+        crate::drag_flag::set(true);
         // Открытый тултип/пилюля не должны пережить начало драга.
         self.tooltip_live = None;
         self.hover_pill = None;
@@ -116,7 +113,7 @@ impl RootView {
                 // `next = max(BOTTOM_PANE_MIN_HEIGHT_PX, startHeight − deltaY)`
                 // (`FilePanel.tsx:75`): драг ведёт ПИКСЕЛЯМИ, минимум жёсткий
                 // 100; ratio — только для персиста, база — высота ОКНА
-                // (`layout-autosave.ts:100`), а не body (ревью ц.19)
+                // (`layout-autosave.ts:100`), а не body
                 let vh = self.main_viewport.1.max(1.0);
                 let d = (y - start).round();
                 let max_bottom =
@@ -148,7 +145,7 @@ impl RootView {
 
     /// Конец драга: персист снапшота одним патчем.
     pub(crate) fn end_drag(&mut self) {
-        crate::state::drag_flag::set(false);
+        crate::drag_flag::set(false);
         if self.drag.take().is_some() {
             // px-поля храним ЦЕЛЫМИ: дробные значения из persist давали
             // ±1px скачок на первом кадре после рестарта
@@ -177,51 +174,12 @@ impl RootView {
         else {
             return;
         };
-        if let Ok(mut snap_v) = serde_json::to_value(&self.layout) {
-            snap_v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
+        if let Ok(snap_v) = serde_json::to_value(&self.layout) {
             // Полное зеркало в layout.json при каждом стэше: глобальный файл
             // всегда равен лейауту АКТИВНОЙ сессии — бут восстанавливает
             // «ровно как оставил», химера из частичных патчей исключена.
             crate::layout_store::save_patch(snap_v.clone());
-            std::thread::spawn(move || {
-                if let Some(c) = crate::host_link::client() {
-                    let _ = c.request(
-                        "kamin:sessions:setState",
-                        vec![
-                            serde_json::json!(active),
-                            serde_json::json!({ "layout": snap_v }),
-                        ],
-                    );
-                }
-            });
-        }
-    }
-
-    /// Синхронный стэш активной сессии — для ШТАТНОГО выхода: фоновая версия
-    /// (thread::spawn выше) не успевает до убийства хоста Job'ом, и последние
-    /// изменения не попадали в sessions.json (дыра №3 аудита персиста).
-    pub(crate) fn persist_active_session_layout_sync(&self) {
-        let Some(active) = self
-            .sessions
-            .as_ref()
-            .and_then(|s| s.active_session_id.clone())
-        else {
-            return;
-        };
-        if let Ok(mut snap_v) = serde_json::to_value(&self.layout) {
-            snap_v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
-            if let Some(c) = crate::host_link::client() {
-                let _ = c.request(
-                    "kamin:sessions:setState",
-                    vec![
-                        serde_json::json!(active),
-                        serde_json::json!({ "layout": snap_v }),
-                    ],
-                );
-                // Хостовый JsonStore дебаунсит 200мс, а Job убьёт node раньше —
-                // просим сбросить на диск сейчас.
-                let _ = c.request("kamin:sessions:flush", vec![]);
-            }
+            self.queue_session_layout(active, snap_v);
         }
     }
 
@@ -233,6 +191,7 @@ impl RootView {
     /// Гарантировать видимую file-панель в режиме Files (открытие файла из
     /// дерева/поиска/симболов): панель вкл + Web→Files, с персистом.
     pub(crate) fn reveal_file_panel(&mut self) {
+        self.ed.panels.select_files();
         if !self.layout.file_panel_visible {
             self.layout.file_panel_visible = true;
             crate::layout_store::save_patch(serde_json::json!({ "filePanelVisible": true }));

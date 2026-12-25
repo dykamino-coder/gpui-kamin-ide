@@ -1,29 +1,9 @@
 import { SCROLL_UP_MAX, STORE_WINDOW } from '../signals/jsonl'
+import { scrollCounters } from '../components/jsonl-viewer/scroll-motion'
 import { readSharedHeapMB } from './host-ready'
 
-export type IncidentSampleRole = 'chat' | 'tools' | 'customize'
-
-export interface RendererIncidentSample {
-  role: IncidentSampleRole
-  heapMB?: number
-  retainedTabs: number
-  retainedEntries: number
-  activeEntries: number
-  storeWindow: number
-  scrollUpMax: number
-  windowState: 'within-configured-window' | 'over-configured-window'
-  /** Subagent transcript retention (INC-2026-0008). Always counted here; the
-   *  extension host forwards it to the incident log only when the debug
-   *  acceptance switch KAMIN_DEBUG_AGENT_RETENTION=1 is set. Counts only. */
-  agentRetention?: AgentRetentionCounters
-}
-
-export interface AgentRetentionCounters {
-  slots: number
-  storedEntries: number
-  uuidIndex: number
-  closedTabSlots: number
-}
+import type { AgentRetentionCounters, IncidentSampleRole, RendererIncidentSample } from '@kamin/bridge-contracts/renderer-sample'
+export type { AgentRetentionCounters, IncidentSampleRole, RendererIncidentSample }
 
 interface RetentionSlot { tabId?: string; entries: readonly unknown[]; seen?: { size: number } }
 
@@ -62,5 +42,6 @@ export function buildRendererIncidentSample(
     scrollUpMax: SCROLL_UP_MAX,
     windowState: activeEntries > SCROLL_UP_MAX ? 'over-configured-window' : 'within-configured-window',
     ...(agentRetention ? { agentRetention } : {}),
+    ...(role === 'chat' ? { scroll: { ...scrollCounters } } : {}),
   }
 }

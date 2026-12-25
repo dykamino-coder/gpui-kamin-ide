@@ -27,7 +27,7 @@ export function ActiveFileStatusBar(): JSX.Element | null {
         display:flex;align-items:center;gap:6px;
         padding:2px 10px;
         max-width:800px;width:100%;margin:0 auto;
-        font-size:10px;color:${willAttach ? 'var(--accent-primary)' : 'var(--text-muted)'};
+        font-size:var(--fs-xs);color:${willAttach ? 'var(--accent-primary)' : 'var(--text-muted)'};
         font-family:ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
         white-space:nowrap;overflow:hidden;
         opacity:${willAttach ? 1 : 0.7};

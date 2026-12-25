@@ -10,6 +10,7 @@
 //
 //   UserPromptSubmit → working (turn started)
 //   Stop             → idle + prompt-ready (turn ended; carries last message)
+//   StopFailure      → the same: a turn an API error ended (a usage limit) ended too
 //   SubagentStop     → a subagent finished (informational)
 //   SessionStart     → prompt-ready (CLI is now accepting input — kills the
 //                      cold-start "Enter into the void" window)
@@ -21,10 +22,15 @@ import { sendToClient } from '../pty/session-io'
 import { setSessionPromptReady } from '../pty/session-input-coordinator'
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from '../pty/session-cli-control'
+import { sessionPolicyChanged } from '../pty/session-use'
+
+/** A permission waits for the person, not for a command: a day. */
+const PERMISSION_TIMEOUT_S = 24 * 60 * 60
 
 export const BRIDGE_STATUS_EVENTS = [
   'UserPromptSubmit',
   'Stop',
+  'StopFailure',
   'SubagentStop',
   'SessionStart',
   'Notification',
@@ -43,11 +49,22 @@ export function isBridgeStatusEvent(event: string): boolean {
  *  rewriteHooksForCli tags the registered hook `bridge`). host:'local' forces
  *  the command relay rewrite even for SERVER_PREFERRED events. */
 export function bridgeStatusHookMatchers(): Array<{ event: string; matcher: HookMatcher; source: HookSource }> {
-  return BRIDGE_STATUS_EVENTS.map((event) => ({
-    event,
-    matcher: { hooks: [{ type: 'command' as const, command: ':', host: 'local' as const }] },
-    source: { kind: 'bridge' as const },
-  }))
+  return [
+    ...BRIDGE_STATUS_EVENTS.map((event) => ({
+      event,
+      matcher: { hooks: [{ type: 'command' as const, command: ':', host: 'local' as const }] },
+      source: { kind: 'bridge' as const },
+    })),
+    // The permission and plan cards in the chat (claude-tool-permission.ts):
+    // every tool the CLI asks about, so each request is answerable there.
+    {
+      event: 'PermissionRequest',
+      matcher: {
+        hooks: [{ type: 'command' as const, command: ':', host: 'local' as const, timeout: PERMISSION_TIMEOUT_S }],
+      },
+      source: { kind: 'bridge' as const },
+    },
+  ]
 }
 
 /** Map a fired status event → an authoritative `session:activity` push. Called
@@ -64,16 +81,20 @@ export function applyDeterministicStatus(session: PtySession, event: string, pay
   }
   if (sessionCliControl(session)?.authoritative()) return
   if (event === 'UserPromptSubmit' || event === 'SessionEnd') setSessionPromptReady(session, false)
-  else if (event === 'Stop' || event === 'SessionStart') setSessionPromptReady(session, true)
+  else if (event === 'Stop' || event === 'StopFailure' || event === 'SessionStart') setSessionPromptReady(session, true)
+  // For a CLI that reports nothing else these events decide whether the chat
+  // may sleep. Unheard, a chat that became idle kept its process for good.
+  sessionPolicyChanged(session.id)
 
   const ws = session.ws
   if (!ws) return
-  const base = { type: 'session:activity', sessionId: session.id, hookDriven: true as const }
+  const base = { type: 'session:activity' as const, sessionId: session.id, hookDriven: true as const }
   switch (event) {
     case 'UserPromptSubmit':
       sendToClient(ws, { ...base, isWorking: true, promptReady: false, waiting: false })
       break
-    case 'Stop': {
+    case 'Stop':
+    case 'StopFailure': {
       const last = typeof payload.last_assistant_message === 'string' ? payload.last_assistant_message : undefined
       sendToClient(ws, {
         ...base,

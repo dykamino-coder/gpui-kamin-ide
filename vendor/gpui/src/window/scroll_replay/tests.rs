@@ -247,6 +247,7 @@ fn glyph_line(window: &mut Window, y: f32) {
             window.insert_scene_primitive(crate::MonochromeSprite {
                 order: 0,
                 pad: 0,
+                corner_clip: Default::default(),
                 bounds,
                 content_mask,
                 color: Default::default(),

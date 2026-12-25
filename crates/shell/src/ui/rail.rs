@@ -1,10 +1,10 @@
 //! Рейка правой колонки: плитки тулов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::activity::{PanelSlot, PanelState, lookup_any};
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -32,7 +32,7 @@ fn rail_tile(
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
     // Неизвестный id оригинал ПРОПУСКАЕТ (`ActivityBar.tsx:79`), а не рисует
-    // фантом `gear`/`Tool` (ревью ц.23)
+    // фантом `gear`/`Tool`
     let Some((label, icon)) = lookup_any(id) else {
         return div().into_any_element();
     };
@@ -53,7 +53,7 @@ fn rail_tile(
     });
     // Единый резолв иконки тула (`ToolIcon` оригинала); плитка рейла — 18.
     // Ховер плитки красит и глиф — тот же `.btn:hover { color: text-primary }`,
-    // что у бара (ревью ц.23)
+    // что у бара
     let rail_group = SharedString::from(format!("rail-g-{}-{id}", slot.as_str()));
     let icon_el: AnyElement = crate::ui::activity_bar::tool_glyph_group_hover(
         &icon,
@@ -80,6 +80,12 @@ fn rail_tile(
         .tooltip(crate::ui::tooltip::tooltip(label))
         // `.btnActive:hover` держит accent → ховер только у неактивной
         .when(!is_active, |t| t.hover(move |s| s.bg(hover_bg)))
+        .on_keyboard_activate({
+            let (tx, id) = (tx.clone(), id.to_string());
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::ShowTool(slot, id.clone()));
+            }
+        })
         .on_mouse_down(
             gpui::MouseButton::Left,
             move |e: &gpui::MouseDownEvent, _, _| {
@@ -135,7 +141,12 @@ fn rail_tile(
     if is_active {
         t = t.bg(active_bg);
     }
-    t.into_any_element()
+    t.focus_ring(
+        &format!("rail:{}:{id}", slot.as_str()),
+        m::RADIUS_SM,
+        rgba(p.accent_primary),
+    )
+    .into_any_element()
 }
 /// Вертикальный rail карты: 48px, тайлы 32×32 из pinned-модели слота.
 pub(crate) fn rail(
@@ -195,44 +206,7 @@ pub(crate) fn rail(
         list = list.child(crate::ui::activity_bar::drop_placeholder_el(p));
     }
 
-    let picker = {
-        let tx = tx.clone();
-        let hover_bg = {
-            let mut c = rgba(p.bg_surface);
-            c.a = 0.5;
-            c
-        };
-        div()
-            .id(SharedString::from(format!("rail-dots-{}", slot.as_str())))
-            .w(px(32.0))
-            .h(px(32.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(m::RADIUS_SM))
-            .text_color(rgba(p.text_muted))
-            .cursor_pointer()
-            .tooltip(crate::ui::tooltip::tooltip("Add or remove items"))
-            .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, {
-                let up = bottom;
-                move |e: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                        slot,
-                        f32::from(e.position.x),
-                        f32::from(e.position.y),
-                        up,
-                    ));
-                }
-            })
-            .child(
-                div()
-                    .font_family("codicon")
-                    .text_size(px(18.0))
-                    .child("\u{ea7c}"),
-            )
-    };
+    let picker = crate::ui::slot_tabs::dots(slot, bottom, tx, p);
 
     // Порядок как в оригинале: top = {list, picker}; bottom (justify_end) = {picker, list}
     if bottom {

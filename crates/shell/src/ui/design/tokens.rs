@@ -1,6 +1,4 @@
 //! Токены дизайн-системы: имя, значение, образец цвета, подпись группы.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
@@ -28,7 +26,7 @@ pub(crate) fn token_value(v: &'static str, p: &Palette) -> AnyElement {
 }
 /// То же, но с явной шириной колонки: в сетке радиусов у оригинала это
 /// обычный `<span>` по контенту, и жёсткие 60 сдвигали «4px» влево от центра
-/// ячейки (ревью ц.13).
+/// ячейки.
 pub(crate) fn token_value_w(v: &'static str, w: Option<f32>, p: &Palette) -> AnyElement {
     div()
         .when_some(w, |d, w| d.w(px(w)))
@@ -75,7 +73,7 @@ pub(crate) fn group_label(label: &'static str, p: &Palette) -> AnyElement {
         .text_size(px(m::FS_XS))
         .letter_spacing(px(m::FS_XS * 0.06))
         // `.groupLabel` — это `<h3>` без `font-weight` в CSS, значит работает
-        // UA-дефолт 700 (ревью ц.6: на кропах оригинала подпись жирная)
+        // UA-дефолт 700 (на кропах оригинала подпись жирная)
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(rgba(p.text_muted))
         .child(label.to_uppercase())

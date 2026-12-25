@@ -1,4 +1,6 @@
-import { constants } from 'node:fs'
+import { withPathAccess, withRenameAccess } from '@kamin/bridge-host/file-access'
+import { READ_FLAGS, readAtMost, sameRevision, writeRange } from '@kamin/bridge-host/bounded-file'
+import { constants, stat as statEntry } from 'node:fs'
 import { mkdir, open, opendir, rename, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
@@ -13,11 +15,19 @@ const MAX_DIRECTORY_ENTRIES = 10_000
 
 export function fileText(bytes: Buffer): string {
   const text = bytes.toString('utf8')
-  // Control bytes and invalid UTF-8 may expand substantially in JSON. Reject
-  // explicitly instead of letting an otherwise valid read close the socket.
-  if (Buffer.byteLength(JSON.stringify(text)) > 12 * 1024 * 1024) {
-    throw new Error('Text exceeds file viewer encoded frame limit')
+  // UTF-8 decoding replaces invalid input with U+FFFD. The worst case is
+  // six JSON bytes per input byte. Avoid building a second, escaped string.
+  const limit = 12 * 1024 * 1024
+  if (bytes.length * 6 + 2 <= limit) return text
+  let remaining = limit - 2 - Buffer.byteLength(text)
+  if (remaining >= 0 && /["\\\x00-\x1f]/.test(text)) {
+    for (let i = 0; i < text.length && remaining >= 0; i++) {
+      const c = text.charCodeAt(i)
+      if (c === 34 || c === 92) remaining--
+      else if (c < 32) remaining -= (c >= 8 && c <= 13 && c !== 11) ? 1 : 5
+    }
   }
+  if (remaining < 0) throw new Error('Text exceeds file viewer encoded frame limit')
   return text
 }
 
@@ -34,35 +44,43 @@ function metadata(value: { mtimeMs: number; size: number }) {
   return { mtimeMs: value.mtimeMs, size: value.size }
 }
 
-export async function readContainerFile(path: string): Promise<{ bytes: Buffer; mtimeMs: number; size: number }> {
+export function readContainerFile(path: string) {
+  return withPathAccess(path, 'read', () => readUnlocked(path))
+}
+
+async function readUnlocked(path: string) {
   // NONBLOCK prevents a user-selected FIFO from holding a browser request open.
-  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  const handle = await open(path, READ_FLAGS)
   try {
     const before = await handle.stat()
     if (!before.isFile()) throw new Error('File viewer requires a regular file')
     if (before.size > MAX_FILE_BYTES) throw new Error('File exceeds 8 MiB viewer limit')
-    const chunks: Buffer[] = []
-    let size = 0
-    while (true) {
-      // Do not trust the initial stat: a process may grow the file while reading.
-      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, MAX_FILE_BYTES + 1 - size))
-      const { bytesRead } = await handle.read(buffer)
-      if (!bytesRead) break
-      size += bytesRead
-      if (size > MAX_FILE_BYTES) throw new Error('File exceeds 8 MiB viewer limit')
-      chunks.push(buffer.subarray(0, bytesRead))
-    }
+    // One extra byte detects growth without allocating a second file-sized
+    // buffer. Short reads are legal, so keep going until EOF or that byte.
+    const bytes = await readAtMost(handle, before.size + 1)
+    const size = bytes.length
+    if (size > MAX_FILE_BYTES) throw new Error('File exceeds 8 MiB viewer limit')
     const after = await handle.stat()
-    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || size !== after.size) {
+    if (!sameRevision(before, after) || size !== after.size) {
       throw new Error('File changed while reading; retry the read')
     }
-    return { bytes: Buffer.concat(chunks, size), mtimeMs: after.mtimeMs, size }
+    return { bytes, mtimeMs: after.mtimeMs, size }
   } finally { await handle.close() }
 }
 
-export async function invokeFile(root: string, channel: string, args: unknown[]): Promise<unknown> {
+function checkedSnapshot(value: unknown) {
+  const snapshot = value as { content: string; size: number; mtimeMs: number }
+  if (!snapshot || typeof snapshot.content !== 'string' || !Number.isFinite(snapshot.mtimeMs) ||
+    snapshot.size > MAX_FILE_BYTES || Buffer.byteLength(snapshot.content) !== snapshot.size) {
+    throw new Error('Expected a fileViewerRead snapshot')
+  }
+  return snapshot
+}
+
+export async function invokeFile(root: string, channel: string, args: unknown[], onMutation?: (path: string) => void): Promise<unknown> {
   const count = channel === 'file-viewer:write' || channel === 'file-tree:rename' ? 2 : 1
-  if (args.length !== count) throw new Error(`Expected ${count} file arguments`)
+  const guarded = channel === 'file-viewer:write' && args.length === 3
+  if (!guarded && args.length !== count) throw new Error(`Expected ${count} file arguments`)
   const path = filePath(root, args[0])
   if (channel === 'file-viewer:read' || channel === 'file-viewer:read-binary') {
     const { bytes, ...info } = await readContainerFile(path)
@@ -73,18 +91,33 @@ export async function invokeFile(root: string, channel: string, args: unknown[])
     const content = args[1]
     if (typeof content !== 'string') throw new Error('Expected file content as text')
     if (Buffer.byteLength(content) > MAX_FILE_BYTES) throw new Error('File exceeds 8 MiB viewer limit')
-    const handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK, 0o666)
-    try {
-      if (!(await handle.stat()).isFile()) throw new Error('File viewer requires a regular file')
-      await handle.truncate(0)
-      await handle.writeFile(content, 'utf8')
-      return metadata(await handle.stat())
-    } finally { await handle.close() }
+    const expected = guarded ? checkedSnapshot(args[2]) : undefined
+    return withPathAccess(path, 'write', async () => {
+      const flags = expected ? constants.O_RDWR : constants.O_WRONLY | constants.O_CREAT
+      const handle = await open(path, flags | constants.O_NONBLOCK, 0o666)
+      try {
+        const before = await handle.stat()
+        if (!before.isFile()) throw new Error('File viewer requires a regular file')
+        if (expected && (before.size !== expected.size || before.mtimeMs !== expected.mtimeMs ||
+          !(await readAtMost(handle, before.size)).equals(Buffer.from(expected.content)))) {
+          throw new Error('File changed since read')
+        }
+        const bytes = Buffer.from(content)
+        if (!sameRevision(before, await stat(path))) throw new Error('File changed before write')
+        try { await writeRange(handle, before.size, { bytes, offset: 0, size: bytes.length }) }
+        finally { onMutation?.(path) }
+        return metadata(await handle.stat())
+      } finally { await handle.close() }
+    })
   }
   if (channel === 'file-tree:rename') {
     const destination = filePath(root, args[1])
-    await rename(path, destination)
-    return metadata(await stat(destination))
+    return withRenameAccess(path, destination, async () => {
+      await rename(path, destination)
+      onMutation?.(path)
+      onMutation?.(destination)
+      return metadata(await stat(destination))
+    })
   }
   if (channel === 'file-tree:create-dir') {
     // One level only, like write and rename: a missing parent is an error, so
@@ -101,18 +134,39 @@ export async function invokeFile(root: string, channel: string, args: unknown[])
   if (channel !== 'file-tree:list-dir') throw new Error('Unsupported file operation')
   const entries = []
   let scanned = 0
-  const directory = await opendir(path)
+  // Bound both outstanding stats and work queued behind a slow filesystem.
+  const batch: string[] = []
+  const directory = await opendir(path, { bufferSize: 256 })
   for await (const entry of directory) {
     if (++scanned > MAX_DIRECTORY_ENTRIES) throw new Error('Directory exceeds 10000 entries')
-    const child = resolve(path, entry.name)
-    try {
-      const info = await stat(child)
-      entries.push({ name: entry.name, path: child, isDir: info.isDirectory(), ...metadata(info) })
-    } catch (error) {
-      // A concurrent rename/unlink must not turn an otherwise valid listing
-      // into failure. Permission and I/O errors remain explicit.
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    batch.push(entry.name)
+    if (batch.length === 64) {
+      entries.push(...await listBatch(path, batch))
+      batch.length = 0
     }
   }
+  if (batch.length) entries.push(...await listBatch(path, batch))
   return entries.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name))
+}
+
+interface DirectoryEntry { name: string; path: string; isDir: boolean; size: number; mtimeMs: number }
+
+function listBatch(root: string, names: string[]): Promise<DirectoryEntry[]> {
+  return new Promise((done, fail) => {
+    let pending = names.length
+    // Keep input order for names that collate equally. Resolve only after
+    // all callbacks settle, even if one path is removed during enumeration.
+    const rows: Array<DirectoryEntry | undefined> = new Array(pending)
+    let failure: Error | undefined
+    names.forEach((name, index) => {
+      const path = resolve(root, name)
+      statEntry(path, (error, info) => {
+        if (!error) rows[index] = { name, path, isDir: info.isDirectory(), ...metadata(info) }
+        else if (error.code !== 'ENOENT') failure ??= error
+        if (--pending) return
+        if (failure) fail(failure)
+        else done(rows.filter((row): row is DirectoryEntry => row !== undefined))
+      })
+    })
+  })
 }

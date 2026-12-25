@@ -1,0 +1,151 @@
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/transcript'
+import { workspaceScope } from './workspace-credentials.js'
+
+export interface DurableSubmission {
+  tabId: string
+  digest: string
+  bytes: number
+  receipt: SubmissionUpdate & { text: string }
+  /** The composer draft it was sent from (revision, digest): a draft still
+   *  holding exactly that after a restart was not cleared before the stop. */
+  draft?: { revision: number; digest: string }
+  /** The composer's text and attachments when they differ from the message:
+   *  what goes back into the input if it was never sent. */
+  source?: { text: string; attachments: Array<{ path: string; name: string; ext: string }> }
+}
+export interface SubmissionState {
+  submissions: DurableSubmission[]
+  consumedRows: Array<[string, string[]]>
+  /** Finished submissions whose receipts left memory: tab, id and text digest,
+   *  still a duplicate barrier after a restart. Absent in older files. */
+  settled?: Array<[tabId: string, id: string, digest: string]>
+}
+export interface SubmissionStorage {
+  load(): SubmissionState
+  save(state: SubmissionState): void
+}
+
+const MAX_TEXT = 32 * 1024 * 1024
+const MAX_SETTLED = 20000
+const MAX_FILE = 256 * 1024 * 1024 // JSON escaping can expand retained text sixfold.
+const STATES = new Set(['queued', 'sending', 'native', 'read', 'cancelled', 'uncertain', 'fallback'])
+const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max
+const boolean = (value: unknown) => value === undefined || typeof value === 'boolean'
+
+/** Private prompt data, never a reusable token. Invalid state cannot silently
+ * remove the duplicate barrier and permit ambiguous delivery a second time. */
+export class WorkspaceSubmissionState implements SubmissionStorage {
+  // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
+  private readonly verified = new WeakMap<DurableSubmission['receipt'], { text: string; bytes: number; digest: string }>()
+  private readonly file: string
+  private readonly scope: string
+  constructor(storage: string, root: string, serverUrl: string, token: string) {
+    this.file = path.join(storage, 'workspace-submissions.json')
+    this.scope = workspaceScope(root, serverUrl, token)
+  }
+
+  load(): SubmissionState {
+    try {
+      if (fs.statSync(this.file).size > MAX_FILE) throw new Error('oversized')
+      const state = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('invalid scope')
+      if (state.scope !== this.scope) return { submissions: [], consumedRows: [] }
+      return this.validate(state)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { submissions: [], consumedRows: [] }
+      throw new Error('Workspace submission state is unreadable; restore storage before starting')
+    }
+  }
+
+  save(state: SubmissionState): void {
+    const value = JSON.stringify({ version: 1, scope: this.scope, ...this.validate(state) })
+    if (Buffer.byteLength(value) > MAX_FILE) throw new Error('Workspace submission state limit reached')
+    const temporary = `${this.file}.tmp`
+    const descriptor = fs.openSync(temporary, 'w', 0o600)
+    try { fs.writeFileSync(descriptor, value); fs.fsyncSync(descriptor) }
+    finally { fs.closeSync(descriptor) }
+    fs.renameSync(temporary, this.file)
+    // Linux container durability includes the directory entry after rename.
+    if (process.platform !== 'win32') {
+      const directory = fs.openSync(path.dirname(this.file), 'r')
+      try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+    }
+  }
+
+  private validContent({ receipt, bytes, digest }: DurableSubmission): boolean {
+    const value = receipt.text
+    if (typeof value !== 'string' || value.length > MAX_TEXT) return false
+    const known = this.verified.get(receipt)
+    if (known?.text === value) return known.bytes === bytes && known.digest === digest
+    if (bytes !== Buffer.byteLength(value) || bytes > MAX_TEXT ||
+        digest !== createHash('sha256').update(value).digest('hex')) return false
+    this.verified.set(receipt, { text: value, bytes, digest })
+    return true
+  }
+
+  private validate(state: SubmissionState): SubmissionState {
+    if (!Array.isArray(state.submissions) || state.submissions.length > 10000 ||
+        !Array.isArray(state.consumedRows) || state.consumedRows.length > MAX_CLAIM_TABS) throw new Error('Invalid submission state')
+    const ids = new Set<string>()
+    const identity = (tab: string, id: string) => `${tab.length}:${tab}${id}`
+    let bytes = 0
+    const submissions = state.submissions.map(item => {
+      const receipt = item?.receipt
+      if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || !this.validContent(item) ||
+          receipt.state !== undefined && !STATES.has(receipt.state) ||
+          !boolean(receipt.cancelable) || !boolean(receipt.committed) ||
+          !(receipt.uuid === undefined || text(receipt.uuid, 1024)) ||
+          !(receipt.warning === undefined || typeof receipt.warning === 'string' && receipt.warning.length <= 4096) ||
+          !(receipt.createdAt === undefined || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error('Invalid submission')
+      const draft = item.draft
+      if (draft !== undefined && ((draft as unknown) === null || typeof draft !== 'object' || !Number.isSafeInteger(draft.revision) || draft.revision < 0 ||
+          typeof draft.digest !== 'string' || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error('Invalid submission draft')
+      const source = item.source
+      const field = (value: unknown) => typeof value === 'string' && value.length <= 4096
+      if (source !== undefined && ((source as unknown) === null || typeof source !== 'object' || typeof source.text !== 'string' ||
+          !Array.isArray(source.attachments) || source.attachments.length > 256 ||
+          source.attachments.some(a => !a || !text(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error('Invalid submission source')
+      const key = identity(item.tabId, receipt.id)
+      bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0)
+      if (ids.has(key) || bytes > MAX_TEXT) throw new Error('Invalid submission identities')
+      ids.add(key)
+      const kept = receipt.kept
+      if (kept !== undefined && (receipt.state !== 'cancelled' || kept !== null &&
+          (!Number.isSafeInteger(kept?.bytes) || kept.bytes < 0 || kept.bytes > MAX_TEXT))) throw new Error('Invalid kept refusal')
+      const queue = receipt.fallbackQueue
+      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 ||
+          !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 ||
+          !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error('Invalid queue receipt')
+      return { tabId: item.tabId, digest: item.digest, bytes: item.bytes,
+        ...(draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {}),
+        ...(source ? { source: { text: source.text,
+          attachments: source.attachments.map(a => ({ path: a.path, name: a.name, ext: a.ext })) } } : {}),
+        receipt: { id: receipt.id, text: receipt.text, state: receipt.state, uuid: receipt.uuid,
+          ...(kept !== undefined ? { rejected: true, kept: kept && { bytes: kept.bytes } } : {}),
+          committed: receipt.committed, cancelable: receipt.cancelable, warning: receipt.warning, createdAt: receipt.createdAt,
+          fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed } } }
+    })
+    const tabs = new Set<string>()
+    let rows = 0
+    const consumedRows: SubmissionState['consumedRows'] = state.consumedRows.map(item => {
+      if (!Array.isArray(item) || item.length !== 2 || !text(item[0], 128) || tabs.has(item[0]) ||
+          !Array.isArray(item[1]) || item[1].some(row => !text(row, 2048)) ||
+          new Set(item[1]).size !== item[1].length || (rows += item[1].length) > MAX_CLAIM_ROWS) throw new Error('Invalid consumed rows')
+      tabs.add(item[0])
+      return [item[0], [...item[1]]]
+    })
+    if (state.settled !== undefined && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error('Invalid settled identities')
+    const settled = (state.settled ?? []).map(item => {
+      if (!Array.isArray(item) || item.length !== 3 || !text(item[0], 128) || !text(item[1], 1024) ||
+          typeof item[2] !== 'string' || !/^[a-f0-9]{64}$/.test(item[2]) ||
+          ids.has(identity(item[0], item[1]))) throw new Error('Invalid settled identity')
+      ids.add(identity(item[0], item[1]))
+      return [item[0], item[1], item[2]] as [string, string, string]
+    })
+    return { submissions, consumedRows, ...settled.length ? { settled } : {} }
+  }
+}

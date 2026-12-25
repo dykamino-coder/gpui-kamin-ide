@@ -1,3 +1,6 @@
+import './user-message.css'
+import { queueLabels } from './queue-labels'
+import { splitUploads, UploadImage } from './UploadImage'
 import { SubmissionBadge } from './SubmissionBadge'
 import type { JSX } from 'preact'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
@@ -6,6 +9,9 @@ import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
+import { ToolResultBlock } from './ToolResultBlock'
+import { BoundedUserText } from './BoundedUserText'
+import { activeTabId } from '../../signals/tabs'
 
 interface EditorContext {
   openedFile?: string
@@ -44,6 +50,7 @@ function rangeLabel(r: EditorContext['selectedRange']): string {
 export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const content = entry.message?.content
   let rawText = ''
+  let mediaBlocks: ContentBlock[] = []
 
   if (typeof content === 'string') {
     rawText = content
@@ -51,7 +58,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
     const textParts = content
       .filter((b: ContentBlock) => b.type === 'text')
       .map((b: ContentBlock) => b.text || '')
-    rawText = textParts.join('\n') || JSON.stringify(content)
+    mediaBlocks = content.filter((b: ContentBlock) => b.type === 'image' || b.type === 'attachment')
+    rawText = textParts.join('\n') || (mediaBlocks.length ? '' : JSON.stringify(content))
   } else {
     rawText = JSON.stringify(content)
   }
@@ -65,7 +73,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   const interrupted = entry.interruptedByUser === true
   const skipped = entry.skippedByUser === true
 
-  const { body: displayText, ctx: editorCtx } = splitEditorContext(rawText)
+  const uploads = splitUploads(rawText)
+  const { body: displayText, ctx: editorCtx } = splitEditorContext(uploads.text)
   const ctxFile = editorCtx?.openedFile
   const ctxRange = rangeLabel(editorCtx?.selectedRange)
 
@@ -75,28 +84,27 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   if (goal) {
     return (
       <div class="jsonl-entry jsonl-entry-user">
-        <div class="entry-role">
-          <i class="fas fa-bullseye" style="font-size:10px" />
-          {' '}Goal{' '}
-          {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
-        </div>
+        {entry.timestamp && <div class="entry-role"><JsonlTimestamp timestamp={entry.timestamp} /></div>}
         <GoalResultBlock result={goal} />
       </div>
     )
   }
 
+  // One meta line on top (time, copy/save shown on hover or focus in their kept
+  // place, badges), then the text; nothing under it. Delivery state and queue
+  // controls sit under the bubble only while the message waits.
   return (
-    <div class="jsonl-entry jsonl-entry-user">
-      <div class="entry-role">
-        <i class="fas fa-user" style="font-size:10px" />
-        {' '}User{' '}
-        <SubmissionBadge entry={entry} />
+    <div class="jsonl-entry jsonl-entry-user user-message">
+      <div class="user-bubble">
+      <div class="user-message-meta">
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
+        {entry.sentAsFile && <span><i class="far fa-file-lines" aria-hidden="true" /> {queueLabels().asFile}</span>}
+        <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
         {ctxFile && (
           <span
             class="user-editor-context-badge"
             data-tooltip={`Sent with editor context: ${ctxFile}${ctxRange ? ` ${ctxRange}` : ''}${editorCtx?.textInSelectedRange ? ` · ${editorCtx.textInSelectedRange.length} chars selected` : ''}`}
-            style="margin-left:8px;display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-soft);color:var(--accent-primary);font-size:10px;font-weight:500;font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle"
+            style="margin-left:8px;display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-soft);color:var(--accent-primary);font-size:var(--fs-xs);font-weight:500;font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle"
           >
             <i class="fas fa-paperclip" style="font-size:9px;flex-shrink:0" />
             <span style="overflow:hidden;text-overflow:ellipsis">{basename(ctxFile)}</span>
@@ -107,7 +115,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
           <span
             class="user-interrupted-badge"
             title="Request was cancelled by Esc before the model finished"
-            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-orange-soft);color:var(--accent-orange-dark);font-size:10px;font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
+            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-orange-soft);color:var(--accent-orange-dark);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
           >
             <i class="fas fa-ban" style="font-size:9px;margin-right:4px" />
             interrupted
@@ -117,18 +125,28 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
           <span
             class="user-skipped-badge"
             title="You skipped the AskUserQuestion prompt — model continued without your answer"
-            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-medium);color:var(--accent-primary);font-size:10px;font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
+            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-medium);color:var(--accent-primary);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
           >
             <i class="fas fa-forward" style="font-size:9px;margin-right:4px" />
             skipped
           </span>
         )}
-        <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
       </div>
-      {displayText && (hasCliXmlTags(displayText)
-        ? <CliXmlContent text={displayText} />
-        : <div class="entry-text">{displayText}</div>
+      {(mediaBlocks.length > 0 || uploads.files.length > 0) && (
+        <div class="user-media-blocks">
+          {mediaBlocks.length > 0 && <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />}
+          {uploads.files.map((file, i) => <UploadImage key={file + i} file={file} />)}
+        </div>
       )}
+      {displayText && (
+        <div class="user-message-body">
+          {displayText.length <= 16_000 && hasCliXmlTags(displayText)
+            ? <CliXmlContent text={displayText} />
+            : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
+        </div>
+      )}
+      </div>
+      <SubmissionBadge entry={entry} />
     </div>
   )
 }

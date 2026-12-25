@@ -75,6 +75,28 @@ impl Window {
         (!self.retained_replayable(prepaint, &ungrouped)).then(|| "commands are not replayable".into())
     }
 
+    /// Whether a cached view whose last paint made `groups` of the rendered
+    /// frame's list can replay it (`reuse_view_paint`): its groups are copied
+    /// from the rendered frame, so the commands must come from there too.
+    pub(crate) fn view_groups_replayable(&self, groups: &Range<usize>) -> bool {
+        groups.is_empty()
+            || (self.replay_source().is_none()
+                && self.layer_recording.is_none()
+                && groups.end <= self.rendered_frame.scene.groups.len())
+    }
+
+    /// Replay a cached view's paint `range` with the composition `groups` it
+    /// made (`view_groups_replayable`): the commands alone would composite
+    /// labels whose groups this frame never made (a masked, filtered or
+    /// blended box vanishes, or takes another group's pixels). Returns the
+    /// range the copied groups take in this frame's list.
+    pub(crate) fn reuse_view_paint(&mut self, range: Range<PaintIndex>, groups: Range<usize>) -> Range<usize> {
+        let copied = self.replay_groups(groups, None);
+        self.reuse_paint(range);
+        self.next_frame.scene.relabel = 0;
+        copied
+    }
+
     /// Copy the `groups` of the rendered frame's list (made by a record or by
     /// a deferred draw) to the end of this frame's list, scrolled by
     /// `scrolled` (the plan's node shifts and clips in scene pixels, with each
@@ -83,7 +105,7 @@ impl Window {
     pub(super) fn replay_groups(
         &mut self,
         groups: Range<usize>,
-        scrolled: Option<(&[crate::scene::GroupLabel], &dyn Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>))>,
+        scrolled: Option<(&[crate::scene::GroupLabel], &dyn Fn(ScrollNodeId) -> crate::scene::scroll_marks::NodePlace)>,
     ) -> Range<usize> {
         let base = self.next_frame.scene.groups.len();
         let prev = &self.rendered_frame.scene;
@@ -91,7 +113,7 @@ impl Window {
             return base..base;
         }
         let delta = base as i32 - groups.start as i32;
-        let still = |_: ScrollNodeId| (Point::default(), Bounds::default());
+        let still = |_: ScrollNodeId| (Point::default(), Bounds::default(), crate::CurveId::NONE);
         // KaminIDE patch: the copied scroll nodes painted in a group's scene
         // land in the scene of its copy, as those of the record's own scene
         // land in the frame's (`replay_scenes_scrolled`, `land_scroll_paint`).
@@ -122,11 +144,15 @@ impl Window {
             }
             copies.push(copy);
         }
+        // KaminIDE patch: in another place (`Window::with_curve_landing`)
+        // the copies' curves and their nodes' land as the commands do.
+        let place = self.next_frame.scene.scroll.place;
+        self.next_frame.scene.land_groups(&mut copies);
         for (index, range, here, main) in landed {
             let node = &mut self.next_frame.scroll_nodes[index as usize];
             match range {
-                Some(range) => node.land(range, here, main),
-                None => node.torn = true,
+                Some(range) => node.land(range, here, main, place),
+                None => node.tear(),
             }
         }
         let scene = &mut self.next_frame.scene;
@@ -144,9 +170,24 @@ impl Window {
         let scenes = std::iter::once(scene).chain(scene.groups.iter().map(|group| &*group.scene));
         let labels = scenes
             .flat_map(|scene| scene.surfaces.iter().filter(|surface| surface.group > 0))
+            // Retained planes keep their reservoir and label when their
+            // raster becomes empty; the compositor allocates no buffer.
+            .filter(|surface| scene.groups.get(surface.group as usize - 1).is_some_and(|group| !group.bounds.is_empty()))
             .map(|surface| (surface.group, surface.bounds.intersect(&surface.content_mask.bounds)))
             .collect();
         (labels, scene.groups.iter().map(|group| (group.bounds, group.scene.quads.clone())).collect())
+    }
+
+    /// Residual plane maps with a nonempty raster, in group order.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_plane_maps(&self) -> Vec<Option<[f32; 9]>> {
+        self.rendered_frame.scene.groups.iter().filter(|group| !group.bounds.is_empty()).map(|group| group.projection).collect()
+    }
+
+    /// The sampled opacity of each live group of the rendered frame, in group order.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_live_opacities(&self) -> Vec<f32> {
+        self.rendered_frame.scene.groups.iter().filter_map(|group| Some(group.live.as_ref()?.opacity())).collect()
     }
 
     /// The draw sequence of each group of the rendered frame (`painted_sequence`).

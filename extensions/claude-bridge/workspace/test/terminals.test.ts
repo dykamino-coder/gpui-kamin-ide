@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { PtySessions } from '@kamin/bridge-host/pty-sessions'
 import { alive, fixture, nodeCommand, until } from './terminal-fixture.js'
+
+test('concurrent socket frames preserve resize and input order across views', async t => {
+  const f = await fixture(t)
+  const a = f.attach(), b = f.attach()
+  const ptyId = await a.spawn()
+  const calls: (number | string)[] = []
+  t.mock.method(PtySessions.prototype, 'resizeSession', (_id: string, cols: number) => calls.push(cols))
+  t.mock.method(PtySessions.prototype, 'writeToSession', (_id: string, data: string) => calls.push(data))
+  await Promise.all([
+    a.send('pty:resize', { ptyId, cols: 93, rows: 31 }),
+    b.send('pty:write', { ptyId, data: 'first' }),
+    b.send('pty:resize', { ptyId, cols: 99, rows: 32 }),
+    a.send('pty:write', { ptyId, data: 'second' }),
+  ])
+  assert.deepEqual(calls, [93, 'first', 99, 'second'])
+})
 
 test('shared terminal executes in cwd with TTY size; data, resize and natural exit match bridge frames', async t => {
   const f = await fixture(t)
@@ -8,6 +27,11 @@ test('shared terminal executes in cwd with TTY size; data, resize and natural ex
   const listed = await a.invoke('shells:list')
   assert.equal(listed.ok, true)
   assert.ok((listed.result as unknown[]).length)
+  // The WSL list comes from the injected probe, never from wsl.exe.
+  if (process.platform === 'win32' && existsSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'wsl.exe'))) {
+    assert.ok(f.wslProbes.length > 0)
+    assert.ok((listed.result as { id: string }[]).some(shell => shell.id === 'wsl-Fixture'))
+  }
   const id = await a.spawn()
   await a.send('pty:resize', { ptyId: id, cols: 93, rows: 31 })
   await a.send('pty:write', { ptyId: id, data: nodeCommand(
@@ -21,6 +45,9 @@ test('shared terminal executes in cwd with TTY size; data, resize and natural ex
   const exited = a.frames.find(frame => frame.channel === 'pty:exit')!
   assert.equal((exited.args as { exitCode: number }[])[0].exitCode, 7)
   await assert.rejects(a.send('pty:write', { ptyId: id, data: 'echo stale\r' }), /has exited/)
+  await a.send('pty:kill', { ptyId: id })
+  assert.equal(a.frames.filter(frame => frame.channel === 'pty:exit').length, 1)
+  assert.equal(a.frames.filter(frame => frame.channel === 'workspace:terminal-removed').length, 1)
   assert.ok(a.frames.filter(frame => frame.kind === 'invoke-reply').every(frame => frame.generation === 'terminal-fixture'))
 })
 

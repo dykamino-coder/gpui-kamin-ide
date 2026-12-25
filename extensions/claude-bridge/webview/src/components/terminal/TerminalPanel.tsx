@@ -1,7 +1,8 @@
 import { storage } from "@bridge/storage"
 import type { JSX } from 'preact'
-import { useRef, useState, useCallback } from 'preact/hooks'
+import { useRef, useState, useCallback, useEffect } from 'preact/hooks'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { hostConsoles, warmTerminalTabs } from '../../signals/terminal-cold'
 import { TerminalContainer } from './TerminalContainer'
 import { TerminalResizeHandle } from './TerminalResizeHandle'
 import styles from './TerminalPanel.module.css'
@@ -30,6 +31,10 @@ export function TerminalPanel({ visible, showResizeHandle = true, fill = false }
   const panelRef = useRef<HTMLDivElement | null>(null)
   const currentTabId = activeTabId.value
   const allTabs = tabs.value
+  // A live xterm only for the shown tab and the last ones shown; the other
+  // tabs' output waits as text until their console is shown (terminal-cold).
+  const warm = new Set(warmTerminalTabs(currentTabId, allTabs.map(tab => tab.id)))
+  useEffect(() => hostConsoles(), [])
   // Width lives in state so it survives re-renders. The previous version
   // wrote `panel.style.width` imperatively but ALSO re-applied
   // `style="width:500px"` from JSX every render — any signal update mid-
@@ -66,7 +71,7 @@ export function TerminalPanel({ visible, showResizeHandle = true, fill = false }
         class={`${styles.panel} ${visible ? styles.visible : ''}`}
         style={panelStyle}
       >
-        {allTabs.map(tab => (
+        {allTabs.filter(tab => warm.has(tab.id)).map(tab => (
           <TerminalContainer
             key={tab.id}
             tabId={tab.id}

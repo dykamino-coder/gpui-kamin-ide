@@ -1,5 +1,7 @@
 //! CSS-операнды группы ui; значение за общим COW-указателем.
 use crate::style::values::value::{Color, ColorOrAuto};
+mod cursor;
+pub use cursor::CursorValue;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InheritedUi {
     pub color: Option<Color>,
@@ -8,7 +10,7 @@ pub struct InheritedUi {
     /// сглаживания; `Some(false)` — `auto`/`smooth`/`high-quality`.
     pub image_pixelated: Option<bool>,
     /// Форма курсора: у GPUI набор совпадает с CSS почти буква в букву.
-    pub cursor: Option<String>,
+    pub cursor: Option<CursorValue>,
     /// `visibility: hidden` — место занимает, но не рисуется.
     pub hidden: Option<bool>,
     /// `image-orientation: none` (css-images-3 §5.4) — НЕ разворачивать растр

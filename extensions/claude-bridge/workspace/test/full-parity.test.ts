@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { capabilityInventory } from './capability-inventory.js'
 import { readMatrix } from './capability-matrix.js'
-import { assertFullParity, completionScenarios, fullParityGaps, requiredProofIds, type CompletionReceipt } from './full-parity.js'
+import { assertFullParity, completionScenarios, fullParityGaps, parityCheck, requiredProofIds, type CompletionReceipt } from './full-parity.js'
 
 const inventory = capabilityInventory()
 const matrix = readMatrix()
@@ -35,7 +35,13 @@ test('actual live receipt producer supplies only its bounded scenario proof and 
     results: producer.scenarios.map(name => ({ name, status: 'PASS' })) })
   const missing = gaps(receipt)
   for (const name of producer.scenarios) assert.ok(!missing.includes(`MISSING live:${name}`))
-  assert.ok(missing.includes('MISSING live:restart-persistence'))
+  assert.ok(producer.scenarios.includes('preview-hmr'))
+  assert.ok(producer.scenarios.includes('attachments-settings'))
+  assert.ok(producer.scenarios.includes('restart-persistence'))
+  assert.equal(producer.scenarios.at(-1), 'disconnect-shutdown')
+  assert.deepEqual([...producer.scenarios].sort(), [...completionScenarios].sort())
+  receipt.checks = receipt.checks.filter(check => check.id !== 'live:restart-persistence')
+  assert.ok(gaps(receipt).includes('MISSING live:restart-persistence'))
   assert.ok(missing.includes('MISSING contract:host-message-queue'))
   assert.ok(missing.some(gap => gap.startsWith('MISSING capability:')))
   receipt.checks.find(check => check.id === 'live:chat')!.status = 'BLOCKED'
@@ -44,10 +50,11 @@ test('actual live receipt producer supplies only its bounded scenario proof and 
 
 test('schema fixture covers every required ID; each independently missing or unexecuted assertion rejects completion', () => {
   assert.deepEqual(gaps(fixture()), [])
+  const checkReceipt = parityCheck(inventory, matrix)
+  const complete = fixture()
   for (const id of requiredProofIds(matrix)) {
-    const receipt = fixture()
-    receipt.checks = receipt.checks.filter(check => check.id !== id)
-    assert.ok(gaps(receipt).includes(`MISSING ${id}`), id)
+    const checks = complete.checks.filter(check => check.id !== id)
+    assert.deepEqual(checkReceipt({ ...complete, checks }, source, false), [`MISSING ${id}`], id)
   }
   for (const status of ['FAIL', 'BLOCKED', 'XFAIL', 'SKIP'] as const) {
     const receipt = fixture()

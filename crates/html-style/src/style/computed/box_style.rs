@@ -123,8 +123,9 @@ pub struct BoxStyle {
 }
 
 impl BoxStyle {
-    pub fn set_parent_context(&mut self, parent: &Self) {
-        self.context = context::child_of(parent);
+    /// The parent facts this box gives the box context of its children.
+    pub fn child_context(&self) -> BoxContext<super::writing_mode::WritingMode, super::Align> {
+        context::child_of(self)
     }
 
     /// Коробка со стилем `style` и пустым контекстом.
@@ -184,6 +185,17 @@ impl BoxStyle {
             style: Rc::new(style),
             ..self.clone()
         }
+    }
+
+    /// This box with the text-decoration values of `text` as its own, its
+    /// decorations list made again from them (`cascade::inherit::redecorated`):
+    /// `None` when that list cannot be told apart from the propagated one.
+    pub fn redecorated(
+        &self,
+        text: &super::ResetTextBox,
+        vcx: crate::values::ValueCx<'_>,
+    ) -> Option<Self> {
+        crate::style::cascade::inherit::redecorated(self, text, vcx)
     }
 
     /// Вычисленный стиль коробки — общий указатель.

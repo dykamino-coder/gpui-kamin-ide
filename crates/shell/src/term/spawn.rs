@@ -1,17 +1,19 @@
 //! Запуск PTY-сессии терминала.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::term::profiles::ShellProfile;
+use crate::term::proxy::Shared;
 use crate::term::{Dims, Proxy, TermSession};
 use alacritty_terminal::term::{Config, Term};
-use alacritty_terminal::vte::ansi::Processor;
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use smol::channel::Sender;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl TermSession {
     /// Спавн шелла по профилю в cwd.
@@ -34,16 +36,26 @@ impl TermSession {
         if let Some(cwd) = cwd {
             cmd.cwd(cwd);
         }
+        // По ним программы узнают, что терминал понимает (цвета 24 бит).
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("TERM_PROGRAM", "KaminIDE");
+        cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
         let child = pty.slave.spawn_command(cmd)?;
         drop(pty.slave); // обязательный drop: иначе вывод/EOF зависают
         let writer: Arc<Mutex<Box<dyn Write + Send>>> =
             Arc::new(Mutex::new(pty.master.take_writer()?));
         let mut reader = pty.master.try_clone_reader()?;
+        let shared = Arc::new(Shared::default());
+        shared.set_size(cols, rows);
 
-        // `scrollback: 5000` (`TerminalSession.tsx:79`); alacritty по умолчанию
-        // держит 10000 строк
+        // `scrollback: 5000`, `cursorBlink: true` (`TerminalSession.tsx`)
         let config = Config {
             scrolling_history: 5000,
+            default_cursor_style: CursorStyle {
+                shape: CursorShape::Block,
+                blinking: true,
+            },
             ..Config::default()
         };
         let term = Arc::new(Mutex::new(Term::new(
@@ -55,12 +67,13 @@ impl TermSession {
             Proxy {
                 tx: tx.clone(),
                 writer: writer.clone(),
+                shared: shared.clone(),
             },
         )));
 
         // Читатель PTY: байты → VTE-парсер → grid → notify
         {
-            let term = term.clone();
+            let (term, tx) = (term.clone(), tx.clone());
             std::thread::Builder::new()
                 .name("kamin-term-read".into())
                 .spawn(move || {
@@ -79,15 +92,40 @@ impl TermSession {
                     }
                 })?;
         }
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let killer = child.clone_killer();
+        watch(id, child, tx)?;
 
         Ok(TermSession {
+            id,
             term,
             writer,
             master: pty.master,
-            child,
+            killer,
+            shared,
             cols,
             rows,
-            title: profile.label.clone(),
+            profile: profile.clone(),
+            cwd: cwd.map(str::to_string),
+            started: std::time::Instant::now(),
+            exit: None,
         })
     }
+}
+
+/// Ждать конца шелла. ConPTY после него держит трубу открытой, и читатель
+/// PTY о завершении не узнаёт — ждём сам процесс.
+fn watch(
+    id: u64,
+    mut child: Box<dyn portable_pty::Child + Send + Sync>,
+    tx: Sender<ShellEvent>,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("kamin-term-wait".into())
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let code = child.wait().map_or(1, |status| status.exit_code());
+            let _ = tx.try_send(ShellEvent::Term(TermEvent::TermExited { id, code }));
+        })?;
+    Ok(())
 }

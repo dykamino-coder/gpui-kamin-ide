@@ -15,12 +15,7 @@ test('native submissions committed with zero pages stay absent from optimistic r
   async function open() {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     return page
   }
   let page = await open()
@@ -58,11 +53,7 @@ test('native submissions committed with zero pages stay absent from optimistic r
       if (frame.channel === 'jsonl-entries') batches.push(frame.args[1].length)
       if (frame.channel === 'workspace:snapshot-end') snapshotComplete = true
     }))
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
+    await fixture.openPage(page)
     try {
       await page.waitForFunction(id => window.__jsonlEntries?.[id]?.some(row => row._ord === 4601), tab.id)
     } catch (error) {

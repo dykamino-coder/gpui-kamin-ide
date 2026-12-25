@@ -37,7 +37,7 @@ pub use reset_fragmentation::ResetFragmentation;
 mod reset_transforms;
 pub use reset_transforms::ResetTransforms;
 mod inherited_ui;
-pub use inherited_ui::InheritedUi;
+pub use inherited_ui::{CursorValue, InheritedUi};
 mod inherited_font;
 pub use inherited_font::{InheritedFont, SIZE_ADJUST_FROM_FONT};
 mod inherited_text_flow;

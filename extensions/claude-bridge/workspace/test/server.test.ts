@@ -226,3 +226,32 @@ test('remote binding requires an explicit canonical origin', async () => {
   await assert.rejects(startWorkspaceServer({ auth, backend, bind: '0.0.0.0' }), /explicit browser origin/)
   await assert.rejects(startWorkspaceServer({ auth, backend, origin: 'http://localhost:3460/path' }), /Invalid browser origin/)
 })
+
+test('a session check that throws is contained: no unhandled rejection, the socket is closed', async t => {
+  const rejections: unknown[] = []
+  const onRejection = (reason: unknown) => { rejections.push(reason) }
+  process.on('unhandledRejection', onRejection)
+  t.after(() => { process.off('unhandledRejection', onRejection) })
+  let throwing = false
+  const inner = new WorkspaceAuth('fixture-token', async () => ({ id: 'fixture-identity' }))
+  const auth = {
+    login: (c: unknown) => inner.login(c),
+    validate: async (cookie: string | undefined) => { if (throwing) throw new Error('disk full'); return inner.validate(cookie) },
+    logout: (c: string | undefined) => inner.logout(c),
+    cookieHeader: (c: string, secure: boolean) => inner.cookieHeader(c, secure),
+  }
+  const backend: WorkspaceBackend = { attach: () => ({ async receive() {}, dispose() {} }) }
+  const server = await startWorkspaceServer({ auth, backend, port: 0, revalidateMs: 30 })
+  t.after(() => server.close())
+  const response = await fetch(`${server.origin}/auth/login`, {
+    method: 'POST', headers: { Origin: server.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'fixture-token' }),
+  })
+  const cookie = response.headers.get('set-cookie')!.split(';')[0]
+  const socket = new WebSocket(server.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: server.origin, Cookie: cookie } })
+  await once(socket, 'open')
+  throwing = true
+  const [code] = await once(socket, 'close') as [number]
+  assert.equal(code, 4001)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(rejections, [])
+})

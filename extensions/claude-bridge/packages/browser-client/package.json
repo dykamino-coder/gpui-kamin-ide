@@ -1,0 +1,36 @@
+{
+  "name": "@kamin/bridge-browser-client",
+  "private": true,
+  "type": "module",
+  "//exports": "Source entries the Bridge applications import by name (webview, workspace; tests). The published package is packed by pack.mjs with its own manifest (@kaminide/bridge-browser-client).",
+  "exports": {
+    "./address": "./src/address.ts",
+    "./file-view": "./src/file-view.ts",
+    "./preview/entry": "./src/preview/entry.ts",
+    "./preview/hot": "./src/preview/hot.ts",
+    "./preview/renderer": "./src/preview/renderer.ts",
+    "./preview/view": "./src/preview/view.ts",
+    "./socket": "./src/socket.ts",
+    "./tab-open": "./src/tab-open.ts",
+    "./transport": "./src/transport.ts",
+    "./types": "./src/types.ts",
+    "./workspace-http": "./src/workspace-http.ts"
+  },
+  "description": "Sources of @kaminide/bridge-browser-client: framework-agnostic browser client of a Kamin Bridge workspace host.",
+  "engines": {
+    "node": "^22.19.0 || ^24.0.0 || ^26.0.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "pack:client": "node pack.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node ../test-support/run-node-tests.mjs --import tsx --test --test-concurrency=1 test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "dts-bundle-generator": "^9.5.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3"
+  }
+}

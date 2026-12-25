@@ -4,9 +4,12 @@
 //! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
 //! Рендер — overlay-слой; скрим-закрытие делает main.
 
-pub use crate::ui::picker_parts::picker_anchor_id;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
+pub use crate::ui::tool_picker_items::picker_anchor_id;
 
-use crate::ui::picker_parts::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
+use crate::ui::popover::placement::{Side, fit};
+use crate::ui::tool_picker_items::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -17,12 +20,11 @@ use crate::activity::{ActivityModel, BUILTIN_ACTIVITIES, PanelSlot};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 
-pub(crate) const MARGIN: f32 = 8.0;
-
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 pub fn tool_picker(
     slot: PanelSlot,
+    shown: bool,
     x: f32,
     y: f32,
     up: bool,
@@ -45,14 +47,13 @@ pub fn tool_picker(
             .map(|d| (d.id, d.label, d.icon)),
     );
 
-    // Геометрия меню считается по СОДЕРЖИМОМУ (ревью ц.13 показало, что и
-    // прежние константы 34/35.2, и «40» шапки взяты с потолка):
+    // Геометрия меню считается по СОДЕРЖИМОМУ:
     //   шапка   = p 4×2 + рамка 1×2 + (py 4×2 + FS_XS·1.169) + gap 1 ≈ 31.9
     //   строка  = py 8×2 + max(глиф, текст FS_SM·1.169, галка 16)
     //             → 34 у svg-иконки (18) и 32 у codicon (16)
     //   ширина  = px 12×2 + глиф 18 + gap 8 + label [+ gap 8 + галка 16]
     //             + p 4×2 + рамка 2, но НЕ прибавляется к `min-w` 220:
-    //             при `box-sizing: border-box` она уже внутри (ревью ц.13)
+    //             при `box-sizing: border-box` она уже внутри
     const HEAD_H: f32 = 31.9;
     let lh = |fs: f32| fs * 1.169;
     let mut rows_h = 0.0_f32;
@@ -85,64 +86,23 @@ pub fn tool_picker(
     }
     // `gap: 1` МЕЖДУ строками: в HEAD_H заложен только один зазор (шапка →
     // первая строка), остальные N−1 забыли — на двенадцати тулах кламп
-    // промахивался на 11px (ревью ц.14)
+    // промахивался на 11px
     let est_h = HEAD_H + rows_h + (all.len().saturating_sub(1)) as f32;
-    let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0)
-        .max(PICKER_W)
-        .min((viewport_w - 16.0).max(PICKER_W));
-    // `clampToViewport` якорится РЕКТОМ триггера и центрирует меню по его
-    // кросс-оси (`clamp-popup.ts:97-112`); точка клика давала смещение до
-    // 108px (ревью ц.15). Флип — только если на выбранной стороне не хватает
-    // места, а на противоположной хватает.
-    let (px_x, px_y) = match crate::probe::registry::bounds_of(picker_anchor_id(slot)) {
-        Some([ax, ay, aw, ah]) => {
-            let above = ay - 6.0 - est_h;
-            let below = ay + ah + 6.0;
-            let top = if up {
-                if above < MARGIN && viewport_h - (ay + ah) - 6.0 - est_h >= MARGIN {
-                    below
-                } else {
-                    above
-                }
-            } else if below + est_h > viewport_h - MARGIN && above >= MARGIN {
-                above
-            } else {
-                below
-            };
-            (
-                (ax + aw / 2.0 - menu_w / 2.0)
-                    .clamp(MARGIN, (viewport_w - menu_w - MARGIN).max(MARGIN)),
-                top,
-            )
-        }
-        // Фолбэк до первого замера триггера — прежняя точка клика
-        None => (
-            x.min(viewport_w - menu_w - MARGIN).max(MARGIN),
-            if up {
-                (y - est_h - 6.0).max(MARGIN)
-            } else {
-                y + 6.0
-            }
-            .min(viewport_h - est_h - MARGIN)
-            .max(MARGIN),
-        ),
-    };
+    let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0).max(PICKER_W);
+    let anchor =
+        crate::probe::registry::bounds_of(picker_anchor_id(slot)).unwrap_or([x, y, 0.0, 0.0]);
+    let frame = fit(
+        anchor,
+        [menu_w, est_h],
+        [viewport_w, viewport_h],
+        if up { Side::Above } else { Side::Below },
+        6.0,
+    );
 
     let mut col = div()
         .id("tool-picker")
         .occlude()
-        .absolute()
-        .left(px(px_x))
-        .top(px(px_y))
-        // `.menu` — min-width 220 (ширина тянется под длинные названия),
-        // gap 1; `.menuPortal` — max-height 100vh − 16 со своим скроллом
-        .min_w(px(PICKER_W))
-        // `.menuPortal { max-width: calc(100vw − 16px) }` — длинное имя
-        // contributed-тула иначе уводит меню за правый край
-        .max_w(px((viewport_w - 16.0).max(PICKER_W)))
-        .max_h(px((viewport_h - 16.0).max(80.0)))
-        // `.menuPortal { overflow-y: auto }` — длинный список скроллится
-        .overflow_y_scroll()
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -151,15 +111,22 @@ pub fn tool_picker(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
         .child(
             div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_between()
                 .px(px(m::SPACE_3))
                 .py(px(m::SPACE_1))
                 .text_size(px(m::FS_XS))
                 .letter_spacing(px(m::FS_XS * 0.04))
                 .text_color(rgba(p.text_muted))
-                .child("TOOLS"),
+                .child("TOOLS")
+                .children(crate::ui::picker_hide::hide_panel_button(
+                    slot, shown, tx, p,
+                )),
         );
 
     for (item_id, item_label, item_icon) in all {
@@ -171,10 +138,11 @@ pub fn tool_picker(
         let locked = single && home.is_some_and(|h| h != slot);
         let hover_bg = tint(rgba(p.text_primary), 0.10);
         let tx = tx.clone();
-        let item_id = item_id.clone();
+
         col = col.child(
             div()
                 .id(SharedString::from(format!("tp-{item_id}")))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -185,7 +153,12 @@ pub fn tool_picker(
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .focus_ring(
+                    &format!("tp-{item_id}"),
+                    m::RADIUS_SM,
+                    rgba(p.accent_primary),
+                )
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     // Одиночка из другой панели ПЕРЕНОСИТСЯ сюда (пропадает
                     // там) — раньше строка была заблокирована (запрос юзера).
@@ -199,10 +172,12 @@ pub fn tool_picker(
                     let _ = tx.try_send(ev);
                 })
                 .child(tool_icon(&item_icon, p))
-                .child(div().flex_1().child(item_label.clone()))
+                // Доля пикселя не хватает — строка не переносится: высота меню
+                // посчитана по одной строке.
+                .child(div().flex_1().whitespace_nowrap().child(item_label))
                 // Пометка одиночки: замок 12 приглушённым — «экземпляр один»
                 // Замок — только если тул НЕ закреплён здесь: у запиненной
-                // одиночки иначе рисовались И замок, И галка (ревью ц.14)
+                // одиночки иначе рисовались И замок, И галка
                 .when(single && !locked && !is_pinned, |row| {
                     row.child(crate::ui::icon::codicon(SINGLE, 12.0).text_color(rgba(p.text_muted)))
                 })
@@ -210,6 +185,7 @@ pub fn tool_picker(
                 .when(locked, |row| {
                     row.child(
                         div()
+                            .flex_shrink_0()
                             .text_size(px(m::FS_XS))
                             .text_color(rgba(p.text_muted))
                             .child(SharedString::from(slot_label(home.unwrap()))),

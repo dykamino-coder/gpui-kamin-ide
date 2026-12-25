@@ -1,17 +1,14 @@
 //! QuickPick и выбор тула для слота.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
-use gpui::prelude::*;
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_pickers(
-    mut layer: Div,
+    mut layer: OverlayLayer,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
@@ -19,7 +16,7 @@ pub(crate) fn add_pickers(
     vh: f32,
     window: &mut gpui::Window,
     cx: &gpui::App,
-) -> Div {
+) -> OverlayLayer {
     if let Some(qp) = r.quick_pick.as_ref() {
         let filter = r
             .qp_input
@@ -33,6 +30,7 @@ pub(crate) fn add_pickers(
                 gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
             }),
             &filter,
+            &r.sov.reveal,
             vw,
             vh,
             tx,
@@ -43,6 +41,7 @@ pub(crate) fn add_pickers(
     if let Some((slot, x, y, up)) = r.tool_picker {
         layer = layer.child(crate::ui::tool_picker::tool_picker(
             slot,
+            crate::slot_toggle::slot_shown(&r.layout, slot),
             x,
             y,
             up,
@@ -51,6 +50,17 @@ pub(crate) fn add_pickers(
             vw,
             vh,
             window,
+            p,
+        ));
+    }
+    if let Some((x, y)) = r.file_panel_menu {
+        layer = layer.child(crate::ui::file_panel_menu::file_panel_menu(
+            &r.layout.file_panel_mode,
+            x,
+            y,
+            tx,
+            vw,
+            vh,
             p,
         ));
     }

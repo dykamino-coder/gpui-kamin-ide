@@ -1,1 +1,1 @@
-export * from '../../../browser-client/src/preview/hot'
+export * from '@kamin/bridge-browser-client/preview/hot'

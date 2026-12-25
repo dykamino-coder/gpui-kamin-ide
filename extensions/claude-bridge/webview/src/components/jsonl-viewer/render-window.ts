@@ -15,9 +15,12 @@
 // occupy a slot, so a non-empty projection with at least one drawable row always
 // mounts its last drawable rows, whatever any predicate upstream decides.
 
+// Mount a short tail first. Scroll and viewport fill expand it on demand.
+export const INITIAL_RENDER_CAP = 12
+
 export interface DrawableWindow<T> {
-  /** Index in the projected list of the first row inside the window; every row
-   *  before it is behind the "earlier messages" pill. */
+  /** Index in the projected list of the first row inside the window; earlier
+   *  rows are outside the mounted window. */
   start: number
   /** Rows that drew, in list order, with their index in the projected list. */
   drawn: Array<{ index: number; value: T }>
@@ -29,10 +32,11 @@ export function selectDrawableWindow<R, T>(
   rows: readonly R[],
   cap: number,
   render: (row: R, index: number) => T | null | undefined,
+  end = rows.length,
 ): DrawableWindow<T> {
   const drawn: Array<{ index: number; value: T }> = []
   let nullRows = 0
-  let i = rows.length - 1
+  let i = end - 1
   for (; i >= 0 && drawn.length < cap; i--) {
     const value = render(rows[i] as R, i)
     if (value == null) nullRows++

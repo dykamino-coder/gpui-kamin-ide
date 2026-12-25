@@ -7,6 +7,11 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { transcriptIdOf } from '../conversation/native-paths'
+import { watchActivity, type ActivityWatch } from '../utils/file-activity'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.compaction-scanner')
 
 export interface CompactionSub {
   /** Directory to scan (the session's slug dir). Fixed for the sub's lifetime. */
@@ -17,26 +22,27 @@ export interface CompactionSub {
   readonly sessionCreatedAt: number
   /** Transcripts the session explicitly left (resume): never candidates again. */
   readonly left?: ReadonlySet<string>
+  /** The one file the CLI named before it existed; asked once it is there. */
+  readonly awaits?: (candidate: string) => boolean
   /** Invoked with the newer file when a compaction / new conversation appears. */
   onNewer: (candidate: string) => void
 }
 
-// Matches the old per-session COMPACTION_CHECK_MS — compaction is rare, so 6s
-// detection latency is fine and keeps the sweep cost negligible.
-const SWEEP_MS = 6000
+// Native events scan changed names. Full metadata refresh also bounds caches.
 const RECONCILE_MS = 60_000
 const CACHE_LIMIT = 4096
 
 interface DirectoryState {
   stats: Map<string, fs.Stats>
   dirty: Set<string>
-  watcher: fs.FSWatcher | null
+  watcher: ActivityWatch | null
   fullAt: number
 }
 
 export class CompactionScanner {
   private byDir = new Map<string, Set<CompactionSub>>()
-  private timer: ReturnType<typeof setInterval> | null = null
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private pendingDirs = new Set<string>()
   private sweeping = false
   private directories = new Map<string, DirectoryState>()
 
@@ -47,31 +53,23 @@ export class CompactionScanner {
     if (!set) {
       set = new Set()
       this.byDir.set(sub.dir, set)
-      const state: DirectoryState = { stats: new Map(), dirty: new Set(), watcher: null, fullAt: 0 }
+      const state: DirectoryState = { stats: new Map(), dirty: new Set(), watcher: null, fullAt: -Infinity }
       this.directories.set(sub.dir, state)
-      try {
-        state.watcher = fs.watch(sub.dir, (_event, name) => {
-          // The six-second shared tick debounces bursts of appends/renames.
-          if (!name || state.dirty.size >= CACHE_LIMIT) state.fullAt = 0
-          else if (String(name).endsWith('.jsonl')) state.dirty.add(String(name))
-        })
-        state.watcher.on('error', () => {
-          state.watcher?.close()
-          state.watcher = null
-          state.fullAt = 0
-        })
-        state.watcher.unref?.()
-      } catch {
-        /* safety sweep remains available on unsupported filesystems */
-      }
+      state.watcher = watchActivity(
+        sub.dir,
+        (name) => {
+          if (!name || state.dirty.size >= CACHE_LIMIT) state.fullAt = -Infinity
+          else if (transcriptIdOf(name)) state.dirty.add(name)
+          this.schedule(sub.dir)
+        },
+        async () => {
+          state.fullAt = -Infinity
+          await this.sweep(sub.dir)
+        },
+      )
     }
     set.add(sub)
-    if (!this.timer) {
-      this.timer = setInterval(() => {
-        void this.sweep()
-      }, SWEEP_MS)
-      this.timer.unref?.() // never keep the process alive just for the sweep
-    }
+    this.schedule(sub.dir)
     return () => {
       const s = this.byDir.get(sub.dir)
       if (s) {
@@ -80,23 +78,40 @@ export class CompactionScanner {
           this.byDir.delete(sub.dir)
           this.directories.get(sub.dir)?.watcher?.close()
           this.directories.delete(sub.dir)
+          this.pendingDirs.delete(sub.dir)
         }
       }
       if (this.byDir.size === 0 && this.timer) {
-        clearInterval(this.timer)
+        clearTimeout(this.timer)
         this.timer = null
       }
     }
   }
 
-  /** Run one sweep across all subscribed directories. The shared timer calls
-   *  this; also invoked directly by tests. Guarded so sweeps never overlap. */
-  async sweep(): Promise<void> {
-    if (this.sweeping) return // never overlap sweeps (slow FS shouldn't stack)
+  private schedule(dir?: string): void {
+    if (dir) this.pendingDirs.add(dir)
+    if (this.timer || !this.pendingDirs.size) return
+    this.timer = setTimeout(() => {
+      this.timer = null
+      void this.run()
+    }, 20)
+    this.timer.unref?.()
+  }
+
+  /** Explicit callers may refresh all directories; recovery selects one. */
+  async sweep(dir?: string): Promise<void> {
+    for (const selected of dir ? [dir] : this.byDir.keys()) this.pendingDirs.add(selected)
+    await this.run()
+  }
+
+  private async run(): Promise<void> {
+    if (this.sweeping) return
     this.sweeping = true
+    const selected = [...this.pendingDirs]
+    this.pendingDirs.clear()
     try {
       // Snapshot the dir list — onNewer callbacks can mutate byDir mid-loop.
-      for (const dir of [...this.byDir.keys()]) {
+      for (const dir of selected) {
         const subs = this.byDir.get(dir)
         if (!subs || subs.size === 0) continue
 
@@ -108,7 +123,7 @@ export class CompactionScanner {
         if (full) {
           try {
             names = (await fsp.readdir(dir, { withFileTypes: true }))
-              .filter((d) => d.isFile() && d.name.endsWith('.jsonl'))
+              .filter((d) => d.isFile() && transcriptIdOf(d.name))
               .map((d) => d.name)
           } catch {
             continue
@@ -131,7 +146,7 @@ export class CompactionScanner {
             if (stats.has(p) || stats.size < CACHE_LIMIT) stats.set(p, st)
             else {
               overflow.push([p, st])
-              state.fullAt = 0
+              state.fullAt = -Infinity
             }
           } catch {
             stats.delete(p)
@@ -165,7 +180,7 @@ export class CompactionScanner {
           }
           for (const [p, st] of stats) {
             if (p === sub.currentFilePath || sub.left?.has(p)) continue
-            if (st.mtimeMs > cur.mtimeMs && st.birthtimeMs > sub.sessionCreatedAt) {
+            if (sub.awaits?.(p) || (st.mtimeMs > cur.mtimeMs && st.birthtimeMs > sub.sessionCreatedAt)) {
               sub.onNewer(p) // first qualifying candidate wins (parity with old scan)
               break
             }
@@ -174,6 +189,7 @@ export class CompactionScanner {
       }
     } finally {
       this.sweeping = false
+      if (this.pendingDirs.size) this.schedule()
     }
   }
 }

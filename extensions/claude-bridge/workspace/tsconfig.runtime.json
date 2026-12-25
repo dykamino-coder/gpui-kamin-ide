@@ -1,7 +1,23 @@
 {
   "extends": "../extension/tsconfig.json",
   "compilerOptions": {
-    "paths": { "@kaminide/host-compat": ["../extension/src/shim/host-compat.ts"] }
+    "paths": {
+      "*": ["./node_modules/@types/*", "../extension/node_modules/@types/*"],
+      "yaml": ["../extension/node_modules/yaml/dist/index.d.ts"],
+      "smol-toml": ["../extension/node_modules/smol-toml/dist/index.d.ts"],
+      "fast-glob": ["../extension/node_modules/fast-glob/out/index.d.ts"],
+      "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"],
+      "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
+      "@kamin/bridge-browser-client/*": ["../packages/browser-client/src/*.ts"],
+      "@kamin/bridge-host/*": ["../packages/host/*.ts"],
+      "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
+      "@kamin/bridge-elicitation": ["../packages/elicitation-contract/index.ts"],
+      "@kamin/bridge-elicitation/fixtures": ["../packages/elicitation-contract/fixtures.ts"],
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"],
+      "@kamin/bridge-client/*": ["../packages/client/*.ts"]
+    }
   },
   "include": ["src/runtime.ts", "src/cli.ts", "src/headless.ts", "src/environment.ts", "src/protocol.ts"]
 }

@@ -1,31 +1,29 @@
 //! Фоновый сбор счётчиков статус-бара.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
+use crate::events::CzEvent;
+pub use crate::events::ShellEvent;
 use crate::host::connect::register_dynamic_webview;
 use crate::host::customize_manifests::customize_pages_from_manifests;
 use crate::host::customize_snapshot::customize_pages_from;
-use crate::host::events::CzEvent;
-pub use crate::host::events::ShellEvent;
 use crate::host_link::client;
 use serde_json::Value;
 use smol::channel::Sender;
 
 /// Фоновый сбор счётчиков статус-бара (extensions:list + registry:snapshot).
 pub fn request_status(tx: Sender<ShellEvent>) {
-    // Навигация Customize — СРАЗУ из манифестов на диске, не дожидаясь ни
-    // снапшота реестра, ни поднятия MCP: это статические данные расширения.
-    // Ответ хоста ниже её просто уточнит (динамические/sideloaded вью).
+    let Some(refresh) = super::status_refresh::PendingRefresh::claim(&tx) else {
+        return;
+    };
+    // Publish built-in navigation immediately, before the host snapshot.
     let manifest_pages = customize_pages_from_manifests();
     if !manifest_pages.is_empty() {
         let _ = tx.try_send(ShellEvent::Cz(CzEvent::CustomizePages(manifest_pages)));
     }
     std::thread::spawn(move || {
-        // Небольшая фора интерфейсу: сначала уходят запросы, которые видит
-        // пользователь (resolve страниц), потом счётчики. Раньше здесь стояло
-        // 4000 мс — они прямо прибавлялись к «4 active через 35 с», когда
-        // подъём хоста ускорился с 12 с до 325 мс.
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        refresh.wait();
+        if tx.is_closed() {
+            return;
+        }
         let Some(client) = client() else { return };
         let mut counts = crate::ui::status_bar::StatusCounts::default();
         if let Ok(exts) = client.request("kamin:extensions:list", vec![])
@@ -236,6 +234,7 @@ pub fn request_status(tx: Sender<ShellEvent>) {
                         .collect()
                 })
                 .unwrap_or_default();
+            let _ = tx.try_send(crate::host::requests_search::palette_gate(&snap));
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::KeybindingsList(keys)));
         }
         let _ = tx.try_send(ShellEvent::Cz(CzEvent::StatusCounts(counts)));

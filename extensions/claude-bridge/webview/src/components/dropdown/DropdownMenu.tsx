@@ -7,17 +7,18 @@ interface DropdownMenuProps {
   anchorRef: RefObject<HTMLElement>
   open: boolean
   align?: 'left' | 'right'
+  placement?: 'above' | 'auto'
 }
 
 /** Gap between the menu and the viewport edge / its trigger, px. */
 const EDGE = 4
 
-/** Fixed-position menu that opens above its trigger. The content can change
+/** Fixed-position menu. Form fields may use the roomier side. The content can change
  *  while it is open (the GPT catalog arrives after the first open), so the
  *  placement is recomputed whenever the menu or the window resizes, and the
  *  height is capped to the room above the trigger: a list taller than that
  *  scrolls inside the menu instead of running off the viewport. */
-export function DropdownMenu({ children, anchorRef, open, align = 'left' }: DropdownMenuProps): JSX.Element {
+export function DropdownMenu({ children, anchorRef, open, align = 'left', placement = 'above' }: DropdownMenuProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -27,15 +28,16 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left' }: Drop
 
     function place(): void {
       const rect = trigger.getBoundingClientRect()
-      // Room above the trigger; the cap only bounds the height, so setting it
-      // again with the same value does not resize the menu (no observer loop).
-      const room = Math.max(0, rect.top - 2 * EDGE)
+      const above = Math.max(0, rect.top - 2 * EDGE)
+      const below = Math.max(0, window.innerHeight - rect.bottom - 2 * EDGE)
+      const down = placement === 'auto' && below > above
+      const room = down ? below : above
       menu.style.maxHeight = `${room}px`
       const menuRect = menu.getBoundingClientRect()
       const menuH = Math.min(menuRect.height, room)
       const menuW = menuRect.width || 270
 
-      menu.style.top = `${Math.max(EDGE, rect.top - menuH - EDGE)}px`
+      menu.style.top = `${down ? rect.bottom + EDGE : Math.max(EDGE, rect.top - menuH - EDGE)}px`
       menu.style.bottom = 'auto'
 
       let left = align === 'right' ? rect.right - menuW : rect.left
@@ -52,7 +54,7 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left' }: Drop
       ro?.disconnect()
       window.removeEventListener('resize', place)
     }
-  }, [open, anchorRef, align])
+  }, [open, anchorRef, align, placement])
 
   return (
     <div ref={menuRef} class={`perm-menu${open ? ' visible' : ''}`}>

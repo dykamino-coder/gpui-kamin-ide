@@ -1,10 +1,12 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { testDirectories } from "../test-directories.js"
 import { readTmThemeSettings } from "./tmtheme.js"
 
-const dir = mkdtempSync(join(tmpdir(), "kamin-tmtheme-"))
+const tmp = testDirectories()
+
+const dir = tmp()
 function write(name: string, content: string): string {
   const p = join(dir, name)
   writeFileSync(p, content, "utf8")

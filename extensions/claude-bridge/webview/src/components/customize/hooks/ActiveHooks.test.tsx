@@ -2,7 +2,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { TabInfo } from '../../../../shared/types'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs } from '../../../signals/tabs'
 import { ActiveHooks } from './ActiveHooks'
 
@@ -43,4 +43,63 @@ it('loads hooks when the selected chat connects and discards a superseded sessio
   expect(cache.write.mock.calls).toHaveLength(1)
   expect(cache.write).toHaveBeenCalledWith('hooks.active.v2', expect.objectContaining({ sessionId: 'second' }))
   expect(container.textContent).toContain('No active hooks.')
+})
+
+it('says on the hook itself why it cannot be changed', async () => {
+  const handler = (command: string) => ({ type: 'command', command })
+  const hook = (command: string, source: object) => ({ event: 'Stop', matcherIdx: 0, handler: handler(command), source })
+  window.kaminBridge = {
+    hooksList: async () => ({ hooks: { Stop: [{ hooks: [handler('mine')] }] } }),
+    hooksActive: async () => ({
+      hooks: [
+        hook('mine', { kind: 'user' }),
+        hook('theirs', { kind: 'plugin', pluginId: 'kit' }),
+        hook('shared', { kind: 'project', projectPath: '/work' }),
+        hook('builtin', { kind: 'bridge' }),
+      ],
+    }),
+  } as unknown as typeof window.kaminBridge
+  tabs.value = [{ id: 'tab', status: 'connected', sessionId: 'first' } as TabInfo]
+  activeTabId.value = 'tab'
+  await act(async () => { render(<ActiveHooks />, container) })
+  await vi.waitFor(() => expect(container.textContent).toContain('theirs'))
+  const note = async (command: string) => {
+    const label = [...container.querySelectorAll('*')].find(node => !node.children.length && node.textContent === command)!
+    await act(async () => { label.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(container.querySelector('pre')!.textContent).toBe(command)
+    return container.querySelector('[data-hook-read-only]')?.textContent
+  }
+  expect(await note('mine')).toBeUndefined()
+  expect(await note('theirs')).toContain('comes from a plugin')
+  expect(await note('shared')).toContain('comes from the project')
+  expect(await note('builtin')).toContain('comes with Bridge')
+})
+
+it('separates a matcher from a script, searches arguments and shows the registered host', async () => {
+  const matcher = 'mcp__.*__(alpha_|beta_).*'
+  const hook = {
+    id: 'sample', event: 'PostToolUseFailure', matcher, effectiveHost: 'local',
+    handler: { type: 'command', command: 'node', args: ['C:\\Example Plugin\\report.mjs'] },
+    source: { kind: 'plugin', pluginId: 'sample-kit' },
+  }
+  window.kaminBridge = {
+    hooksList: async () => ({ hooks: {} }), hooksActive: async () => ({ hooks: [hook] }),
+  } as unknown as typeof window.kaminBridge
+  tabs.value = [{ id: 'tab', status: 'connected', sessionId: 'probe' } as TabInfo]
+  activeTabId.value = 'tab'
+  await act(async () => { render(<ActiveHooks />, container) })
+  await vi.waitFor(() => expect(container.textContent).toContain('node report.mjs'))
+  const row = container.querySelector<HTMLButtonElement>('button[aria-pressed]')!
+  expect(row.textContent).toContain('After a tool fails')
+  expect(row.textContent).toContain('MCP tools starting with alpha_ or beta_')
+  expect(row.textContent).not.toContain(matcher)
+  await act(async () => { row.click() })
+  expect(container.textContent).toContain(matcher)
+  expect(container.textContent).toContain('Local')
+  expect(container.textContent).toContain('ChatGPT')
+  const search = container.querySelector('input')!
+  for (const q of ['sample-kit', 'report.mjs', 'after a tool fails']) {
+    act(() => { search.value = q; search.dispatchEvent(new Event('input')) })
+    expect(container.textContent).toContain('Arguments')
+  }
 })

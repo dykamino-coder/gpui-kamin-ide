@@ -5,12 +5,15 @@ vi.mock('../config', () => ({ config: { port: 3030 } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
 import { appendExecution } from './audit-log'
-import { dispatchHook, expandedHttpHeaders, handleLocalHookResponse } from './dispatcher'
+import { expandedHttpHeaders } from './dispatch-http'
+import { dispatchHook, handleLocalHookResponse } from './dispatcher'
 import { conditionForCli, conditionHolds, parseRule } from './hook-condition'
 import { httpHookAnswer } from './http-hook-answer'
 import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession, listSession } from './registry'
-import { bashRuleMatches, powershellRuleMatches, wildcardMatches } from './rule-matchers'
+import { bashRuleMatches } from './bash-rule'
+import { powershellRuleMatches } from './powershell-rule'
+import { wildcardMatches } from './wildcard-rule'
 import { pathRuleMatches } from './path-rule'
 import type { HookHandler, HookInputPayload } from './types'
 
@@ -54,6 +57,27 @@ describe('native hook condition translation', () => {
     expect(cli.PreToolUse![0]!.hooks[0]!.once).toBe(true)
     expect(listSession(SESSION)[0]!.serverCondition).toEqual({ tool: 'Bash', content: 'git *' })
   })
+  it.each(['Bash', 'mcp__user-tools__Bash'])(
+    'keeps a synced %s PermissionRequest conditional across the Claude relay',
+    async (tool) => {
+      const cli = rewriteHooksForCli(
+        SESSION,
+        {
+          PermissionRequest: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: 'fixture', if: tool + '(git *)' }] },
+          ],
+        },
+        { kind: 'user', client: true },
+      )
+      expect(cli.PermissionRequest?.[0]?.hooks[0]?.if).toBe('mcp__user-tools__Bash')
+      const hook = listSession(SESSION)[0]!
+      expect(hook.serverCondition).toEqual({ tool: 'Bash', content: 'git *' })
+      const event = { ...payload('pwd'), hook_event_name: 'PermissionRequest' }
+      await dispatchHook(SESSION, hook.id, event, null)
+      expect(appendExecution).not.toHaveBeenCalled()
+      expect(conditionHolds(hook.serverCondition!, payload('git status'))).toBe(true)
+    },
+  )
   it('keeps async command semantics and leaves prompt argument conditions pending', () => {
     const cli = rewriteHooksForCli(
       SESSION,
@@ -82,7 +106,7 @@ describe('native hook condition translation', () => {
 })
 
 describe('native argument rules', () => {
-  // Counts and candidates checked against CLI 2.1.322, not shell execution.
+  // Checked against CLI 2.1.322, substitutions against its docs and CLI 2.1.177; not shell execution.
   it.each([
     ['git *', 'git --version', true],
     ['git *', "printf '$(pwd)'", false],
@@ -90,7 +114,9 @@ describe('native argument rules', () => {
     ['git *', 'echo fixture # git status', false],
     ['git *', 'FOO=x git --version >/tmp/out', true],
     ['git:*', 'echo fixture && git --version', true],
-    ['git *', 'printf $(pwd)', true],
+    // A rule that is only a command's name looks inside a substitution.
+    ['git *', 'printf $(pwd)', false],
+    ['git push *', 'printf $(pwd)', true],
     ['git *', 'if true; then echo fixture; fi', false],
     ['echo *', 'if true; then echo fixture; fi', true],
     ['echo $HOME', 'echo $HOME', false],

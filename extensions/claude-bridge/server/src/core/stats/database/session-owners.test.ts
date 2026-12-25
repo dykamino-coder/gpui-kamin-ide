@@ -3,7 +3,8 @@ import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initSchema } from './schema'
-import { initSessionOwners, readSessionOwners, writeSessionToken } from './session-owners'
+import { initSessionOwners, readSessionOwners, renameSessionOwner, writeSessionToken } from './session-owners'
+import { drainRollup, startRollupBuild } from './rollup'
 
 const state = vi.hoisted(() => ({ db: undefined as unknown as DuckDBConnection }))
 vi.mock('./lifecycle', () => ({ getDb: async () => state.db }))
@@ -102,6 +103,43 @@ describe('persistent session owner roster', () => {
       await writeSessionToken(db, id!, () => db.run(sql!))
       await checkOracle()
     }
+  })
+
+  it('moves the chats and the spend of a renamed user to the new name', async () => {
+    await insert('a', 'alice', '2026-01-01')
+    await insert('old', 'carol', '2025-01-01')
+    await insert('b', 'bob', '2026-02-01')
+    await insert('gone', 'alice', '2026-03-01', 1)
+    for (const [session, parent] of [
+      ['a', null],
+      ['gone', null],
+      ['b', null],
+      ['agent', 'a'],
+    ] as const)
+      await db.run(
+        `INSERT INTO jsonl_events (uuid, session_id, parent_session_id, is_subagent, timestamp, type, model, message_id, input_tokens, user_name)
+         VALUES ($1, $1, $2, $3, '2026-03-01T10:00:00Z', 'assistant', 'claude-opus-5-6', $1, 100, 'alice')`,
+        [session, parent, parent ? 1 : 0],
+      )
+    const conn = async () => db
+    await startRollupBuild(conn)
+    const spend = async () =>
+      (
+        await db.runAndReadAll('SELECT u, SUM(input_tokens)::INTEGER AS n FROM stats_user_model GROUP BY u ORDER BY u')
+      ).getRowObjects()
+    expect(await spend()).toEqual([
+      { u: 'alice', n: 300 },
+      { u: 'bob', n: 100 },
+    ])
+
+    // `carol` was removed and left a chat behind.
+    await renameSessionOwner(db, 'alice', 'carol', async () => {})
+    await drainRollup(conn)
+    await checkOracle()
+    expect(await spend()).toEqual([
+      { u: 'bob', n: 100 },
+      { u: 'carol', n: 300 },
+    ])
   })
 
   it('rolls back the session and roster together on a failed write', async () => {

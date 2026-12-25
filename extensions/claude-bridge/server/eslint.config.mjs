@@ -17,16 +17,16 @@ export default tseslint.config(
   {
     files: ['**/*.{ts,mts,cts}'],
     rules: {
-      // The server predates this ESLint baseline. Keep strict typechecking as
-      // the migration gate without turning existing PTY patterns into errors.
+      // Existing violations of the three ratcheted rules live in eslint-suppressions.json.
+      // After fixing them, run npm run lint:prune; counts may only shrink against origin/main.
       'no-undef': 'off',
-      'no-empty': 'off',
+      'no-empty': 'error',
       'no-control-regex': 'off',
       'no-useless-escape': 'off',
       'prefer-const': 'off',
-      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-require-imports': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': 'error',
     },
   },
 )

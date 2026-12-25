@@ -144,9 +144,11 @@ mod tests {
         fn recolor(nodes: &mut [Node]) {
             for n in nodes {
                 if let Node::Element(e) = n {
+                    // A painted attribute outside the cascade (`fill` is a
+                    // cascaded property, re-read only by a restyle).
                     if e.tag == "rect" {
-                        e.attrs.retain(|(k, _)| k != "fill");
-                        e.attrs.push(("fill".into(), "blue".into()));
+                        e.attrs.retain(|(k, _)| k != "width");
+                        e.attrs.push(("width".into(), "15".into()));
                     }
                     recolor(&mut e.children);
                 }

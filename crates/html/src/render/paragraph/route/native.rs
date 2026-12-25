@@ -81,7 +81,9 @@ pub(crate) fn native_paragraph(
     )
     .measure_context(&opts.cx)
     .ruby_context(&opts.cx);
-    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line)
+    // Only a paragraph a record will keep keeps its decoration source.
+    let decor = keep.as_ref().and_then(|k| k.decor_base(&opts.text));
+    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line, decor)
         .edge_spans(edges)
         .line_boxes(
             boxes.as_ref().map(|b| b.0.clone()).unwrap_or_default(),
@@ -126,6 +128,9 @@ pub(crate) fn native_paragraph(
         .spacer_edges(inline::spacer_edges(&pieces))
         .box_extents(inline::box_extents(&pieces))
         .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
+        .pointer_targets(Some(crate::text::paragraph::PointerTargets {
+            spans: inline::pointer_spans(&pieces, |style| super::super::cursor::of_text(style)),
+        }))
         .flow_shapes(
             inherited
                 .reset_shapes

@@ -132,7 +132,7 @@ try {
     }, true);
     const marker = "native smoke roundtrip";
     await step("submit-synthetic-turn", async () => {
-      const { value } = await web(`return window.bridgeCmd.send(${JSON.stringify(marker)})`);
+      const { value } = await web(`return window.bridgeCmd.send(${JSON.stringify(marker)}, window.bridgeCmd.state().activeTabId)`);
       assert.equal(value, tab);
     });
     await step("render-synthetic-answer", async () => {

@@ -1,7 +1,9 @@
 // Reviewed behavior mapping; registration alone never earns execution evidence.
-import assert from 'node:assert/strict'
+import { fixtureEvidence } from './fixture-evidence.mjs'
 
 export const monitorCases = Object.freeze({
+  failure: { ids: ['api:onMonitorError', 'event:monitor:error', 'forward:packages/host/main/plugins/monitors/page.ts#channel'],
+    assertion: 'Both pages receive one rejected declaration per tab through the shared monitor broadcaster while valid processes start' },
   list: { ids: ['api:listMonitors', 'invoke:monitors:list'],
     assertion: 'Both browser pages list independently traced project-owned processes and their exact plugin metadata' },
   log: { ids: ['api:getMonitorLog', 'invoke:monitors:get-log'],
@@ -17,23 +19,4 @@ export const monitorCases = Object.freeze({
 })
 for (const value of Object.values(monitorCases)) { Object.freeze(value.ids); Object.freeze(value) }
 
-export function monitorEvidence() {
-  const states = new Map()
-  return {
-    async prove(name, assertions) {
-      assert.ok(Object.hasOwn(monitorCases, name), 'Unknown monitor evidence case')
-      assert.ok(!states.has(name), 'Duplicate monitor evidence case')
-      assert.equal(typeof assertions, 'function', 'Executed assertions are required')
-      states.set(name, 'RUNNING')
-      try { await assertions(); states.set(name, 'PASS') }
-      catch (error) { states.set(name, 'FAIL'); throw error }
-    },
-    finish() {
-      assert.ok(Object.keys(monitorCases).every(name => states.get(name) === 'PASS'),
-        'Monitor evidence is incomplete or failed')
-      return Object.values(monitorCases).flatMap(({ ids, assertion }) => ids.map(id => ({
-        id: `capability:${id}`, status: 'PASS', test: 'test/monitors.smoke.mjs', assertion,
-      })))
-    },
-  }
-}
+export function monitorEvidence() { return fixtureEvidence('monitors', monitorCases) }

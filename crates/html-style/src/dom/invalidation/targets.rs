@@ -207,6 +207,10 @@ fn pseudo<'s>(sel: &'s Selector, raw: &str, changed: &Changed) -> Vec<Reach<'s>>
             true => vec![(Vec::new(), None)],
             false => Vec::new(),
         },
+        // A changed state is read at the element whose state changed.
+        PseudoKind::State(state) if changed.states.intersects(state) => {
+            vec![(Vec::new(), Some(sel))]
+        }
         // The language and direction of an element come from its ancestors.
         PseudoKind::Lang | PseudoKind::Dir(_) => {
             if among(&["lang", "dir", "xml:lang"]) || text() {
@@ -221,9 +225,13 @@ fn pseudo<'s>(sel: &'s Selector, raw: &str, changed: &Changed) -> Vec<Reach<'s>>
         | PseudoKind::TargetCurrent
         | PseudoKind::Root
         | PseudoKind::Empty
-        | PseudoKind::UserAction => inner(None),
+        | PseudoKind::AnyLink
+        | PseudoKind::Scope
+        | PseudoKind::Defined
+        | PseudoKind::State(_)
+        | PseudoKind::Element => inner(None),
         // Shadow-tree and unsupported pseudo-classes: anywhere.
-        PseudoKind::HasSlotted | PseudoKind::Host | PseudoKind::Other => {
+        PseudoKind::HasSlotted | PseudoKind::Host | PseudoKind::Unsupported => {
             match !inner(None).is_empty() || text() {
                 true => anywhere(),
                 false => Vec::new(),

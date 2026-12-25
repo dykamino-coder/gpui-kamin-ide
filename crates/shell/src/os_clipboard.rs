@@ -4,11 +4,14 @@
 
 #![cfg(windows)]
 
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+mod memory;
+
+use memory::Memory;
+use windows::Win32::Foundation::{ERROR_SUCCESS, GetLastError, HANDLE, HWND, SetLastError};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::CF_HDROP;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
@@ -21,13 +24,30 @@ struct DropFiles {
     f_wide: i32,
 }
 
+struct Clipboard;
+
+impl Clipboard {
+    fn open() -> windows::core::Result<Self> {
+        unsafe { OpenClipboard(None::<HWND>)? };
+        Ok(Self)
+    }
+}
+
+impl Drop for Clipboard {
+    fn drop(&mut self) {
+        if let Err(error) = unsafe { CloseClipboard() } {
+            eprintln!("clipboard: CloseClipboard failed: {error}");
+        }
+    }
+}
+
 /// Пути из клипборда (пусто — нет CF_HDROP).
 pub fn read_files() -> Vec<String> {
     let mut out = Vec::new();
     unsafe {
-        if OpenClipboard(None::<HWND>).is_err() {
+        let Ok(_clipboard) = Clipboard::open() else {
             return out;
-        }
+        };
         if let Ok(handle) = GetClipboardData(CF_HDROP.0 as u32) {
             let hdrop = HDROP(handle.0);
             let count = DragQueryFileW(hdrop, u32::MAX, None);
@@ -40,7 +60,6 @@ pub fn read_files() -> Vec<String> {
                 }
             }
         }
-        let _ = CloseClipboard();
     }
     out
 }
@@ -53,10 +72,14 @@ pub fn write_files(paths: &[String]) -> Result<(), String> {
         wide.push(0);
     }
     wide.push(0);
+    if paths.is_empty() {
+        wide.push(0);
+    }
     let header = std::mem::size_of::<DropFiles>();
     let total = header + wide.len() * 2;
     unsafe {
-        let hmem: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, total).map_err(|e| e.to_string())?;
+        let memory = Memory::new(total).map_err(|e| e.to_string())?;
+        let hmem = memory.0;
         let ptr = GlobalLock(hmem) as *mut u8;
         if ptr.is_null() {
             return Err("GlobalLock failed".into());
@@ -67,11 +90,17 @@ pub fn write_files(paths: &[String]) -> Result<(), String> {
         (*df).f_nc = 0;
         (*df).f_wide = 1;
         std::ptr::copy_nonoverlapping(wide.as_ptr() as *const u8, ptr.add(header), wide.len() * 2);
-        let _ = GlobalUnlock(hmem);
-        OpenClipboard(None::<HWND>).map_err(|e| e.to_string())?;
-        let _ = EmptyClipboard();
-        let res = SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(hmem.0)));
-        let _ = CloseClipboard();
-        res.map(|_| ()).map_err(|e| e.to_string())
+        // A zero lock count returns FALSE with ERROR_SUCCESS.
+        SetLastError(ERROR_SUCCESS);
+        if let Err(error) = GlobalUnlock(hmem)
+            && GetLastError() != ERROR_SUCCESS
+        {
+            return Err(error.to_string());
+        }
+        let _clipboard = Clipboard::open().map_err(|e| e.to_string())?;
+        EmptyClipboard().map_err(|e| e.to_string())?;
+        SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(hmem.0))).map_err(|e| e.to_string())?;
+        memory.transfer();
+        Ok(())
     }
 }

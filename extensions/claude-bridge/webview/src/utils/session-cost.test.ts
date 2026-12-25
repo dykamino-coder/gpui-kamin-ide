@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { computeContextStats, contextLimitForModel, costDisplay, costForUsage, formatCost, tierForModel } from './session-cost'
+import { computeContextStats, contextLimitForModel, costForUsage, formatCost, tierForModel } from './session-cost'
+import { costDisplay } from './cost-display'
 
 describe('cache TTL and side-call accounting', () => {
   it('matches real CLI one-hour writes and prices mixed TTLs independently', () => {
@@ -103,7 +104,7 @@ describe('computeContextStats — general', () => {
 describe('Opus 5.5 estimates', () => {
   it('uses the new published pricing without changing historical Opus 5 costs', () => {
     expect(tierForModel('claude-opus-5-5')).toEqual({ input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fast: 2 })
-    expect(tierForModel('claude-opus-5')).toEqual({ input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 })
+    expect(tierForModel('claude-opus-5')).toEqual({ input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5, fast: 2 })
   })
 
   it('uses the native 1M context window for Opus 5.5', () => {
@@ -134,6 +135,12 @@ describe('Fable 5.1 estimates', () => {
     expect(tierForModel('claude-fable-5-1')).toEqual({ input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 })
     expect(contextLimitForModel('claude-fable-5-1')).toBe(1_000_000)
   })
+})
+
+it.each(['opus', 'sonnet'])('preserves pricing and 1M context for %s 5.6', family => {
+  const id = 'claude-' + family + '-5-6'
+  expect(tierForModel(id)).toEqual(tierForModel('claude-' + family + '-5-5'))
+  expect(contextLimitForModel(id)).toBe(1_000_000)
 })
 
 describe('Sonnet 5.5 estimates', () => {
@@ -167,19 +174,19 @@ describe('Haiku 5.5 estimates', () => {
   })
 })
 
-describe('context meter limit: compact point, then CLI window, then model estimate', () => {
+describe('context meter limit: full CLI window, then model estimate', () => {
   // Owner report 2026-11-11: "CTX 100% 282.2K" on a 1M Fable/Opus session. The
   // tab carried a CLI alias and the turns no recognised id, so the name table
   // fell back to 200K although the CLI itself knew the window.
   const aliasTurn = (msgId: string, inputTok: number) => ({ ...turn(msgId, inputTok), model: undefined })
 
-  it('measures 100% at the server-reported auto-compact point in every segment', () => {
+  it('measures full-window occupancy and keeps the compact threshold separate', () => {
     const session = { autoCompactAt: 469_200, contextWindowSize: 1_000_000 }
     const s = computeContextStats([aliasTurn('m1', 330_000)], true, 'fable', session)!
-    expect(s).toMatchObject({ limit: 469_200, limitSource: 'compact', pct: 70 })
-    // Archived segments compacted at the same point.
+    expect(s).toMatchObject({ limit: 1_000_000, limitSource: 'cli', pct: 33, autoCompactPercent: 47 })
+    // Archived segments retain their full model window.
     expect(computeContextStats([turn('m1', 469_200)], false, TAB_MODEL, session)).toMatchObject({
-      limit: 469_200, limitSource: 'compact', pct: 100,
+      limit: 1_000_000, limitSource: 'model', pct: 47, autoCompactPercent: null,
     })
   })
 
@@ -242,15 +249,17 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
       'gpt-5.5',
     )!
     expect(stats.cost).toBeCloseTo(costForUsage(claude.message.usage, tierForModel('claude-opus-5')), 10)
-    expect(stats.codexCost).toBeCloseTo((1000 * 5 + 9000 * 0.5 + 100 * 30) / 1e6, 10)
-    expect(stats.codexUnpricedTokens).toBe(0)
+    expect(stats.engineCosts).toHaveLength(1)
+    expect(stats.engineCosts[0]!.usd).toBeCloseTo((1000 * 5 + 9000 * 0.5 + 100 * 30) / 1e6, 10)
+    expect(stats.engineCosts[0]!.unpricedTokens).toBe(0)
     expect(stats).toMatchObject({ used: 10000, limit: 258000, limitSource: 'engine', model: 'gpt-5.5' })
     const shown = costDisplay(stats)
     // Each amount is its agent's; the chip text carries no "≈", "~", "API" or "estimate".
     expect(shown.parts.map((p) => p.engine)).toEqual(['claude', 'codex'])
     for (const p of shown.parts) expect(p.text).toMatch(/^\$[\d.]+$/)
-    expect(shown.tooltip).toContain('ChatGPT plan')
-    expect(shown.tooltip).toContain('OpenAI API prices')
+    expect(shown.tooltip).toContain('ChatGPT $')
+    expect(shown.tooltip).toContain('billed by the plan')
+    expect(shown.tooltip).toContain('OpenAI API list prices')
   })
 
   it('a chat switched from Claude measures codex context by the codex window, not the old auto-compact point', () => {
@@ -259,9 +268,9 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     expect(computeContextStats(entries, true, 'gpt-5.5', claudeSession)).toMatchObject({
       used: 25_800, limit: 258_000, limitSource: 'engine', pct: 10,
     })
-    // Back on Claude: its own turn has no engine window, the compact point is 100% again.
+    // Back on Claude: its own full model window applies.
     const back = [...entries, turn('c2', 450_000)]
-    expect(computeContextStats(back, true, 'claude-opus-5', claudeSession)).toMatchObject({ limit: 900_000, limitSource: 'compact', pct: 50 })
+    expect(computeContextStats(back, true, 'claude-opus-5', claudeSession)).toMatchObject({ limit: 1_000_000, limitSource: 'cli', pct: 45 })
   })
 
   it('after an engine switch the context waits for the joining engine instead of showing the leaving one', () => {
@@ -276,22 +285,39 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     const toClaude = [usageLine('usage:t:1', 'gpt-5.5', 800, 25_000, 50), sw('claude')] as any
     expect(computeContextStats(toClaude, true, 'claude-opus-5')).toMatchObject({ used: null, freshness: 'switch' })
     // The cost of the earlier engine still counts.
-    expect(computeContextStats(toClaude, true, 'claude-opus-5')!.codexCost).toBeGreaterThan(0)
+    expect(computeContextStats(toClaude, true, 'claude-opus-5')!.engineCosts[0]!.usd).toBeGreaterThan(0)
     // An archived segment is not live: it keeps its peak.
     expect(computeContextStats(toGpt, false, 'gpt-5.5')).toMatchObject({ used: 400_000 })
+    // Same-engine model switch keeps the live session's context occupancy.
+    const inEngine = [
+      turn('c1', 400_000),
+      {
+        type: 'system',
+        subtype: 'engine_switch',
+        fromEngine: 'claude',
+        fromModel: 'claude-sonnet-5-5',
+        engine: 'claude',
+        model: 'claude-opus-5-5',
+      },
+    ] as any
+    expect(computeContextStats(inEngine, true, 'claude-opus-5-5')).toMatchObject({
+      used: 400_000,
+      freshness: 'usage',
+    })
   })
 
   it('shows tokens without a price for a model with no published API price', () => {
     const stats = computeContextStats([usageLine('usage:t:1', 'codex-future', 1500, 0, 500)] as any, true, null)!
     expect(stats.cost).toBe(0)
-    expect(stats.codexCost).toBe(0)
-    expect(stats.codexUnpricedTokens).toBe(2000)
+    expect(stats.engineCosts).toEqual([{ engine: 'codex', usd: 0, unpricedTokens: 2000 }])
     expect(costDisplay(stats).parts).toEqual([{ engine: 'codex', text: '2.0K tok' }])
     // A chat of one engine shows that engine's icon before its one amount.
-    expect(costDisplay({ cost: 0.5, codexCost: null, codexUnpricedTokens: 0 }).parts).toEqual([
+    // No engine reported usage: no amount and no engine icon, the chip says so.
+    expect(costDisplay({ cost: 0, engineCosts: [] })).toMatchObject({ parts: [], text: 'no data' })
+    expect(costDisplay({ cost: 0.5, engineCosts: [] }).parts).toEqual([
       { engine: 'claude', text: formatCost(0.5) },
     ])
-    expect(costDisplay({ cost: 0, codexCost: 0.09, codexUnpricedTokens: 0 }).parts).toEqual([
+    expect(costDisplay({ cost: 0, engineCosts: [{ engine: 'codex', usd: 0.09, unpricedTokens: 0 }] }).parts).toEqual([
       { engine: 'codex', text: formatCost(0.09) },
     ])
   })

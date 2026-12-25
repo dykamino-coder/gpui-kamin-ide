@@ -15,10 +15,10 @@ All fixtures are synthetic. No text, id or timing comes from a real session.
 | 1 | CLI writes the session JSONL | Claude Code CLI | the canonical transcript (file) |
 | 2 | Server watcher / pages / replay | `server/src/core/pty/jsonl-watcher.ts`, `jsonl-page.ts`, `jsonl-replay.ts` | consumed byte offset, segment index |
 | 3 | Host cache + mirror | `extension/src/main/ws/connection-manager.ts`, `handle-server-message.ts`, `transcript-mirror.ts`, `jsonl-batcher.ts` | `cachedJsonlEntries` (cap 20 000), `cachedStreamingEntry`, disk mirror + cursor |
-| 4 | Webview listeners | `webview/src/hooks/useBridgeListeners.ts` | per-tab live flags, compaction clear |
+| 4 | Webview listeners | `webview/src/hooks/bridge-listeners/` | per-tab live flags, compaction clear |
 | 5 | Store | `webview/src/signals/jsonl.ts` | `jsonlEntriesByTab`, seen-uuid set, seen-ord set, structure version, refill debt, archived gate |
 | 6 | Render model | `components/jsonl-viewer/derived-cache.ts`, `utils.ts`, `compute-chain-uuids.ts`, `prepare-jsonl-entries.ts` | per (tab, segment, structure version) memo |
-| 7 | Drawable window + viewer | `render-window.ts`, `JsonlViewer.tsx`, `useChatScrollPin.ts` | `renderCap`, page cursor, `reachedStart`, vnode cache |
+| 7 | Drawable window + viewer | `render-window.ts`, `row-window.ts` (rows drawn), `useOlderPages.ts` (paging), `useShownChat.ts` (chat on the screen), `JsonlViewer.tsx`, `useChatScrollPin.ts` | number of drawn rows, page cursor, start of history, vnode cache |
 
 Every stage after (1) keeps its own copy or index of the transcript. Each
 historical defect of the "message missing / not drawn / empty chat with a
@@ -39,12 +39,16 @@ spinner" class is one of these copies diverging from (1) (§10).
   replay (changes on every replay and restart). Live-tail records carry
   `_pos`/`_posEnd` too (`jsonl-tail.ts`), no `_ord`; servers before that sent them untagged.
 - **Host cache.** Every batch goes into `cachedJsonlEntries` (dedup key
-  `_pos ?? uuid`; rows with neither are always appended), capped by
-  `trimJsonlCache`. `requestJsonlReplay` from the webview never reaches the
+  `_pos ?? uuid`; rows with neither are always appended). Limits are in
+  `chat-history-memory.ts`: 16 MB and 20 000 rows per chat, 64 MB for all chats,
+  the chat heard from least recently first. Rows go only after the mirror has
+  them; during a replay none goes by size. `requestJsonlReplay` from the webview never reaches the
   server: the host re-sends its newest 4 500 cached rows in 150-row IPC chunks,
   then status, tree and the cached streaming stub.
-- **Older pages.** `loadOlderPage(beforePos)` → server `readHistoryPage`
-  (≤200 records before `beforePos`; `nextPos` = oldest returned `_pos`); offline
+- **Older pages.** `loadOlderPage(beforePos)` → server `readChatPage`
+  (≤200 records before `beforePos`; `nextPos` = oldest returned `_pos`). It reads
+  on past the CLI's own records and leaves out what the chat left with /rewind;
+  offline
   it reads the mirror. The mirror only receives tagged rows; live rows are tagged,
   so it follows the live session (older servers: it lagged by the whole session).
 
@@ -93,11 +97,11 @@ spinner" class is one of these copies diverging from (1) (§10).
   synthetic texts ("No response requested.") do not render.
 - `NON_RENDERING_ENTRY_TYPES` (mode, permission-mode, queue-operation, …) and any
   type outside `RENDERABLE_ENTRY_TYPES` (cost-state, api-request*, …) are hidden
-  were stored and counted by the store cap until #698; since then the store keeps only `CHAT_STORED_ENTRY_TYPES` (`extension/src/shared/chat-stored-entries.ts`).
+  were stored and counted by the store cap until #698; since then the store keeps only `CHAT_STORED_ENTRY_TYPES` (`packages/client/session/chat-stored-entries.ts`).
 - Attachments render only for `queued_command` with a prompt and
   `edited_text_file`. `queue-operation` rows rebuild the pending queue.
 - Pending user bubbles come from submission receipts (`signals/submissions.ts`,
-  host copy in `workspace/src/presentation.ts`) and normally disappear by the
+  host copy in `packages/host/presentation.ts`) and normally disappear by the
   stored UUID of the read receipt. The server takes that UUID from the transcript
   it tails (`CliSubmissions.transcript`): the first main-thread prompt row that
   stores a handed-off text, in hand-off order. The CLI mod registers no
@@ -115,12 +119,28 @@ spinner" class is one of these copies diverging from (1) (§10).
 - `compact_boundary` (parentUuid null, `logicalParentUuid`) starts a segment.
   `compactSegments` splits the resident store at boundaries; the latest segment
   is shown by default; older resident segments are selectable.
+- `/rewind` writes nothing itself: the next message names an older row as its
+  parent, one that another message was already sent after. All that was written
+  from that other message up to the new one was left, compactions included
+  (`BranchSegments`, `packages/client/session/branch-segments.ts`). A compaction
+  that was left splits nothing. The page reads its own rows this way; the segment
+  index names the same parts as byte ranges (`left`), for rows whose parent the
+  page has not loaded. Until the next message the file does not show the rewind,
+  so the chat cannot either. Older segments still show the branches left in them.
+- A compaction can keep some messages word for word (`preservedMessages`). A
+  message sent after one of them returns to right after the summary.
+- The segment index (`jsonl:status`, `jsonl:boundaries-result`) also carries what
+  Agents, Todos and Plan show of rows no page holds any more: `agentRows`,
+  `childAgents` and `lists` (`packages/contracts/task-history-index.ts`). A
+  panel applies its own rows from `lists.end` on top. Each field is sent when it
+  changed; the host and the page keep the last one.
 - An out-of-window segment is loaded from the mirror by `replaceWindowWithSegment`
   with `setArchivedView(tab, ts)`. While archived, live rows and stream snapshots
   are buffered (capped) and replayed into the live window on return to Current.
 - `compacted` status clears the store (`clearJsonlEntries`) and owes a refill.
 - The CLI's own summary request (manual `/compact` and auto-compact) is
-  recognised by the server MITM at its system prompt
+  recognised by the server MITM in the request: its last message or, for a
+  separate request, its system prompt
   (`server/src/core/proxy/compaction-request.ts`). Clients get only a
   contentless `__compaction` marker. The chat shows "Compacting
   conversation…", as the CLI TUI does, never the `<analysis>` summary text
@@ -160,7 +180,7 @@ spinner" class is one of these copies diverging from (1) (§10).
 ## 9. CLI reference behaviour and comparison
 
 Reference: the differential run below used Claude Code **2.1.177**; the image
-now pins **2.1.328** (audit in `server/CLAUDE_CODE_COMPATIBILITY.md`), and the
+now pins **2.1.336** (audit in `server/CLAUDE_CODE_COMPATIBILITY.md`), and the
 run has not been repeated on it. Sources: code.claude.com
 `sessions` and Agent SDK `sessions`/`getSessionMessages` docs; the
 `anthropics/claude-code` CHANGELOG; and a differential run. The run used an
@@ -193,7 +213,7 @@ Observed or documented CLI behaviour:
 
 | Topic | CLI | Bridge chat | Verdict |
 |---|---|---|---|
-| Branch selection | single branch from the leaf | union of every leaf minus rewound-away prompt branches (`computeChainUuids`) | match for rewinds (D4 fixed); a non-prompt fork (hook attachment) still shows both sides, deliberately |
+| Branch selection | single branch from the leaf | union of every leaf minus what a rewind left (`branchView`) | match for rewinds, also across a compaction (D4, INC-2026-0047); a non-prompt fork (hook attachment) still shows both sides, deliberately |
 | Compaction | post-boundary only; earlier history not reachable after resume | current segment by default; earlier segments selectable / loadable | intended, better |
 | Split blocks | one message | one message (store + render fold) | match |
 | Sidechains | hidden from main view | hidden | match |
@@ -232,9 +252,9 @@ to one copy's bookkeeping.
 | ID | Defect | Where | Status |
 |---|---|---|---|
 | D1 | `trimJsonlCache` ranked untagged live rows as 0; past the 21 000 cap the cutoff 0 dropped **every** live row at once (a test reproduced 21 700 → 199 rows), so the next renderer replay showed only the first page | host `handle-server-message.ts` | **fixed here** (`shared/jsonl-cache-order.ts`) |
-| D2 | the renderer replay took the newest 4 500 by `_pos ?? _ord ?? 0`, putting the tagged first page in front and cutting the middle of a live session; scroll-up then pages before the first page, so the gap never fills | host `shared/chat-stored-entries.ts` (`chatReplayTail`), `connection-manager.ts` (view snapshot) | **fixed here** (`newestInFileOrder`) |
+| D2 | the renderer replay took the newest 4 500 by `_pos ?? _ord ?? 0`, putting the tagged first page in front and cutting the middle of a live session; scroll-up then pages before the first page, so the gap never fills | host `main/ws/chat-replay-window.ts`, `connection-manager.ts` (view snapshot) | **fixed** (live rows follow tagged rows until replay locates their UUID) |
 | D3 | uuid-less bookkeeping (cost-state, api-request, …) is stored and counted by the store cap; a flood after the last message evicts every real row → empty chat while the console shows everything | webview `jsonl.ts`, host replay tail | fixed by #698; regression test now a plain `it` |
-| D4 | multi-leaf chain union keeps a rewound-away branch visible; the CLI shows one branch | `compute-chain-uuids.ts` (`abandonedBranches`) | fixed: the subtree of every prompt whose sibling prompt is on the newest leaf's chain is hidden; non-prompt forks keep the multi-tip union |
+| D4 | multi-leaf chain union keeps a rewound-away branch visible; the CLI shows one branch | `active-branch.ts` (`abandonedBranches`) | fixed: the subtree of every prompt whose sibling prompt is on the newest leaf's chain is hidden; non-prompt forks keep the multi-tip union |
 | D5 | the thinking-only canonical row replaces the stub's blocks, so streamed prose disappears until the text row lands | `jsonl.ts` (`holdStreamedProse`) | fixed: canonical rows without text are held under the stub until the first canonical text takes over |
 | D6 | stubs always sort last, but `stubSuperseded` looks for a successor after the stub, so an aborted API attempt (new `message.id` on retry) is never swept and stays under the retry's answer | `jsonl.ts` (`stubSuperseded`) | fixed: a successor is a later CLI timestamp than the store's newest when the stub appeared |
 | D7 | live rows carry no `_pos`; after a bottom trim of a live session the oldest resident row has no page cursor, so scroll-up stops (`reachedStart`) with history above unreachable; the mirror also never gets live rows | server `jsonl-watcher.ts` (tail contract) | fixed: the tail tags live rows with `_pos`/`_posEnd` (`jsonl-tail.ts`, ADR step 1); the reattach cursor is exact |

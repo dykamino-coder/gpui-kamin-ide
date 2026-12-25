@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('./engine-enablement', () => ({ engineEnabled: vi.fn(() => true) }))
+import { engineEnabled } from './engine-enablement'
+afterEach(() => vi.mocked(engineEnabled).mockReturnValue(true))
 import type { CodexRuntime } from '../codex/codex-runtime'
 import {
   chooseEngineForNewChat,
@@ -23,7 +26,7 @@ function claude(loggedIn: boolean | 'fails') {
 
 function codex(
   state: { available?: boolean; loggedIn?: boolean; known?: boolean } = {},
-): CodexRuntime & { accountStatus: ReturnType<typeof vi.fn> } {
+): CodexRuntime & { account: { status: ReturnType<typeof vi.fn> } } {
   const account = {
     loggedIn: state.loggedIn ?? true,
     email: null,
@@ -37,12 +40,30 @@ function codex(
       state.available === false
         ? { available: false, version: null, reason: 'codex is not installed on this Bridge server' }
         : { available: true, version: '0.160.1', reason: null },
-    accountStatus: vi.fn(async () => account),
-    knownAccount: () => (state.known === false ? null : account),
+    account: { status: vi.fn(async () => account), known: () => (state.known === false ? null : account) },
   } as never
 }
 
 describe('Claude sign-in monitor', () => {
+  it('keeps full auth metadata through health events without renewing its TTL', async () => {
+    let clock = 0
+    const full = { loggedIn: true, account: { email: 'owner@example.test', plan: 'max', loginExpiresAt: '2027-01-01' } }
+    const probe = vi.fn(async () => full)
+    const monitor = new ClaudeAuthMonitor({ probe, now: () => clock, ttlMs: 1000 })
+    await monitor.status()
+    const observedAt = monitor.observedAt()
+    clock = 900
+    monitor.record({ loggedIn: true })
+    expect(await monitor.status()).toMatchObject(full)
+    expect(monitor.observedAt()).toBe(observedAt)
+    clock = 1100
+    await monitor.status()
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(Date.parse(monitor.observedAt()!)).toBeGreaterThan(Date.parse(observedAt!))
+    monitor.record({ loggedIn: false })
+    monitor.record({ loggedIn: true })
+    expect(await monitor.status()).toMatchObject(full)
+  })
   it('caches the CLI answer and announces only changes', async () => {
     let loggedIn = true
     let clock = 0
@@ -104,7 +125,7 @@ describe('ChatGPT sign-in state', () => {
   it('never starts an app-server for a passive read', async () => {
     const runtime = codex({ known: false })
     expect(await codexEngineAuth(runtime, false)).toEqual({ loggedIn: null, reason: null })
-    expect(runtime.accountStatus).not.toHaveBeenCalled()
+    expect(runtime.account.status).not.toHaveBeenCalled()
   })
 })
 
@@ -165,7 +186,7 @@ describe('ChatGPT unreachable (proxy 407, untrusted CA)', () => {
       error: { kind: 'proxy-auth', message: 'The corporate proxy requires authentication (HTTP 407).', detail: '407' },
       checkFailed: true,
     }
-    runtime.accountStatus.mockResolvedValue(status)
+    runtime.account.status.mockResolvedValue(status)
     const { monitor } = claude(true)
     monitor.record({ loggedIn: true })
     return { claude: monitor, runtime }
@@ -180,6 +201,18 @@ describe('ChatGPT unreachable (proxy 407, untrusted CA)', () => {
 
   it('keeps a new GPT chat on ChatGPT instead of moving it to Claude', async () => {
     expect(await chooseEngineForNewChat('codex', unreachable())).toEqual({ engine: 'codex', notice: null })
+  })
+})
+
+it('excludes a disabled signed-in engine from fallback and main-agent selection', async () => {
+  const { monitor } = claude(false)
+  const deps = { claude: monitor, runtime: codex({ loggedIn: true }) }
+  vi.mocked(engineEnabled).mockImplementation((id) => id !== 'codex')
+  expect(await chooseEngineForNewChat('claude', deps)).toEqual({ engine: 'claude', notice: null })
+  expect(await mainAgentRefusal('codex', deps)).toBe('ChatGPT is disabled by the administrator.')
+  expect((await engineAuthState(deps, true)).codex).toEqual({
+    loggedIn: false,
+    reason: 'ChatGPT is disabled by the administrator.',
   })
 })
 

@@ -1,0 +1,14 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:global(.header-btn-group .header-btn).active {
+  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  color: var(--accent-primary);
+}
+
+:global(.header-btn-group .header-btn).active:hover {
+  background: color-mix(in srgb, var(--accent-primary) 20%, transparent);
+}

@@ -8,7 +8,7 @@
 // Run: from the kamin-ide repo root →  npx tsx <abs path to this file>
 // Pure logic only (no preact/DOM); tsx erases the type-only imports.
 
-import { getRenderModel } from './derived-cache.ts'
+import { dropRenderModelCache, getRenderModel, type RenderModel } from './derived-cache.ts'
 import type { CompactSegmentRange } from './prepare-jsonl-entries.ts'
 import type { JsonlEntryData } from '../../types/jsonl.ts'
 
@@ -25,19 +25,21 @@ function textOf(e: any): string {
   }
   return ''
 }
-function project(model: { visibleMerged: JsonlEntryData[]; ver: string }): string {
+function project(model: RenderModel): string {
   const rows = model.visibleMerged.map((e: any) => ({
     t: e.type, u: e.uuid, id: e.message?.id, txt: textOf(e),
     ie: e.interruptedByUser ?? null, sk: e.skippedByUser ?? null,
     grp: Array.isArray(e._groupEntries) ? e._groupEntries.length : null,
   }))
-  return JSON.stringify({ rows, ver: model.ver })
+  // Revisions are allocated globally per map. Compare their payload across tabs.
+  return JSON.stringify({ rows, flags: model.ver.split('|').slice(1), results: [...(model.toolResults ?? [])] })
 }
 
 // Oracle = a forced full recompute (unique structureVersion each call → never a
 // cache hit). Compared against the REAL path which reuses the cache on stream-only.
 let oracleTick = 1_000_000
 function oracle(entries: JsonlEntryData[], segs: CompactSegmentRange[]): string {
+  dropRenderModelCache('oracle')
   return project(getRenderModel('oracle', entries, segs, segs.length ? segs.length - 1 : 0, ++oracleTick))
 }
 function live(entries: JsonlEntryData[], segs: CompactSegmentRange[], sv: number): string {
@@ -202,8 +204,15 @@ console.log('Scenario 6: perf — stream flush vs full recompute on a big sessio
   let tLive = 0, tFull = 0
   for (let i = 0; i < N; i++) {
     entries = flushGrow(entries, 'mlive', 'streaming answer token '.repeat(i + 1))
-    let s = performance.now(); live(entries, [], sv); tLive += performance.now() - s   // cache hit
-    s = performance.now(); oracle(entries, []); tFull += performance.now() - s          // full recompute
+    // Time only rendering logic. Serializing all 4000 results costs O(history) on both paths.
+    let s = performance.now()
+    const cached = getRenderModel('live', entries, [], 0, sv)
+    tLive += performance.now() - s
+    dropRenderModelCache('oracle')
+    s = performance.now()
+    const full = getRenderModel('oracle', entries, [], 0, ++oracleTick)
+    tFull += performance.now() - s
+    assert(project(cached) === project(full), 'S6 full output on flush ' + i)
   }
   console.log(`  ${big.length} committed entries · ${N} flushes — cache-path ${tLive.toFixed(1)}ms total, full-recompute ${tFull.toFixed(1)}ms total (${(tFull / Math.max(tLive, 0.01)).toFixed(1)}× )`)
   assert(tLive * 4 < tFull, `perf: stream cache path (${tLive.toFixed(1)}ms) must be far cheaper than full recompute (${tFull.toFixed(1)}ms)`)

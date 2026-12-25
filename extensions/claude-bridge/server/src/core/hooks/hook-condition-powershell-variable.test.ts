@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 // Native Windows CLI 2.1.322 PreToolUse results from an isolated local-API
 // fixture. Unquoted simple variables and the following '=' are separate AST

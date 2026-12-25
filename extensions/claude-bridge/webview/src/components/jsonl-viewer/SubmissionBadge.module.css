@@ -1,31 +1,71 @@
+/* Under the bubble, only while the message waits: state, then its controls. */
 .status {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 4px 6px;
   min-width: 0;
   max-width: 100%;
-  margin-left: 2px;
-  font-size: 11px;
+  margin-top: 4px;
+  padding: 0 4px 2px;
+  font-size: max(10px, var(--fs-xs));
   font-weight: 500;
   color: var(--text-secondary);
   text-transform: none;
   letter-spacing: normal;
 }
-
+.caption { display: inline-flex; gap: 5px; align-items: center; min-height: 20px; }
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.actions:empty { display: none; }
 .status > [role='status'] {
   white-space: nowrap;
 }
 
 .status .action {
   padding: 4px 7px;
-  font-size: 11px;
+  min-height: 28px;
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
   font-weight: 500;
   text-transform: none;
   letter-spacing: normal;
 }
 
 .status .warning {
-  flex-basis: 100%;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Not yet received by the CLI: the user's own message stays dimmed. At 0.75
+   the text keeps a contrast of at least 4.5:1 on the message card in both
+   themes (0.5 gave 3.0:1 in the dark one). */
+:global(.jsonl-entry-user):has(.status[data-state='queued'], .status[data-state='sending'], .status[data-state='native'], .status[data-state='uncertain']) :global(.entry-text) {
+  opacity: 0.75;
+}
+
+:global(.jsonl-entry-user) :global(.entry-text) {
+  transition: opacity 0.15s ease-out;
+}
+
+/* Read by a screen reader only. */
+.announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

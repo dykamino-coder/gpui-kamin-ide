@@ -16,12 +16,7 @@ test('chat keeps the conversation through a bookkeeping-heavy tail and repeated 
   async function open(context) {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     return page
   }
   const context = await browser.newContext()

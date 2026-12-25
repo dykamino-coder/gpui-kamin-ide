@@ -154,6 +154,14 @@ pub(super) fn layout_sizing(
                 }
                 None => len_to_gpui(l, vcx),
             },
+            // A math function with a percentage: the correction joins its
+            // value, as the point part of a pair above.
+            Len::Math(_) => match len_to_gpui(l, vcx) {
+                gpui::DefiniteLength::Math(m) => {
+                    gpui::DefiniteLength::Math(m.plus(if f % 2 == 0 { pad_x } else { pad_y }))
+                }
+                g => g,
+            },
             _ => len_to_gpui(l, vcx),
         };
         d = match f {

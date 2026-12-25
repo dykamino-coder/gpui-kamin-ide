@@ -6,22 +6,18 @@ import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import { showToast } from '../../../signals/toasts'
 import { HookTestRunner } from './HookTestRunner'
+import { notShown } from './hook-fields'
 
-// Keep in sync with src/core/hooks/types.ts:CLI_HOOK_EVENTS.
-const CLI_EVENTS = [
-  'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'Notification',
-  'UserPromptSubmit', 'UserPromptExpansion', 'SessionStart', 'SessionEnd', 'Stop', 'StopFailure',
-  'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact',
-  'PermissionRequest', 'PermissionDenied', 'MessageDisplay', 'Elicitation', 'ElicitationResult',
-  'TaskCreated', 'TaskCompleted', 'TeammateIdle', 'Setup', 'DirectoryAdded',
-  'InstructionsLoaded', 'ConfigChange', 'CwdChanged', 'FileChanged', 'WorktreeCreate', 'WorktreeRemove',
-] as const
-const BRIDGE_EVENTS = [
-  'BridgeReconnect', 'MicAudioDetected', 'ConnectorStatusChanged',
-  'AutoUpdateAvailable', 'PluginInstalled', 'PluginUninstalled', 'MarketplaceUpdated',
-] as const
-const ALL_EVENTS: readonly string[] = [...CLI_EVENTS, ...BRIDGE_EVENTS]
-const BRIDGE_EVENTS_SET = new Set<string>(BRIDGE_EVENTS)
+import { HookEventSupport } from './HookEventSupport'
+import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
+
+const eventOptions = [
+  ...CLI_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bolt' })),
+  ...BRIDGE_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bridge' })),
+]
+
+// The capability table's cells for the event: the editor shows what the table says.
+const eventSupport = (event: string) => <HookEventSupport cells={isHookEvent(event) ? hookSupportRow(event) : null} />
 
 interface Props {
   initial?: { event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } }
@@ -40,7 +36,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const [url, setUrl] = useState<string>(initial?.handler?.url ?? '')
   const [shell, setShell] = useState<string>(initial?.handler?.shell ?? 'bash')
   const [host, setHost] = useState<string>(initial?.handler?.host ?? 'auto')
-  const [timeout, setTimeoutSec] = useState<string>(String(initial?.handler?.timeout ?? 30))
+  const [timeout, setTimeoutSec] = useState<string>(String(initial ? initial.handler?.timeout ?? '' : 30))
   const [ifCond, setIfCond] = useState<string>(initial?.handler?.if ?? '')
   const [execForm, setExecForm] = useState<boolean>(Array.isArray(initial?.handler?.args))
   const [argsText, setArgsText] = useState<string>((initial?.handler?.args ?? []).join('\n'))
@@ -53,14 +49,14 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const [showTestRunner, setShowTestRunner] = useState(false)
 
   function buildHandler(): any {
-    const t = Number(timeout) || 30
-    const h: any = { type, timeout: t }
+    const h: any = { ...notShown(initial?.handler, type), type }
+    if (Number(timeout) > 0) h.timeout = Number(timeout)
     if (ifCond) h.if = ifCond
     if (type === 'command') {
       h.command = command
-      h.shell = shell
-      h.host = host
-      if (execForm) h.args = argsText.split('\n').map(value => value.trim()).filter(Boolean)
+      if (shell !== 'bash' || !initial || initial.handler?.shell) h.shell = shell
+      if (host !== 'auto' || !initial || initial.handler?.host) h.host = host
+      if (execForm) h.args = argsText === initial?.handler?.args?.join('\n') ? initial.handler.args : argsText ? argsText.split('\n') : []
       if (asyncHook || asyncRewake) h.async = true
       if (asyncRewake) h.asyncRewake = true
     } else if (type === 'prompt') {
@@ -79,8 +75,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
   async function handleSave(): Promise<void> {
     try {
-      const draft = { event, matcher: matcher || undefined, handler: buildHandler(), index: initial?.index }
-      const r = await bridge.hooksSave(draft as any)
+      const original = initial?.index && { event: initial.event, matcher: initial.matcher, handler: initial.handler }
+      const r = await bridge.hooksSave({ event, matcher: matcher || undefined, handler: buildHandler(), index: initial?.index, original })
       if (r?.ok) onSave()
       else showToast({ type: 'error', title: 'Save failed', message: r?.error ?? 'unknown', duration: 5000 })
     } catch (err) {
@@ -115,7 +111,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         onClick={(e: any) => e.stopPropagation()}
         style="
           background:var(--bg-mantle);border-radius:var(--radius-lg);
-          padding:var(--space-5);min-width:560px;max-width:720px;max-height:85vh;
+          padding:var(--space-5);box-sizing:border-box;width:min(560px,96vw);min-width:0;max-height:85vh;
           overflow-y:auto;box-shadow:var(--shadow-lg);
         "
       >
@@ -126,17 +122,12 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         <div style={rowStyle}>
           <Field
             label="Event"
-            hint={BRIDGE_EVENTS_SET.has(event)
-              ? <><i class="fas fa-bridge" /> Bridge-emit — fires from open-claude-bridge, not from Claude CLI</>
-              : <><i class="fas fa-bolt" /> Stock Claude Code event — fires from CLI</>}
+            hint={eventSupport(event)}
           >
             <FormSelect
               value={event}
               onChange={setEvent}
-              options={[
-                ...CLI_EVENTS.map(ev => ({ value: ev, label: ev, icon: 'fa-bolt', description: 'Claude Code stock event' })),
-                ...BRIDGE_EVENTS.map(ev => ({ value: ev, label: ev, icon: 'fa-bridge', description: 'Bridge-emit (custom over Claude Code)' })),
-              ]}
+              options={isHookEvent(event) ? eventOptions : [{ value: event, label: event }, ...eventOptions]}
             />
           </Field>
         </div>
@@ -149,7 +140,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
         <div style={rowStyle}>
           <Field label="Type">
-          <div style="display:flex;gap:4px">
+          <div style="display:flex;flex-wrap:wrap;gap:4px">
             {['command', 'prompt', 'agent', 'http', 'mcp_tool'].map(t => (
               <button
                 key={t}
@@ -180,7 +171,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
                 />
               </Field>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3);margin-bottom:var(--space-3)">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
               <Field label="Shell">
                 <FormSelect
                   value={shell}
@@ -216,7 +207,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
                 </Field>
               </div>
             )}
-            <div style="display:flex;gap:var(--space-4);margin-bottom:var(--space-3);color:var(--text-secondary);font-size:var(--fs-sm)">
+            <div style="display:flex;flex-wrap:wrap;gap:var(--space-4);margin-bottom:var(--space-3);color:var(--text-secondary);font-size:var(--fs-sm)">
               <label><input type="checkbox" checked={asyncHook} onChange={(e) => setAsyncHook((e.target as HTMLInputElement).checked)} /> async</label>
               <label><input type="checkbox" checked={asyncRewake} onChange={(e) => setAsyncRewake((e.target as HTMLInputElement).checked)} /> asyncRewake</label>
             </div>
@@ -246,7 +237,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
         {type === 'mcp_tool' && (
           <>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3);margin-bottom:var(--space-3)">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
               <Field label="MCP server"><input style={fieldStyle} value={mcpServer} onInput={(e: any) => setMcpServer(e.target.value)} placeholder="plugin:name:server" /></Field>
               <Field label="Tool"><input style={fieldStyle} value={mcpTool} onInput={(e: any) => setMcpTool(e.target.value)} placeholder="tool_name" /></Field>
             </div>
@@ -256,16 +247,16 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
           </>
         )}
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3);margin-bottom:var(--space-3)">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
           <Field label="Timeout (sec)">
-            <input style={fieldStyle} type="number" min="1" max="600" value={timeout} onInput={(e: any) => setTimeoutSec(e.target.value)} />
+            <input style={fieldStyle} type="number" min="1" max="600" placeholder="default" value={timeout} onInput={(e: any) => setTimeoutSec(e.target.value)} />
           </Field>
           <Field label="If condition" hint={<>permission rule, optional — e.g. <code>Bash(git *)</code></>}>
             <input style={fieldStyle} value={ifCond} onInput={(e: any) => setIfCond(e.target.value)} placeholder="Bash(git *)" />
           </Field>
         </div>
 
-        <div style="display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)">
+        <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)">
           <Button variant="ghost" onClick={onCancel}>Cancel</Button>
           <Button variant="secondary" icon="fa-flask" onClick={handleTest}>Test…</Button>
           <Button variant="primary" onClick={handleSave}>Save</Button>

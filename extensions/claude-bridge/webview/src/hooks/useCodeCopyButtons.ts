@@ -7,8 +7,12 @@ import { useEffect } from 'preact/hooks'
 import { showToast } from '../signals/toasts'
 import { writeClipboardText } from '../lib/clipboard'
 
+const SHOWN_MS = 1200
+
 export function useCodeCopyButtons(): void {
   useEffect(() => {
+    // Buttons that show the check now, with what puts the icon back.
+    const shown = new Map<HTMLButtonElement, { icon: string; timer: ReturnType<typeof setTimeout> }>()
     const onClick = (e: MouseEvent): void => {
       const target = e.target as HTMLElement | null
       if (!target) return
@@ -22,21 +26,17 @@ export function useCodeCopyButtons(): void {
       const text = code.innerText
       void writeClipboardText(text).then(() => {
         const icon = btn.querySelector('i')
-        const original = icon?.className ?? ''
+        const before = shown.get(btn)
+        clearTimeout(before?.timer)
+        // A second click finds the check there, not the button's own icon.
+        const own = before?.icon ?? icon?.className ?? ''
         if (icon) icon.className = 'fas fa-check'
         btn.classList.add('copied')
-        const charCount = text.length
-        const lineCount = text.split('\n').length
-        showToast({
-          type: 'success',
-          title: 'Copied to clipboard',
-          message: `${lineCount} line${lineCount === 1 ? '' : 's'}, ${charCount} char${charCount === 1 ? '' : 's'}`,
-          duration: 2000,
-        })
-        setTimeout(() => {
-          if (icon) icon.className = original || 'fas fa-copy'
+        shown.set(btn, { icon: own, timer: setTimeout(() => {
+          shown.delete(btn)
+          if (icon) icon.className = own || 'fas fa-copy'
           btn.classList.remove('copied')
-        }, 1200)
+        }, SHOWN_MS) })
       }).catch((err) => {
         showToast({
           type: 'error',

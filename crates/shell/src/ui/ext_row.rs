@@ -1,10 +1,10 @@
 //! Строка расширения и заголовок группы.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -84,6 +84,7 @@ pub(crate) fn ext_row(
         let on = e.enabled;
         div()
             .id(SharedString::from(format!("extt-{}", e.id)))
+            .focus_ring(&format!("extt-{}", e.id), 4.0, rgba(p.accent_primary))
             .flex_shrink_0()
             .px(px(10.0))
             .py(px(2.0))
@@ -98,7 +99,7 @@ pub(crate) fn ext_row(
                 let hb = rgba(p.bg_overlay);
                 move |s| s.bg(hb)
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleExtension(
                     ext_id.clone(),
@@ -166,10 +167,12 @@ pub(crate) fn ext_row(
                 .when(!e.builtin, |actions| {
                     let tx = tx.clone();
                     let ext_id = e.id.clone();
+                    let ext_name = e.display_name.clone();
                     actions.child(
                         // .uninstall: 24×22, hover red 16% + red
                         div()
                             .id(SharedString::from(format!("extu-{}", e.id)))
+                            .focus_ring(&format!("extu-{}", e.id), 4.0, rgba(p.accent_primary))
                             .w(px(24.0))
                             .h(px(22.0))
                             .flex()
@@ -183,10 +186,10 @@ pub(crate) fn ext_row(
                                 move |s| s.bg(hb).text_color(rgba(p.accent_red))
                             })
                             .tooltip(crate::ui::tooltip::tooltip("Uninstall"))
-                            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                            .on_press(move |_, cx| {
                                 cx.stop_propagation();
-                                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UninstallExtension(
-                                    ext_id.clone(),
+                                let _ = tx.try_send(ShellEvent::OpenModal(uninstall_question(
+                                    &ext_id, &ext_name,
                                 )));
                             })
                             .child(crate::ui::icon::codicon("\u{ea81}", 16.0)), // trash: своего кегля нет
@@ -199,6 +202,21 @@ pub(crate) fn ext_row(
     }
     row.into_any_element()
 }
+
+fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
+    crate::ui::modal::Modal {
+        title: "Uninstall extension".into(),
+        body: format!("Uninstall <b>{name}</b>?").into(),
+        confirm_label: "Uninstall".into(),
+        danger: true,
+        prompt: None,
+        cancel_label: None,
+        placeholder: None,
+        validate: None,
+        action: crate::ui::modal::ModalAction::UninstallExtension(id.to_owned()),
+    }
+}
+
 /// .groupHeader: uppercase fs-xs 600 muted, «Title — N».
 pub(crate) fn group_header(title: &str, n: usize, p: &Palette) -> AnyElement {
     div()

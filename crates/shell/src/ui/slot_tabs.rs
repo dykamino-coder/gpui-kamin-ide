@@ -1,10 +1,10 @@
 //! Табы слота: строка таба, плейсхолдер дропа, меню «…».
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::activity::{PanelSlot, lookup_any};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::{Activate, centre};
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -32,7 +32,7 @@ pub(crate) fn tab(
 ) -> AnyElement {
     let tab_group = SharedString::from(format!("tab-group-{}-{index}", slot.as_str()));
     // `if (!item) return` — неизвестный id таб НЕ рисует; фантомный «Tool»
-    // с шестерёнкой был отсебятиной (ревью ц.21)
+    // с шестерёнкой был отсебятиной
     let Some((label, icon)) = lookup_any(id) else {
         return gpui::div().into_any_element();
     };
@@ -50,18 +50,24 @@ pub(crate) fn tab(
         .h(px(24.0))
         .px(px(10.0))
         .rounded(px(m::RADIUS_SM))
-        .text_size(px(11.0))
-        .letter_spacing(px(11.0 * 0.02))
+        .text_size(px(m::FS_LABEL))
+        .letter_spacing(px(m::FS_LABEL * 0.02))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .group(tab_group.clone())
         // `data-tooltip={item.label}` (`BottomTabBar.tsx:56`) — тултипа
-        // у таба не было вовсе (ревью ц.21)
+        // у таба не было вовсе
         .tooltip(crate::ui::tooltip::tooltip(label.clone()))
         // `.tabActive:hover` держит accent 16%
         .when(!active, |t| {
             t.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
+        })
+        .on_keyboard_activate({
+            let (tx, id) = (tx.clone(), id.to_string());
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::ShowTool(slot, id.clone()));
+            }
         })
         .on_mouse_down(
             gpui::MouseButton::Left,
@@ -83,7 +89,7 @@ pub(crate) fn tab(
         // Зажатая ЛКМ над табом → индекс вставки: ЛЕВАЯ половина = «перед»,
         // правая = «после» (`activity-dnd.ts:41-46` сравнивает clientX с
         // серединой бокса). Раньше слался голый `index`, и вставка в правую
-        // половину была недостижима (ревью ц.14).
+        // половину была недостижима.
         .on_mouse_move(move |e: &gpui::MouseMoveEvent, _, _| {
             if e.pressed_button != Some(gpui::MouseButton::Left) {
                 return;
@@ -118,7 +124,7 @@ pub(crate) fn tab(
             });
             // Единый резолв (`ToolIcon`); в стрипе кегль 13.
             // `.tab:hover { color: text-primary }` красит и глиф — цвет
-            // прибит аргументом, поэтому через group_hover (ревью ц.17)
+            // прибит аргументом, поэтому через group_hover
             crate::ui::activity_bar::tool_glyph_group_hover(
                 &icon,
                 13.0,
@@ -145,7 +151,12 @@ pub(crate) fn tab(
     if drag_dim {
         t = t.opacity(0.3);
     }
-    t.into_any_element()
+    t.focus_ring(
+        &format!("st:{}:{id}", slot.as_str()),
+        m::RADIUS_SM,
+        rgba(p.accent_primary),
+    )
+    .into_any_element()
 }
 /// `.dropPlaceholder` стрипа: 36×24, r-sm, 1px dashed accent 70%, фон 14%.
 pub(crate) fn drop_placeholder(p: &Palette) -> AnyElement {
@@ -166,7 +177,7 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
     let tx = tx.clone();
     div()
         .id(SharedString::from(format!("dots-{}", slot.as_str())))
-        // Якорь пикера — рект самой кнопки (ревью ц.15)
+        // Якорь пикера — рект самой кнопки
         .relative()
         .child(crate::probe::registry::probe_area(
             crate::ui::tool_picker::picker_anchor_id(slot),
@@ -183,6 +194,13 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
         .group("strip-dots-group")
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip("Add or remove items"))
+        .on_keyboard_activate({
+            let tx = tx.clone();
+            move |_, _| {
+                let (x, y) = centre(crate::ui::tool_picker::picker_anchor_id(slot));
+                let _ = tx.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
+            }
+        })
         .on_mouse_down(
             gpui::MouseButton::Left,
             move |e: &gpui::MouseDownEvent, _, cx| {
@@ -202,6 +220,11 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
                     let tp = rgba(p.text_primary);
                     move |st| st.text_color(tp)
                 }),
+        )
+        .focus_ring(
+            &format!("dots:{}", slot.as_str()),
+            m::RADIUS_SM,
+            rgba(p.accent_primary),
         )
         .into_any_element()
 }

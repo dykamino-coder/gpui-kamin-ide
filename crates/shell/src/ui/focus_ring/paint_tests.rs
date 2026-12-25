@@ -1,4 +1,4 @@
-//! BR-29A: настоящие строки и чипы сохраняют все стороны кольца внутри клипа.
+//! Настоящие строки и чипы сохраняют все стороны кольца внутри клипа.
 
 use super::*;
 use crate::host_link::ShellEvent;
@@ -8,23 +8,25 @@ use smol::channel::Sender;
 
 const ITEMS: [&str; 3] = ["first", "middle", "last"];
 
+type RowBounds = std::rc::Rc<std::cell::RefCell<Vec<gpui::Bounds<gpui::Pixels>>>>;
+
 struct ClippedSessions {
+    bounds: RowBounds,
     chips: bool,
     tx: Sender<ShellEvent>,
 }
 
 impl Render for ClippedSessions {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        begin_frame(window);
-        if flush(cx) {
-            cx.notify();
-        }
+        begin_frame(window, cx);
         let p = kamin_theme::ThemeKind::Dark.palette();
         let mut clip = div().flex().overflow_hidden();
         clip = if self.chips {
             clip.w(px(381.)).h(px(28.))
         } else {
-            clip.flex_col().w(px(240.)).h(px(72.))
+            clip.flex_col()
+                .w(px(240.))
+                .h(px(3. * kamin_metrics::SIDEBAR_ROW_HEIGHT))
         };
         for (index, id) in ITEMS.into_iter().enumerate() {
             let session: Session = serde_json::from_value(serde_json::json!({
@@ -52,16 +54,20 @@ impl Render for ClippedSessions {
             };
             clip = clip.child(
                 div()
-                    .debug_selector(move || id.to_string())
                     .flex()
                     .flex_shrink_0()
                     .w(px(if self.chips { 127. } else { 240. }))
-                    .h(px(if self.chips { 28. } else { 24. }))
+                    .h(px(if self.chips {
+                        28.
+                    } else {
+                        kamin_metrics::SIDEBAR_ROW_HEIGHT
+                    }))
                     .overflow_hidden()
                     .child(element),
             );
         }
-        clip
+        let bounds = self.bounds.clone();
+        clip.on_children_prepainted(move |rows, _, _| *bounds.borrow_mut() = rows)
     }
 }
 
@@ -70,25 +76,24 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 fn assert_rings_survive_clip(cx: &mut TestAppContext, chips: bool) {
-    let _guard = keymap_tests::SERIAL
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
-    HANDLES.lock().unwrap().clear();
-    PENDING.lock().unwrap().clear();
-    *FRAME.lock().unwrap() = (false, None);
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
-    let (_, cx) = cx.add_window_view(|_, _| ClippedSessions { chips, tx });
+    let rows = RowBounds::default();
+    let (_, cx) = cx.add_window_view(|_, _| ClippedSessions {
+        chips,
+        tx,
+        bounds: rows.clone(),
+    });
     for _ in 0..3 {
         draw(cx);
     }
     // Настоящая клавиатурная модальность; затем выбираем каждую позицию списка.
     cx.update(|window, cx| window.focus_next(cx));
-    for id in ITEMS {
+    for (index, id) in ITEMS.into_iter().enumerate() {
         let key = format!("{}:{id}", if chips { "chip" } else { "srow" });
         assert!(cx.update(|window, cx| focus_id(&key, window, cx)));
         draw(cx);
-        let bounds = cx.debug_bounds(id).unwrap();
+        let bounds = rows.borrow()[index];
         cx.update(|window, _| {
             let clip = bounds.scale(window.scale_factor());
             let accent = crate::colors::rgba(kamin_theme::ThemeKind::Dark.palette().accent_primary);
@@ -121,10 +126,12 @@ fn assert_rings_survive_clip(cx: &mut TestAppContext, chips: bool) {
 
 #[gpui::test]
 fn session_rows_paint_complete_rings_including_first_and_last(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_rings_survive_clip(cx, false);
 }
 
 #[gpui::test]
 fn tab_chips_paint_complete_rings_including_first_and_last(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_rings_survive_clip(cx, true);
 }

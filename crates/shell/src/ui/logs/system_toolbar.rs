@@ -1,11 +1,10 @@
 //! Тулбар панели System log: поиск, фильтр уровней, «очистить».
-//!
-//! Вынесено из `system.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use crate::ui::logs::parts::capitalize;
 use gpui::prelude::*;
@@ -38,7 +37,7 @@ pub(crate) fn toolbar(
                 .min_w(px(0.))
                 .h(px(28.0))
                 // `.search { padding: 0 10px }` → инсет 11 (10 + рамка 1);
-                // `Input` кладёт свои 8, обёртке остаётся 3 (ревью ц.26)
+                // `Input` кладёт свои 8, обёртке остаётся 3
                 .pl(px(3.0))
                 .pr(px(10.0))
                 .flex()
@@ -46,7 +45,7 @@ pub(crate) fn toolbar(
                 .rounded(px(m::RADIUS_SM))
                 .bg(rgba(p.bg_base))
                 .border_1()
-                // `:focus-within → accent-primary` (ревью ц.23)
+                // `:focus-within → accent-primary`
                 .border_color(if search_focused {
                     rgba(p.accent_primary)
                 } else {
@@ -69,23 +68,24 @@ pub(crate) fn toolbar(
         let hover_bg = tint(rgba(p.text_primary), 0.08);
         let mut b = div()
             .id(SharedString::from(format!("syslog-lvl-{l}")))
+            .focus_ring(&format!("syslog-lvl-{l}"), 4.0, rgba(p.accent_primary))
             .px(px(10.0))
             .py(px(4.0))
             .rounded(px(m::RADIUS_SM))
             // `.levelBtn { border: 1px solid transparent }` — без резерва
-            // пилюли на 2px уже и ниже оригинала (ревью ц.11)
+            // пилюли на 2px уже и ниже оригинала
             .border_1()
             .border_color(gpui::transparent_black())
             .text_size(px(m::FS_XS))
             .text_color(rgba(p.text_muted))
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx_l.try_send(ShellEvent::Cz(CzEvent::SetSysLogLevel(l)));
             })
             .child(capitalize(l));
         // `.levelBtn:hover` (0,2,0) объявлен ПОСЛЕ `.levelActive` (0,1,0) и
         // бьёт его: активная пилюля под курсором ТОЖЕ уходит в
-        // `text-primary 8 %`, теряя accent-заливку (ревью ц.26).
+        // `text-primary 8 %`, теряя accent-заливку.
         // `hover` у gpui можно поставить лишь ОДИН раз — иначе
         // `debug_assert` «hover style already set» роняет процесс, что я и
         // сделал первой версией правки
@@ -103,6 +103,7 @@ pub(crate) fn toolbar(
     toolbar = toolbar.child(
         div()
             .id("syslog-clear")
+            .focus_ring("syslog-clear", 4.0, rgba(p.accent_primary))
             .w(px(28.0))
             .h(px(28.0))
             .flex_shrink_0()
@@ -117,7 +118,7 @@ pub(crate) fn toolbar(
                 let hb = tint(rgba(p.text_primary), 0.10);
                 move |s| s.bg(hb).text_color(rgba(p.text_primary))
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx_clear.try_send(ShellEvent::Cz(CzEvent::ClearSystemLog));
             })
             .child(codicon("\u{eabf}", 16.0)), // clear-all: своего кегля у класса нет

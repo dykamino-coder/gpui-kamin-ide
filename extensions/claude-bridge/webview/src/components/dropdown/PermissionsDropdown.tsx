@@ -1,80 +1,249 @@
-import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
-import styles from './ModelDropdown.module.css'
-import { Dropdown } from './Dropdown'
-import { DropdownTrigger } from './DropdownTrigger'
-import { DropdownOption } from './DropdownOption'
-import { useBridge } from '../../hooks/useBridge'
-import { activeTabId, tabs } from '../../signals/tabs'
-import { jsonlEntriesByTab } from '../../signals/jsonl'
-const CLAUDE_MODES: Record<string, string> = {
-  default: 'Manual', manual: 'Manual', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', dontAsk: "Don’t ask", bypassPermissions: 'Bypass permissions',
-}
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import styles from "./ModelDropdown.module.css";
+import { Dropdown } from "./Dropdown";
+import { DropdownTrigger } from "./DropdownTrigger";
+import { DropdownOption } from "./DropdownOption";
+import { MenuKeys } from "./MenuKeys";
+import { submenuInline } from "./SubmenuPanel";
+import { PermissionGroupRow } from "./PermissionGroupRow";
+import { useBridge } from "../../hooks/useBridge";
+import { activeTabId, tabs } from "../../signals/tabs";
+import { engineInfo } from "../../signals/agent";
+import { canChooseCollaboration } from "@kamin/bridge-contracts/collaboration";
+import { PERMISSION_OPTIONS } from "@kamin/bridge-contracts/permission-policy";
+import {
+  BRIDGE_TOOLS_DESCRIPTIONS,
+  bridgeToolsHint,
+  bridgeToolsTabPermission,
+  consoleTabPermission,
+  effectiveTabPermission,
+  pendingTabPermission,
+  permissionOptionFor,
+  permissionOptions,
+  permissionShortName,
+  permissionTriggerLabel,
+  useTabPolicy,
+} from "./permission-state";
 
-function lastClaudeMode(tabId: string, conversation?: string): string | undefined {
-  const entries = jsonlEntriesByTab.value.get(tabId)
-  if (!entries || !conversation) return
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const row = entries[i] as { type?: string; mode?: string; permissionMode?: string; engine?: string; sessionId?: string; isSidechain?: boolean } | undefined
-    if (!row || row.engine === 'codex' || row.isSidechain || row.sessionId !== conversation) continue
-    const mode = row.permissionMode ?? (row.type === 'permission-mode' || row.type === 'mode' ? row.mode : undefined)
-    if (mode && Object.hasOwn(CLAUDE_MODES, mode)) return CLAUDE_MODES[mode]
-  }
-}
+type PermissionGroup = "console" | "bridge-tools";
 
+/** The console and Bridge tools each have their own permission options. */
 export function PermissionsDropdown(): JSX.Element {
-  const [openedFor, setOpenedFor] = useState<string | null>(null)
-  const bridge = useBridge()
-  const tabId = activeTabId.value
-  const tab = tabs.value.find(t => t.id === tabId)
-  const codex = tab?.engine === 'codex'
-  const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null
-  const open = target !== null && openedFor === target
-  const collaboration = tab?.codexCollaboration
-  const native = !codex && tab?.status === 'connected' ? tab.claudePermissions : undefined
-  const selected = native?.selected && Object.hasOwn(CLAUDE_MODES, native.selected) ? native.selected : undefined
-  const claude = selected ? CLAUDE_MODES[selected] : !native && tab && !codex ? lastClaudeMode(tab.id, tab.conversationId) : undefined
-  const label = codex
-    ? (collaboration?.selected === 'plan' ? 'Codex · Plan' : collaboration?.selected === 'default' ? 'Codex · Default' : 'Codex mode')
-    : (claude ?? 'Claude permissions')
-  const close = () => setOpenedFor(null)
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<PermissionGroup | null>(null);
+  const bridge = useBridge();
+  const tab = tabs.value.find((t) => t.id === activeTabId.value);
+  const info = engineInfo(tab?.engine);
+  const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null;
+  const open = target !== null && openedFor === target;
+  const native = info.modes === "session" ? tab?.claudePermissions : undefined;
+  const consolePolicy = useTabPolicy(consoleTabPermission);
+  const toolsPolicy = useTabPolicy(bridgeToolsTabPermission);
+  const toolsOption = permissionOptionFor(toolsPolicy);
+  const triggerIcon = permissionOptionFor(useTabPolicy(effectiveTabPermission)).icon;
+  const pendingPolicy = pendingTabPermission(tab);
+  const triggerLabel = permissionTriggerLabel(
+    consolePolicy,
+    toolsPolicy,
+    pendingPolicy,
+  );
+  const collaboration =
+    info.modes === "collaboration" ? tab?.codexCollaboration : undefined;
+  const inline = submenuInline();
+
+  const close = (): void => {
+    setOpenedFor(null);
+    setExpanded(null);
+  };
+  const toggle = (): void => {
+    setOpenedFor(open ? null : target);
+    setExpanded(null);
+  };
+  const toggleRow = (group: PermissionGroup): void => {
+    setExpanded((prev) => (prev === group ? null : group));
+  };
+
   return (
-    <Dropdown open={open} onToggle={() => setOpenedFor(open ? null : target)} align="left"
-      trigger={<DropdownTrigger icon={codex ? 'fa-robot' : 'fa-shield-halved'} label={label} open={open} />}>
-      {codex ? <>
-        <div class={styles.groupLabel}>Codex · read-only server sandbox</div>
-        {collaboration?.selected === 'plan' && !collaboration.available.includes('default') &&
-          <DropdownOption icon="fa-comment" name="Reset to engine default"
-            description="Clear the saved Plan override for the next turn." selected={false}
-            disabled={!tab?.sessionId || tab.status !== 'connected'}
-            onClick={() => { close(); if (tab?.sessionId) bridge.changeCodexCollaboration(tab.id, tab.sessionId, 'default') }} />}
-        {collaboration?.available.map(mode =>
-          <DropdownOption key={mode} icon={mode === 'plan' ? 'fa-clipboard-list' : 'fa-comment'}
-            name={mode === 'plan' ? 'Plan' : 'Default'}
-            description={mode === 'plan' ? 'Plan the task on the next turn.' : 'Work on the task on the next turn.'}
-            selected={collaboration.selected === mode} disabled={!tab?.sessionId || tab.status !== 'connected'}
-            onClick={() => { close(); if (tab?.sessionId) bridge.changeCodexCollaboration(tab.id, tab.sessionId, mode) }} />
-        )}
-      </> : <>
-        <div class={styles.groupLabel}>Claude Code permission mode</div>
-        {claude && !native?.available.some(mode => CLAUDE_MODES[mode] === claude) &&
-          <DropdownOption icon="fa-shield-halved" name={claude}
-            description="Reported by Claude Code. Use the native Console for this mode."
-            selected disabled onClick={close} />}
-        {native?.available.filter(mode => Object.hasOwn(CLAUDE_MODES, mode)).map(mode =>
-          <DropdownOption key={mode} icon="fa-shield-halved" name={CLAUDE_MODES[mode]!}
-            description="Resume this idle Claude session with the selected permission mode."
-            selected={selected === mode} disabled={!tab?.sessionId || selected === mode}
-            onClick={() => { close(); if (tab?.sessionId) bridge.changeClaudePermissionMode(tab.id, tab.sessionId, mode) }} />
-        )}
-        {native?.requested && native.requested !== selected && Object.hasOwn(CLAUDE_MODES, native.requested) &&
-          <div class={styles.notice}>Requested {CLAUDE_MODES[native.requested]}</div>}
-        {native?.reason && <div class={styles.notice}>{native.reason}</div>}
-        <DropdownOption icon="fa-terminal" name="Change mode in Console"
-          description={(claude ? `Last reported: ${claude}. ` : '') + 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.'}
-          selected={false} disabled={!tab || tab.status !== 'connected'}
-          onClick={() => { close(); if (tab) bridge.openPermissionConsole(tab.id) }} />
-      </>}
+    <Dropdown
+      open={open}
+      onToggle={toggle}
+      align="left"
+      trigger={
+        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open}
+          compactPrefix={!pendingPolicy && consolePolicy === toolsPolicy ? permissionShortName(consolePolicy) : undefined}
+        />
+      }
+    >
+      <MenuKeys
+        open={open}
+        expanded={expanded !== null}
+        onExpand={(key) => setExpanded(key as PermissionGroup | null)}
+      >
+        <div class={styles.groupLabel}>Permissions</div>
+        <PermissionGroupRow
+          id="console"
+          icon="fa-terminal"
+          name="Console (CLI)"
+          current={permissionShortName(consolePolicy)}
+          expanded={expanded === "console"}
+          inline={inline}
+          onExpand={() => setExpanded("console")}
+          onToggle={() => toggleRow("console")}
+        >
+          <div class={styles.groupLabel}>
+            Console (CLI) · engine and Bridge tools
+          </div>
+          {permissionOptions
+            .filter(
+              (option) => option.value !== "auto" || consolePolicy === "auto",
+            )
+            .map((option) => (
+              <DropdownOption
+                key={option.value}
+                icon={option.icon}
+                name={option.name}
+                description={option.description}
+                selected={consolePolicy === option.value}
+                disabled={!tab || option.value === "auto"}
+                onClick={() => {
+                  close();
+                  if (tab)
+                    bridge.changePermissionMode(
+                      tab.id,
+                      option.value,
+                      tab.sessionId,
+                    );
+                }}
+              />
+            ))}
+          {(pendingPolicy ||
+            (native?.requested && native.requested !== native.selected)) && (
+            <div class={styles.notice}>
+              Engine permission change pending. The current mode stays selected,
+              for the engine and Bridge tools, until the engine applies it.
+            </div>
+          )}
+          {native?.reason && (
+            <>
+              <div class={styles.notice}>{native.reason}</div>
+              <DropdownOption
+                icon="fa-rotate-right"
+                name="Retry engine permission change"
+                description="Retry the saved request. The current mode stays selected until the engine confirms it."
+                selected={false}
+                disabled={
+                  !tab?.permissionSelection?.engine ||
+                  tab.status !== "connected"
+                }
+                onClick={() => {
+                  close();
+                  if (tab?.permissionSelection?.engine) {
+                    bridge.changePermissionMode(
+                      tab.id,
+                      tab.permissionSelection.engine,
+                      tab.sessionId,
+                    );
+                  }
+                }}
+              />
+            </>
+          )}
+          {info.consoleModeHint && (
+            <DropdownOption
+              icon="fa-terminal"
+              name="Change mode in Console"
+              description={info.consoleModeHint}
+              selected={false}
+              disabled={!tab || tab.status !== "connected"}
+              onClick={() => {
+                close();
+                if (tab) bridge.openPermissionConsole(tab.id);
+              }}
+            />
+          )}
+          {info.modes === "collaboration" && (
+            <>
+              <div class={styles.groupLabel}>Task mode</div>
+              {(["default", "plan"] as const)
+                .filter(
+                  (mode) =>
+                    mode === "default" ||
+                    collaboration?.available.includes(mode) ||
+                    (collaboration?.selected ?? "default") === mode,
+                )
+                .map((mode) => (
+                  <DropdownOption
+                    key={mode}
+                    icon={mode === "plan" ? "fa-clipboard-list" : "fa-comment"}
+                    name={mode === "plan" ? "Plan next turn" : "Work on task"}
+                    description={
+                      mode === "plan"
+                        ? "Plan the task on the next turn."
+                        : "Work on the task on the next turn."
+                    }
+                    selected={(collaboration?.selected ?? "default") === mode}
+                    disabled={
+                      !tab?.sessionId || tab.status !== "connected" ||
+                      !canChooseCollaboration(collaboration, mode)
+                    }
+                    onClick={() => {
+                      close();
+                      if (tab?.sessionId)
+                        bridge.changeCodexCollaboration(
+                          tab.id,
+                          tab.sessionId,
+                          mode,
+                        );
+                    }}
+                  />
+                ))}
+              {!collaboration?.available.length && (
+                <div class={styles.notice}>
+                  The engine has not offered other task modes. Permissions
+                  remain selectable above.
+                </div>
+              )}
+            </>
+          )}
+        </PermissionGroupRow>
+
+        <PermissionGroupRow
+          id="bridge-tools"
+          icon="fa-shield-halved"
+          name="Bridge tools"
+          current={permissionShortName(toolsPolicy)}
+          expanded={expanded === "bridge-tools"}
+          inline={inline}
+          onExpand={() => setExpanded("bridge-tools")}
+          onToggle={() => toggleRow("bridge-tools")}
+        >
+          <div class={styles.groupLabel}>Workspace tool approvals</div>
+          <div class={styles.notice}>
+            {bridgeToolsHint(toolsOption.name, info)}
+          </div>
+          {PERMISSION_OPTIONS.map((option) => (
+            <DropdownOption
+              key={option.value}
+              icon={option.icon}
+              name={option.name}
+              description={BRIDGE_TOOLS_DESCRIPTIONS[option.value]}
+              selected={toolsPolicy === option.value}
+              disabled={!tab}
+              onClick={() => {
+                close();
+                if (tab)
+                  bridge.changePermissionMode(
+                    tab.id,
+                    option.value,
+                    tab.sessionId,
+                    true,
+                  );
+              }}
+            />
+          ))}
+        </PermissionGroupRow>
+      </MenuKeys>
     </Dropdown>
-  )
+  );
 }

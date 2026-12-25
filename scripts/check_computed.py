@@ -29,8 +29,14 @@ def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args])
 
 
-def sources(root, revision=None):
-    return texts(root, revision)
+def source_counts(root, revision):
+    working = texts(root)
+    current = aggregate(working)
+    baseline = texts(root, revision)
+    if working == baseline:
+        return current, current
+    del working
+    return current, aggregate(baseline)
 
 
 def decode(documents):
@@ -117,9 +123,8 @@ def transferred_growth(current, previous, label, changes):
 
 
 def check(root, base, write=False):
-    current = aggregate(sources(root))
     revision = git(root, 'merge-base', base, 'HEAD').decode().strip()
-    base_sources = aggregate(sources(root, revision))
+    current, base_sources = source_counts(root, revision)
     older = previous(root, revision)
     if older is None:
         older = base_sources

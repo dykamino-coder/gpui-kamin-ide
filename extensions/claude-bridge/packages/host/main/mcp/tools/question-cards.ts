@@ -1,0 +1,141 @@
+// The question cards of the chats (AskUserQuestion, plan approval).
+// A question is the tool call itself: the call stays open until its card is
+// answered, and the answer is the call's result, keyed by the card's request
+// id. Every engine reaches these tools through the same Bridge MCP call, whose
+// deadline is unbounded for interactive tools (server `interactive-tools.ts`).
+//
+// The server gives the call up when nobody was connected to its session for a
+// while, or when it restarts. The person did not see that and did not withdraw
+// the question: the card stays, and its answer goes to the same conversation as
+// a message, which wakes the chat. An answer whose call ended before the server
+// took it goes the same way.
+import { randomUUID } from 'crypto'
+import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
+import { ipcMain } from '@kaminide/host-compat'
+import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { CALL_SESSION_ENDED } from '@kamin/bridge-contracts/call-end'
+
+/** The chats the questions belong to. */
+export interface QuestionChats {
+  conversation(tabId: string): string | undefined
+  /** False when the chat could not take the message now. */
+  send(tabId: string, text: string): boolean
+}
+
+interface Card {
+  /** The asking tab: its answer can reach no other chat. */
+  tabId: string
+  plan: boolean
+  answer: (text: string) => void
+  withdraw: () => void
+}
+
+export interface AskOptions {
+  signal: AbortSignal | undefined
+  /** The message that carries an answer after the call ended; null: none is needed. */
+  message: (answer: string) => string | null
+}
+
+const cards = new Map<string, Card>()
+let window: BrowserWindow | null = null
+let chats: QuestionChats | undefined
+
+export function openQuestionCards(win: BrowserWindow, of?: QuestionChats): void {
+  window = win
+  chats = of
+  ipcMain.on('ask-user-response', receiveAnswer)
+}
+
+export function closeQuestionCards(): void {
+  ipcMain.off('ask-user-response', receiveAnswer)
+  for (const card of [...cards.values()]) card.withdraw()
+  window = null
+  chats = undefined
+}
+
+function receiveAnswer(_event: IpcMainEvent, requestId: string, answer: string, tabId?: string): void {
+  const card = cards.get(requestId)
+  if (!card) return resolved(typeof tabId === 'string' ? tabId : null, requestId)
+  if (typeof tabId === 'string' && card.tabId !== tabId) return
+  card.answer(typeof answer === 'string' ? answer.trim() : '')
+}
+
+/** Tells the page. A detached view drops the card with the closed tab or on its next sync. */
+function tell(emit: (page: BrowserWindow['webContents']) => void): void {
+  try {
+    if (window && !window.isDestroyed()) emit(window.webContents)
+  } catch { /* detached */ }
+}
+
+/** The receipt a card waits for: the question left this host (answered,
+ *  withdrawn, or no longer known). */
+const resolved = (tabId: string | null, requestId: string): void =>
+  tell((page) => emitPageEvent(page, 'ask-user-resolved', tabId, { requestId }))
+
+/** Opens an answered card again. */
+const undelivered = (tabId: string, requestId: string, reason: string): void =>
+  tell((page) => emitPageEvent(page, 'question-undelivered', tabId, { requestId, kind: 'askUser', reason }))
+
+/** A closed tab has no one to answer its questions: drop them, with receipts. */
+export function cancelTabQuestions(tabId: string): void {
+  for (const card of [...cards.values()]) if (card.tabId === tabId) card.withdraw()
+}
+
+export function planWaits(tabId: string): boolean {
+  return [...cards.values()].some((card) => card.plan && card.tabId === tabId)
+}
+
+/** Shows the card in the asking tab and waits for its answer. `null` when the
+ *  call ended first. */
+export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, message }: AskOptions): Promise<string | null> {
+  if (signal?.aborted) return Promise.resolve(null)
+  const requestId = randomUUID()
+  const conversation = chats?.conversation(tabId)
+  return new Promise<string | null>((resolve, reject) => {
+    let kept = false
+    const close = (answer: string | null) => {
+      // An answered call is still on its way to the server: its end matters until then.
+      if (answer === null) signal?.removeEventListener('abort', ended)
+      if (!cards.delete(requestId)) return
+      resolved(tabId, requestId)
+      resolve(answer)
+    }
+    const sameChat = () => !!conversation && chats?.conversation(tabId) === conversation
+    /** False only when the chat has to take the message and could not. */
+    const say = (answer: string) => {
+      const text = sameChat() ? message(answer) : null
+      return text === null || !!chats?.send(tabId, text)
+    }
+    const show = () => {
+      cards.set(requestId, entry)
+      emitPageEvent(window!.webContents, 'ask-user-question', tabId, { requestId, ...card, askedAt: Date.now() })
+    }
+    let given: string | undefined
+    const answer = (text: string) => {
+      if (!kept) {
+        given = text
+        return close(text)
+      }
+      if (say(text)) return close(null)
+      undelivered(tabId, requestId, 'The chat is not connected yet. Answer again in a moment.')
+    }
+    const ended = () => {
+      if (signal!.reason !== CALL_SESSION_ENDED) return close(null)
+      if (!sameChat()) return close(null)
+      kept = true
+      resolve(null)
+      // Answered, but the server never took it. A chat that cannot take the message asks again.
+      if (given !== undefined && !say(given) && window) show()
+    }
+    const entry: Card = { tabId, plan: card.isPlanApproval === true, answer, withdraw: () => close(null) }
+    signal?.addEventListener('abort', ended, { once: true })
+    try {
+      // Registers first: publication can synchronously answer.
+      show()
+    } catch (error) {
+      reject(error)
+      close(null)
+    }
+  })
+}

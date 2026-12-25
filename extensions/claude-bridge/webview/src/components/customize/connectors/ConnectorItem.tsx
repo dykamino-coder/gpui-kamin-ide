@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { ExternalMcpServerInfo } from '../../../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorSourceTag } from './ConnectorSourceTag'
 import styles from './ConnectorItem.module.css'
@@ -18,17 +18,21 @@ const iconMap: Record<string, string> = {
 
 export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element {
   const icon = iconMap[server.type] ?? 'fa-plug'
-  const dotStatus = server.status === 'connecting' ? 'testing' : server.status
-  const descText = server.status === 'connecting'
+  const waiting = server.onDemand && !server.error && server.status === 'disconnected'
+  const shortName = server.name.replace(/^plugin:[^:]+:/, '')
+  const dotStatus = waiting ? 'onDemand' : server.status
+  const count = server.tools.length
+  const tools = count === 1 ? '1 tool' : `${count} tools`
+  const descText = server.consent?.given === false ? 'Not allowed yet' : waiting ? `On demand · ${tools}` : server.status === 'connecting'
     ? 'testing...'
     : server.error
       ? server.error
       : server.status === 'connected'
-        ? `${server.tools.length} tools`
+        ? tools
         : server.status
 
   return (
-    <div
+    <button type="button" aria-pressed={isActive} title={`${server.name} — ${descText}${server.warning ? `\n${server.warning}` : ''}`}
       class={`${styles.item} ${isActive ? styles.active : ''}`}
       onClick={onClick}
     >
@@ -37,12 +41,15 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
       </div>
       <div class={styles.info}>
         <div class={styles.name}>
-          {server.name}
+          <span class={styles.label}>{shortName}</span>
           <ConnectorSourceTag server={server} />
         </div>
-        <div class={styles.desc}>{descText}</div>
+        <div class={styles.desc}>
+          {descText}
+          {server.warning && <span class={styles.warning}> · <i class="fas fa-triangle-exclamation" />Not everything was read</span>}
+        </div>
       </div>
       <ConnectorStatusDot status={dotStatus as any} />
-    </div>
+    </button>
   )
 }

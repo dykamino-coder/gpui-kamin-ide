@@ -1,0 +1,12 @@
+{
+  "name": "@kamin/bridge-elicitation",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Wire contract of an MCP elicitation the Bridge client relays to the Bridge server.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.ts",
+    "./fixtures": "./fixtures.ts"
+  }
+}

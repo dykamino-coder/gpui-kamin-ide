@@ -5,7 +5,9 @@
 // (https://code.claude.com/docs/en/statusline). `rate_limits.five_hour` and
 // `rate_limits.seven_day` (2.1.80+; claude.ai Pro/Max, after the first API
 // response) carry `used_percentage` and `resets_at`; `context_window`
-// (2.1.6+) carries `used_percentage` and `context_window_size`.
+// carries `total_input_tokens` and `context_window_size`. Since 2.1.336,
+// `used_percentage` is relative to the auto-compact window, so derive the
+// full-window context fill from tokens instead (Bridge applies its own threshold).
 //
 // The session's settings.json declares a status-line command that keeps only
 // those fields and writes them atomically next to the settings; the server
@@ -15,15 +17,19 @@
 // with the dashboard plan-usage view (BR-20) via `parseStatusline`.
 
 import fs from 'fs'
+import { observeNativeWindow } from '../engine/native-capacity'
 import path from 'path'
 
 import { debugLog, warnLog } from '../logging'
-import { parseStatusline } from '../server/utils/plan-usage'
 import { quoteCaptureArgument } from '../server/utils/usage-statusline'
-import { sendToClient } from './session-io'
+import { sessionUsagePublisher } from './usage-publisher'
 import { currentAccountLimits, onAccountLimitsChanged, recordAccountLimits } from './account-limits'
 import type { PtySession } from '../types/pty'
-import { autoCompactThreshold } from './auto-compact'
+import { parseSessionStatus, type SessionUsage } from '@kamin/bridge-contracts/session-usage'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-statusline')
+export { parseSessionStatus, type SessionUsage, type SessionUsageWindow } from '@kamin/bridge-contracts/session-usage'
 
 export const STATUSLINE_SCRIPT_NAME = 'bridge-statusline.cjs'
 export const STATUSLINE_RESULT_NAME = 'bridge-statusline.json'
@@ -46,9 +52,12 @@ process.stdin.on('end', () => {
         rate_limits[name] = { used_percentage: value.used_percentage, resets_at: value.resets_at };
     }
     const cw = data.context_window || {};
+    const size = Number.isSafeInteger(cw.context_window_size) && cw.context_window_size > 0 ? cw.context_window_size : null;
+    const tokens = cw.total_input_tokens;
     const context = {
-      used_percentage: pct(cw.used_percentage) ? cw.used_percentage : null,
-      size: Number.isSafeInteger(cw.context_window_size) && cw.context_window_size > 0 ? cw.context_window_size : null,
+      used_percentage: size !== null && Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= size ? tokens / size * 100 : null,
+      tokens: size !== null && Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= size ? tokens : null,
+      size,
     };
     const word = v => typeof v === 'string' && /^[A-Za-z0-9._:@/\[\]-]{1,160}$/.test(v) ? v : null;
     const version = typeof data.version === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]{1,32})?$/.test(data.version) ? data.version : null;
@@ -59,105 +68,65 @@ process.stdin.on('end', () => {
     const target = process.argv[2]; const temp = target + '.' + process.pid + '.tmp';
     fs.writeFileSync(temp, result, { mode: 0o600 }); fs.renameSync(temp, target);
   } catch { /* never echo stdin, paths or errors */ }
+  // The user's own status line runs on their machine: hand the snapshot to the
+  // session's relay and print what their command printed. Anything else prints
+  // nothing, so a broken relay leaves an empty line, never an error text.
+  const relay = process.argv[3]; const key = process.env.CLAUDE_BRIDGE_HOOK_TOKEN;
+  if (!relay || !key) return;
+  try {
+    const q = require('node:http').request(relay, { method: 'POST', agent: false, timeout: 7000,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'X-Bridge-Hook-Relay': 'command' } }, s => {
+      let text = ''; s.setEncoding('utf8');
+      s.on('data', chunk => { if (text.length < 65536) text += chunk; });
+      s.on('error', () => {});
+      s.on('end', () => {
+        try {
+          const out = JSON.parse(text).result;
+          if (s.statusCode === 200 && out && typeof out.stdout === 'string') process.stdout.write(out.stdout);
+        } catch { /* not an answer */ }
+      });
+    });
+    q.on('timeout', () => q.destroy()); q.on('error', () => {}); q.end(input);
+  } catch { /* no status line */ }
 });
 `
 
-export interface SessionUsageWindow {
-  id: string
-  label: string
-  percent: number
-  resetsAt: string | null
-}
-
-/** Wire payload of `session:usage` (server → VSIX host → webview). */
-export interface SessionUsage {
-  windows: SessionUsageWindow[]
-  contextPercent: number | null
-  contextWindowSize: number | null
-  /** Tokens at which the CLI auto-compacts this session (auto-compact.ts):
-   *  the context meter's 100%. Null in a codex snapshot (codex reports its
-   *  context window with each response). */
-  autoCompactAt: number | null
-  model: string | null
-  effort: string | null
-  observedAt: string
-  /** When the shown 5h/7d windows were reported by a CLI: this snapshot, or
-   *  the account's last report while this CLI has none (account-limits.ts). */
-  limitsObservedAt?: string | null
-  /** The agent the snapshot describes. The Claude status line leaves it out
-   *  (clients read untagged as Claude); codex plan windows say `codex`. */
-  engine?: 'claude' | 'codex'
-}
-
-function clean(value: unknown): string | null {
-  return typeof value === 'string' && /^[A-Za-z0-9._:@/[\]-]{1,160}$/.test(value) ? value : null
-}
-
-/** Sanitized result file → wire payload. Expired windows are dropped (the
- *  CLI drops them too once `resets_at` passes). */
-export function parseSessionStatus(raw: unknown): SessionUsage | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const data = raw as Record<string, unknown>
-  const { windows } = parseStatusline(data)
-  const context = data.context && typeof data.context === 'object' ? (data.context as Record<string, unknown>) : {}
-  const pct = context.used_percentage
-  const size = context.size
-  const windowSize = typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : null
-  return {
-    windows: windows.map((w) => ({ id: w.id, label: w.label, percent: w.percent, resetsAt: w.resetsAt ?? '' })),
-    contextPercent: typeof pct === 'number' && Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null,
-    contextWindowSize: windowSize,
-    autoCompactAt: autoCompactThreshold(windowSize),
-    model: clean(data.model),
-    effort: clean(data.effort),
-    observedAt:
-      windows[0]?.observedAt ?? (typeof data.observedAt === 'string' ? data.observedAt : new Date().toISOString()),
-  }
-}
-
 /** Write the per-session status-line script and return the `statusLine`
- *  setting that runs it with the Bridge's own Node. */
-export function writeStatusLineScript(claudeDir: string): { type: 'command'; command: string } {
+ *  setting that runs it with the Bridge's own Node. With `relayUrl` the script
+ *  also shows the user's own status line (user-statusline.ts). */
+export function writeStatusLineScript(
+  claudeDir: string,
+  relayUrl?: string,
+  padding?: number,
+): { type: 'command'; command: string; padding?: number } {
   const script = path.join(claudeDir, STATUSLINE_SCRIPT_NAME)
   const result = path.join(claudeDir, STATUSLINE_RESULT_NAME)
   fs.writeFileSync(script, SCRIPT, { mode: 0o600 })
-  const command = [process.execPath, script, result].map((value) => quoteCaptureArgument(value)).join(' ')
-  return { type: 'command', command }
+  const command = [process.execPath, script, result, ...(relayUrl ? [relayUrl] : [])]
+    .map((value) => quoteCaptureArgument(value))
+    .join(' ')
+  return { type: 'command', command, ...(padding === undefined ? {} : { padding }) }
 }
 
-const lastUsage = new WeakMap<PtySession, SessionUsage>()
-/** Live watchers: the session's own last snapshot (before the account merge)
- *  and the dedupe key of what was last sent. */
-const watched = new Map<PtySession, { own: SessionUsage | null; key: string }>()
+const watched = new Map<PtySession, { own: SessionUsage | null }>()
 
-export function sessionUsageMessage(session: PtySession, usage: SessionUsage): Record<string, unknown> {
-  return { type: 'session:usage', sessionId: session.id, usage }
-}
-
-/** Re-send the latest snapshot to a client that (re)attached. */
+/** Re-send the latest snapshot using the freshest account limits. */
 export function resendSessionUsage(session: PtySession): void {
-  const usage = lastUsage.get(session)
-  if (usage) sendToClient(session.ws, sessionUsageMessage(session, usage))
+  sessionUsagePublisher(session).resend()
 }
 
-/** The session's snapshot with the account's last reported 5h/7d windows
- *  filled in while its own CLI has none yet (see account-limits.ts). */
+/** Keep session context local, but use the freshest unexpired account limits. */
 export function withAccountLimits(own: SessionUsage, now: number = Date.now()): SessionUsage {
-  if (own.windows.length > 0) return { ...own, limitsObservedAt: own.observedAt }
   const account = currentAccountLimits(now)
+  if (!account || Date.parse(own.observedAt) >= Date.parse(account.observedAt)) {
+    const windows = own.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > now)
+    if (windows.length) return { ...own, windows, limitsObservedAt: own.observedAt }
+  }
   return { ...own, windows: account?.windows ?? [], limitsObservedAt: account?.observedAt ?? null }
 }
 
-function emit(session: PtySession, state: { own: SessionUsage | null; key: string }): void {
-  if (!state.own) return
-  const usage = withAccountLimits(state.own)
-  // Timestamps alone never re-send: the row would only flicker.
-  const { observedAt: _observedAt, limitsObservedAt: _limitsObservedAt, ...comparable } = usage
-  const key = JSON.stringify(comparable)
-  if (key === state.key) return
-  state.key = key
-  lastUsage.set(session, usage)
-  sendToClient(session.ws, sessionUsageMessage(session, usage))
+function emit(session: PtySession, state: { own: SessionUsage | null }): void {
+  if (state.own) sessionUsagePublisher(session).publish(state.own, { transform: withAccountLimits })
 }
 
 onAccountLimitsChanged(() => {
@@ -165,11 +134,7 @@ onAccountLimitsChanged(() => {
 })
 
 /** Read the result file once and push it when it changed. Exported for tests. */
-export function readSessionStatus(
-  session: PtySession,
-  resultPath: string,
-  state: { own: SessionUsage | null; key: string },
-): void {
+export function readSessionStatus(session: PtySession, resultPath: string, state: { own: SessionUsage | null }): void {
   let text: string
   try {
     if (fs.statSync(resultPath).size > MAX_RESULT_BYTES) return
@@ -184,6 +149,7 @@ export function readSessionStatus(
     return
   }
   if (!usage) return
+  observeNativeWindow('claude', usage.model, usage.contextWindowSize)
   state.own = usage
   // Fresh windows from this CLI update every session of the account; the
   // listener above then re-emits this session too (dedupe keeps it single).
@@ -194,7 +160,7 @@ export function readSessionStatus(
 /** Watch the session's status-line result file. */
 export function watchSessionStatusLine(session: PtySession, claudeDir: string): { stop(): void } {
   const resultPath = path.join(claudeDir, STATUSLINE_RESULT_NAME)
-  const state: { own: SessionUsage | null; key: string } = { own: null, key: '' }
+  const state: { own: SessionUsage | null } = { own: null }
   watched.set(session, state)
   let timer: ReturnType<typeof setTimeout> | null = null
   let watcher: fs.FSWatcher | null = null

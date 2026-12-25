@@ -1,10 +1,9 @@
 //! Диспетчер событий: по варианту `ShellEvent` выбирает домен-обработчик.
 //!
-//! Раньше это был один `match` на 2133 строки внутри `root.rs`. Тела армов
-//! разъехались по модулям рядом, а здесь остался только выбор адресата —
-//! видно с одного экрана, кто за что отвечает.
+//! Тела армов живут в модулях рядом, здесь только выбор адресата — видно
+//! с одного экрана, кто за что отвечает.
 
-use crate::host::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
+use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
 use gpui::Context;
 
 use crate::host_link::ShellEvent;
@@ -15,11 +14,13 @@ impl RootView {
     /// Применить событие. Возвращает `false`, если состояние ИНТЕРФЕЙСА оно
     /// не меняет и кадр заказывать незачем (`frame_need`).
     pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
-        let needs_frame = super::frame_need::needs_frame(&event, &self.webviews_alive);
+        let needs_frame =
+            super::frame_need::needs_frame(&event, &self.webviews_alive, self.terminal_shown());
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
             ShellEvent::HostReady { .. }
+            | ShellEvent::HostRpc { .. }
             | ShellEvent::WsConnected
             | ShellEvent::WsDisconnected
             | ShellEvent::HostEvent { .. } => self.apply_connection(event, cx),
@@ -40,8 +41,9 @@ impl RootView {
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
             | ShellEvent::ChipRelease
-            | ShellEvent::CoverTick
-            | ShellEvent::ChatBound => self.apply_sessions(event, cx),
+            | ShellEvent::ChatBound(_)
+            | ShellEvent::SessionSelectSettled(..)
+            | ShellEvent::RetryChatSwitch => self.apply_sessions(event, cx),
             ShellEvent::Ed(EdEvent::LocateSelectedFile)
             | ShellEvent::Ed(EdEvent::FileMenuOpenIn { .. })
             | ShellEvent::Tree(TreeEvent::RefreshTreeHard)
@@ -52,8 +54,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::OpenFileMenu { .. })
             | ShellEvent::Ed(EdEvent::CloseFileMenu)
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
-            ShellEvent::Tree(TreeEvent::ShowMoreDir { .. })
-            | ShellEvent::Tree(TreeEvent::DecoSet { .. })
+            ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
             | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })
@@ -75,6 +76,7 @@ impl RootView {
             | ShellEvent::Tree(TreeEvent::TreeDrop { .. })
             | ShellEvent::Tree(TreeEvent::TreeCheckbox { .. })
             | ShellEvent::Ed(EdEvent::SetFileMode { .. })
+            | ShellEvent::Ed(EdEvent::PageAddress { .. })
             | ShellEvent::Ed(EdEvent::OpenFile { .. })
             | ShellEvent::Ed(EdEvent::OpenFileAt { .. })
             | ShellEvent::Ed(EdEvent::OpenTextLocation { .. })
@@ -97,6 +99,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::OpenInTerminal { .. })
             | ShellEvent::OpenModal { .. }
             | ShellEvent::OpenToolPicker { .. }
+            | ShellEvent::OpenFilePanelMenu { .. }
             | ShellEvent::Cz(CzEvent::OpenCustomizePanel { .. })
             | ShellEvent::Ed(EdEvent::CloseEditorTab { .. })
             | ShellEvent::Ed(EdEvent::SelectEditorTab { .. })
@@ -129,9 +132,13 @@ impl RootView {
             | ShellEvent::ClosePalette
             | ShellEvent::PaletteGate { .. }
             | ShellEvent::Toast { .. }
+            | ShellEvent::OwnedToast { .. }
+            | ShellEvent::CloseOwnedToasts { .. }
             | ShellEvent::ToastAction { .. }
             | ShellEvent::DismissToast { .. }
             | ShellEvent::ToastGone { .. }
+            | ShellEvent::ExpireToast { .. }
+            | ShellEvent::ShowToastDetails { .. }
             | ShellEvent::WebMenu { .. }
             | ShellEvent::WebMenuCmd { .. }
             | ShellEvent::FocusStep { .. }
@@ -166,6 +173,7 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::SetPref { .. })
             | ShellEvent::Ed(EdEvent::TabDragOver { .. })
             | ShellEvent::ToggleLayoutFlag { .. }
+            | ShellEvent::ToggleSlotPanel { .. }
             | ShellEvent::ApplyLayoutPreset { .. }
             | ShellEvent::DeleteLayoutPreset { .. }
             | ShellEvent::SetDefaultLayoutPreset { .. }
@@ -193,21 +201,26 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::StartUpdateInstall)
             | ShellEvent::Cz(CzEvent::UpdateProgress { .. })
             | ShellEvent::Cz(CzEvent::UpdateInstallFailed { .. })
-            | ShellEvent::Cz(CzEvent::GracefulQuit)
+            | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
             | ShellEvent::SetThemeChoice { .. }
             | ShellEvent::Cz(CzEvent::SetContributedTheme { .. })
+            | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
             ShellEvent::Term(TermEvent::TermWakeup)
             | ShellEvent::Term(TermEvent::TermInput { .. })
             | ShellEvent::Term(TermEvent::TermProfilesChanged)
             | ShellEvent::Term(TermEvent::TermEnsureShell)
+            | ShellEvent::Term(TermEvent::TermExited { .. })
+            | ShellEvent::Term(TermEvent::TermRestart)
+            | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })
             | ShellEvent::Term(TermEvent::TermNew { .. })
             | ShellEvent::Term(TermEvent::TermScroll { .. })
             | ShellEvent::Term(TermEvent::TermSelect { .. }) => self.apply_terminal(event, cx),
             ShellEvent::Term(TermEvent::WebviewHtml { .. })
+            | ShellEvent::Term(TermEvent::WebviewForgotten { .. })
             | ShellEvent::Term(TermEvent::WvJs { .. })
             | ShellEvent::Term(TermEvent::WebviewAlive { .. })
             | ShellEvent::Term(TermEvent::ForceViewLoadError { .. })
@@ -229,7 +242,8 @@ impl RootView {
             | ShellEvent::MoveToolTo { .. }
             | ShellEvent::UnpinTool { .. }
             | ShellEvent::Ed(EdEvent::TabPress { .. })
-            | ShellEvent::ToolPress { .. } => self.apply_misc(event, cx),
+            | ShellEvent::ToolPress { .. }
+            | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
         needs_frame
     }

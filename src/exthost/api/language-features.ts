@@ -8,7 +8,7 @@ import type {
   CodeActionDto, CodeLensDto, ColorDto, ColorInformationDto, ColorPresentationDto, CompletionItemDto, CompletionResultDto, DocumentHighlightDto, DocumentLinkDto, DocumentSymbolDto, FoldingRangeDto, HoverDto, InlayHintDto, LocationDto, RangeDto, SemanticTokensDto, SignatureHelpDto, TextEditDto, WorkspaceEditDto,
 } from "../../api/language-feature-dtos.js"
 import type { Disposable as DisposableType } from "../../api/types.js"
-import { Position, Range } from "./classes-core.js"
+import { CancellationError, type CancellationTokenSource, Position, Range } from "./classes-core.js"
 import { Color } from "./classes-lang.js"
 import { flattenSelectionRange, toCodeActionDtos, toCodeLensDtos, toColorInformationDtos, toColorPresentationDtos, toInlayHintDtos, toWorkspaceEditDto } from "./language-feature-dtos-nav.js"
 import {
@@ -24,7 +24,7 @@ import type {
 } from "./language-feature-types.js"
 import { matchesSelector } from "./selector-score.js"
 import { toSemanticTokensDto } from "./semantic-tokens-remap.js"
-import { Disposable } from "./shared.js"
+import { Disposable, noopEvent } from "./shared.js"
 import type { TextDocument } from "./text-document.js"
 import { WorkspaceSymbolRegistry } from "./workspace-symbols.js"
 
@@ -35,7 +35,7 @@ export type {
   SemanticTokensDto, SignatureHelpDto, TextEditDto, WorkspaceEditDto, WorkspaceSymbolDto,
 } from "../../api/language-feature-dtos.js"
 
-const NO_TOKEN = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() { /* */ } }) }
+const NO_TOKEN: CancellationTokenSource["token"] = { isCancellationRequested: false, onCancellationRequested: noopEvent }
 // vscode.CompletionTriggerKind.Invoke — we only synthesize manual invocations.
 const COMPLETION_TRIGGER_INVOKE = 0
 
@@ -94,17 +94,29 @@ export class LanguageFeatures {
   registerWorkspaceSymbolProvider(p: WorkspaceSymbolProvider): DisposableType { return this.workspaceSymbols.register(p) }
 
   /** Run matching providers in `list` and collect each call's result via `map`. */
-  private async query<P, R>(list: Entry<P>[], languageId: string, uri: string, call: (p: P, doc: TextDocument) => unknown, map: (r: unknown) => R[]): Promise<R[]> {
+  private async query<P, R>(list: Entry<P>[], languageId: string, uri: string, call: (p: P, doc: TextDocument) => unknown, map: (r: unknown) => R[], token = NO_TOKEN): Promise<R[]> {
     const out: R[] = []
+    const errors: string[] = []
     for (const entry of list) {
+      if (token.isCancellationRequested) throw new CancellationError()
       if (!matchesSelector(entry.selector, languageId)) continue
       try {
         out.push(...map(await Promise.resolve(call(entry.provider, entry.docFor(uri)))))
       } catch (err) {
         console.warn("language-features: provider threw:", err)
+        errors.push(err instanceof Error ? err.message : String(err))
       }
     }
+    if (token.isCancellationRequested) throw new CancellationError()
+    if (!out.length && errors.length) throw new Error(errors.join('\n'))
     return out
+  }
+
+  /** Whether a provider of this kind serves the language. A query alone cannot
+   *  tell "found nothing" from "nobody to ask": both are an empty list. */
+  hasProvider(kind: "hover" | "definition" | "references", languageId: string): boolean {
+    const entries: Entry<unknown>[] = this[kind]
+    return entries.some((entry) => matchesSelector(entry.selector, languageId))
   }
 
   async provideCompletionItems(uri: string, languageId: string, line: number, character: number, triggerKind?: number, triggerCharacter?: string): Promise<CompletionResultDto> {
@@ -125,16 +137,14 @@ export class LanguageFeatures {
     return { items, isIncomplete }
   }
 
-  provideHover(uri: string, languageId: string, line: number, character: number): Promise<HoverDto[]> {
-    return this.query(this.hover, languageId, uri, (p, doc) => p.provideHover(doc, new Position(line, character), NO_TOKEN), toHoverDtos)
+  provideHover(uri: string, languageId: string, line: number, character: number, token = NO_TOKEN): Promise<HoverDto[]> {
+    return this.query(this.hover, languageId, uri, (p, doc) => p.provideHover(doc, new Position(line, character), token), toHoverDtos, token)
   }
-
-  provideDefinition(uri: string, languageId: string, line: number, character: number): Promise<LocationDto[]> {
-    return this.query(this.definition, languageId, uri, (p, doc) => p.provideDefinition(doc, new Position(line, character), NO_TOKEN), toLocationDtos)
+  provideDefinition(uri: string, languageId: string, line: number, character: number, token = NO_TOKEN): Promise<LocationDto[]> {
+    return this.query(this.definition, languageId, uri, (p, doc) => p.provideDefinition(doc, new Position(line, character), token), toLocationDtos, token)
   }
-
-  provideReferences(uri: string, languageId: string, line: number, character: number, includeDeclaration: boolean): Promise<LocationDto[]> {
-    return this.query(this.references, languageId, uri, (p, doc) => p.provideReferences(doc, new Position(line, character), { includeDeclaration }, NO_TOKEN), toLocationDtos)
+  provideReferences(uri: string, languageId: string, line: number, character: number, includeDeclaration: boolean, token = NO_TOKEN): Promise<LocationDto[]> {
+    return this.query(this.references, languageId, uri, (p, doc) => p.provideReferences(doc, new Position(line, character), { includeDeclaration }, token), toLocationDtos, token)
   }
 
   provideDeclaration(uri: string, languageId: string, line: number, character: number): Promise<LocationDto[]> {

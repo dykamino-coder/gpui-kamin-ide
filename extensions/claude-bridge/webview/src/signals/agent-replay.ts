@@ -1,5 +1,5 @@
-import { tabAgentTrees, type AgentTreeState } from './agents'
-import { orderEntries } from './order-entries'
+import { cancelAgentTimers, tabAgentTrees, type AgentTreeState } from './agents'
+import { projectAgentReplayRow, orderEntries } from '@kamin/bridge-client/transcript'
 import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
 
 /** One replay generation being collected for a tab. Nothing here is visible:
@@ -7,10 +7,16 @@ import { createAgentTree, parseAgentEntriesInto } from '../hooks/useAgentTree'
  *  until `publishAgentReplay()` swaps it atomically. */
 interface Staging {
   generation: number
-  entries: unknown[]
+  entries: ReturnType<typeof projectAgentReplayRow>[]
+  eventsOnly?: boolean
 }
 
 const staging = new Map<string, Staging>()
+
+/** Most records one replay generation stages. Replay batches arrive newest
+ *  first, so what is kept past it is the newest history; the rest is dropped
+ *  instead of holding a whole marathon transcript twice in the renderer. */
+export const AGENT_REPLAY_STAGE_MAX = 50_000
 let nextGeneration = 0
 
 /** A replay started (`jsonl-status { replayComplete:false }`). Opens a new
@@ -32,7 +38,18 @@ export function isAgentReplayStaging(tabId: string): boolean {
 export function stageAgentEntries(tabId: string, entries: unknown[]): boolean {
   const st = staging.get(tabId)
   if (!st) return false
-  st.entries.push(...entries)
+  for (const entry of entries) {
+    if (st.eventsOnly && st.entries.length === AGENT_REPLAY_STAGE_MAX) break
+    const row = projectAgentReplayRow(entry)
+    if (!row.type && (st.eventsOnly || st.entries.length === AGENT_REPLAY_STAGE_MAX)) continue
+    // Under pressure prefer lifecycle events over ordering-only links. Compact once.
+    if (st.entries.length === AGENT_REPLAY_STAGE_MAX) {
+      st.entries = st.entries.filter(e => e.type)
+      st.eventsOnly = true
+      if (st.entries.length === AGENT_REPLAY_STAGE_MAX) break
+    }
+    st.entries.push(row)
+  }
   return true
 }
 
@@ -50,6 +67,7 @@ export function publishAgentReplay(tabId: string, generation: number): boolean {
   const tree: AgentTreeState = createAgentTree()
   parseAgentEntriesInto(tree, ordered)
   const next = new Map(tabAgentTrees.value)
+  cancelAgentTimers(next.get(tabId))
   next.set(tabId, tree)
   tabAgentTrees.value = next
   return true

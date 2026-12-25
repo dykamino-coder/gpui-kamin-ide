@@ -7,6 +7,7 @@
 // could only ever be "it hung". Marks are recorded per tab, FIRST occurrence
 // wins (this is the open, not a running log), and the cover renders them — a
 // screenshot of the hang is then a full diagnosis, with no devtools involved.
+import type { EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
 import { signal } from '@preact/signals'
 
 export interface OpenMark {
@@ -20,6 +21,16 @@ export interface OpenMark {
 const timelines = new Map<string, OpenMark[]>()
 /** tabId → wall-clock of the first mark, the zero of `at`. */
 const origins = new Map<string, number>()
+const switches = new Map<string, EngineSwitchTiming>()
+
+export function recordEngineSwitch(id: string, timing?: EngineSwitchTiming): void {
+  if (timing) switches.set(id, timing)
+  else switches.delete(id)
+}
+
+export function lastEngineSwitch(id: string | null | undefined): EngineSwitchTiming | undefined {
+  return id ? switches.get(id) : undefined
+}
 
 /** Bumped on every new mark so components re-render without subscribing to the
  *  Map itself (a Map mutation is invisible to a signal). */
@@ -46,7 +57,8 @@ export function getOpenTimeline(tabId: string | null | undefined): OpenMark[] {
 /** Drop a tab's timeline — on close, or when it is re-opened from scratch. */
 export function resetOpenTimeline(tabId: string | null | undefined): void {
   if (!tabId) return
-  timelines.delete(tabId)
+  switches.delete(tabId)
+  if (!timelines.delete(tabId)) return
   origins.delete(tabId)
   openTimelineTick.value++
 }

@@ -56,9 +56,9 @@ jobs:
           path: .native-smoke-harness
           sparse-checkout: scripts/ci/native-windows
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26.15.0'
       - name: Retrieve the existing candidate package
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,9 +119,9 @@ jobs:
         with:
           ref: ${{ env.SMOKE_SHA }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26.15.0'
       - name: Run the candidate's synthetic hook fixture
         working-directory: extensions/claude-bridge/extension
         shell: bash
@@ -167,10 +167,9 @@ jobs:
           path: .native-smoke-harness
           sparse-checkout: scripts/ci/native-windows
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
-      # Node 22's bundled node-gyp supports the VS 2022 toolchain on this image.
+          node-version: '26.15.0'
       - name: Install isolated Bridge dependencies
         id: bridge_deps
         if: env.SMOKE_SCENARIO != 'native-client'

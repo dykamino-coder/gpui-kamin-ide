@@ -9,7 +9,7 @@ use crate::paint::gap_rules::geometry::{GridTracks, uncollapsed};
 use gpui::{App, Bounds, LayoutId, Pixels, Window, px};
 
 #[derive(Default)]
-pub(crate) struct GapGeometry {
+pub struct GapGeometry {
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) tracks: Option<GridTracks>,
     pub(crate) flex: Option<(gpui::Point<Pixels>, gpui::FlexLayout)>,

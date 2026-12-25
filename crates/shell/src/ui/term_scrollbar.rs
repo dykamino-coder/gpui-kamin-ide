@@ -1,0 +1,89 @@
+//! Полоса прокрутки терминала: общая полоса приложения поверх истории сетки.
+
+use std::sync::{Arc, Mutex};
+
+use alacritty_terminal::Term;
+use alacritty_terminal::grid::{Dimensions as _, Scroll};
+use gpui::prelude::*;
+use gpui::{Bounds, Pixels, Point, Size, div, point, px, size};
+use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
+
+use crate::root::TERM_CELL_H;
+use crate::term::Proxy;
+
+#[derive(Clone)]
+struct History {
+    term: Arc<Mutex<Term<Proxy>>>,
+    /// Высота сетки: она бывает больше целого числа строк.
+    height: f32,
+}
+
+/// На сколько строк листать, чтобы сверху оказалась строка `top` истории.
+fn lines_to(top: f32, history: usize, shown: usize) -> i32 {
+    let top = top.round().clamp(0.0, history as f32) as i32;
+    history as i32 - top - shown as i32
+}
+
+impl ScrollbarHandle for History {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        Bounds::default() // берётся из раскладки полосы
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        let term = self.term.lock().unwrap();
+        let above = term.history_size() - term.grid().display_offset();
+        point(px(0.0), px(-(above as f32) * TERM_CELL_H))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let mut term = self.term.lock().unwrap();
+        let shown = term.grid().display_offset();
+        let by = lines_to(
+            -f32::from(offset.y) / TERM_CELL_H,
+            term.history_size(),
+            shown,
+        );
+        term.scroll_display(Scroll::Delta(by));
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        let history = self.term.lock().unwrap().history_size();
+        size(px(0.0), px(self.height + history as f32 * TERM_CELL_H))
+    }
+}
+
+/// Полоса в правом поле терминала, во всю высоту сетки.
+pub(crate) fn term_scrollbar(
+    term: &crate::term::TermSession,
+    height: f32,
+) -> impl IntoElement + use<> {
+    let history = History {
+        term: term.term.clone(),
+        height,
+    };
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(-20.0))
+        .w(px(16.0))
+        .child(crate::probe::registry::probe_area("term-scrollbar"))
+        .child(
+            Scrollbar::vertical(&history)
+                .id(("term-scrollbar", term.id as usize))
+                .viewport_from_layout(),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_lands_on_whole_lines_and_stops_at_the_ends() {
+        assert_eq!(lines_to(0.0, 100, 0), 100);
+        assert_eq!(lines_to(100.0, 100, 30), -30);
+        assert_eq!(lines_to(40.4, 100, 60), 0);
+        assert_eq!(lines_to(400.0, 100, 0), 0);
+    }
+}

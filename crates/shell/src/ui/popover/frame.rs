@@ -1,6 +1,4 @@
 //! Каркас поповера: якорь под триггером, рамка, строки-переключатели.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -8,37 +6,13 @@ use crate::ui::icon::codicon;
 use crate::ui::layout_popover::CHECK;
 use crate::ui::layout_popover::POP_W;
 use crate::ui::panel_placeholder::{SlotIcon, slot_glyph_small};
+use crate::ui::{activate::Activate, focus_ring::FocusRing};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-/// Анкор поповера — `clampToViewport(side: "bottom")` (`clamp-popup.ts:74-112`):
-/// flip вниз→вверх, ЕСЛИ снизу не помещается, а сверху помещается; затем
-/// центровка по кросс-оси и кламп ТОЛЬКО по горизонтали (вертикального
-/// клампа у стороны `bottom` в оригинале нет — он выдавливал поповер вверх).
-///
-/// Размер поповера берётся ИЗМЕРЕННЫЙ — с прошлого кадра через
-/// `probe_registry` (аналог второго прохода `getBoundingClientRect` у
-/// оригинала); до первого замера — фолбэк `POP_W` × 0 (ревью ц.15).
-pub fn anchor_below(trigger: &'static str, popover: &'static str, vw: f32, vh: f32) -> (f32, f32) {
-    const GUTTER: f32 = 8.0;
-    const OFFSET: f32 = 6.0;
-    let [ax, ay, aw, ah] =
-        crate::probe::registry::bounds_of(trigger).unwrap_or([vw, 0.0, 0.0, 42.0]);
-    let [_, _, pop_w, pop_h] =
-        crate::probe::registry::bounds_of(popover).unwrap_or([0.0, 0.0, POP_W, 0.0]);
-    let below = ay + ah + OFFSET;
-    let above = ay - OFFSET - pop_h;
-    let top = if below + pop_h > vh - GUTTER && above >= GUTTER {
-        above
-    } else {
-        below
-    };
-    let left = (ax + aw / 2.0 - pop_w / 2.0).clamp(GUTTER, (vw - pop_w - GUTTER).max(GUTTER));
-    (left, top)
-}
 pub fn popover_frame(
     id: &'static str,
     trigger: &'static str,
@@ -46,20 +20,18 @@ pub fn popover_frame(
     vh: f32,
     p: &Palette,
 ) -> gpui::Stateful<gpui::Div> {
-    let (left, top) = anchor_below(trigger, id, vw, vh);
+    let anchor = crate::probe::registry::bounds_of(trigger).unwrap_or([vw, 0.0, 0.0, 42.0]);
+    let frame = super::placement::fit(
+        anchor,
+        [POP_W, 480.0],
+        [vw, vh],
+        super::placement::Side::Below,
+        6.0,
+    );
     div()
         .id(id)
         .occlude()
-        .absolute()
-        .top(px(top))
-        // left от MAIN-вьюпорта (right-анкор к overlay-вьюпорту ехал бы)
-        .left(px(left))
-        .min_w(px(POP_W))
-        // .menu max-height: calc(100vh - 16px)
-        .max_h(px(vh - 16.0))
-        // `.menu { overflow-y: auto }` — длинный список пресетов
-        // скроллится, а не обрезается (ревью ц.13)
-        .overflow_y_scroll()
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -68,9 +40,9 @@ pub fn popover_frame(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        // Замер собственной коробки для анкора следующего кадра
+        // Диагностическая коробка слоя; якорем остаётся кнопка.
         .child(crate::probe::registry::probe_area(id))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
 }
 #[allow(clippy::too_many_arguments)]
 pub fn toggle_row(
@@ -111,6 +83,7 @@ pub fn toggle_row(
     };
     let mut row = div()
         .id(id)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -134,10 +107,10 @@ pub fn toggle_row(
         .child(div().flex_1().child(label));
     if disabled {
         // `.menuItem[disabled] { cursor: not-allowed }` — курсор задаётся
-        // именно у отключённой строки (ревью ц.23)
+        // именно у отключённой строки
         row = row.cursor(gpui::CursorStyle::OperationNotAllowed);
         if let Some(h) = hint {
-            // .itemHint: text-disabled (без opacity — ревью ц.1)
+            // .itemHint: text-disabled (без opacity)
             row = row.child(
                 div()
                     .text_size(px(m::FS_XS))
@@ -149,16 +122,22 @@ pub fn toggle_row(
         row = row
             .cursor_pointer()
             .hover(move |st| st.bg(hover_bg))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation(); // поповер не закрывается на toggle
                 let _ = tx.try_send(ev.clone());
             });
     }
-    row.into_any_element()
+    if disabled {
+        row.into_any_element()
+    } else {
+        row.focus_ring(id, m::RADIUS_SM, rgba(p.accent_primary))
+            .into_any_element()
+    }
 }
 /// .menuLabel: заголовок секции (uppercase, fs-xs, muted).
 pub fn menu_label(text: &'static str, p: &Palette) -> AnyElement {
     div()
+        .flex_shrink_0()
         .px(px(m::SPACE_3))
         .py(px(m::SPACE_1))
         .text_size(px(m::FS_XS))
@@ -181,6 +160,7 @@ pub fn menu_item(
     let hover_bg = tint(rgba(p.text_primary), 0.10);
     div()
         .id(id)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -191,7 +171,7 @@ pub fn menu_item(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |st| st.bg(hover_bg))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ev.clone());
         })
@@ -199,5 +179,6 @@ pub fn menu_item(
         // `.codicon { font-size: 16px }` (skeleton.css:2), а не 12
         .child(codicon(glyph, 16.0).text_color(rgba(p.text_muted)))
         .child(label)
+        .focus_ring(id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }

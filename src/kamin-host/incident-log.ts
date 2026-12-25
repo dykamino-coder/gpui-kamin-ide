@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import { RollingLogWriter } from "./rolling-log.js"
+import { RollingLogWriter } from "../../extensions/claude-bridge/packages/host/rolling-log.js"
 
 const HOST_LOG_MAX_BYTES = 5_242_880
 const INCIDENT_LOG_MAX_BYTES = 1_048_576

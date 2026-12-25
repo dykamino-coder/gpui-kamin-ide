@@ -1,0 +1,62 @@
+// `/clear` in a chat of several engines. The CLI goes on with an empty session
+// of its own; the shared chat ends for it there, as a chat of one engine does.
+// The session moves to the new chat, and the shared one stays in the history:
+// opened again, its engine resumes the native session it had before `/clear`.
+import fs from 'node:fs'
+import { archiveConversation } from '../conversation/segment-restore'
+import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
+import { nativeTranscriptPath, transcriptPathOf } from '../conversation/native-paths'
+import { warnLog } from '../logging'
+import type { PtySession } from '../types/pty'
+import { engineOrLegacy } from '../engine/engines'
+import { engineDriver } from './engine-drivers'
+import { rememberSubmissionIdentity } from './submission-receipts'
+
+/** The session's engine runs `nativeId` now, started by `/clear`. Nothing
+ *  happens in a chat of one engine. `projected`: Bridge writes the engine's
+ *  transcripts and names the next one (followFixedTranscript). */
+export function leaveSharedConversation(session: PtySession, nativeId: string, projected: boolean): void {
+  const ref = session.conversation
+  const manifest = ref && loadManifest(ref.dir)
+  if (!ref || !manifest) return
+  const segment = activeSegment(manifest)
+  // Rows written before `/clear` still belong to the shared log.
+  session.segmentPump?.stop(true)
+  session.segmentPump = undefined
+  const before = segment.nativeId === nativeId ? segment.previousNativeIds?.pop() : undefined
+  if (before) {
+    // The copy found the new transcript before the engine reported it.
+    const file = transcriptPathOf(segment.settingsDir, before)
+    segment.nativeId = before
+    segment.pump = { file, pos: fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0 }
+  }
+  segment.otherChats = true
+  saveManifest(manifest)
+  session.conversation = undefined
+  if (session.launchConfig)
+    session.launchConfig = { ...session.launchConfig, conversation: undefined, segmentStart: undefined }
+  session.jsonlWatcher?.leaveSharedLog?.(session.settingsDir, nativeTranscriptPath(segment), projected)
+  void archiveConversation(ref).catch((error: unknown) =>
+    warnLog('Archiving the chat left by /clear failed', { sessionId: session.id, error: String(error) }),
+  )
+}
+
+/** The CLI's SessionStart hook names the native session it runs from now on. */
+export function followReportedChat(session: PtySession, source: unknown, nativeId: unknown): void {
+  if (typeof nativeId !== 'string' || !nativeId) return
+  if (source === 'clear') leaveSharedConversation(session, nativeId, false)
+  else if (session.conversation) rememberSubmissionIdentity(session, nativeId)
+  // An inline /resume writes nothing to the resumed transcript; this hook is
+  // the CLI's only report of the new identity.
+  else if (source === 'resume') session.jsonlWatcher?.adoptResumedTranscript?.(nativeId)
+}
+
+/** Whether a newer native transcript continues this session's segment. Where
+ *  `/clear` has started another chat in the same directory, only the one the
+ *  engine says it runs does. */
+export function ownsNativeTranscript(session: PtySession, nativeId: string): boolean {
+  const manifest = session.conversation && loadManifest(session.conversation.dir)
+  if (!manifest?.segments.some((s) => s.otherChats && s.settingsDir === session.settingsDir)) return true
+  const running = engineDriver(engineOrLegacy(session.engine)).openedNativeId?.(session)
+  return !running || running === session.conversation!.id || running === nativeId
+}

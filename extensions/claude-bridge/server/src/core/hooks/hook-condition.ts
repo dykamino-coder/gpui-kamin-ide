@@ -5,9 +5,11 @@
 // CLI is given the Bridge tool name; an argument pattern is evaluated here,
 // before the relayed hook is dispatched, with the native tool's rule.
 
-import { NATIVE_REPLACED_TOOL_NAMES } from '../pty/mcp-tools-defs'
+import { NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { pathRuleMatches, type PathRuleContext } from './path-rule'
-import { bashRuleMatches, powershellRuleMatches, wildcardMatches } from './rule-matchers'
+import { bashRuleMatches } from './bash-rule'
+import { powershellRuleMatches } from './powershell-rule'
+import { wildcardMatches } from './wildcard-rule'
 import { BRIDGE_TOOL_PREFIX } from './tool-names'
 import type { HookInputPayload } from './types'
 
@@ -52,6 +54,30 @@ export function parseRule(rule: string): ParsedRule | null {
   return { tool, content: raw.replaceAll('\\(', '(').replaceAll('\\)', ')').replaceAll('\\\\', '\\') }
 }
 
+const argumentTools = new Set(['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'])
+
+export function supportsArguments(tool: string): boolean {
+  return argumentTools.has(tool)
+}
+
+/** Relays accept the native name and the aliases of this particular engine.
+ * Undefined means unsupported, distinct from a rule that did not match. */
+export function relayCondition(
+  condition: string | undefined,
+  tool: string,
+  aliases: readonly string[],
+  input: unknown,
+  context: PathRuleContext,
+): boolean | undefined {
+  if (condition === undefined) return true
+  const rule = parseRule(condition)
+  if (!rule) return undefined
+  if (rule.tool !== tool && !aliases.includes(rule.tool)) return false
+  if (rule.content === undefined) return true
+  if (!supportsArguments(tool)) return undefined
+  return matchArguments(tool, rule.content, input, context)
+}
+
 export interface CliCondition {
   /** The `if` to write into the CLI settings. */
   cliIf: string | undefined
@@ -69,9 +95,11 @@ export function conditionForCli(
 ): CliCondition {
   if (condition === undefined || !CONDITION_EVENTS.has(event)) return { cliIf: condition }
   const rule = parseRule(condition)
-  if (!rule || !nativeNames.includes(rule.tool)) return { cliIf: condition }
-  const cliIf = BRIDGE_TOOL_PREFIX + rule.tool
-  return rule.content === undefined ? { cliIf } : { cliIf, serverRule: { tool: rule.tool, content: rule.content } }
+  if (!rule) return { cliIf: condition }
+  const tool = rule.tool.startsWith(BRIDGE_TOOL_PREFIX) ? rule.tool.slice(BRIDGE_TOOL_PREFIX.length) : rule.tool
+  if (!nativeNames.includes(tool)) return { cliIf: condition }
+  const cliIf = BRIDGE_TOOL_PREFIX + tool
+  return rule.content === undefined ? { cliIf } : { cliIf, serverRule: { tool, content: rule.content } }
 }
 
 function stringField(input: unknown, key: string): string | undefined {
@@ -90,29 +118,31 @@ export function conditionHolds(
   const toolName = typeof payload.tool_name === 'string' ? payload.tool_name : ''
   const called = toolName.startsWith(BRIDGE_TOOL_PREFIX) ? toolName.slice(BRIDGE_TOOL_PREFIX.length) : toolName
   if (called !== rule.tool) return false
-  const input = payload.tool_input
-  const context: PathRuleContext = {
+  return matchArguments(rule.tool, rule.content, payload.tool_input, {
+    ...ctx,
     cwd: ctx.cwd ?? (typeof payload.cwd === 'string' ? payload.cwd : undefined),
-    home: ctx.home,
-  }
+  })
+}
+
+function matchArguments(tool: string, content: string, input: unknown, context: PathRuleContext): boolean {
   const value = (key: string, match: (v: string) => boolean): boolean => {
     const v = stringField(input, key)
     return v !== undefined && match(v)
   }
-  switch (rule.tool) {
+  switch (tool) {
     case 'Bash':
-      return value('command', (v) => bashRuleMatches(rule.content, v, ctx.bashHome))
+      return value('command', (v) => bashRuleMatches(content, v, context.bashHome))
     case 'PowerShell':
-      return value('command', (v) => powershellRuleMatches(rule.content, v))
+      return value('command', (v) => powershellRuleMatches(content, v))
     case 'Read':
     case 'Write':
     case 'Edit':
-      return value('file_path', (v) => pathRuleMatches(rule.content, v, context))
+      return value('file_path', (v) => pathRuleMatches(content, v, context))
     case 'NotebookEdit':
-      return value('notebook_path', (v) => pathRuleMatches(rule.content, v, context))
+      return value('notebook_path', (v) => pathRuleMatches(content, v, context))
     case 'Glob':
     case 'Grep':
-      return value('pattern', (v) => wildcardMatches(rule.content, v))
+      return value('pattern', (v) => wildcardMatches(content, v))
     default:
       return false
   }

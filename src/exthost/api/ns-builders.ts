@@ -17,6 +17,7 @@ import type { FileDecorations, FileDecorationProviderLike } from "./file-decorat
 import type { LanguageFeatures } from "./language-features.js"
 import type { EditorsApi } from "./ns-editor.js"
 import { makeInputBox, makeQuickPick } from "./ns-quick-input.js"
+import { createOutputChannel, type EmitOutputEvent } from "./output-channel.js"
 import { Uri, Disposable, EventEmitter, noopEvent  } from "./shared.js"
 import type { StatusBar } from "./status-bar.js"
 import type { TreeViews, TreeDataProviderLike, ViewEmitters, DragController } from "./tree-views.js"
@@ -95,7 +96,7 @@ export interface NsHooks {
   showSaveDialog: (options: SaveDialogOptionsDto) => Promise<string | null>
   /** Output channel events — host broadcasts to renderer where the
    *  Logs panel collects per-name buffers. */
-  emitOutputEvent: (event: { channel: string; op: "append" | "replace" | "clear" | "dispose" | "show"; text?: string; extensionId: string }) => void
+  emitOutputEvent: EmitOutputEvent
   /** `vscode.env.clipboard.writeText` — the ext-host is a Node child with no DOM,
    *  so it broadcasts to the renderer (non-sandboxed main window) which does the
    *  real `navigator.clipboard.writeText`. */
@@ -139,6 +140,20 @@ export function buildCommands(h: NsHooks, extId: string) {
       return Promise.resolve(filterInternal ? all.filter((id) => !id.startsWith("_")) : all)
     },
   }
+}
+
+/** `"window"` when the extension's own manifest declares the view
+ *  `"kaminScope": "window"`: its page belongs to the window, not to the folder. */
+function viewScope(h: NsHooks, extId: string, viewId: string): "window" | undefined {
+  const views = (h.listExtensions().find((e) => e.id === extId)?.packageJSON.contributes as { views?: unknown } | undefined)?.views
+  if (!views || typeof views !== "object") return undefined
+  for (const container of Object.values(views as Record<string, unknown>)) {
+    if (!Array.isArray(container)) continue
+    for (const view of container as ({ id?: unknown; kaminScope?: unknown } | null)[]) {
+      if (view?.id === viewId) return view.kaminScope === "window" ? "window" : undefined
+    }
+  }
+  return undefined
 }
 
 export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
@@ -207,28 +222,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       return Promise.resolve({ uri: Uri.file(p), name, index: 0 })
     },
     showTextDocument: (target: unknown) => editors.showTextDocument(target),
-    createOutputChannel: (name: string) => {
-      // Buffer kept locally in the extension process AND mirrored to
-      // the renderer Logs panel via `emitOutputEvent`. Renderer is the
-      // visible source of truth; the local copy lets `replace()` /
-      // `clear()` work even if no renderer is attached (headless tests).
-      const state = { buf: "" }
-      const emit = (op: "append" | "replace" | "clear" | "dispose" | "show", text?: string): void => {
-        h.emitOutputEvent(text === undefined
-          ? { channel: name, op, extensionId: extId }
-          : { channel: name, op, text, extensionId: extId })
-      }
-      return {
-        name,
-        append(v: string) { state.buf += v; emit("append", v) },
-        appendLine(v: string) { state.buf += `${v}\n`; emit("append", `${v}\n`) },
-        replace(v: string) { state.buf = v; emit("replace", v) },
-        clear() { state.buf = ""; emit("clear") },
-        show() { emit("show") }, hide() {}, dispose() { emit("dispose") },
-        trace() {}, debug() {}, info() {}, warn() {}, error() {},
-        logLevel: 3, onDidChangeLogLevel: noopEvent,
-      }
-    },
+    createOutputChannel: (name: string) => createOutputChannel(h.emitOutputEvent, extId, name),
     // Overloads: (id, alignment?, priority?) | (alignment?, priority?).
     createStatusBarItem: (a?: unknown, b?: unknown, c?: unknown) => {
       const idGiven = typeof a === "string"
@@ -267,11 +261,13 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
     // B7b/B7c stubs — correct signatures so the args aren't silently dropped at
     // the call site; the provider/serializer callbacks aren't invoked yet.
     registerWebviewViewProvider: (viewId: string, provider: { resolveWebviewView: (view: unknown, ctx: { state: unknown }, token: unknown) => void | Promise<void> }, _options?: unknown) => {
-      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot())
+      const manifest = h.listExtensions().find((e) => e.id === extId)?.packageJSON as { kaminWebviewReplay?: unknown } | undefined
+      h.webviews.setReplay(extId, manifest?.kaminWebviewReplay === true)
+      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId, viewScope(h, extId, viewId))
       return new Disposable(() => { reg.dispose() })
     },
     registerWebviewPanelSerializer: (viewType: string, serializer: { deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void> }) => {
-      const reg = h.webviews.registerSerializer(viewType, serializer, extensionRoot())
+      const reg = h.webviews.registerSerializer(viewType, serializer, extensionRoot(), extId)
       return new Disposable(() => { reg.dispose() })
     },
     registerCustomEditorProvider: () => new Disposable(() => {}),

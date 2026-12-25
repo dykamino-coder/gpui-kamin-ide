@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { TranscriptTail } from './jsonl-tail'
-import type { JsonlStatus } from '../../shared/jsonl-types'
+import type { JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 const rec = (value: unknown): string => `${JSON.stringify(value)}\n`
 const user = (uuid: string, text = 'synthetic'): string =>
@@ -60,17 +61,11 @@ async function fixture() {
     },
   )
   watchers.push(w)
-  const state = w as any
-  state.filePath = file
+  const { at, output, tail } = partsOf(w)
+  at.filePath = file
   const suspend = (): void => {
-    if (state.tailTimer) {
-      clearInterval(state.tailTimer)
-      state.tailTimer = null
-    }
-    if (state.tailWatcher) {
-      state.tailWatcher.close()
-      state.tailWatcher = null
-    }
+    tail.timer?.clear()
+    tail.timer = null
   }
   const complete = async (): Promise<void> => {
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 3000 }).toBe(true)
@@ -85,7 +80,7 @@ async function fixture() {
     dir,
     prefix,
     w,
-    state,
+    ...{ at, output, tail },
     statuses,
     delivered,
     identity,
@@ -102,7 +97,7 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
   it('recovers a compact boundary below the old cursor and keeps later messages live', async () => {
     const f = await fixture()
     writeFileSync(f.file, f.prefix + boundary('b2') + user('summary'))
-    await f.state.checkForNewContent()
+    await f.tail.check()
     await f.complete()
     expect(f.statuses.find((s) => s.compacted)).toMatchObject({ status: 'watching', replayComplete: false })
     expect(f.statuses.filter((s) => s.segmentIndex).at(-1)?.segmentIndex?.boundaries).toHaveLength(2)
@@ -111,19 +106,19 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
     expect(f.resets()).toBe(2)
     expect(f.stats()).toEqual(['first', 'b1', 'b2', 'summary'])
     appendFileSync(f.file, user('later'))
-    await f.state.checkForNewContent()
+    await f.tail.check()
     expect(f.delivered.some((e) => e.uuid === 'later')).toBe(true)
     expect(f.stats()).toEqual(['first', 'b1', 'b2', 'summary', 'later'])
   })
   it('resets an empty rewrite, completes it and follows later growth', async () => {
     const f = await fixture()
     writeFileSync(f.file, '')
-    await f.state.checkForNewContent()
+    await f.tail.check()
     await f.complete()
     expect(f.statuses.some((s) => s.compacted)).toBe(true)
-    expect(f.state.lastOffset).toBe(0)
+    expect(f.at.lastOffset).toBe(0)
     appendFileSync(f.file, user('new'))
-    await f.state.checkForNewContent()
+    await f.tail.check()
     expect(f.delivered.map((e) => e.uuid)).toEqual(['new'])
   })
   it('detects an atomically replaced file even when it grew beyond the old cursor', async () => {
@@ -131,16 +126,65 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
     const replacement = join(f.dir, 'replacement.jsonl')
     writeFileSync(replacement, f.prefix + boundary('b2') + user('replacement', 'y'.repeat(60000)))
     renameSync(replacement, f.file)
-    await f.state.checkForNewContent()
+    await f.tail.check()
     await f.complete()
     expect(f.statuses.some((s) => s.compacted)).toBe(true)
     expect(f.statuses.filter((s) => s.segmentIndex).at(-1)?.segmentIndex?.boundaries).toHaveLength(2)
   })
+  it('accounts for each source row once when a large frame is split and retried', async () => {
+    const f = await fixture()
+    const observed: string[] = []
+    const sent: string[] = []
+    f.w.onEntries = (entries) => observed.push(...entries.map((e) => e.uuid ?? ''))
+    let blocked = true
+    f.output.send = (entries: { uuid: string }[]) => {
+      if (entries.length > 1) return 'oversized'
+      if (blocked) {
+        blocked = false
+        return 'backpressured'
+      }
+      sent.push(entries[0]!.uuid)
+      return 'sent'
+    }
+    const ids = ['first', 'middle', 'last']
+    const entries = ids.map((uuid) => JSON.parse(user(uuid)))
+    await expect(f.output.deliver(entries, true, () => true)).resolves.toBe(true)
+    expect(sent).toEqual(ids)
+    expect(observed).toEqual(ids)
+  })
+
+  it('takes an append caught halfway for an append', async () => {
+    const f = await fixture()
+    await f.tail.check()
+    const before = statSync(f.file)
+    const time = before.mtimeMs + 5
+    // What stat() shows while a write is under way: the new time, the old size.
+    const stat = { size: before.size, mtimeMs: time, ctimeMs: time, identity: `${before.dev}:${before.ino}` }
+    vi.spyOn(TranscriptTail.prototype, 'read').mockImplementationOnce(async (endPos: number) => {
+      setTimeout(() => appendFileSync(f.file, user('answer')), 2)
+      return { entries: [], spans: [], endPos, truncated: false, stat }
+    })
+    await f.tail.check()
+    await expect.poll(() => f.delivered.map((e) => e.uuid)).toEqual(['answer'])
+    expect(f.statuses.some((s) => s.compacted)).toBe(false)
+    expect(f.resets()).toBe(1)
+  })
+  it('still finds a rewrite that keeps the size', async () => {
+    const f = await fixture()
+    await f.tail.check()
+    writeFileSync(f.file, f.prefix + user('new-tail', 'z'.repeat(50000)))
+    f.at.fileStamp!.mtime -= 1000
+    await f.tail.check()
+    await f.complete()
+    expect(f.statuses.some((s) => s.compacted)).toBe(true)
+    expect(f.delivered.some((e) => e.uuid === 'new-tail')).toBe(true)
+  })
+
   it('honors backpressure during recovery instead of losing rewritten history', async () => {
     const f = await fixture()
     f.accepting(false)
     writeFileSync(f.file, f.prefix + boundary('b2') + user('summary'))
-    await f.state.checkForNewContent()
+    await f.tail.check()
     expect(f.statuses.some((s) => s.replayComplete)).toBe(false)
     f.accepting(true)
     await f.complete()
@@ -168,7 +212,7 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
       return result
     })
     appendFileSync(f.file, user('obsolete-tail'))
-    const pending = f.state.checkForNewContent()
+    const pending = f.tail.check()
     await started
     const replacement = join(f.dir, 'new.jsonl')
     writeFileSync(replacement, user('fresh', 'z'.repeat(60000)))
@@ -190,7 +234,7 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
     const started = new Promise<void>((r) => {
       entered = r
     })
-    const oldOffset = f.state.lastOffset
+    const oldOffset = f.at.lastOffset
     vi.spyOn(TranscriptTail.prototype, 'read').mockImplementationOnce(async () => {
       entered()
       await gate
@@ -202,16 +246,16 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
       }
     })
     appendFileSync(f.file, user('old-pending'))
-    const pending = f.state.checkForNewContent()
+    const pending = f.tail.check()
     await started
     writeFileSync(f.file, user('fresh'))
     f.w.replayAll()
     await f.complete()
-    const freshOffset = f.state.lastOffset
+    const freshOffset = f.at.lastOffset
     release()
     await pending
     expect(f.delivered.some((e) => e.uuid === 'stale-tail')).toBe(false)
-    expect(f.state.lastOffset).toBe(freshOffset)
+    expect(f.at.lastOffset).toBe(freshOffset)
     expect(f.stats()).toEqual(['fresh'])
   })
 })

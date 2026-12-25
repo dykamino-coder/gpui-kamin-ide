@@ -1,6 +1,4 @@
 //! Win32-хелперы титлбара главного окна: нативный драг и разворот.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use super::MAIN_HWND;
 use std::sync::atomic::Ordering;

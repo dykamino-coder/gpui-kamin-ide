@@ -9,7 +9,7 @@ import { Button } from '../../ui/Button'
 type Phase =
   | { k: 'idle' }
   | { k: 'busy'; done: number; total: number; pct: number }
-  | { k: 'done'; count: number }
+  | { k: 'done'; count: number; dir?: string }
 
 /** Bulk-export every transcript tied to the current token into a chosen folder.
  *  The extension loops the token's sessions and pulls each JSONL in byte-range
@@ -40,24 +40,30 @@ export function ExportTranscriptsButton(): JSX.Element {
     }
     if (!res.success && res.error === 'Cancelled') { setPhase({ k: 'idle' }); return }
     if (res.success) {
-      setPhase({ k: 'done', count: res.count ?? 0 })
-      showToast({ type: 'success', title: 'Export complete', message: isBrowserHost() ? `${String(res.count ?? 0)} session log(s) downloaded through your browser.` : `${String(res.count ?? 0)} session log(s) saved to ${res.dir ?? 'the folder'}.` })
+      setPhase({ k: 'done', count: res.count ?? 0, dir: isBrowserHost() ? undefined : res.dir })
     } else {
       setPhase({ k: 'idle' })
       showToast({ type: 'error', title: 'Export failed', message: res.error ?? 'Unknown error' })
     }
-    setTimeout(() => { setPhase((c) => (c.k === 'done' ? { k: 'idle' } : c)) }, 5000)
   }
 
+  useEffect(() => {
+    if (phase.k !== 'done') return
+    const timer = setTimeout(() => setPhase({ k: 'idle' }), 5000)
+    return () => clearTimeout(timer)
+  }, [phase])
   const busy = phase.k === 'busy'
   const label = busy
     ? (phase.total > 0 ? `Exporting ${String(phase.done)}/${String(phase.total)} · ${String(phase.pct)}%` : 'Preparing export…')
-    : phase.k === 'done' ? `Saved ${String(phase.count)} log(s)` : 'Download all session logs'
+    : phase.k === 'done' ? `${isBrowserHost() ? "Downloaded" : "Saved"} ${phase.count} log${phase.count === 1 ? "" : "s"}` : 'Download all session logs'
   const icon = busy ? 'fas fa-spinner fa-spin' : phase.k === 'done' ? 'fas fa-check' : 'fas fa-download'
 
   return (
-    <Button disabled={busy} onClick={() => { void run() }}>
-      <i class={icon} style="margin-right:6px" />{label}
-    </Button>
+    <>
+      <Button disabled={busy} onClick={() => { void run() }}>
+        <i class={icon} style="margin-right:6px" /><span role="status">{label}</span>
+      </Button>
+      {phase.k === 'done' && phase.dir && <div style="overflow-wrap:anywhere;font-size:var(--fs-xs);color:var(--text-muted)">{phase.dir}</div>}
+    </>
   )
 }

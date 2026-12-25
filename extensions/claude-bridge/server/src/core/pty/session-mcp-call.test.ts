@@ -11,7 +11,9 @@ import {
   settleMcpResult,
   mcpCallTimeoutMs,
 } from './session-mcp-call.js'
-import type { PtySession } from './types.js'
+import type { PtySession } from '../types/pty'
+import { socketWriteCompleted } from '../utils/socket-writes'
+import type { WebSocket } from 'ws'
 
 /** Сокет, повторяющий поведение настоящего при переполнении буфера: он
  *  остаётся OPEN, но `sendToClient` отбрасывает кадр, потому что
@@ -143,8 +145,12 @@ describe('INC-2026-0080 request backpressure', () => {
     const target = session(live.ws)
     const response = sendMcpCall(target, 'Read', { file_path: 'synthetic' })
     expect(live.frames).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(live.frames).toHaveLength(0)
+    expect(vi.getTimerCount()).toBe(1) // The request deadline, with no retry clock.
     live.ws.bufferedAmount = 0
-    vi.advanceTimersByTime(1000)
+    socketWriteCompleted(live.ws as unknown as WebSocket)()
+    await Promise.resolve()
     expect(live.frames).toHaveLength(1)
     const id = JSON.parse(live.frames[0]!).requestId
     vi.advanceTimersByTime(3000)

@@ -41,6 +41,11 @@ export function partitionAgents(tree: AgentTreeState | undefined, history: reado
   const completed: PartitionSide = { teams: [], solo: [], count: 0 }
   const seen = new Set<string>()
   const teamViews = new Map<string, { active?: TeamView; completed?: TeamView }>()
+  const models = new Map(history.filter(a => a.model).map(a => [agentIdentity(a), a.model!]))
+  const withModel = (agent: AgentInfo): AgentInfo => {
+    const model = agent.model ?? models.get(agentIdentity(agent))
+    return model && !agent.model ? { ...agent, model } : agent
+  }
 
   const teamSide = (team: TeamInfo, side: PartitionSide, key: 'active' | 'completed'): TeamView => {
     const slot = teamViews.get(team.name) ?? {}
@@ -60,7 +65,7 @@ export function partitionAgents(tree: AgentTreeState | undefined, history: reado
         if (seen.has(agentIdentity(agent))) continue
         seen.add(agentIdentity(agent))
         const side = isActiveAgent(agent, team) ? active : completed
-        teamSide(team, side, side === active ? 'active' : 'completed').members.push(agent)
+        teamSide(team, side, side === active ? 'active' : 'completed').members.push(withModel(agent))
         side.count += 1
       }
     }
@@ -68,7 +73,7 @@ export function partitionAgents(tree: AgentTreeState | undefined, history: reado
       if (seen.has(agentIdentity(agent))) continue
       seen.add(agentIdentity(agent))
       const side = isActiveAgent(agent) ? active : completed
-      side.solo.push(agent)
+      side.solo.push(withModel(agent))
       side.count += 1
     }
   }
@@ -81,9 +86,9 @@ export function partitionAgents(tree: AgentTreeState | undefined, history: reado
     const team = agent.teamName ? tree?.teams.get(agent.teamName) : undefined
     if (agent.teamName) {
       const stub: TeamInfo = team ?? { name: agent.teamName, description: '', status: 'active', agents: new Map() }
-      teamSide(stub, completed, 'completed').members.push(agent)
+      teamSide(stub, completed, 'completed').members.push(withModel(agent))
     } else {
-      completed.solo.push(agent)
+      completed.solo.push(withModel(agent))
     }
     completed.count += 1
   }

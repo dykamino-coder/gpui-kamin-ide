@@ -8,7 +8,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submitText: vi.fn(
 import { UsageLimitsRow, ROW_HEIGHT } from './UsageLimitsRow'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { setTabUsage, usageByTab } from '../../signals/session-usage'
-import type { SessionUsage, TabInfo } from '../../../shared/types'
+import type { SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 const claudeUsage = (): SessionUsage => ({
   windows: [{ id: 'seven_day', label: 'Week (all)', percent: 34, resetsAt: new Date(Date.now() + 86_400_000).toISOString() }],
@@ -72,5 +72,25 @@ describe('status row under the chat input', () => {
     show('codex')
     expect(row().textContent).toContain('20%')
     expect(container.querySelector('[data-testid="usage-plan-no-data"]')).toBeNull()
+  })
+
+  it('drops meters when wrapped children need more space than a 390px console', () => {
+    // A wrapping row's scrollWidth is only its viewport width. Measure each
+    // pill so meters still yield space to the cost and reset time.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 240 } as DOMRect))
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390)
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(390)
+    try {
+      setTabUsage('t1', { ...claudeUsage(), windows: [
+        ...claudeUsage().windows,
+        { id: 'five_hour', label: 'Five hours', percent: 20, resetsAt: null },
+      ] })
+      show('claude')
+      expect(row().querySelector('[aria-hidden="true"]')).toBeNull()
+      expect(row().textContent).toContain('34%')
+      expect(row().textContent).toContain('20%')
+    } finally {
+      rect.mockRestore(); width.mockRestore(); scroll.mockRestore()
+    }
   })
 })

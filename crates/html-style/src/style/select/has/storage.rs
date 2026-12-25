@@ -34,7 +34,20 @@ pub(super) fn level(
             .checked_add(name.local.len())
             .and_then(|n| n.checked_add(marks))
             .ok_or(Error::CapacityOverflow)?;
-        for attr in attrs.borrow().iter() {
+        let attrs = attrs.borrow();
+        let qualified = attrs.iter().any(|a| !a.name.ns.is_empty());
+        for attr in attrs.iter() {
+            if qualified {
+                let strings = attr
+                    .name
+                    .ns
+                    .len()
+                    .checked_add(attr.name.local.len())
+                    .and_then(|n| n.checked_add(attr.value.len()))
+                    .and_then(|n| n.checked_add(3 * size_of::<String>()))
+                    .ok_or(Error::CapacityOverflow)?;
+                bytes = bytes.checked_add(strings).ok_or(Error::CapacityOverflow)?;
+            }
             admission.work(1)?;
             let strings = attr
                 .value

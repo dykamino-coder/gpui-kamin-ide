@@ -28,6 +28,11 @@ impl Record {
         if !own.matches(environment, window) {
             return Err(FrameMiss::Environment.noted());
         }
+        // Content equality does not prove that the ranges survived a host-only
+        // frame. Cached ancestor copies carry that proof with their ranges.
+        if !own.previous(window) {
+            return Err(FrameMiss::Stale.noted());
+        }
         // The pointer entered or left a box with a hover style: the scene layer paints
         // its new hover (`Builder::repaint_boxes`); a frame without one is built.
         if store.scene_layer().is_none() && !own.same_hovers(environment) {

@@ -2,7 +2,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { expect, it, vi } from 'vitest'
-import type { KaminBridgeApi, TabInfo } from '../../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { TerminalContainer } from '../terminal/TerminalContainer'
 import { InputBar } from './InputBar'
@@ -12,11 +12,41 @@ vi.mock('../../hooks/useTerminal', () => ({
 }))
 vi.mock('../../hooks/useTerminalResize', () => ({ useTerminalResize: () => {} }))
 
+it('keeps a rejected configuration reason visible in chat and console until recovery', async () => {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const reason = 'Antigravity cannot safely run http hooks. Use a client command hook.'
+  const tab = { id: 'config-rejected', engine: 'antigravity', status: 'error', error: reason } as TabInfo
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}), listSkills: async () => [] }, {
+    get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
+  }) as unknown as KaminBridgeApi
+  activeTabId.value = tab.id
+  tabs.value = [tab]
+  try {
+    await act(() => render(<><InputBar /><TerminalContainer tabId={tab.id} active /></>, root))
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(reason)
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(reason)
+    expect(root.textContent).not.toContain('Connecting to session')
+    await act(() => { tabs.value = [{ ...tab, resumeNotFound: true, error: 'This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.' }] })
+    expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1)
+    expect(root.querySelector('#conversation-not-found')).not.toBeNull()
+    await act(() => { tabs.value = [{ ...tab, resumeNotFound: true, error: reason }] })
+    expect(root.textContent).toContain(reason)
+    await act(() => { tabs.value = [{ ...tab, status: 'connected', error: undefined }] })
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    act(() => render(null, root))
+    root.remove()
+    tabs.value = []
+    activeTabId.value = null
+  }
+})
+
 it('explains a refused slot in chat and console, keeps the draft, and unlocks the admitted tab without a turn', async () => {
   const root = document.createElement('div')
   document.body.append(root)
   const tab = { id: 'slot-test', engine: 'codex', status: 'connecting', refusal: 'session-limit' } as TabInfo
-  window.kaminBridge = new Proxy({ getConfig: async () => ({}) }, {
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}), listSkills: async () => [] }, {
     get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
   }) as unknown as KaminBridgeApi
   activeTabId.value = tab.id
@@ -45,7 +75,7 @@ it('follows the active turn when an independent MCP catalog is still loading', a
   const { mcpLoading, tabPromptReady } = await import('../../signals/connection')
   const { tabActivity } = await import('../../signals/ui')
   const tab = { id: 'progress-test', engine: 'codex', status: 'connected', sessionId: 'fixture' } as TabInfo
-  window.kaminBridge = new Proxy({ getConfig: async () => ({}) }, {
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}), listSkills: async () => [] }, {
     get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
   }) as unknown as KaminBridgeApi
   const root = document.createElement('div')

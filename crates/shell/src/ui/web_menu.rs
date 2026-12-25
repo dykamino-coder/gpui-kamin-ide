@@ -4,7 +4,9 @@
 //! ховер text-primary 10 % (`feedback_popover_surface`).
 
 use crate::host_link::ShellEvent;
-use crate::overlay::dropdown_shadow;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
+use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 use gpui::px;
 use kamin_metrics as m;
@@ -38,12 +40,13 @@ pub fn web_menu(
     let est_h = ROW_H * rows as f32 + 9.0 * seps as f32 + m::SPACE_1 * 2.0 + 2.0;
     // Якорь — как у Chromium: левый верх меню в курсоре, с клэмпом в окно и
     // флипом вверх, когда снизу не помещается.
-    let x = menu.x.clamp(8.0, (vw - MENU_W - 8.0).max(8.0));
-    let y = if menu.y + est_h > vh - 8.0 && menu.y - est_h >= 8.0 {
-        menu.y - est_h
-    } else {
-        menu.y.min((vh - est_h - 8.0).max(8.0))
-    };
+    let frame = crate::ui::popover::placement::fit(
+        [menu.x + MENU_W / 2.0, menu.y, 0.0, 0.0],
+        [MENU_W, est_h],
+        [vw, vh],
+        crate::ui::popover::placement::Side::Below,
+        0.0,
+    );
     let tint = |mut c: gpui::Rgba, a: f32| {
         c.a = a;
         c
@@ -53,10 +56,7 @@ pub fn web_menu(
     let mut boxed = gpui::div()
         .id("web-ctx-menu")
         .occlude()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .min_w(px(MENU_W))
+        .map(|d| frame.apply(d, [0.0; 2]))
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -65,8 +65,7 @@ pub fn web_menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .max_h(px((vh - 16.0).max(64.0)))
-        .shadow(dropdown_shadow())
+        .shadow(dropdown())
         .child(crate::probe::registry::probe_area("web-ctx-menu"));
 
     for (i, item) in menu.items.iter().enumerate() {
@@ -82,6 +81,8 @@ pub fn web_menu(
             Some((cmd, label, enabled)) => {
                 let row = gpui::div()
                     .id(gpui::SharedString::from(format!("web-ctx-{i}")))
+                    .debug_selector(move || format!("web-ctx-{i}"))
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .px(px(m::SPACE_3))
@@ -93,14 +94,22 @@ pub fn web_menu(
                     let tx = tx.clone();
                     let view = menu.view.clone();
                     let cmd = *cmd;
-                    row.text_color(rgba(p.text_primary))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
-                        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-                            let _ = tx.try_send(ShellEvent::WebMenuCmd(view.clone(), cmd));
-                        })
+                    row.focus_ring(
+                        &format!("web-ctx-{i}"),
+                        m::RADIUS_SM,
+                        rgba(p.accent_primary),
+                    )
+                    .text_color(rgba(p.text_primary))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover_bg))
+                    .on_press(move |_, _| {
+                        let _ = tx.try_send(ShellEvent::WebMenuCmd(view.clone(), cmd));
+                    })
+                    .into_any_element()
                 } else {
                     row.text_color(tint(rgba(p.text_primary), 0.35))
+                        .cursor(gpui::CursorStyle::OperationNotAllowed)
+                        .into_any_element()
                 });
             }
         }

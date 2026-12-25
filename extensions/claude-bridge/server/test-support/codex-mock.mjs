@@ -31,7 +31,10 @@ function readBody(req) {
 
 /** Finds the namespace under which codex exposes an MCP tool in this request. */
 function mcpNamespaceFor(body, tool) {
-  for (const t of body.tools ?? []) {
+  const discovered = body.input
+    ?.filter((item) => item.type === 'tool_search_output')
+    .flatMap((item) => item.tools ?? [])
+  for (const t of [...(body.tools ?? []), ...(discovered ?? [])]) {
     if (t.type === 'namespace' && (t.tools ?? []).some((x) => x.name === tool)) return t.name
   }
   return undefined
@@ -62,6 +65,17 @@ function outputFor(step, n, index, body) {
       })),
       { type: 'response.output_item.done', item: { type: 'reasoning', id, summary, encrypted_content: null } },
     ]
+  }
+  if (step.type === 'search') {
+    const item = {
+      type: 'tool_search_call',
+      id: `ts_${n}_${index}`,
+      call_id: `search_${n}_${index}`,
+      execution: 'client',
+      status: 'completed',
+      arguments: { query: step.query, limit: 2 },
+    }
+    return [{ type: 'response.output_item.done', item }]
   }
   if (step.type === 'call' || step.type === 'mcp-call') {
     const namespace = step.type === 'mcp-call' ? mcpNamespaceFor(body, step.name) : step.namespace
@@ -96,8 +110,13 @@ function outputFor(step, n, index, body) {
  *   scripts?: Record<string, Array<Array<object> | { fail: { code: string, message: string } }>>,
  *   mcpToken?: string,
  *   mcpTools?: Array<object>,
+ *   unavailableOnInitialize?: (url: URL) => boolean,
+ *   holdTools?: string[],
+ *   mcpStream?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL) => void,
  *   usage?: { input: number, output: number },
  * }} options
+ * `mcpStream` serves the endpoint's GET event stream and makes `initialize`
+ * announce `tools.listChanged`; without it a GET is refused (405).
  */
 export async function startCodexMock(options = {}) {
   const script = [...(options.script ?? [])]
@@ -109,12 +128,15 @@ export async function startCodexMock(options = {}) {
     const key = Object.keys(scripts).find((k) => text.includes(k))
     return key ? scripts[key] : script
   }
-  const mcpTools = options.mcpTools ?? DEFAULT_MCP_TOOLS
+  let mcpTools = options.mcpTools ?? DEFAULT_MCP_TOOLS
   const usage = options.usage ?? { input: 10, output: 2 }
   /** @type {Array<{ path: string, body: any }>} */
   const responsesRequests = []
-  /** @type {Array<{ path: string, authorized: boolean, authorization?: string, body: any }>} */
+  /** @type {Array<{ path: string, authorized: boolean, authorization?: string, query?: string, body: any }>} */
   const mcpRequests = []
+  /** @type {Array<() => void>} */
+  const held = []
+  const release = () => held.splice(0).forEach((resolve) => resolve())
   let counter = 0
 
   const server = http.createServer(async (req, res) => {
@@ -127,6 +149,10 @@ export async function startCodexMock(options = {}) {
           res.writeHead(200).end()
           return
         }
+        if (req.method === 'GET' && authorized && options.mcpStream) {
+          mcpRequests.push({ path: url.pathname, authorized, query: url.search, body: { method: 'GET' } })
+          return options.mcpStream(req, res, url)
+        }
         if (req.method !== 'POST') {
           res.writeHead(405).end()
           return
@@ -134,7 +160,13 @@ export async function startCodexMock(options = {}) {
         const raw = await readBody(req)
         const msg = raw ? JSON.parse(raw) : {}
         // Tests use synthetic tokens only; the header is kept to prove per-thread isolation.
-        mcpRequests.push({ path: url.pathname, authorized, authorization: req.headers.authorization, body: msg })
+        mcpRequests.push({
+          path: url.pathname,
+          authorized,
+          query: url.search,
+          authorization: req.headers.authorization,
+          body: msg,
+        })
         if (!authorized) {
           res.writeHead(401).end()
           return
@@ -145,14 +177,20 @@ export async function startCodexMock(options = {}) {
         }
         let result = {}
         if (msg.method === 'initialize') {
+          if (options.unavailableOnInitialize?.(url)) {
+            res.writeHead(503).end()
+            return
+          }
           result = {
             protocolVersion: msg.params?.protocolVersion ?? '2025-03-26',
-            capabilities: { tools: {} },
+            capabilities: { tools: options.mcpStream ? { listChanged: true } : {} },
             serverInfo: { name: 'bridge-mock', version: '0' },
           }
         } else if (msg.method === 'tools/list') {
           result = { tools: mcpTools }
         } else if (msg.method === 'tools/call') {
+          // A held tool answers only on release(): a call still running when a test interrupts.
+          if (options.holdTools?.includes(msg.params?.name)) await new Promise((resolve) => held.push(resolve))
           result = { content: [{ type: 'text', text: `MCP-OK ${msg.params?.name}` }] }
         }
         const data = JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })
@@ -205,8 +243,14 @@ export async function startCodexMock(options = {}) {
     mcpUrl: (id) => `http://127.0.0.1:${port}/mcp/${id}`,
     responsesRequests,
     mcpRequests,
+    release,
+    /** Replaces the tools every later `tools/list` answers with. */
+    setMcpTools: (tools) => {
+      mcpTools = tools
+    },
     close: () =>
       new Promise((resolve) => {
+        release()
         server.closeAllConnections?.()
         server.close(() => resolve(undefined))
       }),

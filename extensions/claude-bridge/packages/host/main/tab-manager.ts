@@ -1,0 +1,280 @@
+import { randomUUID } from 'crypto'
+import type { BrowserWindow } from '@kaminide/host-compat'
+import { TabHooks, closeSessionEndTransports, type TabCreation } from '@kamin/bridge-client/host'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
+import type { ConnectionConfig, TabInfo } from '../shared/types'
+import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
+import { matchesResume } from './resume-identity'
+import { connectAfterSync, wakeTab } from './tabs/attach'
+import { newTab, type ResumeConfig } from './tabs/new-tab'
+import { OpenTabs } from './tabs/open-tabs'
+import { tabInfo, type Tab } from './tabs/tab'
+import { TabActs } from './tabs/tab-acts'
+import { TabQuestions } from './tabs/tab-questions'
+import type { ConnectionManager } from './ws/kaminide-tab'
+
+/** Opens, shows and closes the tabs of this host. */
+export class TabManager {
+  /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
+  readonly hooks = new TabHooks<ConnectionManager>()
+  private readonly open: OpenTabs
+  /** What the user does in a chat. */
+  readonly acts: TabActs
+  /** Answers to what a session asked. */
+  readonly questions: TabQuestions
+
+  /** Invoked for every tab created with a cwd. */
+  onProjectOpened: ((cwd: string) => void) | null = null
+  /** Invoked when a tab with a cwd is closed and no other tab references that cwd. */
+  onProjectClosed: ((cwd: string) => void) | null = null
+  /** Fires before disconnect and deletion for every tab, including sessions
+   *  without a conversation ID. Used to clean up tab-owned background work;
+   *  callers may also inspect the optional session metadata. */
+  onTabClosing: ((tab: Tab) => void) | null = null
+  /** Fires right after a tab is created and registered. Used to start
+   *  per-tab background work — plugin monitors, etc. — that needs to die
+   *  when the tab closes. */
+  onTabCreated: ((tab: Tab) => void) | null = null
+
+  constructor(window: BrowserWindow) {
+    this.open = new OpenTabs(window)
+    this.acts = new TabActs(this.open)
+    this.questions = new TabQuestions(this.open)
+    this.hooks.onNotRunning = (tabId) => {
+      const tab = this.open.byId.get(tabId)
+      if (tab) tab.waits = 'dormant'
+      this.open.tellListChanged()
+    }
+  }
+
+  /** Create a new tab. In the foreground it becomes the active one and connects. */
+  createTab(config: ConnectionConfig, opts: TabCreation = {}): string {
+    const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
+    // Idempotent by id: a retried create must not open a second tab. An id that
+    // names a different live tab is the caller's error, never a silent no-op.
+    const existing = this.open.byId.get(tabId)
+    if (existing) {
+      if ((existing.config.cwd ?? '') !== (config.cwd ?? ''))
+        throw new Error(`tab ${tabId} already belongs to another chat`)
+      return tabId
+    }
+    const tab = this.openTab(config, opts, tabId)
+    if (config.cwd) this.onProjectOpened?.(config.cwd)
+    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab)
+    return tabId
+  }
+
+  /** Open a tab on an existing conversation. */
+  resumeSession(config: ResumeConfig, opts: TabCreation = {}): string {
+    const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
+    const existing = this.open.byId.get(tabId)
+    if (existing) {
+      if (!matchesResume(existing, config)) throw new Error(`tab ${tabId} already belongs to another chat`)
+      return tabId
+    }
+    // One tab per conversation: a retried or late resume returns the tab that
+    // already holds it instead of attaching a second client to the same chat.
+    for (const open of this.open.byId.values()) if (matchesResume(open, config)) return open.id
+    const tab = this.openTab(config, opts, tabId, config)
+    // A background tab is warm DATA only: connecting the whole pool at boot
+    // replayed several histories into the one exthost thread at once and
+    // starved the webview's startup invokes for tens of seconds. Its transcript
+    // paints from the local mirror; the first switch attaches it. The server
+    // keeps the CLI alive anyway, so that is a fast rebind, not a respawn.
+    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab)
+    return tabId
+  }
+
+  private openTab(config: ConnectionConfig, opts: TabCreation, tabId: string, resume?: ResumeConfig): Tab {
+    const label = this.open.labelFor(opts.restored?.label)
+    const tab = newTab({ window: this.open.window, hooks: this.hooks, label }, config, opts, tabId, resume)
+    this.open.byId.set(tabId, tab)
+    if (opts.background) tab.connection.setRendererMuted(true)
+    else this.open.show(tab)
+    emitPageEvent(this.open.window.webContents, 'tab:created', tabInfo(tab))
+    if (!opts.background) this.open.tellSwitched(tabId)
+    this.open.tellListChanged()
+
+    // Fire after renderer is notified so the listener can already query
+    // anything that depends on the tab being registered.
+    try {
+      this.onTabCreated?.(tab)
+    } catch {
+      console.warn('[Bridge] Tab creation listener failed')
+    }
+    return tab
+  }
+
+  /** Show a tab; one that was only warmed attaches to its session now. */
+  switchTab(tabId: string): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    this.open.show(tab)
+    if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') tab.connection.connect()
+    this.open.tellSwitched(tabId)
+  }
+
+  /** A dormant tab attaches to its conversation without a user act (restored
+   *  unconfirmed messages need the server's list); a live one is left alone.
+   *  `toRead`: the user only opened it, so no engine starts for it. */
+  attachDormant(tabId: string, toRead = false): void {
+    wakeTab(this.open, tabId, toRead)
+  }
+
+  isDormant(tabId: string): boolean {
+    return this.open.byId.get(tabId)?.waits === 'dormant'
+  }
+
+  /** Disconnect a tab's session without removing the tab: its history stays
+   *  visible, and the user can reconnect or close it separately. */
+  disconnectTab(tabId: string, reason: 'rebind' | 'delete' = 'rebind'): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    if (tab.waits === 'syncing') tab.waits = undefined
+    // Deletion ends the CLI without negotiating a transfer to another session.
+    if (reason === 'delete') tab.connection.disconnect({ endSession: true })
+    else tab.connection.disconnectForRebind()
+  }
+
+  /** Connect a disconnected tab again; its stored config resumes the same conversation. */
+  reconnectTab(tabId: string): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    tab.waits = undefined
+    // disconnectTab ended the server session, so this resumes a BRAND-NEW PTY.
+    // Every webview wipes the dead session's console screen: the terminal lives
+    // in the Console tool's iframe, away from the Reconnect button. An automatic
+    // reconnect does not come here: it reattaches the live PTY and keeps its
+    // scrollback.
+    emitPageEvent(this.open.window.webContents, 'bridge:console-reset', tabId)
+    tab.connection.reconnect()
+  }
+
+  /** Close every open tab. Used when the user swaps tokens — the in-memory
+   *  tabs belong to the old token's server-side sessions and can't be reused. */
+  closeAllTabs(): void {
+    const ids = Array.from(this.open.byId.keys())
+    // Bulk close must not lazily connect the next tab on its way to closing it.
+    this.open.activeId = null
+    for (const id of ids) this.closeTab(id)
+    // One sequenced "no active tab" for the whole batch, not one per close.
+    if (ids.length > 0) this.open.tellSwitched(null)
+  }
+
+  /** Close any tab, active or not. Idempotent: an id this host does not hold
+   *  still gets `tab:closed`, so a view that kept a row the host had already
+   *  dropped (a child respawn, a lost event) converges instead of keeping it. */
+  closeTab(tabId: string): void {
+    const { byId, window } = this.open
+    const tab = byId.get(tabId)
+    if (!tab) {
+      if (typeof tabId === 'string' && tabId) emitPageEvent(window.webContents, 'tab:closed', tabId)
+      return
+    }
+    tab.waits = undefined
+    // Tab-owned monitors and language servers can start before the CLI
+    // announces a conversation ID. Their cleanup must not depend on identity.
+    this.onTabClosing?.(tab)
+    // Only a permanent close releases the tab’s local subscriptions and history.
+    tab.connection.dispose({ endSession: true })
+    // Every notice this tab owns ends with it (a pending choice settles
+    // `undefined`, so nothing acts on the closed tab afterwards).
+    closeOwnedNotices(tabNoticeOwner(tabId))
+    byId.delete(tabId)
+    if (this.open.activeId === tabId) {
+      this.open.activeId = [...byId.keys()].at(-1) ?? null
+      if (this.open.activeId) this.switchTab(this.open.activeId)
+      // The last tab closed: every view (webview, browser SDK, workspace)
+      // learns it from the same sequenced switch, not by guessing.
+      else this.open.tellSwitched(null)
+    }
+    emitPageEvent(window.webContents, 'tab:closed', tabId)
+    this.open.tellListChanged()
+
+    const { cwd } = tab.config
+    if (cwd && !this.getDistinctCwds().includes(cwd)) this.onProjectClosed?.(cwd)
+  }
+
+  /** Explicit Disconnect publishes an empty list to all attached views. */
+  disconnectAll(): void {
+    this.dispose()
+    this.open.tellListChanged()
+  }
+
+  /** Terminal client disposal, without ending the server's CLI sessions. */
+  dispose(): void {
+    const { byId } = this.open
+    for (const [id, tab] of byId) {
+      tab.waits = undefined
+      closeOwnedNotices(tabNoticeOwner(id))
+      tab.connection.dispose()
+    }
+    byId.clear()
+    this.open.activeId = null
+    closeSessionEndTransports()
+  }
+
+  get size(): number {
+    return this.open.byId.size
+  }
+
+  getTab(tabId: string): Tab | undefined {
+    return this.open.byId.get(tabId)
+  }
+
+  getActiveTabId(): string | null {
+    return this.open.activeId
+  }
+
+  getConnection(tabId: string): ConnectionManager | undefined {
+    return this.open.byId.get(tabId)?.connection
+  }
+
+  /** Any connection to send the server a command over, a running one first. */
+  getFirstConnection(): ConnectionManager | null {
+    const connections = Array.from(this.open.byId.values(), (tab) => tab.connection)
+    return connections.find((c) => c.getExtendedState().status === 'authenticated') ?? connections[0] ?? null
+  }
+
+  /** Every distinct cwd an open tab references. */
+  getDistinctCwds(): string[] {
+    return [...new Set([...this.open.byId.values()].flatMap((tab) => tab.config.cwd || []))]
+  }
+
+  listTabs(): TabInfo[] {
+    return this.open.list()
+  }
+
+  tabListSnapshot(): { revision: number; tabs: TabInfo[] } {
+    return this.open.snapshot()
+  }
+
+  activeSwitch(): { tabId: string | null; seq: number; generation: number } {
+    return this.open.lastSwitch()
+  }
+
+  onDidChangeTabs(listener: () => void): () => void {
+    return this.open.onDidChange(listener)
+  }
+
+  notifyTabListChanged(): void {
+    this.open.tellListChanged()
+  }
+
+  updateTabSessionInfo(tabId: string, effort?: string | null, model?: string | null): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    Object.assign(tab, sessionSettings(tab, { engine: tab.connection.getEngine(), effort, model }))
+    tab.settingsDir = tab.connection.getSettingsDir() || tab.settingsDir
+    this.open.tellListChanged()
+  }
+
+  /** The topic the CLI gave the conversation. */
+  updateTabSessionTitle(tabId: string, title: string): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    tab.sessionTitle = title
+    this.open.tellListChanged()
+  }
+}

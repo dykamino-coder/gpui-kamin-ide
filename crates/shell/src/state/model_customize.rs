@@ -1,5 +1,4 @@
 //! Поля `RootView`, вынесенные группой `cz`
-//! (`plan/100-refactor-250.md`).
 
 use gpui::Entity;
 use gpui_component::input::InputState;
@@ -30,7 +29,7 @@ pub struct CustomizeState {
     /// Результат разового детекта старого Electron-Bridge.
     pub legacy_bridge: Option<crate::legacy_bridge::BridgeFootprint>,
     /// Идёт удаление старого Bridge: кнопка карточки гаснет и меняет подпись
-    /// (`LegacyBridgeCard.tsx:96-99`, ревью ц.19)
+    /// (`LegacyBridgeCard.tsx:96-99`)
     pub legacy_removing: bool,
     /// Что именно происходит при загрузке списка расширений (вместо «Loading…»).
     pub ext_status: String,

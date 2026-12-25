@@ -130,4 +130,19 @@ describe("BR-19: разрыв соединения — отмена жизнен
     expect(settled).toBe(false)
     await expect(stale).rejects.toSatisfy(isPeerDisconnected)
   })
+
+  it("rejects a call whose request could not be sent and keeps no pending entry", async () => {
+    const port: MessagePortLike = {
+      post: () => { throw new Error("socket closed") },
+      onFrame: () => undefined,
+    }
+    const caller = new RpcEndpoint(port)
+    const call = caller.call("showQuickPick")
+    const outcome = await Promise.race([
+      call.then(() => "resolved", (error: unknown) => (error as Error).message),
+      new Promise((resolve) => { setTimeout(() => { resolve("still pending") }, 50) }),
+    ])
+    expect(outcome).toBe("socket closed")
+    expect(caller.pendingCount).toBe(0)
+  })
 })

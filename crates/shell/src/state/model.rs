@@ -1,6 +1,4 @@
 //! Модель корневого вида: поля RootView и константы метрик.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::drag::{ChipDrag, DragState, ToolDrag};
@@ -26,7 +24,7 @@ pub struct RootView {
     pub workspace: Option<String>,
     /// Стор дерева файлов: отдельная сущность, чтобы панель дерева
     /// перерисовывалась ТОЛЬКО на его `notify`, а не с каждым кадром окна
-    /// (`plan/102-components.md`, шаг 1).
+    /// (шаг 1).
     pub tree_store: gpui::Entity<TreeState>,
     /// Компонент панели дерева на каждый слот, где стоит тул: у слотов свои
     /// probe-регионы и размеры, а сущность обязана быть стабильной — иначе
@@ -37,7 +35,6 @@ pub struct RootView {
     >,
     /// Активная активность слота sidebar (DEFAULT: "projects")
     pub sidebar_activity: &'static str,
-    pub sidebar_visible: bool,
     /// Оверфлоу-дропдаун табов сессий: Some((x,y)) = открыт (рисуется в
     /// OVERLAY-окне — поверх вебвью; в main уходил под wv2-чайлд чата).
     pub tabs_overflow_open: Option<(f32, f32)>,
@@ -53,8 +50,7 @@ pub struct RootView {
     /// Скролл списка сессий: клавиатурный фокус прокручивает его к строке.
     pub sessions_scroll: gpui::ScrollHandle,
     /// Contributed-вебвью по viewId (main/plan/console).
-    /// Скрим-затемнение продублировано ВНУТРЬ вебвью (WebView2 поверх
-    /// main-окна — нативный скрим их не накрывает): текущее состояние.
+    /// Скрим-затемнение продублировано ВНУТРЬ вебвью: текущее состояние.
     pub webview_scrim: bool,
     /// Live-тултип main-окна (текст, позиция снапшотом) — рисует overlay.
     pub tooltip_live: Option<(gpui::SharedString, (f32, f32))>,
@@ -72,13 +68,12 @@ pub struct RootView {
     pub pending_html: std::collections::HashMap<String, String>,
     /// Активная модалка-оверлей (confirm/prompt), None = закрыта.
     pub modal: Option<Modal>,
-    /// Инпут prompt-модалки. Раньше жил в сущности overlay-окна; с переносом
-    /// оверлеев в главное окно (Ф6) живёт здесь.
+    /// Инпут prompt-модалки.
     pub modal_input: Option<gpui::Entity<gpui_component::input::InputState>>,
     pub(crate) modal_input_sub: Option<gpui::Subscription>,
     /// Момент открытия модалки — `fadeIn 0.12s ease-out`
-    /// (`ConfirmModal.module.css:9,12-15`). Ревью ц.26 сняло отговорку «упор
-    /// движка»: прозрачность мы анимируем в этом же коде.
+    /// (`ConfirmModal.module.css:9,12-15`); прозрачность анимируется в этом же
+    /// коде.
     pub modal_at: Option<std::time::Instant>,
     /// Кому вернуть фокус после закрытия модалки (`ConfirmModal.tsx:46-56`
     /// запоминает `document.activeElement` и восстанавливает его на unmount).
@@ -97,8 +92,10 @@ pub struct RootView {
     pub activity: crate::activity::ActivityModel,
     /// Открытый пикер тулзов: (слот, x, y, вверх).
     pub tool_picker: Option<(crate::activity::PanelSlot, f32, f32, bool)>,
+    /// Open Panel options menu of the file panel: click point (x, y).
+    pub file_panel_menu: Option<(f32, f32)>,
     pub ed: crate::state::model_editor::EditorState,
-    /// Титлбар-поповеры: Layout panels / Appearance.
+    pub(crate) popovers: crate::state::popovers::PopoverTrack,
     pub layout_popover: bool,
     pub appearance_popover: bool,
     pub term: crate::state::model_term::TerminalState,
@@ -120,17 +117,14 @@ pub struct RootView {
     pub fs_undo: Vec<crate::host_link::FsUndo>,
     /// Сессия в процессе открытия (спиннер на чипе до open в снапшоте).
     pub switching_to: Option<String>,
-    /// Шторка переключения чата: (когда поднята, когда начала гаснуть).
+    /// Шторка переключения чата: (когда поднята, когда чат подтвердил показ).
     pub chat_cover: Option<(std::time::Instant, Option<std::time::Instant>)>,
     /// Один отложенный тик для retry/deadline видимых лоадеров.
     pub(crate) loader_tick: Option<gpui::Task<()>>,
     /// Вью, чей скрипт уже слал ipc; остальные показывают loading cover.
     pub webviews_alive: std::collections::HashSet<String>,
     pub(crate) webview_slots: super::webview_visibility::Slots,
-    /// Крышка загрузки вебвью: (когда появился html, когда вью «отрисовалось»).
-    /// Второе — `__kaminReady` оригинала: пинг страницы либо фолбэк 1200 мс.
-    pub webview_cover:
-        std::collections::HashMap<String, (std::time::Instant, Option<std::time::Instant>)>,
+    pub(crate) webview_cover: std::collections::HashMap<String, super::loader_schedule::PanelCover>,
     /// Contributed statusbar items от exthost (id → item), сорт при рендере.
     pub status_items: std::collections::HashMap<String, crate::ui::status_bar::ContribItem>,
     /// Problems: (owner, uri) → диагностики; пусто = ключ удалён.
@@ -140,17 +134,22 @@ pub struct RootView {
     /// Contributed темы (id, label, path, dark_ui) + активная.
     pub contrib_themes: Vec<(String, String, String, bool)>,
     pub contrib_theme_id: Option<String>,
+    /// Тема, которую последней попросили у хоста: ответ на прежний выбор
+    /// не перебивает новый.
+    pub contrib_theme_asked: Option<String>,
     /// Contributed keybindings: нормализованный key → command.
-    pub contrib_keys: std::collections::HashMap<String, String>,
+    pub contrib_keys: crate::contrib_keys::Bindings,
     /// Доступное обновление (version, url) — пилюля в статус-баре.
-    pub update_available: Option<(String, String)>,
+    pub update_available: Option<crate::updater::UpdateInfo>,
     /// showQuickPick от exthost + фильтр-инпут.
     pub quick_pick: Option<crate::ui::quick_pick::QuickPickState>,
     /// Отложенный Tab-переход из probe (`apply` не видит `Window`).
     pub pending_focus_step: Option<bool>,
     /// Explicit keyboard handoff from a contributed view's focus command.
     pub pending_keyboard_view: Option<String>,
-    /// Апдейт скачан и инсталлер ждёт: закрыть окно штатно на ближайшем кадре
+    /// Some(true) — во время сохранения уже запущен преемник или инсталлер.
+    pub saving_for_quit: Option<bool>,
+    /// Закрыть окно штатно на ближайшем кадре
     /// (см. CzEvent::QuitForUpdate — exit(0) ронял CEF-кэш).
     pub pending_quit: bool,
     /// Лейаут активной сессии уже применён на буте (один раз за запуск).
@@ -169,6 +168,13 @@ pub struct RootView {
     /// Шторка ждёт СВЕЖИЙ bridgeShowing:true (протокол false→true):
     /// залежавшийся true с прошлого показа сессии снимать шторку не должен.
     pub cover_expect_fresh: bool,
+    /// Шторка поднята повтором из ошибки: без грейса (`chat_switch_retry.rs`).
+    pub cover_skip_grace: bool,
+    pub cover_retries: u8,
+    pub cover_target: Option<String>,
+    /// Выбор чата по поколениям: поздний снапшот прежнего клика не
+    /// возвращает к нему (`state/session_select.rs`).
+    pub(crate) session_select: super::session_select::SessionSelection,
     /// Output-каналы (VS Code Output) + system-лог.
     pub output: crate::output_log::OutputChannels,
     /// Id сессии в inline-переименовании (None = никто).
@@ -194,8 +200,10 @@ pub struct RootView {
     pub toasts: Vec<crate::ui::toasts::Toast>,
     /// Живые таймеры тостов (каунтдаун/ховер-пауза/closing) по id.
     /// Тосты `shellreq-N`, чей ожидающий запрос уже получил ответ кликом по
-    /// кнопке: второй ответ подменил бы выбор пользователя пустотой (BR-23).
+    /// кнопке: второй ответ подменил бы выбор пользователя пустотой.
     pub answered_toasts: std::collections::HashSet<String>,
+    /// Владельцы тостов хоста: закрытие владельца снимает его тосты.
+    pub toast_owners: crate::state::toast_owners::ToastOwners,
     pub toast_timers:
         std::collections::HashMap<String, std::sync::Arc<crate::ui::toasts::ToastTimer>>,
     /// Открытое контекст-меню веб-страницы (в теме, слой оверлеев).
@@ -234,6 +242,7 @@ pub struct RootView {
     /// `onFocus → select()` адресной строки уже отработал для ТЕКУЩЕГО фокуса
     /// (`BrowserPane.tsx:96`); сбрасывается, когда фокус ушёл.
     pub browser_addr_selected: bool,
+    pub(crate) page_address: crate::state::browser_address::PageAddress,
     /// Оверлеи поиска: Quick Open, Find in Files, Go to Symbol.
     pub sov: crate::state::model_search::SearchOverlays,
     /// Состояние интерактивных семплов Design-панели.
@@ -255,7 +264,7 @@ pub struct RootView {
     /// конечным: цель за пределом отрисованного среза каталога не появится
     /// НИКОГДА, сколько ни ждать, и прежний безусловный повтор крутился
     /// вечно, каждые 120 мс создавая поток и заново дёргая выделение и
-    /// вспышку строки (INC-2026-0006).
+    /// вспышку строки.
     pub(crate) locate_tries: u32,
     /// Подписка на события инпута переименования (коммит по blur).
     pub(crate) rename_sub: Option<gpui::Subscription>,

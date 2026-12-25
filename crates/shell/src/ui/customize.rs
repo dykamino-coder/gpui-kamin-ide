@@ -7,10 +7,10 @@
 pub use crate::ui::cz::nav::{PANELS, customize_nav};
 pub use crate::ui::cz::page::contrib_page;
 
+use crate::ui::cz::legacy::legacy_bridge_card;
 use crate::ui::cz::page::page_header;
 use crate::ui::cz::page::section;
 use crate::ui::cz::page::title_for;
-use crate::ui::cz::prefs::legacy_bridge_card;
 use crate::ui::cz::prefs::pref_row;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -34,9 +34,9 @@ pub fn customize_panel(
     output: &crate::output_log::OutputChannels,
     system_log: &[crate::output_log::SysEntry],
     log_filter: Option<(&gpui::Entity<gpui_component::input::InputState>, String)>,
-    // Каретка в поле поиска логов — :focus-within рамки (ревью ц.23)
+    // Каретка в поле поиска логов — :focus-within рамки
     log_filter_focused: bool,
-    // Скролл тела Logs: stick-to-bottom (ревью ц.23)
+    // Скролл тела Logs: stick-to-bottom
     logs_scroll: &gpui::ScrollHandle,
     syslog_level: &'static str,
     ext_status: &str,
@@ -50,6 +50,7 @@ pub fn customize_panel(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
+    viewport: [f32; 2],
 ) -> AnyElement {
     let (title, subtitle) = title_for(active);
     let body: AnyElement = match active {
@@ -101,6 +102,7 @@ pub fn customize_panel(
             light,
             tx,
             p,
+            viewport,
         ),
         "extensions" => {
             crate::ui::extensions_panel::extensions_panel(extensions, ext_icons, ext_status, tx, p)
@@ -121,8 +123,6 @@ pub fn customize_panel(
             tx,
             p,
         ),
-        // `ComingSoon` (`CustomizePanel.tsx:80-87`): fa-screwdriver-wrench 32
-        // op .5 + «Phase B»; `.placeholder` gap space-2 / padding space-7
         _ => div()
             .size_full()
             .flex()
@@ -132,13 +132,7 @@ pub fn customize_panel(
             .gap(px(m::SPACE_2))
             .p(px(m::SPACE_7))
             .text_color(rgba(p.text_muted))
-            .child(
-                crate::ui::icon::fa("\u{f7d9}", 32.0)
-                    .w(px(32.0))
-                    .h(px(32.0))
-                    .opacity(0.5),
-            )
-            .child("Phase B")
+            .child("This page is unavailable.")
             .into_any_element(),
     };
 

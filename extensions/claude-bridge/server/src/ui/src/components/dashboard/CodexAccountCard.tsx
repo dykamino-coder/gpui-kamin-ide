@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/compat'
-import { StatusCard } from './StatusCard'
-import { api, CodexApiError, type CodexRateLimits } from '../../services/api-client'
-import { CodexLimitBars } from './CodexLimitBars'
+import { api, EngineAccountApiError } from '../../services/api-client'
+import { ask } from '../../signals/ask'
 import { codexAccountEventAt } from '../../signals/server'
 import {
   CODEX_POLL_INTERVAL_MS,
@@ -13,19 +12,30 @@ import {
   type CodexErrorInfo,
 } from './codex-account-model'
 import styles from './CodexAccountCard.module.css'
+import { pollWhileShown } from '../../services/shown-poll'
 
 function actionError(error: unknown): CodexErrorInfo {
-  return error instanceof CodexApiError ? error.info : toCodexError(null, (error as Error)?.message ?? String(error))
+  return error instanceof EngineAccountApiError
+    ? error.info
+    : toCodexError(null, (error as Error)?.message ?? String(error))
 }
 
-/** The Bridge server's shared ChatGPT account (codex engine), signed in with the device-code flow. */
-export function CodexAccountCard({
-  version,
-  activeSessions = 0,
-}: {
-  version?: string | null
-  activeSessions?: number
-}) {
+/** Every engine's Sign out asks first: the account is the server's, shared by
+ *  every chat, and the button sits where Sign in was a moment ago. */
+export function confirmSignOut(displayName: string): Promise<boolean> {
+  return ask({
+    title: `Sign out of ${displayName}?`,
+    text: 'Chats using this engine will stop working until an administrator signs in again.',
+    action: 'Sign out',
+  })
+}
+
+/** Общий контроллер device-code входа; представление карточки находится в EngineCard. */
+export function useDeviceAccount(
+  active: boolean,
+  engine: { id: string; displayName: string },
+  account?: { loggedIn: boolean | null },
+) {
   const [status, setStatus] = useState<CodexAccountStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -34,26 +44,19 @@ export function CodexAccountCard({
   const [actionErr, setActionErr] = useState<CodexErrorInfo | null>(null)
   const [copied, setCopied] = useState(false)
   const [showDetail, setShowDetail] = useState(false)
-  // ChatGPT plan windows; read only while signed in (server returns null otherwise).
-  const [limits, setLimits] = useState<CodexRateLimits | null>(null)
   // Drops responses that arrive after a newer request started.
   const seq = useRef(0)
 
   const refresh = (force = false) => {
+    if (!active) return Promise.resolve()
     const id = ++seq.current
     if (force) setRefreshing(true)
     return api
-      .getCodexAccount(force)
+      .getEngineAccount(engine.id, force)
       .then((next) => {
         if (id !== seq.current) return
         setStatus(next)
         setFetchError(null)
-        if (!next.loggedIn) return setLimits(null)
-        // A failed limits read keeps the card usable; the bars just stay away.
-        return api
-          .getCodexLimits(force)
-          .then((r) => id === seq.current && setLimits(r.limits))
-          .catch(() => id === seq.current && setLimits(null))
       })
       .catch((error: Error) => {
         if (id === seq.current) setFetchError(error.message)
@@ -66,22 +69,24 @@ export function CodexAccountCard({
   }
 
   useEffect(() => {
-    void refresh()
-  }, [])
+    if (active) void refresh()
+    return () => {
+      ++seq.current
+    }
+  }, [active, engine.id])
 
   // Live push from the server when the device login completes or the account changes.
   const eventAt = codexAccountEventAt.value
   useEffect(() => {
-    if (eventAt > 0) void refresh()
-  }, [eventAt])
+    if (active && eventAt > 0) void refresh()
+  }, [active, eventAt, engine.id])
 
   // Fallback while the admin completes the login (e.g. the dashboard socket is down).
   const polling = shouldPollCodexAccount(status)
   useEffect(() => {
-    if (!polling && !status?.loggedIn) return
-    const timer = setInterval(() => void refresh(), polling ? CODEX_POLL_INTERVAL_MS : 60_000)
-    return () => clearInterval(timer)
-  }, [polling, status?.loggedIn])
+    if (!active || (!polling && !status?.loggedIn)) return
+    return pollWhileShown(() => refresh(), polling ? CODEX_POLL_INTERVAL_MS : 60_000)
+  }, [active, polling, status?.loggedIn, engine.id])
 
   const run = async (action: () => Promise<unknown>, after?: (result: unknown) => void) => {
     setBusy(true)
@@ -98,22 +103,20 @@ export function CodexAccountCard({
   }
 
   const signIn = () =>
-    run(api.startCodexLogin, (login) => {
-      setCopied(false)
-      // Show the code at once; the follow-up refresh confirms it.
-      setStatus((prev) =>
-        prev ? { ...prev, error: null, pendingLogin: login as CodexAccountStatus['pendingLogin'] } : prev,
-      )
-    })
-  const cancel = () => run(api.cancelCodexLogin)
-  const signOut = () => {
-    if (
-      !confirm(
-        'Sign out of the ChatGPT account?\nCodex chats on this Bridge server will stop working until an administrator signs in again.',
-      )
+    run(
+      () => api.startEngineLogin(engine.id),
+      (login) => {
+        setCopied(false)
+        // Show the code at once; the follow-up refresh confirms it.
+        setStatus((prev) =>
+          prev ? { ...prev, error: null, pendingLogin: login as CodexAccountStatus['pendingLogin'] } : prev,
+        )
+      },
     )
-      return
-    void run(api.logoutCodex)
+  const cancel = () => run(() => api.cancelEngineLogin(engine.id))
+  const signOut = async () => {
+    if (!(await confirmSignOut(engine.displayName))) return
+    await run(() => api.logoutEngine(engine.id))
   }
 
   const copyCode = (code: string) => {
@@ -126,26 +129,41 @@ export function CodexAccountCard({
       .catch(() => undefined)
   }
 
-  const view = codexCardView(status, { loading, busy, fetchError, actionError: actionErr })
+  // The inventory owns account state. This controller owns only the pending
+  // device flow and action errors when embedded in an engine card.
+  const view = codexCardView(
+    account && status ? { ...status, loggedIn: account.loggedIn === true, error: null } : status,
+    {
+      loading,
+      busy,
+      fetchError: account ? null : fetchError,
+      actionError: actionErr,
+    },
+  )
+
+  return {
+    displayName: engine.displayName,
+    status,
+    loading,
+    refreshing,
+    busy,
+    refresh,
+    signIn,
+    signOut,
+    cancel,
+    copyCode,
+    copied,
+    showDetail,
+    setShowDetail,
+    view,
+  }
+}
+
+export function DeviceAccountDetails({ account }: { account: ReturnType<typeof useDeviceAccount> }) {
+  const { view, showDetail, setShowDetail, copied, copyCode, cancel } = account
 
   return (
-    <StatusCard
-      icon="fa-solid fa-robot"
-      iconColor="var(--accent-green)"
-      title="ChatGPT (Codex)"
-      status={view.status}
-      items={[
-        ...view.items,
-        { label: 'Version', value: version || '—' },
-        { label: 'Active Sessions', value: String(activeSessions) },
-      ]}
-      action={{
-        icon: 'fa-solid fa-rotate',
-        label: 'Refresh ChatGPT account',
-        onClick: () => void refresh(true),
-        loading: loading || refreshing,
-      }}
-    >
+    <>
       {view.error && (
         <div class={styles.error} role="alert">
           <div class={styles.errorMessage}>
@@ -153,7 +171,7 @@ export function CodexAccountCard({
           </div>
           {view.error.detail && (
             <button type="button" class={styles.detailToggle} onClick={() => setShowDetail(!showDetail)}>
-              {showDetail ? 'Hide details' : 'Details'}
+              <i class="fa-solid fa-circle-info" aria-hidden="true" /> {showDetail ? 'Hide details' : 'Details'}
             </button>
           )}
           {showDetail && view.error.detail && <div class={styles.errorDetail}>{view.error.detail}</div>}
@@ -162,7 +180,7 @@ export function CodexAccountCard({
 
       {view.pending && (
         <div class={styles.pending}>
-          <div class={styles.hint}>Open the link, sign in to ChatGPT and enter the code</div>
+          <div class={styles.hint}>Open the link, sign in to {account.displayName} and enter the code</div>
           <a class={styles.link} href={view.pending.verificationUrl} target="_blank" rel="noopener noreferrer">
             {view.pending.verificationUrl} <i class="fa-solid fa-arrow-up-right-from-square" />
           </a>
@@ -182,29 +200,11 @@ export function CodexAccountCard({
               <i class="fa-solid fa-spinner fa-spin" /> Waiting for sign-in…
             </span>
             <button type="button" class={styles.secondaryBtn} onClick={cancel} disabled={!view.canCancel}>
-              Cancel
+              <i class="fa-solid fa-xmark" aria-hidden="true" /> Cancel
             </button>
           </div>
         </div>
       )}
-
-      {(view.mode === 'signed-out' || (view.mode === 'loading' && !loading)) && (
-        <div class={styles.center}>
-          <button type="button" class={styles.loginBtn} onClick={signIn} disabled={!view.canSignIn}>
-            <i class={busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'} /> Sign in with ChatGPT
-          </button>
-        </div>
-      )}
-
-      {view.mode === 'signed-in' && limits && <CodexLimitBars limits={limits} />}
-
-      {view.mode === 'signed-in' && (
-        <div class={styles.center}>
-          <button type="button" class={styles.secondaryBtn} onClick={signOut} disabled={!view.canSignOut}>
-            <i class="fa-solid fa-right-from-bracket" /> Sign out
-          </button>
-        </div>
-      )}
-    </StatusCard>
+    </>
   )
 }

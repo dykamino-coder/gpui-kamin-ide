@@ -6,12 +6,13 @@ import { useSignal } from '@preact/signals'
 import { activePlan } from '../signals/plan'
 import { activeTodos } from '../signals/todos'
 import { tabs } from '../signals/tabs'
-import { initializing } from '../signals/ui'
-import { RestoringContent } from '../components/layout/EmptyState'
+import { initFailure, initializing } from '../signals/ui'
+import { RestoringContent, StartupFailure } from '../components/layout/EmptyState'
+import { EmptyState } from '../components/ui/EmptyState'
 
 import { useBridge } from '../hooks/useBridge'
 import { useInit } from '../hooks/useInit'
-import { useBridgeListeners } from '../hooks/useBridgeListeners'
+import { useBridgeListeners, type ToolsSection } from '../hooks/useBridgeListeners'
 import { useThemeHotkey } from '../hooks/useThemeHotkey'
 
 import { AgentsToolPanel } from '../components/agent-tiles/AgentsToolPanel'
@@ -26,25 +27,13 @@ import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
 // auxiliarybar container + webview view, independently pinnable). They all load
 // this one bundle; it reads WHICH section from its iframe URL (the view id is the
 // path) and renders only that section — own iframe → own bridge listeners.
-type Section = 'plan' | 'todos' | 'agents' | 'console' | 'toolsUsage'
-
-function sectionFromUrl(): Section {
+function sectionFromUrl(): ToolsSection {
   const viewId = window.location.pathname.replace(/^\//, '')
   if (/Todos/i.test(viewId)) return 'todos'
   if (/Agents/i.test(viewId)) return 'agents'
   if (/Console/i.test(viewId)) return 'console'
   if (/ToolsUsage/i.test(viewId)) return 'toolsUsage'
   return 'plan'
-}
-
-function EmptyState({ icon, title, hint }: { icon: string; title: string; hint: string }): JSX.Element {
-  return (
-    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:8px;color:var(--text-disabled);text-align:center;padding:24px">
-      <i class={`fas ${icon}`} style="font-size:26px;color:var(--text-disabled)" />
-      <span style="font-size:13px;font-weight:500;color:var(--text-muted)">{title}</span>
-      <span style="font-size:12px">{hint}</span>
-    </div>
-  )
 }
 
 export function ToolsRoot(): JSX.Element {
@@ -56,11 +45,9 @@ export function ToolsRoot(): JSX.Element {
   // accumulate subagent transcripts + the agent tree (that copy was a big part
   // of the shared-heap OOM). Gate agent-data on the section, computed up front.
   const section = sectionFromUrl()
-  useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, 'tools', section === 'agents')
+  useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, section)
   useThemeHotkey()
-  useInit(bridge, 'tools')
-  const hasPlan = !!activePlan.value?.total
-  const hasTodos = !!activeTodos.value?.total
+  useInit(bridge, 'tools', section)
 
   // Console = the raw Claude CLI terminal for the active session, wired to the
   // same PTY broadcast as the chat. Full-bleed (no padding/overflow wrapper) so
@@ -81,8 +68,10 @@ export function ToolsRoot(): JSX.Element {
           {noTabs ? (
             initializing.value ? (
               <RestoringContent />
+            ) : initFailure.value ? (
+              <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
             ) : (
-              <EmptyState icon="fa-terminal" title="Console" hint="The active session's terminal appears here." />
+              <EmptyState title="No active session." />
             )
           ) : (
             <TerminalPanel visible={true} showResizeHandle={false} fill={true} />
@@ -100,16 +89,16 @@ export function ToolsRoot(): JSX.Element {
         {section === 'agents' && <AgentsToolPanel />}
         {section === 'toolsUsage' && <ToolsUsagePanel />}
         {section === 'plan' &&
-          (hasPlan ? (
+          (activePlan.value?.total ? (
             <PlanList />
           ) : (
-            <EmptyState icon="fa-list-check" title="Plan" hint="The active session's plan appears here." />
+            <EmptyState title="No active plan." />
           ))}
         {section === 'todos' &&
-          (hasTodos ? (
+          (activeTodos.value?.total ? (
             <TodoList />
           ) : (
-            <EmptyState icon="fa-square-check" title="Todos" hint="The active session's todos appear here." />
+            <EmptyState title="No todos yet." />
           ))}
       </div>
       <Tooltip />

@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { bash } from "./workflow-bash.mjs";
 
 // Execute the real aggregate step, so a declared-but-unused result cannot
 // silently bypass the gate again when another job is added or split.
-const workflow = readFileSync(".github/workflows/pr-checks.yml", "utf8");
+const workflow = readFileSync(".github/workflows/pr-checks.yml", "utf8").replaceAll("\r\n", "\n");
 const gate = workflow.slice(workflow.indexOf("\n  quality-gate:"));
 const needs = [...gate.matchAll(/^      - ([\w-]+)$/gm)].map((m) => m[1]);
 const bindings = [...gate.matchAll(/^          (\w+): \$\{\{ needs\.([\w-]+)\.result \}\}$/gm)];
 const script = gate.split("        run: |\n")[1].replace(/^          /gm, "");
 const successful = Object.fromEntries(bindings.map((m) => [m[1], "success"]));
-const run = (overrides = {}) => spawnSync("bash", ["-c", script], {
+const run = (overrides = {}) => spawnSync(bash, ["-c", script], {
   encoding: "utf8", env: { ...process.env, ...successful, ...overrides },
 });
 

@@ -1,9 +1,9 @@
 //! Каркас поповера оформления: шапка «Appearance», кнопка System, колонки.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -22,6 +22,7 @@ pub(crate) fn frame(
     builtin_active: bool,
     theme_choice: &str,
     vw: f32,
+    vh: f32,
     column: impl Fn(&'static str, Vec<AnyElement>, f32) -> AnyElement,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -37,12 +38,13 @@ pub(crate) fn frame(
     } else {
         tint(rgba(p.text_primary), 0.10)
     };
-    // Без pb: вертикальный ритм даёт gap(space-2) самого поповера (ревью ц.1)
+    // Без pb: вертикальный ритм даёт gap(space-2) самого поповера
     let header = div()
+        .flex_shrink_0()
         .flex()
         .items_center()
         // `.header { gap: var(--space-3) }` — минимальный зазор
-        // заголовок↔System (ревью ц.15)
+        // заголовок↔System
         .gap(px(m::SPACE_3))
         .px(px(m::SPACE_1))
         .child(
@@ -57,6 +59,7 @@ pub(crate) fn frame(
             let tx = tx.clone();
             div()
                 .id("ap-system")
+                .focus_ring("ap-system", 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -75,7 +78,7 @@ pub(crate) fn frame(
                     "Follow the OS light/dark setting",
                 ))
                 .hover(move |s| s.bg(sys_hover).text_color(rgba(p.text_primary)))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::SetThemeChoice("system"));
                 })
@@ -89,20 +92,24 @@ pub(crate) fn frame(
     // `ThemeQuickToggle.module.css`: `.menu { position:absolute; top:
     // calc(100% + 4px); right: 0 }` от `.root` → правый край поповера ровно
     // на правом крае триггера, верх на 4 ниже него. Считаем от bounds
-    // триггера, а не от зашитого офсета (был 250 → 11px мимо, ревью ц.8).
+    // триггера, а не от зашитого офсета (был 250 → 11px мимо).
     let [tx_x, tx_y, tx_w, tx_h] =
         crate::probe::registry::bounds_of("theme-toggle").unwrap_or([vw - 250.0, 7.0, 28.0, 28.0]);
+    let frame = crate::ui::popover::placement::fit(
+        [tx_x + tx_w - pop_w / 2.0, tx_y, 0.0, tx_h],
+        [pop_w, 400.0],
+        [vw, vh],
+        crate::ui::popover::placement::Side::Below,
+        4.0,
+    );
     div()
         .id("appearance-popover")
         .occlude()
-        .absolute()
-        .top(px(tx_y + tx_h + 4.0))
+        .map(|d| frame.apply(d, [0.0; 2]))
         // ⚠ ТОЛЬКО left-анкор. `.right()` резолвится к вьюпорту OVERLAY-окна,
         // который шире main, — поповер уезжал за правый край и обрезался
-        // (регрессия, поймана ц.11: левый край 1316.8 при окне 1400).
+        // (регрессия: левый край 1316.8 при окне 1400).
         // Правый край держим на правом крае триггера через известную ширину.
-        .left(px((tx_x + tx_w - pop_w).max(m::SPACE_2)))
-        .w(px(pop_w))
         .flex()
         .flex_col()
         .gap(px(m::SPACE_2))
@@ -111,10 +118,11 @@ pub(crate) fn frame(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::overlay::dropdown_shadow())
+        .shadow(crate::ui::shadows::dropdown())
         .child(header)
         .child(
             div()
+                .flex_shrink_0()
                 .flex()
                 .gap(px(m::SPACE_2))
                 .child(column("Dark", dark_rows, w_dark))

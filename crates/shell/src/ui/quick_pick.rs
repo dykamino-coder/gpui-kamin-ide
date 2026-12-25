@@ -16,6 +16,7 @@ use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::picker_frame::{self, Style};
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
@@ -25,9 +26,9 @@ pub fn quick_pick(
     input: Option<&Entity<InputState>>,
     // Каретка в поле? `.input:focus { border-color: accent-primary }`,
     // иначе рамка `bg-surface 70 %` (CSS:42,48) — у нас была всегда accent
-    // (ревью ц.26)
     input_focused: bool,
     filter: &str,
+    reveal: &crate::ui::row_reveal::RowReveal,
     vw: f32,
     vh: f32,
     tx: &Sender<ShellEvent>,
@@ -41,20 +42,31 @@ pub fn quick_pick(
         // Высота списка — по содержимому; при упоре панели в потолок он
         // сжимается (`flex-shrink`, `min-height: 0`) и прокручивается, а ряд
         // Cancel/OK остаётся под ним. Своего `max-height` у `.list` нет
-        // (CSS:50-59), потолок один — у панели (INC-2026-0061)
+        // (CSS:50-59), потолок один — у панели
         .min_h(px(0.))
-        .overflow_y_scrollbar()
+        .overflow_y_scrollbar_with(&reveal.scroll)
         .gap(px(1.0));
     // Один источник правды с Enter: те же индексы, что вернёт `enter_pick`
     let visible = st.filtered(filter);
+    let active = st.active_item(filter);
     let mut shown = 0usize;
     for (pos, i) in visible.iter().copied().enumerate() {
-        list = crate::ui::qp_row::qp_row(list, st, pos, i, &mut shown, req_id, tx, p);
+        list = crate::ui::qp_row::qp_row(
+            list,
+            st,
+            pos,
+            i,
+            (active == Some(i)).then_some(reveal),
+            &mut shown,
+            req_id,
+            tx,
+            p,
+        );
     }
 
     // `filtered.length === 0` (`QuickPickModal.tsx:91`): сепараторы входят в
     // `filtered`, значит пик с сепараторами и нулём совпадений подписи НЕ
-    // показывает — мы считали только не-сепараторы (ревью ц.25)
+    // показывает — мы считали только не-сепараторы
     let _ = shown;
     if visible.is_empty() {
         // `.empty`: 12/16, italic, text-muted
@@ -68,28 +80,12 @@ pub fn quick_pick(
         );
     }
 
-    let panel_w = 640.0_f32.min(vw - 32.0);
-    let mut boxx = div()
+    let mut boxx = picker_frame::panel(Style::Modal, p)
         .id("quick-pick")
         .occlude()
-        .absolute()
-        .top(px(84.0))
-        .left(px(((vw - panel_w) / 2.0).max(16.0)))
-        .w(px(panel_w))
-        // Высота по содержимому, потолок `min(100vh − 84, 60vh)`
-        // (`--layout-palette-max-height`). Оригинальный `.overlay` без
-        // `align-items` растягивал панель до потолка, и пик из трёх пунктов
-        // оставлял под ними пустую панель в 60 % окна; владелец признал это
-        // дефектом (INC-2026-0061), поэтому здесь сознательно как в VS Code.
-        .max_h(px((0.6_f32 * vh).min(vh - 84.0)))
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_mantle))
-        .border_1()
-        .border_color(tint(rgba(p.bg_surface), 0.8))
-        .shadow(crate::ui::shadows::modal());
+        .map(|panel| {
+            picker_frame::placement([vw, vh], 640.0, 0.6 * vh, 84.0).apply(panel, [0.0; 2])
+        });
     if let Some(t) = &st.title {
         boxx = boxx.child(
             div()
@@ -120,7 +116,7 @@ pub fn quick_pick(
                 .bg(rgba(p.bg_base))
                 .border_1()
                 // `.input:focus { border-color: accent-primary }` — инпут пика
-                // всегда сфокусирован (ревью ц.23)
+                // всегда сфокусирован
                 .border_color(if input_focused {
                     rgba(p.accent_primary)
                 } else {
@@ -133,7 +129,7 @@ pub fn quick_pick(
                             .appearance(false)
                             // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
                             // `px 8 / py 2 / h 24` Input ставит до
-                            // `refine_style`, отступы даёт ряд (ревью ц.20)
+                            // `refine_style`, отступы даёт ряд
                             .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
                             .px_0()
                             .py_0()
@@ -171,17 +167,17 @@ pub fn quick_pick(
     // закрывает пикер, если расширение не запросило `ignoreFocusOut`.
     let tx_scrim = tx.clone();
     let ignore_focus_out = st.ignore_focus_out;
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .bg(crate::ui::scrim::modal())
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-            if !ignore_focus_out {
-                let _ = tx_scrim.try_send(ShellEvent::QuickPickResolve(req_id, None));
-            }
-        })
-        .child(boxx)
-        .into_any_element()
+    picker_frame::keys(
+        picker_frame::backdrop(Style::Modal),
+        tx,
+        ShellEvent::QuickPickResolve(req_id, None),
+        Vec::new(),
+    )
+    .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        if !ignore_focus_out {
+            let _ = tx_scrim.try_send(ShellEvent::QuickPickResolve(req_id, None));
+        }
+    })
+    .child(boxx)
+    .into_any_element()
 }

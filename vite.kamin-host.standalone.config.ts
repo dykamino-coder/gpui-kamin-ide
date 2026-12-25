@@ -5,9 +5,8 @@ import { defineConfig } from "vite"
 //
 // Dev runs the TS source under `tsx`; the shipped app can't assume tsx or
 // the repo are present, so we bundle the host into one ESM file run under a
-// plain `node.exe`. node-pty stays external (its prebuilt `.node` binary
-// can't be bundled and is shipped alongside in node_modules); everything
-// else pure-JS (ws, chokidar, …) is inlined.
+// plain Node runtime. Keep external packages behind dynamic imports so
+// the shared entry does not load parent-only services in the child.
 export default defineConfig({
   build: {
     outDir: "dist-host",

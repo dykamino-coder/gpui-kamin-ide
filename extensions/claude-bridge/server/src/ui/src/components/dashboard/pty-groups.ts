@@ -1,4 +1,5 @@
 import type { PtySessionInfo } from '../../signals/server'
+import { dashboardEngines, engineLabel } from '../../signals/engines'
 
 export type SessionSort = 'activity' | 'count'
 export interface PtyGroup {
@@ -67,7 +68,9 @@ export function groupPtySessions(sessions: readonly PtySessionInfo[], sort: Sess
 
 export function engineBreakdown(sessions: readonly PtySessionInfo[], users = false): string {
   const count = (list: readonly PtySessionInfo[]) => (users ? new Set(list.map(ptyUserKey)).size : list.length)
-  const claude = count(sessions.filter((s) => s.engine !== 'codex'))
-  const codex = count(sessions.filter((s) => s.engine === 'codex'))
-  return `${count(sessions)} (Claude ${claude} · Codex ${codex})`
+  const ids = new Set([...dashboardEngines.value.map((e) => e.id), ...sessions.map((s) => s.engine ?? 'claude')])
+  const parts = [...ids].map(
+    (id) => `${engineLabel(id)} ${count(sessions.filter((s) => (s.engine ?? 'claude') === id))}`,
+  )
+  return `${count(sessions)}${parts.length ? ` (${parts.join(' · ')})` : ''}`
 }

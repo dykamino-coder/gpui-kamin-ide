@@ -1,4 +1,4 @@
-//! Проверки замкнутости ресурсов и точного ключа для остальных SVG.
+//! Closed resource scopes and exact identity for unproven SVG inputs.
 
 use super::*;
 
@@ -52,15 +52,15 @@ fn incomplete_or_dynamic_scopes_retain_exact_identity() {
         "<path id='x'/><image href='#x'/>",
         "<path id='x'/><use href='other.svg#x'/>",
         "<path id='x'/><style>#x {fill:red}</style>",
-        "<path id='x' style='fill:red'/>",
+        "<path id='x' style='fill:url(#absent)'/>",
+        "<path id='x' style='fill:context-fill'/>",
+        "<path id='x' fill='context-fill'/>",
         "<path id='x' onclick='change()'/>",
         "<path id='x'/><animate attributeName='id'/>",
         "<foreignObject id='x'/>",
         "<path id='x'/><unknown/>",
         "<path id='x' xml:base='https://example.test/'/>",
         "<path id='x' fill='URL(#x)'/>",
-        "<path id='x' fill='url(&quot;#x&quot;)'/>",
-        "<path id='x' fill='url(#x) red'/>",
         "<path id='x' fill='url(#\\78)'/>",
         "<path id='x'/><use href='#%78'/>",
         "<path id='имя'/>",
@@ -77,6 +77,49 @@ fn incomplete_or_dynamic_scopes_retain_exact_identity() {
 }
 
 #[test]
+fn declarations_preserve_all_properties_order_and_literal_strings() {
+    let a = svg(
+        "<linearGradient id='x'/><rect style='fill:url(&quot;#x&quot;) red;opacity:.5;stroke-linecap:round;fill:blue!important'/>",
+    );
+    assert!(Identity::new(&a).local);
+    assert_eq!(
+        Identity::new(&a),
+        Identity::new(&a.replace("#x", "#y").replace("id='x'", "id='y'"))
+    );
+    for changed in [
+        a.replace(".5", ".8"),
+        a.replace("round", "square"),
+        a.replace("!important", ""),
+        a.replace(";fill:blue!important", ""),
+    ] {
+        assert_ne!(Identity::new(&a), Identity::new(&changed));
+    }
+    let literal = svg("<rect id='x' style='font-family:&quot;url(#x)&quot;'/>");
+    assert_ne!(
+        Identity::new(&literal),
+        Identity::new(&literal.replace("#x", "#y").replace("id='x'", "id='y'"))
+    );
+}
+
+#[test]
+fn scalar_inline_styles_keep_their_bytes_but_not_local_resource_names() {
+    let a = svg(
+        "<defs><filter id='x'/></defs><path style='fill:#397;stroke:none;stroke-width:2' filter='url(#x)'/>",
+    );
+    let b = a
+        .replace("id='x'", "id='other'")
+        .replace("url(#x)", "url(#other)");
+    assert!(Identity::new(&a).local);
+    assert_eq!(Identity::new(&a), Identity::new(&b));
+    for changed in [
+        a.replace("#397", "red"),
+        a.replace("stroke-width:2", "stroke-width:3"),
+    ] {
+        assert_ne!(Identity::new(&a), Identity::new(&changed));
+    }
+}
+
+#[test]
 fn fallback_and_local_keys_never_alias_even_with_the_same_bytes() {
     let local = Identity::new(&svg("<path id='x'/>"));
     let exact = Identity {
@@ -88,7 +131,7 @@ fn fallback_and_local_keys_never_alias_even_with_the_same_bytes() {
 }
 
 #[test]
-fn entity_spelling_does_not_break_attribute_ranges() {
+fn decoded_entities_preserve_local_links() {
     let a = svg("<path id='&#120;'/><use href='#x'/>");
     let b = svg("<path id='other'/><use href='#other'/>");
     assert_eq!(Identity::new(&a), Identity::new(&b));
@@ -97,7 +140,7 @@ fn entity_spelling_does_not_break_attribute_ranges() {
 }
 
 #[test]
-fn only_id_tokens_change_and_other_source_bytes_are_preserved() {
+fn local_links_preserve_other_attribute_and_text_values() {
     let a = svg("<path id='x' fill='  url(#x)  ' data-note='#x'>x</path>");
     let b = svg("<path id='y' fill='  url(#y)  ' data-note='#x'>x</path>");
     assert_eq!(Identity::new(&a), Identity::new(&b));

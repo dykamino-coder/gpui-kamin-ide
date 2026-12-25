@@ -9,17 +9,14 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { killProcessTree } from './app-server'
 import { acquireCodexHomeLock, CODEX_HOME_LOCK_FILE, CodexHomeBusyError, LOCK_STALE_MS } from './codex-home-lock'
-import {
-  CodexHost,
-  CodexHostRegistry,
-  CodexRestartPausedError,
-  CodexThreadBusyError,
-  type ThreadSink,
-} from './codex-host'
+import { CodexHost, CodexThreadBusyError } from './codex-host'
+import type { ThreadSink } from './codex-host-contracts'
+import { CodexHostRegistry } from './codex-host-registry'
+import { CodexRestartPausedError } from './codex-restart-history'
 import { CodexAgentSession } from './codex-session'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
 
-const sink = (): ThreadSink => ({ onNotification: () => undefined, onExit: () => undefined })
+const sink = (): ThreadSink => ({ onNotification: () => undefined, onGap: () => undefined, onExit: () => undefined })
 const thread = (id: string) => ({ thread: { id, model: 'gpt-5.5', cwd: '/w', path: null }, model: 'gpt-5.5' })
 
 afterEach(() => vi.useRealTimers())

@@ -5,8 +5,10 @@
 //! (Реальные иконки расширений — data-URL с хоста — фаза расширений.)
 
 pub use crate::ui::ext_row::ExtDesc;
+use crate::ui::focus_ring::FocusRing;
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
+use crate::ui::activate::Activate;
 use crate::ui::ext_row::{ext_row, group_header};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
@@ -42,7 +44,7 @@ pub fn extensions_panel(
     };
     let mut sorted: Vec<&ExtDesc> = exts.iter().collect();
     // `localeCompare` регистронезависим — байтовый `cmp` ставил «Zebra»
-    // перед «apple» (ревью ц.13)
+    // перед «apple»
     sorted.sort_by(|a, b| {
         a.display_name
             .to_lowercase()
@@ -71,6 +73,7 @@ pub fn extensions_panel(
             .child(
                 div()
                     .id("ext-install-vsix")
+                    .focus_ring("ext-install-vsix", 4.0, rgba(p.accent_primary))
                     // `.installBtn { letter-spacing: 0 }`
                     .letter_spacing(px(0.))
                     .flex()
@@ -89,7 +92,7 @@ pub fn extensions_panel(
                         move |s| s.bg(hb)
                     })
                     .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                    .on_press(move |_, cx| {
                         cx.stop_propagation();
                         let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
                     })
@@ -108,9 +111,7 @@ pub fn extensions_panel(
         .flex_col()
         .flex_1()
         .min_h(px(0.))
-        .overflow_y_scrollbar()
-        .px(px(m::SPACE_2))
-        .pb(px(m::SPACE_2));
+        .overflow_y_scrollbar();
     if sorted.is_empty() {
         list = list.child(
             div()

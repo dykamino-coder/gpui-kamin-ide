@@ -1,4 +1,4 @@
-//! BR-31: per-view delivery trail of the outbox. When host batches wait longer
+//! Per-view delivery trail of the outbox. When host batches wait longer
 //! than [`STALL`] with no page pull, one `[outbox]` line tells which step was
 //! the last to happen after they arrived: the pull was not requested
 //! (`mark`), not sent to the page (`dispatch`), or sent but never fetched

@@ -1,52 +1,31 @@
 import type { JSX } from 'preact'
-import { useEffect, useRef } from 'preact/hooks'
-import { useSignal } from '@preact/signals'
+import { useEffect, useState } from 'preact/hooks'
+import { signal } from '@preact/signals'
+import { createPortal } from 'preact/compat'
+import { answerConfirm, confirmRequest } from '../../signals/confirm'
 import { ConfirmModal } from './ConfirmModal'
 
-// Owns the imperative confirm-modal state and exposes `window.__showConfirmModal`
-// for call sites across the app. Extracted from App.tsx so each decomposed root
-// (sidebar / chat iframe) can mount it independently.
-export function ConfirmModalHost(): JSX.Element {
-  const confirmModal = useSignal<{
-    isOpen: boolean
-    title: string
-    bodyHtml: string
-    confirmLabel: string
-    isDanger: boolean
-    onConfirm: () => void
-  }>({ isOpen: false, title: '', bodyHtml: '', confirmLabel: 'Delete', isDanger: true, onConfirm: () => {} })
+/** The web client shows several roots in one page, each with a host: one is enough. */
+const hosts = signal<readonly symbol[]>([])
 
-  const showConfirmRef = useRef<(opts: {
-    title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean
-  }) => Promise<boolean>>(() => Promise.resolve(false))
-
+/** Shows the question of signals/confirm.ts over the whole page: the root it is
+ *  mounted in may be hidden behind another one. */
+export function ConfirmModalHost(): JSX.Element | null {
+  const [host] = useState(() => Symbol('confirm'))
   useEffect(() => {
-    showConfirmRef.current = (opts) =>
-      new Promise<boolean>((resolve) => {
-        confirmModal.value = {
-          isOpen: true,
-          title: opts.title,
-          bodyHtml: opts.bodyHtml,
-          confirmLabel: opts.confirmLabel ?? 'Delete',
-          isDanger: opts.isDanger ?? true,
-          onConfirm: () => {
-            confirmModal.value = { ...confirmModal.value, isOpen: false }
-            resolve(true)
-          },
-        }
-      })
-    ;(window as any).__showConfirmModal = showConfirmRef.current
+    hosts.value = [...hosts.peek(), host]
+    return () => {
+      hosts.value = hosts.peek().filter(one => one !== host)
+      if (!hosts.peek().length) answerConfirm(false)
+    }
   }, [])
-
-  return (
-    <ConfirmModal
-      isOpen={confirmModal.value.isOpen}
-      title={confirmModal.value.title}
-      bodyHtml={confirmModal.value.bodyHtml}
-      confirmLabel={confirmModal.value.confirmLabel}
-      isDanger={confirmModal.value.isDanger}
-      onConfirm={confirmModal.value.onConfirm}
-      onCancel={() => { confirmModal.value = { ...confirmModal.value, isOpen: false } }}
-    />
-  )
+  const request = confirmRequest.value
+  if (!request || hosts.value[0] !== host) return null
+  return createPortal(<ConfirmModal
+    title={request.title}
+    text={request.text}
+    confirmLabel={request.confirmLabel}
+    onConfirm={() => answerConfirm(true)}
+    onCancel={() => answerConfirm(false)}
+  />, document.body) as JSX.Element
 }

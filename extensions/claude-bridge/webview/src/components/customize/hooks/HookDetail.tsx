@@ -2,11 +2,15 @@
 // (Sprint 5 / Stage E1).
 
 import type { JSX } from 'preact'
+import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
+import { HookEventSupport } from './HookEventSupport'
+import { eventDescription, matchDescription } from './hook-display'
 import { EventChip, TypeChip, HostChip, SourceChip, resolveDisplayHost } from './HookChips'
 
 export interface FlatHookHandler {
   type: string
   command?: string
+  args?: string[]
   prompt?: string
   url?: string
   host?: string
@@ -16,6 +20,8 @@ export interface FlatHookHandler {
 }
 
 export interface FlatHook {
+  id?: string
+  effectiveHost?: 'local' | 'server' | 'http'
   event: string
   matcherIdx: number
   matcher?: string
@@ -34,11 +40,19 @@ interface Props {
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }): JSX.Element {
   return (
-    <div style="display:grid;grid-template-columns:160px 1fr;gap:var(--space-3);align-items:baseline">
+    <div style="display:grid;grid-template-columns:minmax(80px, 30%) minmax(0,1fr);gap:var(--space-3);align-items:baseline">
       <span style="font-size:var(--fs-sm);color:var(--text-secondary);font-weight:600">{label}</span>
-      <span style={`font-size:var(--fs-base);color:var(--text-primary)${mono ? ';font-family:var(--font-mono);word-break:break-all' : ''}`}>{value}</span>
+      <span style={`overflow-wrap:anywhere;font-size:var(--fs-base);color:var(--text-primary)${mono ? ';font-family:var(--font-mono);word-break:break-all' : ''}`}>{value}</span>
     </div>
   )
+}
+
+/** Why Edit and Delete are off, and where the hook can be changed. */
+function readOnlyReason(source: FlatHook['source']): string {
+  if (source.kind === 'plugin') return 'Read-only: this hook comes from a plugin. Edit its source file or uninstall the plugin.'
+  if (source.kind === 'project') return 'Read-only: this hook comes from the project. Edit its source file.'
+  if (source.kind === 'user') return 'Read-only: this hook is not in the user settings loaded here.'
+  return 'Read-only: this hook comes with Bridge.'
 }
 
 export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDelete }: Props): JSX.Element {
@@ -46,7 +60,7 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
   const summary = handler.command || handler.prompt || handler.url || '(no body)'
   const sourceLabel = fh.source.pluginId ? `Plugin: ${fh.source.pluginId}`
     : fh.source.projectPath ? `Project: ${fh.source.projectPath}`
-    : fh.source.kind === 'user' ? 'User-global (~/.claude/settings.json)'
+    : fh.source.kind === 'user' ? 'User-global (~/.kbridge/settings.json)'
     : fh.source.kind === 'bridge' ? 'Bridge built-in'
     : fh.source.kind === 'library' ? 'Library template'
     : fh.source.kind
@@ -55,17 +69,19 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
     <div style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-4) var(--space-5);height:100%;overflow-y:auto">
       <header style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
         <EventChip event={fh.event} />
-        {fh.matcher && <span style="font-size:var(--fs-xs);padding:1px 8px;border-radius:999px;background:var(--tint-yellow-medium);color:var(--accent-yellow);font-family:var(--font-mono)">{fh.matcher}</span>}
         <TypeChip type={handler.type} />
-        <HostChip host={resolveDisplayHost(fh.event, fh.matcher, handler) as any} />
+        <HostChip host={fh.effectiveHost ?? resolveDisplayHost(fh.event, fh.matcher, handler)} />
         <SourceChip source={fh.source} />
       </header>
 
+      <Field label="When" value={eventDescription(fh.event)} />
+      <Field label="Applies to" value={matchDescription(fh.event, fh.matcher)} />
+      {fh.matcher && <Field label="Matcher" value={fh.matcher} mono />}
       <Field label="Source" value={sourceLabel} mono />
       {handler.shell && handler.type === 'command' && <Field label="Shell" value={handler.shell} />}
       <Field label="Timeout" value={`${handler.timeout ?? 600}s`} />
       {handler.if && <Field label="If condition" value={handler.if} mono />}
-      {handler.host && handler.type === 'command' && <Field label="Where runs" value={handler.host} />}
+      {handler.host && handler.type === 'command' && <Field label="Configured host" value={handler.host} />}
 
       <div>
         <div style="font-size:var(--fs-sm);color:var(--text-secondary);font-weight:600;margin-bottom:6px">
@@ -79,17 +95,31 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
         ">{summary}</pre>
       </div>
 
+      {handler.type === 'command' && !!handler.args?.length && (
+        <Field label="Arguments" value={JSON.stringify(handler.args)} mono />
+      )}
+      {isHookEvent(fh.event) && (
+        <div style="font-size:var(--fs-sm);color:var(--text-secondary)">
+          <h4 style="margin:0 0 6px">Event support</h4>
+          <HookEventSupport cells={hookSupportRow(fh.event)} />
+        </div>
+      )}
+
+      {!editable && (
+        <div data-hook-read-only style="font-size:var(--fs-sm);color:var(--text-secondary);line-height:var(--lh-base)">
+          <i class="fas fa-lock" style="margin-right:6px" />{readOnlyReason(fh.source)}
+        </div>
+      )}
+
       <div style="display:flex;gap:var(--space-2)">
         <button type="button" onClick={onToggleTest} style={`padding:8px 16px;background:${showTest ? 'var(--accent-yellow)' : 'var(--bg-surface)'};color:${showTest ? 'var(--bg-mantle)' : 'var(--accent-yellow)'};border:none;border-radius:var(--radius-sm);cursor:pointer;font-weight:600`}>
           <i class={`fas ${showTest ? 'fa-chevron-up' : 'fa-play'}`} /> {showTest ? 'Hide test' : 'Test'}
         </button>
         <button type="button" onClick={onEdit} disabled={!editable}
-          data-tooltip={editable ? '' : 'Read-only — comes from plugin/project. Edit the source file directly.'}
           style={`padding:8px 16px;background:${editable ? 'var(--accent-primary)' : 'var(--bg-surface)'};color:${editable ? 'var(--bg-mantle)' : 'var(--text-disabled)'};border:none;border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
           <i class="fas fa-pen" /> Edit
         </button>
         <button type="button" onClick={onDelete} disabled={!editable}
-          data-tooltip={editable ? '' : 'Plugin/project hook — uninstall the plugin or edit its source file to remove.'}
           style={`margin-left:auto;padding:8px 16px;background:transparent;color:${editable ? 'var(--accent-red)' : 'var(--text-disabled)'};border:1px solid ${editable ? 'var(--accent-red)' : 'var(--bg-surface)'};border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
           <i class="fas fa-trash" /> Delete
         </button>

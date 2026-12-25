@@ -11,6 +11,7 @@ import { WorkspaceAuth, serverTokenResolver, type WorkspaceAuthPolicy } from './
 import { createBrowserEnvironment } from './browser-environment.js'
 import { withBrowserServer } from './browser-server.js'
 import { loadCredentials, resetCredentials, SESSION_FILE } from './credentials.js'
+import { invalidateFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { WorkspaceFiles } from './files.js'
 import { WorkspacePreview } from './preview.js'
 import { createSharedBackend } from './runtime.js'
@@ -114,7 +115,7 @@ export async function startHeadlessWorkspace(options: HeadlessWorkspaceOptions):
   try {
     const shell = withWorkspaceShell(backend, path.join(storage, 'workspace-shell.json'))
     files = new WorkspaceFiles(browser.wrap(withBrowserServer(shell, { serverUrl, token })), {
-      root,
+      root, onMutation: invalidateFileCache,
       onWatchError: options.onWatchError ?? (() => { process.stderr.write('Bridge workspace file watch failed.\n') }),
     })
     terminals = new TerminalWorkspaceBackend(files, root)

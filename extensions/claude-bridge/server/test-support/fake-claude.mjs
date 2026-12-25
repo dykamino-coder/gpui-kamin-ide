@@ -75,16 +75,21 @@ const emit = (...entries) => {
       )
 }
 const screen = (text) =>
-  process.stdout.write(stream ? '' : `\x1b[2J\x1b[H[FAKE CLAUDE - ${conversation}]\r\n${text}\r\n\u276f `)
-const settings = fs.existsSync('.claude/settings.json')
-  ? JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'))
-  : {}
-// Bridge passes its hooks (status relay included) in a --settings file.
+  process.stdout.write(
+    stream
+      ? ''
+      : process.env.BRIDGE_FAKE_CLI_INPUT_RECORDING === 'claude-w19'
+        ? '\x1b[?1049h' +
+          JSON.parse(
+            fs.readFileSync(new URL('../src/core/pty/__fixtures__/claude-w19-startup.json', import.meta.url), 'utf8'),
+          ).join('')
+        : `\x1b[2J\x1b[H[FAKE CLAUDE - ${conversation}]\r\n${text}\r\n\u276f `,
+  )
+// Like the CLI: --settings (Bridge's own hooks) is read once, the chat's settings
+// file (the client's hooks) again after a change, and every hook of both runs.
+const hooksOf = (file) => (fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')).hooks ?? {}) : {})
 const settingsArg = args.indexOf('--settings')
-if (settingsArg >= 0 && fs.existsSync(args[settingsArg + 1] ?? '')) {
-  const extra = JSON.parse(fs.readFileSync(args[settingsArg + 1], 'utf8'))
-  settings.hooks = { ...(settings.hooks ?? {}), ...(extra.hooks ?? {}) }
-}
+const flagHooks = settingsArg >= 0 ? hooksOf(args[settingsArg + 1] ?? '') : {}
 const mcp = fs.existsSync('.mcp.json')
   ? JSON.parse(fs.readFileSync('.mcp.json', 'utf8')).mcpServers['user-tools']
   : undefined
@@ -116,7 +121,7 @@ async function localPost(url, body, headers = {}) {
   return JSON.parse(text)
 }
 async function hook(event, extra = {}) {
-  for (const matcher of settings.hooks?.[event] ?? []) {
+  for (const matcher of [...(flagHooks[event] ?? []), ...(hooksOf('.claude/settings.json')[event] ?? [])]) {
     for (const h of matcher.hooks ?? []) {
       const relay = (h.args ?? []).join(' ').match(/http:\/\/127\.0\.0\.1:\d+\/api\/hooks\/[^"\s]+/)
       if (relay)
@@ -320,12 +325,12 @@ async function execute(command) {
     case '/fake-note': {
       // A synthetic fact the answer carries (user input itself is never captured).
       const row = rec.assistant([{ type: 'text', text: `noted: ${parameter ?? ''}` }])
-      if (permissionReceipts) {
-        // Native resume repair keeps provider message IDs with the msg_ prefix.
-        row.message.id = 'msg_' + row.uuid
-        row.timestamp = new Date().toISOString()
-        row.message.stop_reason = 'end_turn'
-      }
+      // A finished answer as the real CLI records it: native resume repair
+      // keeps provider message IDs with the msg_ prefix and a stop reason, so
+      // the note survives when this session is resumed later.
+      row.message.id = 'msg_' + row.uuid
+      row.message.stop_reason = 'end_turn'
+      if (permissionReceipts) row.timestamp = new Date().toISOString()
       emit(row)
       break
     }

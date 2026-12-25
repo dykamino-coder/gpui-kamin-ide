@@ -13,8 +13,8 @@
 // covered by the tree reading on demand and the index rescanning on gaps.
 
 import * as nodeFs from "node:fs"
-import { join as joinPath } from "node:path"
-import { watch as chokidarWatch, type FSWatcher } from "chokidar"
+import { join as joinPath, relative } from "node:path"
+import type { FSWatcher } from "chokidar"
 import { isProfileSizedRoot } from "./profile-root.js"
 
 export interface FsEvent {
@@ -26,74 +26,50 @@ export interface FsEvent {
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
 const STABILITY_MS = 100               // Only emit ADD after the file has stopped growing.
 const POLL_FALLBACK_INTERVAL_MS = 200  // Network drives only — chokidar handles local with native events.
-const IGNORE_PATTERNS = [
-  /(^|[\\/])\../,         // dotfiles + dot-folders (.git, .vscode, …)
-  /[\\/]node_modules[\\/]/,
-  /[\\/]dist[\\/]/,
-  /[\\/]out[\\/]/,
-  /[\\/]\.kaminide-index[\\/]/,
-  // Opening a user-profile root drags in the whole Windows profile: AppData
-  // alone is hundreds of thousands of entries, and `Start Menu` / `Recent`
-  // are ACL-protected, so chokidar fires an endless EPERM storm that
-  // saturates the libuv pool — fs-RPC and extension activation then starve
-  // for minutes (observed: claude-bridge stuck `idle`, panels never resolved).
-  /[\\/](AppData|Application Data|Local Settings)[\\/]/i,
-  /[\\/](OneDrive|Dropbox|Google Drive)[\\/]/i,
-  /[\\/](Start Menu|Recent|SendTo|Templates|NetHood|PrintHood|Cookies)([\\/]|$)/i,
-  /[\\/]\$Recycle\.Bin([\\/]|$)/i,
-  /[\\/](Windows|Program Files( \(x86\))?|ProgramData)[\\/]/i,
-  /[\\/]NTUSER\.DAT/i,
-  /[\\/](target|build|__pycache__)[\\/]/,
+// Match from the chosen project down. An ancestor such as .codex or
+// OneDrive must not disable every notification for an explicitly opened repo.
+const SKIP = [
+  /(^|[\\/])\./,
+  /(^|[\\/])(node_modules|dist|out|target|build|__pycache__)([\\/]|$)/,
+  /(^|[\\/])(AppData|Application Data|Local Settings|OneDrive|Dropbox|Google Drive)([\\/]|$)/i,
+  /(^|[\\/])(Start Menu|Recent|SendTo|Templates|NetHood|PrintHood|Cookies|\$Recycle\.Bin)([\\/]|$)/i,
+  /(^|[\\/])(Windows|Program Files( \(x86\))?|ProgramData)([\\/]|$)/i,
+  /(^|[\\/])NTUSER\.DAT/i,
 ]
 
-/** Levels below the root watched when the root is profile-sized. A real
- *  project keeps chokidar's unlimited default; a home / drive root is capped
- *  so we never enumerate an entire user profile. */
-const PROFILE_ROOT_DEPTH = 4
-
-// `C:`, `%USERPROFILE%`, `C:\Users\<name>` — общий детект в profile-root.ts.
+function ignored(name: string): boolean {
+  return SKIP.some(re => re.test(name))
+}
 
 interface ActiveWatch {
-  watcher: FSWatcher | nodeFs.FSWatcher
+  watcher?: FSWatcher | nodeFs.FSWatcher
+  timer?: NodeJS.Timeout
   root: string
+  retries: number
 }
 
 type SinkFn = (batch: FsEvent[]) => void
-
 let active: ActiveWatch | null = null
-
-// Рестарт вотчера после ФАТАЛЬНОЙ ошибки (не пер-файловой EPERM/EACCES/ENOENT):
-// умерший вотчер раньше оставлял дерево молча протухшим навсегда (ревью).
-// Один отложенный рестарт за раз; окно 5с гасит крэш-луп на системной причине
-// (ENOSPC-класс), счётчик ограничивает попытки на один и тот же корень.
 const WATCHER_RESTART_DELAY_MS = 5000
 const WATCHER_RESTART_MAX = 5
-let restartTimer: ReturnType<typeof setTimeout> | null = null
-let restartCount = 0
-let restartRoot: string | null = null
 
-function scheduleWatcherRestart(root: string): void {
-  if (restartRoot !== root) { restartRoot = root; restartCount = 0 }
-  if (restartTimer) return
-  if (restartCount >= WATCHER_RESTART_MAX) {
-    // Give-up: НЕ оставлять `active` указывать на мёртвый хэндл — иначе
-    // watchWorkspace(root) навсегда no-op (idempotency guard) и дерево молча
-    // протухает; после сброса переоткрытие папки поднимет живой вотчер.
-    console.error(`[watch] вотчер ${root} не пережил ${WATCHER_RESTART_MAX} перезапусков — слежение снято, дерево обновится при переоткрытии папки`)
+function onWatchError(owner: ActiveWatch, err: unknown): void {
+  if (active !== owner || owner.timer) return
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  if (owner.watcher && (code === "EPERM" || code === "EACCES" || code === "ENOENT")) return
+  console.warn("fs/watcher error:", err)
+  if (owner.retries >= WATCHER_RESTART_MAX) {
     stopWorkspaceWatch()
     return
   }
-  restartCount++
-  console.warn(`[watch] перезапуск вотчера ${root} через ${WATCHER_RESTART_DELAY_MS}мс (попытка ${restartCount}/${WATCHER_RESTART_MAX})`)
-  restartTimer = setTimeout(() => {
-    restartTimer = null
-    // Актуален только если этот корень всё ещё наблюдаемый (watchWorkspace
-    // мог смениться на другой — тогда его вотчер уже живой).
-    if (active?.root !== root) return
+  owner.timer = setTimeout(() => {
+    if (active !== owner) return
     stopWorkspaceWatch()
-    watchWorkspace(root)
+    startWatch(owner.root, 0, owner.retries + 1)
   }, WATCHER_RESTART_DELAY_MS)
+  owner.timer.unref()
 }
+
 let pending: FsEvent[] = []
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 let rendererSink: SinkFn | null = null
@@ -123,52 +99,56 @@ export function addEventSink(fn: SinkFn): () => void {
 
 /** Start watching `root`. Replaces any existing watcher. Idempotent —
  *  calling with the same root no-ops. */
-export function watchWorkspace(root: string): void {
+export function watchWorkspace(root: string, delayMs = 0): void {
   if (active?.root === root) return
   stopWorkspaceWatch()
-  // Корень размером с профиль пользователя НЕ watch-им вовсе: даже с
-  // `ignoreInitial` и глубиной 4 chokidar обходит дерево, чтобы расставить
-  // наблюдатели, и это непрерывная CPU-работа в процессе хоста — за ней
-  // вставали ВСЕ его ответы (замер: 16 пауз цикла по 400-670 мс; «0 active»,
-  // «панелей нет», переключение сессии с задержкой). Дерево и так читается по
-  // запросу, а индекс переобходится при смене папки.
-  if (isProfileSizedRoot(root)) {
-    console.error(`[watch] пропуск профильного корня ${root} — слежение не ставим`)
-    return
+  if (!isProfileSizedRoot(root)) startWatch(root, delayMs, 0)
+}
+
+function startWatch(root: string, delayMs: number, retries: number): void {
+  const owner: ActiveWatch = { root, retries }
+  active = owner
+  const start = (): void => {
+    delete owner.timer
+    if (active === owner) void attach(owner).catch((err: unknown) => { onWatchError(owner, err) })
   }
+  if (delayMs === 0) start()
+  else {
+    owner.timer = setTimeout(start, delayMs)
+    owner.timer.unref()
+  }
+}
+
+async function attach(owner: ActiveWatch): Promise<void> {
+  const { root } = owner
   if (process.platform === "win32" && process.env.KAMIN_WATCHER !== "chokidar") {
-    active = { watcher: watchRecursiveWin(root), root }
+    owner.watcher = watchRecursiveWin(owner)
     return
   }
-  const watcher = chokidarWatch(root, {
+  const { watch } = await import("chokidar")
+  if (active !== owner) return
+  const watcher = watch(root, {
     ignoreInitial: true,
-    ignored: IGNORE_PATTERNS,
+    ignored: (file) => ignored(relative(root, file)),
     awaitWriteFinish: { stabilityThreshold: STABILITY_MS, pollInterval: 50 },
     interval: POLL_FALLBACK_INTERVAL_MS,
-    // Junctions inside a profile would be re-enumerated forever.
     followSymlinks: false,
-    ...(isProfileSizedRoot(root) ? { depth: PROFILE_ROOT_DEPTH } : {}),
   })
-  watcher.on("add",       (p) => { enqueue({ kind: "add",       path: p }) })
-  watcher.on("change",    (p) => { enqueue({ kind: "change",    path: p }) })
-  watcher.on("unlink",    (p) => { enqueue({ kind: "unlink",    path: p }) })
-  watcher.on("addDir",    (p) => { enqueue({ kind: "addDir",    path: p }) })
-  watcher.on("unlinkDir", (p) => { enqueue({ kind: "unlinkDir", path: p }) })
-  // ACL-protected paths raise EPERM/EACCES per entry; logging each one is
-  // itself a load source (every warn crosses the log pipeline).
-  watcher.on("error", (err: unknown) => {
-    const code = (err as { code?: string } | null)?.code
-    if (code === "EPERM" || code === "EACCES" || code === "ENOENT") return
-    console.warn("fs/watcher error:", err)
-    scheduleWatcherRestart(root)
-  })
-  active = { watcher, root }
+  owner.watcher = watcher
+  for (const kind of ["add", "change", "unlink", "addDir", "unlinkDir"] as const) {
+    watcher.on(kind, (path: string) => {
+      if (active === owner) enqueue({ kind, path })
+    })
+  }
+  watcher.on("error", (err: unknown) => { onWatchError(owner, err) })
 }
 
 export function stopWorkspaceWatch(): void {
-  if (!active) return
-  void active.watcher.close()
+  const old = active
+  if (!old) return
   active = null
+  clearTimeout(old.timer)
+  void old.watcher?.close()
   pending = []
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
 }
@@ -177,11 +157,11 @@ export function stopWorkspaceWatch(): void {
  *  восстанавливаем stat'ом: rename+существует → add/addDir, rename+нет →
  *  unlink (+unlinkDir — из события не отличить, потребители дешёво терпят
  *  оба), change по файлу → change. Игноры — те же паттерны, вручную. */
-function watchRecursiveWin(root: string): nodeFs.FSWatcher {
+function watchRecursiveWin(owner: ActiveWatch): nodeFs.FSWatcher {
+  const { root } = owner
   const w = nodeFs.watch(root, { recursive: true }, (eventType, filename) => {
-    if (!filename) return
+    if (!filename || active !== owner || ignored(filename)) return
     const full = joinPath(root, filename)
-    if (IGNORE_PATTERNS.some((re) => re.test(full))) return
     let st: nodeFs.Stats | null = null
     try { st = nodeFs.statSync(full) } catch { /* удалён */ }
     if (eventType === "rename") {
@@ -194,12 +174,7 @@ function watchRecursiveWin(root: string): nodeFs.FSWatcher {
     }
     if (st && !st.isDirectory()) enqueue({ kind: "change", path: full })
   })
-  w.on("error", (err: unknown) => {
-    const code = (err as { code?: string } | null)?.code
-    if (code === "EPERM" || code === "EACCES" || code === "ENOENT") return
-    console.warn("fs/watcher error:", err)
-    scheduleWatcherRestart(root)
-  })
+  w.on("error", (err: unknown) => { onWatchError(owner, err) })
   return w
 }
 

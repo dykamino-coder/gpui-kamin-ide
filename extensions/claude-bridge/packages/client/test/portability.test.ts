@@ -1,0 +1,62 @@
+// The library and its examples run in any JavaScript runtime: they bundle for
+// the browser platform (no Node built-in imported anywhere) and type-check with
+// neither Node nor DOM types (no runtime global beyond runtime.d.ts).
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, it } from 'vitest'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const packages = path.resolve(root, '..')
+// The runner of this suite (the extension) provides the tools; the package has
+// no dependencies of its own.
+const runner = createRequire(path.join(packages, '..', 'extension', 'package.json'))
+const { build } = runner('esbuild') as typeof import('esbuild')
+const ts = runner('typescript') as typeof import('typescript')
+
+it('bundles the entry and both examples for the browser without a Node built-in', async () => {
+  const result = await build({
+    entryPoints: ['index.ts', 'examples/browser.ts', 'examples/headless.ts'].map((file) => path.join(root, file)),
+    bundle: true,
+    write: false,
+    outdir: 'out',
+    format: 'esm',
+    platform: 'browser',
+    logLevel: 'silent',
+    metafile: true,
+    plugins: [
+      {
+        name: 'bridge-packages',
+        setup(builder) {
+          builder.onResolve({ filter: /^@kamin\/bridge-client$/ }, () => ({ path: path.join(root, 'index.ts') }))
+          builder.onResolve({ filter: /^@kamin\/bridge-submissions$/ }, () => ({
+            path: path.join(packages, 'submission-contract', 'index.ts'),
+          }))
+        },
+      },
+    ],
+  })
+  expect(result.errors).toEqual([])
+  const inputs = Object.keys(result.metafile!.inputs)
+  // Only the two packages: nothing of an app, nothing from node_modules.
+  expect(inputs.filter((file) => !/(^|\/)packages\/(client|submission-contract)\//.test(file))).toEqual([])
+  const entry = result.outputFiles.find((file) => file.path.endsWith(`${path.sep}index.js`))!
+  // Unminified, comments kept: the session, its replies and waits (API 4), the
+  // submission contract it checks every sent and received submission frame with
+  // (about 8 kB of it), and the message assembler with the transcript order rules
+  // it joins a several-record answer by (about 10 kB, API 7), and the rule that
+  // stops starting an engine that ends at its start (about 2 kB). The rule that tells
+  // Claude's notes from its reasoning is about 1 kB.
+  expect(entry.text.length).toBeLessThan(118_500)
+}, 30_000)
+
+it('type-checks with neither Node nor DOM types', () => {
+  const file = path.join(root, 'tsconfig.json')
+  const config = ts.readConfigFile(file, (name) => ts.sys.readFile(name))
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root)
+  const program = ts.createProgram(parsed.fileNames, parsed.options)
+  const problems = ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+  expect(problems).toEqual([])
+}, 60_000)

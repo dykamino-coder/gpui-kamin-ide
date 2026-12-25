@@ -5,7 +5,6 @@
   padding: 8px 16px;
   cursor: pointer;
   transition: background 0.15s;
-  border-left: 2px solid transparent;
 }
 
 .item:hover {
@@ -14,7 +13,6 @@
 
 .active {
   background: var(--bg-mantle);
-  border-left-color: var(--accent-primary);
 }
 
 .icon {
@@ -36,7 +34,7 @@
 }
 
 .name {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -44,7 +42,7 @@
 }
 
 .desc {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-disabled);
   overflow: hidden;
   text-overflow: ellipsis;

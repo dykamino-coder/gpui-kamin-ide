@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use std::panic::Location;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-/// Version of the journal's shape and codes for protocol readers.
-pub const SCHEMA: u32 = 1;
+/// Version of the journal's shape and codes for protocol readers. 2: the
+/// rebuild ledger by draw and frame geometry; `sticky.geometry` is no cause.
+pub const SCHEMA: u32 = 2;
 /// Causes kept between two takes; later ones are only counted.
 const CAUSES: usize = 512;
 /// Examples kept per cache miss reason between two takes.
@@ -49,6 +50,8 @@ impl Drop for Subscription {
     fn drop(&mut self) {
         if READERS.fetch_sub(1, Relaxed) == 1 {
             take();
+            rebuild::clear();
+            take_geometry();
             crate::resources::css_images::forget_why();
         }
     }
@@ -122,6 +125,10 @@ pub struct Journal {
     /// Causes past the bound, not kept.
     pub dropped: u64,
     pub caches: BTreeMap<&'static str, CacheStats>,
+    pub scroll_animation_frames: u64,
+    pub scroll_animation_builds: u64,
+    pub window_frames: u64,
+    pub window_document_builds: u64,
 }
 
 impl Journal {
@@ -130,13 +137,27 @@ impl Journal {
             causes: Vec::new(),
             dropped: 0,
             caches: BTreeMap::new(),
+            scroll_animation_frames: 0,
+            scroll_animation_builds: 0,
+            window_frames: 0,
+            window_document_builds: 0,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.causes.is_empty() && self.dropped == 0 && self.caches.is_empty()
+        self.causes.is_empty()
+            && self.dropped == 0
+            && self.caches.is_empty()
+            && self.scroll_animation_frames == 0
+            && self.window_frames == 0
+            && self.window_document_builds == 0
     }
 }
+
+mod frames;
+mod geometry;
+mod rebuild;
+pub use {frames::*, geometry::*, rebuild::*};
 
 fn with(f: impl FnOnce(&mut Journal)) {
     f(&mut JOURNAL.lock());
@@ -157,13 +178,16 @@ pub fn note_at(
     detail: impl FnOnce() -> String,
 ) {
     if enabled() && kept_here() {
-        let cause = Cause {
-            code,
-            detail: detail(),
-            site,
-        };
+        // A refused replay is the ledger's reason for a built draw.
+        code.starts_with("frame_miss.")
+            .then(|| rebuild::frame_miss(code));
+        // Past the bound only the count grows: no detail is formatted.
         with(|j| match j.causes.len() < CAUSES {
-            true => j.causes.push(cause),
+            true => j.causes.push(Cause {
+                code,
+                detail: detail(),
+                site,
+            }),
             false => j.dropped += 1,
         });
     }

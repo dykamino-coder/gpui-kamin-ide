@@ -1,57 +1,71 @@
 // Repeatable latency bench of the client-side MCP tools (Read/Write/Edit/Glob/
 // Grep/Bash/PowerShell) against the bare primitive each one wraps. Run with
-// `node bench/run-tool-latency.mjs [--out <dir>] [--runs N] [--tree <dir>]`.
+// `node bench/run-tool-latency.mjs [--out <dir>] [--runs N] [--tree <dir>] [--big-tree <dir>]`.
 // It measures only the extension host part of a call (handler entry → result);
-// the Bridge transport is measured separately by `bench/mcp-roundtrip.mjs`.
+// transport and browser rendering are outside this measurement.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { readFile, writeFile, editFile, globSearch, grepSearch } from '../src/main/mcp/tools/file-system'
-import { bashExecute, powerShellExecute } from '../src/main/mcp/tools/shell'
-import { findBashExecutable, findPowerShellExecutable } from '../src/main/utils/command-runtime'
-import { listEnabledPluginBinDirs } from '../src/main/plugin-helpers'
-import { resetRipgrepPathForTests } from '../src/main/mcp/tools/ripgrep-path'
-import { prewarmShellTools } from '../src/main/mcp/tools/shell-prewarm'
+import { readFile, writeFile, editFile, globSearch, grepSearch } from '@kamin/bridge-host/main/mcp/tools/file-system'
+import { bashExecute, powerShellExecute } from '@kamin/bridge-host/main/mcp/tools/shell'
+import { findBashExecutable, findPowerShellExecutable } from '@kamin/bridge-host/main/utils/command-runtime'
+import { listEnabledPluginBinDirs } from '@kamin/bridge-host/main/plugins/enabled'
+import { resetRipgrepPathForTests } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { getOrCreateSnapshot } from '@kamin/bridge-host/main/mcp/tools/shell-snapshot'
+import { prewarmShellTools } from '@kamin/bridge-host/main/mcp/tools/shell-prewarm'
 
-type Row = { tool: string; op: string; runs: number; p50: number; p95: number; first: number; note?: string }
+type Row = { tool: string; op: string; runs: number; p50: number | null; p95: number | null; first: number; note?: string }
 const rows: Row[] = []
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(name)
-  return i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : fallback
+  if (i < 0) return fallback
+  const value = process.argv[i + 1]
+  if (!value || value.startsWith('--')) throw new Error('Missing value for ' + name)
+  return value
 }
 const RUNS = Number(arg('--runs', '15'))
-const OUT = arg('--out', path.join(os.tmpdir(), 'kamin-tool-bench'))
+if (!Number.isSafeInteger(RUNS) || RUNS < 1) throw new Error('--runs must be a positive integer')
+const OUT = path.resolve(arg('--out', path.join(os.tmpdir(), 'kamin-tool-bench')))
 const TREE = path.resolve(arg('--tree', path.join(__dirname, '..', 'src')))
 const BIG_TREE = path.resolve(arg('--big-tree', path.join(__dirname, '..', '..', '..', '..')))
 const RG_DIR = process.env.BENCH_RG_DIR
 
 function pct(values: number[], p: number): number {
   const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))]!
+  return sorted[Math.ceil((p / 100) * sorted.length) - 1]!
 }
 
-async function measure(tool: string, op: string, fn: () => Promise<unknown>, runs = RUNS, note?: string): Promise<unknown> {
+async function measure(tool: string, op: string, fn: () => Promise<unknown>, samples: number | 'once' = RUNS, note?: string): Promise<unknown> {
+  const runs = samples === 'once' ? 1 : process.argv.includes('--runs') ? RUNS : samples
   let last: unknown
   const times: number[] = []
   for (let i = 0; i < runs; i++) {
     const t = performance.now()
     last = await fn()
     times.push(performance.now() - t)
+    if (last && typeof last === 'object' && (('isError' in last && last.isError) ||
+      ('exitCode' in last && last.exitCode !== 0))) {
+      throw new Error([tool, op, 'failed on run', i + 1, text(last).slice(0, 180)].join(' '))
+    }
   }
-  rows.push({ tool, op, runs, first: times[0]!, p50: pct(times.slice(1).length ? times.slice(1) : times, 50), p95: pct(times, 95), note })
+  const warm = times.slice(1)
+  rows.push({ tool, op, runs, first: times[0]!, p50: warm.length ? pct(warm, 50) : null,
+    p95: warm.length ? pct(warm, 95) : null, note })
   return last
 }
 
-function run(bin: string, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<string> {
+function run(bin: string, args: string[], allowNoMatch = false): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env })
-    const out: Buffer[] = []
-    child.stdout.on('data', (c: Buffer) => out.push(c))
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    child.stdout.resume()
     child.on('error', reject)
-    child.on('close', () => resolve(Buffer.concat(out).toString('utf8')))
+    child.on('close', (code, signal) => {
+      if (code === 0 || (allowNoMatch && code === 1)) resolve()
+      else reject(new Error(path.basename(bin) + ' exited with ' + (signal ?? code)))
+    })
   })
 }
 
@@ -63,9 +77,9 @@ function text(result: unknown): string {
 function fixtures(dir: string): Record<string, string> {
   fs.mkdirSync(dir, { recursive: true })
   const line = (i: number): string => `export const value${i} = computeSomething(${i}, 'текст', "quoted") // ${'x'.repeat(40)}\n`
-  const small = Array.from({ length: 60 }, (_, i) => line(i)).join('')
-  const medium = Array.from({ length: 2500 }, (_, i) => line(i)).join('')
-  const large = Array.from({ length: 50_000 }, (_, i) => line(i)).join('')
+  const small = Array.from({ length: 37 }, (_, i) => line(i)).join('')
+  const medium = Array.from({ length: 1800 }, (_, i) => line(i)).join('')
+  const large = Array.from({ length: 35_700 }, (_, i) => line(i)).join('')
   const files: Record<string, string> = {
     small: path.join(dir, 'small.ts'),
     medium: path.join(dir, 'medium.ts'),
@@ -96,8 +110,9 @@ async function main(): Promise<void> {
   await measure('baseline', 'fs.readFile 200 KB + split', async () => (await fs.promises.readFile(files.medium!, 'utf8')).split('\n'))
 
   // ── Write / Edit ──
-  await measure('Write', 'small 4 KB', () => writeFile({ file_path: files.write, content: fs.readFileSync(files.small!, 'utf8') }, ctx))
-  await measure('baseline', 'fs.writeFile 4 KB', () => fs.promises.writeFile(files.write!, fs.readFileSync(files.small!, 'utf8')))
+  const payload = fs.readFileSync(files.small!, 'utf8')
+  await measure('Write', 'small 4 KB', () => writeFile({ file_path: files.write, content: payload }, ctx))
+  await measure('baseline', 'fs.writeFile 4 KB', () => fs.promises.writeFile(files.write!, payload))
   let flip = false
   await measure('Edit', 'small file, unique line', () => {
     flip = !flip
@@ -130,25 +145,27 @@ async function main(): Promise<void> {
   }
   process.env.PATH = originalPath
   if (RG_DIR) {
-    const rg = path.join(RG_DIR, 'rg.exe')
-    await measure('baseline', 'rg -l direct, src', () => run(rg, ['--files-with-matches', '--', 'export function', TREE]), 7)
-    await measure('baseline', 'rg -l direct, repo', () => run(rg, ['--files-with-matches', '--', 'fn layout_block', BIG_TREE]), 3)
-    await measure('baseline', 'rg --files *.rs, repo', () => run(rg, ['--files', '--glob', '*.rs', BIG_TREE]), 5)
+    const rg = path.join(RG_DIR, process.platform === 'win32' ? 'rg.exe' : 'rg')
+    await measure('baseline', 'rg -l direct, src', () => run(rg, ['--files-with-matches', '--', 'export function', TREE], true), 7)
+    await measure('baseline', 'rg -l direct, repo', () => run(rg, ['--files-with-matches', '--', 'fn layout_block', BIG_TREE], true), 3)
+    await measure('baseline', 'rg --files *.rs, repo', () => run(rg, ['--files', '--glob', '*.rs', BIG_TREE], true), 5)
   }
 
   // ── Bash: breakdown then tool ──
+  await measure('Bash parts', 'findBashExecutable', () => findBashExecutable(), 5)
   const bash = await findBashExecutable()
-  await measure('Bash parts', 'findBashExecutable (where git)', () => findBashExecutable(), 5)
   await measure('Bash parts', 'listEnabledPluginBinDirs (per call)', () => listEnabledPluginBinDirs(), 10)
   await measure('Bash parts', 'snapshot capture bash -ilc', () => run(bash, ['-ilc', 'declare -p; declare -fp; alias -p']), 3)
-  if (process.env.BENCH_PREWARM === '1') await measure('Bash parts', 'prewarm at session connect (background)', () => prewarmShellTools(), 1)
+  if (process.env.BENCH_PREWARM === '1') await measure('Bash parts', 'prewarm at session connect (background)', prewarmShellTools, 'once')
   await measure('baseline', 'bash -c true (bare spawn)', () => run(bash, ['-c', 'true']))
-  await measure('Bash', 'echo hi (first = cold: lookup + snapshot)', () => bashExecute({ command: 'echo hi' }, ctx))
-  await measure('Bash', 'git status --short', () => bashExecute({ command: 'git status --short | head -5' }, ctx), 7)
-  const snap = path.join(os.tmpdir(), `ocb-shell-snapshot-${process.pid}.sh`)
-  if (fs.existsSync(snap)) {
+  await measure('Bash', 'echo hi', () => bashExecute({ command: 'echo hi' }, ctx))
+  await measure('Bash', 'git status --short', () => bashExecute({ command: "set -o pipefail; git status --short | sed -n '1,5p'" }, ctx), 7)
+  const snap = await getOrCreateSnapshot(bash)
+  if (snap) {
     const size = fs.statSync(snap).size
-    await measure('Bash parts', `bash -c "source snapshot (${Math.round(size / 1024)} KB); true"`, () => run(bash, ['-c', `source '${snap}' 2>/dev/null || true\ntrue`]))
+    const source = process.platform === 'win32' ? snap.replaceAll('\\', '/') : snap
+    await measure('Bash parts', `source snapshot (${Math.round(size / 1024)} KB)`,
+      () => run(bash, ['-c', 'source "$1"', 'bench', source]))
   }
   const jobrun = process.env.KAMIN_JOBRUN_EXE
   if (jobrun) await measure('Bash parts', 'kamin-jobrun bash -c true', () => run(jobrun, [bash, '-c', 'true']))
@@ -157,7 +174,7 @@ async function main(): Promise<void> {
   const pwsh = await findPowerShellExecutable()
   await measure('baseline', 'pwsh -NoProfile -Command 1 (bare)', () => run(pwsh, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '1']), 7)
   await measure('baseline', 'pwsh -Command 1 (with profile)', () => run(pwsh, ['-NoLogo', '-NonInteractive', '-Command', '1']), 7)
-  await measure('PowerShell', 'Write-Output hi (first = cold)', () => powerShellExecute({ command: 'Write-Output hi' }, ctx), 7)
+  await measure('PowerShell', 'Write-Output hi', () => powerShellExecute({ command: 'Write-Output hi' }, ctx), 7)
 
   // ── Quality probes (recorded, not timed) ──
   const probes: Record<string, string> = {}
@@ -177,11 +194,11 @@ async function main(): Promise<void> {
   probes.bashUtf8Split = JSON.stringify(text(await bashExecute({ command: `printf '%.0sж' {1..40000} | wc -c` }, ctx)))
 
   const md = [
-    `| tool | op | runs | first ms | p50 ms | p95 ms |`,
+    `| tool | op | runs | first ms | warm p50 ms | warm p95 ms |`,
     `|---|---|---:|---:|---:|---:|`,
-    ...rows.map((r) => `| ${r.tool} | ${r.op} | ${r.runs} | ${r.first.toFixed(1)} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} |`),
+    ...rows.map((r) => `| ${r.tool} | ${r.op} | ${r.runs} | ${r.first.toFixed(2)} | ${r.p50?.toFixed(2) ?? '-'} | ${r.p95?.toFixed(2) ?? '-'} |`),
   ].join('\n')
-  fs.writeFileSync(path.join(OUT, 'tool-latency.json'), JSON.stringify({ host: os.hostname(), platform: process.platform, rows, probes }, null, 2))
+  fs.writeFileSync(path.join(OUT, 'tool-latency.json'), JSON.stringify({ host: os.hostname(), platform: process.platform, node: process.version, rows, probes }, null, 2))
   fs.writeFileSync(path.join(OUT, 'tool-latency.md'), md + '\n')
   console.log(md)
   console.log(JSON.stringify(probes, null, 2))

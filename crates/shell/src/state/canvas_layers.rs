@@ -1,7 +1,5 @@
 //! Служебные слои главного окна: слежение за темой ОС и фон с «дырой»
 //! под composition-вебвью.
-//!
-//! Куски цепочки `render` перенесены как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::root::system_theme;
@@ -48,7 +46,7 @@ impl RootView {
                     let holes: Vec<[f32; 4]> = Vec::new();
                     #[cfg(not(windows))]
                     let holes: Vec<[f32; 4]> = Vec::new();
-                    let dbg = false /* KAMIN_VWV_PAINTDBG законстанчен OFF (диагностика plan/97) */;
+                    let dbg = false /* KAMIN_VWV_PAINTDBG законстанчен OFF */;
                     let col = if dbg {
                         gpui::Rgba {
                             r: 1.0,

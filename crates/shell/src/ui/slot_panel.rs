@@ -14,6 +14,8 @@ use smol::channel::Sender;
 use crate::activity::{PanelSlot, PanelState};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::{Activate, centre};
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::panel_placeholder::SlotIcon;
 
 /// Пилюля «Open Tool ▾» пустого слота (accent-tint 16%).
@@ -45,6 +47,13 @@ pub(crate) fn open_tool_btn(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
+        .on_keyboard_activate({
+            let tx = tx.clone();
+            move |_, _| {
+                let (x, y) = centre(crate::ui::tool_picker::picker_anchor_id(slot));
+                let _ = tx.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
+            }
+        })
         .on_mouse_down(
             gpui::MouseButton::Left,
             move |e: &gpui::MouseDownEvent, _, cx| {
@@ -59,6 +68,11 @@ pub(crate) fn open_tool_btn(
         )
         .child("Open Tool")
         .child(crate::ui::icon::fa(FA_CHEVRON_DOWN, 10.0))
+        .focus_ring(
+            &format!("opentool:{}", slot.as_str()),
+            m::RADIUS_SM,
+            rgba(p.accent_primary),
+        )
         .into_any_element()
 }
 
@@ -93,7 +107,7 @@ pub fn slot_panel(
             // `.strip { border-radius: var(--radius-sm) }`
             .rounded(px(m::RADIUS_SM));
         // `.tabs { flex: 1; min-width: 0; overflow-x: auto; gap: space-1 }` —
-        // без контейнера переполнение резалось (ревью ц.9)
+        // без контейнера переполнение резалось
         let mut tabs = div()
             .id(SharedString::from(format!("tabs-{}", slot.as_str())))
             .flex()

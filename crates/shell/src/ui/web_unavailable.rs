@@ -1,10 +1,12 @@
-//! Карточка веб-панели, когда CEF в этом процессе не поднялся (INC-2026-0076).
+//! Карточка веб-панели, когда CEF в этом процессе не поднялся.
 //!
 //! Раньше такие панели вечно показывали скелет загрузки: «нет CEF» не
 //! отличалось от «вью ещё грузится». Визуал — та же карточка, что у ошибки
 //! загрузки (`webview_skeleton::load_error`): иконка, заголовок, подсказка и
 //! кнопка в стиле Retry; действие — перезапуск приложения.
 
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -12,7 +14,7 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::web::{Outcome, Unavailable};
 
@@ -39,9 +41,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
     let tx = tx.clone();
     let (title, hint) = texts(state);
     let hover_bg = tint(rgba(p.text_primary), 0.12);
-    div()
-        .absolute()
-        .inset(px(8.0))
+    super::webview_body::panel_overlay()
         .rounded(px(m::RADIUS_MD))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))
@@ -81,6 +81,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
         .child(
             div()
                 .id("wv-restart")
+                .focus_ring("wv-restart", 4.0, rgba(p.accent_primary))
                 .relative()
                 .flex()
                 .items_center()
@@ -95,7 +96,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::Term(TermEvent::RestartForWeb(true)));
                 })

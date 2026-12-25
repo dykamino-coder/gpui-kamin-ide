@@ -6,9 +6,9 @@ use crate::layout::block::margin_height;
 use crate::layout::block::margins::{CollapseInputs, collapse_margins_prepared};
 use crate::layout::block::reorder::reorder;
 use crate::layout::block::sizing::BoxDimensions;
+use crate::layout::box_kind::fit_content_inline;
 use crate::layout::box_kind::in_flow;
 use crate::layout::box_kind::inline_level_box;
-use crate::layout::box_kind::replaced_tag;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::relative::hoist_inset_abs;
 use crate::layout::table::anon::wrap_anon_tables;
@@ -81,10 +81,12 @@ pub(crate) fn prepare_children(
         )
         .into_owned()
     };
-    // §10.3.3: у блока в потоке с `width: auto` боковое `auto`-поле
-    // используется НУЛЁМ, а коробка занимает всю ширину. У нас блок — гибкая
-    // колонка, и любое auto-поле на поперечной оси отменяет растяжение до
-    // дорожки: абзац сжимался по содержимому и уезжал к краю.
+    // CSS 2 §10.3.3/§10.3.4 in the inline axis is the block column's own rule
+    // (taffy `FlexItem::is_stretched`): auto margins share what the box,
+    // clamped by its limits, leaves of the line. In a vertical block flow the
+    // physical left/right margins of a box in the same writing mode lie in
+    // the block axis, where `auto` is zero at any block size (§10.6.3 in
+    // logical axes); the flex row of that flow would hand them free space.
     let split = if ordered_context {
         split
     } else {
@@ -101,24 +103,25 @@ pub(crate) fn prepare_children(
                 // (`justify-self-auto-margins-2`: `margin: auto` центрирует
                 // 100 в 200). Таблица и замещаемый размер по содержимому уже
                 // имеют — им только поля.
+                // A box that keeps its own inline size (`fit_content_inline`)
+                // is not stretched by its block container in the first place
+                // (taffy `item_fit_content_inline`), so it takes only the margins.
                 Node::Element(mut e)
                     if in_flow(&e.style.used())
                         && !inline_level_box(&e)
                         && !inherited.wm().vertical()
-                        && matches!(
-                            e.style.used().reset_flex.justify_self,
-                            Some(Align::Start) | Some(Align::Center) | Some(Align::End)
-                        ) =>
+                        && justified(&e) =>
                 {
                     let auto = |l: Option<Len>| l == Some(Len::Auto);
-                    let table = e.tag == "table" || e.style.used().reset_box_layout.display == Some(Display::Table);
                     if matches!(e.style.used().reset_box_layout.width, None | Some(Len::Auto))
-                        && !table
-                        && !replaced_tag(&e)
+                        && !fit_content_inline(&e)
                     {
                         e.style.used_mut().reset_box_layout.width = Some(Len::FitContent);
                     }
-                    if !auto(e.style.used().reset_box_layout.margin.left) && !auto(e.style.used().reset_box_layout.margin.right) {
+                    if justified(&e)
+                        && !auto(e.style.used().reset_box_layout.margin.left)
+                        && !auto(e.style.used().reset_box_layout.margin.right)
+                    {
                         let rtl = inherited.wm().rtl();
                         match (e.style.used().reset_flex.justify_self, rtl) {
                             (Some(Align::Center), _) => {
@@ -135,11 +138,10 @@ pub(crate) fn prepare_children(
                 }
                 Node::Element(mut e)
                     if in_flow(&e.style.used())
+                        && inherited.wm().vertical()
                         // Orthogonal auto block size fits content; its margins
                         // position it in the containing block (WM 4 section 7.3).
-                        && (e.style.cascaded().vertical_decl().or(inherited.vertical_decl()) == Some(true))
-                            == (inherited.wm().vertical())
-                        && matches!(e.style.used().reset_box_layout.width, None | Some(Len::Auto))
+                        && e.style.cascaded().vertical_decl().or(inherited.vertical_decl()) == Some(true)
                         && (e.style.used().reset_box_layout.margin.left == Some(Len::Auto)
                             || e.style.used().reset_box_layout.margin.right == Some(Len::Auto)) =>
                 {
@@ -226,4 +228,14 @@ pub(super) fn container_flags(inherited: &BoxStyle) -> (bool, bool) {
             | Some(Display::GridLanes)
     );
     (ordered_context, under_tf)
+}
+
+/// A non-`normal`/`stretch` `justify-self` of a block-level box (css-align-3
+/// §6.1): its automatic width fits the content and the alignment is
+/// expressed by its margins.
+fn justified(e: &crate::dom::Element) -> bool {
+    matches!(
+        e.style.used().reset_flex.justify_self,
+        Some(Align::Start) | Some(Align::Center) | Some(Align::End)
+    )
 }

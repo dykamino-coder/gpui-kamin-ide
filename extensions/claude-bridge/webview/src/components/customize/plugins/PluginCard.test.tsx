@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+import { PluginCard } from './PluginCard'
+import { toasts } from '../../../signals/toasts'
+
+const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), syncPluginCache: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
+const host = vi.hoisted(() => ({ browser: false }))
+vi.mock('../../../lib/webview-api', () => ({ isBrowserHost: () => host.browser }))
+vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
+const root = document.createElement('div')
+const preview = (server: string) => ({ skills: [], commands: [], agents: [], hooks: [], mcpServers: [server] })
+function card(dir: string) {
+  act(() => render(<PluginCard name="sample" marketplace="demo" pluginPath={dir}
+    counts={{ mcpServers: 1 }} onRefresh={vi.fn()} />, root))
+}
+function toggle() {
+  const button = root.querySelector<HTMLButtonElement>('button[title$="contents"]')
+  expect(button).toBeTruthy()
+  act(() => button!.click())
+}
+afterEach(() => {
+  act(() => render(null, root))
+  for (const call of Object.values(bridge)) call.mockReset()
+  toasts.value = []
+})
+
+it('loads only on demand and isolates late responses when the source directory changes', async () => {
+  let finish!: (value: ReturnType<typeof preview>) => void
+  bridge.getPluginContents.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(preview('current-server'))
+  card('/first')
+  expect(bridge.getPluginContents).not.toHaveBeenCalled()
+  toggle()
+  toggle()
+  toggle()
+  expect(bridge.getPluginContents).toHaveBeenCalledTimes(1)
+  card('/second')
+  expect(root.textContent).toContain('Preview contents')
+  toggle()
+  await act(async () => { finish(preview('outdated-server')) })
+  expect(bridge.getPluginContents).toHaveBeenLastCalledWith('/second')
+  expect(root.textContent).toContain('current-server')
+  expect(root.textContent).not.toContain('outdated-server')
+})
+
+const button = (label: string) => [...root.querySelectorAll('button')].find(b => b.textContent!.includes(label))!
+
+it('says why an install failed and offers it again', async () => {
+  const refreshed = vi.fn()
+  bridge.installPlugin.mockRejectedValueOnce(new Error('Could not resolve host')).mockResolvedValueOnce(undefined)
+  act(() => render(<PluginCard name="sample" marketplace="demo" pluginPath="" isDownloaded={false} onRefresh={refreshed} />, root))
+  await act(async () => button('Install').click())
+  expect(root.querySelector('[role=alert]')!.textContent).toContain('Could not resolve host')
+  expect(refreshed).not.toHaveBeenCalled()
+  await act(async () => button('Retry').click())
+  expect(root.querySelector('[role=alert]')).toBeNull()
+  expect(refreshed).toHaveBeenCalledOnce()
+})
+
+it('downloads the files of a plugin only when its contents are asked for', async () => {
+  bridge.retryPluginSource.mockResolvedValueOnce({ ok: false, error: 'offline' }).mockResolvedValueOnce({ ok: true })
+  bridge.getPluginSourcePath.mockResolvedValue('/downloaded')
+  bridge.getPluginContents.mockResolvedValue(preview('its-server'))
+  act(() => render(<PluginCard name="sample" marketplace="demo" pluginPath="" isDownloaded={false} onRefresh={vi.fn()} />, root))
+  expect(bridge.retryPluginSource).not.toHaveBeenCalled()
+  await act(async () => button('Preview contents').click())
+  expect(root.textContent).toContain('offline')
+  await act(async () => button('Hide contents').click())
+  await act(async () => button('Preview contents').click())
+  await vi.waitFor(() => expect(root.textContent).toContain('its-server'))
+  expect(bridge.getPluginContents).toHaveBeenCalledWith('/downloaded')
+})
+
+it('explains a plugin that cannot be installed and offers no install', () => {
+  act(() => render(<PluginCard name="sample" marketplace="demo" cloneFailed cloneError="Bridge cannot download it" onRefresh={vi.fn()} />, root))
+  expect(root.textContent).toContain('Bridge cannot download it')
+  expect(button('Install').disabled).toBe(true)
+})
+
+it('says why a plugin was not uninstalled or updated', async () => {
+  bridge.getPluginOptionsSchema.mockResolvedValue(null)
+  bridge.uninstallPlugin.mockRejectedValueOnce(new Error('required by enabled plugin(s): other@demo'))
+  bridge.syncPluginCache.mockRejectedValueOnce(new Error('disk is full'))
+  const refreshed = vi.fn()
+  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached onRefresh={refreshed} />, root))
+  act(() => button('Uninstall').click())
+  await act(async () => button('Confirm?').click())
+  await act(async () => button('Update').click())
+  expect(toasts.value.map(t => t.message)).toEqual(['required by enabled plugin(s): other@demo', 'disk is full'])
+  expect(button('Update').disabled).toBe(false)
+  expect(refreshed).not.toHaveBeenCalled()
+})
+
+it('shows the folder and the marketplace of an installed plugin: a click copies, the folder also opens', async () => {
+  Object.assign(window, { kaminBridge: bridge })
+  const folder = '/home/me/.kbridge/plugins/cache/demo/sample/1.4.0'
+  const show = (props: object) => act(() => render(<PluginCard name="sample" marketplace="demo" onRefresh={vi.fn()} {...props} />, root))
+  const line = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)
+  show({ isInstalled: true, isCached: true, installPath: folder, marketplaceAddress: 'owner/repo' })
+  expect(line('Copy plugin folder')!.textContent).toBe(folder)
+  expect(line('Copy plugin folder')!.title).toContain(folder)
+  await act(async () => line('Copy plugin folder')!.click())
+  await act(async () => line('Copy marketplace address')!.click())
+  expect(bridge.writeClipboard.mock.calls).toEqual([[folder], ['owner/repo']])
+  bridge.openFolder.mockRejectedValueOnce(new Error('It is not there any more'))
+  await act(async () => line('Open plugin folder')!.click())
+  expect(bridge.openFolder).toHaveBeenCalledWith(folder)
+  expect(toasts.value.map(t => t.message)).toEqual(['It is not there any more'])
+
+  host.browser = true
+  show({ isInstalled: true, isCached: true, installPath: folder, marketplaceAddress: '' })
+  host.browser = false
+  expect([line('Copy plugin folder'), line('Open plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([true, false, false])
+  show({ installPath: folder, marketplaceAddress: 'owner/repo' })
+  expect([line('Copy plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([false, true])
+})

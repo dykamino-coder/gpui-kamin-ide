@@ -1,10 +1,9 @@
 //! Строки панели Problems: заголовок файла и одна диагностика.
-//!
-//! Вынесено из `problems.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -14,8 +13,8 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
+use crate::ui::problem_filters::dir_name;
 use crate::ui::problems_diag::Diag;
-use crate::ui::problems_parts::dir_name;
 
 /// `.fileRow`: h24 gap6 px8, chevron 13/w16, TreeIcon 16, имя primary,
 /// dirname flex1 muted fs-xs (+tooltip uri), пилюля-счётчик.
@@ -26,11 +25,12 @@ pub(crate) fn file_row(
     is_collapsed: bool,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::AnyElement {
     let tx = tx.clone();
     let uri_owned = uri.to_string();
     div()
         .id(SharedString::from(format!("prob-file-{uri}")))
+        .focus_ring(&format!("prob-file-{uri}"), 4.0, rgba(p.accent_primary))
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -45,7 +45,7 @@ pub(crate) fn file_row(
             let hb = tint(rgba(p.bg_surface), 0.6);
             move |s| s.bg(hb)
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleProblemsFile(
                 uri_owned.clone(),
@@ -60,7 +60,6 @@ pub(crate) fn file_row(
                 .text_color(rgba(p.text_muted))
                 // `.chevron{font-size:13px}` стоит на самом
                 // `<i class="codicon …">` → проигрывает вендорной базе
-                // (ревью ц.14)
                 .child(codicon(
                     if is_collapsed { "\u{eab6}" } else { "\u{eab4}" },
                     16.0,
@@ -106,6 +105,7 @@ pub(crate) fn file_row(
                 .text_color(rgba(p.text_muted))
                 .child(format!("{count}")),
         )
+        .into_any_element()
 }
 
 /// `.row`: min-h22, pl26/pr8, gap6, hover surface 60 % + text-primary.
@@ -115,7 +115,7 @@ pub(crate) fn diag_row(
     d: &Diag,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::AnyElement {
     let (glyph, color) = match d.severity {
         0 => ("\u{ea87}", rgba(p.accent_red)),    // error
         1 => ("\u{ea6c}", rgba(p.accent_yellow)), // warning
@@ -128,6 +128,7 @@ pub(crate) fn diag_row(
     let origin = d.origin();
     div()
         .id(SharedString::from(format!("prob-{uri}-{idx}")))
+        .focus_ring(&format!("prob-{uri}-{idx}"), 4.0, rgba(p.accent_primary))
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -143,14 +144,14 @@ pub(crate) fn diag_row(
             let hb = tint(rgba(p.bg_surface), 0.6);
             move |s| s.bg(hb).text_color(rgba(p.text_primary))
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFileAt(
                 uri_owned.clone(),
                 line + 1,
             )));
         })
         // `.sevIcon { font-size: 14px }` (0,1,0) проигрывает базе
-        // codicon (0,2,0) → 16 (ревью ц.13)
+        // codicon (0,2,0) → 16
         .child(codicon(glyph, 16.0).flex_shrink_0().text_color(color))
         .child(
             div()
@@ -178,4 +179,5 @@ pub(crate) fn diag_row(
                 .text_color(rgba(p.text_muted))
                 .child(format!("[Ln {}, Col {}]", d.line + 1, d.character + 1)),
         )
+        .into_any_element()
 }

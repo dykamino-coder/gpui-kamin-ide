@@ -1,0 +1,44 @@
+//! Значения событий: история файловых операций, страницы Customize и hover-зоны.
+
+/// Запись undo-стека файл-операций (Ctrl+Z; инверсия — в root::undo_fs).
+#[derive(Clone)]
+pub enum FsUndo {
+    /// Создан файл/папка → undo = в корзину.
+    Create(String),
+    /// Переименован from→to → undo = обратно.
+    Rename { from: String, to: String },
+    /// Удалён (в корзину) → undo = restore из корзины.
+    Delete(String),
+    /// Вставка: dst создан; cut_src=Some(исходник) для cut → undo = вернуть.
+    Paste {
+        dst: String,
+        cut_src: Option<String>,
+    },
+}
+
+/// Contributed-контейнер `location = "customize"` и его страницы —
+/// то, что CustomizeMode рисует как раскрываемый узел с детьми.
+#[derive(Clone)]
+pub struct CzContainer {
+    pub id: String,
+    pub title: String,
+    pub icon: String,
+    pub views: Vec<CzPage>,
+}
+
+/// Одна contributed-страница Customize (`contributes.views[<container>]`).
+#[derive(Clone)]
+pub struct CzPage {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+}
+
+/// Часть составной hover-зоны панели действий сессии/проекта.
+/// Строка и вынесенная панель учитываются независимо, чтобы их одновременные
+/// leave/enter не зависели от порядка mouse-listener'ов GPUI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoverPillSource {
+    Anchor,
+    Panel,
+}
