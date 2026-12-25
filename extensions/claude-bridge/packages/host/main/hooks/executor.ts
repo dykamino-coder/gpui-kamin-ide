@@ -4,11 +4,11 @@
 // exitCode back to bridge — which forwards as a CLI-compatible hook response.
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadInstalledPluginsMap } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
+import { pluginDataDir } from '../plugins/plugin-id'
 import {
   powerShellSingleQuote,
   resolveHookShell,
@@ -149,7 +149,7 @@ export async function executeHook(
       }
     }
     const options = loadPluginOptions(req.pluginId)
-    const dataDir = path.join(os.homedir(), '.claude', 'plugins', 'data', req.pluginId.replace(/[^a-zA-Z0-9\-_]/g, '-'))
+    const dataDir = pluginDataDir(req.pluginId)
     try { fs.mkdirSync(dataDir, { recursive: true }) } catch { /* best effort */ }
     if (!execForm && /\$\{user_config\.[^}]+\}/.test(command)) {
       return {

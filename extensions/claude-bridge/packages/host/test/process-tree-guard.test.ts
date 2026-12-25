@@ -84,7 +84,7 @@ describe('stopping a process tree', () => {
 
   it.each([
     'extensions/claude-bridge/server/src/core/codex/app-server.ts',
-    'extensions/claude-bridge/packages/host/main/plugin-monitors.ts',
+    'extensions/claude-bridge/packages/host/main/plugins/monitors/process.ts',
     'extensions/claude-bridge/packages/host/main/mcp/tools/shell-stop.ts',
     'extensions/claude-bridge/packages/host/main/mcp/tools/shell-foreground.ts',
     'src/kamin-host/exthost-bridge/parent.ts',

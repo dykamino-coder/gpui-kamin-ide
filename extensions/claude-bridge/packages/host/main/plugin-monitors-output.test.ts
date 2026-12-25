@@ -4,10 +4,9 @@ import os from 'node:os'
 import { PassThrough } from 'node:stream'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import {
-  buildMonitorTriggerHooks, getMonitorLog, handleMonitorTriggerCommand, listMonitors,
-  setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab,
-} from './plugin-monitors'
+import { getMonitorLog, handleMonitorTriggerCommand, listMonitors, startMonitorsForTab, stopMonitorsForTab } from './plugin-monitors'
+import { buildMonitorTriggerHooks } from './plugins/monitors/declarations'
+import { setMonitorsWindow } from './plugins/monitors/page'
 
 const stub = vi.hoisted(() => ({ spawn: vi.fn(), home: '', when: 'always' }))
 vi.mock('child_process', async load => ({ ...await load<typeof import('child_process')>(), spawn: stub.spawn }))

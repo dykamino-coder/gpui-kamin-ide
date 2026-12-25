@@ -3,7 +3,7 @@
   {"id":"forward:packages/host/bridge-host.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/bridge-host.ts":1}},
   {"id":"forward:packages/host/view-feed.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/view-feed.ts":2}},
   {"id":"forward:packages/host/page-host.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/page-host.ts":2}},
-  {"id":"forward:packages/host/main/plugin-monitors.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/plugin-monitors.ts":1}},
+  {"id":"forward:packages/host/main/plugins/monitors/page.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/plugins/monitors/page.ts":1}},
   {"id":"forward:packages/host/main/sent-draft.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/sent-draft.ts":1}},
   {"id":"forward:packages/client/session/question-ledger.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/session/question-ledger.ts":1}},
   {"id":"forward:packages/browser-client/src/transport.ts#channel","status":"supported-in-browser-host","provider":"transport","sources":{"packages/browser-client/src/transport.ts":2}},

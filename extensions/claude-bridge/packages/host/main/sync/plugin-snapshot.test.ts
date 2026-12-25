@@ -10,7 +10,7 @@ vi.mock('../plugins/effective-manifest', () => ({
   pluginSkillRefs: () => ['skills'],
 }))
 vi.mock('../plugins/options', () => ({ substituteUserConfig: (text: string) => text }))
-vi.mock('../plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
+vi.mock('../plugins/monitors/declarations', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
 vi.mock('./plugin-modules', () => ({ collectPluginModuleTree: async () => undefined }))
 
 import { createResourceBudget } from '@kamin/bridge-contracts/component-limits'

@@ -20,7 +20,7 @@ vi.mock('./plugins/effective-manifest', async importOriginal => ({
   ...await importOriginal<typeof import('./plugins/effective-manifest')>(),
   readEffectivePluginManifest: async () => ({ hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'synthetic-guard' }] }] } }),
 }))
-vi.mock('./plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
+vi.mock('./plugins/monitors/declarations', () => ({ buildMonitorTriggerHooks: async () => ({}) }))
 vi.mock('./sync/sync-client', () => ({ resetSyncTimers: vi.fn(), syncUserData: vi.fn() }))
 
 import { initBridgeState, bridgeStatePath } from './bridge-state'

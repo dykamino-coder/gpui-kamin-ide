@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { collectPluginHooks, hashPluginHook, rewritePluginMcpMatchers } from './sync/plugin-snapshot'
-import { buildMonitorTriggerHooks } from './plugin-monitors'
+import { buildMonitorTriggerHooks } from './plugins/monitors/declarations'
 import {
   LSP_MAX_CONTENT_BYTES,
   LSP_MAX_HEADER_BYTES,

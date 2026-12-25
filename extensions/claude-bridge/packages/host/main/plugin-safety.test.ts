@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { consumeMonitorOutput } from './plugin-monitors'
+import { consumeMonitorOutput } from './plugins/monitors/output'
 import { mergeNonSensitivePluginOptions } from './sync/plugin-snapshot'
 
 describe('plugin harness safety boundaries', () => {
