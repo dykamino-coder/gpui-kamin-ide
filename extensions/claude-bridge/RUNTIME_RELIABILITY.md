@@ -864,11 +864,17 @@ system instruction или orchestration layer; недетерминирован�
 
 ### BR-16 — Stabilize upward history scroll anchoring
 
+**Status:** done (2026-12-25), published in [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). The live Windows CEF gate passed:
+150 wheel steps up with 227 arrivals of older records, 90 steps inside one long answer and
+120 steps while an answer was written; none was off by more than 2 px, the worst by 1.1 px.
+A wheel turned fast (60 steps at 100 ms) moved the text back by 5 to 14 px in single frames,
+three times, on the server build before the release. The notes below are history.
+
 **Close-out audit 2026-09-06:** Scroll-up anchoring не считается исправленным наличием
 retention/window code. Сначала paired classification BR-22, затем bounded implementation и
 измеренный Windows CEF displacement; произвольный anchor fix в этой ревизии запрещён.
 
-**Status:** waiting/ready after classification. **Dependency:** BR-22 должен
+**Former status:** waiting/ready after classification. **Dependency:** BR-22 должен
 сначала классифицировать пустое render window; после этого BR-16 выполняется
 отдельно. **Acceptance:** automated + Windows CEF runtime merge gate.
 
@@ -1788,6 +1794,11 @@ switch/reconnect и pointer activity, а текущий incident возника�
 создадут лишний конфликт или скроют регрессию друг друга.
 
 ### BR-23 — Make session-complete notifications transient and turn-scoped
+
+**Status:** done (2026-12-25). Live Agent Teams pass on the pages of [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1): two background
+teammates that ended 55 s apart gave one notice for each turn of the main chat, and two
+reports within 2 s gave one. The notice closed by itself after about 8 s, stayed under the
+mouse, and `Open` led to the right chat. The notes below are history.
 
 **Fix and Windows gate (2026-11-13, kmaint2):** Change PR
 [#834](https://github.com/dykamino-coder/gpui-kamin-ide/pull/834) merged as
