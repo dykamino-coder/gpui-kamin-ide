@@ -1,0 +1,105 @@
+// What the transport reports of a message it was given: accepted, dropped
+// before the CLI got it, or deferred before anything was written.
+import type { SubmissionQueue } from './cli-submission-queue'
+import { consumeAccepted, final, releasePrepared, type Submission } from './cli-submission-state'
+import { sessionStartCommand, terminalTextDelivered, trackTerminalCommand } from './terminal-command-receipts'
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import type { InputSurface } from './terminal-input-screen'
+
+/** The transport dropped the text before the CLI got it (a Ctrl+C at the prompt): it goes back to the user. */
+export function dropped(
+  queue: SubmissionQueue,
+  item: Submission,
+  reason = 'Not sent: the turn was stopped before this message reached the CLI.',
+): void {
+  if (
+    item.committed ||
+    item.rejected ||
+    queue.items.get(item.id) !== item ||
+    !['sending', 'fallback'].includes(item.state)
+  )
+    return
+  queue.takenBack(item)
+  releasePrepared(item)
+  queue.refuse(item, reason)
+  queue.changed()
+}
+
+/** The post-arm screen changed before any PTY write. Keep this very ID. */
+export function deferred(queue: SubmissionQueue, item: Submission): void {
+  if (final(item) || queue.retired || !['sending', 'fallback'].includes(item.state)) return
+  queue.takenBack(item)
+  item.state = 'queued'
+  item.acceptedAt = undefined
+  item.dialogEpoch = queue.dialogEpoch()
+  item.warning = queue.mod.promptWait?.(queue.handOffAt)
+  queue.emit(item)
+  queue.changed()
+}
+
+export function accepted(queue: SubmissionQueue, item: Submission, terminal = false, boundary?: InputSurface): void {
+  try {
+    acceptOnce(queue, item, terminal, boundary)
+  } finally {
+    queue.changed()
+  }
+}
+
+function acceptOnce(queue: SubmissionQueue, item: Submission, terminal: boolean, boundary?: InputSurface): void {
+  if (final(item) || item.acceptedAt !== undefined || queue.retired) return
+  item.acceptedAt = Date.now()
+  const command = TERMINAL_COMMAND.test(item.userText)
+  // Prompt-tracked deliveries keep turn context until the transcript confirms receipt, so a retry
+  // resends the same package. Terminal fallback and slash commands have no read receipt: consumed now.
+  if (terminal || command) consumeAccepted(item)
+  if (!command) terminalTextDelivered(queue.session)
+  if (command) commandAccepted(queue, item, boundary)
+  else if (terminal) {
+    item.state = 'fallback'
+    item.committed = true
+    queue.landed(item)
+    queue.emit(item)
+  }
+}
+
+function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: InputSurface): void {
+  item.state = 'fallback'
+  let settled = false
+  trackTerminalCommand(
+    queue.session,
+    item.id,
+    item.userText,
+    item.createdAt,
+    (outcome) => {
+      settled = true
+      if (queue.retired) return
+      // This queue owns the final outcome and its replay retention.
+      if ('committed' in outcome) {
+        item.committed = true
+        item.warning = undefined
+      } else if ('state' in outcome) {
+        item.state = outcome.state
+        item.warning = outcome.warning
+      } else {
+        item.state = 'cancelled'
+        item.rejected = 'rejected' in outcome || undefined
+        item.warning = 'warning' in outcome ? outcome.warning : undefined
+      }
+      queue.landed(item)
+      queue.stopAwaiting(item)
+      queue.emit(item)
+      // Finish removing the command's receipt before another command can own it.
+      queueMicrotask(() => queue.changed())
+    },
+    (warning) => {
+      if (item.warning === warning) return
+      item.warning = warning
+      queue.emit(item)
+    },
+    boundary,
+  )
+  if (settled) return
+  if (!sessionStartCommand(item.userText, queue.session)) item.committed = true
+  queue.landed(item)
+  queue.emit(item)
+}

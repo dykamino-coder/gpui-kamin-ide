@@ -56,6 +56,13 @@ export interface Awaiting {
   since: number
 }
 
+/** The CLI has the text: what was prepared for it (its history block) is spent, once. */
+export function consumeAccepted(item: Submission): void {
+  const accepted = item.accepted
+  item.accepted = undefined
+  accepted?.()
+}
+
 /** Consume a prepared prompt resource exactly once on any terminal outcome. */
 export function releasePrepared(item: Submission): void {
   const released = item.released
