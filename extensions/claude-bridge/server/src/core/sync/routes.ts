@@ -8,14 +8,20 @@ import type { SyncProjectData, SyncUserData } from '../types/pty'
 import { requireOwnedToken } from './access'
 import { publish } from './publish'
 import { publishedFile, publishedStatus, publishedTree } from './published-files'
-import { readSnapshot } from './request-body'
+import { readSnapshot, type Upload } from './request-body'
 import { readSkillsReloadTelemetry } from './skills-reload-telemetry'
 import { writeProjectFiles, writeUserFiles } from './snapshot-files'
 import { prepareSyncStorage } from './storage'
 
+const isProjectPath = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 4_096
+
 /** Both uploads: the snapshot in the body, or the refusal to send. */
-async function upload<T>(c: Context, publishBody: (body: T) => Promise<Response> | Response): Promise<Response> {
-  let body: T
+async function upload<T>(
+  c: Context,
+  publishBody: (sent: Upload<T>) => Promise<Response> | Response,
+): Promise<Response> {
+  let body: Upload<T>
   try {
     body = await readSnapshot<T>(c)
   } catch (err) {
@@ -44,19 +50,32 @@ export function createSyncRoutes(): Hono {
 
   api.post(
     '/api/sync/:tokenId/user',
-    owned((c, owner) => upload<SyncUserData>(c, (body) => publish(c, owner, undefined, body, writeUserFiles))),
+    owned((c, owner) => upload<SyncUserData>(c, (sent) => publish(c, owner, undefined, sent, writeUserFiles))),
   )
 
   api.post(
     '/api/sync/:tokenId/project',
     owned((c, owner) =>
-      upload<SyncProjectData>(c, (body) => {
-        const project = body.projectPath
-        if (typeof project !== 'string' || !project || project.length > 4_096)
-          return c.json({ error: 'Missing projectPath' }, 400)
-        return publish(c, owner, project, body, writeProjectFiles)
+      upload<SyncProjectData>(c, (sent) => {
+        const project = sent.body.projectPath
+        if (!isProjectPath(project)) return c.json({ error: 'Missing projectPath' }, 400)
+        return publish(c, owner, project, sent, writeProjectFiles)
       }),
     ),
+  )
+
+  // Asked before a large upload: `ok` when content of this digest is what is
+  // published, applied as the upload itself would be; otherwise it has to be sent.
+  api.post(
+    '/api/sync/:tokenId/published',
+    owned(async (c, owner) => {
+      const asked = (await c.req.json().catch(() => null)) as { digest?: unknown; projectPath?: unknown } | null
+      if (typeof asked?.digest !== 'string') return c.json({ error: 'Missing digest' }, 400)
+      const { digest, projectPath } = asked
+      if (projectPath === undefined) return publish(c, owner, undefined, { digest }, writeUserFiles)
+      if (!isProjectPath(projectPath)) return c.json({ error: 'Missing projectPath' }, 400)
+      return publish(c, owner, projectPath, { digest }, writeProjectFiles)
+    }),
   )
 
   api.get(

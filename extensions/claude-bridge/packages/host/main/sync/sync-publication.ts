@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../sync-namespace'
@@ -27,13 +28,29 @@ export function syncTarget(serverUrl: string, token: string): SyncTarget {
 }
 
 /** A sync route of `target`, authorized by its token, within 10 s. */
-function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'sync.remove', body?: string) {
+function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'sync.published' | 'sync.remove', body?: string) {
   const http = new BridgeHttp(bridgeHttpBase(target.origin), undefined, { timeoutMs: 10_000 })
   return http.call(route, {
     params: { tokenId: target.tokenId },
     headers: { Authorization: `Bearer ${target.token}` },
     ...(body !== undefined ? { body } : {}),
   })
+}
+
+/** From this size on it pays to ask first: one plugin can bring megabytes. */
+const ASK_FROM_CHARS = 64 * 1024
+
+/** Whether the server holds exactly this upload. A server that does not know
+ *  the question, or cannot answer it, is sent the content. */
+async function alreadyPublished(target: SyncTarget, body: string, projectPath: string | undefined): Promise<boolean> {
+  if (body.length < ASK_FROM_CHARS) return false
+  const digest = crypto.createHash('sha256').update(body).digest('hex')
+  try {
+    const answer = await syncCall(target, 'sync.published', JSON.stringify({ digest, projectPath }))
+    return answer.ok && (answer.data as { ok?: unknown } | null)?.ok === true
+  } catch {
+    return false
+  }
 }
 
 const DEBOUNCE_MS = 60_000
@@ -90,8 +107,11 @@ export function publishSync(
     const data = withoutDisabled(collected, off)
     const scope = user ? 'User' : 'Project'
     try {
-      const resp = await syncCall(target, user ? 'sync.user' : 'sync.project', budget.serialize(data))
-      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
+      const body = budget.serialize(data)
+      const resp = await alreadyPublished(target, body, projectPath)
+        ? undefined
+        : await syncCall(target, user ? 'sync.user' : 'sync.project', body)
+      if (resp && !resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
       published.set(key, now)
       pluginStateChanged('uploaded')
       return { ok: true }

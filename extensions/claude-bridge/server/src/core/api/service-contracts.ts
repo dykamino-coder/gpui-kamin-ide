@@ -81,6 +81,12 @@ export const serviceContracts: Contract[] = [
     ...sync,
     body: syncBody.extend({ projectPath: s.str.min(1), rules: fileMap.optional() }),
   }),
+  op('POST', '/api/sync/:tokenId/published', 'Ask whether an upload is published already', z.object({ ok: s.bool }), {
+    ...sync,
+    body: z.object({ digest: s.str, projectPath: s.str.min(1).optional() }),
+    description:
+      'The SHA-256 of the upload text, with the project path of a project upload. `ok: false` means the content has to be uploaded.',
+  }),
   op(
     'GET',
     '/api/sync/:tokenId/status',
