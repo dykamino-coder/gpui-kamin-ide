@@ -10,8 +10,8 @@ export function ConnectorSourceTag({ server }: Props): JSX.Element | null {
   if (!server.autoDiscovered) return null
 
   const st = (server as any).sourceType as string | undefined
-  if (st === 'claude-config') {
-    return <span class={`${styles.tag} ${styles.config}`}>.claude.json</span>
+  if (st === 'user') {
+    return <span class={`${styles.tag} ${styles.config}`}>mcp.json</span>
   }
   if (st === 'plugin') {
     const pn = (server as any).pluginName as string | undefined

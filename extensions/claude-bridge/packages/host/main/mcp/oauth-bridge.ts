@@ -24,7 +24,7 @@ export interface TokenCtx {
   authServerUrl?: string
 }
 
-/** Tokens live in `~/.claude/.credentials.json` keyed by serverUrl, so every
+/** Tokens live in `credentials.json` keyed by serverUrl, so every
  *  call needs the URL. This helper centralises the lookup + the name/url
  *  context object `saveTokens` expects. Returns null when the server has no
  *  HTTP URL (stdio servers don't use OAuth). */
@@ -184,7 +184,7 @@ export async function httpHeadersFor(id: string, state: McpServerState): Promise
 }
 
 /** One-shot move of the sign-ins from Bridge's own encrypted store into
- *  `~/.claude/.credentials.json`. The old store names servers by an id of one
+ *  `credentials.json`. The old store names servers by an id of one
  *  run, so an entry finds its server by the address of the sign-in. */
 export function migrateLegacyTokens(servers: Iterable<McpServerState>): void {
   try {
@@ -193,7 +193,7 @@ export function migrateLegacyTokens(servers: Iterable<McpServerState>): void {
       const state = authServerUrl ? states.find(({ config }) => config.oauth?.authServerUrl === authServerUrl && config.url) : undefined
       return state ? { serverName: state.config.name, serverUrl: state.config.url!, authServerUrl } : null
     })
-    if (moved > 0) console.log(`[MCP OAuth] Migrated ${moved} token(s) from legacy store → ~/.claude/.credentials.json`)
+    if (moved > 0) console.log(`[MCP OAuth] Migrated ${moved} token(s) from the older store`)
   } catch (err) {
     console.error('[MCP OAuth] Legacy token migration failed:', err)
   }

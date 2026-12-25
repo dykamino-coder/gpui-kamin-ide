@@ -14,7 +14,7 @@ import { readDenyRulesFromFile } from './user-deny-settings'
 export { clearUserDenyRuleCache } from './user-deny-settings'
 import os from 'node:os'
 import path from 'node:path'
-import { bridgeHome } from '../bridge-home'
+import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import {
   expandShellGlob,
   isWindowsPath,
@@ -77,9 +77,10 @@ function parseRule(raw: string, anchorDir: string): DenyRule | null {
 }
 
 function collectDenyRules(cwd: string | undefined, homeDir: string, options?: UserDenyOptions): DenyRule[] {
+  const project = cwd ? projectClaudeDir(cwd, homeDir) : null
   const files = options?.settingsFiles ?? [
     bridgeHome(homeDir).settings,
-    ...(cwd ? [path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')] : []),
+    ...(project ? [path.join(project, 'settings.json'), path.join(project, 'settings.local.json')] : []),
   ]
   const rules: DenyRule[] = []
   for (const file of files) {

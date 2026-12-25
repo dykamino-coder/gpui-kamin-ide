@@ -7,7 +7,7 @@ import { SettingsFile } from './settings-file'
 
 const LOST = {
   settings: 'Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.',
-  credentials: 'Enter the secrets of your plugins again.',
+  credentials: 'Enter the secrets of your plugins and sign in to your connectors again.',
   installedPlugins: 'Install again the plugins you added in Bridge.',
   knownMarketplaces: 'Add again the marketplaces you added in Bridge.',
   connectors: 'Add your connectors again.',
