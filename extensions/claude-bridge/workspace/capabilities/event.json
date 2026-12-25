@@ -88,7 +88,7 @@
   {"id":"event:workspace:question-resolved","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/presentation.ts":1}},
   {"id":"event:workspace:preview-state","status":"supported-in-browser-host","provider":"preview","requires":["preview-hmr"],"sources":{"webview/src/browser/preview-panel.ts":1,"workspace/src/server.ts":1}},
   {"id":"event:workspace:snapshot-end","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/catch-up.ts":1}},
-  {"id":"event:workspace:snapshot-start","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/catch-up.ts":1}},
+  {"id":"event:workspace:snapshot-start","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/catch-up.ts":1,"webview/src/browser/shell/useChatInView.ts":1}},
   {"id":"event:workspace:wire","status":"supported-in-browser-host","provider":"transport","sources":{"packages/browser-client/src/socket.ts":1,"packages/contracts/workspace-protocol.ts":1}},
   {"id":"event:workspace:wire-refused","status":"supported-in-browser-host","provider":"transport","sources":{"packages/browser-client/src/socket.ts":1,"packages/contracts/workspace-protocol.ts":1}},
   {"id":"event:workspace:terminal-removed","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
