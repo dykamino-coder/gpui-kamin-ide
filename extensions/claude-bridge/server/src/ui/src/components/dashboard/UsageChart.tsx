@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { api } from '../../services/api-client'
-import { createRequestOwner } from '../../utils/latest-request'
+import { createAnswer } from '../../utils/answer'
+import { LoadFailed } from '../shared'
 import { EngineFilterTabs, engineFilter } from './engine'
 import styles from './UsageChart.module.css'
 import { UsagePlot } from './UsagePlot'
@@ -16,37 +17,29 @@ import {
 } from './usage-series'
 
 const activePeriod = signal<UsagePeriod>('daily')
-const points = signal<TimeSeriesPoint[]>([])
-const loading = signal(false)
-
-// Only the last request publishes its answer and ends the spinner: answers come
-// in another order than they were asked for, and "Yearly" stood over the hourly
-// answer of an older request (INC-2026-0015).
-const requests = createRequestOwner()
-
-async function show(period: UsagePeriod) {
-  activePeriod.value = period
-  const token = requests.begin()
+const usage = createAnswer((period: UsagePeriod): Promise<TimeSeriesPoint[]> => {
   const query = USAGE_QUERY[period]
-  loading.value = true
-  const answer = await api.getUserTimeSeries(query.period, query.days).catch(() => [])
-  if (!requests.isCurrent(token)) return
-  points.value = answer
-  loading.value = false
+  return api.getUserTimeSeries(query.period, query.days)
+})
+
+function show(period: UsagePeriod) {
+  activePeriod.value = period
+  void usage.ask(period)
 }
 
 export function UsageChart() {
   useEffect(() => {
-    void show(activePeriod.value)
+    show(activePeriod.value)
   }, [])
 
   const period = activePeriod.value
   // The server splits every point by engine; the shared filter picks one or
   // sums them, without another request.
   const engine = engineFilter.value
+  const { value: points, loading, failed } = usage.shown.value
   const slots = usageSlots(period)
   const series = usageSeries(
-    points.value.filter((p) => engine === 'all' || (p.engine ?? 'claude') === engine),
+    (points ?? []).filter((p) => engine === 'all' || (p.engine ?? 'claude') === engine),
     slots,
   )
 
@@ -63,7 +56,7 @@ export function UsageChart() {
             <button
               key={p.key}
               class={`${styles.periodTab} ${period === p.key ? styles.active : ''}`}
-              onClick={() => void show(p.key)}
+              onClick={() => show(p.key)}
             >
               {p.label}
             </button>
@@ -72,10 +65,12 @@ export function UsageChart() {
       </div>
 
       <div class={styles.chartArea}>
-        {loading.value ? (
+        {loading ? (
           <div class={styles.loading}>
             <i class="fa-solid fa-spinner fa-spin" />
           </div>
+        ) : failed ? (
+          <LoadFailed what="usage" retry={() => show(period)} />
         ) : series.length === 0 ? (
           <div class={styles.empty}>
             <span>No usage data</span>

@@ -5,11 +5,12 @@
 
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { api, type CostSeries } from '../../services/api-client'
-import { createRequestOwner } from '../../utils/latest-request'
+import { api } from '../../services/api-client'
+import { createAnswer } from '../../utils/answer'
 import { formatTokens } from '../../utils/formatters'
 import { dashboardEngines } from '../../signals/engines'
 import { spendNote } from '../layout/user-engine-lines'
+import { LoadFailed } from '../shared'
 import { EngineIcon } from './EngineIcon'
 import { engineFilter } from './engine'
 import { formatUsd, spendCards, spendDays, usdTicks } from './spend-model'
@@ -20,22 +21,8 @@ const PERIODS = [7, 30, 90] as const
 type Period = (typeof PERIODS)[number]
 
 const period = signal<Period>(30)
-const series = signal<CostSeries | null>(null)
-const loading = signal(false)
+const spend = createAnswer((days: Period) => api.getCosts(days))
 const hoverDay = signal<number | null>(null)
-const requests = createRequestOwner()
-
-async function load(days: Period): Promise<void> {
-  const token = requests.begin()
-  loading.value = true
-  try {
-    const data = await api.getCosts(days)
-    if (requests.isCurrent(token)) series.value = data
-  } catch {
-    if (requests.isCurrent(token)) series.value = null
-  }
-  if (requests.isCurrent(token)) loading.value = false
-}
 
 /** Drawn at the width it is shown at: axis text keeps its size on a phone. */
 const MIN_W = 280
@@ -46,7 +33,7 @@ const PAD = { l: 48, r: 8, t: 8, b: 22 }
 
 export function SpendChart() {
   useEffect(() => {
-    void load(period.value)
+    void spend.ask(period.value)
   }, [])
   const wrap = useRef<HTMLDivElement>(null)
   const [W, setW] = useState(720)
@@ -61,7 +48,7 @@ export function SpendChart() {
   }, [])
   const engines = dashboardEngines.value
   const filter = engineFilter.value
-  const data = series.value
+  const { value: data, loading, failed } = spend.shown.value
   const cards = spendCards(data, engines, filter)
   const color = (id: string) => engines.find((e) => e.id === id)?.color ?? 'var(--accent-blue)'
   const name = (id: string) => engines.find((e) => e.id === id)?.displayName ?? id
@@ -79,7 +66,7 @@ export function SpendChart() {
   // One date label per ~72 px.
   const labelEvery = Math.ceil(days.length / Math.max(2, Math.floor(cw / 72)))
   const hover = hoverDay.value === null ? null : days[hoverDay.value]
-  const empty = !loading.value && days.every((d) => d.total === 0)
+  const empty = !loading && days.every((d) => d.total === 0)
 
   return (
     <div class={chart.container}>
@@ -96,7 +83,7 @@ export function SpendChart() {
               onClick={() => {
                 period.value = p
                 hoverDay.value = null
-                void load(p)
+                void spend.ask(p)
               }}
             >
               {p} days
@@ -112,7 +99,7 @@ export function SpendChart() {
       )}
 
       <div class={styles.cards}>
-        {cards.map((c) => {
+        {(failed ? [] : cards).map((c) => {
           const engine = engines.find((e) => e.id === c.id)!
           return (
             <div
@@ -141,10 +128,12 @@ export function SpendChart() {
       </div>
 
       <div class={chart.chartArea} style={{ minHeight: 0 }} ref={wrap}>
-        {loading.value && !data ? (
+        {loading && !data ? (
           <div class={chart.loading}>
             <i class="fa-solid fa-spinner fa-spin" />
           </div>
+        ) : failed ? (
+          <LoadFailed what="the spend" retry={() => spend.ask(period.value)} />
         ) : empty ? (
           <div class={chart.empty}>No spend in the last {period.value} days</div>
         ) : (

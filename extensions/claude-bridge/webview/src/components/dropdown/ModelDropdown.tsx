@@ -17,7 +17,7 @@ import {
   pickedEffortFor,
 } from './effort-state'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { jsonlEntriesByTab } from '../../signals/jsonl'
+import { getJsonlEntries } from '../../signals/jsonl'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
 import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import {
@@ -81,7 +81,7 @@ export function ModelDropdown(): JSX.Element {
   // default; `currentModel` is only consulted when there is no active tab.
   const shownModels = models(shownEngine)
   const model = activeTab
-    ? (activeTab.model || historyModel(jsonlEntriesByTab.value.get(activeTab.id), shownEngine) ||
+    ? (activeTab.model || historyModel(getJsonlEntries(activeTab.id), shownEngine) ||
       shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
   const shownEngineInfo = engineInfo(shownEngine, engines)

@@ -9,6 +9,7 @@ import { ptySessions, serverStatus } from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, type PollState } from './services/dashboard-poll'
+import { pollWhileShown } from './services/shown-poll'
 import { EngineCards } from './components/dashboard/EngineCards'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { SpendChart } from './components/dashboard/SpendChart'
@@ -77,14 +78,14 @@ export function SingleDashboard() {
     }
     // Poll server + per-session CPU/RAM every 5s. The server samples on its own
     // 2s background loop, so these endpoint reads just return the latest values.
-    const statsTimer = setInterval(() => {
+    const stopStats = pollWhileShown(() => {
       fetchStatus()
       refreshSessionStats()
     }, 5000)
 
     return () => {
       wsClient.onReconnect = null
-      clearInterval(statsTimer)
+      stopStats()
     }
   }, [])
 
