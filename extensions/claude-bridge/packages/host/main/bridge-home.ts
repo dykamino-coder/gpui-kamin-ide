@@ -48,6 +48,29 @@ export const codexHome = (home = os.homedir()) => {
   }
 }
 
+/** Antigravity's own files. */
+export const antigravityHome = (home = os.homedir()) => {
+  const root = path.join(home, '.gemini')
+  const config = path.join(root, 'config')
+  const app = path.join(root, 'antigravity-cli')
+  return {
+    root,
+    config,
+    /** What only its command line has. */
+    app,
+    settings: path.join(app, 'settings.json'),
+    /** Which plugins are off. */
+    choices: path.join(config, 'config.json'),
+    connectors: [path.join(config, 'mcp_config.json'), path.join(app, 'mcp_config.json')],
+    skills: [path.join(config, 'skills'), path.join(app, 'skills'), path.join(root, 'skills')],
+    agents: path.join(config, 'agents'),
+    rules: path.join(config, 'rules'),
+    /** Saved prompts that a slash calls. */
+    workflows: [path.join(config, 'global_workflows'), path.join(config, 'workflows')],
+    plugins: path.join(config, 'plugins'),
+  }
+}
+
 /** The `.claude` folder of a project. The one in the home folder belongs to
  *  Claude Code itself: a chat opened there has none. */
 export const projectClaudeDir = (folder: string, home = os.homedir()): string | null =>

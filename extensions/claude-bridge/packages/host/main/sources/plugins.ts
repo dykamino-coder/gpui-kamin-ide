@@ -20,11 +20,19 @@ export interface PluginFiles {
   /** The folder of the source: a plugin outside of it stays where it is. */
   root: string
   /** What its plugins keep for themselves. */
-  data: string
+  data?: string
   settings: Json
   credentials: Json
   marketplaces: Json
   installed: Json
+  /** Of a source that has its plugins in another form. */
+  form?: {
+    manifest(folder: string): Json
+    /** What is different about the plugin in Bridge. */
+    notes(folder: string): Promise<string[]>
+    /** Changes a copy of it into the form of Claude Code. */
+    change(copy: string): Promise<void>
+  }
 }
 
 const isInside = (folder: string, file: string): boolean => {
@@ -63,14 +71,14 @@ const versions = (rows: Row[]): unknown =>
   rows.map((row) => [row.projectPath ?? '', row.version && row.version !== 'unknown' ? row.version : row.gitCommitSha ?? '']).sort()
 
 /** Another copy with the same name may be in use: it stays, and this one gets a name of its own. */
-async function copyFiles(id: string, from: string, root: string): Promise<string> {
+async function copyFiles(id: string, from: string, { root, form }: PluginFiles): Promise<string> {
   const { name, marketplace } = splitPluginId(id)
   const parent = cacheParent(name, marketplace)
   if (!isInside(root, from)) return from
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
-  await copyTree(from, to)
+  await copyTree(from, to, form?.change)
   return to
 }
 
@@ -98,15 +106,16 @@ function bringValues(id: string, { settings, credentials }: PluginFiles): void {
 async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows: Row[]): Promise<Found> {
   const { name, marketplace } = splitPluginId(id)
   const own = rowsOf(readOwn('installedPlugins'), id)
-  const manifest = objectOf(await pluginManifestObjectAsync(rows[0]!.installPath).catch(() => null))
+  const { installPath: from } = rows[0]!
+  const manifest = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from).catch(() => null))
   const wanted = [
     ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
   ]
-  const hooks = Object.keys(collectPluginHooks(rows[0]!.installPath, manifest))
+  const hooks = Object.keys(collectPluginHooks(from, manifest))
   const [here, there] = [own[0]?.version, rows[0]!.version]
   return {
-    kind: 'plugin', id, name, needs: wanted, ...(hooks.length ? { hooks } : {}),
+    kind: 'plugin', id, name, needs: wanted, notes: await files.form?.notes(from), ...(hooks.length ? { hooks } : {}),
     ...(here && there && here !== there ? { change: `${here} → ${there}` } : {}),
     off: field(objectOf(files.settings.enabledPlugins), id) === false || undefined,
     description: [marketplace, rows[0]!.version, manifest.description].filter((part) => typeof part === 'string' && part).join(' · '),
@@ -114,10 +123,10 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
     async take() {
       const moved = new Map<string, string>()
       for (const { installPath } of rows)
-        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath, files.root))
+        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath, files))
       const data = pluginDataDir(id)
-      const theirData = path.join(files.data, path.basename(data))
-      if (fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)
+      const theirData = files.data && path.join(files.data, path.basename(data))
+      if (theirData && fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)
       bringValues(id, files)
       const installed = readOwn('installedPlugins')
       const plugins = { ...objectOf(installed.plugins) }
