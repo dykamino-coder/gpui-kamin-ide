@@ -8,6 +8,7 @@ import { launchClaude } from './claude-launch'
 import { claudeModelAlias, claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { claudeModelSwitch } from './claude-model-switch'
 import { forgetClaudeMode, retainClaudeMode } from './claude-permissions'
+import { claudeResumeSettings } from './claude-resume-settings'
 import { changeClaudeSettings } from './claude-turn'
 import type { EngineDriver } from './engine-driver'
 import { claudeReattached } from './engine-reattached'
@@ -84,6 +85,7 @@ export const claudeDriver: EngineDriver = {
   listModels: listClaudeModels,
   nativeCapacity: async (model) => claudeNativeCapacity(model),
   prepareNativeResume: repairTranscriptForResume,
+  resumeSettings: claudeResumeSettings,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and
   // is repaired before the CLI reads it; without one the segment continues in

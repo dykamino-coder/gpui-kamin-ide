@@ -50,6 +50,11 @@ export interface EngineLaunch {
  *  this very model, so its own effort variant wins over the chat's effort. */
 export type SettingsChange = { model: string; exact?: boolean } | { effort: string }
 
+export interface ResumeSettings {
+  model?: string | undefined
+  effort?: string | undefined
+}
+
 export type SettingsOutcome =
   /** Applied in place: `session.model` and `session.effort` hold the new values. */
   | { kind: 'applied' }
@@ -143,6 +148,8 @@ export interface EngineDriver {
   readonly resume: 'native' | 'unsupported'
   /** Источник живого потока выбирает драйвер; журнал остаётся историей. */
   readonly liveSource?: 'proxy' | 'transcript'
+  /** The model and effort a stopped chat goes on with, as its next start resolves them; absent: nothing says. */
+  resumeSettings?(settingsDir: string, nativeId: string): ResumeSettings
   /** Подготовка родного сеанса без манифеста; ремонт формата принадлежит движку. */
   prepareNativeResume?(settingsDir: string, nativeId: string): Promise<unknown>
   /** Start the session. The driver must, as both current drivers do:
