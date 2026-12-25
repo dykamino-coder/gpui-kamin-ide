@@ -26,6 +26,7 @@ import type { SubmissionTransport } from './submission-transport'
 import { terminalCommandAdmission, untrackTerminalCommand } from './terminal-command-receipts'
 export type { SubmissionTransport } from './submission-transport'
 export type { PrepareSubmission, CarriedSubmission } from './cli-submission-state'
+export { RETURNED_BY_ESCAPE } from './cli-submission-requests'
 
 export class CliSubmissions {
   private queue: SubmissionQueue
