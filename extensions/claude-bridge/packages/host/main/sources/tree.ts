@@ -5,6 +5,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { bridgeHome } from '../bridge-home'
 import type { Context } from './found'
+import { namesClaudeHome } from './moved-paths'
 
 /** link: where in the same tree it leads. */
 interface TreeFile { full: string; relative: string; size: number; link?: { to: string; folder: boolean } }
@@ -42,11 +43,20 @@ async function filesOf(root: string, enter: (name: string) => boolean): Promise<
   return files
 }
 
-export async function fingerprintTree(root: string, mark: Context['mark']): Promise<string> {
+/** `leadsBack`: a file of it names the folder of Claude Code. */
+export async function readTree(root: string, mark: Context['mark']): Promise<{ print: string; leadsBack?: boolean }> {
   const lines: [string, string][] = []
-  for (const { full, relative, link } of await filesOf(root, (name) => !MADE.has(name)))
-    lines.push([relative, link ? `-> ${link.to.replaceAll('\\', '/')}` : mark(await fs.promises.readFile(full))])
-  return mark(lines)
+  let leadsBack = false
+  for (const { full, relative, link } of await filesOf(root, (name) => !MADE.has(name))) {
+    if (link) {
+      lines.push([relative, `-> ${link.to.replaceAll('\\', '/')}`])
+      continue
+    }
+    const content = await fs.promises.readFile(full)
+    lines.push([relative, mark(content)])
+    leadsBack ||= namesClaudeHome(content)
+  }
+  return { print: mark(lines), ...(leadsBack ? { leadsBack } : {}) }
 }
 
 const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1024 / 1024)} MB`

@@ -23,6 +23,8 @@ export interface SourceItem {
   description?: string
   /** Keys of the items it does not work without. */
   needs?: string[]
+  /** Something in it leads into the folder of the source, and goes on doing so after a transfer. */
+  leadsBack?: boolean
   /** Turned off in the source. */
   off?: boolean
   /** The other program's sign-in is not brought: the person signs in again. */
