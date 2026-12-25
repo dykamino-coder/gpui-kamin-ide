@@ -32,8 +32,8 @@ remain on the client host and use an authenticated relay where needed.
 
 The effective declaration combines component fields from the marketplace entry
 and the manifest for Claude. From a manifest for Codex beside it come the MCP
-servers the first one lacks, the skills when there are none for Claude, and the
-hooks of ChatGPT chats. The marketplace identity is the canonical
+servers the first one lacks, the skills when there are none for Claude, and,
+for ChatGPT chats, the hooks of events the first one does not declare at all. The marketplace identity is the canonical
 plugin namespace, and its `defaultEnabled` value wins as required by the plugin
 contract.
 
@@ -43,8 +43,8 @@ Plugin hooks are inert until the user reviews their hashes. Approval is
 invalidated when a hook changes, while an explicit Reject All decision is
 remembered for the reviewed version. Hook requests carry the real session cwd,
 plugin id, and arguments. The client expands `CLAUDE_PLUGIN_ROOT`,
-`CLAUDE_PLUGIN_DATA`, and `CLAUDE_PROJECT_DIR`, and for a hook of ChatGPT
-`PLUGIN_ROOT` and `PLUGIN_DATA`; exec-form arguments may use
+`CLAUDE_PLUGIN_DATA`, and `CLAUDE_PROJECT_DIR`, and for a hook of a
+manifest for Codex `PLUGIN_ROOT` and `PLUGIN_DATA`; exec-form arguments may use
 `user_config`, while shell-form hook commands and monitors reject it to avoid
 injecting option text into a shell program.
 

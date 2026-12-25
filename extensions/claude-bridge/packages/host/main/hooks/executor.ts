@@ -28,7 +28,7 @@ export interface HookExecuteRequest {
   requestId: string
   sessionId: string
   hookId: string
-  /** The engine whose hook this is; an older server does not say. */
+  /** The engine the plugin declares this hook for, when it is for that one only. */
   engine?: string
   event: string
   command: string
@@ -171,8 +171,8 @@ export async function executeHook(
     }
     pluginEnv.CLAUDE_PLUGIN_ROOT = shell ? shellPluginEnvValue(pluginRoot, shell) : pluginRoot
     pluginEnv.CLAUDE_PLUGIN_DATA = shell ? shellPluginEnvValue(dataDir, shell) : dataDir
-    // Codex also gives them without the prefix. A hook of another engine must not
-    // see them: scripts written for both programs tell Codex by them.
+    // Codex also gives them without the prefix. A hook declared for Claude must not
+    // see them, on any engine: scripts written for both programs tell Codex by them.
     if (req.engine === 'codex' || !fs.existsSync(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))) {
       pluginEnv.PLUGIN_ROOT = pluginEnv.CLAUDE_PLUGIN_ROOT
       pluginEnv.PLUGIN_DATA = pluginEnv.CLAUDE_PLUGIN_DATA

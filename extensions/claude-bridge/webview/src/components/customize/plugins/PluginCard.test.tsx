@@ -5,7 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PluginCard } from './PluginCard'
 import { toasts } from '../../../signals/toasts'
 
-const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), syncPluginCache: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn() }))
+const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), syncPluginCache: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
+const host = vi.hoisted(() => ({ browser: false }))
+vi.mock('../../../lib/webview-api', () => ({ isBrowserHost: () => host.browser }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 const root = document.createElement('div')
 const preview = (server: string) => ({ skills: [], commands: [], agents: [], hooks: [], mcpServers: [server] })
@@ -89,4 +91,28 @@ it('says why a plugin was not uninstalled or updated', async () => {
   expect(toasts.value.map(t => t.message)).toEqual(['required by enabled plugin(s): other@demo', 'disk is full'])
   expect(button('Update').disabled).toBe(false)
   expect(refreshed).not.toHaveBeenCalled()
+})
+
+it('shows the folder and the marketplace of an installed plugin: a click copies, the folder also opens', async () => {
+  Object.assign(window, { kaminBridge: bridge })
+  const folder = '/home/me/.kbridge/plugins/cache/demo/sample/1.4.0'
+  const show = (props: object) => act(() => render(<PluginCard name="sample" marketplace="demo" onRefresh={vi.fn()} {...props} />, root))
+  const line = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)
+  show({ isInstalled: true, isCached: true, installPath: folder, marketplaceAddress: 'owner/repo' })
+  expect(line('Copy plugin folder')!.textContent).toBe(folder)
+  expect(line('Copy plugin folder')!.title).toContain(folder)
+  await act(async () => line('Copy plugin folder')!.click())
+  await act(async () => line('Copy marketplace address')!.click())
+  expect(bridge.writeClipboard.mock.calls).toEqual([[folder], ['owner/repo']])
+  bridge.openFolder.mockRejectedValueOnce(new Error('It is not there any more'))
+  await act(async () => line('Open plugin folder')!.click())
+  expect(bridge.openFolder).toHaveBeenCalledWith(folder)
+  expect(toasts.value.map(t => t.message)).toEqual(['It is not there any more'])
+
+  host.browser = true
+  show({ isInstalled: true, isCached: true, installPath: folder, marketplaceAddress: '' })
+  host.browser = false
+  expect([line('Copy plugin folder'), line('Open plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([true, false, false])
+  show({ installPath: folder, marketplaceAddress: 'owner/repo' })
+  expect([line('Copy plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([false, true])
 })

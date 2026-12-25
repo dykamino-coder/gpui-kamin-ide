@@ -12,11 +12,15 @@ vi.mock('@kaminide/host-compat', () => ({
 }))
 vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 
+import { runGit } from '../lib/git-async'
 import { registerInstallHandlers } from '../ipc/plugins/handlers-install'
 import { registerSourceHandlers } from '../ipc/plugins/handlers-source'
 import { testHome } from '../sources/home.test-support'
 import { listSource, takeFromSource } from '../sources/transfer'
+import { setMarketplaceAuth } from './auth'
 import { knownMarketplaces } from './known-store'
+import { listMarketplaces } from './list'
+import { refreshMarketplaceOnce } from './refresh'
 
 const { at, put, json, text } = testHome()
 const call = (name: string, ...args: unknown[]) => handlers.get(`plugins:${name}`)!({}, ...args)
@@ -78,6 +82,26 @@ it.each(['half', 'empty', 'null'] as const)('makes a list that is %s again from 
   await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
   expect(notices.showWarningMessage.mock.calls[0]![0]).toBe('Bridge could not read known_marketplaces.json and made it again. '
     + 'Plugins you installed come from marketplaces that were not found: mine. Add them again to update these plugins. The old file is kept beside it.')
+})
+
+it('keeps an address with a token as Bridge itself keeps it, and shows the token nowhere', async () => {
+  prepare('.kbridge', 'whole')
+  await setMarketplaceAuth('team', { username: 'me', token: 'hush/2' })
+  const own = knownMarketplaces().team!.source
+  expect(own).toEqual({ source: 'git', url: 'https://me:hush%2F2@github.com/owner/team.git' })
+  // What `git remote set-url` leaves in the download.
+  put('.kbridge/plugins/marketplaces/team/.git/config', `[remote "origin"]\n\turl = ${vi.mocked(runGit).mock.lastCall![0].at(-1)}\n`)
+  put(`.kbridge/${LIST}`, '{')
+
+  expect(knownMarketplaces().team!.source).toEqual(own)
+  if (process.platform !== 'win32') expect(fs.statSync(at(`.kbridge/${LIST}`)).mode & 0o777).toBe(0o600)
+  await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
+  const page = listMarketplaces()
+  expect(page.map(({ source, address }) => [source.url, address])).toContainEqual(
+    ['https://me:***@github.com/owner/team.git', 'https://github.com/owner/team.git'])
+  const refreshed = await refreshMarketplaceOnce('team').catch(String)
+  const shown = [page, refreshed, notices.showWarningMessage.mock.calls, vi.mocked(console.error).mock.calls]
+  expect(JSON.stringify(shown)).not.toContain('hush')
 })
 
 it('writes nothing over a damaged list when there are no downloads to make it from', () => {

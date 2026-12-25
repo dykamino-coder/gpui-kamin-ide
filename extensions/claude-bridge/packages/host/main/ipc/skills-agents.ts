@@ -86,13 +86,10 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     skillsChanged()
   })
 
-  ipcMain.handle('skills:open', (_event: IpcMainInvokeEvent, filePath: string) => {
-    shell.openPath(filePath)
-  })
+  ipcMain.handle('skills:open', (_event: IpcMainInvokeEvent, filePath: string) => shell.openPath(filePath))
 
-  ipcMain.handle('skills:show-in-folder', (_event: IpcMainInvokeEvent, filePath: string) => {
-    shell.showItemInFolder(filePath)
-  })
+  ipcMain.handle('skills:show-in-folder', (_event: IpcMainInvokeEvent, filePath: string) =>
+    shell.showItemInFolder(filePath))
 
   ipcMain.handle('skills:read', async (_event: IpcMainInvokeEvent, filePath: string) => {
     try {

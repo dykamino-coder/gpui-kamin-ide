@@ -111,7 +111,7 @@ export type HookSource =
   // name programs and files of the client host, not of the container.
   | { kind: 'user'; client?: true }
   | { kind: 'project'; projectPath: string; client?: true; allowed?: true }
-  | { kind: 'plugin'; pluginId: string; manifestPath: string; client?: true }
+  | { kind: 'plugin'; pluginId: string; manifestPath: string; client?: true; engines?: AgentEngineId[] }
   | { kind: 'library'; templateId: string }
   | { kind: 'bridge' } // bridge-emit defaults
 

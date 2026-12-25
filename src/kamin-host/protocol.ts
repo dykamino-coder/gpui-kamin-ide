@@ -57,6 +57,8 @@ export const SHELL_SHOW_QUICK_PICK = "shell.showQuickPick"
 export const SHELL_SHOW_OPEN_DIALOG = "shell.showOpenDialog"
 export const SHELL_SHOW_SAVE_DIALOG = "shell.showSaveDialog"
 export const SHELL_OPEN_EXTERNAL = "shell.openExternal"
+/** `(path)` - show it in Explorer; answers null, or why it could not. */
+export const SHELL_REVEAL_PATH = "shell.revealPath"
 export const SHELL_READ_CLIPBOARD = "shell.readClipboard"
 /** The paths of the files and folders on the OS clipboard. */
 export const SHELL_READ_CLIPBOARD_FILES = "shell.readClipboardFiles"

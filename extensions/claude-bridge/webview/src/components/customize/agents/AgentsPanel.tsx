@@ -2,7 +2,6 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
-import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
@@ -10,6 +9,7 @@ import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { AgentDescription } from './AgentDescription'
+import { SkillActions } from '../skills/SkillActions'
 import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
@@ -244,22 +244,7 @@ export function AgentsPanel(): JSX.Element {
               </div>
             )}
 
-            <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
-              {isBrowserHost() ? <ContainerPathButton path={selected.path} /> : <>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--accent-action);background:var(--accent-action);color:var(--accent-action-fg);font-weight:500;transition:opacity .15s"
-                onClick={() => bridge.openSkill(selected.path)}
-              >
-                Open in editor
-              </button>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--bg-overlay);background:var(--bg-surface);color:var(--text-secondary);transition:background .15s"
-                onClick={() => bridge.showSkillInFolder(selected.path)}
-              >
-                <i class="fas fa-folder-open" /> Show in Explorer
-              </button>
-              </>}
-            </div>
+            <SkillActions path={selected.path} />
 
             {selected.tools.length > 0 && (
               <>

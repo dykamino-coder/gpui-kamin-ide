@@ -39,33 +39,26 @@ const both = (more: Record<string, unknown> = {}) => plugin({
   ...more,
 })
 
-it('keeps the hooks of each program for its engine and a common one for every engine', () => {
-  expect(hooksOf(both())).toEqual({
-    SessionStart: [
-      group('.*', 'common'),
-      { ...group('.*', 'for claude'), engines: ['claude', 'antigravity'] },
-      { ...group('.*', 'for codex'), engines: ['codex'] },
-    ],
-    Stop: [{ ...group('*', 'stop'), engines: ['claude', 'antigravity'] }],
-  })
+it('runs the hooks of the manifest for Claude on every engine, and adds from the one for Codex only the events it lacks', () => {
+  const claude = { SessionStart: [group('.*', 'common', 'for claude')], Stop: [group('*', 'stop')] }
+  expect(hooksOf(both())).toEqual(claude)
+  const codex = { SessionStart: [group('.*', 'for codex')], SubagentStart: [group('*', 'one more')] }
+  expect(hooksOf(both({ 'hooks/codex-hooks.json': { hooks: codex } })))
+    .toEqual({ ...claude, SubagentStart: [{ ...group('*', 'one more'), engines: ['codex'] }] })
 })
 
-it('gives Codex the default file unless its own manifest names hooks, and nothing for an empty list', () => {
-  const claude = { name: 'both', hooks: './claude.json' }
-  const files = { 'hooks/hooks.json': { hooks: { Stop: [group('*', 'default')] } }, 'claude.json': { Stop: [group('*', 'more')] } }
-  const only = (engines: string[], command: string) => ({ ...group('*', command), engines })
-  expect(hooksOf(plugin({ ...files, '.claude-plugin/plugin.json': claude, '.codex-plugin/plugin.json': { name: 'both' } })))
-    .toEqual({ Stop: [group('*', 'default'), only(['claude', 'antigravity'], 'more')] })
-  expect(hooksOf(plugin({ ...files, '.claude-plugin/plugin.json': claude, '.codex-plugin/plugin.json': { name: 'both', hooks: {} } })))
-    .toEqual({ Stop: [only(['claude', 'antigravity'], 'default'), only(['claude', 'antigravity'], 'more')] })
-  // One manifest: its hooks are for every engine.
-  expect(hooksOf(plugin({ ...files, '.codex-plugin/plugin.json': claude }))).toEqual({ Stop: [group('*', 'default'), group('*', 'more')] })
+it('runs the hooks of the only manifest on every engine', () => {
+  const files = { 'hooks/hooks.json': { hooks: { Stop: [group('*', 'default')] } }, 'more.json': { Stop: [group('*', 'more')] } }
+  const manifest = { name: 'both', hooks: './more.json' }
+  const all = { Stop: [group('*', 'default'), group('*', 'more')] }
+  expect(hooksOf(plugin({ ...files, '.codex-plugin/plugin.json': manifest }))).toEqual(all)
+  expect(hooksOf(plugin({ ...files, '.claude-plugin/plugin.json': manifest, '.codex-plugin/plugin.json': { name: 'both' } }))).toEqual(all)
 })
 
 it('reads the options of the manifest for Claude and counts every file once', () => {
   const root = both()
   expect(pluginManifestObject(root)?.userConfig).toEqual({ profile: { type: 'string' } })
-  expect(countPluginContents(root)).toMatchObject({ skills: 2, commands: 1, mcpServers: 1, hooks: 4 })
+  expect(countPluginContents(root)).toMatchObject({ skills: 2, commands: 1, mcpServers: 1, hooks: 3 })
   expect(listPluginContents(root).mcpServers).toEqual(['browser'])
 })
 

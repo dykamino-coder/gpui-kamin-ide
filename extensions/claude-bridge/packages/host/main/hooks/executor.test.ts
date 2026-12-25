@@ -20,17 +20,17 @@ function request(overrides: Partial<HookExecuteRequest>): HookExecuteRequest {
 }
 
 describe('client hook executor', () => {
-  it('gives the names of Codex only to its hooks and to a plugin without a manifest for Claude', async () => {
+  it('gives the names of Codex only to a hook declared for it and to a plugin without a manifest for Claude', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-plugin-'))
     vi.stubEnv('KBRIDGE_HOME', path.join(root, 'home'))
     try {
-      const names = async (engine: string) => (await executeHook(request({
+      const names = async (engine?: string) => (await executeHook(request({
         engine, pluginId: 'both@shop', command: 'node', args: ['-p', '[process.env.PLUGIN_ROOT, process.argv[1]].join("|")', '${PLUGIN_ROOT}'],
       }), undefined, { verifiedPluginRoot: root })).stdout.trim()
-      expect(await names('claude')).toBe(`${root}|${root}`)
+      expect(await names()).toBe(`${root}|${root}`)
       fs.mkdirSync(path.join(root, '.claude-plugin'))
       fs.writeFileSync(path.join(root, '.claude-plugin/plugin.json'), '{"name":"both"}')
-      expect(await names('claude')).toBe('|${PLUGIN_ROOT}')
+      expect(await names()).toBe('|${PLUGIN_ROOT}')
       expect(await names('codex')).toBe(`${root}|${root}`)
     } finally {
       vi.unstubAllEnvs()
