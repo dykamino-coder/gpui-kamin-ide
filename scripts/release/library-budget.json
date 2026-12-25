@@ -1,7 +1,7 @@
 {
  "workspace-host": {
-  "packed": 436224,
-  "jsGzip": 430080,
+  "packed": 446464,
+  "jsGzip": 440320,
   "modules": {
    "packages/client/host.ts": 13,
    "packages/client/host/chat-history-mirror.ts": 2703,
@@ -437,7 +437,7 @@
   }
  },
  "browser-client": {
-  "packed": 43008,
+  "packed": 44032,
   "jsGzip": 19456,
   "modules": {
    "index.js: client/transport/http-client.ts": 3665,
