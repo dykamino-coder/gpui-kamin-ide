@@ -58,8 +58,8 @@ describe('the rail of a long conversation', () => {
 
   it('says what is in a group, and shows its parts until the second click', () => {
     history(40)
-    expect(heads()[0]!.dataset.tooltip).toMatch(/^Conversations 1–10 · 30 messages · until /)
-    expect(heads()[1]!.getAttribute('aria-label')).toMatch(/^Conversations 11–20 · 30 messages · from /)
+    expect(heads()[0]!.dataset.tooltip).toMatch(/^Conversations 1–10 · 30 messages\nuntil /)
+    expect(heads()[1]!.getAttribute('aria-label')).toMatch(/^Conversations 11–20 · 30 messages\nfrom /)
     click(heads()[1]!)
     expect(open()).toEqual([false, true, false])
     expect(marks()[0]!.getAttribute('aria-label')).toMatch(/^Conversation 11 · from /)
