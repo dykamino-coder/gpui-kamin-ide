@@ -11,7 +11,9 @@ import { pluginSource } from './source'
 import { countPluginContents, listPluginContents } from '../ipc/plugins/content-scan'
 import { discoverPluginConfigs } from '../mcp/discovery'
 
-const roots: string[] = []function plugin(files: Record<string, unknown>): string {
+
+const roots: string[] = []
+function plugin(files: Record<string, unknown>): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'two-manifests-'))
   roots.push(root)
   for (const [relative, value] of Object.entries(files)) {
