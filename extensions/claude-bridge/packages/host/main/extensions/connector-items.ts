@@ -55,6 +55,7 @@ export function connectorItems(servers: readonly ExternalMcpServerInfo[], cwd: s
         ...place, kind: 'connector', enabled: server.enabled,
         ...(server.description ? { description: server.description } : {}),
         state: server.onDemand ? 'on-demand' : server.status,
+        ...(server.tools.length ? { tools: server.tools } : {}),
         ...notReported(), problems: problemsOf(server),
       },
     })

@@ -24,6 +24,7 @@ export const TOOL_ICONS: Record<string, string> = {
   ExitPlanMode: 'fa-clipboard-check',
   ShowWidget: 'fa-chart-simple',
   LspDiagnostics: 'fa-stethoscope',
+  BridgeExtensions: 'fa-puzzle-piece',
 }
 
 interface JsonlToolIconProps {

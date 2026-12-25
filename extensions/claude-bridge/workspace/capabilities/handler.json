@@ -18,6 +18,7 @@
   {"id":"handler:listWorkspaceSkills","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/workspace-skills.ts":1}},
   {"id":"handler:lspHover","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/lsp.ts":1}},
   {"id":"handler:lspReferences","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/lsp.ts":1}},
+  {"id":"handler:bridgeExtensions","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/extensions.ts":1}},
   {"id":"handler:notebookEdit","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/notebook.ts":1}},
   {"id":"handler:notebookRead","status":"explicitly-not-applicable-with-reason","reason":"Unregistered legacy NotebookRead handler. The advertised Read tool already reads notebooks.","evidence":"packages/host/main/mcp/tool-registry.ts","sources":{"packages/host/main/mcp/tools/notebook.ts":1}},
   {"id":"handler:powerShellExecute","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/shell.ts":1}},

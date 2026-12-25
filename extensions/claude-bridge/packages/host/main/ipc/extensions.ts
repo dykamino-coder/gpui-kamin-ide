@@ -3,6 +3,7 @@ import type { ExtensionAsk, ExtensionInstallOptions, ExtensionSource } from '@ka
 import type { FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { onExtensionsTouched } from '../extensions/changes'
+import { offerExtensions, type HostExtensions } from '../extensions/host-extensions'
 import { ExtensionOperations } from '../extensions/operations'
 import { ReceivedFolders } from '../extensions/received-folder'
 import { Extensions } from '../extensions/service'
@@ -18,6 +19,7 @@ export interface ExtensionsContext extends ForceSyncContext {
   /** The one the host works in. */
   folder: () => string | null
   restartPlugins: () => Promise<void>
+  engineOf: HostExtensions['engineOf']
 }
 
 /** Answers the way to stop following the changes. */
@@ -48,7 +50,7 @@ export function registerExtensionsIPC(context: ExtensionsContext): () => void {
   ipcMain.handle('extensions:remove', (_event: IpcMainInvokeEvent, id: string) => operations.remove(id))
   const stops = [
     onPluginState(extensions.changed), connectors.onDidChangeServers(extensions.connectorsChanged), onExtensionsTouched(extensions.changed),
-    onExtensionsTouched(invalidateSkillsCache),
+    onExtensionsTouched(invalidateSkillsCache), offerExtensions({ extensions, engineOf: context.engineOf }),
   ]
   return () => { for (const stop of stops) stop() }
 }

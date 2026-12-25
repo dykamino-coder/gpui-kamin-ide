@@ -71,6 +71,7 @@ export const CLIENT_TOOLS = {
   LspHover: tool('lsp', 'bridge', LONG_CALL_MS),
   LspDefinition: tool('lsp', 'bridge', LONG_CALL_MS),
   LspReferences: tool('lsp', 'bridge', LONG_CALL_MS),
+  BridgeExtensions: tool('read-only', 'bridge', LONG_CALL_MS),
 }
 
 export type ClientToolName = keyof typeof CLIENT_TOOLS

@@ -11,6 +11,7 @@ import { showWidget } from './tools/widget'
 import { previewMount, previewUpdate, previewUnmount } from './tools/preview'
 import { listWorkspaceSkills } from './tools/workspace-skills'
 import { toolSearch } from './tools/search-tools'
+import { bridgeExtensions } from './tools/extensions'
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/lsp'
 
 import type { McpResult } from './tool-result'
@@ -73,6 +74,9 @@ export const toolRegistry: Map<string, ToolHandler> = new Map<ClientToolName, To
   ['LspHover', lspHover],
   ['LspDefinition', lspDefinition],
   ['LspReferences', lspReferences],
+
+  // ── What extends the agents ─────────────────────────
+  ['BridgeExtensions', bridgeExtensions],
 ])
 
 /**
