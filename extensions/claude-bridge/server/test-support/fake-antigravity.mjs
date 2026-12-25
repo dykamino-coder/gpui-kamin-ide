@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import Database from 'better-sqlite3'
-import { composerInput } from './composer-input.mjs'
+import { composerInput, composerText } from './composer-input.mjs'
 import { scrollingPromptChunks, splitScrollingPrompt } from './antigravity-scrolling-prompt.mjs'
 
 const home = process.env.HOME
@@ -886,7 +886,7 @@ async function turn(text) {
   }
   fs.writeFileSync(state('fake-stop-loops'), String(loops))
   // The editor is drawn with what stands in it.
-  process.stdout.write(`\r\nturn-end ${text}\r\n${promptFrame()}${line}`)
+  process.stdout.write(`\r\nturn-end ${text}\r\n${promptFrame()}${composerText(line)}`)
 }
 let line = ''
 let cursor = 0
@@ -965,7 +965,7 @@ process.stdin.on('data', (chunk) => {
       fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
       // Native 1.5.20 omits the empty-prompt shortcut hint after selection.
       const prompt = process.env.FAKE_AGY_FILLED_PROMPT ? promptFrame().replace('? for shortcuts ', '') : promptFrame()
-      process.stdout.write(`\x1b[?1049l\r\n${prompt}${line}`)
+      process.stdout.write(`\x1b[?1049l\r\n${prompt}${composerText(line)}`)
     }
     return
   }
@@ -1061,7 +1061,7 @@ process.stdout.on('resize', () => {
     )
   else if (panel) process.stdout.write('\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit\r\n')
   else if (busy) process.stdout.write('\r\nesc to cancel\r\n')
-  else process.stdout.write(`\r\n${promptFrame()}${line}`)
+  else process.stdout.write(`\r\n${promptFrame()}${composerText(line)}`)
 })
 process.on('SIGTERM', () => {
   if (holdSignals) return

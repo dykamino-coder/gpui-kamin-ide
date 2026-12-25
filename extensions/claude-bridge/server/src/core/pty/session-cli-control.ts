@@ -129,17 +129,10 @@ export class SessionCliControl {
     if (this.holdQueue)
       this.submissions = new CliSubmissions(
         session,
-        terminalDelivery(
-          session,
-          promptWait,
-          options.steering && {
-            ...options.steering,
-            wait: () =>
-              this.osc === 'blocked'
-                ? 'Waiting for the CLI permission dialog before sending the immediate clarification.'
-                : options.steering!.wait(),
-          },
-        ),
+        terminalDelivery(session, promptWait, options, {
+          blocked: () => this.osc === 'blocked',
+          waiting: (why) => this.submissions?.waiting(why),
+        }),
         () => this.busy(),
         () => this.interrupt(),
         () => this.dialogEpoch(),
@@ -274,8 +267,7 @@ export class SessionCliControl {
     return !!this.mod?.healthy() && this.modReady
   }
 
-  /** Last turn start confirmed idle by the terminal, independent of the mod.
-   *  Zero leaves the decision to the saved transcript. */
+  /** Last turn start confirmed idle by the terminal, without the mod; 0: the saved transcript decides. */
   safeRestartSince(): number | undefined {
     if (this.awaitingPrompt || this.busy() || (this.osc !== 'idle' && this.osc !== 'done')) return undefined
     return this.turnSubmission

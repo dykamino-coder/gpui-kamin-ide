@@ -15,6 +15,7 @@ export interface SubmissionTransport {
     deferred?: () => void,
   ): boolean
   arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
+  /** Takes a text back that the CLI has not got yet; false when it may have it. */
   withdrawSubmission(submissionId: string): boolean
   /** The CLI's own queue cannot be addressed by id: a message stays with
    *  Bridge, queued, while a turn runs and goes when the CLI is idle again. */
@@ -27,8 +28,12 @@ export interface SubmissionTransport {
   /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
   readonly steer?: (text: string, accepted: () => void, dropped: () => void, submissionId?: string) => boolean
   readonly steerWait?: () => string | undefined
-  /** The steered text met no turn and still stands in the composer: takes it out of there. */
-  readonly takeBack?: () => boolean
+  /** The steered text met no turn and still stands in the composer: takes it out
+   *  of there. Undefined while the screen does not tell where the text is. */
+  readonly takeBack?: () => boolean | undefined
+  /** Every text it was given ends as accepted, dropped or deferred, however late:
+   *  silence means the text is still on its way, and it can be withdrawn. */
+  readonly reportsEveryEnd?: boolean
   /** Last confirmed progress of this particular delivery, not a heartbeat. */
   progressAt?(submissionId: string): number | undefined
 }

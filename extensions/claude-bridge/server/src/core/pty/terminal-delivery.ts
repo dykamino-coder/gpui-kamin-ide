@@ -12,36 +12,77 @@
 import type { PtySession } from '../types/pty'
 import type { CliControlOptions } from './cli-control-options'
 import type { SubmissionTransport } from './cli-submissions'
-import { submitCoordinatedText, sessionInputAllowed } from './session-input-coordinator'
+import type { InputSurface } from './terminal-input-screen'
+import { sessionInputAllowed, submitWithdrawableText } from './session-input-coordinator'
+
+const BLOCKED = 'Waiting for the CLI permission dialog before sending the immediate clarification.'
+
+interface DeliveryHost {
+  /** The CLI asks for a permission. */
+  blocked(): boolean
+  /** Why the message on its way still waits, for its sender; undefined: it went on. */
+  waiting(why?: string): void
+}
+
+/** The text was pasted and the CLI has not shown it yet. */
+export const UNSEEN = 'Waiting for the CLI to show this message in its input line.'
 
 export function terminalDelivery(
   session: PtySession,
   promptWait?: (since: number) => string | undefined,
-  steering?: CliControlOptions['steering'],
+  { steering, repaint }: Pick<CliControlOptions, 'steering' | 'repaint'> = {},
+  { blocked, waiting }: DeliveryHost = { blocked: () => false, waiting: () => {} },
 ): SubmissionTransport {
+  /** The message on its way: one at a time (cli-submissions.ts). */
+  let sending: { id?: string; withdraw: () => boolean } | undefined
+  const send = (
+    id: string | undefined,
+    text: string,
+    ended: (sent: boolean, boundary?: InputSurface) => void,
+    submitKey?: string,
+  ) => {
+    let over = false
+    const withdraw = submitWithdrawableText(session, {
+      text,
+      submitKey,
+      unseen: () => {
+        waiting(UNSEEN)
+        // A CLI writes only the rows it changed: the text can stand where they do not show it.
+        repaint?.()
+      },
+      written: (sent, ...boundary) => {
+        over = true
+        sending = undefined
+        if (sent) waiting(undefined)
+        ended(sent, ...boundary)
+      },
+    })
+    if (!over) sending = { id, withdraw }
+  }
   return {
     holdsWhileBusy: true,
+    reportsEveryEnd: true,
     promptWait,
     ...(steering
       ? {
-          steerWait: steering.wait,
-          takeBack: steering.takeBack,
-          steer(text: string, accepted: () => void, dropped: () => void) {
-            submitCoordinatedText(
-              session,
-              text,
-              (sent) => (sent ? accepted() : dropped()),
-              undefined,
-              undefined,
-              steering.key,
-            )
+          steerWait: () => (blocked() ? BLOCKED : steering.wait()),
+          takeBack:
+            steering.takeBack &&
+            (() => {
+              const taken = steering.takeBack!()
+              // Asks for the rest of a frame that is not known in full.
+              if (taken === undefined) void steering.wait()
+              return taken
+            }),
+          steer(text: string, accepted: () => void, dropped: () => void, id?: string) {
+            send(id, text, (sent) => (sent ? accepted() : dropped()), steering.key)
             return true
           },
         }
       : {}),
     healthy: () => session.state === 'running',
-    submit(text, _fallback, _id, accepted, dropped, _userText, deferred) {
-      submitCoordinatedText(session, text, (sent, boundary) => {
+    submit(text, _fallback, id, accepted, dropped, _userText, deferred) {
+      send(id, text, (sent, boundary) => {
         if (sent) accepted?.(boundary)
         else if (!sessionInputAllowed(session)) deferred?.()
         else dropped?.()
@@ -50,7 +91,10 @@ export function terminalDelivery(
     },
     // Ordinary messages wait in Bridge; only explicit steering can bypass it.
     arm: () => false,
-    // A text given to the terminal cannot be taken back.
-    withdrawSubmission: () => false,
+    withdrawSubmission(id) {
+      if (sending?.id !== id || !sending.withdraw()) return false
+      sending = undefined
+      return true
+    },
   }
 }

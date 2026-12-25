@@ -43,8 +43,9 @@ import {
   type CarriedSubmission,
 } from './cli-submission-state'
 export type { PrepareSubmission, CarriedSubmission } from './cli-submission-state'
-import { submissionDeadline, UNMATCHED_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
+import { submissionDeadline, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
 import { LINK_NOTICE_MS } from './submission-deadline'
+import { overdueDelivery, UNSETTLED } from './submission-overdue'
 export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
@@ -242,6 +243,7 @@ export class CliSubmissions {
     if (!this.capable || final(item) || this.items.get(item.id) !== item) return
     this.consumeAccepted(item)
     item.state = 'read'
+    if (item.warning === UNSETTLED) item.warning = undefined
     item.uuid = uuid
     if (this.dispatching === item.id) this.dispatching = undefined
     this.emit(item)
@@ -362,10 +364,14 @@ export class CliSubmissions {
       this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
       untrackTerminalCommand(this.session, item.id)
       this.emit(item)
-    } else if (action === 'cancel' && item.state === 'queued') {
+    } else if (action === 'cancel' && (item.state === 'queued' || this.withdrawn(item))) {
       releasePrepared(item)
       item.state = 'cancelled'
       this.emit(item)
+      if (this.dispatching !== id) return
+      this.dispatching = undefined
+      this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+      queueMicrotask(() => this.changed())
     } else if (action === 'push' && item.state === 'queued') {
       if (this.busy()) {
         if (!this.offers(item, 'push')) return this.notTaken(item, 'push')
@@ -388,6 +394,11 @@ export class CliSubmissions {
       }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
     } else if (action !== 'dismiss') return notWaiting(item.state)
+  }
+
+  /** Taken back on its way into the CLI, before Enter. */
+  private withdrawn(item: Submission): boolean {
+    return item.state === 'sending' && item.acceptedAt === undefined && this.mod.withdrawSubmission(item.id)
   }
 
   /** Escape: every message no engine has taken comes back once, as a refusal its sending view
@@ -578,30 +589,14 @@ export class CliSubmissions {
   private drainOnce(): void {
     this.refreshDialog()
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
-    if (
-      sent &&
-      !final(sent) &&
-      sent.acceptedAt === undefined &&
-      Date.now() - Math.max(this.handOffAt, this.mod.progressAt?.(sent.id) ?? 0) > 30_000 &&
-      !this.busy()
-    ) {
+    const overdue = sent && overdueDelivery(this.session, sent, this.mod, this.busy(), this.handOffAt)
+    if (overdue && 'waiting' in overdue) this.waiting(overdue.waiting)
+    else if (overdue && 'notSent' in overdue) return this.dropped(sent, overdue.notSent)
+    else if (overdue) {
       releasePrepared(sent)
       untrackTerminalCommand(this.session, sent.id)
       this.dispatching = undefined
-      this.unconfirm(sent, 'The CLI did not confirm delivery. Check the transcript before resending.')
-    }
-    const accepted = sent?.state === 'sending' && sent.acceptedAt !== undefined ? sent : undefined
-    if (accepted && this.busy()) accepted.idleSince = undefined
-    else if (
-      accepted &&
-      Date.now() - (accepted.idleSince ??= Date.now()) > UNMATCHED_MS &&
-      (this.session.jsonlWatcher?.readSince?.(accepted.idleSince) ?? true)
-    ) {
-      if (this.mod.takeBack?.())
-        return this.dropped(accepted, 'Not sent: the turn ended before this message joined it.')
-      releasePrepared(accepted)
-      this.dispatching = undefined
-      this.unconfirm(accepted, 'Delivery could not be confirmed. Check the transcript before resending.')
+      this.unconfirm(sent, overdue.unconfirmed)
     }
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]

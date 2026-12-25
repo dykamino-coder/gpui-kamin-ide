@@ -1290,7 +1290,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         (await startupStep(signal, 'Loading Antigravity default', () =>
           loadAntigravityDefaultModel().catch(() => undefined),
         )))
-
     if (!config.model || requested) await startupStep(signal, 'Loading Antigravity models', () => catalog)
     signal?.throwIfAborted()
     const selected = fallback && requested ? agyVariant(cachedAntigravityModels() ?? [], fallback, requested) : null
@@ -1355,6 +1354,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       holdQueue: true,
       inputScreen,
       steering: { key: AGY_STEER_KEY, wait: () => promptFooter.wait(0, true), takeBack: () => lateSteer.takeBack() },
+      repaint: () => promptFooter.repaintNow(),
       programStatusApp: 'antigravity',
       promptWait: (since, turnEnded) => {
         const why = promptFooter.wait(since, false, turnEnded)

@@ -5,50 +5,68 @@ import { registeredTimers } from '../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-paste')
 
 const ECHO_QUIET_MS = 80
+/** The longest pause between two notices of one paste that stays unseen. */
+const LATE_MAX_GAP_MS = 30_000
 
-/** PTY traffic can be unrelated to the paste (title, spinner, status bar).
- * The AGY screen is painted asynchronously, so inspect it after output settles.
- * A long paste can appear as a single placeholder instead of the literal text. */
+/** Whether the composer's row is this text: the text itself, however it is
+ *  wrapped, or agy's placeholder that counts its lines. */
+export function showsPaste(row: string, body: string): boolean {
+  const plain = (value: string) => value.replace(/\s+/g, '')
+  if (plain(row) === plain(body)) return true
+  const lines = /^\[Pasted text #\d+ \+(\d+) lines\]$/.exec(row)
+  return !!lines && body.includes('\n') && Number(lines[1]) === body.split('\n').length
+}
+
+/** Waits until the CLI took the paste. PTY traffic can be unrelated to it
+ *  (title, spinner, status bar) and the AGY screen is painted asynchronously,
+ *  so the screen is inspected after output settles.
+ *
+ *  With a screen only the screen decides: the text stands in the composer, or a
+ *  panel took the focus. A loaded host can show it seconds later, so time never
+ *  ends the wait; `late` says each time that it is still unseen. Without a
+ *  screen any output, or `timeout`, is all there is to go by. */
 export function waitForPaste(
   session: PtySession,
   screen: (() => InputSurface | undefined) | undefined,
   body: string,
   timeout: number,
   finish: (ready: boolean) => void,
+  late: () => void = () => {},
 ): () => void {
   const before = screen?.()
   const rowBefore = screen && session.readPasteRow?.()
   let quiet: ReturnType<typeof setTimeout> | undefined
   let disposed = false
-  const check = (deadline: boolean) => {
-    if (disposed) return
+  /** Undefined while the screen does not tell. */
+  const seen = (): boolean | undefined => {
     const current = screen?.()
-    if (current && current.complete && current.revision > (before?.revision ?? -1)) {
-      if (current.draft && current.draft !== before?.draft) return finish(true)
-      // An explicitly empty editor is evidence against pressing Enter.
-      if (deadline) finish(current.draft !== '')
-      return
+    if (!current) return undefined
+    if (current.panel !== before?.panel) return false
+    if (current.complete && current.revision > (before?.revision ?? -1)) {
+      const { draft } = current
+      return (!!draft && (draft !== before?.draft || showsPaste(draft, body))) || undefined
     }
-    // agy 1.5.30 paints only the prompt row and erases the shortcuts
-    // footer. Accept an exact echo or its counted multiline placeholder.
-    if (screen && current?.kind === 'unknown') {
-      const row = session.readPasteRow?.()
-      if (row && row !== rowBefore) {
-        if (row === body.trim()) return finish(true)
-        const lines = /^\[Pasted text #\d+ \+(\d+) lines\]$/.exec(row)
-        if (lines && body.includes('\n') && Number(lines[1]) === body.split('\n').length) return finish(true)
-      }
-    }
-    // Some native redraws never produce a complete frame. Preserve the
-    // bounded fallback for them; the caller rechecks ownership before Enter.
-    if (!screen || deadline) finish(true)
+    // agy 1.5.30 paints only the prompt row and erases the shortcuts footer.
+    const row = current.kind === 'unknown' ? session.readPasteRow?.() : undefined
+    return (!!row && row !== rowBefore && showsPaste(row, body)) || undefined
+  }
+  const check = () => {
+    if (disposed) return
+    const ready = screen ? seen() : true
+    if (ready !== undefined) finish(ready)
+  }
+  const overdue = (gap: number) => {
+    check()
+    if (disposed) return
+    late()
+    hard = setTimeout(() => overdue(Math.min(gap * 2, LATE_MAX_GAP_MS)), gap)
   }
   const subscription = session.pty.onData(() => {
     if (disposed) return
     if (quiet) clearTimeout(quiet)
-    quiet = setTimeout(() => check(false), ECHO_QUIET_MS)
+    quiet = setTimeout(check, ECHO_QUIET_MS)
   })
-  const hard = setTimeout(() => check(true), timeout)
+  let hard = setTimeout(() => overdue(timeout * 2), timeout)
   return () => {
     disposed = true
     if (quiet) clearTimeout(quiet)

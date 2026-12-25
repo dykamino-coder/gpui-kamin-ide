@@ -28,6 +28,8 @@ export interface InputSubmission {
   text: string
   written?: SubmissionWritten
   prepare?: PrepareSubmission
+  /** The CLI has not shown the pasted text for a while; the wait goes on. */
+  unseen?: () => void
   /** A driver's native immediate-submit key; normal messages use Enter. */
   submitKey?: string
   /** Rechecks the driver's screen immediately before each write. */
@@ -114,10 +116,25 @@ export class InputTransaction implements SessionInputContext {
     this.timer = setTimeout(() => this.whenAllowed(() => this.paste()), INPUT_SETTLE_MS)
   }
 
+  /** Takes the text back before Enter: its sender knows, nobody is told. */
+  withdraw(submission: InputSubmission): boolean {
+    if (submission !== this.submission || this.entered || this.over) return false
+    this.written = undefined
+    this.finish(false)
+    return true
+  }
+
   /** Stops without another write. */
   cancel(): void {
     this.over = true
     this.stopWaiting()
+  }
+
+  /** Stops and tells the sender that it was not sent; nothing when Enter
+   *  reached the CLI before. */
+  abandon(): void {
+    this.cancel()
+    this.report(false)
   }
 
   /** Tells the sender how it ended, once. */
@@ -131,8 +148,13 @@ export class InputTransaction implements SessionInputContext {
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
     try {
-      this.cancelPaste = waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, (shown) =>
-        this.pasted(shown),
+      this.cancelPaste = waitForPaste(
+        this.session,
+        this.observe,
+        body,
+        INPUT_HARD_MAX_MS,
+        (shown) => this.pasted(shown),
+        this.submission.unseen,
       )
     } catch {
       return this.finish(false)

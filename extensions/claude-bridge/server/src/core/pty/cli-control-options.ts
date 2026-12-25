@@ -3,7 +3,9 @@ import type { TerminalInputScreen } from './terminal-input-screen'
 export interface CliControlOptions {
   holdQueue?: boolean
   promptWait?: (since: number, turnEnded: boolean) => string | undefined
-  steering?: { key: string; wait: () => string | undefined; takeBack?: () => boolean }
+  steering?: { key: string; wait: () => string | undefined; takeBack?: () => boolean | undefined }
+  /** Asks the CLI to paint its whole screen again. */
+  repaint?: () => void
   inputScreen?: TerminalInputScreen
   programStatusApp?: string
 }

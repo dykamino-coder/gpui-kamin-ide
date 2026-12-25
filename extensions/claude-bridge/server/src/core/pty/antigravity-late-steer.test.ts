@@ -97,3 +97,28 @@ it('takes back a text left by a turn the person stopped, and nothing else', () =
   f.show('another text')
   expect(f.steer.takeBack()).toBe(false)
 })
+
+it.each([
+  ['also check the tests', 'also check  the tests'],
+  ['one\ntwo', '[Pasted text #3 +2 lines]'],
+])('knows the pasted text %j when the screen shows an older one at the key', (body, row) => {
+  const f = fixture()
+  f.steer.input(`\x1b[200~${body}\x1b[201~`)
+  f.show('the message before')
+  f.steer.input(AGY_STEER_KEY)
+  f.steer.turn(false)
+  f.show(row)
+  vi.advanceTimersByTime(1000)
+  expect(f.write.mock.calls).toEqual([['\r']])
+})
+
+it('does not say whether the text is left while the screen shows no composer', () => {
+  const f = fixture()
+  expect(f.steer.takeBack()).toBe(false)
+  f.steer.input(AGY_STEER_KEY)
+  f.screen.current = { ...f.screen.current, kind: 'unknown', complete: false }
+  expect(f.steer.takeBack()).toBeUndefined()
+  expect(f.write).not.toHaveBeenCalled()
+  f.show('')
+  expect(f.steer.takeBack()).toBe(false)
+})
