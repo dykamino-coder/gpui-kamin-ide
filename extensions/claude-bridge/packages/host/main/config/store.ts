@@ -17,13 +17,9 @@ const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCou
 
 export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
-export interface NotificationsConfig {
-  backgroundToasts: boolean
-}
+export interface NotificationsConfig { backgroundToasts: boolean }
 
-export interface TerminalPrefs {
-  useConptyDll: boolean
-}
+export interface TerminalPrefs { useConptyDll: boolean }
 
 interface StoreData {
   config: ConnectionConfig
@@ -56,12 +52,16 @@ function tokenKey(token: string | undefined): string {
 export class ConfigStore {
   private data: StoreData
   private readonly file: SettingsFile
+  /** Nothing of an earlier use was found at this start: no connection of the person's own and no chat. */
+  readonly firstUse: boolean
   private readonly listeners = new Set<(config: ConnectionConfig, previous: ConnectionConfig) => void>()
 
   constructor(storageDir: string, private readonly persistToken = true) {
     this.file = new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
       "Enter the server address and the token again in Customize → Settings.")
     this.data = this.load()
+    const { config, savedSessions, savedSessionsByToken } = this.data
+    this.firstUse = !config.token && !savedSessions.length && !Object.values(savedSessionsByToken).some(({ length }) => length > 0)
     // Container credentials come from process configuration, never this file.
     if (!persistToken) this.data.config = { ...this.data.config, token: "" }
   }

@@ -1,11 +1,12 @@
 import type { JSX } from 'preact'
-import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { Button } from '../../ui/Button'
 import { canBring, notesOf, stateName } from './source-choice'
 import styles from './Sources.module.css'
 
 interface Props {
   item: SourceItem
+  from: SourceInfo
   chosen: boolean
   /** The names of the chosen things that do not work without it. */
   needs: string[] | undefined
@@ -14,8 +15,8 @@ interface Props {
   onLeave: () => void
 }
 
-export function SourceRow({ item, chosen, needs, busy, onChoose, onLeave }: Props): JSX.Element {
-  const notes = notesOf(item, needs)
+export function SourceRow({ item, from, chosen, needs, busy, onChoose, onLeave }: Props): JSX.Element {
+  const notes = notesOf(item, needs, from)
   return (
     <div class={styles.row} data-source-item={item.key}>
       <label class={styles.choice}>
@@ -33,6 +34,7 @@ export function SourceRow({ item, chosen, needs, busy, onChoose, onLeave }: Prop
           {item.description && <span class={styles.desc} title={item.description}>{item.description}</span>}
           {notes.length > 0 && <span class={styles.notes}>{notes.join(' · ')}</span>}
           {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}
+          {item.detail && <span class={styles.detail}>{item.detail}</span>}
         </span>
       </label>
       <span class={styles.state} data-state={item.state}>{stateName(item)}</span>

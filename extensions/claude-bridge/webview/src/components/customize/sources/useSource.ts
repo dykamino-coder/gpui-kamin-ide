@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { SourceId, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
-import { neededBy } from './source-choice'
+import { neededBy, type SourceFilter } from './source-choice'
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 /** The list of a source, what is chosen of it, and the transfer. Without
  *  `given` the folder is read when `load` is called. */
-export function useSource(source: SourceId, given?: SourceList, before: (item: SourceItem) => boolean = () => false) {
+export function useSource(from: SourceInfo, given?: SourceList, before: (item: SourceItem) => boolean = () => false) {
   const bridge = useBridge()
+  const source = from.id
+  const [filter, setFilter] = useState<SourceFilter>('all')
+  const [query, setQuery] = useState('')
   const [list, setList] = useState(given)
   const [error, setError] = useState<string>()
   const [loading, setLoading] = useState(false)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
   const [progress, setProgress] = useState<SourceProgress>()
   const [result, setResult] = useState<SourceTransfer>()
+  const [shown, setShown] = useState<{ key: string }>()
   const runs = useRef(0)
   const items = list?.items ?? []
   const needed = useMemo(() => neededBy(items, chosen), [list, chosen])
@@ -73,8 +77,15 @@ export function useSource(source: SourceId, given?: SourceList, before: (item: S
     })
   }
 
+  /** Brings the row of an item into view, whatever is searched for now. */
+  function reveal(key: string): void {
+    setFilter('all')
+    setQuery('')
+    setShown({ key })
+  }
+
   const keys = [...new Set([...chosen, ...needed.keys()])]
-  return { list, items, error, loading, load, chosen, choose, needed, keys, progress, result, take, leave }
+  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading, load, chosen, choose, needed, keys, progress, result, take, leave }
 }
 
 export type SourceView = ReturnType<typeof useSource>

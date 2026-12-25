@@ -9,7 +9,7 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(name, handler) },
 }))
 vi.mock('../sources/offer', () => ({ giveUp, offerFrom: vi.fn(), putOff: vi.fn() }))
-vi.mock('../sources/transfer', () => ({ takeFromSource: take, listSource: vi.fn() }))
+vi.mock('../sources/transfer', () => ({ takeFromSource: take, listSource: vi.fn(), foundSources: vi.fn() }))
 
 const reload = vi.fn(async () => {})
 const bring = () => handlers.get('sources:take')!({ sender: {} }, 'claude', ['plugin/a'])

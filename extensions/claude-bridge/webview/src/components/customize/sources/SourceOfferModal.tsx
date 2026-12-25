@@ -1,27 +1,34 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { SourceList } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceList } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { onPageShown } from '../../../lib/page-shown'
-import { showToast } from '../../../signals/toasts'
 import { hasToken } from '../../../signals/ui'
 import { Button } from '../../ui/Button'
 import { SourcePicker } from './SourcePicker'
 import { SourceTransferBar } from './SourceTransferBar'
-import { count, idleHooks, wasInUse } from './source-choice'
+import { idleHooks, wasInUse } from './source-choice'
 import { useSource } from './useSource'
 import styles from './Sources.module.css'
 
 const SHOWN_HOOKS = 5
 
+/** What there is to choose from in one program. */
+export interface SourceQuestion {
+  from: SourceInfo
+  list: SourceList
+  /** Bridge never worked with these things: nothing is lost without them. */
+  fresh: boolean
+}
+
 /** The question itself. `onClose(left)`: how many things were put off. */
-export function SourceOfferDialog({ list, onClose }: { list: SourceList; onClose: (left: number) => void }): JSX.Element {
+export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion & { onClose: (left: number) => void }): JSX.Element {
   const bridge = useBridge()
-  const view = useSource('claude', list, wasInUse)
+  const view = useSource(from, list, wasInUse)
   const dialog = useRef<HTMLDivElement>(null)
-  const idle = idleHooks(view.items)
+  const idle = fresh ? [] : idleHooks(view.items)
   const decided = !!view.result?.brought.length
   useDialogFocus(true, dialog)
   useEscapeLayer(true, escapePriority.dialog, () => { void close() }, () => dialog.current)
@@ -29,30 +36,20 @@ export function SourceOfferDialog({ list, onClose }: { list: SourceList; onClose
   async function close(): Promise<void> {
     if (view.progress) return
     if (decided) return onClose(0)
-    const left = view.items.filter(({ state }) => state === 'new').length
-    onClose(left)
-    try { await bridge.putOffSource('claude') } catch { /* it is asked again at the next start */ }
-  }
-
-  async function bring(): Promise<void> {
-    const result = await view.take(view.keys)
-    if (!result || result.failed.length) return
-    const signIn = view.items.filter(item => item.signInAgain && result.brought.includes(item.key)).map(({ name }) => name)
-    showToast({
-      type: 'success', title: 'Claude Code', duration: signIn.length ? 12_000 : undefined,
-      message: `${count(result.brought.length, 'item')} brought into Bridge.${signIn.length ? ` Sign in again in Customize → MCP Servers: ${signIn.join(', ')}.` : ''}`,
-    })
-    onClose(0)
+    onClose(view.items.filter(({ state }) => state === 'new').length)
+    try { await bridge.putOffSource(from.id) } catch { /* it is asked again at the next start */ }
   }
 
   return (
     <div class={styles.overlay}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1} class={styles.dialog}>
         <div class={styles.top}>
-          <h2 id="source-offer-title">Bring your things from Claude Code</h2>
+          <h2 id="source-offer-title">Bring your things from {from.name}</h2>
           <p>
-            Bridge now works with its own copies in ~/.kbridge and no longer with those in ~/.claude, which stay as they are.
-            What it used until now is selected.
+            {fresh
+              ? `Bridge can work with your plugins, hooks and skills from ${from.name}. It copies them to ~/.kbridge, ${from.folder} stays as it is. What is turned on in ${from.name} is selected.`
+              : `Bridge now works with its own copies in ~/.kbridge and no longer with those in ${from.folder}, which stay as they are. What it used until now is selected.`}
+            {' '}You can also choose later in Customize → Sources.
           </p>
           {idle.length > 0 && (
             <div class={styles.warning} role="note">
@@ -66,7 +63,7 @@ export function SourceOfferDialog({ list, onClose }: { list: SourceList; onClose
           )}
         </div>
         <SourcePicker view={view} />
-        <SourceTransferBar view={view} onBring={() => void bring()}>
+        <SourceTransferBar view={view} onBring={() => void view.take(view.keys)} onDone={() => void close()}>
           <Button variant="ghost" onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
         </SourceTransferBar>
       </div>
@@ -74,22 +71,23 @@ export function SourceOfferDialog({ list, onClose }: { list: SourceList; onClose
   )
 }
 
-/** Asked once, at the first start with something in Claude Code. */
+/** Asked once for each program, at the first start that finds something in it. */
 export function SourceOfferModal(): JSX.Element | null {
   const bridge = useBridge()
-  const [list, setList] = useState<SourceList>()
+  const [questions, setQuestions] = useState<SourceQuestion[]>([])
 
   useEffect(() => {
-    const read = () => { void bridge.getSourceOffer('claude').then(offer => setList(current => current ?? offer.list), () => { /* asked at the next start */ }) }
-    if (!document.hidden) read()
-    return onPageShown(read)
+    const read = async () => {
+      const asked = await Promise.all((await bridge.getSources()).map(async (from) => ({ from, ...await bridge.getSourceOffer(from.id) })))
+      const open = asked.flatMap(({ from, list, fresh }) => list ? [{ from, list, fresh: !!fresh }] : [])
+      setQuestions(current => current.length ? current : open)
+    }
+    const look = () => { void read().catch(() => { /* asked at the next start */ }) }
+    if (!document.hidden) look()
+    return onPageShown(look)
   }, [bridge])
 
-  if (!list || hasToken.value !== true) return null
-  return (
-    <SourceOfferDialog list={list} onClose={(left) => {
-      setList(undefined)
-      if (left) showToast({ type: 'info', title: 'Claude Code', message: `${count(left, 'item')} not brought. Choose them any time in Customize → Sources.` })
-    }} />
-  )
+  const [question] = questions
+  if (!question || hasToken.value !== true) return null
+  return <SourceOfferDialog key={question.from.id} {...question} onClose={() => setQuestions(([, ...rest]) => rest)} />
 }

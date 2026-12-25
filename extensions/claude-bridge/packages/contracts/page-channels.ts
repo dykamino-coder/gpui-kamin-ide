@@ -44,6 +44,7 @@ export const INVOKE = {
   listSource: 'sources:list',
   takeFromSource: 'sources:take',
   leaveInSource: 'sources:leave',
+  getSources: 'sources:found',
   getSourceOffer: 'sources:offer',
   putOffSource: 'sources:put-off',
   hooksList: 'hooks:list',

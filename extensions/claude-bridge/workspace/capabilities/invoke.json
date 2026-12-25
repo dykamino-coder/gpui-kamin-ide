@@ -112,6 +112,7 @@
   {"id":"invoke:skills:delete","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/skills-agents.ts":1}},
   {"id":"invoke:sources:list","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sources.ts":1}},
   {"id":"invoke:sources:leave","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sources.ts":1}},
+  {"id":"invoke:sources:found","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sources.ts":1}},
   {"id":"invoke:sources:offer","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sources.ts":1}},
   {"id":"invoke:sources:put-off","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sources.ts":1}},
   {"id":"invoke:sources:take","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sources.ts":1}},

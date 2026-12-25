@@ -8,7 +8,7 @@ import { ordered } from '../sync/project-hooks'
 import { objectOf } from './found'
 
 export interface Taken { theirs: string; ours: string }
-export interface Failure { name: string; error: string }
+export interface Failure { name: string; error: string; detail?: string }
 export interface Ledger {
   taken: Record<string, Taken>
   failed: Record<string, Failure>
@@ -16,13 +16,15 @@ export interface Ledger {
   offered: boolean
   /** Not brought when they put the choice off. */
   left: number
+  /** Bridge was first used on this computer when it already had its own folder. */
+  fresh?: true
 }
 
 export function readLedger(source: SourceId): Ledger {
   const kept = objectOf(readOwn('sources')[source])
   return {
     taken: objectOf(kept.taken) as Ledger['taken'], failed: objectOf(kept.failed) as Ledger['failed'],
-    offered: kept.offered === true, left: Number(kept.left) || 0,
+    offered: kept.offered === true, left: Number(kept.left) || 0, ...(kept.fresh === true ? { fresh: true } : {}),
   }
 }
 

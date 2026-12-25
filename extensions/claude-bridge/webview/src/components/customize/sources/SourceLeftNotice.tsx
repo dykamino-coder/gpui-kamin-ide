@@ -1,29 +1,28 @@
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import type { SourceList } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { onPageShown } from '../../../lib/page-shown'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
-import { SourceOfferDialog } from './SourceOfferModal'
+import { SourceOfferDialog, type SourceQuestion } from './SourceOfferModal'
 import { count } from './source-choice'
 import styles from './Sources.module.css'
 
-/** In Settings, while the choice is put off: what is still in Claude Code only. */
-export function SourceLeftNotice(): JSX.Element | null {
+/** What a person put off in one program: it is still only there. */
+function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
   const bridge = useBridge()
   const [left, setLeft] = useState(0)
-  const [list, setList] = useState<SourceList>()
+  const [fresh, setFresh] = useState(false)
+  const [question, setQuestion] = useState<SourceQuestion>()
 
   useEffect(() => {
-    const read = () => { void bridge.getSourceOffer('claude').then(offer => setLeft(offer.left), () => { /* nothing to say */ }) }
-    if (!document.hidden) read()
-    return onPageShown(read)
-  }, [bridge])
+    void bridge.getSourceOffer(from.id).then((offer) => { setLeft(offer.left); setFresh(!!offer.fresh) }, () => { /* nothing to say */ })
+  }, [bridge, from])
 
   async function choose(): Promise<void> {
-    try { setList(await bridge.listSource('claude')) } catch (error) {
-      showToast({ type: 'error', title: 'Claude Code', message: error instanceof Error ? error.message : String(error) })
+    try { setQuestion({ from, fresh, list: await bridge.listSource(from.id) }) } catch (error) {
+      showToast({ type: 'error', title: from.name, message: error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -32,10 +31,24 @@ export function SourceLeftNotice(): JSX.Element | null {
     <>
       <div class={`${styles.warning} ${styles.left}`} role="status">
         <i class="fas fa-download" aria-hidden="true" />
-        <span class={styles.outcome}>{count(left, 'item')} from Claude Code {left === 1 ? 'is' : 'are'} not in Bridge and {left === 1 ? 'does' : 'do'} not work here.</span>
+        <span class={styles.outcome}>{count(left, 'item')} from {from.name} {left === 1 ? 'is' : 'are'} not in Bridge and {left === 1 ? 'does' : 'do'} not work here.</span>
         <Button onClick={() => void choose()}>Choose…</Button>
       </div>
-      {list && <SourceOfferDialog list={list} onClose={(rest) => { setList(undefined); setLeft(rest) }} />}
+      {question && <SourceOfferDialog {...question} onClose={(rest) => { setQuestion(undefined); setLeft(rest) }} />}
     </>
   )
+}
+
+/** In Settings, while a choice is put off. */
+export function SourceLeftNotice(): JSX.Element {
+  const bridge = useBridge()
+  const [found, setFound] = useState<SourceInfo[]>([])
+
+  useEffect(() => {
+    const read = () => { void bridge.getSources().then(setFound, () => { /* nothing to say */ }) }
+    if (!document.hidden) read()
+    return onPageShown(read)
+  }, [bridge])
+
+  return <>{found.map(from => <LeftIn key={from.id} from={from} />)}</>
 }

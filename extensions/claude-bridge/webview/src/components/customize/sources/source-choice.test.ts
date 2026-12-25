@@ -39,7 +39,7 @@ it('shows a failed thing in every filter and finds it by its words', () => {
 })
 
 it('says what bringing it means', () => {
-  expect(notesOf(item('plugin/a', 'both', { change: '1.0 → 2.0', leadsBack: true }), ['lint'])).toEqual([
+  expect(notesOf(item('plugin/a', 'both', { change: '1.0 → 2.0', leadsBack: true }), ['lint'], { id: 'claude', name: 'Claude Code', folder: '~/.claude' })).toEqual([
     '1.0 → 2.0', 'Different here and there: bringing it replaces what Bridge has', 'Comes along: needed by lint', 'Will still use files in ~/.claude',
   ])
 })

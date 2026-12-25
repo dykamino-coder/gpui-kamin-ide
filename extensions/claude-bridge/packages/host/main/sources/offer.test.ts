@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { userSettingsText } from '../hooks/user-hooks'
 import { testHome } from './home.test-support'
 import { giveUp, offerFrom, putOff } from './offer'
-import { listSource, takeFromSource } from './transfer'
+import { foundSources, listSource, takeFromSource } from './transfer'
 
 const { at, put, keys } = testHome()
 const guard = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node guard.mjs' }] }] } }
@@ -19,6 +19,22 @@ it('asks until the person has answered, and reads the folder of Claude Code no m
   const read = vi.spyOn(fs, 'readFileSync')
   expect(await offerFrom('claude')).toEqual({ left: 0 })
   expect(read.mock.calls.filter(([file]) => String(file).includes('.claude'))).toEqual([])
+})
+
+it('knows a first install from an update, also at the next start', async () => {
+  put('.claude/skills/review/SKILL.md', 'Read it.')
+  expect(await offerFrom('claude')).not.toHaveProperty('fresh')
+  expect(await offerFrom('claude', true)).toMatchObject({ left: 1, fresh: true })
+  // The person left without an answer; by the next start there is a connection.
+  expect(await offerFrom('claude', false)).toMatchObject({ left: 1, fresh: true })
+  await putOff('claude')
+  expect(await offerFrom('claude', false)).toEqual({ left: 1, fresh: true })
+})
+
+it('names only the programs that are on this computer', () => {
+  expect(foundSources()).toEqual([])
+  put('.claude/settings.json', {})
+  expect(foundSources()).toEqual([{ id: 'claude', name: 'Claude Code', folder: '~/.claude' }])
 })
 
 it('remembers how much was put off until something is brought', async () => {

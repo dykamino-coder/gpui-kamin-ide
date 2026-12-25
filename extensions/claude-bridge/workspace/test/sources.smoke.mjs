@@ -42,6 +42,14 @@ async function prepare({ home }) {
   await put(path.join(home, '.claude.json'), { mcpServers: { docs: { type: 'http', url: 'https://docs.example.invalid/mcp' } } })
 }
 
+/** A chat from before this version, so Bridge already worked with the things above. */
+async function prepareUpdate({ root, home }) {
+  await prepare({ home })
+  await put(path.join(root, 'storage/open-claude-bridge-config.json'), {
+    savedSessionsByToken: { earlier: [{ conversationId: '00000000-0000-4000-8000-000000000001', label: 'Earlier', cwd: root }] },
+  })
+}
+
 const WIDTHS = { wide: { width: 1100, height: 820 }, narrow: { width: 360, height: 820 } }
 async function shots(page, name) {
   const output = process.env.BRIDGE_BROWSER_SCREENSHOT && path.dirname(process.env.BRIDGE_BROWSER_SCREENSHOT)
@@ -76,7 +84,7 @@ async function open(t, options) {
 test('a person chooses what comes from Claude Code: at the first start, later in Settings, and on its own page', { timeout: 90_000 }, async t => {
   const evidence = fixtureEvidence('sources', {
     offer: {
-      ids: ['api:getSourceOffer', 'invoke:sources:offer', 'api:putOffSource', 'invoke:sources:put-off'],
+      ids: ['api:getSources', 'invoke:sources:found', 'api:getSourceOffer', 'invoke:sources:offer', 'api:putOffSource', 'invoke:sources:put-off'],
       assertion: 'The first start asks with what was in use selected and names the idle hooks; put off, it is not asked again and Settings says how much is left',
     },
     take: {
@@ -92,13 +100,14 @@ test('a person chooses what comes from Claude Code: at the first start, later in
       assertion: 'A thing that could not be brought is named with its reason and is given up with one button',
     },
   })
-  const { page, home, browser, customize } = await open(t, { prepare })
+  const { page, home, browser, customize } = await open(t, { prepare: prepareUpdate })
   const dialog = page.getByRole('dialog', { name: 'Bring your things from Claude Code' })
   const row = key => page.locator(`[data-source-item="${key}"]`)
 
   await evidence.prove('offer', async () => {
     await dialog.waitFor()
     assert.match(await dialog.getByRole('note').innerText(), /plugin reviewer: Stop[\s\S]*PreToolUse · Bash: node ~\/\.claude\/hooks\/guard\.mjs/)
+    assert.match(await dialog.innerText(), /What it used until now is selected/)
     assert.equal(await dialog.locator('[data-source-item] input:not(:checked)').count(), 0)
     assert.match(await row('plugin/shared@team-tools').innerText(), /needed by reviewer/)
     await shots(page, 'first-start')
@@ -117,6 +126,9 @@ test('a person chooses what comes from Claude Code: at the first start, later in
     await page.getByRole('button', { name: 'Choose…' }).click()
     await row('skill/review').getByRole('checkbox').uncheck()
     await dialog.getByRole('button', { name: 'Bring 9 items' }).click()
+    await dialog.getByText('9 items brought into Bridge.').waitFor()
+    await shots(page, 'brought')
+    await dialog.getByRole('button', { name: 'Done' }).click()
     await dialog.waitFor({ state: 'hidden' })
     assert.deepEqual(await readdir(path.join(home, '.kbridge/skills')), ['changelog'])
     assert.equal(await readFile(path.join(home, '.kbridge/CLAUDE.md'), 'utf8'), 'Answer briefly.')
@@ -149,14 +161,34 @@ test('a person chooses what comes from Claude Code: at the first start, later in
     await page.getByRole('button', { name: 'Reload' }).click()
     await row('rule/style.md').getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Bring 1 item' }).click()
-    await page.getByRole('button', { name: 'Retry' }).waitFor()
-    await page.getByRole('searchbox').fill('style')
+    const outcome = page.getByRole('status').filter({ hasText: '1 item not brought.' })
+    await outcome.getByRole('button', { name: 'Retry' }).waitFor()
+    assert.doesNotMatch(await outcome.innerText(), /rules/)
+    await page.getByRole('searchbox').fill('number 137')
+    await row('rule/style.md').waitFor({ state: 'hidden' })
+    await outcome.getByRole('button', { name: 'Show' }).click()
+    assert.match(await row('rule/style.md').innerText(), /Was not brought: ~\/\.kbridge\/rules is a file, a folder is needed\.\s+EEXIST/)
+    assert.ok(await row('rule/style.md').evaluate(element => {
+      const at = element.getBoundingClientRect(), list = element.closest('[data-source-list]').getBoundingClientRect()
+      return at.top >= list.top && at.bottom <= list.bottom
+    }), 'the row that failed is in view')
     await shots(page, 'failed')
     await page.getByRole('button', { name: "Don't bring" }).click()
     await page.getByRole('button', { name: "Don't bring" }).waitFor({ state: 'hidden' })
     assert.doesNotMatch(await row('rule/style.md').innerText(), /Was not brought/)
   })
   await writeFixture(t, browser, 'sources', { checks: evidence.finish() })
+})
+
+test('a first install says what is selected and names nothing as lost', { timeout: 30_000 }, async t => {
+  const { page, home } = await open(t, { prepare })
+  const dialog = page.getByRole('dialog', { name: 'Bring your things from Claude Code' })
+  await dialog.waitFor()
+  assert.match(await dialog.innerText(), /What is turned on in Claude Code is selected/)
+  assert.doesNotMatch(await dialog.innerText(), /no longer|until now|do not run/)
+  await shots(page, 'first-install')
+  await dialog.getByRole('button', { name: 'Not now' }).click()
+  assert.equal(existsSync(path.join(home, '.kbridge/skills')), false)
 })
 
 test('nothing is asked where there is nothing to bring', { timeout: 30_000 }, async t => {

@@ -10,7 +10,7 @@ const bridge = vi.hoisted(() => new Proxy({} as Record<string, unknown>, {
     ? () => () => {}
     : async () => name === 'getStartState'
       ? { layout: {}, config: { serverUrl: 'ws://x', token: 't' }, tabs: [], persisted: [], activeTabId: null }
-      : name === 'getSourceOffer' ? { left: 0 } : /^list|s$/.test(name) ? [] : null,
+      : /^list|s$/.test(name) ? [] : null,
 }))
 vi.mock('../hooks/useBridge', () => ({ useBridge: () => bridge }))
 import { ChatRoot } from './ChatRoot'

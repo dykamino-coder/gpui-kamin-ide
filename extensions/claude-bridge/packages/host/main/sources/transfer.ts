@@ -1,13 +1,26 @@
 // Bringing what a person chose from another program into Bridge's folder. This
 // module alone opens the folders of other programs, and only when it is asked.
-import type { SourceId, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import fs from 'node:fs'
+import type { SourceId, SourceInfo, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import { claudeHome } from '../bridge-home'
 import { findInClaude } from './claude'
+import { explain } from './failure'
 import type { Context, Found } from './found'
 import { changeLedger, fingerprinter, readLedger, type Ledger, type Taken } from './ledger'
 import { withSourcesLock } from './lock'
 import { clearIncoming } from './tree'
 
-const SOURCES: Record<SourceId, (context: Context) => Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }>> = { claude: findInClaude }
+interface Source extends Omit<SourceInfo, 'id'> {
+  isHere(): boolean
+  find(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }>
+}
+
+const SOURCES: Record<SourceId, Source> = {
+  claude: { name: 'Claude Code', folder: '~/.claude', isHere: () => fs.existsSync(claudeHome().root), find: findInClaude },
+}
+
+export const foundSources = (): SourceInfo[] => Object.entries(SOURCES)
+  .filter(([, source]) => source.isHere()).map(([id, { name, folder }]) => ({ id: id as SourceId, name, folder }))
 
 /** What others lead into comes first: a hook may run a script of a skill. */
 const ORDER: SourceItemKind[] = ['marketplace', 'plugin', 'skill', 'command', 'agent', 'rule', 'instructions', 'hook', 'connector', 'sign-in', 'setting']
@@ -25,7 +38,7 @@ const keyOf = (kind: SourceItemKind, id: string): string => `${kind}/${id}`
 
 async function look(source: SourceId, ledger: Ledger, keep: boolean) {
   const context: Context = { mark: fingerprinter(keep), taken: ledger.taken }
-  const { found, unreadable } = await SOURCES[source](context)
+  const { found, unreadable } = await SOURCES[source].find(context)
   return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), unreadable }
 }
 
@@ -34,9 +47,10 @@ const takenOf = ({ kind, id, was }: Found, { taken }: Ledger): Taken | undefined
 function shown(found: Found, ledger: Ledger): SourceItem {
   const { id, kind, theirs: _theirs, ours: _ours, was: _was, take: _take, needs, ...rest } = found
   const key = keyOf(kind, id)
+  const { error, detail } = ledger.failed[key] ?? {}
   return {
     ...rest, kind, key, state: stateOf(found, takenOf(found, ledger)),
-    ...(needs?.length ? { needs } : {}), ...(ledger.failed[key] ? { error: ledger.failed[key].error } : {}),
+    ...(needs?.length ? { needs } : {}), ...(error ? { error } : {}), ...(detail ? { detail } : {}),
   }
 }
 
@@ -45,8 +59,8 @@ export async function listSource(source: SourceId): Promise<SourceList> {
   const { found, unreadable } = await look(source, ledger, false)
   const items = found.map((item) => shown(item, ledger))
   const listed = new Set(items.map(({ key }) => key))
-  const gone = Object.entries(ledger.failed).filter(([key]) => !listed.has(key)).map(([key, { name, error }]): SourceItem =>
-    ({ key, kind: key.slice(0, key.indexOf('/')) as SourceItemKind, name, state: 'gone', error }))
+  const gone = Object.entries(ledger.failed).filter(([key]) => !listed.has(key)).map(([key, failure]): SourceItem =>
+    ({ key, kind: key.slice(0, key.indexOf('/')) as SourceItemKind, state: 'gone', ...failure }))
   return { source, items: [...items, ...gone], unreadable }
 }
 
@@ -73,9 +87,9 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
         })
         result.brought.push(key)
       } catch (error) {
-        const text = error instanceof Error ? error.message : String(error)
-        result.failed.push({ key, name: item.name, error: text })
-        changeLedger(source, ({ failed }) => { failed[key] = { name: item.name, error: text } })
+        const failure = { name: item.name, ...explain(error) }
+        result.failed.push({ key, ...failure })
+        changeLedger(source, ({ failed }) => { failed[key] = failure })
       }
     }
     for (const key of chosen) {

@@ -1,6 +1,14 @@
 /** Another program, whose things a person can bring into Bridge. */
 export type SourceId = 'claude'
 
+/** One found on this computer. */
+export interface SourceInfo {
+  id: SourceId
+  name: string
+  /** Where it keeps its things, for example `~/.claude`. */
+  folder: string
+}
+
 export type SourceItemKind =
   | 'plugin' | 'marketplace' | 'hook' | 'skill' | 'command' | 'agent' | 'rule' | 'connector' | 'sign-in' | 'instructions' | 'setting'
 
@@ -34,8 +42,9 @@ export interface SourceItem {
   off?: boolean
   /** The other program's sign-in is not brought: the person signs in again. */
   signInAgain?: boolean
-  /** Why its last transfer failed. */
+  /** Why its last transfer failed, and the words of the system about it. */
   error?: string
+  detail?: string
 }
 
 export interface SourceList {
@@ -51,11 +60,13 @@ export interface SourceOffer {
   left: number
   /** Not asked yet: what there is to choose from. */
   list?: SourceList
+  /** Bridge was not used on this computer before: it never worked with the things of that program. */
+  fresh?: boolean
 }
 
 export interface SourceProgress { source: SourceId; done: number; total: number; name: string }
 
 export interface SourceTransfer {
   brought: string[]
-  failed: Array<{ key: string; name: string; error: string }>
+  failed: Array<{ key: string; name: string; error: string; detail?: string }>
 }

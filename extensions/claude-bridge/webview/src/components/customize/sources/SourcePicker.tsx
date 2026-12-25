@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { EmptyState } from '../../ui/EmptyState'
 import { PanelTabs } from '../../ui/PanelTabs'
@@ -35,9 +35,14 @@ function GroupHead({ group, view, busy }: { group: Group; view: SourceView; busy
 
 /** Everything a source has, by groups, to choose from. */
 export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
-  const [filter, setFilter] = useState<SourceFilter>('all')
-  const [query, setQuery] = useState('')
-  const { items, list } = view
+  const { items, list, from, filter, setFilter, query, setQuery, shown } = view
+  const rows = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!shown) return
+    const row = [...rows.current!.querySelectorAll<HTMLElement>('[data-source-item]')].find(({ dataset }) => dataset.sourceItem === shown.key)
+    row?.scrollIntoView?.({ block: 'center' })
+    row?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
+  }, [shown])
   const busy = !!view.progress
   const size = (one: SourceFilter) => items.filter(item => inFilter(item, one)).length
   const groups = GROUPS.map(group => ({
@@ -55,7 +60,7 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
         <input type="search" class={styles.search} placeholder="Search…" aria-label="Search things to bring" value={query}
           onInput={event => setQuery(event.currentTarget.value)} />
       </div>
-      <div class={styles.list} data-source-list>
+      <div ref={rows} class={styles.list} data-source-list>
         {list?.unreadable.map(({ file, error }) => (
           <div key={file} class={styles.warning} role="alert">
             <i class="fas fa-triangle-exclamation" aria-hidden="true" />
@@ -70,6 +75,7 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
               <SourceRow
                 key={item.key}
                 item={item}
+                from={from}
                 chosen={view.chosen.has(item.key)}
                 needs={view.needed.get(item.key)}
                 busy={busy}

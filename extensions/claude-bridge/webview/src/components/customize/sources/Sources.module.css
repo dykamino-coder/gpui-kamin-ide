@@ -95,9 +95,10 @@
 .choice > .box, .choice > .mark { margin-top: 2px; }
 .text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
 .name { color: var(--text-primary); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.desc { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .notes { color: var(--text-secondary); font-size: var(--fs-xs); }
 .failure { color: var(--accent-red); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.detail { color: var(--text-disabled); font-size: var(--fs-xxs); overflow-wrap: anywhere; }
 .state {
   flex-shrink: 0;
   margin-top: 1px;

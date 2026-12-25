@@ -9,11 +9,17 @@ async function toChoose(source: SourceId): Promise<SourceOffer> {
   return { left: list.items.filter(({ state }) => state === 'new').length, list }
 }
 
-export async function offerFrom(source: SourceId): Promise<SourceOffer> {
-  const { offered, left } = readLedger(source)
-  if (offered) return { left }
+/** `firstUse`: this program started without anything of an earlier use. */
+export async function offerFrom(source: SourceId, firstUse = false): Promise<SourceOffer> {
+  const { offered, left, fresh } = readLedger(source)
+  const first = fresh || firstUse && !offered ? { fresh: true } : {}
+  if (offered) return { left, ...first }
   const offer = await toChoose(source)
-  if (offer.left) return offer
+  if (offer.left) {
+    // The next start will see this use.
+    if (first.fresh && !fresh) changeLedger(source, (ledger) => { ledger.fresh = true })
+    return { ...offer, ...first }
+  }
   // Nothing there. What could not be read is looked at again.
   if (!offer.list?.unreadable.length) changeLedger(source, (ledger) => { ledger.offered = true })
   return { left: 0 }

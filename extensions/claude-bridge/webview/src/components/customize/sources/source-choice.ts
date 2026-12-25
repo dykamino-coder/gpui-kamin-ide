@@ -1,5 +1,5 @@
 // What a person may choose of a source, and what comes along with it.
-import type { SourceItem, SourceItemKind } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceItem, SourceItemKind } from '@kamin/bridge-contracts/extension-source'
 
 export const GROUPS: Array<{ kind: SourceItemKind; title: string; icon: string }> = [
   { kind: 'plugin', title: 'Plugins', icon: 'fa-puzzle-piece' },
@@ -34,7 +34,7 @@ export const canBring = ({ state }: SourceItem): boolean => state !== 'same' && 
 /** Replaces nothing of the person's own: may be chosen many at once. */
 export const replacesNothing = ({ state }: SourceItem): boolean => state === 'new' || state === 'changed'
 
-/** What Bridge itself used while it still read the folder of Claude Code. */
+/** Turned on there, so what Bridge used while it still read that folder. */
 export const wasInUse = ({ state, off }: SourceItem): boolean => state === 'new' && !off
 
 /** What Bridge has nothing of comes along with a thing that does not work
@@ -70,7 +70,7 @@ const STATES: Record<SourceItem['state'], string> = {
 export const stateName = ({ state }: SourceItem): string => STATES[state]
 
 /** What the person should know before choosing it. */
-export function notesOf(item: SourceItem, needs: string[] | undefined): string[] {
+export function notesOf(item: SourceItem, needs: string[] | undefined, from: SourceInfo): string[] {
   const { state, change, off, leadsBack, signInAgain } = item
   if (state === 'same') return []
   return [
@@ -79,9 +79,9 @@ export function notesOf(item: SourceItem, needs: string[] | undefined): string[]
     ...(state === 'kept' ? ['You changed it in Bridge: bringing it replaces your version'] : []),
     ...(state === 'removed' ? ['You removed it from Bridge'] : []),
     ...(needs ? [`Comes along: needed by ${needs.join(', ')}`] : []),
-    ...(off ? ['Turned off in Claude Code'] : []),
+    ...(off ? [`Turned off in ${from.name}`] : []),
     ...(signInAgain ? ['You will have to sign in again'] : []),
-    ...(leadsBack ? ['Will still use files in ~/.claude'] : []),
+    ...(leadsBack ? [`Will still use files in ${from.folder}`] : []),
   ]
 }
 
