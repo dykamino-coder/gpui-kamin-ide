@@ -1,8 +1,6 @@
 // Looking for connectors: of the installed plugins, of the user (~/.claude.json)
 // and of the open chats' folders with their own plugins. What is found replaces
 // what was found before; a connector that did not change keeps its connection.
-import os from 'os'
-import path from 'path'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import type { Connections } from './connections'
 import type { ConnectorFile } from './connector-file'
@@ -85,7 +83,7 @@ export class ConnectorScan {
     await this.host.file.settled()
     const [plugins, user, { scopes, hidden }] = await Promise.all([
       discoverPluginConfigs(),
-      discoverFromClaudeJsonAsync(path.join(os.homedir(), '.claude')),
+      discoverFromClaudeJsonAsync(),
       discoverFolders(this.folders),
     ])
     if (this.disposed) return

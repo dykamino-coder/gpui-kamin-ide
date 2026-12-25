@@ -5,8 +5,8 @@
 // stopped connectors: ./lazy-tools.ts. Telling the page and the chats:
 // ./catalog-publication.ts. Writes to ~/.claude.json: ./connector-file.ts.
 import { randomUUID } from 'crypto'
-import os from 'os'
 import path from 'path'
+import { claudeHome } from '../bridge-home'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type {
@@ -278,7 +278,7 @@ export class McpServerManager {
     // makes ConnectorDetail render the clickable "C:\Users\…\.claude.json"
     // link — pencil/rider had one after discovery, newly-added servers
     // didn't until the next restart.
-    const claudeJsonPath = path.join(os.homedir(), '.claude.json')
+    const claudeJsonPath = claudeHome().connectors
     const fullConfig: ExternalMcpServerConfig = {
       ...config,
       id,

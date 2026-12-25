@@ -15,6 +15,7 @@ import fs from 'fs'
 import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
+import { claudeHome } from '../bridge-home'
 import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
@@ -182,7 +183,7 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
   const [plugins, marketplaceDescriptions] = await Promise.all([
     // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
     chosen ?? listEnabledInstalledPlugins({}),
-    loadMarketplaceDescriptionsAsync(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces')),
+    loadMarketplaceDescriptionsAsync(claudeHome().marketplaces),
   ])
 
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
@@ -315,12 +316,11 @@ export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourc
 }
 
 /** Discover MCP servers from ~/.claude.json mcpServers section (async). */
-export async function discoverFromClaudeJsonAsync(claudeDir: string): Promise<ExternalMcpServerConfig[]> {
-  const claudeJsonPath = path.join(claudeDir, '.claude.json')
-  const homeClaudeJson = path.join(os.homedir(), '.claude.json')
+export async function discoverFromClaudeJsonAsync(): Promise<ExternalMcpServerConfig[]> {
+  const { root, connectors } = claudeHome()
 
   const collected: ExternalMcpServerConfig[] = []
-  const reads = await Promise.all([claudeJsonPath, homeClaudeJson].map(async (jsonPath) => {
+  const reads = await Promise.all([path.join(root, '.claude.json'), connectors].map(async (jsonPath) => {
     try { return { path: jsonPath, raw: await fs.promises.readFile(jsonPath, 'utf-8') } }
     catch { return null }
   }))

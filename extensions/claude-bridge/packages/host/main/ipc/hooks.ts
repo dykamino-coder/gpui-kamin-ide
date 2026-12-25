@@ -6,8 +6,8 @@ import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@ka
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'
-import os from 'os'
 import path from 'path'
+import { claudeHome } from '../bridge-home'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
@@ -40,10 +40,10 @@ interface MinimalHookCmd {
 interface MinimalMatcher { matcher?: string; hooks: MinimalHookCmd[] }
 interface MinimalSettings { hooks?: Record<string, MinimalMatcher[]> }
 
-const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json')
+const userSettings = () => claudeHome().settings
 
 function readSettings(): MinimalSettings {
-  const settings = readJsonObject(USER_SETTINGS)
+  const settings = readJsonObject(userSettings())
   if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
     throw new Error('Expected a hooks object in settings.json')
   }
@@ -72,7 +72,7 @@ function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string
     const parsed = readJsonObject(installedPluginsFile())
     let enabledMap: Record<string, boolean> = {}
     try {
-      enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
+      enabledMap = readJsonObject(userSettings()).enabledPlugins ?? {}
     } catch { /* default to the manifest */ }
     const out: Array<{ pluginId: string; installPath: string }> = []
     for (const [key, entries] of Object.entries(parsed.plugins ?? {})) {
@@ -144,7 +144,7 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   }
 
   // 1. user-global
-  const userHooks = readHooksAtPath(USER_SETTINGS)
+  const userHooks = readHooksAtPath(userSettings())
   if (userHooks) pushAll(userHooks, { kind: 'user' })
 
   // 2. project
@@ -254,7 +254,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
         matcher: tmpl.matcher,
         hooks: [tmpl.handler],
       })
-      writeJsonAtomic(USER_SETTINGS, settings)
+      writeJsonAtomic(userSettings(), settings)
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -268,7 +268,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const settings = readSettings()
       settings.hooks = settings.hooks ?? {}
       editHook(settings.hooks, draft)
-      writeJsonAtomic(USER_SETTINGS, settings)
+      writeJsonAtomic(userSettings(), settings)
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -368,7 +368,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       matchers[matcherIdx]!.hooks.splice(handlerIdx, 1)
       if (matchers[matcherIdx]!.hooks.length === 0) matchers.splice(matcherIdx, 1)
       if (matchers.length === 0) delete settings.hooks![event]
-      writeJsonAtomic(USER_SETTINGS, settings)
+      writeJsonAtomic(userSettings(), settings)
       await syncHookConfig()
       return { ok: true }
     } catch (err) {

@@ -1,5 +1,5 @@
-// Where a person keeps their plugins and what goes with them. Ask here for a
-// path under the person's home, do not build one.
+// Where a person keeps their plugins, skills, connectors and what goes with
+// them. Ask here for a path under the person's home, do not build one.
 import os from 'os'
 import path from 'path'
 
@@ -11,6 +11,10 @@ function filesOf(root: string) {
     settings: path.join(root, 'settings.json'),
     /** Secret plugin options and connector sign-ins. */
     credentials: path.join(root, '.credentials.json'),
+    skills: path.join(root, 'skills'),
+    commands: path.join(root, 'commands'),
+    agents: path.join(root, 'agents'),
+    rules: path.join(root, 'rules'),
     plugins,
     installedPlugins: path.join(plugins, 'installed_plugins.json'),
     knownMarketplaces: path.join(plugins, 'known_marketplaces.json'),
@@ -22,5 +26,8 @@ function filesOf(root: string) {
   }
 }
 
-/** Claude Code's own folder. */
-export const claudeHome = () => filesOf(path.join(os.homedir(), '.claude'))
+/** Claude Code's own files. Its connectors lie beside its folder. */
+export const claudeHome = (home = os.homedir()) => ({
+  ...filesOf(path.join(home, '.claude')),
+  connectors: path.join(home, '.claude.json'),
+})

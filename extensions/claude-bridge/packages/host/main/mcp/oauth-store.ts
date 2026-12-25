@@ -29,10 +29,10 @@
 
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
 import crypto from 'crypto'
 import { app, safeStorage } from '@kaminide/host-compat'
 import type { OAuthTokens } from './oauth-flow'
+import { claudeHome } from '../bridge-home'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
 export interface StoredTokens extends OAuthTokens {
@@ -72,12 +72,12 @@ interface CredentialsFile {
   [key: string]: unknown
 }
 
-const CREDS_PATH = path.join(os.homedir(), '.claude', '.credentials.json')
+const credentialsFile = () => claudeHome().credentials
 
 // The file also holds the user's Claude sign-in and the plugins' secrets. A
 // change starts from what the file really says: when it cannot be read whole
 // (the CLI is writing it), the change fails instead of leaving only our entry.
-const credsToChange = (): CredentialsFile => readJsonObject(CREDS_PATH)
+const credsToChange = (): CredentialsFile => readJsonObject(credentialsFile())
 
 /** For lookups: an unreadable file has no tokens for us. */
 function readCreds(): CredentialsFile {
@@ -85,7 +85,7 @@ function readCreds(): CredentialsFile {
 }
 
 function writeCreds(data: CredentialsFile): void {
-  writeJsonAtomic(CREDS_PATH, data)
+  writeJsonAtomic(credentialsFile(), data)
 }
 
 function hashUrl(url: string): string {

@@ -9,8 +9,8 @@
 // repository can carry the local settings too, hence the trust.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { claudeHome } from '../bridge-home'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { configsFromClaudeJson, parseMcpJson } from './discovery'
 
@@ -81,7 +81,7 @@ async function projectScope(folder: string, home: Json | undefined, user: Json |
   const refused = new Set([user, project, ...local].flatMap(settings => names(settings, 'disabledMcpjsonServers')))
 
   const found = new Map<string, ExternalMcpServerConfig>()
-  const own = isObject(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, path.join(os.homedir(), '.claude.json')) : []
+  const own = isObject(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, claudeHome().connectors) : []
   for (const config of own) {
     found.set(config.name, { ...config, sourceType: 'project', projectRoot: projectFolder, description: `Yours, for ${path.basename(projectFolder)}` })
   }
@@ -107,8 +107,8 @@ export async function discoverProjectScopes(folders: Iterable<string>): Promise<
   const absolute = [...folders].filter(folder => path.isAbsolute(folder))
   if (!absolute.length) return new Map()
   const [home, user] = await Promise.all([
-    readObject(path.join(os.homedir(), '.claude.json')),
-    readObject(path.join(os.homedir(), '.claude', 'settings.json')),
+    readObject(claudeHome().connectors),
+    readObject(claudeHome().settings),
   ])
   return new Map(await Promise.all(absolute.map(async folder => [folder, await projectScope(folder, home, user)] as const)))
 }

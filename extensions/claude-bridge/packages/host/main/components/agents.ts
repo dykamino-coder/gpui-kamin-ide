@@ -1,9 +1,9 @@
 // The subagents the CLI can run: the projects', the person's and those of the
 // enabled plugins.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
+import { claudeHome } from '../bridge-home'
 import { readCatalogText } from '../ipc/catalog-read'
 import { firstBodyLine } from '../frontmatter'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
@@ -82,7 +82,7 @@ export async function scanAgents(cwd: string | null, projects: Iterable<string>)
   await requirePluginList()
   const [project, user, plugins] = await Promise.all([
     Promise.all([...projects].map((folder) => agentsIn(path.join(folder, '.claude', 'agents'), 'project'))),
-    agentsIn(path.join(os.homedir(), '.claude', 'agents'), 'user'),
+    agentsIn(claudeHome().agents, 'user'),
     listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginAgents))),
   ])
   return [...project.flat(), ...user, ...plugins.flat()]
