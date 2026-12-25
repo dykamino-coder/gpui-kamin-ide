@@ -60,7 +60,7 @@ export function hostConnection({ port, lost, over, ...socketOptions }: Connectio
   }
 
   function live(): BridgeTransport {
-    if (!transport || state !== 'connected') throw new Error('Disconnected from KBridge; the request was not sent')
+    if (!transport || state !== 'connected') throw new Error('KBridge is disconnected; the request was not sent')
     return transport
   }
 
