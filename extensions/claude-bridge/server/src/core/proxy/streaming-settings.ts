@@ -12,19 +12,14 @@ export interface StreamingSettings {
   enabled: boolean
   showSideQuests: boolean
   showThinkingStream: boolean
-  captureRequestBodies: boolean
 }
 
-// Default OFF until the native MITM TLS handshake reliability is fixed —
-// re-enable per token via Settings panel, or set OCB_STREAMING_DEFAULT=enabled
-// on the bridge container. Earlier default was ON, but a TLS termination
-// regression in 6.2.5/6.2.6 caused ECONNRESETs on api.anthropic.com for some
-// users; opt-in keeps the failure mode contained.
+// On, as the answers of the other engines are. A person switches it off in the
+// settings, a server with OCB_STREAMING_DEFAULT=disabled.
 export const DEFAULT_STREAMING_SETTINGS: StreamingSettings = {
-  enabled: process.env.OCB_STREAMING_DEFAULT === 'enabled',
+  enabled: process.env.OCB_STREAMING_DEFAULT !== 'disabled',
   showSideQuests: false,
   showThinkingStream: true,
-  captureRequestBodies: false,
 }
 
 const cache = new ReadCache<StreamingSettings>(60_000)
@@ -35,7 +30,7 @@ export async function getStreamingSettings(tokenId: string): Promise<StreamingSe
       const db = await getDb()
       const [row] = (
         await db.runAndReadAll(
-          `SELECT streaming_enabled, show_side_quests, show_thinking_stream, capture_request_bodies
+          `SELECT streaming_enabled, show_side_quests, show_thinking_stream
          FROM user_token_settings WHERE token_id = ?`,
           [tokenId],
         )
@@ -45,7 +40,6 @@ export async function getStreamingSettings(tokenId: string): Promise<StreamingSe
         enabled: !!row.streaming_enabled,
         showSideQuests: !!row.show_side_quests,
         showThinkingStream: !!row.show_thinking_stream,
-        captureRequestBodies: !!row.capture_request_bodies,
       }
     })
   } catch (error) {
@@ -59,22 +53,14 @@ export async function setStreamingSettings(tokenId: string, settings: StreamingS
   const now = new Date().toISOString()
   await db.run(
     `INSERT INTO user_token_settings
-       (token_id, streaming_enabled, show_side_quests, show_thinking_stream, capture_request_bodies, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+       (token_id, streaming_enabled, show_side_quests, show_thinking_stream, updated_at)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (token_id) DO UPDATE SET
        streaming_enabled = excluded.streaming_enabled,
        show_side_quests = excluded.show_side_quests,
        show_thinking_stream = excluded.show_thinking_stream,
-       capture_request_bodies = excluded.capture_request_bodies,
        updated_at = excluded.updated_at`,
-    [
-      tokenId,
-      settings.enabled,
-      settings.showSideQuests,
-      settings.showThinkingStream,
-      settings.captureRequestBodies,
-      now,
-    ],
+    [tokenId, settings.enabled, settings.showSideQuests, settings.showThinkingStream, now],
   )
   cache.set(tokenId, { ...settings })
 }
