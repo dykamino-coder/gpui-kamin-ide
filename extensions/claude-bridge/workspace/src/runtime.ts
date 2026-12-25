@@ -102,7 +102,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     },
     onDidReceiveMessage() { return { dispose() {} } },
   } as unknown as Webview
-  const observation = host.attach(observer)
+  // No page: it shows no chat, and follows only what every page is told.
+  const observation = host.attach(observer, 'customize')
   host.setWebviewVisible(observer, true)
   const saved = sessionState.load()
   for (const tab of saved.tabs) {

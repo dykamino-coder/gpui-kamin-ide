@@ -8,6 +8,7 @@ import type {
   AgentEngine,
   ConnectionConfig,
   ConnectionState,
+  ElicitationRequest,
   PermissionDecision,
   WorkspacePermissionMode,
 } from '@kamin/bridge-contracts/types'
@@ -172,6 +173,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   denyMcp(requestId: string, reason: string): void { this.session.tools.deny(requestId, reason) }
 
   hasPendingElicitation(requestId: string): boolean { return this.session.elicitations.has(requestId) }
+
+  /** Shows again the card of a plan that was open when the chat's last tab closed. */
+  reopenPlan(card: ElicitationRequest): void { this.session.elicitations.reopen(card) }
   /** Answer a question this session asked ('unknown' otherwise); an answer the
    *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(

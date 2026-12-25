@@ -102,7 +102,7 @@ export function installBrowserEffects(api: WebviewApi): void {
     return new Promise((resolve, reject) => {
       effectStyles()
       const dialog = document.createElement('dialog')
-      dialog.setAttribute('aria-label', 'Bridge workspace action')
+      dialog.setAttribute('aria-label', 'KBridge action')
       dialog.classList.add('browser-effect')
       if (payload.level === 'error' || payload.level === 'warning') dialog.classList.add(`level-${payload.level}`)
       const title = document.createElement('p')
