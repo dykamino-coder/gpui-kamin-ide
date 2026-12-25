@@ -27,7 +27,7 @@ export function applyAuthToUrl(url: string, auth: MarketplaceAuth): string {
 }
 
 /** Hide credentials in a URL for display / logging: `http://user:pass@host` →
- *  `http://user:***@host`. Mirrors CLI's redactUrlCredentials behaviour.
+ *  `http://user:***@host`. A name without a password may be the token itself.
  *
  *  Only for a string that IS a URL. Free text goes through `redactUrlsInText`:
  *  `new URL` happily reads `fatal: unable to access https://user:token@host` as
@@ -37,6 +37,7 @@ export function redactUrl(url: string): string {
   try {
     const u = new URL(url)
     if (u.password) u.password = '***'
+    else if (u.username && /^https?:$/.test(u.protocol)) u.username = '***'
     return u.toString()
   } catch {
     return redactUrlsInText(url)
@@ -47,7 +48,7 @@ export function redactUrl(url: string): string {
  *  message, a stderr dump, a log line. Purely textual on purpose: whole-string
  *  URL parsing cannot be trusted here, see `redactUrl`. */
 export function redactUrlsInText(text: string): string {
-  return text.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, '$1$2:***@')
+  return text.replace(/(https?:\/\/)(?:([^@\s/:]*:)[^@\s/]*|[^@\s/]+)@/gi, '$1$2***@')
 }
 
 /** Where the marketplace is cloned from; empty when it is not from Git. */
@@ -60,4 +61,11 @@ export function sourceUrl(source: Record<string, unknown> = {}): string {
  * crosses the renderer boundary. */
 export function displaySource(source: Record<string, unknown>): Record<string, unknown> {
   return typeof source.url === 'string' ? { ...source, url: redactUrl(source.url) } : source
+}
+
+/** Where a marketplace comes from, to read and to copy: `owner/repo`, a URL
+ *  without what signs in to it, or a folder. Empty when it is not known. */
+export function marketplaceAddress(source: Record<string, unknown> = {}): string {
+  const address = [source.repo, source.url, source.path].find(value => typeof value === 'string') as string | undefined
+  return (address ?? '').replace(/^(https?:\/\/)[^@\s/]*@/i, '$1').replace(/^(https?:\/\/[^?#]*)[?#].*$/i, '$1')
 }

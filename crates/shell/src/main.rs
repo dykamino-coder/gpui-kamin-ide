@@ -52,6 +52,7 @@ mod list_cursor;
 #[cfg(any(debug_assertions, test))]
 mod native_acceptance;
 mod os_clipboard;
+mod os_open;
 mod output_log;
 mod overlay;
 mod probe;

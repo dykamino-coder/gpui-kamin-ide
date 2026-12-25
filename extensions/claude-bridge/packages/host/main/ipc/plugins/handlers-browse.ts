@@ -29,6 +29,7 @@ function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: 
     description: p.description || '',
     pluginPath: pluginDir,
     isInstalled: !!installed[key],
+    ...(isCached ? { installPath } : {}),
     isCached,
     isRemoteSource: source.kind === 'git',
   }
@@ -133,11 +134,8 @@ export function registerBrowseHandlers(): void {
 
         const key = `${name}@${marketplaceName}`
         const counts = countPluginContents(dir, { marketplaceRoot: baseDir })
-        let isCached = false
-        if (installedKeys.has(key)) {
-          const ie = installedPluginsMap[key]?.[0]
-          if (ie?.installPath && fs.existsSync(ie.installPath)) isCached = true
-        }
+        const installPath = installedPluginsMap[key]?.[0]?.installPath
+        const isCached = !!installPath && fs.existsSync(installPath)
         results.push({
           name,
           version,
@@ -147,6 +145,7 @@ export function registerBrowseHandlers(): void {
           keywords,
           pluginPath: dir,
           isInstalled: installedKeys.has(key),
+          ...(isCached ? { installPath } : {}),
           isCached,
           hasCommands,
           counts,
