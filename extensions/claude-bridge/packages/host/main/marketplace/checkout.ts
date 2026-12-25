@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { moveFolder } from '../../move-folder'
 
 /** Publish only complete checkouts. On failure we own only the directory
  * returned by mkdtemp, never a pre-existing or concurrently created target. */
@@ -20,7 +21,7 @@ export async function publishNamedCheckout(parent: string, populate: (temporary:
     const name = await populate(temporary)
     const target = path.join(parent, name)
     if (fs.lstatSync(target, { throwIfNoEntry: false })) throw new Error('Checkout appeared during clone')
-    await fs.promises.rename(temporary, target)
+    await moveFolder(temporary, target)
     return name
   } catch (error) {
     await fs.promises.rm(temporary, { recursive: true, force: true })
