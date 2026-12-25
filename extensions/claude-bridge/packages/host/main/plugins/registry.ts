@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'node:crypto'
+import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { readOwn, writeOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
@@ -88,7 +89,7 @@ export class PluginRegistry {
     const slot = this.pending.push(staging) - 1
     await copyTree(from, staging)
     const dir = path.join(parent, 'cache-' + randomUUID())
-    fs.renameSync(staging, dir)
+    await moveFolder(staging, dir)
     this.pending[slot] = dir
     const now = new Date().toISOString()
     const key = name + '@' + marketplace
