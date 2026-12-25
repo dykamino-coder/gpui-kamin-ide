@@ -155,6 +155,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   assert.equal(await page.locator('#root').getAttribute('inert'), '')
   valid = true
   await signIn()
+  await page.getByRole('button', { name: 'More workspace actions' }).click()
   // Revoking the cookie can expose the old document's login before logout's
   // explicit reload completes. Inspect the fresh document, not that transient gate.
   await Promise.all([
