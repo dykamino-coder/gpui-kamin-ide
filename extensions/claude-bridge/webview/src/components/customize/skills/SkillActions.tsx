@@ -8,11 +8,12 @@ import styles from './SkillActions.module.css'
 
 interface Props {
   path: string
-  canDelete: boolean
-  onDeleted: () => void
+  /** Missing where the file is not the person's to delete. */
+  onDeleted?: () => void
 }
 
-export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element {
+/** What a person does with the file of a skill or an agent. */
+export function SkillActions({ path, onDeleted }: Props): JSX.Element {
   const bridge = useBridge()
 
   const [deleting, setDeleting] = useState(false)
@@ -23,7 +24,7 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
     setError('')
     try {
       await bridge.deleteSkill(path)
-      onDeleted()
+      onDeleted?.()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete this skill.')
     } finally {
@@ -41,7 +42,7 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
           <i class="fas fa-folder-open" /> Show in Explorer
         </button>
       </>}
-      {canDelete && (
+      {onDeleted && (
         <button class={styles.danger} disabled={deleting} onClick={handleDelete}>Delete</button>
       )}
       {error && <span class={styles.error} role="alert">{error}</span>}
