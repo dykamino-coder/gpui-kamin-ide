@@ -46,7 +46,8 @@ import type { PtySession } from '../types/pty'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/native-paths'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { seedUnifiedLog } from '../conversation/switched-log'
-import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
+import { readLogEntries, type LogItem } from '../conversation/log-read'
 
 let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}

@@ -9,7 +9,7 @@ vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { buildSwitchEntry } from '../conversation/switch-record'
-import { readLogEntries, type LogItem } from '../conversation/unified-log'
+import { readLogEntries, type LogItem } from '../conversation/log-read'
 import type { PtySession } from '../types/pty'
 import { carryHeldNotices, heldNoticesPath, readHeldNotices } from './claude-held-notices'
 import { claudeContinuation } from './claude-journal'

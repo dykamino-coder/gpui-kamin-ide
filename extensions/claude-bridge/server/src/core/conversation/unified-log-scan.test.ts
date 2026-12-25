@@ -5,7 +5,8 @@ import v8 from 'node:v8'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedUnifiedLog } from './switched-log'
-import { cutTornTail, lastUuidIn, readLogEntries, UnifiedLog, wholeLinesEnd } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { cutTornTail, lastUuidIn, readLogEntries, wholeLinesEnd } from './log-read'
 
 let dir = ''
 beforeEach(() => {

@@ -18,7 +18,7 @@ import {
 import { nativeTranscriptPath } from './native-paths'
 import { warnLog } from '../logging'
 import { loadManifest, saveManifest } from './manifest'
-import { lineCountBefore, wholeLinesEnd } from './unified-log'
+import { lineCountBefore, wholeLinesEnd } from './log-read'
 import { readLogEntriesWithSwitches, rowsWithSwitches } from './switched-log'
 import { readSegmentDelivery } from './delivery-read'
 import { unifiedLogPath } from './conversation-ref'

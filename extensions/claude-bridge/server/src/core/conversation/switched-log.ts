@@ -9,7 +9,7 @@ import path from 'node:path'
 import { copyBoundedSync } from '../utils/bounded-copy'
 import { readSingleEngineSwitches, type SingleEngineSwitchRecord } from './switch-record'
 import { allRows, logRows } from './log-rows'
-import { wholeLinesEnd, wholeLinesEndOf, type LogItem } from './unified-log'
+import { wholeLinesEnd, wholeLinesEndOf, type LogItem } from './log-read'
 
 const COPY_CHUNK = 64 * 1024
 const STAGE_CHUNK = 1024 * 1024

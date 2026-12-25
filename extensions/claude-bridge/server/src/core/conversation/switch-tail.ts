@@ -15,7 +15,7 @@ import {
 } from './continuation'
 import { nativeTranscriptPath } from './native-paths'
 import { activeSegment, loadManifest, type ConversationManifest } from './manifest'
-import { lineCountBefore, wholeLinesEnd } from './unified-log'
+import { lineCountBefore, wholeLinesEnd } from './log-read'
 import { settlePositions } from './moved-positions'
 import { readLogEntriesWithSwitches, rowsWithSwitches } from './switched-log'
 import { allRows } from './log-rows'

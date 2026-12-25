@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { CodexTranscriptProjector } from '../codex/transcript'
 import { prepareDelivery } from './continuation'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 // Codex 0.170.0 exposes only a contextCompaction item. The corresponding
 // native replacement_history holds encrypted_content, not a plaintext summary.

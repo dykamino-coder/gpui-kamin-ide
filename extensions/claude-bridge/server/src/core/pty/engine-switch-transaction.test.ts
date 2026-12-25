@@ -167,7 +167,7 @@ import * as core from './session-core'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { unifiedLogPath } from '../conversation/conversation-ref'
 import { pendingNativeDelivery, peekTurnContext } from '../conversation/turn-context'
-import { readLogEntries } from '../conversation/unified-log'
+import { readLogEntries } from '../conversation/log-read'
 import { isTurnEntry } from '../conversation/continuation'
 import { observeSwitchTurn } from './switch-turn'
 

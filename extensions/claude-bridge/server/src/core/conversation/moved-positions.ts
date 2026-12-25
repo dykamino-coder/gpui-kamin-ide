@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import { warnLog } from '../logging'
 import { saveManifest, type ConversationManifest } from './manifest'
-import { wholeLinesEndOf } from './unified-log'
+import { wholeLinesEndOf } from './log-read'
 
 export function settlePositions(manifest: ConversationManifest, log: string): void {
   if (!fs.existsSync(log)) return

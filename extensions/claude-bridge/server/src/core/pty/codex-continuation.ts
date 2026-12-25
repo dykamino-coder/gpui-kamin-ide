@@ -33,7 +33,7 @@ import type {
   DeliveryBudget,
 } from '../conversation/continuation'
 import { contentText, portableTurns } from '../conversation/portable-turns'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 import { BRIDGE_RECEIPT_PREFIX } from './codex-receipts'
 import { engineDescriptor } from '../engine/engines'
 

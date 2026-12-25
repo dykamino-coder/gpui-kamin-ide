@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { appendSingleEngineSwitch, formatSwitchNotice, singleEngineSwitchesPath } from '../conversation/switch-record'
-import { lastUuidIn, wholeLinesEnd } from '../conversation/unified-log'
+import { lastUuidIn, wholeLinesEnd } from '../conversation/log-read'
 import { heldNoticesPath } from './claude-held-notices'
 import { noteLiveModelSwitch } from './model-switch-note'
 import { deliverSwitchNative, fileSize, makeSwitch, type ModelSwitchRecording } from './model-switch-native'

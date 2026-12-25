@@ -13,7 +13,7 @@ import {
 } from '../conversation/continuation'
 import type { ConversationSegment } from '../conversation/manifest'
 import { buildSwitchEntry, type SwitchMarkerEntry } from '../conversation/switch-record'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 import type { PtySession } from '../types/pty'
 
 export interface SwitchContext {

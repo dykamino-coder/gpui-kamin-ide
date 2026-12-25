@@ -17,7 +17,8 @@ import { claudeRecords } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { resetManifestCacheForTests } from './manifest'
-import { UnifiedLog, readLogEntries, type LogItem } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, type LogItem } from './log-read'
 
 let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}

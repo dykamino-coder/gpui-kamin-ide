@@ -7,7 +7,7 @@ import { prepareDelivery } from './continuation'
 import { buildHandoff } from '../engine/handoff'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 import { legacyContextReceipts } from './legacy-context'
 import type { ConversationManifest } from './manifest'
 

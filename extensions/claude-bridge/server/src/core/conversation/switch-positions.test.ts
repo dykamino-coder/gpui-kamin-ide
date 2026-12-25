@@ -10,7 +10,7 @@ import { planSwitch } from './switch-plan'
 import { unifiedLogPath } from './conversation-ref'
 import { slugDirOf } from './native-paths'
 import { appendSingleEngineSwitch, buildSwitchEntry } from './switch-record'
-import { readLogEntries } from './unified-log'
+import { readLogEntries } from './log-read'
 
 const nativeId = '44444444-4444-4444-8444-444444444444'
 let tmp = ''

@@ -5,7 +5,7 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { antigravityDriver } from './antigravity-launch'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 import {
   antigravityDatabase,
   hasAntigravitySteps,

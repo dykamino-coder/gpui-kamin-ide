@@ -4,7 +4,7 @@
 // as soon as the disk takes them.
 import fs from 'node:fs'
 import path from 'node:path'
-import { wholeLinesEnd } from '../conversation/unified-log'
+import { wholeLinesEnd } from '../conversation/log-read'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.codex.journal-file')

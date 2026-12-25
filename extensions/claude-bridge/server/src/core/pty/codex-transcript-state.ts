@@ -1,6 +1,6 @@
 import { isEngineUsageLine } from '@kamin/bridge-contracts/engine-accounting'
 import type { CodexTranscriptEntry } from '../codex/transcript'
-import { offChain, visitLinesBackwards } from '../conversation/unified-log'
+import { offChain, visitLinesBackwards } from '../conversation/log-read'
 
 /** Resume the chain and the most recent token report independently. Codex
  * can resend that report on attachment, even after a later system notice. */

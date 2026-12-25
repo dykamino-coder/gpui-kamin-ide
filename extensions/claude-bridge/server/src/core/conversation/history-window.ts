@@ -10,7 +10,7 @@ import type { HandoffSource } from '../engine/handoff-source'
 import { engineDescriptor } from '../engine/engines'
 import { isTurnEntry, type DeliveryBudget } from './continuation'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 export interface BoundedHistory {
   items: LogItem[]

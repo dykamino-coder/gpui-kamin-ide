@@ -18,7 +18,7 @@ import { FakeCodexProcess } from '../codex/fixtures/fake-process'
 import { CodexEventNormalizer } from '../codex/normalize'
 import { opensToWrite } from '../conversation/continuation'
 import { portableTurns } from '../conversation/portable-turns'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 import { codexContinuation, codexItems } from './codex-continuation'
 import { withContextBlock } from '../engine/context-block'
 

@@ -7,7 +7,8 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { buildHandoff } from '../engine/handoff'
 import { contentText, portableTurns } from '../conversation/portable-turns'
 import { isSwitchEntry } from '../conversation/switch-record'
-import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
+import { readLogEntries } from '../conversation/log-read'
 import { getUserSyncDir } from '../sync/storage'
 import {
   applyBasePromptUpdate,

@@ -11,7 +11,7 @@ import { readSingleEngineSwitches, type SwitchMarkerEntry } from './switch-recor
 import { slugDirOf } from './native-paths'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { legacyContextReceipts } from './legacy-context'
-import { wholeLinesEnd, type LogItem } from './unified-log'
+import { wholeLinesEnd, type LogItem } from './log-read'
 import { readLogEntriesWithSwitches } from './switched-log'
 import { type ConversationRef, unifiedLogPath } from './conversation-ref'
 import type { SwitchFrom, SwitchPlan } from './switch-types'

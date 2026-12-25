@@ -29,7 +29,8 @@ import { unifiedLogPath } from './conversation-ref'
 import type { SwitchDriver } from './switch-types'
 import { resetManifestCacheForTests } from './manifest'
 import { portableTurns } from './portable-turns'
-import { UnifiedLog, readLogEntries, type LogItem } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, type LogItem } from './log-read'
 
 let tmp = ''
 const ts = (s: number) => `2026-12-06T13:35:${String(s).padStart(2, '0')}.000Z`

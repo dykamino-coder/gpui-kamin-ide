@@ -6,7 +6,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { isTurnEntry } from '../conversation/continuation'
 import { estimateTokens } from './claude-tokens'
 import { repairJsonlTail } from './jsonl-repair'
-import { offChain } from '../conversation/unified-log'
+import { offChain } from '../conversation/log-read'
 
 export interface JournalCursor {
   version: 1

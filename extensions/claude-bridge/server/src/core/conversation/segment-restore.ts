@@ -12,7 +12,7 @@ import {
   type ConversationManifest,
   type ConversationSegment,
 } from './manifest'
-import { wholeLinesEnd } from './unified-log'
+import { wholeLinesEnd } from './log-read'
 import { type ConversationRef, unifiedLogPath } from './conversation-ref'
 
 /** The active segment lost its native session (codex no longer has the

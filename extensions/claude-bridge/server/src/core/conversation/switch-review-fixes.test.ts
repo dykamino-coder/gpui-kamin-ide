@@ -19,7 +19,8 @@ import {
   singleEngineSwitchesPath,
 } from './switch-record'
 import { seedUnifiedLog } from './switched-log'
-import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, wholeLinesEnd } from './log-read'
 import { slugDirOf } from './native-paths'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { readHeldNotices } from '../pty/claude-held-notices'

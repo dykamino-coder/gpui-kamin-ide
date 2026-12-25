@@ -26,7 +26,8 @@ import { unifiedLogPath } from './conversation-ref'
 import type { SwitchDriver } from './switch-types'
 import { resetManifestCacheForTests } from './manifest'
 import { buildSwitchEntry } from './switch-record'
-import { UnifiedLog, readLogEntries, type LogItem } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, type LogItem } from './log-read'
 
 let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}

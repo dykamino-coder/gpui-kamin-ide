@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { antigravityContinuation, antigravityDatabase } from './antigravity-journal'
 import { extractProtobuf, wire } from '../../../test-support/native-format-map/protobuf'
 import { hash, type Capture, type Field, type Snapshot } from '../../../test-support/native-format-map/model'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 
 // Exercise the serializer, not media availability/network policy.
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))

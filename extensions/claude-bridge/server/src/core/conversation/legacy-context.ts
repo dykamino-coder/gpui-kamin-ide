@@ -5,7 +5,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import type { LegacyContextReceipt } from '../engine/handoff-source'
 import { saveManifest, type ConversationManifest } from './manifest'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const texts = (entry: JsonlEntry): string[] => {

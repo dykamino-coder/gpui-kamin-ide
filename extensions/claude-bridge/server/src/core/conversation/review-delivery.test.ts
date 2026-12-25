@@ -9,7 +9,7 @@ import { prepareSegmentDelivery, seedNative, syncNative } from './continuation'
 import type { ConversationSegment } from './manifest'
 import { nativeMedia } from './media'
 import { portableTurns } from './portable-turns'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 import { withContextBlock, withoutContextBlocks } from '../engine/context-block'
 
 const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']

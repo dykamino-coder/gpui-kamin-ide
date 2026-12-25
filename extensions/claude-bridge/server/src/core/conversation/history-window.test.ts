@@ -11,7 +11,7 @@ import {
   updateTrackedAgent,
   type AgentIdentity,
 } from './switch-record'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 /** The rule with the whole history at hand: what the window has to give too. */
 function wholeHistoryAtOnce(

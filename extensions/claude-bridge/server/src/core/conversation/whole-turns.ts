@@ -3,7 +3,8 @@
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { isTurnEntry } from './continuation'
-import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
+import type { LogItem } from './log-read'
+import { ENGINE_SWITCH_SUBTYPE } from './switch-record'
 
 /** Tool calls waiting for their result, each with the reply that made it. */
 type Waiting = Map<string, string | undefined>

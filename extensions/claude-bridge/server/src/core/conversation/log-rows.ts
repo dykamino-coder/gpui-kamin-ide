@@ -5,7 +5,7 @@
 import fsp from 'node:fs/promises'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readJsonlLines } from '../pty/jsonl-lines'
-import { validateRange, type LogItem } from './unified-log'
+import { validateRange, type LogItem } from './log-read'
 
 export type LogRows = AsyncIterable<LogItem>
 

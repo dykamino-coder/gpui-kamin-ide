@@ -8,7 +8,8 @@ import type { EngineDriver } from '../pty/engine-driver'
 import type { PtySession } from '../types/pty'
 import { forgetSwitchTurn, observeSwitchTurn, settleSwitchTurn } from '../pty/switch-turn'
 import { foreignTo } from './continuation'
-import { readLogEntries, UnifiedLog } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries } from './log-read'
 import fixture from './fixtures/compaction-ownership.json'
 
 const dirs: string[] = []

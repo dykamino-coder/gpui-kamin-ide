@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { wholeTurns } from './whole-turns'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 const items = (...entries: JsonlEntry[]): LogItem[] =>
   entries.map((entry, i) => ({ entry, offset: i * 10, end: (i + 1) * 10 }) as LogItem)

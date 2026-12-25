@@ -20,7 +20,7 @@ import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/context-block'
 import { isTurnEntry } from './continuation'
 import { formatSwitchNotice, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 export interface PortableTurn {
   /** The log entry the turn comes from (its timestamp); none for the digest
