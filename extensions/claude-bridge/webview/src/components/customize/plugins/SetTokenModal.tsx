@@ -4,6 +4,7 @@ import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './SetTokenModal.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   marketplaceName: string
@@ -23,7 +24,7 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
     try {
       const auth = next === 'clear' ? null : { username: username.trim() || 'oauth2', token: token.trim() }
       // Empty token on 'set' is treated the same as 'clear' by the backend.
-      const result = await bridge.setMarketplaceAuth(marketplaceName, auth)
+      const result = await ownErrors(bridge).setMarketplaceAuth(marketplaceName, auth)
       if (!result.ok) {
         showToast({ type: 'error', title: marketplaceName, message: result.error || 'Could not save auth' })
         setSaving(false)

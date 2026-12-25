@@ -10,6 +10,7 @@ import { notShown } from './hook-fields'
 
 import { HookEventSupport } from './HookEventSupport'
 import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
+import { ownErrors } from '../../../lib/own-errors'
 
 const eventOptions = [
   ...CLI_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bolt' })),
@@ -76,7 +77,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   async function handleSave(): Promise<void> {
     try {
       const original = initial?.index && { event: initial.event, matcher: initial.matcher, handler: initial.handler }
-      const r = await bridge.hooksSave({ event, matcher: matcher || undefined, handler: buildHandler(), index: initial?.index, original })
+      const r = await ownErrors(bridge).hooksSave({ event, matcher: matcher || undefined, handler: buildHandler(), index: initial?.index, original })
       if (r?.ok) onSave()
       else showToast({ type: 'error', title: 'Save failed', message: r?.error ?? 'unknown', duration: 5000 })
     } catch (err) {

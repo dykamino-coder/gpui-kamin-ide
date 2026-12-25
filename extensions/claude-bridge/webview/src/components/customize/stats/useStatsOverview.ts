@@ -3,6 +3,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { serverFetch } from '../../../lib/server-fetch'
 import type { DailySessions, HourlyBucket } from '../../../utils/stats-local'
+import { ownErrors } from '../../../lib/own-errors'
 
 export type Range = 'all' | '30d' | '7d'
 
@@ -41,7 +42,7 @@ export function useStatsOverview(range: Range) {
     if (cached) { setData(cached); setLoading(false) } else { setData(null); setLoading(true) }
     ;(async () => {
       try {
-        const cfg = await bridge.getConfig()
+        const cfg = await ownErrors(bridge).getConfig()
         if (!cfg?.serverUrl) { if (!cached) setError('No server configured'); setLoading(false); return }
         const httpUrl = cfg.serverUrl.replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
         const headers: Record<string, string> = {}
@@ -49,7 +50,7 @@ export function useStatsOverview(range: Range) {
         // Compact aggregation (`agg=hm`) keeps the payload small on busy
         // multi-user servers; tz = getTimezoneOffset so the server buckets
         // the per-day session counts by OUR local day.
-        const res = await serverFetch(bridge, httpUrl, `/api/dashboard/stats/overview?range=${range}&agg=hm&tz=${new Date().getTimezoneOffset()}`, { headers })
+        const res = await serverFetch(ownErrors(bridge), httpUrl, `/api/dashboard/stats/overview?range=${range}&agg=hm&tz=${new Date().getTimezoneOffset()}`, { headers })
         if (!res.ok) { if (!cached) setError(res.error || `Server returned ${res.status}`); setLoading(false); return }
         const payload = res.data as Overview
         if (!cancelled) { setData(payload); writePanelCache(cacheKey, payload); setLoading(false) }

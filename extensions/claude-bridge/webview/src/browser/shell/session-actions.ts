@@ -3,6 +3,7 @@ import { activeCustomizePanel, sidebarMode } from '../../signals/ui'
 import { showToast } from '../../signals/toasts'
 import type { PersistedTabState } from '@kamin/bridge-contracts/types'
 import { scheduleSaveTabsState, togglePinTab } from '../../lib/tabs-persist'
+import { ownErrors } from '../../lib/own-errors'
 
 export function activateSession(id: string): void {
   sidebarMode.value = 'sessions'; activeCustomizePanel.value = null
@@ -10,7 +11,7 @@ export function activateSession(id: string): void {
 }
 export async function newSession(folder: boolean): Promise<void> {
   try {
-    const bridge = window.kaminBridge
+    const bridge = ownErrors(window.kaminBridge)
     const cwd = folder ? await bridge.selectFolder() : ''
     if (folder && !cwd) return
     const config = await bridge.getConfig()
@@ -22,8 +23,8 @@ export async function resumeSession(conversationId: string, cwd: string, label: 
   const open = tabs.value.find(t => t.conversationId === conversationId)
   if (open) { activateSession(open.id); return }
   try {
-    const config = await window.kaminBridge.getConfig()
-    const id = await window.kaminBridge.resumeSession({ ...config, cwd, conversationId })
+    const config = await ownErrors(window.kaminBridge).getConfig()
+    const id = await ownErrors(window.kaminBridge).resumeSession({ ...config, cwd, conversationId })
     if (id) activateSession(id)
   } catch { showToast({ type: 'error', title: 'Session could not be resumed', message: 'Check the connection and try again.' }) }
 }
@@ -40,8 +41,8 @@ export function closeSession(id: string): void {
 export async function wakeSession(saved: PersistedTabState): Promise<void> {
   if (saved.conversationId) { await resumeSession(saved.conversationId, saved.cwd, saved.title); return }
   try {
-    const config = await window.kaminBridge.getConfig()
-    const id = await window.kaminBridge.createTab({ ...config, cwd: saved.cwd })
+    const config = await ownErrors(window.kaminBridge).getConfig()
+    const id = await ownErrors(window.kaminBridge).createTab({ ...config, cwd: saved.cwd })
     if (!id) return
     ghostPinnedTabs.value = ghostPinnedTabs.value.filter(g => g.id !== saved.id)
     if (!pinnedTabs.value.has(id)) togglePinTab(id)

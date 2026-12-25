@@ -12,6 +12,7 @@ import { ConnectorDetailEmpty } from './ConnectorDetailEmpty'
 import { AddServerForm } from './AddServerForm'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
+import { ownErrors } from '../../../lib/own-errors'
 
 type DetailView = 'empty' | 'detail' | 'add' | 'edit'
 
@@ -28,7 +29,7 @@ export function ConnectorsPanel(): JSX.Element {
 
   function loadServers(): void {
     setLoadError(false)
-    bridge.getMcpServers()
+    ownErrors(bridge).getMcpServers()
       .then((s) => { setServers(s ?? []); setLoading(false) })
       .catch(() => { setLoadError(true); setLoading(false) })
   }

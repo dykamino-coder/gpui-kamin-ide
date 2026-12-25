@@ -7,6 +7,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import styles from './MonitorsPanel.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 type Monitor = Awaited<ReturnType<KaminBridgeApi['listMonitors']>>[number]
 
@@ -40,7 +41,7 @@ export function MonitorsPanel(): JSX.Element {
       do {
         queued = false
         try {
-          const list = (await bridge.listMonitors()) ?? []
+          const list = (await ownErrors(bridge).listMonitors()) ?? []
           if (disposed || queued) continue
           setMonitors(list)
           setSelectedId(id => list.some(item => item.id === id) ? id : list[0]?.id ?? null)
@@ -140,7 +141,7 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
       ring.add(payload.entry)
       render()
     })
-    void bridge.getMonitorLog(id).then(entries => {
+    void ownErrors(bridge).getMonitorLog(id).then(entries => {
       if (!active) return
       ring.prependHistory(entries ?? [])
       setFailed(false)

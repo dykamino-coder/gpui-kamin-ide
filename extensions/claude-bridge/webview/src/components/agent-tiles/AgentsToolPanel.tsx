@@ -12,6 +12,7 @@ import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import { PanelTabs } from '../ui/PanelTabs'
 import type { JsonlEntryData } from '../../types/jsonl'
 import styles from './AgentsToolPanel.module.css'
+import { ownErrors } from '../../lib/own-errors'
 
 /** Human label for an agent status — `terminated` reads as "kicked" (the lead
  *  shut it down) to distinguish it from a natural `done`. */
@@ -209,7 +210,7 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
         </button>
         <span class={styles.readerTitle} title={name}>{name}</span>
         <span class={styles.windowLabel} title="The reader keeps a bounded recent window; export includes full history.">Recent messages</span>
-        {tabId && downloadId && <DownloadJsonlButton label="Download full agent transcript" onDownload={() => bridge.downloadJsonl(tabId, downloadId)} />}
+        {tabId && downloadId && <DownloadJsonlButton label="Download full agent transcript" onDownload={() => ownErrors(bridge).downloadJsonl(tabId, downloadId)} />}
         {info?.status && <span class={`${styles.status} ${styles[info.status]}`}>{STATUS_LABEL[info.status]}</span>}
       </div>
       <div class={styles.readerBody} ref={bodyRef} onScroll={({ currentTarget: el }) => {

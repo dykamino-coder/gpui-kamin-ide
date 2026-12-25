@@ -2,6 +2,7 @@ import { useEffect, useCallback, useState } from 'preact/hooks'
 import type { KaminBridgeApi, SavedSession } from '@kamin/bridge-contracts/types'
 import { savedSessionsSignal } from '../signals/saved-sessions'
 import { showToast } from '../signals/toasts'
+import { ownErrors } from '../lib/own-errors'
 
 interface DeleteBridge extends Pick<KaminBridgeApi, 'removeSavedSession'> {
   /** An older host has no such call, or answers it with nothing. */
@@ -15,7 +16,7 @@ interface DeleteBridge extends Pick<KaminBridgeApi, 'removeSavedSession'> {
 export async function deleteConversation(bridge: DeleteBridge, conversationId: string, reload: () => Promise<void>): Promise<boolean> {
   let result: { ok: boolean; error?: string } | undefined
   try {
-    result = bridge.deleteSessionData ? await bridge.deleteSessionData(conversationId) : { ok: true }
+    result = bridge.deleteSessionData ? await ownErrors(bridge).deleteSessionData!(conversationId) : { ok: true }
   } catch (error) {
     result = { ok: false, error: error instanceof Error ? error.message : 'The conversation was not deleted.' }
   }

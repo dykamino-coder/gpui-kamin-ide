@@ -4,11 +4,14 @@
 // event that a catch-up can make again.
 import type * as vscode from 'vscode'
 import { ipcMain, type WebContents } from '@kaminide/host-compat'
-import { invokeReply, type HostFrame, type InvokeOutcome } from '@kamin/bridge-contracts/workspace-protocol'
+import { UNSUPPORTED_REQUEST, invokeReply, type HostFrame, type InvokeOutcome } from '@kamin/bridge-contracts/workspace-protocol'
 import { DeferredReplies, type InvokeTicket } from './deferred-replies'
 import { withHumanWait } from './human-interaction'
 import { recordInvokeBoundary } from './incident-diagnostics'
 import { InvokeDiagnostics, type SafeInvokeBoundary } from './invoke-diagnostics'
+
+/** The page shows the reason alone: which request it was is told by the error log. */
+const logRefusal = (channel: string | undefined, reason: string): void => console.error(`[bridge] ${channel}: ${reason}`)
 
 /** A frame a page sent: an invoke, a send or a note about an invoke. */
 export interface InboundMessage {
@@ -64,7 +67,12 @@ export class PageInvokes {
   /** The page's own notes about its invokes. */
   async note(msg: InboundMessage, view: vscode.Webview): Promise<void> {
     if (msg.kind === 'invoke-human-wait') await this.humanWait(msg, msg.waiting, view)
-    else if (msg.kind === 'invoke-release') this.held.releaseRequest(view, msg.generation, msg.id)
+    else if (msg.kind === 'invoke-release') {
+      const late = this.held.request(view, msg.generation, msg.id)
+      if (!late) return
+      logRefusal(late.channel, 'the page stopped waiting for the answer')
+      this.held.release(view, late)
+    }
     else {
       if (msg.stage === 'renderer-sent' || msg.stage === 'renderer-ended')
         this.held.observe(view, msg.generation, msg.stage === 'renderer-ended')
@@ -76,10 +84,12 @@ export class PageInvokes {
     const trace = this.diagnostics.begin(view, msg.id, msg.channel, msg.generation)
     const ticket = this.held.reserve(view, msg.generation, msg.id)
     if (!ticket) {
+      logRefusal(msg.channel, 'not run: the page has no place for another request')
       await trace.reply(() => this.options.send(view, invokeReply(msg, {
-        ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' })))
+        ok: false, errorCode: 'INVOKE_CAPACITY', error: 'KBridge did not take the request, nothing was done. Try again.' })))
       return
     }
+    ticket.channel = msg.channel
     const reply = async (outcome: InvokeOutcome): Promise<void> => {
       if (!this.held.isCurrent(view, ticket)) return
       const frame = invokeReply(msg, outcome)
@@ -93,7 +103,8 @@ export class PageInvokes {
     }
     if (!ipcMain.hasHandler(msg.channel)) {
       trace.handler('unregistered')
-      await reply({ ok: false, errorCode: 'UNSUPPORTED_CHANNEL', error: `Unsupported invoke channel: ${msg.channel}` })
+      logRefusal(msg.channel, 'this host has no such request')
+      await reply({ ok: false, errorCode: 'UNSUPPORTED_CHANNEL', error: UNSUPPORTED_REQUEST })
       return
     }
     try {
@@ -111,7 +122,9 @@ export class PageInvokes {
     } catch (err) {
       trace.handler('rejected')
       const code = (err as { code?: unknown } | null | undefined)?.code
-      await reply({ ok: false, error: err instanceof Error ? err.message : String(err), ...(typeof code === 'string' ? { errorCode: code } : {}) })
+      const reason = err instanceof Error ? err.message : String(err)
+      logRefusal(msg.channel, reason)
+      await reply({ ok: false, error: reason, ...(typeof code === 'string' ? { errorCode: code } : {}) })
     }
   }
 

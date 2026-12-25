@@ -72897,6 +72897,7 @@ function* windowFrames(tabs2, id) {
 init_host_compat();
 
 // ../packages/contracts/workspace-protocol.ts
+var UNSUPPORTED_REQUEST = "The running KBridge does not have this. Update it and open the page again.";
 function invokeReply(invoke, outcome) {
   return { kind: "invoke-reply", id: invoke.id, generation: invoke.generation, ...outcome };
 }
@@ -73004,10 +73005,6 @@ var DeferredReplies = class {
     state.replies.delete(ticket.id);
     ticket.bytes = 0;
   }
-  releaseRequest(view, generation3, id) {
-    const ticket = this.request(view, generation3, id);
-    if (ticket) this.release(view, ticket);
-  }
   request(view, generation3, id) {
     const state = this.byView.get(view);
     if (!state || state.generation !== generation3 || typeof id !== "number") return;
@@ -73032,7 +73029,7 @@ var DeferredReplies = class {
         generation: state.generation,
         ok: false,
         errorCode: "REPLY_CAPACITY",
-        error: "Deferred response capacity exceeded; operation outcome may be unknown"
+        error: "KBridge could not keep the answer while the page was hidden; the outcome may be unknown"
       };
       bytes = Buffer.byteLength(JSON.stringify(entry.frame));
     }
@@ -73185,6 +73182,7 @@ var InvokeDiagnostics = class {
 };
 
 // ../packages/host/page-invokes.ts
+var logRefusal = (channel, reason2) => console.error(`[bridge] ${channel}: ${reason2}`);
 var PageInvokes = class {
   constructor(options) {
     this.options = options;
@@ -73216,8 +73214,12 @@ var PageInvokes = class {
   /** The page's own notes about its invokes. */
   async note(msg, view) {
     if (msg.kind === "invoke-human-wait") await this.humanWait(msg, msg.waiting, view);
-    else if (msg.kind === "invoke-release") this.held.releaseRequest(view, msg.generation, msg.id);
-    else {
+    else if (msg.kind === "invoke-release") {
+      const late = this.held.request(view, msg.generation, msg.id);
+      if (!late) return;
+      logRefusal(late.channel, "the page stopped waiting for the answer");
+      this.held.release(view, late);
+    } else {
       if (msg.stage === "renderer-sent" || msg.stage === "renderer-ended")
         this.held.observe(view, msg.generation, msg.stage === "renderer-ended");
       this.diagnostics.renderer(view, msg);
@@ -73227,13 +73229,15 @@ var PageInvokes = class {
     const trace = this.diagnostics.begin(view, msg.id, msg.channel, msg.generation);
     const ticket = this.held.reserve(view, msg.generation, msg.id);
     if (!ticket) {
+      logRefusal(msg.channel, "not run: the page has no place for another request");
       await trace.reply(() => this.options.send(view, invokeReply(msg, {
         ok: false,
         errorCode: "INVOKE_CAPACITY",
-        error: "Invoke rejected before execution: document, request ID or capacity unavailable"
+        error: "KBridge did not take the request, nothing was done. Try again."
       })));
       return;
     }
+    ticket.channel = msg.channel;
     const reply = async (outcome) => {
       if (!this.held.isCurrent(view, ticket)) return;
       const frame = invokeReply(msg, outcome);
@@ -73247,7 +73251,8 @@ var PageInvokes = class {
     };
     if (!ipcMain.hasHandler(msg.channel)) {
       trace.handler("unregistered");
-      await reply({ ok: false, errorCode: "UNSUPPORTED_CHANNEL", error: `Unsupported invoke channel: ${msg.channel}` });
+      logRefusal(msg.channel, "this host has no such request");
+      await reply({ ok: false, errorCode: "UNSUPPORTED_CHANNEL", error: UNSUPPORTED_REQUEST });
       return;
     }
     try {
@@ -73264,7 +73269,9 @@ var PageInvokes = class {
     } catch (err) {
       trace.handler("rejected");
       const code = err?.code;
-      await reply({ ok: false, error: err instanceof Error ? err.message : String(err), ...typeof code === "string" ? { errorCode: code } : {} });
+      const reason2 = err instanceof Error ? err.message : String(err);
+      logRefusal(msg.channel, reason2);
+      await reply({ ok: false, error: reason2, ...typeof code === "string" ? { errorCode: code } : {} });
     }
   }
   async humanWait(msg, waiting4, view) {

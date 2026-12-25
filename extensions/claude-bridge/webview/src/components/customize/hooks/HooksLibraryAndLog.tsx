@@ -13,6 +13,7 @@ import { PanelError } from '../../ui/PanelError'
 import { showToast } from '../../../signals/toasts'
 import { askToConfirm } from '../../../signals/confirm'
 import { EventChip, HostChip, SourceChip, CategoryChip } from './HookChips'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface HookHandler {
   type: string
@@ -64,8 +65,8 @@ export function LibraryHooks(): JSX.Element {
     setLoadError(false)
     try {
       const [libRes, listRes] = await Promise.all([
-        bridge.hooksGetLibrary(),
-        bridge.hooksList(),
+        ownErrors(bridge).hooksGetLibrary(),
+        ownErrors(bridge).hooksList(),
       ])
       if (!Array.isArray(libRes?.templates)) throw new Error("Missing templates")
       const tmpls = libRes.templates as unknown as LibraryTemplate[]
@@ -96,14 +97,14 @@ export function LibraryHooks(): JSX.Element {
   async function install(id: string): Promise<void> {
     setInstalling(id)
     try {
-      const r = await bridge.hooksInstallTemplate(id)
+      const r = await ownErrors(bridge).hooksInstallTemplate(id)
       if (r?.ok) {
         setInstalled(prev => new Set(prev).add(id))
       } else {
         showToast({ type: 'error', title: 'Install failed', message: r?.error ?? 'unknown error', duration: 5000 })
       }
     } catch (error) {
-      showToast({ type: 'error', title: 'Install failed', message: String(error) })
+      showToast({ type: 'error', title: 'Install failed', message: errorText(error) })
     } finally {
       setInstalling(null)
     }
@@ -158,7 +159,7 @@ export function LogPane(): JSX.Element {
     setLoading(true)
     setLoadError(false)
     try {
-      const r = await bridge.hooksGetLog(200)
+      const r = await ownErrors(bridge).hooksGetLog(200)
       if (!Array.isArray(r?.entries)) throw new Error('Missing log')
       setEntries(r.entries)
     } catch {
@@ -190,11 +191,11 @@ export function LogPane(): JSX.Element {
           const ok = await askToConfirm({ title: 'Clear hook log?', text: 'Erase the entire hook execution log? This cannot be undone.', confirmLabel: 'Clear' })
           if (!ok) return
           try {
-            const result = await bridge.hooksClearLog()
+            const result = await ownErrors(bridge).hooksClearLog()
             if (!result.ok) throw new Error(result.error ?? 'Could not clear the hook log')
             refresh()
           } catch (error) {
-            showToast({ type: 'error', title: 'Clear failed', message: String(error), duration: 5000 })
+            showToast({ type: 'error', title: 'Clear failed', message: errorText(error), duration: 5000 })
           }
         }}
           style="margin-left:auto;background:transparent;border:none;color:var(--accent-red);cursor:pointer;padding:2px 6px"

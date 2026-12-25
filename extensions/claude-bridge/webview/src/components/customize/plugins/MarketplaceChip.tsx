@@ -7,6 +7,7 @@ import { askToConfirm } from '../../../signals/confirm'
 import { MarketplaceChipMenu } from './MarketplaceChipMenu'
 import { SetTokenModal } from './SetTokenModal'
 import styles from './MarketplaceChip.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   name: string
@@ -51,7 +52,7 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
   async function handleUpdate(): Promise<void> {
     setUpdating(true)
     try {
-      const result = await bridge.updateMarketplace(name)
+      const result = await ownErrors(bridge).updateMarketplace(name)
       if (result.ok) {
         confirm(`${name} · ${result.changed ? 'Marketplace updated' : 'Already up to date'}`)
         onRefresh()
@@ -79,7 +80,7 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
     // instead of leaving it lying + throwing an unhandled rejection.
     setLocalAutoUpdate(next)
     try {
-      const result = await bridge.setMarketplaceAutoUpdate(name, next)
+      const result = await ownErrors(bridge).setMarketplaceAutoUpdate(name, next)
       if (!result?.ok) {
         setLocalAutoUpdate(!next)
         showToast({ type: 'error', title: name, message: result?.error || 'Plugin management is not available yet' })
@@ -98,7 +99,7 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
     })
     if (!ok) return
     try {
-      await bridge.removeMarketplace(name)
+      await ownErrors(bridge).removeMarketplace(name)
       onRefresh()
     } catch (err: any) {
       showToast({ type: 'error', title: name, message: err?.message || String(err) })

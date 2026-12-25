@@ -1,5 +1,6 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
+import { ownErrors } from '../lib/own-errors'
 
 interface Screen {
   ptyId: string; profile: { id: string }; cols: number; rows: number
@@ -101,7 +102,7 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
     spawning = true
     ready = false
     options.onIdentity(null)
-    void bridge.ptySpawn({ tabId, shellId, cwd: options.cwd, cols: Math.max(20, terminal.cols), rows: Math.max(5, terminal.rows) })
+    void ownErrors(bridge).ptySpawn({ tabId, shellId, cwd: options.cwd, cols: Math.max(20, terminal.cols), rows: Math.max(5, terminal.rows) })
       .then(() => { if (!disposed && !offline) sync() })
       .catch(error => { if (!disposed) report(`Terminal outcome may be unknown: ${String(error)}`) })
       .finally(() => { spawning = false })

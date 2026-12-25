@@ -13,6 +13,7 @@ import { SkillActions } from '../skills/SkillActions'
 import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
+import { ownErrors } from '../../../lib/own-errors'
 
 type AgentInfo = import('@kamin/bridge-contracts/agent-info').AgentInfo
 
@@ -102,7 +103,7 @@ export function AgentsPanel(): JSX.Element {
   async function refresh(): Promise<void> {
     setLoadError(false)
     try {
-      const result = await bridge.listAgents()
+      const result = await ownErrors(bridge).listAgents()
       const list = result ?? []
       setAgents(list)
       writePanelCache('agents.list.v1', list)

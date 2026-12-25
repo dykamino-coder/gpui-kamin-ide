@@ -4,6 +4,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
 import styles from './PluginCardActions.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   name: string
@@ -43,10 +44,10 @@ export function PluginCardActions({ name, marketplace, isCached, isRemoteSource 
       if (isRemoteSource) {
         // Remote git plugin — pull sub-clone first, then refresh cache in
         // a single backend roundtrip.
-        const res: any = await bridge.refreshPluginSource?.(name, marketplace)
+        const res: any = await ownErrors(bridge).refreshPluginSource?.(name, marketplace)
         if (!res?.ok) throw new Error(res?.error || 'refresh failed')
       } else {
-        await bridge.syncPluginCache(name, marketplace)
+        await ownErrors(bridge).syncPluginCache(name, marketplace)
       }
       onRefresh()
     } catch (err) {
@@ -59,7 +60,7 @@ export function PluginCardActions({ name, marketplace, isCached, isRemoteSource 
   async function handleToggle(): Promise<void> {
     setToggling(true)
     try {
-      const result = await bridge.setPluginEnabled(pluginId, !enabled)
+      const result = await ownErrors(bridge).setPluginEnabled(pluginId, !enabled)
       if (!result?.ok) throw new Error(result?.error || 'toggle failed')
       if (result.restartRequired) {
         setRestartNotice(true)

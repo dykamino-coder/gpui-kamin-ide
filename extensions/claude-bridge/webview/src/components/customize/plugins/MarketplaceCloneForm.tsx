@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { Button } from '../../ui/Button'
 import styles from './MarketplaceCloneForm.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   onDone: (name: string) => void
@@ -33,7 +34,7 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
     setError(null)
     try {
       const auth = token.trim() ? { username: username.trim() || 'oauth2', token: token.trim() } : null
-      const added = await bridge.addMarketplace(name?.trim() || null, raw, auth)
+      const added = await ownErrors(bridge).addMarketplace(name?.trim() || null, raw, auth)
       setUrl('')
       setName(null)
       setToken('')

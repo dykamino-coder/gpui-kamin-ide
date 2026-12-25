@@ -15,6 +15,7 @@ import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { serverFetch } from '../../../lib/server-fetch'
 import { isBrowserHost } from '../../../lib/webview-api'
 import styles from './SettingsPanel.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 export function SettingsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -41,7 +42,7 @@ export function SettingsPanel(): JSX.Element {
     let active = true
     hydrated.current = false
     setLoadFailed(false)
-    bridge.getConfig().then((config) => {
+    ownErrors(bridge).getConfig().then((config) => {
       if (!active) return
       setServerUrl(config.serverUrl || 'ws://localhost:3456')
       setToken(config.token || '')
@@ -153,7 +154,7 @@ export function SettingsPanel(): JSX.Element {
     const httpUrl = serverUrl.replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
     setStreamingSaveBusy(true)
     try {
-      const response = await serverFetch(bridge, httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`, {
+      const response = await serverFetch(ownErrors(bridge), httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`, {
         method: 'PUT',
         body: JSON.stringify(next),
       })

@@ -6,6 +6,7 @@ import { restoreOwnedDraft } from '../../lib/draft-owner'
 import { sendMessageToTab } from '../../lib/send-message'
 import { claimNavigationDraft } from '../../lib/navigation-grant'
 import { Button } from '../ui/Button'
+import { ownErrors } from '../../lib/own-errors'
 
 export function NavigationPanel({ panel }: { panel: Panel }) {
   const bridge = useBridge()
@@ -33,7 +34,7 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
     if (!tabId || activeTabId.peek() !== tabId || !offer || restoring) return
     setRestoring(true)
     try {
-      const grant = await claimNavigationDraft(bridge, tabId, offer.requestId)
+      const grant = await claimNavigationDraft(ownErrors(bridge), tabId, offer.requestId)
       if (!grant || grant.requestId !== offer.requestId) {
         setNotice('This restoration offer expired or belongs to another window.')
         setRestoring(false)

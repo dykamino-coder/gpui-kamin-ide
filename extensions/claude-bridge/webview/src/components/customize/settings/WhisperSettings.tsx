@@ -7,6 +7,7 @@ import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
 import { useMicTest } from './useMicTest'
 import styles from './WhisperSettings.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   url: string
@@ -24,8 +25,8 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
   async function handleSave(): Promise<void> {
     setSaveLabel('Saving…')
     try {
-      const cfg = await bridge.getConfig()
-      await bridge.setConfig({
+      const cfg = await ownErrors(bridge).getConfig()
+      await ownErrors(bridge).setConfig({
         ...cfg,
         whisperUrl: url || undefined,
         whisperModel: model || undefined,
@@ -45,9 +46,9 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
 
   async function transcribe(base64: string, mimeType: string): Promise<void> {
     try {
-      if (!(await bridge.getConfig()).whisperUrl) return
+      if (!(await ownErrors(bridge).getConfig()).whisperUrl) return
       setTranscribing(true)
-      const result = await bridge.whisperTranscribe(base64, mimeType)
+      const result = await ownErrors(bridge).whisperTranscribe(base64, mimeType)
       if (!result.text) throw new Error(result.error || 'No text')
       setTranscription(result.text)
     } catch (error) {

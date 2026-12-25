@@ -12,6 +12,7 @@ import { SkillsList } from './SkillsList'
 import { SkillDetail } from './SkillDetail'
 import { SkillDetailEmpty } from './SkillDetailEmpty'
 import { AddSkillForm } from './AddSkillForm'
+import { ownErrors } from '../../../lib/own-errors'
 
 type DetailView = { kind: 'add' } | { kind: 'detail'; path: string } | null
 
@@ -31,7 +32,7 @@ export function SkillsPanel(): JSX.Element {
     const request = ++generation.current
     setLoadError(false)
     try {
-      const list = await bridge.listSkills()
+      const list = await ownErrors(bridge).listSkills()
       if (request !== generation.current) return
       setSkills(list)
     } catch {

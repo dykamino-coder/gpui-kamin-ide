@@ -13,6 +13,9 @@ export type EventCallback = (...args: unknown[]) => void
 export interface BridgeTransport {
   /** Rejects when the host replies with an error or the port disconnects; never retried. */
   inv(channel: string, ...args: unknown[]): Promise<unknown>
+  /** `inv` for a caller that tells the person itself why it failed: `reportFailure`
+   *  learns that nothing more has to be shown. */
+  invShown(channel: string, ...args: unknown[]): Promise<unknown>
   snd(channel: string, ...args: unknown[]): void
   sub(channel: string, cb: EventCallback): Dispose
   /** Reply ownership identity; not an authentication or cancellation key. */
@@ -23,34 +26,15 @@ export interface BridgeTransport {
 }
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import { historyDelivery } from './history-delivery'
+import type { EventFrame, ReplyFrame, WaitFrame } from './transport-frames'
 type Listener = Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>
-interface ReplyFrame {
-  kind: 'invoke-reply'
-  id: number
-  generation?: string
-  ok: boolean
-  result?: unknown
-  error?: unknown
-  errorCode?: string
-}
-interface EventFrame {
-  kind: 'event'
-  channel: string
-  args?: unknown[]
-}
-interface WaitFrame {
-  kind: 'invoke-human-wait'
-  id: number
-  generation: string
-  waiting: boolean
-}
-
 /** `window` receives window-message frames when the port has no private
- * subscription, and `pagehide` diagnostics. */
+ * subscription, and `pagehide` diagnostics. `reportFailure` learns of every
+ * failed request; `shown`: its caller tells the person (`invShown`). */
 export function createBridgeTransport(
   port: HostPort,
   window?: Listener,
-  reportFailure: (channel: string, reason: string) => void = () => {},
+  reportFailure: (channel: string, reason: string, shown: boolean) => void = () => {},
   batchHistory = false,
 ): BridgeTransport {
   let seq = 0
@@ -74,10 +58,10 @@ export function createBridgeTransport(
     }
   }
   let retired = false
-  function failure(channel: string, error: unknown): Error {
+  function failure(channel: string, error: unknown, shown = false): Error {
     const result = error instanceof Error ? error : new Error(String(error))
     try {
-      reportFailure(channel, result.message)
+      reportFailure(channel, result.message, shown)
     } catch (notificationError) {
       console.error('[bridge] Could not display command failure', notificationError)
     }
@@ -85,13 +69,17 @@ export function createBridgeTransport(
   }
   const pending = new Map<
     number,
-    { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; deadline: InvokeDeadline }
+    { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; shown: boolean; deadline: InvokeDeadline }
   >()
   function abandon(reason: string): void {
     if (!pending.size) return
+    const calls = [...pending.values()]
+    const channels = [...new Set(calls.map((call) => call.channel))]
+    // One notice for all of them, unless each caller has its own.
     const error = failure(
-      'connection',
-      new Error(`${reason}; ${pending.size} pending commands; operation outcome may be unknown`),
+      channels.length > 5 ? `${channels.slice(0, 5).join(', ')} and ${channels.length - 5} more` : channels.join(', '),
+      new Error(`${reason}. Requests without an answer: ${calls.length}; their outcome may be unknown`),
+      calls.every((call) => call.shown),
     )
     for (const call of pending.values()) {
       call.deadline.dispose()
@@ -132,7 +120,8 @@ export function createBridgeTransport(
         p.reject(
           failure(
             p.channel,
-            Object.assign(new Error(String(msg.error ?? 'bridge invoke failed')), { code: msg.errorCode }),
+            Object.assign(new Error(String(msg.error ?? 'KBridge refused the request without a reason')), { code: msg.errorCode }),
+            p.shown,
           ),
         )
     } else if (msg.kind === 'event') {
@@ -150,6 +139,34 @@ export function createBridgeTransport(
     }
   }
 
+  function request(channel: string, args: unknown[], shown: boolean): Promise<unknown> {
+    if (retired) return Promise.reject(failure(channel, new Error('The page was closed; the request was not sent'), shown))
+    if (pending.size >= MAX_PENDING_INVOKES)
+      return Promise.reject(failure(channel, new Error('Too many requests wait for an answer; this one was not sent'), shown))
+    const id = ++seq
+    return new Promise((resolve, reject) => {
+      const deadline = new InvokeDeadline(INVOKE_DEADLINE_MS, () => {
+        pending.delete(id)
+        try {
+          port.postMessage({ kind: 'invoke-release', generation, id })
+        } catch (error) {
+          console.error('[bridge] Could not release expired response ownership', error)
+        }
+        reject(failure(channel, new Error('KBridge did not answer in time; the outcome may be unknown'), shown))
+      })
+      pending.set(id, { resolve, reject, deadline, shown, channel: channel.length <= 256 ? channel : '' })
+      try {
+        port.postMessage({ kind: 'invoke', id, channel, args, generation })
+        diagnostic('renderer-sent', id, channel)
+      } catch (error) {
+        pending.delete(id)
+        deadline.dispose()
+        diagnostic('renderer-send-threw', id, channel)
+        reject(failure(channel, error, shown))
+      }
+    })
+  }
+
   const history = historyDelivery(receive, batchHistory)
   let joined = joinParts(history.accept)
   const accept = (frame: unknown) => { if (!retired) joined(frame) }
@@ -159,7 +176,7 @@ export function createBridgeTransport(
   const disconnect = port.onDisconnect?.(() => {
     history.reset()
     joined = joinParts(history.accept)
-    abandon('Workspace disconnected')
+    abandon('Disconnected from KBridge')
   })
   window?.addEventListener('pagehide', event => {
     // A cached page resumes with its subscriptions and document generation.
@@ -168,7 +185,7 @@ export function createBridgeTransport(
     retired = true
     history.reset()
     diagnostic('renderer-ended')
-    abandon('Document retired')
+    abandon('The page was closed')
     joined = () => {}
     subs.clear()
     recentlySettled.clear()
@@ -192,41 +209,16 @@ export function createBridgeTransport(
         if (!p) return
         pending.delete(f.id)
         p.deadline.dispose()
-        p.reject(failure(p.channel, new Error('KaminIDE did not confirm delivery; operation outcome is unknown')))
+        p.reject(failure(p.channel, new Error('KaminIDE did not confirm delivery; the outcome is unknown'), p.shown))
       } else if (f.kind === 'send' && typeof f.channel === 'string') {
         const args = Array.isArray(f.args) ? f.args : []
         publish('transport:undelivered', [f.channel, args])
       }
     },
-    inv(channel, ...args) {
-      if (retired) return Promise.reject(failure(channel, new Error('Document retired; command was not sent')))
-      if (pending.size >= MAX_PENDING_INVOKES)
-        return Promise.reject(failure(channel, new Error('Invoke capacity limit reached; command was not sent')))
-      const id = ++seq
-      return new Promise((resolve, reject) => {
-        const deadline = new InvokeDeadline(INVOKE_DEADLINE_MS, () => {
-          pending.delete(id)
-          try {
-            port.postMessage({ kind: 'invoke-release', generation, id })
-          } catch (error) {
-            console.error('[bridge] Could not release expired response ownership', error)
-          }
-          reject(failure(channel, new Error('Invoke deadline exceeded; operation outcome may be unknown')))
-        })
-        pending.set(id, { resolve, reject, deadline, channel: channel.length <= 256 ? channel : '' })
-        try {
-          port.postMessage({ kind: 'invoke', id, channel, args, generation })
-          diagnostic('renderer-sent', id, channel)
-        } catch (error) {
-          pending.delete(id)
-          deadline.dispose()
-          diagnostic('renderer-send-threw', id, channel)
-          reject(failure(channel, error))
-        }
-      })
-    },
+    inv: (channel, ...args) => request(channel, args, false),
+    invShown: (channel, ...args) => request(channel, args, true),
     snd(channel, ...args) {
-      if (retired) throw failure(channel, new Error('Document retired; command was not sent'))
+      if (retired) throw failure(channel, new Error('The page was closed; the request was not sent'))
       port.postMessage({ kind: 'send', channel, args })
     },
     sub(channel, cb) {

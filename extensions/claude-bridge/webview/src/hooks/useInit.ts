@@ -30,6 +30,7 @@ import { noteStartReplay, takeStartState } from '../lib/start-state'
 import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
 import { subagentTileState } from '../signals/agents'
+import { ownErrors } from '../lib/own-errors'
 
 const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
 
@@ -124,7 +125,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
             first = false
             return asked!
           }
-          return bridge.getStartState!()
+          return ownErrors(bridge).getStartState!()
         })
         if (start.layout) {
           hydrateLayout(start.layout)
@@ -150,11 +151,11 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       // reply used to keep `initializing` true — the loader — forever.
       // Resolve the token gate before loading tabs and history.
       stage = 'get-config'
-      config ??= await readWithRetry('get-config', () => bridge.getConfig())
+      config ??= await readWithRetry('get-config', () => ownErrors(bridge).getConfig())
       hasToken.value = !!(config.serverUrl && config.token)
 
       stage = 'tab:list'
-      existingTabs ??= await readWithRetry('tab:list', () => bridge.listTabs())
+      existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
       const initialTabs = mergeInitialTabSnapshot(tabs.value, existingTabs)
       if (existingTabs.length > 0) {
         tabs.value = initialTabs
@@ -164,7 +165,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       // pinned chips (as ghosts) so they can click to revive sessions.
       // Token mismatch returns [] which naturally resets pinned state.
       try {
-        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => bridge.restoreTabsState())
+        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState())
         persisted = undefined
         if (saved === null) throw new Error('the saved tabs could not be read')
         if (Array.isArray(saved) && saved.length > 0) {
@@ -177,7 +178,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       }
       if (existingTabs.length > 0) {
         stage = 'tab:get-active'
-        const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => bridge.getActiveTab())
+        const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => ownErrors(bridge).getActiveTab())
         startActive = undefined
         // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
         // await'ами init мог прилететь tab:switched, и прямая запись затирала

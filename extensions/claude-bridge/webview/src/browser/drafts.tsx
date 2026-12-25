@@ -1,6 +1,6 @@
 // The native and browser pages bind the same SDK to their host transport.
 import { signal } from '@preact/signals'
-import { inv, sub } from '../lib/bridge-transport'
+import { invShown, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
 import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
@@ -53,7 +53,7 @@ function retainDrafts(keep: ReadonlySet<string>): void {
 
 export function connectDrafts(): void {
   client = connectWorkspaceDrafts({
-    invoke: inv,
+    invoke: invShown, // a failure is a state of the draft (DraftNotice)
     on: sub,
     onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
   }, {

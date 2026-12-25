@@ -17,6 +17,7 @@ import { PluginCardSubPlugins } from './PluginCardSubPlugins'
 import { PluginCardBrokenActions } from './PluginCardBrokenActions'
 import { PluginCardDependencies } from './PluginCardDependencies'
 import styles from './PluginCard.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Counts = Partial<PluginContentCounts>
 
@@ -58,7 +59,6 @@ interface Props {
   onOpenAsMarketplace?: (marketplaceName: string) => void
 }
 
-const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export function PluginCard({
   name,
@@ -102,7 +102,7 @@ export function PluginCard({
   async function handleInstall(): Promise<void> {
     setInstalling(true)
     try {
-      await bridge.installPlugin(name, marketplace, pluginPath || '')
+      await ownErrors(bridge).installPlugin(name, marketplace, pluginPath || '')
       setInstallError(null)
       onRefresh()
     } catch (error) {
@@ -119,7 +119,7 @@ export function PluginCard({
     }
     setConfirmUninstall(false)
     setUninstalling(true)
-    bridge.uninstallPlugin(name, marketplace)
+    ownErrors(bridge).uninstallPlugin(name, marketplace)
       .then(() => { onRefresh() })
       // A plugin another enabled one needs is refused: say which.
       .catch((err) => showToast({ type: 'error', title: `${displayName} was not uninstalled`, message: errorText(err) }))

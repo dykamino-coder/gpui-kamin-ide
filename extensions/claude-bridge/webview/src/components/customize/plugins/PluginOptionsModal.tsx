@@ -4,6 +4,7 @@ import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './PluginOptionsModal.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   pluginId: string  // "name@marketplace"
@@ -43,7 +44,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
     let active = true
     setLoading(true)
     setLoadFailed(false)
-    bridge.getPluginOptionsSchema(pluginId).then(({ schema, values, sensitiveKeys }) => {
+    ownErrors(bridge).getPluginOptionsSchema(pluginId).then(({ schema, values, sensitiveKeys }) => {
       if (!active) return
       setSchema(schema ?? {})
       // Prefill with saved non-sensitive values, then fall back to defaults
@@ -94,7 +95,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
 
     setSaving(true)
     try {
-      const result = await bridge.savePluginOptions(pluginId, payload)
+      const result = await ownErrors(bridge).savePluginOptions(pluginId, payload)
       if (!result?.ok) throw new Error('Could not save plugin options')
       confirm(`${pluginName} · Options saved${result.restartRequired ? '. Reopen existing chats to apply.' : ''}`)
       onSaved?.()

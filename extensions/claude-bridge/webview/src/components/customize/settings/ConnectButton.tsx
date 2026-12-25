@@ -5,6 +5,7 @@ import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { showToast } from '../../../signals/toasts'
 import { serverFetch } from '../../../lib/server-fetch'
 import styles from './ConnectButton.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   serverUrl: string
@@ -47,7 +48,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     try {
       // Resolve the token we hold → its {name, createdAt} without listing every
       // user's raw token (the server no longer returns raw values to non-admins).
-      const res = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens/resolve', {
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens/resolve', {
         method: 'POST', body: JSON.stringify({ token }),
       })
       if (res.ok) {
@@ -69,7 +70,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     setCreating(true)
     try {
       // Check for duplicate name
-      const listRes = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens')
+      const listRes = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens')
       if (listRes.ok) {
         const existing = listRes.data as Array<{ name: string }>
         if (existing.some(t => t.name === newTokenName.trim())) {
@@ -77,7 +78,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
           setCreating(false); return
         }
       }
-      const res = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens', {
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens', {
         method: 'POST', body: JSON.stringify({ name: newTokenName.trim() }),
       })
       if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`)
@@ -95,8 +96,8 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     if (!serverUrl || !token) return
     try {
       saveConfig()
-      const cwd = await bridge.getCwd()
-      await bridge.createTab({ serverUrl, token, cwd: cwd || undefined })
+      const cwd = await ownErrors(bridge).getCwd()
+      await ownErrors(bridge).createTab({ serverUrl, token, cwd: cwd || undefined })
       // Keep this settings page open after creating the chat session.
       setTestResult({ ok: true, tokenName: 'Session created — open the Claude chat panel' })
     } catch (err) {

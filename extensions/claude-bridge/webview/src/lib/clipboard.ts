@@ -6,6 +6,7 @@
 // write through vscode.env.clipboard → the native KaminIDE clipboard, which has no
 // focus requirement (see memory: reference_kaminide_clipboard).
 import { showToast } from '../signals/toasts'
+import { ownErrors } from './own-errors'
 
 interface ClipboardBridge {
   writeClipboard?: (text: string) => Promise<void> | void
@@ -21,11 +22,11 @@ export async function copyToClipboard(bridge: ClipboardBridge, text: string): Pr
 
 /** Convenience for call sites that don't already hold the bridge (global click
  *  delegates, tool renderers): reads window.kaminBridge and routes through
- *  the host clipboard, falling back to navigator.clipboard only outside the
+ *  the host clipboard (the caller shows a failure), falling back to navigator.clipboard only outside the
  *  webview (dashboard). */
 export async function writeClipboardText(text: string): Promise<void> {
   const bridge = (window as unknown as { kaminBridge?: ClipboardBridge }).kaminBridge
-  await copyToClipboard(bridge ?? {}, text)
+  await copyToClipboard(bridge ? ownErrors(bridge) : {}, text)
 }
 
 /** Copy + HONEST feedback, only after the write actually resolved. Success is

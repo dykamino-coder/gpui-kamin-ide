@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
+import { ownErrors } from '../../../lib/own-errors'
 
 /** Mounted only while this token's connection settings are current. */
 export function BasePromptEditor(): JSX.Element {
@@ -16,7 +17,7 @@ export function BasePromptEditor(): JSX.Element {
   useEffect(() => {
     let active = true
     setFailed(false)
-    bridge.getBasePrompt().then(text => {
+    ownErrors(bridge).getBasePrompt().then(text => {
       if (typeof text !== 'string') throw new Error('No response')
       if (active) setPrompt(text)
     }).catch(() => { if (active) setFailed(true) })
@@ -28,7 +29,7 @@ export function BasePromptEditor(): JSX.Element {
     setSaving(true)
     setSaved(null)
     try {
-      if (!await bridge.setBasePrompt(prompt)) throw new Error('Unconfirmed')
+      if (!await ownErrors(bridge).setBasePrompt(prompt)) throw new Error('Unconfirmed')
       setSaved(prompt)
     } catch {
       showToast({ type: 'error', title: 'Base prompt not saved', message: 'Check the connection and try again.' })

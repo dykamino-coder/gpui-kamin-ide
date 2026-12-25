@@ -14,10 +14,10 @@ import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
 import { installedInOrder, pluginMatchesSearch } from './plugin-search'
 import styles from './PluginsPanel.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Tab = 'installed' | 'anthropic' | 'personal'
 
-const errorText = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
 export function PluginsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -91,7 +91,7 @@ export function PluginsPanel(): JSX.Element {
       return
     }
     try {
-      const all = await bridge.listMarketplaces()
+      const all = await ownErrors(bridge).listMarketplaces()
       if (!isCurrent(generation)) return
       const filtered = all.filter((m) =>
         activeTab === 'anthropic' ? m.isAnthropicOfficial : !m.isAnthropicOfficial
@@ -122,7 +122,7 @@ export function PluginsPanel(): JSX.Element {
       setLoading(true)
     }
     try {
-      const result = await bridge.listInstalledPlugins()
+      const result = await ownErrors(bridge).listInstalledPlugins()
       if (!isCurrent(generation) || currentTab.current !== 'installed') return
       setInstalledPlugins(result ?? [])
       writePluginsCache('installed', result ?? [])
@@ -149,7 +149,7 @@ export function PluginsPanel(): JSX.Element {
       setLoading(true)
     }
     try {
-      const result = await bridge.browseMarketplace(name)
+      const result = await ownErrors(bridge).browseMarketplace(name)
       if (!isCurrent(generation)) return
       setPlugins(result ?? [])
       writePluginsCache(cacheKey, result ?? [])
@@ -208,7 +208,7 @@ export function PluginsPanel(): JSX.Element {
 
   async function handleLocalPlugin(): Promise<void> {
     try {
-      const result = await bridge.installLocalPlugin()
+      const result = await ownErrors(bridge).installLocalPlugin()
       if (result) {
         if (isBrowserHost()) {
           setSearch('')

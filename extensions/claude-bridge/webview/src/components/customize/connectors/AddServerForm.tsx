@@ -12,6 +12,7 @@ import type { PresetDefinition, PresetContext, ServerType } from './add-server-p
 import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddServerForm.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   onCancel: () => void
@@ -137,8 +138,8 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
     setSaving(true)
     try {
       const saved = isEdit
-        ? await bridge.updateMcpServer(initial!.id, config)
-        : await bridge.addMcpServer(config)
+        ? await ownErrors(bridge).updateMcpServer(initial!.id, config)
+        : await ownErrors(bridge).addMcpServer(config)
       // Unimplemented host channel resolves null — don't report a fake success
       // (clear the form + onSaved) when nothing was actually saved.
       if (!saved) {
@@ -149,7 +150,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       // user re-runs it explicitly via the "Connect OAuth" button in the detail
       // view (re-authorizing on every config tweak would be intrusive).
       if (!isEdit && useOAuth && saved.id) {
-        const result = await bridge.oauthConnectMcpServer(saved.id)
+        const result = await ownErrors(bridge).oauthConnectMcpServer(saved.id)
         if (!result?.ok) {
           setError(result?.error || 'OAuth authorization failed')
           return

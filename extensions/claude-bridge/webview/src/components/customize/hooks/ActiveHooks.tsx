@@ -21,6 +21,7 @@ import { HookDetail } from './HookDetail'
 import type { FlatHook } from './HookDetail'
 import { ProjectHooksReview } from './ProjectHooksReview'
 import { hookKey, filterHooks, groupHooks, HookListRow } from './hooks-list-builder'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface HookHandler {
   type: string
@@ -64,8 +65,8 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
     setLoadError(false)
     try {
       const [settingsList, active] = await Promise.all([
-        bridge.hooksList(),
-        sessionId ? bridge.hooksActive(sessionId) : { hooks: [] },
+        ownErrors(bridge).hooksList(),
+        sessionId ? ownErrors(bridge).hooksActive(sessionId) : { hooks: [] },
       ])
       if (request !== generation.current) return
       if (!Array.isArray(active?.hooks)) throw new Error("Missing active hooks")
@@ -176,11 +177,11 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
                 const ok = await askToConfirm({ title: 'Delete hook?', text: `Delete this ${selected.event} hook from your user settings? This cannot be undone.` })
                 if (!ok) return
                 try {
-                  const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
+                  const result = await ownErrors(bridge).hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
                   if (!result.ok) throw new Error(result.error ?? 'Hook not found')
                   setSelectedKey(current => current === selectedKey ? null : current)
                 } catch (error) {
-                  showToast({ type: 'error', title: 'Delete failed', message: String(error), duration: 5000 })
+                  showToast({ type: 'error', title: 'Delete failed', message: errorText(error), duration: 5000 })
                 }
                 refresh()
               }}
