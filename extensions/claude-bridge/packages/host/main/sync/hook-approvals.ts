@@ -9,7 +9,8 @@ import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import type { PluginCatalog } from '../plugins/catalog'
 import { pluginStateChanged } from '../plugins/plugin-state'
-import { approvedHashes, collectPluginHooks, hashPluginHook, type HookSettings } from './plugin-hooks'
+import { collectPluginHooks, type HookSettings } from '../plugins/hook-declarations'
+import { approvedHashes, hashPluginHook } from './plugin-hooks'
 import { openedProjects, projectHookOwner, projectOfOwner, readProjectHooks } from './project-hooks'
 
 export interface PendingPluginHookApproval {
