@@ -1,5 +1,9 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { portableTurns } from '../conversation/portable-turns'
 import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from './fixtures/load'
 import { CodexEventNormalizer } from './normalize'
 import { CodexTranscriptProjector, type CodexTranscriptEntry } from './transcript'
@@ -20,17 +24,19 @@ function transcriptFor(threadId: string): CodexTranscriptEntry[] {
 describe('CodexTranscriptProjector', () => {
   it('writes the recorded turn as a linked Bridge transcript marked engine=codex', () => {
     const all = transcriptFor(threads['probe-a']!)
-    const entries = all.filter((e) => e.subtype !== 'api_usage')
-    // Usage lines hang off the chain: each points at a chat entry, none is a parent.
+    const bookkeeping = (e: { subtype?: string }) => e.subtype === 'api_usage' || e.subtype === 'engine_context'
+    const entries = all.filter((e) => !bookkeeping(e))
+    // Usage and context lines hang off the chain: each points at a chat entry, none is a parent.
     const usage = all.filter((e) => e.subtype === 'api_usage')
     expect(usage.length).toBeGreaterThan(0)
+    expect(all.filter((e) => e.subtype === 'engine_context')).toHaveLength(usage.length)
     const uuids = new Set(entries.map((e) => e.uuid))
-    for (const u of usage) {
+    for (const u of all.filter(bookkeeping)) {
       expect(uuids.has(u.parentUuid!)).toBe(true)
       expect(all.some((e) => e.parentUuid === u.uuid)).toBe(false)
       expect(u.engine).toBe('codex')
-      expect(u.model).toBe('gpt-5.5')
     }
+    for (const u of usage) expect(u.model).toBe('gpt-5.5')
     expect(entries.map((e) => [e.type, (e.message?.content as any)?.[0]?.type ?? 'text'])).toEqual([
       ['user', 'text'],
       ['assistant', 'tool_use'],
@@ -67,10 +73,78 @@ describe('CodexTranscriptProjector', () => {
     return events.flatMap((e) => p.project(e))
   }
 
+  it('preserves notice ancestry across every reply/resume ordering without making notices model turns', () => {
+    const messages: AgentEvent[] = [
+      { ...base, kind: 'message.user', id: 'u1', turnId: 't1', text: 'remember 42' },
+      { ...base, kind: 'message.assistant', id: 'a1', turnId: 't1', text: 'remembered' },
+      { ...base, kind: 'message.user', id: 'u2', turnId: 't2', text: 'still there?' },
+    ]
+    // Every placement of the ordered restart/recovered pair among the turns,
+    // including equal timestamps, and every point at which a new binding seeds
+    // its projector from the persisted chain. No scheduling or clock assumptions.
+    for (let stopped = 0; stopped <= messages.length; stopped++) {
+      for (let recovered = stopped; recovered <= messages.length; recovered++) {
+        const events: AgentEvent[] = []
+        for (let slot = 0; slot <= messages.length; slot++) {
+          if (slot === stopped) events.push({ ...base, kind: 'notice', level: 'warning', message: 'stopped' })
+          if (slot === recovered) events.push({ ...base, kind: 'notice', level: 'warning', message: 'recovered' })
+          if (slot < messages.length) events.push(messages[slot]!)
+        }
+        for (let resume = 0; resume <= events.length; resume++) {
+          let projector = new CodexTranscriptProjector('/work/ws')
+          const entries: CodexTranscriptEntry[] = []
+          events.forEach((event, index) => {
+            if (index === resume) projector = new CodexTranscriptProjector('/work/ws', entries.at(-1)?.uuid)
+            entries.push(...projector.project(event))
+          })
+          entries.forEach((entry, index) => {
+            expect(entry.parentUuid).toBe(index === 0 ? null : entries[index - 1]!.uuid)
+          })
+          expect(new Set(entries.map((entry) => entry.uuid)).size).toBe(entries.length)
+          expect(entries.filter((entry) => entry.type === 'system').map((entry) => entry.content)).toEqual([
+            'stopped',
+            'recovered',
+          ])
+          const items = entries.map((entry, offset) => ({ entry, offset, end: offset + 1 }))
+          for (const target of ['claude', 'codex', 'antigravity'] as const) {
+            expect(portableTurns(items, target).map((turn) => turn.entry?.uuid)).toEqual(['u1', 'a1', 'u2'])
+          }
+        }
+      }
+    }
+  })
+
+  // codex app-server reports a turn-failing error twice: an `error`
+  // notification (willRetry false), then turn/completed failed carrying the
+  // same TurnError (bespoke_event_handling.rs handle_error_notification).
+  it('shows a turn error once when codex reports it as an error notice and as the failed turn', () => {
+    const normalizer = new CodexEventNormalizer(() => 0)
+    const projector = new CodexTranscriptProjector('/work/ws')
+    const limit = 'You have hit your usage limit.'
+    const raw = (turnId: string, message: string, completedMessage = message) => [
+      normalizer.normalize('error', { threadId: 't', turnId, willRetry: false, error: { message } }, 1),
+      normalizer.normalize(
+        'turn/completed',
+        { threadId: 't', turn: { id: turnId, status: 'failed', items: [], error: { message: completedMessage } } },
+        2,
+      ),
+    ]
+    const events = [...raw('a', limit), ...raw('b', 'first failure', 'last failure')].flat()
+    const entries = events.flatMap((e) => projector.project(e))
+    expect(entries.map((e) => [e.turnId, e.level, e.content])).toEqual([
+      ['a', 'error', limit],
+      ['b', 'error', 'first failure'],
+      ['b', 'error', 'last failure'],
+    ])
+    expect(
+      events.filter((e) => e.kind === 'turn.completed').map((e) => 'errorReported' in e && e.errorReported),
+    ).toEqual([true, false])
+  })
+
   it('marks failures, interrupts, compaction and reroutes as system entries', () => {
     const entries = project(
       { ...base, kind: 'model.rerouted', turnId: 'u', from: 'a', to: 'b', reason: 'capacity' },
-      { ...base, kind: 'context.compaction', turnId: 'u', id: 'c1' },
+      { ...base, kind: 'context.compaction', turnId: 'u', id: 'c1', trigger: 'manual' },
       { ...base, kind: 'turn.completed', turnId: 'u', status: 'interrupted' },
       { ...base, kind: 'turn.completed', turnId: 'v', status: 'failed', error: { message: 'usage limit reached' } },
       { ...base, kind: 'turn.completed', turnId: 'w', status: 'completed' },
@@ -84,10 +158,36 @@ describe('CodexTranscriptProjector', () => {
       ['system', undefined, 'error', 'usage limit reached', undefined],
       ['system', undefined, 'warning', 'Unsupported codex item: plan', undefined],
     ])
-    expect(entries[1]!.compactMetadata).toEqual({ trigger: 'auto' })
+    expect(entries[1]!.compactMetadata).toEqual({ trigger: 'manual', contextExport: 'unavailable' })
   })
 
-  it('renders web search with the WebSearch card and failed tools with their error', () => {
+  it('keeps the engine setup warnings out of the chat and a warning inside a turn in it', () => {
+    const normalizer = new CodexEventNormalizer(() => 0)
+    const projector = new CodexTranscriptProjector('/work/ws')
+    projector.project({
+      kind: 'session.started',
+      threadId: 't',
+      at: 0,
+      engine: 'codex',
+      model: 'gpt-5.5',
+      resumed: true,
+    })
+    const unstable =
+      'Under-development features enabled: mcp_tool_list_changed. Under-development features are incomplete and may behave unpredictably.'
+    const rows = [
+      ['warning', { threadId: 't', message: unstable }], // at thread resume, before any turn
+      ['configWarning', { summary: 'Error parsing rules; custom rules not applied.' }],
+      ['deprecationNotice', { summary: 'a setting is deprecated' }],
+      ['turn/started', { threadId: 't', turn: { id: 'u' } }],
+      ['warning', { threadId: 't', message: 'Model is under heavy load' }],
+    ] as const
+    const entries = rows
+      .flatMap(([method, params]) => normalizer.normalize(method, params))
+      .flatMap((e) => projector.project(e))
+    expect(entries.filter((e) => e.type === 'system').map((e) => e.content)).toEqual(['Model is under heavy load'])
+  })
+
+  it('renders web search as WebSearch, commandExecution as Bash, and failed tools with their error', () => {
     const tool = { source: 'builtin', name: 'web_search' } as const
     const [use] = project({
       ...base,
@@ -100,6 +200,17 @@ describe('CodexTranscriptProjector', () => {
       output: [],
     })
     expect((use!.message!.content as any[])[0]).toMatchObject({ name: 'WebSearch', input: { query: 'q' } })
+    const [bashUse] = project({
+      ...base,
+      kind: 'tool.completed',
+      id: 'c',
+      turnId: 'u',
+      tool: { source: 'builtin', name: 'command' },
+      input: { command: 'ls -la' },
+      status: 'completed',
+      output: [{ type: 'text', text: 'total 0' }],
+    })
+    expect((bashUse!.message!.content as any[])[0]).toMatchObject({ name: 'Bash', input: { command: 'ls -la' } })
     const [, result] = project({
       ...base,
       kind: 'tool.completed',
@@ -112,8 +223,95 @@ describe('CodexTranscriptProjector', () => {
       error: 'cancelled',
     })
     expect((result!.message!.content as any[])[0]).toMatchObject({
+      is_error: true,
       content: [{ type: 'text', text: 'Error: cancelled' }],
     })
+  })
+
+  it('a failed call without a reason keeps its output and adds no bare status line', () => {
+    const [, result] = project({
+      ...base,
+      kind: 'tool.completed',
+      id: 'p',
+      turnId: 'u',
+      tool: { source: 'mcp', server: 'user-tools', name: 'PowerShell' },
+      input: { command: 'Write-Output a; Get-ChildItem missing -ErrorAction Ignore' },
+      status: 'failed',
+      output: [{ type: 'text', text: 'Exit code 1\na' }],
+    })
+    expect((result!.message!.content as any[])[0]).toMatchObject({
+      is_error: true,
+      content: [{ type: 'text', text: 'Exit code 1\na' }],
+    })
+  })
+
+  it('preserves user images, reasoning duration and turn error details for chat parity', () => {
+    const entries = project(
+      {
+        ...base,
+        kind: 'message.user',
+        id: 'u-img',
+        turnId: 'u',
+        text: 'look',
+        media: [{ type: 'image', url: 'data:image/png;base64,aGVsbG8=' }],
+      },
+      { ...base, kind: 'reasoning', id: 'r1', turnId: 'u', summary: ['pondering'], content: [], durationMs: 4200 },
+      {
+        ...base,
+        kind: 'turn.completed',
+        turnId: 'u',
+        status: 'failed',
+        error: { message: 'rate limited', details: 'retry after 30s' },
+      },
+    )
+    expect(entries[0]!.message?.content).toEqual([
+      { type: 'text', text: 'look' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
+    ])
+    expect(entries[1]!.thinkingDurationMs).toBe(4200)
+    expect(entries[2]!.content).toBe('rate limited\nretry after 30s')
+  })
+
+  it("keeps an image Codex names by its file as the picture itself, never the file's path", () => {
+    // app-server UserInput::localImage {type, path} (codex/protocol.ts): the
+    // normalizer passes the path on as the image's url.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-img-'))
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const shot = path.join(dir, 'shot.png')
+    fs.writeFileSync(shot, png)
+    const [user, tool] = project(
+      {
+        ...base,
+        kind: 'message.user',
+        id: 'u-local',
+        turnId: 'u',
+        text: 'look',
+        media: [
+          { type: 'image', url: shot },
+          { type: 'image', url: path.join(dir, 'gone.png') },
+          { type: 'image', url: 'https://example.invalid/pixel.png' },
+        ],
+      },
+      {
+        ...base,
+        kind: 'tool.completed',
+        id: 'view',
+        turnId: 'u',
+        tool: { source: 'dynamic', name: 'view' },
+        input: {},
+        status: 'completed',
+        output: [{ type: 'image', url: shot }],
+      },
+    ).filter((e) => e.type === 'user')
+    const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } }
+    expect(user!.message?.content).toEqual([
+      { type: 'text', text: 'look' },
+      picture,
+      { type: 'text', text: '[Image unavailable: gone.png]' },
+      { type: 'text', text: '[Image not loaded: https://example.invalid/pixel.png]' },
+    ])
+    expect((tool!.message?.content as { content: unknown }[])[0]!.content).toEqual([picture])
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 
   it('records a response usage split into Claude usage fields without moving the chain', () => {

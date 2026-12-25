@@ -4,7 +4,6 @@
     "target": "ESNext",
     "module": "Preserve",
     "moduleDetection": "force",
-    "jsx": "react-jsx",
     "allowJs": true,
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -15,10 +14,42 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
-    "noUnusedLocals": false,
+    "noUnusedLocals": true,
     "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false
+    "noPropertyAccessFromIndexSignature": false,
+    // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
+    "paths": {
+      // The host package's tests reach vitest from this application's install.
+      "vitest": ["./node_modules/vitest/dist/index.d.ts"],
+      "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
+      "@kamin/bridge-ui/*": ["../packages/ui/*.ts"],
+      "@kamin/bridge-agent-journal/*": ["../packages/agent-journal/*.ts"],
+      "@kamin/bridge-runtime/*": ["../packages/runtime/*.ts"],
+      "@kamin/bridge-host/*": ["../packages/host/*.ts"],
+      "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
+      "@kamin/bridge-elicitation": ["../packages/elicitation-contract/index.ts"],
+      "@kamin/bridge-elicitation/fixtures": ["../packages/elicitation-contract/fixtures.ts"],
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"],
+      "@kamin/bridge-client/*": ["../packages/client/*.ts"]
+    }
   },
-  "include": ["src/**/*", "bin/**/*"],
-  "exclude": ["node_modules", "dist", "src/ui", "src/cli-mod/tests", "src/cli-mod/.claude-plugin/types"]
+  "include": [
+    "src/**/*",
+    "bin/**/*",
+    "test-support/native-format-map/**/*",
+    "../packages/host/test/*.ts",
+    "../packages/contracts/test/*.ts"
+  ],
+  // The client interop test reaches the host's MCP client, whose types include the
+  // VS Code host facade (@kaminide/host-compat); the extension's typecheck covers them.
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/ui",
+    "src/cli-mod/tests",
+    "src/cli-mod/.claude-plugin/types",
+    "src/core/pty/mcp-client-interop.test.ts"
+  ]
 }

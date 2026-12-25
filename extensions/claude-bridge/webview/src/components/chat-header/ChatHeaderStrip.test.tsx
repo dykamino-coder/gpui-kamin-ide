@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { storage } from '@bridge/storage'
+
+const bridgeMock = vi.hoisted(() => ({
+  invoke: vi.fn(async () => ({ ok: true, pinned: false, hasFolder: true })),
+  setLayout: vi.fn(),
+  commandAction: vi.fn(),
+  onCommandsSnapshot: vi.fn(() => () => {}),
+  onJsonlDownloadProgress: vi.fn(() => () => {}),
+  downloadJsonl: vi.fn(),
+  regenerateTitle: vi.fn(),
+  reconnectTab: vi.fn(),
+  disconnectTab: vi.fn(),
+}))
+
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
+
+import { ChatHeaderStrip } from './ChatHeaderStrip'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { answerConfirm, confirmRequest } from '../../signals/confirm'
+
+const root = document.createElement('div')
+
+beforeEach(() => {
+  storage.clear()
+  activeTabId.value = null
+  tabs.value = []
+})
+
+afterEach(() => {
+  act(() => render(null, root))
+})
+
+describe('ChatHeaderStrip', () => {
+  it('shows the cause while retrying with cached history and clears it on recovery', () => {
+    const retry = { id: 't1', label: 'Cached chat', status: 'connecting', transportFailure: 'refused',
+      error: 'ws://hidden:secret@host', retryAttempt: 3, nextRetryAt: Date.now() + 10000 }
+    tabs.value = [retry as never]
+    activeTabId.value = 't1'
+    act(() => render(<ChatHeaderStrip />, root))
+    const button = () => root.querySelector<HTMLButtonElement>('.header-btn-group button')!
+    expect(button().textContent).toContain('Refused')
+    expect(button().getAttribute('aria-label')).toContain('Reconnect')
+    act(() => button().click())
+    expect(bridgeMock.reconnectTab).toHaveBeenCalledWith('t1')
+    act(() => { tabs.value = [{ ...retry, nextRetryAt: undefined } as never] })
+    expect(button().textContent).toContain('Refused')
+    expect(root.innerHTML).not.toContain('secret')
+    act(() => { tabs.value = [{ ...retry, refusal: 'session-limit' } as never] })
+    expect(button().textContent).toContain('Session limit')
+    act(() => { tabs.value = [{ ...retry, status: 'connected', error: undefined } as never] })
+    expect(button().textContent).toBe('')
+    expect(button().getAttribute('aria-label')).toBe('Reconnect session')
+  })
+
+  it('copies the ID of the open conversation and says so', async () => {
+    document.body.append(root)
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    try {
+      tabs.value = [{ id: 't1', label: 'New chat', status: 'connected' } as never]
+      activeTabId.value = 't1'
+      act(() => render(<ChatHeaderStrip />, root))
+      const item = () => root.querySelector<HTMLButtonElement>('.copy-id')
+      expect(item()).toBeNull()
+      act(() => { tabs.value = [{ id: 't1', label: 'Chat', status: 'connected', conversationId: 'conv-1' } as never] })
+      expect(item()!.textContent).toBe('Copy conversation ID')
+      item()!.focus()
+      await act(async () => item()!.click())
+      expect(writeText).toHaveBeenCalledWith('conv-1')
+      await expect.poll(() => item()!.dataset.copied).toBe('Copied')
+    } finally { vi.unstubAllGlobals(); root.remove() }
+  })
+
+  it('keeps connection controls outside the title dropdown and confirms before deleting', async () => {
+    tabs.value = [{ id: 't1', label: 'Session 1', status: 'connected' } as never]
+    activeTabId.value = 't1'
+    act(() => render(<ChatHeaderStrip />, root))
+    const controls = () => Array.from(root.querySelectorAll('.header-btn-group button'), b => b.getAttribute('data-tooltip'))
+    expect(controls()).toEqual(['Reconnect session', 'Disconnect session'])
+    const trigger = root.querySelector<HTMLButtonElement>('.session-title')!
+    const panel = root.querySelector<HTMLElement>('.session-actions')!
+    expect(panel.hidden).toBe(true)
+    await act(async () => trigger.click())
+    await act(async () => { await Promise.resolve() })
+    expect(panel.hidden).toBe(false)
+    expect(panel.querySelector<HTMLButtonElement>('.delete-session')!.disabled).toBe(false)
+    expect(Array.from(panel.querySelectorAll('button'), b => b.textContent)).toEqual([
+      'Expand all stepsCtrl+Shift+E', 'Show system lines', 'Pin session', 'Auto-rename from chat',
+      'Download session log', 'Save session diagnostic', 'Open in', 'Background tasks',
+      'Memory usage', 'Chat statistics', 'Delete session',
+    ])
+    const filter = panel.querySelector<HTMLButtonElement>('button:has(.fa-filter)')!
+    expect(filter.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => filter.click())
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => filter.click())
+    expect(filter.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => panel.querySelector<HTMLButtonElement>('.delete-session')!.click())
+    expect(confirmRequest.value?.title).toBe('Delete session?')
+    await act(async () => answerConfirm(false))
+    expect(bridgeMock.invoke).not.toHaveBeenCalledWith('session:menu', 't1', 'delete')
+    act(() => { tabs.value = [{ id: 't1', label: 'Session 1', status: 'disconnected' } as never] })
+    expect(controls()).toEqual(['Reconnect session'])
+    expect(panel.textContent).not.toContain('Auto-rename')
+  })
+})

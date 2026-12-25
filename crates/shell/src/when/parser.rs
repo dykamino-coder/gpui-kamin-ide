@@ -1,6 +1,4 @@
 //! Парсер выражений when: приоритеты операций.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::when::Node;
 use crate::when::lexer::Tok;

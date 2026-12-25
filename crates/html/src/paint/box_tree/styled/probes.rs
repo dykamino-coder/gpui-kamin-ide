@@ -3,10 +3,12 @@
 //! These queries also run outside App::draw. Falling back to the thread arena
 //! would retain every discarded decoration and its captured document owners.
 //! No AnyElement escapes either scope: only an enum or a boolean is returned.
+//! The caller passes the render build contract it binds (`document::bound_contract`).
 
 use super::{Own, group_painters, owner};
 use crate::{
     dom::{Element, whitespace::is_blank},
+    layout::build_contracts::BuildContract,
     paint::decorations::decorations,
     style::computed::BoxStyle,
 };
@@ -17,12 +19,14 @@ pub(crate) fn requested_painter(
     doc: &std::rc::Rc<crate::document::state::DocState>,
     e: &Element,
     boxed: bool,
+    build: BuildContract,
 ) -> Own {
     let style = BoxStyle::shared(e.style.used());
     owner::painter(e, &style, boxed, || {
         gpui::with_temporary_element_arena(|| {
-            let cx = crate::layout::cx::LayoutCx::default()
+            let mut cx = crate::layout::cx::LayoutCx::default()
                 .with_doc(crate::layout::cx::BuildDoc::of(doc.clone()));
+            cx.contracts.build = build;
             let empty = !e.children.iter().any(|n| !is_blank(n));
             !decorations(&style, empty, cx.frame(), Some(&cx)).is_empty()
         })
@@ -34,10 +38,12 @@ pub(crate) fn requested_painter(
 pub(crate) fn requested_group_paint(
     doc: &std::rc::Rc<crate::document::state::DocState>,
     e: &Element,
+    build: BuildContract,
 ) -> bool {
     gpui::with_temporary_element_arena(|| {
-        let cx = crate::layout::cx::LayoutCx::default()
+        let mut cx = crate::layout::cx::LayoutCx::default()
             .with_doc(crate::layout::cx::BuildDoc::of(doc.clone()));
+        cx.contracts.build = build;
         group_painters(e, &cx).is_some()
     })
 }
@@ -76,7 +82,7 @@ mod tests {
         let owners = Rc::strong_count(&state.values);
         for _ in 0..8 {
             assert_eq!(
-                requested_painter(&state, e, true),
+                requested_painter(&state, e, true, crate::document::bound_contract()),
                 Own::Not(super::super::Refusal::Decoration)
             );
             assert_eq!(Rc::strong_count(&state.values), owners);
@@ -89,9 +95,12 @@ mod tests {
         let state = doc.state_rc();
         let e = find_div(doc.nodes());
         let owners = Rc::strong_count(&state.values);
-        let answer = requested_group_paint(&state, e);
+        let answer = requested_group_paint(&state, e, crate::document::bound_contract());
         for _ in 0..8 {
-            assert_eq!(requested_group_paint(&state, e), answer);
+            assert_eq!(
+                requested_group_paint(&state, e, crate::document::bound_contract()),
+                answer
+            );
             assert_eq!(Rc::strong_count(&state.values), owners);
         }
     }

@@ -21,6 +21,33 @@ pub(super) struct Builder {
     /// No resource changed since the previous frame: the window's frame tree
     /// may keep measured leaves by their layout keys (gpui::Window::with_layout_keys).
     pub(super) layout_keys: bool,
+    pub(super) phases: crate::why::root::Attempt,
+    pub(super) work: crate::why::root::Journal,
+    /// DevTools `why`: the host input whose change from the recorded frame
+    /// lays this frame out again (`FrameKey::changed`).
+    pub(super) relaid: Option<(&'static str, String)>,
+}
+
+impl super::FrameKey {
+    /// The host input that differs from `old`, and what changed.
+    pub(super) fn changed(&self, old: &Self) -> Option<(&'static str, String)> {
+        let (a, b) = (old.viewport, self.viewport);
+        let what = if a != b {
+            return Some((
+                "viewport",
+                format!("viewport {}x{} -> {}x{}", a.0, a.1, b.0, b.1),
+            ));
+        } else if self.text != old.text {
+            "text_style"
+        } else if self.normal_line_height != old.normal_line_height {
+            "line_height"
+        } else if self.freeze_scrollbars != old.freeze_scrollbars {
+            "scrollbars"
+        } else {
+            return None;
+        };
+        Some((what, what.to_owned()))
+    }
 }
 
 impl Builder {
@@ -37,8 +64,21 @@ impl Builder {
         drawn: bool,
         hover: gpui::HoverView,
     ) -> (AnyElement, Option<Rc<FlowReuse>>) {
+        let _phase = self.phases.enter(crate::why::root::Phase::Build);
         let (w, h) = self.opts.viewport;
         let again = self.counters.get().is_some();
+        // The frame's first build lays the whole tree out under the new input.
+        if let Some(&(source, ref detail)) = self.relaid.as_ref().filter(|_| !again) {
+            let _source = kamin_style::journal::source(source);
+            let n = self.tree;
+            kamin_style::journal::rebuild(
+                kamin_style::journal::Work::Layout,
+                0,
+                n,
+                "host_input",
+                || format!("{detail}: the document's {n} nodes are laid out under it"),
+            );
+        }
         match self.counters.get() {
             Some(counters) => counters.write(&self.opts.cx),
             None => self

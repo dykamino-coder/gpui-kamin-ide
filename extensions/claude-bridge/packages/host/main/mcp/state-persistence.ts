@@ -1,0 +1,92 @@
+// State persistence for `McpServerManager` — extracted from `manager.ts`
+// (Sprint 2 / Stage C, C3). Owns:
+//   1. Legacy electron-store cache (gradual deprecation, kept for migration).
+//   2. The tool schemas of stdio connectors, kept between runs.
+// The connectors themselves live in `mcp.json`: ./own-connectors.ts.
+//
+// All functions are pure / class-free so the manager file shrinks and the
+// FS-touching code can be unit-tested in isolation.
+
+import path from 'path'
+import fs from 'fs'
+import type { ExternalMcpServerConfig } from '../../shared/types'
+import { bridgeStatePath } from '../bridge-state'
+
+/** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
+ *  LEGACY persistence layer — current code clears it on every save and uses
+ *  `mcp.json` as the source of truth, so it exists only for a one-time
+ *  migration. */
+class McpLegacyStore {
+  private data: { mcpServers: ExternalMcpServerConfig[] }
+
+  constructor(readonly file: string) {
+    try {
+      this.data = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = []
+    } catch {
+      this.data = { mcpServers: [] }
+    }
+  }
+  get(key: 'mcpServers'): ExternalMcpServerConfig[] { return this.data[key] }
+  set(key: 'mcpServers', value: ExternalMcpServerConfig[]): void {
+    this.data[key] = value
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true })
+      const tmp = `${this.file}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
+      fs.renameSync(tmp, this.file)
+    } catch { /* best-effort */ }
+  }
+}
+
+let _store: McpLegacyStore | null = null
+
+export function getMcpStore(): McpLegacyStore {
+  const file = bridgeStatePath('mcp-servers.json')
+  if (_store?.file !== file) _store = new McpLegacyStore(file)
+  return _store
+}
+
+// The kept tools of the stdio connectors that start at their first call
+// (./lazy-tools.ts), by mcpConnectionFingerprint: an edited command finds none.
+
+export interface CachedToolSchema {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+export function loadToolSchemaCache(): Record<string, CachedToolSchema[]> {
+  try {
+    const toolSchemaCacheFile = bridgeStatePath('mcp-tool-schemas.json')
+    const parsed: unknown = JSON.parse(fs.readFileSync(toolSchemaCacheFile, 'utf8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      // A partial entry must trigger discovery, never hide a connector or
+      // break publication of the other servers in the same snapshot.
+      const valid: Record<string, CachedToolSchema[]> = Object.create(null)
+      for (const [key, tools] of Object.entries(parsed)) {
+        if (Array.isArray(tools) && tools.length && tools.every(t =>
+          t && typeof t.name === 'string' && t.name.trim() && typeof t.description === 'string' &&
+          t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema)
+        )) valid[key] = tools
+      }
+      return valid
+    }
+  } catch (error) {
+    // Without them each connector starts once and its tools are kept anew.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[MCP] The kept tool schemas are unreadable:', error)
+  }
+  return {}
+}
+
+export function saveToolSchemaCache(cache: Record<string, CachedToolSchema[]>): void {
+  try {
+    const toolSchemaCacheFile = bridgeStatePath('mcp-tool-schemas.json')
+    fs.mkdirSync(path.dirname(toolSchemaCacheFile), { recursive: true })
+    const tmp = `${toolSchemaCacheFile}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(cache, null, 2), 'utf8')
+    fs.renameSync(tmp, toolSchemaCacheFile)
+  } catch (error) {
+    console.warn('[MCP] The tool schemas were not kept; their connectors start with the next launch:', error)
+  }
+}

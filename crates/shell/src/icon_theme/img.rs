@@ -1,6 +1,4 @@
 //! Картинки icon-темы: файл, папка, ассет.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::icon_theme::IconTheme;
 use std::path::PathBuf;
@@ -11,7 +9,7 @@ static ACTIVE: LazyLock<Mutex<Option<IconTheme>>> = LazyLock::new(|| Mutex::new(
 pub fn set_active(theme: Option<IconTheme>) {
     *ACTIVE.lock().unwrap() = theme;
     // Иконки живут в статике: кэшируемые панели узнают о смене только по
-    // поколению оформления (`plan/102-components.md`).
+    // поколению оформления.
     kamin_theme::bump_generation();
 }
 /// Ассет или диск → `Img` через СИНХРОННЫЙ пре-декод (`icon_raster`): готовая

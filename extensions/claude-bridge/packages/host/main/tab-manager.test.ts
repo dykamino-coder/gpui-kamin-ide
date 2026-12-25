@@ -1,0 +1,244 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
+  status = 'disconnected'
+  connect = vi.fn(() => { this.status = 'connecting' })
+  reconnect = vi.fn(() => { this.connect() })
+  disconnect = vi.fn()
+  disconnectForRebind = vi.fn()
+  dispose = vi.fn()
+  getState = () => ({ status: 'authenticated', authority: 'session', revision: 1 })
+  getWorkspacePermission = () => 'bypassPermissions' as const
+  getPermissionSelection = () => undefined
+  getEngine = () => 'claude' as const
+  setRendererMuted = vi.fn()
+  getExtendedState = () => ({ status: this.status })
+} }))
+vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
+import { TabManager } from './tab-manager'
+import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from './sync/sync-client'
+import type { ConnectionConfig } from '../shared/types'
+
+const config = { cwd: '/synthetic-project' } as ConnectionConfig
+afterEach(() => {
+  vi.mocked(syncUserData).mockReset()
+  vi.mocked(syncProjectData).mockReset()
+})
+function manager() {
+  return new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
+}
+
+describe('tab-owned close cleanup', () => {
+  for (const conversationId of [undefined, 'known-conversation']) {
+    it(`cleans ${conversationId ? 'identified' : 'unidentified'} tab before disconnect/removal exactly once`, () => {
+      const tabs = manager(), id = tabs.createTab(config), other = tabs.createTab(config)
+      const tab = tabs.getTab(id)!
+      tab.conversationId = conversationId
+      const onClose = vi.fn(closing => {
+        expect(closing).toBe(tab)
+        expect(tabs.getTab(id)).toBe(tab)
+        expect(tab.connection.dispose).not.toHaveBeenCalled()
+      })
+      tabs.onTabClosing = onClose
+      tabs.closeTab(id)
+      tabs.closeTab(id)
+      tabs.closeTab('missing')
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(tab.connection.dispose).toHaveBeenCalledExactlyOnceWith({ endSession: true })
+      expect(tabs.getTab(id)).toBeUndefined()
+      expect(tabs.getConnection(other)!.dispose).not.toHaveBeenCalled()
+      expect(tabs.getActiveTabId()).toBe(other)
+    })
+  }
+
+  it('closes every identified and unidentified tab during close-all', () => {
+    const tabs = manager(), first = tabs.createTab(config), second = tabs.createTab(config)
+    tabs.getTab(second)!.conversationId = 'known-conversation'
+    const onClose = vi.fn()
+    tabs.onTabClosing = onClose
+    tabs.closeAllTabs()
+    tabs.closeAllTabs()
+    expect(onClose.mock.calls.map(([tab]) => tab.id)).toEqual([first, second])
+    expect(tabs.size).toBe(0)
+  })
+
+  it('does not connect dormant restored tabs during bulk close', () => {
+    const tabs = manager()
+    const first = tabs.resumeSession({ ...config, conversationId: 'first' }, { background: true })
+    const second = tabs.resumeSession({ ...config, conversationId: 'second' }, { background: true })
+    tabs.switchTab(first)
+    const connections = [tabs.getConnection(first)!, tabs.getConnection(second)!]
+    for (const connection of connections) vi.mocked(connection.connect).mockClear()
+    tabs.closeAllTabs()
+    for (const connection of connections) {
+      expect(connection.connect).not.toHaveBeenCalled()
+      expect(connection.dispose).toHaveBeenCalledExactlyOnceWith({ endSession: true })
+    }
+    expect(tabs.getActiveTabId()).toBeNull()
+  })
+})
+
+describe('initial connection ownership', () => {
+  it('refreshes only the opening chat scopes and reuses the upload during the socket handshake', async () => {
+    const tabs = manager()
+    const cfg = { ...config, serverUrl: 'http://synthetic.invalid', token: 'synthetic-token' }
+    vi.mocked(resetSyncTimers).mockClear()
+    vi.mocked(syncUserData).mockResolvedValue({ ok: true })
+    vi.mocked(syncProjectData).mockResolvedValue({ ok: true })
+    const id = tabs.resumeSession({ ...cfg, conversationId: 'restored' })
+    expect(resetSyncTimers).not.toHaveBeenCalled()
+    expect(syncUserData).toHaveBeenCalledWith(cfg.serverUrl, cfg.token, { force: true })
+    expect(syncProjectData).toHaveBeenCalledWith(cfg.serverUrl, cfg.token, cfg.cwd, { force: true })
+    expect(await tabs.getConnection(id)!.prepareHookSnapshot!()).toBe(true)
+    expect(syncUserData).toHaveBeenLastCalledWith(cfg.serverUrl, cfg.token, { force: false })
+    expect(syncProjectData).toHaveBeenLastCalledWith(cfg.serverUrl, cfg.token, cfg.cwd, { force: false })
+  })
+
+  it('collects both hook scopes concurrently and waits for both before starting a new chat', async () => {
+    let finish!: () => void
+    vi.mocked(syncUserData).mockRejectedValueOnce(new Error('unreadable user configuration'))
+    vi.mocked(syncProjectData).mockImplementationOnce(() => new Promise<SyncResult>(resolve => {
+      finish = () => resolve({ ok: true })
+    }))
+    const tabs = manager()
+    const id = tabs.createTab({ ...config, serverUrl: 'http://synthetic.invalid', token: 'synthetic-token' })
+    const connection = tabs.getConnection(id)!
+    expect(syncProjectData).toHaveBeenCalledExactlyOnceWith('http://synthetic.invalid', 'synthetic-token', config.cwd, { force: true })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(connection.connect).not.toHaveBeenCalled()
+    finish()
+    await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
+  })
+
+  for (const resume of [false, true]) {
+    for (const failSync of [false, true]) {
+      it(`${resume ? 'resume' : 'create'} activates during ${failSync ? 'failed' : 'successful'} sync without double connecting`, async () => {
+        let finish!: () => void
+        vi.mocked(syncUserData).mockImplementationOnce(() => new Promise<SyncResult>((resolve, reject) => {
+          finish = () => failSync ? reject(new Error('Synthetic sync failure')) : resolve({ ok: true })
+        }))
+        const tabs = manager(), cfg = { ...config, serverUrl: 'http://synthetic.invalid', token: 'synthetic-token' }
+        const id = resume ? tabs.resumeSession({ ...cfg, conversationId: 'known-conversation' }) : tabs.createTab(cfg)
+        const connection = tabs.getConnection(id)!
+        tabs.switchTab(id)
+        tabs.switchTab(id)
+        expect(tabs.getActiveTabId()).toBe(id)
+        // A reopened chat connects at once (its CLI waits on the server).
+        expect(connection.connect).toHaveBeenCalledTimes(resume ? 1 : 0)
+        finish()
+        await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
+        tabs.switchTab(id)
+        expect(connection.connect).toHaveBeenCalledTimes(1)
+      })
+    }
+  }
+
+  for (const resume of [false, true]) {
+    for (const action of ['close', 'disconnect', 'reconnect', 'dispose'] as const) {
+      it(`does not resurrect pending ${resume ? 'resume' : 'create'} after ${action}`, async () => {
+        let finish!: () => void
+        vi.mocked(syncUserData).mockImplementationOnce(() => new Promise<SyncResult>(resolve => { finish = () => resolve({ ok: true }) }))
+        const tabs = manager(), cfg = { ...config, serverUrl: 'http://synthetic.invalid', token: 'synthetic-token' }
+        const id = resume ? tabs.resumeSession({ ...cfg, conversationId: 'known-conversation' }) : tabs.createTab(cfg)
+        const connection = tabs.getConnection(id)!
+        if (action === 'close') tabs.closeTab(id)
+        if (action === 'disconnect') tabs.disconnectTab(id)
+        if (action === 'reconnect') tabs.reconnectTab(id)
+        if (action === 'dispose') tabs.dispose()
+        finish()
+        // Flush both sync stages and their completion callback.
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(connection.connect).toHaveBeenCalledTimes((resume ? 1 : 0) + (action === 'reconnect' ? 1 : 0))
+      })
+    }
+  }
+  for (const resume of [false, true]) {
+    it(`lazily connects background ${resume ? 'resume' : 'create'} exactly once`, () => {
+      const tabs = manager()
+      const id = resume ? tabs.resumeSession({ ...config, conversationId: 'known-conversation' }, { background: true })
+        : tabs.createTab(config, { background: true })
+      const connection = tabs.getConnection(id)!
+      expect(connection.connect).not.toHaveBeenCalled()
+      tabs.switchTab(id)
+      tabs.switchTab(id)
+      expect(connection.connect).toHaveBeenCalledTimes(1)
+    })
+  }
+})
+
+describe('only the shown tab forwards its live transcript', () => {
+  it('keeps just the foreground transcript live across creation, resume and wake', () => {
+    const tabs = manager()
+    const a = tabs.createTab(config)
+    const b = tabs.resumeSession({ ...config, conversationId: 'second' })
+    const c = tabs.createTab(config)
+    const d = tabs.createTab(config, { background: true, dormant: true })
+    tabs.attachDormant(d)
+    for (const id of [a, b, d]) expect(tabs.getConnection(id)!.setRendererMuted).toHaveBeenLastCalledWith(true)
+    expect(tabs.getConnection(c)!.setRendererMuted).toHaveBeenLastCalledWith(false)
+    tabs.closeTab(c)
+    expect(tabs.getConnection(d)!.setRendererMuted).toHaveBeenLastCalledWith(false)
+  })
+
+  it('switching away mutes the tab left behind and unmutes the one shown', () => {
+    const tabs = manager(), a = tabs.createTab(config), b = tabs.createTab(config)
+    tabs.switchTab(a)
+    const muteA = tabs.getConnection(a)!.setRendererMuted as ReturnType<typeof vi.fn>
+    const muteB = tabs.getConnection(b)!.setRendererMuted as ReturnType<typeof vi.fn>
+    muteA.mockClear(); muteB.mockClear()
+    tabs.switchTab(b)
+    expect(muteA).toHaveBeenLastCalledWith(true)
+    expect(muteB).toHaveBeenLastCalledWith(false)
+    muteA.mockClear()
+    tabs.switchTab(b)
+    expect(muteA).not.toHaveBeenCalled()
+    expect(muteB).toHaveBeenLastCalledWith(false)
+  })
+
+  it('repeats the last switch with its own sequence number without switching', () => {
+    const send = vi.fn()
+    const tabs = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
+    const a = tabs.createTab(config)
+    tabs.switchTab(a)
+    const switched = send.mock.calls.filter(([channel]) => channel === 'tab:switched').at(-1)!
+    const before = send.mock.calls.length
+    expect(tabs.activeSwitch()).toEqual({ tabId: a, seq: switched[2], generation: switched[3] })
+    expect(send.mock.calls.length).toBe(before)
+  })
+})
+// The native session strip lists every open chat by title or, while it has
+// none, by label: two chats of different folders were both "#1".
+describe('tab labels', () => {
+  it('are unique among open tabs, across folders and restored tabs', () => {
+    const tabs = manager()
+    const restore = (id: string, label: string, cwd: string) =>
+      tabs.resumeSession({ cwd, conversationId: id } as never, { background: true, restored: { id, label, createdAt: '2026-12-10T00:00:00Z' } })
+    restore('r1', '#1', '/project-a')
+    restore('r2', '#1', '/project-b')
+    restore('r3', 'Named', '/project-b')
+    tabs.createTab({ cwd: '/project-a' } as ConnectionConfig)
+    tabs.createTab({ cwd: '/project-c' } as ConnectionConfig)
+    const labels = tabs.listTabs().map((tab) => tab.label)
+    expect(labels).toHaveLength(5)
+    expect(new Set(labels).size).toBe(5)
+    expect(labels[0]).toBe('#1')
+    expect(labels[2]).toBe('Named')
+  })
+})
+// The hook upload no longer holds a reopened chat's socket: the resume goes
+// out with configPending and the upload result follows (connection-manager).
+describe('connecting around the hook upload', () => {
+  it('a reopened chat connects before the upload ends; a new one after it', async () => {
+    let finish!: (result: SyncResult) => void
+    vi.mocked(syncUserData).mockReturnValue(new Promise<SyncResult>((resolve) => (finish = resolve)))
+    const tabs = manager()
+    const reopened = tabs.resumeSession({ ...config, conversationId: 'known' })
+    const fresh = tabs.createTab(config)
+    expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)
+    expect(tabs.getConnection(fresh)!.connect).not.toHaveBeenCalled()
+    finish({ ok: true })
+    await vi.waitFor(() => expect(tabs.getConnection(fresh)!.connect).toHaveBeenCalledTimes(1))
+    expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)
+  })
+})

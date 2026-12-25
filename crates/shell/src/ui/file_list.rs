@@ -1,15 +1,14 @@
-//! Дерево файлов (FileTreeView 1:1 по метрикам plan/23): ленивые листинги
+//! Дерево файлов (FileTreeView 1:1 по метрикам оригинала): ленивые листинги
 //! per-dir (kamin:fs:listDir), раскрытие по клику, индент depth*12+8,
 //! chevron для папок. Используется файловой панелью И right-top картой.
 
 pub use crate::ui::file_tree::drag::DraggedFile;
 pub use crate::ui::file_tree::model::{
-    DIR_RENDER_CAP, DIR_RENDER_STEP, Deco, DirEntry, TreeState, flat_row_index, join, same_path,
-    visible_order,
+    Deco, DirEntry, TreeRow, TreeState, join, row_index, same_path, tree_rows, visible_order,
 };
 
 use crate::ui::file_tree::header::tree_header;
-use crate::ui::file_tree::rows::rows;
+use crate::ui::file_tree::rows::note_row;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
@@ -27,12 +26,14 @@ use crate::ui::icon::codicon;
 #[allow(clippy::too_many_arguments)]
 pub fn file_tree(
     workspace: Option<&str>,
-    tree: &TreeState,
+    store: &gpui::Entity<TreeState>,
+    lines: std::rc::Rc<[TreeRow]>,
+    cx: &gpui::App,
     // `treeAllCollapsed` — глиф/лейбл кнопки Collapse ↔ Expand
     all_collapsed: bool,
     // Активный файл редактора есть → Locate доступен
     has_editor_file: bool,
-    p: &Palette,
+    p: &'static Palette,
     panel_key: &'static str,
     // Ширина панели в логических px — бюджет усечения имён. ПАРАМЕТРОМ, а не из
     // probe-реестра: на переигранном кадре prepaint канваса не исполняется, и
@@ -44,9 +45,9 @@ pub fn file_tree(
     on_refresh: impl Fn() + 'static,
     on_collapse_all: impl Fn() + 'static,
     on_locate: impl Fn() + 'static,
-    on_show_more: impl Fn(String) + Clone + 'static,
     on_select: impl Fn(String, bool, bool) + Clone + 'static,
 ) -> AnyElement {
+    let tree = store.read(cx);
     // FileTreeHeader рисуется ВСЕГДА, в том числе в пустом состоянии:
     // титул «PROJECT», кнопки disabled (`FileTreeHeader.tsx:22-76`).
     let header = tree_header(
@@ -80,7 +81,7 @@ pub fn file_tree(
                     .text_color(rgba(p.text_muted))
                     // `.emptyIcon{font-size:32px}` стоит на САМОМ `<i class=
                     // "codicon codicon-folder emptyIcon">` (0,1,0) и проигрывает
-                    // вендорной базе (0,2,0) → фактически 16 (ревью ц.13)
+                    // вендорной базе (0,2,0) → фактически 16
                     .child(codicon("\u{ea83}", 16.0).text_color(rgba(p.text_disabled)))
                     .child(
                         div()
@@ -105,78 +106,81 @@ pub fn file_tree(
         .unwrap_or(root)
         .to_string();
 
-    // Корневая папка = отдельная строка depth 0 (chevron + folder icon + имя),
-    // разворачиваемая. Дети рендерятся при expanded.
-    let root_expanded = tree.expanded.contains(root);
-    crate::probe::registry::record_tree_selection(
-        tree.selected.iter().cloned().collect(),
-        tree.anchor.clone(),
-    );
-    // Скролл-тело ниже: отдельный контейнер (flex_1) — скроллбар
-    // пересчитывается при ресайзе панели.
-    let root_row = crate::ui::file_tree::root_row::root_row(
-        root,
-        &title,
-        root_expanded,
-        tree,
-        p,
-        &on_toggle,
-        &on_menu,
-        &on_select,
-        panel_key,
-        width,
-    );
-    let mut scroll_body = div()
-        .id(panel_key)
+    let selected_paths: std::sync::Arc<[String]> = tree.selected.iter().cloned().collect();
+    crate::probe::registry::record_tree_selection(selected_paths.clone(), tree.anchor.clone());
+    let root_menu = {
+        let cb = on_menu.clone();
+        let root = root.to_string();
+        move |ev: &gpui::MouseDownEvent, _: &mut gpui::Window, _: &mut gpui::App| {
+            let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
+            cb(root.clone(), true, x, y);
+        }
+    };
+    let list = gpui::uniform_list(panel_key, lines.len(), {
+        let (store, root) = (store.clone(), root.to_string());
+        move |range, _, cx| {
+            let tree = store.read(cx);
+            crate::web::rows_built(range.len() as u32);
+            let line = |at: usize| match &lines[at] {
+                TreeRow::Root => crate::ui::file_tree::root_row::root_row(
+                    &root,
+                    &title,
+                    tree.expanded.contains(&root),
+                    tree,
+                    p,
+                    &on_toggle,
+                    &on_menu,
+                    &on_select,
+                    panel_key,
+                    width,
+                ),
+                TreeRow::Note { text, depth } => note_row(text, *depth, p),
+                TreeRow::Entry {
+                    entry,
+                    path,
+                    depth,
+                    first_of_kind,
+                } => crate::ui::file_tree::row::row_of(
+                    entry,
+                    path,
+                    tree,
+                    &selected_paths,
+                    *depth as f32,
+                    width,
+                    at == 1,
+                    *first_of_kind,
+                    p,
+                    &on_toggle,
+                    &on_open_file,
+                    &on_menu,
+                    &on_select,
+                    panel_key,
+                ),
+            };
+            range.map(line).collect::<Vec<_>>()
+        }
+    })
+    .size_full()
+    .pt(px(4.0))
+    .track_scroll(&tree.scroll);
+    let scroll_body = div()
         .relative()
         .flex_1()
         .min_h(px(0.))
-        .flex()
-        .flex_col()
         .text_size(px(m::FS_SM))
-        .overflow_y_scrollbar_with(&tree.scroll)
-        // Зазор бар↔правая кромка панели (бар прилипал к краю — юзер).
-        .scrollbar_inset_right(3.0)
-        .px(px(6.0))
-        .pt(px(4.0))
-        .pb(px(8.0))
         // RMB по ПУСТОЙ области тела открывает меню корня (строки гасят
         // событие своим обработчиком) — `FileTreeView.tsx:61-66`
-        .on_mouse_down(gpui::MouseButton::Right, {
-            let cb = on_menu.clone();
-            let root = root.to_string();
-            move |ev: &gpui::MouseDownEvent, _, _| {
-                cb(
-                    root.clone(),
-                    true,
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y),
-                );
-            }
-        })
+        .on_mouse_down(gpui::MouseButton::Right, root_menu)
         .child(probe_area(panel_key))
-        .child(root_row);
-
-    if root_expanded {
-        let mut out = Vec::new();
-        rows(
-            &mut out,
-            tree,
-            root,
-            1.0,
-            p,
-            &on_toggle,
-            &on_open_file,
-            &on_menu,
-            &on_show_more,
-            &on_select,
-            panel_key,
-            width,
+        .child(list)
+        .child(
+            // Зазор бар↔правая кромка панели (бар прилипал к краю — юзер).
+            div()
+                .absolute()
+                .inset_0()
+                .right(px(3.0))
+                .vertical_scrollbar(&tree.scroll),
         );
-        // ВРЕМЕННАЯ диагностика: сколько строк дерева строится за кадр.
-        crate::web::rows_built(out.len() as u32);
-        scroll_body = scroll_body.children(out);
-    }
 
     div()
         .relative()
@@ -185,7 +189,6 @@ pub fn file_tree(
         // ограниченной высотой, и тело вытягивается по контенту (замер:
         // 2293 px против 833 у колонки). `size_full` даёт тот же результат,
         // что `flex: 1` у оригинала, потому что высоту задаёт родитель
-        // (проверено ц.29)
         .size_full()
         .flex()
         .flex_col()

@@ -45,6 +45,8 @@ export const MIRROR_WATCH = "mirror:watch" // (WatchEvent[])
 export const HOST_SEED = "host:seed"
 /** Fire-and-forget renderer broadcast → parent `ws.broadcast(channel, payload)`. */
 export const HOST_BROADCAST = "host:broadcast"
+/** No renderer accepted this post frame; finish its child-side promises. */
+export const HOST_WEBVIEW_REJECTED = "host:webviewRejected"
 /** host→renderer request/response → parent `ws.request(method, ...params)`.
  *  Covers show*Message/InputBox/QuickPick, editor write-backs, and the secret
  *  seal/unseal DPAPI relay — every child path that ends at the renderer. */

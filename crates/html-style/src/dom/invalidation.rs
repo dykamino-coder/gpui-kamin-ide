@@ -26,6 +26,8 @@ pub struct Changed {
     pub classes: Vec<String>,
     /// Names of the changed attributes, ASCII lowercase.
     pub attrs: Vec<String>,
+    /// Dynamic states that changed on the mutated elements (`:hover`, …).
+    pub states: crate::style::css::ElementState,
 }
 
 /// Which simple selector of a rule subject an element the rule matches has
@@ -155,12 +157,13 @@ fn reads(sel: &Selector, changed: &Changed) -> bool {
         let mut names = changed.classes.iter().chain(&changed.attrs);
         names.any(|n| mentions(raw, n))
     };
-    // `:checked` reads the attributes its state derives from (`form_state`).
+    // A changed state, or the attributes `:checked` derives from (`form_state`).
     let state = |raw: &String| {
-        mentions(raw, "checked")
-            && crate::dom::form_state::READS
-                .iter()
-                .any(|name| among(&changed.attrs, name))
+        changed.states.intersects(sel.pseudo_of(raw).1.state())
+            || mentions(raw, "checked")
+                && crate::dom::form_state::READS
+                    .iter()
+                    .any(|name| among(&changed.attrs, name))
     };
     sel.classes.iter().any(|c| among(&changed.classes, c))
         || sel.attrs.iter().any(|a| among(&changed.attrs, &a.name))
@@ -174,27 +177,6 @@ fn reads(sel: &Selector, changed: &Changed) -> bool {
         || sel.prev.as_ref().is_some_and(|p| reads(&p.0, changed))
 }
 
-/// `raw` has `name` (ASCII lowercase) as a whole identifier, ignoring ASCII
-/// case: a class or attribute name in a selector is one identifier token
-/// (css-syntax-3 §4.3.11), so a name inside a longer one (`b` in
-/// `::backdrop`) is not read. The text is compared with its escapes decoded
-/// (§4.3.7), as the parsed selectors hold their names (`.w-1\/2` names
-/// `w-1/2`): an escaped character that ends an identifier in the decoded
-/// text only splits the name (`.x\:alt` mentions `alt`), so a decoded
-/// mention is never missed, at worst one too many.
-fn mentions(raw: &str, name: &str) -> bool {
-    let raw = crate::css_syntax::unescape(raw);
-    let (raw, name) = (raw.as_bytes(), name.as_bytes());
-    let ident = |b: Option<&u8>| {
-        b.is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b >= 0x80)
-    };
-    !name.is_empty()
-        && raw.windows(name.len()).enumerate().any(|(at, w)| {
-            w.eq_ignore_ascii_case(name)
-                && !ident(at.checked_sub(1).and_then(|i| raw.get(i)))
-                && !ident(raw.get(at + name.len()))
-        })
-}
 /// The most selective feature of the subject of `sel`: an id, a class, a
 /// tag, then an attribute name, which many elements carry; `None`: none.
 fn kind(sel: &Selector) -> Option<Kind> {
@@ -241,6 +223,8 @@ fn has(kind: Kind, name: &str, tag: &str, attrs: &[(String, String)]) -> bool {
     }
 }
 
+mod mentions;
+use mentions::mentions;
 mod targets;
 pub use targets::{Features, features, targets};
 

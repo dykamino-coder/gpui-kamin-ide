@@ -75,14 +75,12 @@ impl ParsedFilter {
                     } else {
                         Len::parse(arg, vcx)?
                     };
-                    if matches!(
-                        len,
-                        Len::Auto
-                            | Len::Pct(_)
-                            | Len::MinContent
-                            | Len::MaxContent
-                            | Len::FitContent
-                    ) || matches!(len, Len::Px(n) | Len::Em(n) | Len::Ex(n) | Len::Ch(n) if n < 0.0)
+                    if len.has_percentage(vcx)
+                        || matches!(
+                            len,
+                            Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent
+                        )
+                        || matches!(len, Len::Px(n) | Len::Em(n) | Len::Ex(n) | Len::Ch(n) if n < 0.0)
                     {
                         return None;
                     }

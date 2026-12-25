@@ -101,7 +101,7 @@ pub fn h_handle(
     dragging: bool,
     pr: f32,
     // Левый паддинг: у правой колонки обёртка шире карты на 4 (компенсация
-    // `gap_wrap`), без парного отступа грип уезжает на 2px (ревью ц.14)
+    // `gap_wrap`), без парного отступа грип уезжает на 2px
     pl: f32,
     on_down: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
     on_hover: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,

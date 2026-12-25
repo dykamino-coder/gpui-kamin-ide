@@ -1,8 +1,13 @@
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
+import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
+import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import './browser.css'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
+import { workspaceHttp } from '@kamin/bridge-browser-client/workspace-http'
+
+const workspace = workspaceHttp()
 
 // Authentication precedes importing the shared renderer: module initialization
 // reads the API and starts version requests. No token enters renderer state.
@@ -12,7 +17,6 @@ const message = document.getElementById('workspace-status')!
 const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
-const logout = document.getElementById('workspace-logout') as HTMLButtonElement
 let transport: ReturnType<typeof createBrowserSocket> | undefined
 let mounting = false
 let mounted = false
@@ -22,7 +26,7 @@ let disposePreview: (() => void) | undefined
 function mountWhenReady(): void {
   if (!online || !renderer) return
   if (!mounted) {
-    renderer.mount(root)
+    renderer.mount(root, signOut)
     mounted = true
   }
   unlock()
@@ -36,11 +40,8 @@ function locked(text: string, login = false): void {
   form.hidden = !login
 }
 
-async function session(): Promise<boolean> {
-  const response = await fetch('/auth/session', { credentials: 'same-origin', cache: 'no-store' })
-  if (!response.ok) throw new Error('Session unavailable')
-  const data = await response.json() as { authenticated?: unknown }
-  return data.authenticated === true
+function session(): Promise<boolean> {
+  return workspace.signedIn()
 }
 
 function connection(state: ConnectionState): void {
@@ -82,18 +83,16 @@ function unlock(): void {
   root.removeAttribute('inert')
   root.removeAttribute('aria-hidden')
   gate.hidden = true
-  logout.hidden = false
 }
 
 function start(): void {
-  const url = new URL('/bridge', location.href)
-  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: {
-    get() { try { return sessionStorage.getItem('workspace-file-view') ?? undefined } catch { return undefined } },
-    set(id) { try { sessionStorage.setItem('workspace-file-view', id) } catch { /* host adopts detached views */ } },
-  }, onState(state) {
+  const url = hostAddresses().ws('/bridge')
+  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
     connection(state)
+  }, onWireRefused(refusal) {
+    // This page and the workspace host do not speak one wire: say which to update.
+    locked(refusal.message)
   } })
   transport = socket
   installBrowserApi(socket)
@@ -105,15 +104,12 @@ function start(): void {
 form.addEventListener('submit', event => {
   event.preventDefault()
   submit.disabled = true
-  // Clear the field immediately. Keep the value only in this request body.
-  const body = JSON.stringify({ token: token.value })
+  // Clear the field immediately. Keep the value only in this request.
+  const value = token.value
   token.value = ''
-  void fetch('/auth/login', {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, body,
-  }).then(response => {
-    if (!response.ok) {
-      locked(response.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
+  void workspace.login(value).then(outcome => {
+    if (outcome !== 'signed-in') {
+      locked(outcome === 'throttled' ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
       return
     }
     // Fresh module state and document generation after reauthentication.
@@ -122,18 +118,24 @@ form.addEventListener('submit', event => {
     .finally(() => { submit.disabled = false })
 })
 
-logout.addEventListener('click', () => {
-  logout.disabled = true
-  void fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }).then(response => {
-    if (!response.ok) throw new Error('Sign-out failed')
+function signOut(): void {
+  void workspace.logout().then(() => {
     transport?.dispose()
     location.reload()
-  }).catch(() => {
-    logout.disabled = false
-    locked('Sign-out failed. Reload to try again.')
-  })
+  }).catch(() => locked('Sign-out failed. Reload to try again.'))
+}
+// A page going into the back/forward cache is hidden, not ended: suspend the one
+// transport (its subscriptions and the preview stay) and resume it when the
+// browser shows the page again; the renderer reconciles on bridge:reconnected.
+// Only a page that is really unloading disposes.
+window.addEventListener('pagehide', event => {
+  if (event.persisted) { transport?.suspend(); return }
+  disposePreview?.()
+  transport?.dispose()
 })
-window.addEventListener('pagehide', () => { disposePreview?.(); transport?.dispose() })
+window.addEventListener('pageshow', event => {
+  if (event.persisted) transport?.resume()
+})
 locked('Checking workspace session…')
 void session().then(valid => {
   if (valid) start()

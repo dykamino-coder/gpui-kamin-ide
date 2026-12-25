@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { withContextBlock, withLeadingContextBlock } from '../engine/context-block'
 import { CodexConsoleRenderer, consoleBanner, plainText } from './console-render'
 
 const at = Date.UTC(2026, 10, 12, 10, 0, 0)
@@ -8,6 +9,25 @@ const ev = (e: Record<string, unknown>) => ({ threadId: 't', at, ...e }) as Agen
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 
 describe('codex console renderer', () => {
+  it('shows only the typed message when Bridge adds signed context before and after it', () => {
+    const r = new CodexConsoleRenderer()
+    const typed = 'Hello 🌍\n<bridge-context>example</bridge-context>'
+    const text = withContextBlock(withLeadingContextBlock(typed, 'setup'), '<bridge-context>notice</bridge-context>')
+    const user = (text: string) => strip(r.render(ev({ kind: 'message.user', text })))
+    expect(user(text)).toBe(user(typed))
+    expect(user(withContextBlock('', 'notice'))).toBe('')
+    expect(user(text.replace('notice', 'edited'))).toContain('edited')
+  })
+
+  it('keeps tool labels distinct and avoids dumping the command when a description exists', () => {
+    const r = new CodexConsoleRenderer()
+    const tool = { source: 'mcp', name: 'Bash' }
+    const input = { command: 'echo example', description: 'Check settings' }
+    const out = strip(r.render(ev({ kind: 'tool.started', tool, input })))
+    expect(out).toContain('→ Tool · Bash\r\n  Check settings')
+    expect(out).not.toContain('echo example')
+  })
+
   it('prints a banner with the thread and model', () => {
     const text = strip(consoleBanner({ threadId: 'th-1', model: 'gpt-6-luna', resumed: true }))
     expect(text).toContain('ChatGPT (codex) resumed thread th-1')
@@ -59,8 +79,8 @@ describe('codex console renderer', () => {
       .map(strip)
       .join('')
     expect(out).toContain('● ChatGPT  10:00:00\r\n  done\r\n')
-    expect(out).toContain('→ bridge.Read\r\n  {"file_path":"/a"}')
-    expect(out).toContain('← bridge.Read completed')
+    expect(out).toContain('→ Tool · bridge.Read\r\n  /a')
+    expect(out).toContain('← Result · bridge.Read completed')
     expect(out).toContain('… (1000 chars)')
     expect(out).toContain('── turn failed: HTTP 407')
   })
@@ -95,7 +115,7 @@ describe('codex console renderer', () => {
         r.notice('warning', 'still running', at) +
         r.render(ev({ ...base, kind: 'message.assistant', text: 'first final' })),
     )
-    expect(text).toContain('first\r\n10:00:00 warning')
+    expect(text).toContain('first\r\n10:00:00 Bridge · warning')
     expect(text.match(/first/g)).toHaveLength(1)
     expect(text).toContain(' final\r\n')
   })

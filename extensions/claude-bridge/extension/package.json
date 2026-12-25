@@ -6,22 +6,29 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.acceptance.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "knip": "node --test ../../../scripts/ci/bridge-knip.integration.mjs && node ../../../scripts/ci/bridge-knip.mjs extension",
+    "knip:all": "knip",
+    "knip:production": "node ../../../scripts/ci/bridge-knip.mjs extension"
   },
   "dependencies": {
     "fast-glob": "^3.3.3",
+    "micromatch": "^4.0.8",
     "semver": "^7.8.6",
+    "smol-toml": "^1.9.1",
     "turndown": "^7.2.5",
     "ws": "^8.23.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@types/micromatch": "^4.0.10",
     "@types/node": "^22.20.5",
     "@types/semver": "^7.8.0",
     "@types/turndown": "^5.0.6",
     "@types/vscode": "^1.146.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
+    "knip": "5.88.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   }

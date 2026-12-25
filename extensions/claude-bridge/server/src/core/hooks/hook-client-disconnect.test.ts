@@ -4,7 +4,7 @@ import type { WebSocket } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessions } from '../pty/session-core'
 import type { PtySession } from '../types/pty'
-import { LOCAL_HOOK_REATTACH_WAIT_MS, cancelSessionLocalExecs, handleLocalHookResponse } from './dispatcher'
+import { LOCAL_HOOK_CLIENT_WAIT_MS, cancelSessionLocalExecs, dispatchHook, handleLocalHookResponse } from './dispatcher'
 import { clearSession, registerSessionHooks } from './registry'
 import { createHooksRoutes } from './routes'
 
@@ -69,7 +69,7 @@ describe('local SessionStart relay while the IDE disconnects', () => {
     const first = request(hookId)
     let settled = false
     void first.then(() => (settled = true))
-    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_REATTACH_WAIT_MS - 200)
+    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_CLIENT_WAIT_MS - 200)
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(400)
     const res = await first
@@ -106,7 +106,7 @@ describe('local SessionStart relay while the IDE disconnects', () => {
     vi.useFakeTimers()
     const hookId = seed(null)
     const first = request(hookId)
-    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_REATTACH_WAIT_MS + 200)
+    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_CLIENT_WAIT_MS + 200)
     expect((await (await first).json()).result.exitCode).toBe(1)
     const ws = client()
     answer(ws)
@@ -114,7 +114,7 @@ describe('local SessionStart relay while the IDE disconnects', () => {
     expect((await (await request(hookId)).json()).result).toMatchObject({ stdout: 'ok', exitCode: 0 })
     ws.readyState = 3
     const second = request(hookId)
-    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_REATTACH_WAIT_MS + 200)
+    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_CLIENT_WAIT_MS + 200)
     expect((await (await second).json()).result).toMatchObject({ exitCode: 1, outcome: 'error' })
   })
 
@@ -204,7 +204,7 @@ describe('local SessionStart relay while the IDE disconnects', () => {
     const next = request(hookId)
     let settled = false
     void next.then(() => (settled = true))
-    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_REATTACH_WAIT_MS - 200)
+    await vi.advanceTimersByTimeAsync(LOCAL_HOOK_CLIENT_WAIT_MS - 200)
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(400)
     expect((await (await next).json()).result).toMatchObject({ exitCode: 0, stderr: '', outcome: 'cancelled' })
@@ -233,5 +233,57 @@ describe('local SessionStart relay while the IDE disconnects', () => {
     expect(res.status).toBe(200)
     expect((await res.json()).result).toMatchObject({ exitCode: 0, outcome: 'success' })
     expect(ws.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('a local hook that comes before its client host', () => {
+  it.each([
+    ['resume', 'a session attached after its CLI started'],
+    ['startup', 'a session whose client reconnects after a server replacement'],
+  ])('SessionStart(%s) of %s waits for the client and runs once, not reported as failed', async (source) => {
+    vi.useFakeTimers()
+    const hookId = seed(null)
+    const pending = request(hookId, { source })
+    let settled = false
+    void pending.then(() => (settled = true))
+    // Longer than a client's reconnect backoff after a server restart.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(settled).toBe(false)
+    const ws = client()
+    answer(ws)
+    sessions.get(id)!.ws = ws as unknown as WebSocket
+    await vi.advanceTimersByTimeAsync(200)
+    expect((await (await pending).json()).result).toMatchObject({ stdout: 'ok', exitCode: 0, outcome: 'success' })
+    expect(ws.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('the Codex and Antigravity hook paths (a direct dispatch with the session reader) wait the same way', async () => {
+    vi.useFakeTimers()
+    const hookId = seed(null)
+    const session = sessions.get(id)!
+    const pending = dispatchHook(
+      id,
+      hookId,
+      { hook_event_name: 'SessionStart', source: 'resume' } as never,
+      () => session.ws ?? null,
+    )
+    await vi.advanceTimersByTimeAsync(20_000)
+    const ws = client()
+    answer(ws)
+    session.ws = ws as unknown as WebSocket
+    await vi.advanceTimersByTimeAsync(200)
+    expect(await pending).toMatchObject({ stdout: 'ok', exitCode: 0, outcome: 'success' })
+  })
+
+  it("waits no longer than the hook's own timeout", async () => {
+    vi.useFakeTimers()
+    const hookId = seed(null, 'user', 3)
+    const pending = request(hookId)
+    let settled = false
+    void pending.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(2_800)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(400)
+    expect((await (await pending).json()).result).toMatchObject({ exitCode: 1, outcome: 'error' })
   })
 })

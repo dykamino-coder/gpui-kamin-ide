@@ -8,7 +8,7 @@
 // so its normalized stream carries lifecycle events only.
 // ============================================================================
 
-import type { AgentEngineId, AgentEvent } from '../../shared/agent-events'
+import type { AgentEngineId, AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { EventStream } from './event-stream'
 
 export type { AgentEngineId, AgentEvent }
@@ -41,8 +41,8 @@ export interface AgentSession {
   send(text: string, submissionId?: string): Promise<void>
   /** Add input to the running turn; with no running turn behaves like `send`. */
   steer(text: string, submissionId?: string): Promise<void>
-  /** Stop the running turn; a no-op when idle. */
-  interrupt(): Promise<void>
+  /** Stop the running turn; a no-op when idle. Resolves to the reason when no turn could be asked to end. */
+  interrupt(): Promise<string | undefined | void>
   setModel(model: string): Promise<SetModelOutcome>
   /** Ends the session and its engine process. Idempotent. */
   stop(reason?: string): Promise<void>

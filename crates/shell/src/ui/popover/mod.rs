@@ -1,4 +1,5 @@
-//! Поповеры раскладки и оформления по частям (`plan/100-refactor-250.md`).
+//! Поповеры раскладки и оформления по частям.
 
 pub mod frame;
+pub(crate) mod placement;
 pub mod presets;

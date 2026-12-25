@@ -3,7 +3,8 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import { partsOf } from './jsonl-watcher.test-support'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { fingerprintTranscript } from './jsonl-fingerprint'
 
 type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number }
@@ -33,9 +34,9 @@ async function pagedWatcher(initial: string) {
     },
   )
   watchers.push(w)
-  const state = w as unknown as { filePath: string; checkForNewContent(): Promise<void>; lastOffset: number }
-  state.filePath = file
-  return { file, w, state, batches, statuses }
+  const { at, tail, index } = partsOf(w)
+  at.filePath = file
+  return { file, w, at, tail, index, batches, statuses }
 }
 
 it('tags live tail records with their byte span, so a reattach cursor resumes with no duplicate', async () => {
@@ -48,7 +49,7 @@ it('tags live tail records with their byte span, so a reattach cursor resumes wi
   const a = line('live-a')
   const b = line('live-b')
   await appendFile(f.file, a + b)
-  await f.state.checkForNewContent()
+  await f.tail.check()
   const live = f.batches.filter((x) => !x.replay).flatMap((x) => x.rows)
   expect(live.map((r) => [r.uuid, r._pos, r._posEnd])).toEqual([
     ['live-a', first.length, first.length + a.length],
@@ -67,7 +68,7 @@ it('tags live tail records with their byte span, so a reattach cursor resumes wi
 
   // And the tail continues exactly after it.
   await appendFile(f.file, line('live-c'))
-  await f.state.checkForNewContent()
+  await f.tail.check()
   expect(f.batches.flatMap((x) => x.rows).map((r) => r.uuid)).toEqual(['live-c'])
 })
 
@@ -75,13 +76,12 @@ it('extends the paged segment index from the records the tail already parsed', a
   const f = await pagedWatcher(line('page-1') + line('page-2'))
   f.w.replayAll({ mode: 'paged' })
   await expect.poll(() => f.statuses.some((s) => s.replayComplete)).toBe(true)
-  const state = f.w as unknown as { indexOffset: number; lastOffset: number }
-  await expect.poll(() => state.indexOffset).toBe(state.lastOffset)
+  await expect.poll(() => f.index.end).toBe(f.at.lastOffset)
   f.statuses.length = 0
 
   await appendFile(f.file, line('live-a') + line('live-b'))
-  await f.state.checkForNewContent()
-  expect(state.indexOffset).toBe(state.lastOffset)
+  await f.tail.check()
+  expect(f.index.end).toBe(f.at.lastOffset)
   // Live counts are announced once per INDEX_ANNOUNCE_MS, not per record.
   expect(f.statuses.some((s) => s.segmentIndex)).toBe(false)
   await expect.poll(() => f.statuses.filter((s) => s.segmentIndex).at(-1)?.segmentIndex?.counts).toEqual([4])

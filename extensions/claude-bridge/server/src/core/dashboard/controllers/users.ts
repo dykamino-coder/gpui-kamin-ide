@@ -6,84 +6,47 @@ import type { Hono } from 'hono'
 import { getDb } from '../../stats/database/lifecycle'
 import {
   engineRollupStats,
-  userContextTokens,
+  rangeStart,
   userCostRows,
   userTotals,
   type UserTotalsRow,
 } from '../../stats/database/stats-queries'
+import { ADMIN_ENGINES } from '../../engine/engines'
 import { createRevisionCache } from '../../stats/database/revision-cache'
 import { getAllSessions } from '../../pty/session-manager'
 import { denyApiToken, denyForeignUser } from '../authz'
 import { parseEngineFilter, type EngineFilter } from '../../stats/engine-filter'
-import { OPENAI_PRICES_AS_OF, openAiCost } from '../../../shared/openai-pricing'
 import { warnLog } from '../../logging'
 import { readSessionOwners } from '../../stats/database/session-owners'
+import { reportedCosts, reportedSessionRows } from '../../stats/database/engine-costs'
+import { addReported, addTableRow, SpendBook, type EngineSpend } from './engine-spend'
 
-// Anthropic published base rates per 1M tokens. Keep aligned with the
-// KaminIDE webview's session-cost helper so dashboard cost ≈ client.
-interface CostTier {
-  input: number
-  output: number
-  cacheWrite: number
-  cacheRead: number
-}
-const TIER_3_15: CostTier = { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 }
-const TIER_2_10: CostTier = { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 }
-const TIER_15_75: CostTier = { input: 15, output: 75, cacheWrite: 18.75, cacheRead: 1.5 }
-const TIER_5_25: CostTier = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 }
-const TIER_4_20: CostTier = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }
-const TIER_FABLE_5_1: CostTier = { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }
-// Standard speed. Fast-mode turns cost 2× but the accounting rows carry no
-// speed, so the dashboard keeps the standard rate (the webview applies 2×).
-const TIER_FABLE_5_2: CostTier = { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 }
-const TIER_HAIKU: CostTier = { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 }
-// Haiku 5.5 up to a 100K-token prompt. Prompts above 100K cost 5× more, but the
-// dashboard sums tokens per model, not per request, so it uses the base rate
-// (the webview estimate applies the long-prompt rate per request).
-const TIER_HAIKU_5_5: CostTier = { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }
+export { tierForModel } from './engine-spend'
+
 const usersCache = createRevisionCache<{
   aggRows: UserTotalsRow[]
-  costByUser: Map<string, number>
-  ctxByUser: Map<string, number>
-  codexCost: Map<string, CodexCostAcc>
+  spend: SpendBook
   enginesByUser: Map<string, Record<string, unknown>>
-}>({ max: 3, maxStaleMs: 60_000 })
+}>({ max: ADMIN_ENGINES.length + 1, maxStaleMs: 60_000 })
 
-async function loadUserStats(engine: EngineFilter) {
+/** Every engine's spend per user: the registry's price table over the
+ *  per-(user, model) totals, and, for the sessions an engine priced itself
+ *  (agy's `system/engine_cost` lines), its own figure instead (engine-spend.ts). */
+export async function userSpend(db: Awaited<ReturnType<typeof getDb>>, engine: EngineFilter): Promise<SpendBook> {
+  const spend = new SpendBook()
+  for (const r of await userCostRows(db, engine)) addTableRow(spend.at(r.key, r.engine), r)
+  for (const r of await reportedSessionRows(db, engine)) addTableRow(spend.at(r.key, r.engine), r, -1)
+  for (const r of await reportedCosts(db, 'user', engine)) addReported(spend.at(r.key, r.engine), r.usd, r.estimated)
+  return spend
+}
+
+async function loadUserStats(engine: EngineFilter, now: number) {
   const db = await getDb()
   // Same formulas as the former raw jsonl_events scans.
-  const aggRows = await userTotals(db, Date.now(), engine)
-  // Per-(user, model) breakdown for cost computation — every model
-  // family has its own per-1M-token rates.
-  const costByUser = new Map<string, number>()
-  const codexCost = new Map<string, CodexCostAcc>()
-  for (const r of await userCostRows(db, engine)) {
-    if (r.engine === 'codex') {
-      addCodexCost(codexCost, r)
-      continue
-    }
-    const base = tierForModel(r.model)
-    const multiplier = r.model.includes('haiku-5') && r.long_prompt ? 5 : 1
-    const tier = {
-      input: base.input * multiplier,
-      output: base.output * multiplier,
-      cacheRead: base.cacheRead * multiplier,
-      cacheWrite: base.cacheWrite * multiplier,
-    }
-    const usd =
-      (r.input_tokens * tier.input +
-        r.output_tokens * tier.output +
-        r.cache_read_tokens * tier.cacheRead +
-        r.cache_write_tokens * tier.cacheWrite +
-        r.cache_write_1h_tokens * (2 * tier.input - tier.cacheWrite)) /
-      1_000_000
-    costByUser.set(r.user_name, (costByUser.get(r.user_name) ?? 0) + usd)
-  }
-  // Sum of per-session real-text Context (last-assistant effective
-  // input). Matches the per-session Context column in Sessions modal.
-  const ctxByUser = await userContextTokens(db, engine)
+  const aggRows = await userTotals(db, now, engine)
+  const spend = await userSpend(db, engine)
   const enginesByUser = new Map<string, Record<string, unknown>>()
-  for (const [user, stats] of Object.entries(await engineRollupStats(db, { engine }))) {
+  for (const [user, stats] of Object.entries(await engineRollupStats(db, { engine, rosterOnly: true }))) {
     if (user === '*') continue
     enginesByUser.set(
       user,
@@ -100,7 +63,7 @@ async function loadUserStats(engine: EngineFilter) {
       ),
     )
   }
-  return { aggRows, costByUser, ctxByUser, codexCost, enginesByUser }
+  return { aggRows, spend, enginesByUser }
 }
 
 async function loadRoster() {
@@ -115,86 +78,31 @@ async function loadRoster() {
     cache_creation: 0,
     first_seen: r.first_seen,
     last_seen: r.last_seen,
+    context_tokens: 0,
     tokens_7d: 0,
     tokens_30d: 0,
   }))
   return {
     aggRows,
-    costByUser: new Map<string, number>(),
-    ctxByUser: new Map<string, number>(),
-    codexCost: new Map<string, CodexCostAcc>(),
+    spend: new SpendBook(),
     enginesByUser: new Map<string, Record<string, unknown>>(),
   }
 }
 
-export function tierForModel(model: string | null | undefined): CostTier {
-  const m = (model || '').toLowerCase()
-  if (m.includes('haiku-5')) return TIER_HAIKU_5_5
-  if (m.includes('haiku')) return TIER_HAIKU
-  if (m.includes('fable-5-2')) return TIER_FABLE_5_2
-  if (m.includes('fable-5-1')) return TIER_FABLE_5_1
-  if (m.includes('opus-5-5')) return TIER_4_20
-  // Opus 5 and legacy 4.5+ use the previous rate.
-  if (m.includes('opus-5')) return TIER_5_25
-  if (m.includes('opus-4')) {
-    // 4.x остаётся ТОЛЬКО для стоимости старых логов (из пикера выпилен).
-    if (m.includes('opus-4-5') || m.includes('opus-4-6') || m.includes('opus-4-7') || m.includes('opus-4-8'))
-      return TIER_5_25
-    return TIER_15_75
+/** The fields older dashboards read: `cost` = engines priced at Anthropic's
+ *  table, `apiEquivalent` = every other engine (by table, never by name). */
+function legacyCost(costs: Record<string, EngineSpend>, spend: SpendBook, user: string) {
+  let cost = 0
+  const apiEquivalent: Record<string, unknown> = {}
+  for (const [engine, c] of Object.entries(costs)) {
+    if (spend.at(user, engine).pricing === 'anthropic') {
+      cost += c.usd
+      continue
+    }
+    const { usd, unpricedTokens, unpricedModels, pricesAsOf, note } = c
+    apiEquivalent[engine] = { apiEquivalentUsd: usd, unpricedTokens, unpricedModels, pricesAsOf, note }
   }
-  if (m.includes('sonnet-5-5')) return { ...TIER_2_10, cacheRead: 0.1 }
-  if (m.includes('sonnet-5')) return TIER_2_10
-  return TIER_3_15
-}
-
-interface CodexCostAcc {
-  usd: number
-  unpricedTokens: number
-  unpricedModels: Set<string>
-}
-
-interface CostRow {
-  user_name: string
-  model: string
-  input_tokens: bigint | number
-  output_tokens: bigint | number
-  cache_read_tokens: bigint | number
-  cache_write_tokens: bigint | number
-  long_context: boolean
-}
-
-/** Adds one (user, model, rate tier) group of codex tokens at the OpenAI list
- *  price; a model without a published price adds its tokens, never a guess. */
-export function addCodexCost(acc: Map<string, CodexCostAcc>, r: CostRow): void {
-  const entry = acc.get(r.user_name) ?? { usd: 0, unpricedTokens: 0, unpricedModels: new Set<string>() }
-  acc.set(r.user_name, entry)
-  const tokens = {
-    input: Number(r.input_tokens ?? 0),
-    cacheRead: Number(r.cache_read_tokens ?? 0),
-    cacheWrite: Number(r.cache_write_tokens ?? 0),
-    output: Number(r.output_tokens ?? 0),
-  }
-  const usd = openAiCost(r.model, tokens, Boolean(r.long_context))
-  if (usd !== null) {
-    entry.usd += usd
-    return
-  }
-  entry.unpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
-  entry.unpricedModels.add(r.model)
-}
-
-export function codexSummary(acc: CodexCostAcc | undefined): {
-  apiEquivalentUsd: number
-  unpricedTokens: number
-  unpricedModels: string[]
-  pricesAsOf: string
-} {
-  return {
-    apiEquivalentUsd: acc?.usd ?? 0,
-    unpricedTokens: acc?.unpricedTokens ?? 0,
-    unpricedModels: [...(acc?.unpricedModels ?? [])].sort(),
-    pricesAsOf: OPENAI_PRICES_AS_OF,
-  }
+  return { cost, apiEquivalent }
 }
 
 export function registerUserRoutes(api: Hono): void {
@@ -211,11 +119,14 @@ export function registerUserRoutes(api: Hono): void {
     const engine = parseEngineFilter(c.req.query('engine'))
     // Rollup read model (stats-queries.ts), served stale-while-revalidate
     // across rollup revisions; live PTY counts are layered on per request.
-    const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup')
+    const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup-source')
     const build = rollupBuildStatus()
     if (!build.ready) c.header('X-Stats-Building', String(build.pct))
-    const { aggRows, costByUser, ctxByUser, codexCost, enginesByUser } = build.ready
-      ? (await usersCache.get(engine ?? 'all', rollupRevision(), () => loadUserStats(engine))).data
+    const now = Date.now()
+    const window = rangeStart('7d', now)
+    const { aggRows, spend, enginesByUser } = build.ready
+      ? (await usersCache.get(JSON.stringify([engine, window]), rollupRevision(), () => loadUserStats(engine, now)))
+          .data
       : await loadRoster()
     const aggMap = new Map(aggRows.map((r) => [r.user_name, r]))
     const ptySessions = getAllSessions().filter((s) => !engine || s.engine === engine)
@@ -231,6 +142,7 @@ export function registerUserRoutes(api: Hono): void {
     const users = [...allUsers]
       .map((userName) => {
         const r = aggMap.get(userName)
+        const costs = spend.summaries(userName)
         return {
           userName,
           activeSessions: activeSessionsByUser.get(userName) || 0,
@@ -242,12 +154,11 @@ export function registerUserRoutes(api: Hono): void {
             cacheCreation: r?.cache_creation ?? 0,
           },
           // Sum of per-session real-text Context (matches Sessions modal).
-          contextTokens: ctxByUser.get(userName) ?? 0,
-          // Claude: USD summed across model tiers.
-          cost: costByUser.get(userName) ?? 0,
-          // ChatGPT (codex): billed by the ChatGPT plan; the API list price of
-          // the same tokens, and the tokens of models with no published price.
-          codex: codexSummary(codexCost.get(userName)),
+          contextTokens: r?.context_tokens ?? 0,
+          // Every engine's spend by engine id, one shape for all of them:
+          // its registry table's price, or its own reported figure.
+          costs,
+          ...legacyCost(costs, spend, userName),
           engines: enginesByUser.get(userName) ?? {},
           firstSeen: r?.first_seen ?? null,
           lastSeen: r?.last_seen ?? null,

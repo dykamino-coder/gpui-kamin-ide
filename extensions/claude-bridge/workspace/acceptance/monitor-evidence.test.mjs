@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { monitorCases, monitorEvidence } from './monitor-evidence.mjs'
 
-test('monitor proof IDs match the six supported browser API routes', async () => {
-  const rows = (await Promise.all(['api', 'invoke', 'event'].map(async kind =>
+test('monitor proof IDs match the seven supported browser API routes', async () => {
+  const rows = (await Promise.all(['api', 'invoke', 'event', 'forward'].map(async kind =>
     JSON.parse(await readFile(new URL(`../capabilities/${kind}.json`, import.meta.url)))))).flat()
   const ids = Object.values(monitorCases).flatMap(value => value.ids)
-  assert.equal(new Set(ids).size, 12)
+  assert.equal(new Set(ids).size, 15)
   for (const { ids } of Object.values(monitorCases)) {
     for (const id of ids) assert.equal(rows.find(row => row.id === id)?.status, 'supported-in-browser-host', id)
     assert.deepEqual(rows.find(row => row.id === ids[0]).routes, [ids[1]])
@@ -39,7 +39,7 @@ test('monitor collector waits for assertions and emits only fixed reviewed field
   release(); await pending
   for (const name of Object.keys(monitorCases).filter(name => name !== 'list')) await evidence.prove(name, () => {})
   const checks = evidence.finish()
-  assert.equal(checks.length, 12)
+  assert.equal(checks.length, 15)
   assert.ok(checks.every(check => check.status === 'PASS' && check.assertion.length > 20))
   assert.ok(checks.every(check => Object.keys(check).join(',') === 'id,status,test,assertion'))
   checks[0].status = 'FAIL'

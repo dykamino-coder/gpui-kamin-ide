@@ -1,49 +1,29 @@
+import { agentReplayFloor } from '@kamin/bridge-client/transcript'
 import { signal } from '@preact/signals'
-import { boundAgentTranscript, boundAgentSlots } from './agent-retention'
-import { jsonlEntriesByTab } from './jsonl'
+import { AGENT_RETENTION, boundAgentTranscript, boundAgentSlots } from './agent-retention'
+import { getJsonlEntries } from './jsonl'
 
-export interface AgentInfo {
-  id: string
-  name: string
-  inputName: string
-  description: string
-  teamName?: string
-  /** running = working; done = finished its task (idle_notification / completed);
-   *  error = failed; terminated = kicked/shut down by the lead (not a natural
-   *  finish). */
-  status: 'running' | 'done' | 'error' | 'terminated'
-  agentType?: string
-  taskId?: string
-  agentId?: string
-  messages: Array<{ from: string; text: string; ts: number }>
-  lastSeenAt?: string
-  // Completion summary, read from the Agent tool_result's structured
-  // `toolUseResult` (not the free-text): richer + more reliable than regex.
-  totalTokens?: number
-  totalToolUseCount?: number
-  durationMs?: number
-}
+import type { AgentInfo, AgentTreeState } from './agent-tree-types'
+export type { AgentInfo, AgentTreeState, TeamInfo } from './agent-tree-types'
 
-export interface TeamInfo {
-  name: string
-  description: string
-  /** active = live; disbanded = TeamDelete seen (kept so the panel can show the
-   *  team was dissolved rather than silently dropping it). */
-  status?: 'active' | 'disbanded'
-  agents: Map<string, AgentInfo>
-}
-
-export interface AgentTreeState {
-  teams: Map<string, TeamInfo>
-  standaloneAgents: Map<string, AgentInfo>
-  pendingAgentCalls: Map<string, AgentInfo>
-  teamNameAliases: Map<string, string>
-  taskIdToAgent: Map<string, AgentInfo>
-  agentIdToAgent: Map<string, AgentInfo>
+export function cancelAgentTimers(tree?: AgentTreeState): void {
+  if (!tree) return
+  clearTimeout(tree.cleanupTimer)
+  clearTimeout(tree.staleTimer)
+  delete tree.cleanupTimer
+  delete tree.staleTimer
 }
 
 export const tabAgentTrees = signal<Map<string, AgentTreeState>>(new Map())
 export const tabJsonlLive = signal<Set<string>>(new Set())
+
+export function clearLiveHistory(tabId: string): void {
+  const live = tabJsonlLive.peek()
+  if (!live.has(tabId)) return
+  const next = new Set(live)
+  next.delete(tabId)
+  tabJsonlLive.value = next
+}
 
 /** Finished agents kept per tab so the Agents panel can show HISTORY, not only
  *  the currently-live tree (which prunes done/error agents after 5s). Captured
@@ -53,17 +33,28 @@ export const tabAgentHistory = signal<Map<string, AgentInfo[]>>(new Map())
 
 /** Record a finished agent into a tab's history (newest first, de-duped by spawn identity
  *  so another same-name run retains its own history). */
-export function recordAgentHistory(tabId: string, agent: AgentInfo): void {
+export function recordAgentHistory(tabId: string, batch: readonly AgentInfo[]): void {
   const cur = tabAgentHistory.value
-  const list = cur.get(tabId) ?? []
-  const next = [agent, ...list.filter((a) => agentIdentity(a) !== agentIdentity(agent))]
-  const m = new Map(cur); m.set(tabId, next); tabAgentHistory.value = m
+  const latest = new Map<string, AgentInfo>()
+  for (let i = batch.length - 1; i >= 0; i--) {
+    const agent = batch[i]!
+    const key = agentIdentity(agent)
+    if (!latest.has(key)) latest.set(key, agent)
+  }
+  const next = [...latest.values()]
+  for (const old of cur.get(tabId) ?? []) {
+    if (!latest.has(agentIdentity(old))) next.push(old)
+  }
+  tabAgentHistory.value = new Map(cur).set(tabId, next)
 }
 
 export interface SubagentTileState {
   tabId?: string
   agentName?: string
   agentId?: string
+  /** The Agent call that spawned it (the server stamps `_toolUseId` from the
+   *  file's .meta.json): a running agent has no file id in the tree yet. */
+  toolUseId?: string
   retainedBytes?: number
   touchedAt?: number
   tileKey: string
@@ -71,6 +62,7 @@ export interface SubagentTileState {
   /** uuid-дедуп: реплей приходит повторно на каждый resync/реаттач, и без
    *  этого транскрипт агента множился (54 записи из 9 реальных). */
   seen?: Set<string>
+  seenOffsets?: Set<number>
 }
 export const subagentTileState = signal<Map<string, SubagentTileState>>(new Map())
 
@@ -86,11 +78,10 @@ export const fullscreenAgentId = signal<string | null>(null)
  *  Transcript slots carry the owning tab and are released with it. */
 export function clearAgentTabState(tabId: string): void {
   if (tabAgentTrees.value.has(tabId)) {
+    cancelAgentTimers(tabAgentTrees.value.get(tabId))
     const m = new Map(tabAgentTrees.value); m.delete(tabId); tabAgentTrees.value = m
   }
-  if (tabJsonlLive.value.has(tabId)) {
-    const s = new Set(tabJsonlLive.value); s.delete(tabId); tabJsonlLive.value = s
-  }
+  clearLiveHistory(tabId)
   if (tabAgentHistory.value.has(tabId)) {
     const m = new Map(tabAgentHistory.value); m.delete(tabId); tabAgentHistory.value = m
   }
@@ -114,18 +105,6 @@ export function findAgentByName(tree: AgentTreeState | undefined, name: string):
   return undefined
 }
 
-/** All agents in a tab's tree (team members first, then standalone), de-duped by
- *  spawn identity so an agent briefly in two buckets renders one chip. */
-export function listAgents(tree: AgentTreeState | undefined): AgentInfo[] {
-  if (!tree) return []
-  const out: AgentInfo[] = []
-  const seen = new Set<string>()
-  const add = (a: AgentInfo): void => { if (!seen.has(agentIdentity(a))) { seen.add(agentIdentity(a)); out.push(a) } }
-  for (const team of tree.teams.values()) for (const a of team.agents.values()) add(a)
-  for (const a of tree.standaloneAgents.values()) add(a)
-  return out
-}
-
 /** Stable tree identity includes team and spawn ID, never display name alone. */
 export function agentIdentity(agent: AgentInfo): string {
   return JSON.stringify([agent.teamName ?? '', agent.id])
@@ -138,42 +117,71 @@ export function transcriptKey(tabId: string, name: string, agentId?: string): st
   return JSON.stringify([tabId, agentId ? 'id' : 'name', agentId ? transcriptId(agentId) : name])
 }
 
-/** ID lookup is authoritative. Legacy name/type fallback must be unambiguous
- * within this tab and cannot substitute a different known ID. */
-export function agentEntries(tabId: string | null, name: string, agentType?: string, agentId?: string): unknown[] {
-  if (!tabId) return []
-  const m = subagentTileState.value
+// A file or spawn takes precedence over legacy name aliases. One cached
+// sibling of the same type does not identify a running Agent call.
+function transcriptSlot(tabId: string, name: string, agentType?: string, agentId?: string, call?: string): SubagentTileState | undefined {
+  const slots = subagentTileState.value
   if (agentId) {
-    const exact = m.get(transcriptKey(tabId, name, agentId))
-    if (exact) return exact.entries
+    const exact = slots.get(transcriptKey(tabId, name, agentId))
+    if (exact || !agentId.includes('@')) return exact
   }
-  const candidates = [...m.values()].filter(state => state.tabId === tabId
-    && (state.agentName === name || (agentType && state.agentName === agentType)))
-  if (candidates.length !== 1) return []
-  const state = candidates[0]
-  // Team mailbox IDs (name@team/session) are not transcript-file hashes.
-  // They may use a unique local name/type alias; comparable file IDs may not.
-  if (agentId && !agentId.includes('@') && state.agentId) return []
-  return state.entries
+  let alias: SubagentTileState | undefined
+  let ambiguous = false
+  for (const slot of slots.values()) {
+    if (slot.tabId !== tabId) continue
+    if (call && slot.toolUseId === call) return slot
+    if (slot.agentName !== name && (!agentType || slot.agentName !== agentType)) continue
+    if ((alias && alias !== slot) || (call && slot.toolUseId)) ambiguous = true
+    alias = slot
+  }
+  if (ambiguous || (isAgentCall(call) && !agentId)) return undefined
+  return alias
+}
+
+function isAgentCall(id?: string): boolean {
+  return !!id && /^toolu_[A-Za-z0-9_-]+$/.test(id)
+}
+
+export function agentEntries(tabId: string | null, name: string, agentType?: string, agentId?: string, toolUseId?: string): unknown[] {
+  return tabId ? transcriptSlot(tabId, name, agentType, agentId, toolUseId)?.entries ?? [] : []
 }
 
 /** Listener-owned canonical ingest. Each stable file ID owns one slot in one
  * tab; a same-name file never adopts another ID's transcript. */
-export function ingestAgentEntries(tabId: string, agentName: string, entries: any[], agentId?: string): void {
+export function ingestAgentEntries(tabId: string, agentName: string, entries: any[], agentId?: string): SubagentTileState | undefined {
+  if (!entries.length) return
   const key = transcriptKey(tabId, agentName, agentId)
   const map = subagentTileState.value
   let state = map.get(key)
+  // An IPC chunk can contain the end of a replaced file and its successor.
+  const revision = entries[entries.length - 1]?._agentRev
+  if (revision) {
+    let first = entries.length - 1
+    while (first > 0 && entries[first - 1]?._agentRev === revision) first--
+    if (first) entries = entries.slice(first)
+    if (state?.entries[0]?._agentRev !== revision) state = undefined
+  }
+  const toolUseId = entries.find((entry) => typeof entry?._toolUseId === 'string')?._toolUseId as string | undefined
   if (!state) {
-    const seen = new Set<string>()
-    for (const entry of entries) if (entry.uuid) seen.add(entry.uuid)
-    state = { tabId, agentName, agentId, tileKey: '', entries: [...entries], seen }
+    state = { tabId, agentName, agentId, toolUseId, tileKey: '', entries: [...entries] }
   } else {
     const seen = state.seen ?? (state.seen = new Set())
-    const fresh = entries.filter(entry => { if (!entry.uuid) return true; if (seen.has(entry.uuid)) return false; seen.add(entry.uuid); return true })
-    state.entries.push(...fresh)
+    const floor = agentReplayFloor(state.entries, AGENT_RETENTION.entries)
+    const offsets = state.seenOffsets
+    const fresh = entries.filter(entry => {
+      if (typeof entry._pos === 'number' && (entry._pos < floor || (!entry.uuid && offsets?.has(entry._pos)))) return false
+      if (!entry.uuid) return true
+      if (seen.has(entry.uuid)) return false
+      seen.add(entry.uuid)
+      return true
+    })
+    if (!fresh.length && (!toolUseId || state.toolUseId === toolUseId)) return
+    if (toolUseId) state.toolUseId = toolUseId
+    for (const entry of fresh) state.entries.push(entry)
   }
   boundAgentTranscript(state)
   const next = new Map(map); next.set(key, state); subagentTileState.value = boundAgentSlots(next)
+  return state
 }
 
 /** `<name>-<n>@<team>` → `<name>`: the base agent name a subagentId belongs to,
@@ -187,14 +195,14 @@ function subagentBaseName(subagentId: string): string {
  *  with `subagentId` + live deltas already applied — so pulling it here shows an
  *  agent's tokens as they stream, before the (seconds-later) canonical JSONL
  *  lands. De-duped by message.id so a settled turn isn't shown twice. */
-export function agentEntriesWithLive(tabId: string | null, name: string, agentType?: string, agentId?: string, teamName?: string): unknown[] {
-  const canonical = agentEntries(tabId, name, agentType, agentId) as Array<{ message?: { id?: string } }>
+export function agentEntriesWithLive(tabId: string | null, name: string, agentType?: string, agentId?: string, teamName?: string, toolUseId?: string): unknown[] {
+  const canonical = agentEntries(tabId, name, agentType, agentId, toolUseId) as Array<{ message?: { id?: string } }>
   if (!tabId) return canonical
-  const store = (jsonlEntriesByTab.value.get(tabId) ?? []) as Array<{
+  const store = getJsonlEntries(tabId) as Array<{
     __streaming?: boolean; isSidechain?: boolean; subagentId?: string; message?: { id?: string }
   }>
   const targets = new Set([name, agentType].filter((v): v is string => !!v))
-  const seen = new Set(canonical.map((e) => e.message?.id).filter(Boolean))
+  let seen: Set<string | undefined> | undefined
   const live = store.filter((e) => {
     if (e.__streaming === undefined || !e.isSidechain || !e.subagentId) return false
     if (agentId && !agentId.includes('@')) {
@@ -204,18 +212,21 @@ export function agentEntriesWithLive(tabId: string | null, name: string, agentTy
       if (teamName && e.subagentId.split('@')[1] !== teamName) return false
     }
     const mid = e.message?.id
-    return !mid || !seen.has(mid)
+    if (!mid) return true
+    seen ??= new Set(canonical.map(e => e.message?.id))
+    return !seen.has(mid)
   })
-  return (live.length ? [...canonical, ...live] : canonical).slice(-600)
+  return (live.length ? [...canonical, ...live] : canonical).slice(-AGENT_RETENTION.entries)
 }
 
-
-/** A full export uses a file ID from an unambiguous cache slot, never a name as
- * a filesystem path. Distinct mailbox IDs need a unique name/type match. */
-export function agentTranscriptDownloadId(tabId: string | null, name: string, agentType?: string, agentId?: string): string | undefined {
+export function agentTranscriptDownloadId(tabId: string | null, name: string, agentType?: string, agentId?: string, call?: string): string | undefined {
   if (!tabId) return undefined
-  const states = [...new Set(subagentTileState.value.values())].filter(state => state.tabId === tabId)
-  if (agentId && !agentId.includes('@')) return agentId.replace(/^agent-/, '')
-  const candidates = states.filter(state => state.agentName === name || (agentType && state.agentName === agentType))
-  return candidates.length === 1 ? candidates[0].agentId?.replace(/^agent-/, '') : undefined
+  if (agentId && !agentId.includes('@')) return transcriptId(agentId)
+  const file = transcriptSlot(tabId, name, agentType, agentId, call)?.agentId
+  return file && !file.includes('@') ? transcriptId(file) : undefined
+}
+
+/** The server can resolve a running Agent call through its .meta.json. */
+export function agentTranscriptSelection(downloadId: string | undefined, call: string): string | undefined {
+  return downloadId ?? (isAgentCall(call) ? call : undefined)
 }

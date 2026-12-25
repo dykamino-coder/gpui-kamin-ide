@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi } from '../../shared/types'
-import { createBridgeTransport } from '../../../browser-client/src/transport'
-import { EVENT } from '../lib/bridge-channels'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
+import { EVENT } from '@kamin/bridge-contracts/page-events'
 
 const state = vi.hoisted(() => ({
   effects: [] as Array<() => void>,
@@ -10,8 +10,11 @@ const state = vi.hoisted(() => ({
   privatePort: true,
 }))
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => state.effects.push(fn()) }))
+vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
-vi.mock('../lib/webview-api', () => ({ vscodeApi: {
+vi.mock('../lib/webview-api', () => ({
+  sendToWorkspaceHost: (api: { postMessage(message: unknown): void }, channel: string, ...args: unknown[]) => api.postMessage({ kind: 'send', channel, args }),
+  vscodeApi: {
   postMessage: state.postMessage,
   get onHostMessage() {
     return state.privatePort ? (receiver: (frame: unknown) => void) => {
@@ -22,17 +25,52 @@ vi.mock('../lib/webview-api', () => ({ vscodeApi: {
 } }))
 import { useBridgeListeners } from './useBridgeListeners'
 import { activeWidgets } from '../signals/widgets'
-import { activeTabId } from '../signals/tabs'
+import { activeTabId, tabs } from '../signals/tabs'
 import { jsonlEntriesByTab } from '../signals/jsonl'
+import { showToast } from '../signals/toasts'
 
 afterEach(() => {
   for (const cleanup of state.effects.splice(0)) cleanup()
   activeWidgets.value = []
   activeTabId.value = null
+  tabs.value = []
   jsonlEntriesByTab.value = new Map()
   state.receivers.clear()
   state.privatePort = true
   vi.clearAllMocks()
+})
+
+// contracts attention.ts: a failed or denied tool call is a step of its turn,
+// shown in the turn's fold; it notifies no one, on any engine.
+it.each(['claude', 'codex', 'antigravity'])('%s: a failed or denied tool call raises no toast', engine => {
+  let activity: ((tab: string, call: any) => void) | undefined
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name === 'onMcpActivity') return (callback: NonNullable<typeof activity>) => { activity = callback; return () => {} }
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  tabs.value = [{ id: 'tab', label: '#1', engine }] as any
+  activeTabId.value = 'tab'
+  activity?.('tab', { status: 'failed', toolName: 'PowerShell', input: { command: 'Get-Item x' }, result: { isError: true, content: [{ type: 'text', text: 'Exit code 1' }] } })
+  activity?.('tab', { status: 'denied', toolName: 'Write', result: 'Not approved' })
+  expect(showToast).not.toHaveBeenCalled()
+})
+
+it('shows the employee the skipped-tab count and reasons from every recovery stage', () => {
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  const frame = { kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'valid-tab', {
+    skipped: 4, reasons: { 'invalid session record': 2, 'duplicate ID': 1, 'Unavailable session engine': 1 },
+    notices: ['Recovered sessions from last readable backup'],
+  }] }
+  for (let i = 0; i < 2; i++) for (const receiver of state.receivers) receiver(frame)
+  expect(showToast).toHaveBeenCalledTimes(1)
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', duration: 0,
+    message: expect.stringMatching(/4 tabs were not restored.*2: invalid session record.*1: duplicate ID.*1: Unavailable session engine.*backup/s) }))
 })
 
 it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning permission via the %s transport', surface => {
@@ -49,7 +87,7 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   }
   const transport = createBridgeTransport(port, hostWindow as unknown as Window)
   const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name], callback)
+    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name as keyof typeof EVENT], callback)
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
@@ -75,6 +113,24 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   expect(activeWidgets.value).toHaveLength(1)
 })
 
+it('a snapshot after a lost socket asks again for the consoles the page draws', async () => {
+  const { terminalRegistry } = await import('../signals/terminal-registry')
+  const { noteConsoleWhole } = await import('../signals/terminal-cold')
+  const attachConsole = vi.fn()
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name === 'attachConsole') return attachConsole
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  terminalRegistry.set('drawn', {} as never)
+  noteConsoleWhole('drawn')
+  try {
+    for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'drawn'] })
+    expect(attachConsole.mock.calls).toEqual([['drawn']])
+  } finally { terminalRegistry.delete('drawn') }
+})
+
 it('installs the host snapshot receiver before sync, replaces stale projection and detaches subscriptions', () => {
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return () => () => {}
@@ -86,11 +142,13 @@ it('installs the host snapshot receiver before sync, replaces stale projection a
       for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'host-tab'] })
     }
   })
-  activeWidgets.value = [{ requestId: 'stale' }] as typeof activeWidgets.value
+  activeWidgets.value = [{ requestId: 'stale', type: 'permission', resolved: false, data: { tabId: 'a' } }]
   jsonlEntriesByTab.value = new Map([['host-tab', [{ type: 'user', uuid: 'stale-row' }]]])
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   expect(state.postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'workspace:sync', args: [] })
   expect(activeTabId.value).toBe('host-tab')
+  expect(activeWidgets.value.map(w => w.requestId)).toEqual(['stale'])
+  for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-end', args: [] })
   expect(activeWidgets.value).toEqual([])
   expect(jsonlEntriesByTab.value.get('host-tab') ?? []).toEqual([])
   activeWidgets.value = [{ requestId: 'answered' }, { requestId: 'still-pending' }] as typeof activeWidgets.value

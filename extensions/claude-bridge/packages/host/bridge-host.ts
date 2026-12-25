@@ -1,0 +1,224 @@
+// BridgeHost — what a Bridge window runs, for every embedder: KaminIDE through
+// its adapter (extension/src/bridge-host.ts), the browser workspace directly.
+// The pages and their frames are PageHost's; here the services behind them are
+// started and connected: chats, drafts, delivery state, connectors, plugins, sync.
+import * as vscode from 'vscode'
+import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
+import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
+import { installIncidentDiagnostics } from './incident-diagnostics'
+import { initBridgeState } from './main/bridge-state'
+import { ConfigStore } from './main/config/store'
+import { setHookEmitConfigStore } from './main/hooks/emit-bridge-event'
+import { registerConfigIPC } from './main/ipc/config'
+import type { NativeDrafts } from './main/ipc/drafts'
+import { registerHooksIPC } from './main/ipc/hooks'
+import { registerLogsIPC } from './main/ipc/logs'
+import { registerMarketplaceIPC } from './main/ipc/marketplaces'
+import { registerMcpIPC } from './main/ipc/mcp'
+import { registerSourcesIPC } from './main/ipc/sources'
+import { registerMonitorsIPC } from './main/ipc/monitors'
+import { registerPluginsIPC } from './main/ipc/plugins'
+import { registerSessionsIPC } from './main/ipc/sessions'
+import { registerSkillsAgentsIPC } from './main/ipc/skills-agents'
+import { registerSyncIPC } from './main/ipc/sync'
+import { registerTabsIPC } from './main/ipc/tabs'
+import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
+import type { McpServerManager } from './main/mcp/manager'
+import { randomUUID } from 'crypto'
+import { cancelTabQuestions } from './main/mcp/tools/question-cards'
+import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
+import { setToastRouteHandler } from './main/notifications/toast-window'
+import { TabManager } from './main/tab-manager'
+import { messageLedgers } from './message-ledgers'
+import { PageHost, type PageHostOptions } from './page-host'
+import { PluginRuntime } from './plugin-runtime'
+import { SessionConnectors } from './session-connectors'
+import type { SubmissionStorage } from './submission-state'
+
+export type { WebviewRole } from './attached-views'
+export type { InboundMessage } from './page-invokes'
+
+/** How an embedder sets up the host. */
+export interface BridgeHostOptions extends Pick<PageHostOptions, 'partedPosts'> {
+  persistConnectionToken?: boolean
+  sessionInstructions?: (cwd?: string) => string
+  /** What the embedding host is and has. */
+  hostTraits: HostTraits
+  /** The host runs on the user's own machine: sync shows its notices. */
+  ownMachine?: boolean
+  /** The embedder's default profile (its state is filed as such). */
+  defaultProfile?: boolean
+  /** Called once with the config store, before anything reads it. */
+  prepareConfig?: (store: ConfigStore) => void
+  /** Where the embedder files drafts and delivery state. Default (KaminIDE):
+   *  by chat, since a tab gets a new id at every start. The browser host
+   *  names its workspace and keeps the delivery state by tab in its own
+   *  storage, restored at once (`restoreDelivery`). */
+  ledgers?: { root: string; submissions: SubmissionStorage }
+}
+
+export class BridgeHost extends PageHost {
+  private readonly configStore: ConfigStore
+  protected readonly mcpManager: McpServerManager
+  private readonly connectors: SessionConnectors
+  private readonly plugins: PluginRuntime
+  private readonly releases: Array<() => unknown> = []
+
+  constructor(context: vscode.ExtensionContext, opts: BridgeHostOptions) {
+    const storageDir = context.globalStorageUri.fsPath
+    initBridgeState(storageDir, { isDefaultProfile: !!opts.defaultProfile })
+    super(sink => new TabManager(sink), { partedPosts: opts.partedPosts })
+    const window = this.sink
+    const tabs = this.tabManager
+    // Let vendored code that broadcasts via BrowserWindow.getAllWindows()
+    // (plugin-hook approval prompt) reach this host's pages.
+    registerShimWindow(window)
+    installIncidentDiagnostics(storageDir, (listener) => {
+      ipcMain.on('diag:renderer-sample', (_event, sample: unknown) => listener(sample))
+    })
+    const config = this.configStore = new ConfigStore(storageDir, opts.persistConnectionToken)
+    opts.prepareConfig?.(config)
+    setHookEmitConfigStore(config)
+    const connectors = this.connectors = new SessionConnectors(window, tabs)
+    this.mcpManager = connectors.manager
+    this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
+
+    const { drafts, submissions } = messageLedgers({
+      config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
+    })
+    this.drafts = drafts
+    this.submissions = submissions
+    this.registerPages(window, context, opts)
+    this.followTabs(drafts)
+    this.describeSessions(opts)
+    wireConnectionCallbacks(tabs, config)
+
+    const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
+    this.releases.push(() => folders?.dispose())
+    // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
+    setupUiTools(window, () => tabs.getActiveTabId(),
+      tabId => planApprovalFor(() => tabs.getConnection(tabId)),
+      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, {
+        conversation: tabId => tabs.getConnection(tabId)?.getConversationId() ?? undefined,
+        send: (tabId, text) => tabs.acts.submitText(tabId, text, randomUUID()),
+      })
+    this.releases.push(() => disposeUiTools(window))
+  }
+
+  getConfigStore(): ConfigStore { return this.configStore }
+
+  /** The handlers behind the pages' calls. */
+  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine }: BridgeHostOptions): void {
+    const { configStore, tabManager: tabs, mcpManager: connectors } = this
+    const config = () => configStore.get()
+    const getTabManager = () => tabs
+    const getUserCwd = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null
+    const getProjectPaths = () => {
+      const cwd = getUserCwd()
+      return [...tabs.getDistinctCwds(), ...(cwd ? [cwd] : [])]
+    }
+    const shared = {
+      configStore, getTabManager, getUserCwd, getMainWindow: () => window,
+      forgetDeliverySessions: () => this.forgetDeliverySessions(),
+      claimedRestore: (tabId: string, id: string) => {
+        if (this.submissions?.keptDraft(tabId, id))
+          this.broadcast('session:submission', tabId, { id, state: 'cancelled', rejected: true, kept: null })
+      },
+    }
+    registerSessionsIPC(shared)
+    registerConfigIPC(shared)
+    registerTabsIPC({ configStore })
+    registerSkillsAgentsIPC({ getTabManager, getUserCwd })
+    registerHooksIPC({ configStore, getProjectPaths })
+    registerMcpIPC({
+      config, getMcpServerManager: () => connectors,
+      openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
+    })
+    registerMonitorsIPC()
+    const reloadPlugins = registerPluginsIPC({
+      reloadPluginRuntime: this.plugins.reload, compatibility: { config, servers: () => connectors.getServers() },
+    })
+    registerSourcesIPC(reloadPlugins, configStore.firstUse)
+    this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window))
+    registerSyncIPC({ configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!ownMachine })
+    registerCoreIpc(context, configStore, tabs)
+    ipcMain.on('bridge:regenerate-title', (_event, tabId: unknown) => {
+      if (typeof tabId === 'string' && tabs.getTab(tabId)) this.titleRequested(tabId)
+    })
+    ipcMain.on('toolusage:open', (_event, name: unknown) => this.openToolUsage(name))
+    // Whether a toast shows while the window is away is KaminIDE's own setting.
+    setToastRouteHandler((payload) => this.broadcast('toast:route', payload))
+  }
+
+  /** What starts with a chat's session and ends with the chat. */
+  private followTabs(drafts: NativeDrafts): void {
+    const { tabManager: tabs } = this
+    const closing = tabs.onTabClosing
+    tabs.onTabClosing = (tab) => {
+      closing?.(tab)
+      // Its pending questions have no one left to answer them.
+      cancelTabQuestions(tab.id)
+      this.plugins.stopped(tab.id)
+      // A closed chat's draft goes with it, once the chat has left the list.
+      queueMicrotask(() => drafts.prune())
+    }
+    const signedIn = tabs.hooks.onAuthenticated
+    tabs.hooks.onAuthenticated = (connection) => {
+      if (this.disposed) return
+      signedIn?.(connection)
+      const info = tabs.listTabs().find(({ id }) => tabs.getConnection(id) === connection)
+      const tab = info && tabs.getTab(info.id)
+      if (tab) this.plugins.started(tab)
+      this.connectors.offer(connection, tab?.config.cwd)
+    }
+  }
+
+  /** What every session is told of this host when it is created. */
+  private describeSessions({ hostTraits, sessionInstructions }: BridgeHostOptions): void {
+    const { hooks } = this.tabManager
+    // The tools this host can execute (the registered ones minus those with no
+    // shell, git or preview behind them); the connection caches the result.
+    hooks.hostTools = new HostToolCatalog(async () => {
+      const { getRegisteredTools } = await import('./main/mcp/tool-registry')
+      return probeHostDeclaration(getRegisteredTools(), hostTraits)
+    })
+    // The user's standing instructions are APPENDED server-side to the technical
+    // prompt. Read for each session, so an edit takes effect on the next one and
+    // follows the CURRENT token (the store keys them by token).
+    hooks.getBasePrompt = (cwd) => [this.configStore.getBasePrompt(), sessionInstructions?.(cwd)].filter(Boolean).join('\n\n')
+  }
+
+  /** The embedder's own delivery storage (`ledgers.submissions`): its restored
+   *  tabs get back what they had on its way. */
+  restoreDelivery(tabIds: Set<string>): void {
+    for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft)
+  }
+
+  /** Every session ended at once: no receipt, queue or card of them stays. */
+  forgetDeliverySessions(): void {
+    this.submissions?.forgetSessions()
+  }
+
+  /** Ask the chat for a new title; false when it cannot take a message now. */
+  regenerateTitle(tabId: string): boolean {
+    if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
+    return this.tabManager.acts.submitText(tabId, '/rename')
+  }
+
+  /** A page asked for a new title of a chat (an embedder may route it). */
+  protected titleRequested(tabId: string): void {
+    this.regenerateTitle(tabId)
+  }
+
+  readonly openToolUsage = (name: unknown): void => {
+    if (typeof name === 'string' && name.trim()) this.broadcast('toolusage-open', name)
+  }
+
+  protected override stopServices(): void {
+    for (const release of this.releases) release()
+    this.plugins.dispose()
+    this.tabManager.dispose()
+    this.connectors.dispose()
+    unregisterShimWindow(this.sink)
+  }
+}

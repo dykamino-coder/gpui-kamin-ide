@@ -8,6 +8,10 @@ pub(super) use transform::element_transform;
 mod attributes;
 pub(super) use attributes::write_attributes;
 
+mod presentation;
+use presentation::export_presented;
+pub(super) use presentation::{is_presented, style_value, write_presented_style};
+
 mod sizing;
 pub use sizing::{serialize_sized, serialize_viewport};
 
@@ -83,7 +87,8 @@ pub(super) fn write_with(
     // второй осью служит середина fill-box (css-transforms §4);
     // доли — от fill-box (атрибуты width/height фигуры).
     let (combined, attr_bad) = element_transform(e, cx.view_box);
-    write_attributes(e, out, &combined, &clip_id, attr_bad);
+    let exported = export_presented(e);
+    write_attributes(e, out, &combined, &clip_id, attr_bad, exported.as_deref());
     geometry::write_geometry(e, out);
     if let Some(t) = &combined {
         out.push_str(" transform=\"");
@@ -161,54 +166,8 @@ pub(super) fn write_paint(e: &Element, out: &mut String) {
             out.push_str(&format!(" height=\"{h}\""));
         }
     }
-    if let Some(fill) = &e.style.used().reset_svg_math.svg_fill
-        && !has("fill")
-    {
-        out.push_str(" fill=\"");
-        escape_attr(fill, out);
-        out.push('"');
-    }
-    // Обводка и геометрия из КАСКАДА: правило `rect.frame { x: -0.5px;
-    // stroke: black }` живёт в `<style>` с селектором, в разметке фигуры его
-    // нет, а растеризатор видит только разметку. Разметка сильнее: свой
-    // атрибут не перебиваем — как у `fill` выше.
-    if let Some(stroke) = &e.style.used().reset_svg_math.svg_stroke
-        && !has("stroke")
-    {
-        out.push_str(" stroke=\"");
-        escape_attr(stroke, out);
-        out.push('"');
-    }
-    if let Some(w) = &e.style.used().reset_svg_math.svg_stroke_width
-        && !has("stroke-width")
-    {
-        // `vector-effect: non-scaling-stroke` из КАСКАДА (SVG 2
-        // §vector-effect): толщина — в точках экрана. Само свойство в разметку
-        // не уходит, поэтому собственный масштаб фигуры снимается с толщины
-        // здесь: равномерный множитель стилевой матрицы √|det| (масштаб
-        // предков не учитывается). Без этого `svgbox-stroke-box-003/004` при
-        // верной геометрии рисовали обводку вдвое тоньше эталонной.
-        let k = match (
-            e.style.used().reset_svg_math.svg_non_scaling,
-            e.style.used().reset_transforms.transform,
-        ) {
-            (Some(true), Some(t)) if !has("vector-effect") => (t.lin[0][0] * t.lin[1][1]
-                - t.lin[0][1] * t.lin[1][0])
-                .abs()
-                .sqrt(),
-            _ => 1.0,
-        };
-        match w.trim().trim_end_matches("px").parse::<f32>() {
-            Ok(v) if k > 1e-6 && (k - 1.0).abs() > 1e-6 => {
-                out.push_str(&format!(" stroke-width=\"{}\"", v / k));
-            }
-            _ => {
-                out.push_str(" stroke-width=\"");
-                escape_attr(w, out);
-                out.push('"');
-            }
-        }
-    }
+    // `fill`, `stroke` and `stroke-width` go out with the presented
+    // properties (`presentation::export_presented`).
     if e.tag != "svg" {
         if let Some(crate::style::values::value::Len::Px(x)) = e.style.used().reset_svg_math.svg_x
             && !has("x")
@@ -231,4 +190,8 @@ pub(super) fn svg_box_style(c: &crate::style::computed::Computed) -> (Option<u8>
 }
 
 #[cfg(test)]
+mod color_tests;
+#[cfg(test)]
 mod context_tests;
+#[cfg(test)]
+mod presentation_tests;

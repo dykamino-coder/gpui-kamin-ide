@@ -1,38 +1,130 @@
-// Хостовые черновики подключаются только к браузерной оболочке общего composer.
+// The native and browser pages bind the same SDK to their host transport.
 import { signal } from '@preact/signals'
 import { inv, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
-import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
-import type { WorkspaceDraftReply, WorkspaceDraftState } from '../../shared/workspace-draft'
+import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
+import { withReturned } from '@kamin/bridge-submissions'
+import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
+import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
-const client = new WorkspaceDraftClient({
-  get: id => inv('workspace:draft:get', id) as Promise<WorkspaceDraftState>,
-  update: (id, base, value) => inv('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftReply>,
-}, () => { revision.value++ })
-
-export function connectDrafts(): void {
-  installInputDraftPort({ watch: (id, apply) => client.watch(id, apply), save: (id, value) => client.save(id, value),
-    ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
-  sub('workspace:draft:state', (id, state) => client.observe(id as string, state as WorkspaceDraftState))
-  sub('bridge:reconnected', () => client.refresh())
-  sub('tab:list-changed', list => client.retain((list as { id: string }[]).map(tab => tab.id)))
-  vscodeApi.onDisconnect?.(() => client.disconnected())
+/** The refused message the host put into a tab's draft, while the draft still
+ *  holds it: only then a notice says that it is back in the input. */
+const back = signal<ReadonlyMap<string, WorkspaceDraft>>(new Map())
+function setBack(id: string, message: WorkspaceDraft | undefined): void {
+  if (!message && !back.peek().has(id)) return
+  const next = new Map(back.peek())
+  if (message) next.set(id, message)
+  else next.delete(id)
+  back.value = next
+}
+/** The draft is this now. Attachments it does not name are unchanged. */
+function followBack(id: string, draft: WorkspaceDraftWireState['value']): void {
+  const message = back.peek().get(id)
+  if (message && !(draft.text.includes(message.text) &&
+      message.attachments.every(file => draft.attachments?.some(({ path }) => path === file.path) ?? true))) setBack(id, undefined)
+}
+/** A draft kept in this document before the host kept drafts joins the host's
+ *  draft once (in front of what it holds), then leaves the document. */
+const migrated = new Set<string>()
+function migrateLegacy(id: string): void {
+  if (migrated.has(id)) return
+  migrated.add(id)
+  const legacy = readLegacyDraft(id)
+  if (!legacy) return
+  if (legacy.notice) setNotice(id, legacy.notice)
+  const { draft } = legacy
+  if (!draft.text && !draft.attachments.length) { clearLegacyDraft(id); return }
+  void client.edit(id, value => withReturned(value, draft).draft).then(() => clearLegacyDraft(id),
+    error => console.warn('An earlier draft stays in this document until the host takes it', error))
+}
+let client: WorkspaceDraftClient
+function retainDrafts(keep: ReadonlySet<string>): void {
+  for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
+  for (const id of back.peek().keys()) if (!keep.has(id)) setBack(id, undefined)
+  const current = notices.peek()
+  if (!current.size) return
+  const retained = new Map([...current].filter(([id]) => keep.has(id)))
+  if (retained.size !== current.size) notices.value = retained
 }
 
-export function DraftNotice() {
+export function connectDrafts(): void {
+  client = connectWorkspaceDrafts({
+    invoke: inv,
+    on: sub,
+    onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
+  }, {
+    changed: () => { revision.value++ },
+    notice: setNotice,
+    state: (id, { returned, value }) => returned ? setBack(id, returned) : followBack(id, value),
+    retained: retainDrafts,
+  }).client
+  installInputDraftPort({ watch: (id, apply) => {
+    const unwatch = client.watch(id, apply)
+    migrateLegacy(id)
+    return unwatch
+  }, save: (id, value) => {
+    if (!value.text && !value.attachments.length) setNotice(id, undefined)
+    followBack(id, value)
+    client.save(id, value)
+  },
+    edit: (id, change) => { void client.edit(id, change) },
+    restore: (id, value) => client.restore(id, value),
+    ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
+}
+
+/** What the person chose in a notice settles the reason shown with it too. */
+function choose(id: string, act: () => void): void {
+  const before = client.status(id)
+  act()
+  if (client.status(id) !== before) setNotice(id, undefined)
+}
+
+const PREVIEW_CHARS = 80
+
+/** A refused message came back while this page held text typed after it. It is
+ *  offered back; neither choice touches the typed text. Why it came back is said
+ *  in the same notice, and is settled with it. */
+function ReturnedNotice({ id, message, files, reason }: { id: string; message: string; files: number; reason?: string | undefined }) {
+  const line = message.replace(/\s+/g, ' ').trim()
+  const preview = line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line
+  const attached = files ? ` (${files} attached file${files === 1 ? '' : 's'})` : ''
+  const settle = (putBack: boolean): void => choose(id, () => client.settleReturned(id, putBack))
+  return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
+    <span><i class="fas fa-rotate-left" aria-hidden="true" />
+      <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
+    <div><button type="button" onClick={() => settle(true)}>Put it back in front</button>
+      <button type="button" onClick={() => settle(false)}>Discard it</button></div>
+  </div>
+}
+
+/** One notice per tab: why a message came back stands beside the state of the
+ *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
+ *  returned message, a conflict or a failed save. */
+export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
   revision.value
   const id = activeTabId.value
   if (!id) return null
+  const reason = notices.value.get(id)
   const status = client.status(id)
+  const returned = status === 'returned' ? client.returnedMessage(id) : undefined
+  if (returned) return <ReturnedNotice id={id} message={returned.text} files={returned.attachments.length} reason={reason} />
+  const problem = status === 'conflict' || status === 'unsaved'
+  if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
+    <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
+    <button type="button" onClick={() => setNotice(id, undefined)}>Dismiss</button></div>
+  if (problemsOnly && !problem) return null
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
-    unsaved: 'Draft could not be saved. Keep this page open.' }[status]
-  return <div role="status" data-workspace-draft={status} class="ws-draft-status">{text}
-    {status === 'conflict' && <><button onClick={() => client.resolve(id, false)}>Use workspace draft</button>
-      <button onClick={() => client.resolve(id, true)}>Keep this draft</button></>}
-    {status === 'unsaved' && <button onClick={() => client.refresh()}>Check saved draft</button>}
+    unsaved: 'Draft could not be saved. Keep this page open.', returned: 'Saving draft…' }[status]
+  return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
+    <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
+      <span>{reason && <>{reason}<br /></>}{text}</span></span>
+    {status === 'conflict' && <div><button type="button" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</button>
+      <button type="button" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</button></div>}
+    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Check saved draft</button>}
   </div>
 }

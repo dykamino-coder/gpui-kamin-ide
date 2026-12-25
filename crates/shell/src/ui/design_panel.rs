@@ -25,6 +25,7 @@ pub fn design_panel(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
+    viewport: [f32; 2],
 ) -> AnyElement {
     let (colors, typo, spacing, radius, shadows) =
         crate::ui::design::tokens_page::token_sections(p);
@@ -35,6 +36,7 @@ pub fn design_panel(
         light,
         tx,
         p,
+        viewport,
     );
 
     div()
@@ -44,7 +46,7 @@ pub fn design_panel(
         .flex()
         .flex_col()
         // `.root { gap: space-6; padding-bottom: space-6 }` и НИКАКОГО своего
-        // скроллера — страница скроллится телом Customize (ревью ц.23).
+        // скроллера — страница скроллится телом Customize.
         // `size_full` тут НЕЛЬЗЯ: внутри скролл-контейнера он прибивает высоту
         // к вьюпорту, и содержимое ниже становится недостижимым
         .w_full()

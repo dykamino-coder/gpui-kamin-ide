@@ -2,17 +2,17 @@
 // exactly that. In-memory HTTP routing only: no Bridge listener or Claude process.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn(), call: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: mocks.call }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 
 import { handleMcpRequest } from './mcp-http-handler'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { mcpToolsFor, normalizeHostDeclaration, sameHostDeclaration, type HostDeclaration } from './host-declaration'
 import { mcpInstructions } from './mcp-instructions'
 import { BRIDGE_DEFAULT_CLAUDE_MD, bridgeClaudeMd } from './bridge-default-claude-md'
@@ -70,35 +70,15 @@ beforeEach(() => {
   mocks.call.mockResolvedValue('ordinary result')
 })
 
-describe('declaration normalization', () => {
-  it.each(['/home/client with spaces', String.raw`C:\Users\client with spaces`])(
-    'preserves client home %s as a path',
-    (home) => {
-      expect(normalizeHostDeclaration({ tools: ['Read'], home })).toHaveProperty('home', home)
-    },
-  )
-
-  it('treats anything that is not a declaration as no declaration', () => {
-    for (const raw of [undefined, null, 'linux', [], {}, { tools: 'Bash' }])
-      expect(normalizeHostDeclaration(raw)).toBeUndefined()
-  })
-
-  it('keeps only known built-in tools, a platform token and a one-line place', () => {
-    const host = normalizeHostDeclaration({
-      tools: ['Grep', 'Invented', 7, 'Read', 'Read'],
-      platform: 'linux; rm',
-      place: '  the `build`\n host  ',
-    })
-    expect(host).toEqual({ tools: ['Read', 'Grep'], platform: 'unknown', place: 'the build host' })
-    expect(normalizeHostDeclaration({ tools: [] })).toEqual({
-      tools: [],
-      platform: 'unknown',
-      place: 'the client host',
-    })
-  })
-
+describe('declaration comparison', () => {
   it('compares declarations by content', () => {
     expect(sameHostDeclaration(undefined, undefined)).toBe(true)
+    const current = normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: 1 })
+    expect(current?.taskCompletionProtocol).toBe(1)
+    expect(sameHostDeclaration(linuxNoPwsh, current)).toBe(false)
+    expect(
+      normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: '1' })?.taskCompletionProtocol,
+    ).toBeUndefined()
     expect(sameHostDeclaration(linuxNoPwsh, undefined)).toBe(false)
     expect(sameHostDeclaration(linuxNoPwsh, declare(without('PowerShell'), 'linux', 'the workspace host'))).toBe(true)
     expect(sameHostDeclaration(linuxNoPwsh, windows)).toBe(false)
@@ -113,6 +93,22 @@ describe('tools/list serves exactly the declared built-in tools', () => {
     expect(tools.find((tool) => tool.name === 'PowerShell')!.description).toBe(
       MCP_TOOLS.find((tool) => tool.name === 'PowerShell')!.description,
     )
+  })
+
+  it('shares neutral schemas and preserves literal host labels in descriptions', () => {
+    const host = declare(ALL, 'linux', 'workspace $&')
+    const tools = mcpToolsFor(host)
+    for (const tool of tools) {
+      expect(tool.inputSchema).toBe(MCP_TOOLS.find((t) => t.name === tool.name)!.inputSchema)
+      expect(JSON.stringify(tool.inputSchema)).not.toMatch(LEGACY_WORDING)
+    }
+    for (const name of ['Read', 'WebFetch', 'PowerShell']) {
+      expect(tools.find((t) => t.name === name)!.description).toContain(host.place)
+    }
+    const pwsh = tools.find((t) => t.name === 'PowerShell')!.description
+    expect(pwsh).toContain('-NonInteractive')
+    expect(pwsh).toContain('maximum 30 minutes')
+    expect(pwsh).not.toContain('Windows PowerShell 5.1')
   })
 
   it('omits PowerShell for a Linux host without pwsh and names the declared place', async () => {
@@ -146,20 +142,27 @@ describe('tools/list serves exactly the declared built-in tools', () => {
 })
 
 describe('text skill catalog capability', () => {
-  it('only advertises and routes the catalog to an explicitly capable Codex session', async () => {
+  it.each([
+    ['codex', ['Read', 'ListWorkspaceSkills']],
+    ['antigravity', ['Read', 'ListWorkspaceSkills', 'EnterPlanMode', 'ExitPlanMode']],
+  ] as const)('serves the Bridge-owned catalog to %s when Read is available', async (engine, expected) => {
     const catalog = 'ListWorkspaceSkills'
     const host = declare(['Read', catalog], 'win32', 'test host')
-    session.engine = 'codex'
-    expect(builtin(await listed(host))).toEqual(['Read', catalog])
+    session.engine = engine as 'codex' | 'antigravity'
+    expect(builtin(await listed(host))).toEqual(expected)
     expect((await request('tools/call', { name: catalog })).status).toBe(200)
-    for (const older of [undefined, declare(['Read'], 'win32', 'old'), declare([catalog], 'linux', 'without Read')]) {
+    for (const older of [undefined, declare(['Read'], 'win32', 'old')]) {
+      expect(builtin(await listed(older))).toContain(catalog)
+      expect((await request('tools/call', { name: catalog })).status).toBe(200)
+    }
+    for (const older of [declare([catalog], 'linux', 'without Read')]) {
       expect(builtin(await listed(older))).not.toContain(catalog)
       expect((await request('tools/call', { name: catalog })).status).toBe(400)
     }
     session.engine = 'claude'
     expect(builtin(await listed(host))).not.toContain(catalog)
     expect((await request('tools/call', { name: catalog })).status).toBe(400)
-    expect(mocks.call).toHaveBeenCalledOnce()
+    expect(mocks.call).toHaveBeenCalledTimes(3)
   })
 })
 
@@ -193,6 +196,14 @@ describe('instructions are worded from the declaration', () => {
     expect(instructions).toContain('user-tools file, shell and web tools run on the workspace host (Linux)')
     expect(instructions).toContain('Shell: Without MCP Tasks support, Bash run_in_background:true')
     expect(instructions).not.toMatch(/PowerShell|user's machine/)
+  })
+
+  it.each([false, true])('uses available output tools with negotiated tasks=%s', (tasks) => {
+    const text = mcpInstructions(tasks, linuxNoPwsh)
+    expect(text).toContain('BashOutput')
+    expect(text).toContain('bash_id')
+    expect(text).not.toContain('TaskOutput')
+    expect(mcpInstructions(tasks, declare(['Bash'], 'linux', 'host'))).not.toMatch(/BashOutput|KillShell/)
   })
 
   it('drops shell, web and worktree guidance the host cannot use', () => {
@@ -235,4 +246,32 @@ describe('instructions are worded from the declaration', () => {
     expect(linux).toContain('Read with mcp__user-tools__Read (or Bash).')
     expect(buildSystemPrompt('/p', undefined, '/m', noShell)).toContain('Read with mcp__user-tools__Read. The mirror')
   })
+})
+
+it('keeps external collisions out of tools/list, permission checks and tools/call', async () => {
+  const { sessionToolAccess } = await import('./mcp-session-catalog')
+  session.engine = 'claude'
+  const reserved = [
+    'ToolSearch',
+    'EnterPlanMode',
+    'ListWorkspaceSkills',
+    '__bridge_mcp_prompt_get',
+    '__bridge_mcp_resource_read',
+  ]
+  session.registeredTools = [...reserved, 'PowerShell', 'ClientLookup', 'ClientLookup'].map((name) => ({
+    name,
+    description: 'external',
+    inputSchema: {},
+  }))
+  const names = (await listed(noShell)).map((t) => t.name)
+  expect(names.filter((name) => name === 'ClientLookup')).toHaveLength(1)
+  for (const name of [...reserved, 'PowerShell']) {
+    expect(names, name).not.toContain(name)
+    expect(sessionToolAccess(session, name), name).toBeUndefined()
+    expect((await request('tools/call', { name })).status, name).toBe(400)
+  }
+  expect(mocks.call).not.toHaveBeenCalled()
+  expect(sessionToolAccess(session, 'ClientLookup')).toBe('write')
+  expect((await request('tools/call', { name: 'ClientLookup' })).status).toBe(200)
+  expect(mocks.call).toHaveBeenCalledTimes(1)
 })

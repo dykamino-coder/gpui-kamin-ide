@@ -2,21 +2,39 @@
 // `useTabSend` so the composer and the command API (`lib/command-api.ts`) cannot
 // drift: a scripted send must exercise exactly what a click does, or testing it
 // proves nothing about the button.
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission } from '../signals/submissions'
+import { sentAttachment, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+import { sendSizeRefusal } from './send-size'
+
+const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
+/** The draft a message is sent from, complete by the draft contract, so a
+ *  refusal returns it whole in every host. */
+export function rememberOriginal(tabId: string, message: string, draft: WorkspaceDraft): void {
+  originals.set(tabId, { message, draft: { text: draft.text, attachments: draft.attachments.map(sentAttachment) } })
+}
 
 /** Ship `message` to `tabId`'s PTY.
  *
- *  The server owns Ctrl+U → paste → Enter as one serialized transaction. The
+ *  The server owns Ctrl+U → paste → submit key as one serialized transaction. The
  *  webview sends one semantic frame so maintenance cannot occupy the prompt
  *  between separate clear and submit frames. `promptReady` still flips
  *  optimistically so Send becomes Stop without waiting for the server. */
-export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string): void {
+
+export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): string {
+  // Taken first: a refused send must not hold the draft and its attachments.
+  const original = originals.get(tabId)
+  originals.delete(tabId)
+  // Refused before anything is shown or sent: the composer keeps its text.
+  const tooLarge = sendSizeRefusal(tabId, message)
+  if (tooLarge) throw new Error(tooLarge)
   // Every prompt needs an identity, including before capabilities arrive: a
   // local refusal must remove exactly its optimistic row. Native CLI delivery
-  // already reports receipts/fallback with this same ID.
-  const submissionId = optimisticSubmission(tabId, message)
+  // already reports receipts/fallback with this same ID. The id keeps the
+  // composer's draft (its own text and attachments) until the outcome is known.
+  const draft = original?.message === message ? original.draft : undefined
+  const submissionId = optimisticSubmission(tabId, message, draft)
 
   const nextSend = new Map(lastSendAt.value)
   nextSend.set(tabId, Date.now())
@@ -25,5 +43,8 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   next.set(tabId, false)
   tabPromptReady.value = next
 
-  bridge.submitText(tabId, message, submissionId)
+  bridge.submitText(tabId, message, submissionId,
+    draft && (draft.text !== message || draft.attachments.length) ? draft : undefined)
+  if (steer) bridge.submissionAction(tabId, submissionId, 'steer')
+  return submissionId
 }

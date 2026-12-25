@@ -70,13 +70,6 @@ pub fn rasterize(
     }
     let (pw, ph) = (w.checked_add(request.pad)?, h.checked_add(request.pad)?);
     let mut pixmap = Pixmap::new(pw, ph)?;
-    // SVG 2 §8.6: a zero viewBox disables rendering without making the
-    // image a failed resource. Preserve its transparent concrete viewport.
-    if super::vector::degenerate_viewbox(markup) {
-        return (request.pad == 0)
-            .then(|| super::pixels::bgra(pw, ph, pixmap.take()))
-            .flatten();
-    }
     let tree = {
         crate::work::add!(SvgParseCalls, 1);
         crate::work::time!(_svg_time, SvgParseNs);

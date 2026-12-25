@@ -1,3 +1,4 @@
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
 // Live tail of one transcript: one open descriptor, one read per pass.
 //
@@ -20,7 +21,7 @@
 // ============================================================================
 
 import fsp, { type FileHandle } from 'fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export interface TailPass {
   /** Parsed records, each tagged with `_pos`/`_posEnd`. */
@@ -31,7 +32,7 @@ export interface TailPass {
   /** More complete records may follow (the batch cap was reached). */
   truncated: boolean
   /** Nothing new at `offset`; `stat` says whether the file shrank or was rewritten. */
-  stat?: { size: number; mtimeMs: number; identity: string }
+  stat?: { size: number; mtimeMs: number; ctimeMs: number; identity: string }
 }
 
 const MIN_READ = 64 * 1024
@@ -40,13 +41,13 @@ const HOLD_DESCRIPTOR = process.platform !== 'win32'
 export class TranscriptTail {
   private fh: FileHandle | null = null
   private opening: Promise<FileHandle> | null = null
+  private generation = 0
   private buf: Buffer = Buffer.allocUnsafe(MIN_READ)
   /** dev:ino of the open descriptor. */
   identity: string | null = null
 
   constructor(
     readonly filePath: string,
-    private readonly skipMarker: string,
     private readonly batchBytes: number,
   ) {}
 
@@ -54,10 +55,15 @@ export class TranscriptTail {
     if (this.fh) return this.fh
     this.opening ??= (async () => {
       const fh = await fsp.open(this.filePath, 'r')
-      const st = await fh.stat()
-      this.identity = `${st.dev}:${st.ino}`
-      this.fh = fh
-      return fh
+      try {
+        const st = await fh.stat()
+        this.identity = `${st.dev}:${st.ino}`
+        this.fh = fh
+        return fh
+      } catch (error) {
+        await fh.close().catch(() => {})
+        throw error
+      }
     })().finally(() => {
       this.opening = null
     })
@@ -73,19 +79,19 @@ export class TranscriptTail {
 
   /** Forget the descriptor (path replaced, file switched, watcher stopped). */
   close(): void {
-    const fh = this.fh
-    this.fh = null
-    this.identity = null
-    if (fh) void fh.close().catch(() => {})
+    this.generation++
+    void this.release()
   }
 
   /** Read complete records from `offset`, at most `batchBytes` of them (a single
    *  longer record is still read whole). A torn trailing line stays unconsumed. */
   async read(offset: number): Promise<TailPass> {
+    // The watcher serializes passes, but close() can race open() or stat().
+    const generation = this.generation
     try {
       return await this.readOnce(offset)
     } finally {
-      if (!HOLD_DESCRIPTOR) await this.release()
+      if (!HOLD_DESCRIPTOR || generation !== this.generation) await this.release()
     }
   }
 
@@ -114,7 +120,7 @@ export class TranscriptTail {
         spans: [],
         endPos: offset,
         truncated: false,
-        stat: { size: st.size, mtimeMs: st.mtimeMs, identity: `${st.dev}:${st.ino}` },
+        stat: { size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, identity: `${st.dev}:${st.ino}` },
       }
     }
     const pass = this.parse(offset, filled)
@@ -142,13 +148,14 @@ export class TranscriptTail {
       if (text.endsWith('\r')) text = text.slice(0, -1)
       from = nl + 1
       endPos = end
-      if (!text.trim() || text.includes(this.skipMarker)) continue
+      if (!text.trim()) continue
       let parsed: JsonlEntry
       try {
         parsed = JSON.parse(text) as JsonlEntry
       } catch {
         continue // terminated but malformed: it will never complete
       }
+      if (!isTranscriptRecord(parsed)) continue
       const tagged = parsed as JsonlEntry & { _pos?: number; _posEnd?: number }
       tagged._pos = start
       tagged._posEnd = end

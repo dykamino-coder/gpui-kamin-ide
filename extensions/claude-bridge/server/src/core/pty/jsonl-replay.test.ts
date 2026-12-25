@@ -3,9 +3,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { buildSegmentIndex } from './segment-index'
-import { REPLAY_BATCH_BYTES, type SendOutcome } from './jsonl-replay'
-import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
+import { loadBatch, RecordIndex, REPLAY_BATCH_BYTES, type SendOutcome } from './jsonl-replay'
+import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number; _ord?: number; _oversized?: number }
 
@@ -70,7 +71,7 @@ function harness(
     writable,
   )
   watchers.push(w)
-  ;(w as unknown as { filePath: string }).filePath = file
+  partsOf(w).at.filePath = file
   const done = async (): Promise<void> => {
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 15_000 }).toBe(true)
   }
@@ -180,7 +181,7 @@ describe('bounded replay pipeline', () => {
     expectedIndex.boundaries.forEach((b, i) => {
       b.pos = ordered[bounds[i]!]!._pos
     })
-    expect(final.segmentIndex).toEqual(expectedIndex)
+    expect(final.segmentIndex).toEqual({ ...expectedIndex, lists: { rows: [], end: bytes.length } })
   })
 
   it('records user inputs only for live appends, never for replayed history', async () => {
@@ -195,12 +196,12 @@ describe('bounded replay pipeline', () => {
       (e) => inputs.push(String(e.uuid)),
     )
     watchers.push(w)
-    ;(w as unknown as { filePath: string }).filePath = file
+    partsOf(w).at.filePath = file
     w.replayAll()
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 5000 }).toBe(true)
     expect(inputs).toEqual([])
     writeFileSync(file, JSON.stringify(row(100, 'live')) + '\n', { flag: 'a' })
-    await (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+    await partsOf(w).tail.check()
     expect(inputs).toEqual(['u-100'])
   })
 
@@ -216,4 +217,26 @@ describe('bounded replay pipeline', () => {
     expect(got).toEqual(rows.slice(100).map((r) => r.uuid))
     for (const f of h.frames) expect(f.bytes).toBeLessThan(REPLAY_BATCH_BYTES + 256 * 1024)
   })
+})
+
+it('uses the same parsed classification for replay indexing and batch reads', async () => {
+  const records = [
+    row(0, 'nested', { payload: { type: 'file-history-snapshot' } }),
+    { type: 'file-history-snapshot', uuid: 'skip' },
+    row(2, 'after'),
+  ]
+  const file = transcript(records)
+  const h = harness(file)
+  h.w.replayAll()
+  await h.done()
+  expect(h.frames.flatMap((f) => f.entries.map((e) => e.uuid))).toEqual(['u-0', 'u-2'])
+  expect(h.stats).toEqual(['u-0', 'u-2'])
+  const idx = new RecordIndex()
+  let pos = 0
+  for (const record of records) {
+    const end = pos + Buffer.byteLength(JSON.stringify(record) + '\n')
+    idx.push(pos, end)
+    pos = end
+  }
+  expect((await loadBatch(file, idx, 0, idx.length, 0)).map((e) => e.uuid)).toEqual(['u-0', 'u-2'])
 })

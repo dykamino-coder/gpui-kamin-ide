@@ -1,6 +1,11 @@
 import { Fragment } from 'preact'
 import { useState } from 'preact/hooks'
-import type { McpUsageBreakdown, McpUsageRow, McpServerUsage, McpUsageMetrics } from '../../../../shared/mcp-report'
+import type {
+  McpUsageBreakdown,
+  McpUsageRow,
+  McpServerUsage,
+  McpUsageMetrics,
+} from '@kamin/bridge-contracts/mcp-report'
 import styles from './McpUsageReport.module.css'
 
 export function catalogKB(bytes: number): string {

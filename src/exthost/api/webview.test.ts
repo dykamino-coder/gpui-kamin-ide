@@ -60,12 +60,16 @@ describe("Webviews", () => {
   })
 
   it("delivers renderer messages to onDidReceiveMessage", () => {
-    const wv = new Webviews(vi.fn())
+    const bc = vi.fn()
+    const wv = new Webviews(bc)
     const panel = wv.createPanel("v", "t", 1, {})
+    const created = bc.mock.calls.find(([channel]) => channel === "kamin:webview:create")
+    if (!created) throw new Error("panel was not created")
+    const { owner } = created[1] as { owner: string }
     const id = FIRST_PANEL_ID
     const seen: unknown[] = []
     panel.webview.onDidReceiveMessage((m) => seen.push(m))
-    wv.deliverMessage(id, { hello: true })
+    wv.deliverMessage(id, { hello: true }, owner)
     expect(seen).toEqual([{ hello: true }])
   })
 
@@ -160,7 +164,7 @@ describe("Webviews", () => {
     const store = fakeStore()
     const wv = new Webviews(vi.fn(), undefined, store)
     const panel = wv.createPanel("md.preview", "Doc", 1, {})
-    expect(store.current()).toEqual([{ viewType: "md.preview", title: "Doc", state: undefined }])
+    expect(store.current()).toEqual([{ extensionId: "", viewType: "md.preview", title: "Doc", state: undefined }])
     panel.title = "Doc2"
     expect(store.current()[0]?.title).toBe("Doc2")
     wv.persistPanelState(FIRST_PANEL_ID, { scroll: 5 })
@@ -171,7 +175,7 @@ describe("Webviews", () => {
 
   it("restore re-creates saved panels that have a serializer + deserializes them", () => {
     const bc = vi.fn()
-    const store = fakeStore([{ viewType: "md.preview", title: "Doc", state: { n: 1 } }])
+    const store = fakeStore([{ extensionId: "", viewType: "md.preview", title: "Doc", state: { n: 1 } }])
     const wv = new Webviews(bc, undefined, store)
     const seen: unknown[] = []
     wv.registerSerializer("md.preview", { deserializeWebviewPanel: (_p, state) => { seen.push(state) } })
@@ -181,14 +185,14 @@ describe("Webviews", () => {
     expect(seen).toEqual([{ n: 1 }])
   })
 
-  it("restore skips saved panels without a registered serializer, and runs once", () => {
+  it("restore waits for a registered serializer, and restores each saved panel once", () => {
     const bc = vi.fn()
-    const store = fakeStore([{ viewType: "ghost", title: "G", state: undefined }])
+    const store = fakeStore([{ extensionId: "", viewType: "ghost", title: "G", state: undefined }])
     const wv = new Webviews(bc, undefined, store)
     wv.restore()
     expect(bc).not.toHaveBeenCalledWith("kamin:webview:create", expect.anything())
     wv.registerSerializer("ghost", { deserializeWebviewPanel: () => { /* noop */ } })
-    wv.restore() // already ran — no second pass
-    expect(bc).not.toHaveBeenCalledWith("kamin:webview:create", expect.anything())
+    wv.restore()
+    expect(bc.mock.calls.filter(([channel]) => channel === "kamin:webview:create")).toHaveLength(1)
   })
 })

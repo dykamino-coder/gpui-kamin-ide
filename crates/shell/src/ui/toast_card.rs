@@ -1,122 +1,134 @@
 //! Карточка внешнего тоста — порт `toast-card.ts` (`buildToastCard`).
 //!
 //! Ряд «точка + заголовок (до 3 строк) + бейдж +N + ×», сообщение (3 строки), ряд кнопок
-//! справа и полоса обратного отсчёта внизу: 2px акцентом, `shrink 8000ms
-//! linear`, `#card:hover #bar { animation-play-state: paused }` — ховер
-//! останавливает И полосу, И таймер закрытия.
+//! справа и полоса обратного отсчёта внизу. Общий ToastTimer приостанавливает
+//! полосу и закрытие при hover/focus, даёт запас после ухода; ошибки постоянны.
 
+use super::{
+    activate::Activate,
+    focus_ring::{self, FocusRing},
+    toasts::ToastTimer,
+};
 use crate::ui::toast_metrics::{
     BAR_H, BODY_PAD, CARD_ALPHA, CARD_ALPHA_HOVER, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, CARD_RADIUS,
     DOT, MESSAGE_LINES, TITLE_LINE_H, TITLE_LINES, action_btn, fit_window,
 };
-use std::time::{Duration, Instant};
+use std::{sync::Arc, time::Duration};
 
 use gpui::prelude::*;
 use gpui::{Context, Window, div, px};
 use kamin_metrics as m;
 
 use crate::colors::{rgba, tint};
-use crate::toast::{AUTO_DISMISS, ToastOpts};
+use crate::toast::{AUTO_DISMISS, ToastKind, ToastOpts};
+
+mod clock;
 
 pub struct ToastView {
     id: u64,
     opts: ToastOpts,
-    /// «+N» очереди: показывает только ВЕРХНИЙ тост стопки.
     pub overflow: usize,
-    /// Накопленное НЕ-паузное время: ховер его не наращивает.
-    elapsed: Duration,
-    last_tick: Option<Instant>,
+    timer: Arc<ToastTimer>,
+    clock: clock::Clock,
     hovered: bool,
-    /// HWND окна: ховер определяем ОПРОСОМ курсора, а не `on_hover`
-    /// (см. `toast::cursor_over` — уход указателя события не даёт).
     hwnd: isize,
 }
 
 impl ToastView {
-    pub fn new(id: u64, opts: ToastOpts, window: &mut Window, _cx: &mut Context<Self>) -> Self {
+    pub fn new(id: u64, opts: ToastOpts, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let severity = if matches!(opts.kind, ToastKind::Error) {
+            "error"
+        } else {
+            "info"
+        };
+        let timer = Arc::new(ToastTimer::new(
+            opts.sticky,
+            severity,
+            AUTO_DISMISS.as_millis() as u32,
+        ));
+        let clock = clock::Clock::new(&timer, window, cx);
         Self {
             id,
             opts,
             overflow: 0,
-            elapsed: Duration::ZERO,
-            last_tick: Some(crate::toast::now()),
+            timer,
+            clock,
             hovered: false,
             hwnd: crate::toast::raw_hwnd(window),
         }
-    }
-
-    /// Дотикать до текущего момента, если не на паузе.
-    fn advance(&mut self) {
-        let now = crate::toast::now();
-        if let Some(last) = self.last_tick
-            && !self.hovered
-        {
-            self.elapsed += now.duration_since(last);
-        }
-        self.last_tick = Some(now);
     }
 }
 
 impl Render for ToastView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Таймер и полоса живут НА КАДРАХ окна: таск-тикер на idle-приложении
-        // просыпался раз в ~350 мс, и полоса дёргалась. `request_animation_frame`
-        // держит ровный кадр, пока тост жив
-        if !self.opts.sticky {
-            self.hovered = crate::toast::cursor_over(self.hwnd);
-            self.advance();
-            if self.elapsed >= AUTO_DISMISS {
-                let id = self.id;
-                cx.defer(move |cx| crate::toast::close(id, cx));
-            } else {
-                crate::web::diag_why::tick("frame-request/toast-card");
-                window.request_animation_frame();
-            }
+        focus_ring::begin_frame(window, cx);
+        self.hovered = crate::toast::cursor_over(self.hwnd);
+        self.timer.set_hovered(self.hovered);
+        self.clock
+            .update(self.timer.running(), super::toast_timer::PROGRESS_STEP_MS);
+        if self.timer.expired() {
+            let id = self.id;
+            let timer = self.timer.clone();
+            cx.defer(move |cx| {
+                if timer.expired() {
+                    crate::toast::close(id, cx);
+                }
+            });
         }
         let p = kamin_theme::current_palette();
         let accent = self.opts.kind.accent(p);
         let id = self.id;
-        // `#card` / `#card:hover` — фон bg-primary 96 % → bg-surface 98 %
         let bg = if self.hovered {
             tint(rgba(p.bg_surface), CARD_ALPHA_HOVER)
         } else {
             tint(rgba(p.bg_primary), CARD_ALPHA)
         };
-        // Полоса «сжимается» слева направо: остаток времени = ширина
-        let left = 1.0 - crate::toast::progress(self.elapsed);
+        let left =
+            1.0 - crate::toast::progress(Duration::from_millis(self.timer.active_ms().into()));
 
         let mut actions = div()
             .flex()
             .gap(px(CARD_GAP))
             .justify_end()
-            // `dismissOnly` тоже рисует «Dismiss» — ряд не пустой никогда
             .child(
-                action_btn("Dismiss".into(), false, accent, p).on_click(cx.listener(
-                    move |_, _, _, cx| {
+                action_btn("Dismiss".into(), false, accent, p)
+                    .focus_ring(&format!("external-toast-dismiss-{id}"), 4.0, accent)
+                    .on_press(move |_, cx| cx.defer(move |cx| crate::toast::close(id, cx))),
+            )
+            .child(
+                action_btn("Details".into(), false, accent, p)
+                    .focus_ring(&format!("external-toast-details-{id}"), 4.0, accent)
+                    .on_press(move |_, cx| {
+                        if let Some(tx) = crate::host_link::event_tx() {
+                            let _ = tx.try_send(crate::events::ShellEvent::ShowToastDetails(
+                                String::new(),
+                            ));
+                        }
+                        crate::toast::focus_main();
                         cx.defer(move |cx| crate::toast::close(id, cx));
-                    },
-                )),
+                    }),
             );
         let last = self.opts.actions.len().saturating_sub(1);
         for (i, label) in self.opts.actions.iter().enumerate() {
-            actions = actions.child(action_btn(label.clone(), i == last, accent, p).on_click(
-                cx.listener(move |_, _, _, cx| {
-                    // Клик по действию отдаёт фокус главному окну
-                    crate::toast::focus_main();
-                    cx.defer(move |cx| crate::toast::close(id, cx));
-                }),
-            ));
+            actions = actions.child(
+                action_btn(label.clone(), i == last, accent, p)
+                    .focus_ring(&format!("external-toast-action-{id}-{i}"), 4.0, accent)
+                    .on_press(move |_, cx| {
+                        crate::toast::focus_main();
+                        cx.defer(move |cx| crate::toast::close(id, cx));
+                    }),
+            );
         }
-
-        div()
+        let focus_id = format!("external-toast-root-{id}");
+        let timer = self.timer.clone();
+        let body = div()
+            .id("external-toast-body")
             .size_full()
             .p(px(BODY_PAD))
             .child(
                 div()
                     .id("toast-card")
                     .w_full()
-                    // Высота — по содержимому, не меньше прежней карточки;
-                    // окно подгоняется под неё по замеру ниже.
                     .min_h(px(crate::toast::HEIGHT - 2.0 * BODY_PAD))
                     .relative()
                     .overflow_hidden()
@@ -129,9 +141,8 @@ impl Render for ToastView {
                     .border_1()
                     .border_color(accent)
                     .bg(bg)
-                    .text_size(px(13.0))
+                    .text_size(px(m::FS_LABEL))
                     .text_color(rgba(p.text_primary))
-                    // `.row`
                     .child(
                         div()
                             .flex()
@@ -146,9 +157,6 @@ impl Render for ToastView {
                                     .flex_shrink_0()
                                     .bg(accent),
                             )
-                            // Заголовок переносится до трёх строк (владелец: одна
-                            // длинная строка с многоточием не читалась); длиннее —
-                            // многоточие в конце третьей.
                             .child(
                                 div()
                                     .flex_1()
@@ -160,7 +168,6 @@ impl Render for ToastView {
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(self.opts.title.clone()),
                             )
-                            // `.badge { display: none }` пока очередь пуста
                             .when(self.overflow > 0, |d| {
                                 d.child(
                                     div()
@@ -169,7 +176,7 @@ impl Render for ToastView {
                                         .py(px(2.0))
                                         .rounded(px(10.0))
                                         .bg(accent)
-                                        .text_size(px(10.0))
+                                        .text_size(px(m::FS_SECONDARY))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(rgba(p.accent_action_fg))
                                         .child(format!("+{}", self.overflow)),
@@ -191,21 +198,19 @@ impl Render for ToastView {
                                         move |s| s.bg(hb).text_color(hf)
                                     })
                                     .child("×")
-                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                    .focus_ring(&format!("external-toast-close-{id}"), 4.0, accent)
+                                    .on_press(move |_, cx| {
                                         cx.defer(move |cx| crate::toast::close(id, cx));
-                                    })),
+                                    }),
                             ),
                     )
-                    // `.msg` — 12px text-secondary, три строки, lh 1.3.
-                    // Основа — по тексту (не `flex_1` с основой 0): иначе
-                    // сообщение не входит в высоту карточки и обрезается.
                     .child(
                         div()
                             .flex_grow_1()
                             .flex_shrink_0()
                             .overflow_hidden()
-                            .text_size(px(12.0))
-                            .line_height(px(12.0 * 1.3))
+                            .text_size(px(m::FS_SECONDARY))
+                            .line_height(px(m::FS_SECONDARY * 1.3))
                             .line_clamp(MESSAGE_LINES)
                             .text_ellipsis()
                             .text_color(rgba(p.text_secondary))
@@ -213,8 +218,7 @@ impl Render for ToastView {
                     )
                     .child(actions)
                     .child(fit_window(id))
-                    // `#bar` — только у НЕ-sticky
-                    .when(!self.opts.sticky, |d| {
+                    .when(!self.timer.persistent(), |d| {
                         d.child(
                             div()
                                 .absolute()
@@ -226,6 +230,12 @@ impl Render for ToastView {
                         )
                     }),
             )
-            .into_any_element()
+            .on_hover(move |hovered, window, _| {
+                timer.set_hovered(*hovered);
+                window.refresh();
+            })
+            .focus_ring(&focus_id, CARD_RADIUS, accent)
+            .tab_stop(false);
+        super::toast_focus::watch(body, focus_id, self.timer.clone()).into_any_element()
     }
 }

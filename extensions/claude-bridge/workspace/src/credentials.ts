@@ -1,4 +1,5 @@
 // Service-owned secrets live only in the workspace HOME volume, never config/UI.
+import { BridgeHttp, HttpError } from '@kamin/bridge-client/http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -32,6 +33,14 @@ export function privateRead(file: string): unknown {
   } finally { fs.closeSync(fd) }
 }
 
+// Windows pipes can leave a trailing CR after the container reads one line.
+// HTTP trims header whitespace, so the sync key and WebSocket must use the same token.
+function bridgeToken(raw: string): string {
+  const token = raw.trim()
+  if (!token || token.length > 4096 || /[\r\n]/.test(token)) throw new Error('Invalid Bridge token')
+  return token
+}
+
 export async function loadCredentials(storage: string, serverUrl: string, env = process.env): Promise<Credentials> {
   fs.mkdirSync(storage, { recursive: true, mode: 0o700 })
   fs.chmodSync(storage, 0o700)
@@ -46,25 +55,29 @@ export async function loadCredentials(storage: string, serverUrl: string, env = 
     const saved = privateRead(file) as Credentials
     if (saved.version !== 1 || saved.server !== server || typeof saved.token !== 'string' || !saved.token.trim() ||
       saved.token.length > 4096 || !/^[A-Za-z0-9_-]{43}$/.test(saved.browserSecret)) throw new Error('Invalid credentials or changed server; explicit reset required')
+    const token = bridgeToken(saved.token)
+    if (token !== saved.token) {
+      saved.token = token
+      privateWrite(file, saved)
+    }
     return saved
   }
   if (env.BRIDGE_TOKEN && env.BRIDGE_TOKEN_FILE) throw new Error('Ambiguous token source')
-  let token = env.BRIDGE_TOKEN || (env.BRIDGE_TOKEN_FILE ? fs.readFileSync(env.BRIDGE_TOKEN_FILE, 'utf8').trim() : '')
-  if (!token) {
+  let token = env.BRIDGE_TOKEN ?? (env.BRIDGE_TOKEN_FILE ? fs.readFileSync(env.BRIDGE_TOKEN_FILE, 'utf8') : undefined)
+  if (token === undefined) {
     // Existing first-run registration API. An administrative server may refuse;
     // then import a provided secret once rather than inventing a local token.
-    const response = await fetch(new URL('/api/dashboard/tokens', server), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: `workspace-${randomUUID()}` }),
-      redirect: 'error', signal: AbortSignal.timeout(10_000),
-    })
-    if (![200, 201].includes(response.status)) throw new Error('Server registration refused; provide a bootstrap secret')
-    const result = await response.json() as { token?: unknown }
-    if (typeof result.token !== 'string') throw new Error('Invalid registration response')
-    token = result.token
+    const http = new BridgeHttp(server, undefined, { pinned: true, timeoutMs: 10_000 })
+    try {
+      token = (await http.createToken(`workspace-${randomUUID()}`)).token
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error
+      if (error.reason === 'status') throw new Error('Server registration refused; provide a bootstrap secret')
+      if (error.reason === 'invalid-answer') throw new Error('Invalid registration response')
+      throw error
+    }
   }
-  if (!token.trim() || token.length > 4096) throw new Error('Invalid Bridge token')
-  const credentials: Credentials = { version: 1, server, token, browserSecret: randomBytes(32).toString('base64url') }
+  const credentials: Credentials = { version: 1, server, token: bridgeToken(token), browserSecret: randomBytes(32).toString('base64url') }
   privateWrite(file, credentials)
   return credentials
 }

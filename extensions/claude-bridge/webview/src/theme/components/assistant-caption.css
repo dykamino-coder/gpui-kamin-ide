@@ -1,0 +1,65 @@
+/* The text column stays aligned with the step rows (both at --chat-gutter);
+   every message's author icon sits in that gutter. The row wrapper and the
+   entry both contain their paint, so both boxes reach into the gutter. */
+div:has(> .jsonl-entry.assistant-message),
+.jsonl-entry.jsonl-entry-assistant.assistant-message {
+  margin-left: calc(-1 * var(--chat-gutter));
+  padding-left: var(--chat-gutter);
+}
+.jsonl-entry.jsonl-entry-assistant.assistant-message {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+/* The meta line on top, as on a user bubble: icon (in the gutter), time, then
+   copy/save fading in on hover or focus in their kept place. */
+.jsonl-entry.assistant-message > .assistant-caption {
+  padding: 0;
+  margin-bottom: 4px;
+  min-height: 22px;
+  line-height: 22px;
+  gap: 4px;
+  overflow: visible;
+}
+.jsonl-entry.assistant-message .entry-role {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  margin: 0;
+  gap: 0;
+}
+.assistant-message .assistant-caption span[title] {
+  color: var(--text-muted) !important;
+}
+.assistant-message .assistant-progress {
+  margin-left: var(--space-1);
+  color: var(--text-muted);
+}
+.assistant-message .assistant-caption .msg-actions {
+  margin-left: 4px;
+  padding-left: 0;
+  gap: 2px;
+}
+.assistant-message .assistant-local-title {
+  margin-right: 6px;
+}
+.assistant-message > .assistant-terminal {
+  align-self: flex-start;
+}
+.assistant-message .entry-role-label:empty {
+  display: none;
+}
+.assistant-message > .block-text {
+  padding: 0;
+}
+/* Centred on the meta line, whatever the panel width. */
+.assistant-message .assistant-author-icon {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  display: inline-flex;
+  justify-content: center;
+  width: calc(var(--chat-gutter) - 6px);
+  height: 14px;
+}

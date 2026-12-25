@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { McpResultOutbox, MCP_RESULT_LIMITS } from './mcp-result-outbox'
+import { McpResultOutbox, MCP_RESULT_LIMITS } from '@kamin/bridge-client/host'
 
 let outbox: McpResultOutbox
 let frames: string[]
@@ -64,7 +64,9 @@ describe('bounded acknowledged MCP outcomes', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('bounds count, frame bytes and total bytes, and frees capacity after ack', async () => {
+  // Serializes the whole count of 3 MB results: real work whose duration is the
+  // machine's load, not a property of the outbox (its own clock is faked).
+  it('bounds count, frame bytes and total bytes, and frees capacity after ack', { timeout: 30_000 }, async () => {
     outbox.attach('s')
     const rejected: Promise<unknown>[] = []
     for (let i = 0; i < MCP_RESULT_LIMITS.count; i++) {
@@ -116,6 +118,37 @@ describe('INC-2026-0080 oversized outcomes', () => {
 })
 
 describe('task outcomes across replacement PTYs', () => {
+  it('resends the stored task frame immediately on same-session reconnect without decoding it', async () => {
+    open = true
+    outbox.attach('s', 'owner')
+    const pending = outbox.deliver('s', { type: 'mcp:response', requestId: 'task', taskOwner: 'owner', result: 'Ж'.repeat(1024) })
+    outbox.detach()
+    const parse = vi.spyOn(JSON, 'parse')
+    let decoded: boolean
+    try {
+      outbox.attach('s', 'owner')
+      decoded = parse.mock.calls.some(([text]) => text === frames[0])
+    } finally { parse.mockRestore() }
+    outbox.acknowledge('s', 'task', true)
+    await pending
+    expect(frames).toEqual([frames[0], frames[0]])
+    expect(decoded).toBe(false)
+  })
+
+  it('passes the exact UTF-8 byte count to the transport after rebinding a task', async () => {
+    const send = vi.fn((_frame: string, _bytes: number) => true)
+    const queue = new McpResultOutbox(send)
+    try {
+      queue.attach('one', 'owner')
+      const pending = queue.deliver('one', { type: 'mcp:response', requestId: 'r', taskOwner: 'owner', result: '😀Ж' })
+      queue.attach('longer', 'owner')
+      queue.acknowledge('longer', 'r', true)
+      await pending
+      expect(send).toHaveBeenCalledTimes(2)
+      for (const [frame, bytes] of send.mock.calls) expect(bytes).toBe(Buffer.byteLength(frame))
+    } finally { queue.dispose() }
+  })
+
   it('retains an unacknowledged task and rebinds it only to the same owner', async () => {
     open = true
     outbox.attach('old', 'owner')

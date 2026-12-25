@@ -1,6 +1,4 @@
 //! Разрешение палитры из contributed-темы: ключи, hex, кандидаты акцента.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::theme::color_math::bg_surfaces;
 use crate::theme::color_math::chroma_of;

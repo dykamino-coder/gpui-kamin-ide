@@ -1,85 +1,35 @@
-// ============================================================================
-// Compact-segment index — built server-side from the authoritative transcript.
-//
-// The server owns the COMPLETE file, so this is the one reliable source for
-// "every compact segment + how many messages each holds". The client's local
-// mirror is a bounded tail and cannot see older segments — that is why the
-// strip used to drop them for long sessions, and why its counts (read off the
-// mirror) were inflated by resume-duplicated + protocol-noise records.
-//
-// `counts` are VISIBLE records only. A raw line count runs ~10x larger,
-// dominated by permission-mode/last-prompt/mode bookkeeping the chat never
-// draws (a 3 625-line session counted 19 411 across its segments). The filter
-// mirrors the webview's `entryIsVisible` (prepare-jsonl-entries.ts) minus the
-// streaming/range/chain concerns that only exist client-side. It counts visible
-// ENTRIES, not merged bubbles — a tool burst the chat collapses into one card
-// still counts as its N entries, so a badge can read slightly higher than the
-// opened segment's bubble count. That trade keeps this a single linear pass
-// with no burst-grouping logic duplicated from the renderer.
-// ============================================================================
-
-import type { JsonlEntry, ContentBlock } from '../../shared/jsonl-types'
+import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
+import type { JsonlEntry, ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
+import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
+import type { ChildAgentRecord } from './child-agent-index'
+import {
+  NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
+  SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS,
+} from '@kamin/bridge-client/transcript'
+// The streaming builder lives beside; existing importers keep this path.
+export { SegmentIndexBuilder } from './segment-index-builder'
 
 export interface SegmentIndex {
-  /** compact_boundary timestamps, in file (chronological) order. */
-  boundaries: { ts: string; pos?: number }[]
-  /** One MORE entry than `boundaries`: counts[0] is the original pre-compaction
-   *  segment; counts[k+1] is the segment starting AFTER boundaries[k]. Boundary
-   *  rows themselves are dividers and are never counted. */
+  /** compact_boundary timestamps, in file (chronological) order. turnStart:
+   *  the timestamp of the last prompt before the boundary, so a turn the
+   *  compaction cut is timed from its prompt in the next segment too. */
+  boundaries: SegmentBoundary[]
+  /** Byte ranges of the file the chat left with /rewind, compactions included. */
+  left?: [number, number][]
+  agentRows?: unknown[]
+  /** The Todos and Plan lists of the whole transcript. */
+  lists?: TaskHistory
+  /** Every child agent of the session at any depth, independent of the open reader. */
+  childAgents?: ChildAgentRecord[]
+  /** One count per segment, including the open segment. */
   counts: number[]
 }
 
-// Bookkeeping types the CLI emits per turn/tick that draw nothing in the chat.
-// INTENTIONALLY a superset of the webview's NON_RENDERING_ENTRY_TYPES (utils.ts):
-// the two live in different packages (server vs webview) with no shared runtime
-// module to import, so this cannot be the same array. The extra members here
-// (agent-color, tag, worktree-state, …) all render `null` in the webview anyway,
-// so excluding them from the count is additively-correct, never wrong. A future
-// divergence only mis-counts a badge — it can't affect what renders. If strict
-// sync is ever needed, add a cross-package diff-test rather than sharing the literal.
-const NON_RENDERING = new Set<string>([
-  'last-prompt',
-  'permission-mode',
-  'queue-operation',
-  'file-history-snapshot',
-  'ai-title',
-  'custom-title',
-  'agent-name',
-  'summary',
-  'mode',
-  'todo-snapshot',
-  'compact-summary',
-  'tool-call-error',
-  'attribution-snapshot',
-  'agent-color',
-  'agent-setting',
-  'tag',
-  'task-summary',
-  'pr-link',
-  'worktree-state',
-  'content-replacement',
-  'progress',
-  'speculation-accept',
-  // CLI 2.1.313+ ownership/resume/REPL bookkeeping.
-  'session-owner',
-  'resume-head-vouch',
-  'repl-mode',
-  // CLI 2.1.323+ session lineage and data-flow bookkeeping.
-  'derived-from',
-  'data-flow-records',
-  'data-flow-incomplete',
-])
-
-// CLI-synthesised placeholder texts that never render as a bubble (mirrors
-// SYNTHETIC_USER_TEXTS). A lone-synthetic turn is invisible.
-const SYNTHETIC_TEXTS = new Set<string>([
-  '[Request interrupted by user]',
-  '[Request interrupted by user for tool use]',
-  '[Skipped by user]',
-  'No response requested.',
-  '(no content)',
-  '[Tool result missing due to internal error]',
-])
+export interface SegmentBoundary {
+  ts: string
+  pos?: number
+  turnStart?: string
+}
 
 // User turns whose text is ONLY CLI noise wrappers (slash-command echoes, local
 // caveats, system-reminders, injected skill bodies) — the model reads them, the
@@ -155,6 +105,11 @@ export function isVisibleEntry(e: JsonlEntry): boolean {
   return true
 }
 
+/** A message the person typed: it starts a turn. */
+export function isPromptEntry(e: JsonlEntry): boolean {
+  return e.type === 'user' && !e.isCompactSummary && isVisibleEntry(e)
+}
+
 /** Build the index from the fully-parsed transcript and the file-order indices
  *  of its compact_boundary rows (the watcher already collects both during
  *  replay, so this is a single extra linear pass, no re-read).
@@ -167,24 +122,37 @@ export function isVisibleEntry(e: JsonlEntry): boolean {
  *  segment folds into the previous slot rather than desyncing the pairing, which
  *  would otherwise mislabel every later segment and load the wrong ts range. */
 export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): SegmentIndex {
+  let counter = new ConversationMessageCounter()
   const countRange = (from: number, to: number): number => {
     let n = 0
-    for (let i = from; i < to; i++) if (isVisibleEntry(all[i]!)) n++
+    for (let i = from; i < to; i++) n += counter.add(all[i]!)
     return n
   }
-  const boundaries: { ts: string }[] = []
+  const boundaries: SegmentBoundary[] = []
   const counts: number[] = []
+  // Prompt of the turn each boundary cuts: the last one before it.
+  let prompt: string | undefined
+  let scanned = 0
+  const promptBefore = (to: number): string | undefined => {
+    for (; scanned < to; scanned++) {
+      const e = all[scanned]!
+      if (isPromptEntry(e) && e.timestamp) prompt = String(e.timestamp)
+    }
+    return prompt
+  }
   // Running count for the slot currently being accumulated — starts as the
   // original conversation (everything before the first boundary).
   let current = countRange(0, boundaryIdx.length ? boundaryIdx[0]! : all.length)
   for (let k = 0; k < boundaryIdx.length; k++) {
     const from = boundaryIdx[k]! + 1 // skip the boundary divider row itself
     const to = k + 1 < boundaryIdx.length ? boundaryIdx[k + 1]! : all.length
-    const segCount = countRange(from, to)
     const ts = String(all[boundaryIdx[k]!]?.timestamp ?? '')
+    if (ts) counter = new ConversationMessageCounter()
+    const segCount = countRange(from, to)
     if (ts) {
       counts.push(current) // close the slot this boundary ends
-      boundaries.push({ ts })
+      const turnStart = promptBefore(boundaryIdx[k]!)
+      boundaries.push({ ts, ...(turnStart ? { turnStart } : {}) })
       current = segCount // open the slot this boundary starts
     } else {
       current += segCount // ts-less divider: no split — merge into the current slot
@@ -192,39 +160,4 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
   }
   counts.push(current) // the final (newest) segment
   return { boundaries, counts }
-}
-
-/** Streaming form of `buildSegmentIndex`: fed entries in file order, holds
- *  only the running counts — never the entries themselves. Produces the same
- *  index as `buildSegmentIndex(all, boundaryIdx)` for the same sequence. */
-export class SegmentIndexBuilder {
-  private boundaries: { ts: string; pos?: number }[] = []
-  private counts: number[] = []
-  private current = 0
-
-  clone(): SegmentIndexBuilder {
-    const copy = new SegmentIndexBuilder()
-    copy.boundaries = [...this.boundaries]
-    copy.counts = [...this.counts]
-    copy.current = this.current
-    return copy
-  }
-
-  add(e: JsonlEntry, pos?: number): void {
-    if (e.type === 'system' && (e as { subtype?: string }).subtype === 'compact_boundary') {
-      const ts = String(e.timestamp ?? '')
-      if (ts) {
-        this.counts.push(this.current)
-        this.boundaries.push({ ts, ...(pos === undefined ? {} : { pos }) })
-        this.current = 0
-      }
-      // ts-less divider: no split — the next segment folds into this slot.
-      return
-    }
-    if (isVisibleEntry(e)) this.current++
-  }
-
-  build(): SegmentIndex {
-    return { boundaries: [...this.boundaries], counts: [...this.counts, this.current] }
-  }
 }

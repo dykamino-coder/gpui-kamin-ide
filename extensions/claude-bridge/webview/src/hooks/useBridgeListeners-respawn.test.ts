@@ -7,31 +7,31 @@ import { activeTabId, applyTabSwitch } from '../signals/tabs'
 import { tabPromptReady } from '../signals/connection'
 import { tabAgentTrees, tabAgentHistory } from '../signals/agents'
 import { partitionAgents } from '../signals/agent-partition'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup(); vi.clearAllTimers(); vi.useRealTimers() })
-it('BR-04 rebinds the retained Agents panel and publishes completed teams from the replacement child', () => {
+it('BR-04 rebinds the retained Agents panel and publishes completed teams from the replacement child', async () => {
   vi.useFakeTimers()
   const listeners = new Map<string, (...args: any[]) => void>()
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'tools', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'agents')
   const selected = 'stable-selected'
   const rows = ['one', 'two'].flatMap((name, index) => [
     { type: 'assistant', uuid: name, _ord: index * 2, message: { role: 'assistant', content: [{ type: 'tool_use', id: `call-${name}`, name: 'Agent', input: { name, team_name: 'respawn-team' } }] } },
     { type: 'user', uuid: `idle-${name}`, _ord: index * 2 + 1, message: { role: 'user', content: `<teammate-message teammate_id="${name}">{"type":"idle_notification","idleReason":"available"}</teammate-message>` } },
   ])
   const panel = () => partitionAgents(tabAgentTrees.value.get(activeTabId.value!), tabAgentHistory.value.get(activeTabId.value!) ?? [])
-  const replay = () => {
+  const replay = async () => {
     listeners.get('onJsonlStatus')!(selected, { status: 'watching', replayComplete: false })
     listeners.get('onJsonlEntries')!(selected, rows)
     listeners.get('onJsonlStatus')!(selected, { status: 'watching', replayComplete: true })
-    vi.advanceTimersByTime(50)
+    await Promise.resolve()
   }
   applyTabSwitch(selected, 40, 1)
-  replay()
+  await replay()
   expect(panel().completed.count).toBe(2)
   // Model state loss in a detached/re-attached panel; surviving frames also
   // retain a high switch sequence from the dead child.
@@ -48,7 +48,7 @@ it('BR-04 rebinds the retained Agents panel and publishes completed teams from t
     connectionAuthoritySequence: 1, connectionRevision: 3,
   }])
   expect(tabPromptReady.value.get(selected)).toBe(true)
-  replay()
+  await replay()
   expect(panel().completed.count).toBe(2)
   expect(panel().active.count).toBe(0)
 })

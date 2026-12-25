@@ -23,7 +23,7 @@ export async function checkWorkspaceLink({ fixture, installed, step, probe, web,
   await step("workspace-link-before-click", async () => {
     if (installed) assert.equal(await readFile(fixture.file, "utf8"), content);
     else assert.equal(sameFile((await observed()).location?.path), false);
-    assert.equal(typeof (await web(`return window.bridgeCmd.send(${JSON.stringify(markdown)})`)).value, "string");
+    assert.equal(typeof (await web(`return window.bridgeCmd.send(${JSON.stringify(markdown)}, window.bridgeCmd.state().activeTabId)`)).value, "string");
   });
   await clickElement({ step, web, probe }, "assistant-workspace-link",
     `Array.from(document.querySelectorAll('.jsonl-entry-assistant a[data-workspace-location]'))

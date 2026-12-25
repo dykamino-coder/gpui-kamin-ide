@@ -10,6 +10,9 @@
 // computation.
 
 import { warnLog } from '../../logging'
+import { registeredTimers } from '../../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.revision-cache')
 
 export interface Revisioned<T> {
   revision: string
@@ -33,6 +36,7 @@ export function createRevisionCache<T>(opts: {
   max: number
   maxStaleMs: number
   freshWaitMs?: number
+  ttlMs?: number
 }): RevisionCache<T> {
   const freshWaitMs = opts.freshWaitMs ?? 1_000
   const entries = new Map<string, Revisioned<T>>()
@@ -44,12 +48,15 @@ export function createRevisionCache<T>(opts: {
       p = compute()
         .then((data) => {
           const e = { revision, at: Date.now(), data }
+          if (inflight.get(key) !== p) return e
           entries.delete(key)
           entries.set(key, e)
           while (entries.size > opts.max) entries.delete(entries.keys().next().value!)
           return e
         })
-        .finally(() => inflight.delete(key))
+        .finally(() => {
+          if (inflight.get(key) === p) inflight.delete(key)
+        })
       inflight.set(key, p)
     }
     return p
@@ -58,10 +65,11 @@ export function createRevisionCache<T>(opts: {
   const cache: RevisionCache<T> = {
     async get(key, revision, compute) {
       const e = entries.get(key)
-      if (e && e.revision === revision) return e
+      if (e && e.revision === revision && (opts.ttlMs == null || Date.now() - e.at < opts.ttlMs)) return e
       if (e && Date.now() - e.at < opts.maxStaleMs) {
+        const started = !inflight.has(key)
         const fresh = refresh(key, revision, compute)
-        fresh.catch((err) => warnLog('[stats] background refresh failed', { key, error: String(err) }))
+        if (started) fresh.catch((err) => warnLog('[stats] background refresh failed', { key, error: String(err) }))
         let timer: ReturnType<typeof setTimeout> | undefined
         const stale = new Promise<Revisioned<T>>((resolve) => {
           timer = setTimeout(() => resolve(e), freshWaitMs)
@@ -79,6 +87,7 @@ export function createRevisionCache<T>(opts: {
     },
     clear() {
       entries.clear()
+      inflight.clear()
     },
   }
   all.push(cache as RevisionCache<unknown>)

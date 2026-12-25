@@ -27,7 +27,7 @@ import type { PtySession } from '../types/pty'
 const FUTURE = Math.floor(Date.now() / 1000) + 3600
 const WEEK = FUTURE + 5 * 86400
 
-// Shape of a real 2.1.296 status-line payload (trimmed), incl. fields that
+// Status-line payload (trimmed), incl. fields that
 // must NOT leave the container (paths, session id, cost, workspace).
 const PAYLOAD = {
   session_id: 'b62d0f03-424c-4838-9479-67f67002e068',
@@ -37,7 +37,7 @@ const PAYLOAD = {
   effort: { level: 'medium' },
   version: '2.1.296',
   cost: { total_cost_usd: 1.23 },
-  context_window: { used_percentage: 12, context_window_size: 200000 },
+  context_window: { used_percentage: 12, total_input_tokens: 24000, context_window_size: 200000 },
   rate_limits: {
     five_hour: { used_percentage: 7, resets_at: FUTURE },
     seven_day: { used_percentage: 6.5, resets_at: WEEK },
@@ -76,7 +76,7 @@ describe('parseSessionStatus', () => {
       contextPercent: 12,
       contextWindowSize: 200000,
       // 200K model: min(180000 * 0.92, 180000 - 13000) — CLI 2.1.322 threshold.
-      autoCompactAt: 165600,
+      autoCompactAt: 155172,
       model: 'claude-sonnet-4-6',
       effort: 'medium',
       observedAt: '2026-10-13T15:35:00.000Z',
@@ -104,6 +104,31 @@ describe('parseSessionStatus', () => {
 })
 
 describe('status-line script', () => {
+  it.each([
+    { tokens: 24000, size: 200000, expected: 12 },
+    { tokens: 400000, size: 1000000, expected: 40 },
+    { tokens: 0, size: 200000, expected: 0 },
+    { tokens: 200000, size: 200000, expected: 100 },
+    { tokens: undefined, size: 200000, expected: null },
+    { tokens: -1, size: 200000, expected: null },
+    { tokens: 200001, size: 200000, expected: null },
+    { tokens: 1.5, size: 200000, expected: null },
+    { tokens: 24000, size: 0, expected: null },
+    { tokens: 24000, size: undefined, expected: null },
+  ])('uses full-window token units, not the CLI display percentage: %j', ({ tokens, size, expected }) => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
+    writeStatusLineScript(tmp)
+    const result = path.join(tmp, STATUSLINE_RESULT_NAME)
+    execFileSync(process.execPath, [path.join(tmp, 'bridge-statusline.cjs'), result], {
+      input: JSON.stringify({
+        ...PAYLOAD,
+        version: '2.1.336',
+        context_window: { used_percentage: 77, total_input_tokens: tokens, context_window_size: size },
+      }),
+    })
+    expect(parseSessionStatus(JSON.parse(fs.readFileSync(result, 'utf8')))?.contextPercent).toBe(expected)
+  })
+
   it('keeps only limits, context, model and effort from the CLI payload', () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
     const setting = writeStatusLineScript(tmp)
@@ -134,8 +159,12 @@ describe('status-line script', () => {
     readSessionStatus(session, result, previous)
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ type: 'session:usage', sessionId: 's1', usage: { contextPercent: 12 } })
+    recordAccountLimits([{ ...WINDOWS[1]!, percent: 100 }], '2026-10-13T15:02:00.000Z')
     resendSessionUsage(session)
     expect(sent).toHaveLength(2)
+    expect(sent[1]).toMatchObject({
+      usage: { contextPercent: 12, windows: [{ id: 'seven_day', percent: 100 }] },
+    })
     fs.writeFileSync(result, 'x'.repeat(5000))
     readSessionStatus(session, result, previous)
     expect(sent).toHaveLength(2)
@@ -164,6 +193,54 @@ describe('account-wide limits (CLI has no rate_limits before its first response)
     ])
     expect(shown.limitsObservedAt).toBe('2026-10-14T09:00:00.000Z')
     expect(shown.contextPercent).toBe(65)
+  })
+
+  it('replaces older session limits with the newer account report while keeping local context', () => {
+    const own = parseSessionStatus({
+      ...ctxOnly(42),
+      observedAt: '2026-10-14T08:00:00.000Z',
+      rate_limits: PAYLOAD.rate_limits,
+    })!
+    const reported = '2026-10-14T09:00:00.000Z'
+    const exhausted = [{ ...WINDOWS[1]!, percent: 100 }]
+    recordAccountLimits(exhausted, reported)
+    expect(withAccountLimits(own)).toMatchObject({
+      windows: exhausted,
+      limitsObservedAt: reported,
+      contextPercent: 42,
+    })
+  })
+
+  it('does not replay expired session limits after reset', () => {
+    const own = parseSessionStatus({ ...ctxOnly(42), rate_limits: PAYLOAD.rate_limits })!
+    expect(withAccountLimits(own, WEEK * 1000)).toMatchObject({ windows: [], limitsObservedAt: null })
+  })
+
+  it('does not write an identical status file notification twice', () => {
+    const observed = new Date().toISOString()
+    recordAccountLimits(WINDOWS, observed)
+    const write = vi.spyOn(fs, 'writeFileSync')
+    try {
+      expect(recordAccountLimits(WINDOWS, observed)).toBe(false)
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      write.mockRestore()
+    }
+  })
+
+  it('retries an identical report after a failed disk write', () => {
+    const observed = new Date().toISOString()
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    try {
+      recordAccountLimits(WINDOWS, observed)
+    } finally {
+      write.mockRestore()
+    }
+    expect(recordAccountLimits(WINDOWS, observed)).toBe(false)
+    resetAccountLimitsForTests(path.join(store, 'statusline-limits.json'))
+    expect(currentAccountLimits()?.windows).toEqual(WINDOWS)
   })
 
   it('prefers the own fresh windows of the session', () => {
@@ -196,7 +273,7 @@ describe('account-wide limits (CLI has no rate_limits before its first response)
       const active = { id: 'active', ws: {} } as unknown as PtySession
       const other = path.join(tmp, 'other.json')
       fs.writeFileSync(other, JSON.stringify({ ...ctxOnly(3), rate_limits: PAYLOAD.rate_limits }))
-      readSessionStatus(active, other, { own: null, key: '' })
+      readSessionStatus(active, other, { own: null })
       const update = sent.find(
         (m) => m.sessionId === 'resumed' && (m.usage as { windows: unknown[] }).windows.length === 2,
       )

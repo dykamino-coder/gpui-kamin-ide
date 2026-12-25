@@ -1,9 +1,8 @@
 //! Строка QuickPick: сепаратор, иконка, метка, описание, выделение.
-//!
-//! Тело цикла вынесено как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use crate::ui::qp_state::QuickPickState;
 use gpui::prelude::*;
@@ -18,6 +17,7 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
     st: &QuickPickState,
     pos: usize,
     i: usize,
+    active: Option<&crate::ui::row_reveal::RowReveal>,
     shown: &mut usize,
     req_id: u64,
     tx: &Sender<ShellEvent>,
@@ -31,7 +31,7 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
         // `.separator:first-child` — первый ребёнок СПИСКА, то есть
         // первый ОТФИЛЬТРОВАННЫЙ (CSS:123), а не первый в исходном
         // массиве: отфильтровали хвост — у нас появлялась лишняя
-        // линия и `margin-top` (ревью ц.25)
+        // линия и `margin-top`
         let is_first = pos == 0;
         list = list.child(
             div()
@@ -60,6 +60,11 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
     let on = st.checked.contains(&i);
     let mut row = div()
         .id(SharedString::from(format!("qp-{i}")))
+        .relative()
+        .when_some(active, |row, reveal| {
+            row.bg(tint(rgba(p.accent_primary), 0.12))
+                .child(reveal.marker())
+        })
         .flex()
         // `.item`: baseline, 8/12, fs-md, text-primary
         .items_baseline()
@@ -71,8 +76,7 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-            cx.stop_propagation();
+        .on_press(move |_, _| {
             if multi {
                 let _ = tx_row.try_send(ShellEvent::QuickPickToggle(i));
             } else {
@@ -83,10 +87,10 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
         row = row.child(
             // `.check{font-size:13px}` стоит на самом `.codicon` → проигрывает
             // вендорной базе: эффективный кегль 16. Цвет `accent-primary`
-            // у ОБОИХ состояний (ревью ц.14)
+            // у ОБОИХ состояний
             codicon(if on { "\u{eab2}" } else { "\u{ebb5}" }, 16.0)
                 // `.check { color: var(--accent-primary) }` — ОБА состояния
-                // (ревью ц.14: невыбранный красился text-muted)
+                // (невыбранный красился text-muted)
                 .text_color(rgba(p.accent_primary))
                 // `.check { align-self: center }`: у `Div` в gpui нет
                 // `self_center()`, поэтому центрируем боксом строки —
@@ -97,7 +101,7 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
         );
     }
     // `renderCodiconText` (`QuickPickModal.tsx:107-108,113`): `$(icon)`
-    // в подписи, описании и детали — это ГЛИФ, а не текст (ревью ц.35)
+    // в подписи, описании и детали — это ГЛИФ, а не текст
     row = row
         .child(
             div()

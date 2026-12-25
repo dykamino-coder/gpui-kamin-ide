@@ -55,6 +55,7 @@ pub(super) fn write_paint_values(
     unseen: impl Fn(&Path) -> bool,
     off: impl Fn(u64) -> bool,
     waits: impl Fn(Wait, &Path, &Element, &Element) -> Option<super::offscreen::FrameWait>,
+    decorations: impl decor::Restyle,
     frames: &mut Vec<super::offscreen::FrameWait>,
 ) -> Option<Taken> {
     if paths.is_empty() {
@@ -65,6 +66,7 @@ pub(super) fn write_paint_values(
     let mut writes = values::Values::default();
     let mut records: Vec<(Path, u64)> = Vec::new();
     let mut deferred: Vec<(Path, u64)> = Vec::new();
+    let mut decor = Vec::new();
     for (path, id) in paths {
         let (a, b) = (at(old, path, *id)?, at(new, path, *id)?);
         // A box in an `svg` subtree: an `svg` element on its path.
@@ -73,11 +75,13 @@ pub(super) fn write_paint_values(
                 .iter()
                 .any(|e| e.tag == "svg")
         };
-        let damage = classify(a, b, in_svg);
+        let mut damage = classify(a, b, in_svg);
         if damage == PaintDamage::Rebuild {
             crate::paint_path::add(&crate::paint_path::REFUSED_NOT_PAINT, 1);
             return None;
         }
+        // A new text decoration goes into the kept paragraph of its text.
+        damage = decor::take(damage, b, || unseen(path), &decorations, &mut decor)?;
         // No painted value of the box changed (a restyle that matched other
         // rules to the same paint): its painter, recorded or not, paints the
         // same commands, and nothing is written or recorded.
@@ -228,9 +232,10 @@ pub(super) fn write_paint_values(
     crate::paint_path::add(&crate::paint_path::VALUES, values as u64);
     crate::paint_path::add(&crate::paint_path::DEFERRED, deferred.len() as u64);
     super::offscreen::count(frames);
-    Some(Taken { records, deferred })
+    Some(decor::taken(records, deferred, decor))
 }
 
+mod decor;
 mod fill;
 mod skipped;
 mod taken;

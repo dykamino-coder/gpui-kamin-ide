@@ -52,6 +52,13 @@ pub(crate) fn apply(
 /// Natural ratios use content coordinates even when authored dimensions are border-box.
 /// Rebuild raw numeric bounds rather than retaining apply's flattened padding offsets.
 fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> bool {
+    // The holder's style keeps the math function lengths it is given.
+    let (set, leases) = gpui::MathLength::collect_leases(|| content_box_sizes(holder, style, vcx));
+    crate::paint::apply::keep_math_leases(holder, leases);
+    set
+}
+
+fn content_box_sizes(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> bool {
     use gpui::{DefiniteLength, Length};
     let border = style.borders();
     let edge = |sides: [Option<Len>; 4]| -> Option<f32> {
@@ -93,11 +100,9 @@ fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> 
     let mut converted: [Option<Length>; 6] = [None; 6];
     for (index, value) in values.into_iter().enumerate() {
         let offset = offsets[index % 2];
-        let percentage = match value {
-            Some(Len::Pct(_)) => true,
-            Some(Len::Calc(index)) => crate::style::values::value::calc_get(index, vcx).pct != 0.0,
-            _ => false,
-        };
+        // A percentage anywhere (a math function's leaf too) depends on the
+        // containing block's block size.
+        let percentage = value.is_some_and(|l| l.has_percentage(vcx));
         if percentage
             && index % 2 == 1
             && !style.cb_height_def
@@ -129,6 +134,13 @@ fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> 
                 };
                 Some(DefiniteLength::Calc(pixels - offset, percentage).into())
             }
+            Some(value @ Len::Math(_)) => match crate::paint::apply::len_to_gpui(value, vcx) {
+                // The content box is never negative, as the pixel branch.
+                DefiniteLength::Math(math) => {
+                    Some(DefiniteLength::Math(math.plus(-offset).floored()).into())
+                }
+                _ => return false,
+            },
             _ => return false,
         };
     }
@@ -144,99 +156,4 @@ fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::style::computed::Computed;
-    use gpui::{DefiniteLength, div, px};
-
-    #[test]
-    fn natural_ratio_translates_padded_border_box_percentage_and_bound() {
-        let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
-        let vcx = doc.values();
-        let mut style = BoxStyle::from(Computed {
-            reset_box_layout: crate::style::computed::StyleGroup::new(
-                crate::style::computed::ResetBoxLayout {
-                    height: Some(Len::Pct(1.0)),
-                    max_height: Some(Len::Px(100.0)),
-                    ..Default::default()
-                },
-            ),
-            reset_border: crate::style::computed::StyleGroup::new(
-                crate::style::computed::ResetBorder {
-                    border_box: Some(true),
-                    ..Default::default()
-                },
-            ),
-            ..Computed::default()
-        });
-        style.cb_height_def = true;
-        style.reset_box_layout.padding.left = Some(Len::Px(10.0));
-        style.reset_box_layout.padding.right = Some(Len::Px(10.0));
-        style.reset_box_layout.padding.top = Some(Len::Px(10.0));
-        style.reset_box_layout.padding.bottom = Some(Len::Px(10.0));
-        let mut holder = crate::paint::apply::apply(div(), &style, vcx);
-        assert!(!apply(&mut holder, &style, Some(113.0 / 120.0), false, vcx));
-        assert_eq!(holder.style().content_box, Some(true));
-        assert_eq!(
-            holder.style().size.height,
-            Some(DefiniteLength::Calc(-20.0, 1.0).into())
-        );
-        assert_eq!(holder.style().max_size.height, Some(px(80.0).into()));
-        assert_eq!(holder.style().aspect_ratio, Some(113.0 / 120.0));
-    }
-
-    #[test]
-    fn natural_content_box_keeps_content_box_bounds() {
-        let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
-        let vcx = doc.values();
-        let mut style = BoxStyle::from(Computed {
-            reset_box_layout: crate::style::computed::StyleGroup::new(
-                crate::style::computed::ResetBoxLayout {
-                    height: Some(Len::Pct(1.0)),
-                    max_height: Some(Len::Px(100.0)),
-                    ..Default::default()
-                },
-            ),
-            ..Computed::default()
-        });
-        style.cb_height_def = true;
-        style.reset_box_layout.padding.top = Some(Len::Px(7.0));
-        style.reset_box_layout.padding.bottom = Some(Len::Px(7.0));
-        // A percentage size already switches `apply` to the native content
-        // box (`layout::native_box::native_content_box`), so padding is not
-        // folded into the bounds there and the holder keeps them.
-        let mut holder = crate::paint::apply::apply(div(), &style, vcx);
-        assert_eq!(holder.style().content_box, Some(true));
-        assert_eq!(holder.style().max_size.height, Some(px(100.0).into()));
-        assert!(!apply(&mut holder, &style, Some(113.0 / 120.0), false, vcx));
-        assert_eq!(holder.style().max_size.height, Some(px(100.0).into()));
-        assert_eq!(holder.style().content_box, Some(true));
-    }
-    #[test]
-    fn unresolved_percentage_block_bounds_remain_unresolved() {
-        let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
-        let vcx = doc.values();
-        let style = Computed {
-            reset_box_layout: crate::style::computed::StyleGroup::new(
-                crate::style::computed::ResetBoxLayout {
-                    width: Some(Len::Pct(1.0)),
-                    max_height: Some(Len::Pct(0.5)),
-                    ..Default::default()
-                },
-            ),
-            ..Computed::default()
-        };
-        let mut holder = crate::paint::apply::apply(div(), &BoxStyle::from(style.clone()), vcx);
-        assert_eq!(holder.style().max_size.height, None);
-        assert!(!apply(
-            &mut holder,
-            &BoxStyle::from(style),
-            Some(113.0 / 120.0),
-            false,
-            vcx
-        ));
-        assert_eq!(holder.style().max_size.height, None);
-        assert_eq!(holder.style().size.height, None);
-        assert_eq!(holder.style().aspect_ratio, Some(113.0 / 120.0));
-    }
-}
+mod tests;

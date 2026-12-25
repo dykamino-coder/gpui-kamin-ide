@@ -6,7 +6,9 @@
 // it, tools summarised) and `full` (every block: thinking, tool arguments, tool
 // results, attachments, system rows and any other row as JSON).
 
-import { withoutContextBlocks } from '../engine/handoff'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
+import { withoutContextBlocks } from '../engine/context-block'
 
 export const KINDS = [
   'user',
@@ -36,9 +38,11 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
  *  chat, repeats what the log already holds, and is left out here too. */
 const visible = (v: unknown): string => withoutContextBlocks(str(v))
 
-/** Engine that wrote an entry: codex lines are marked, Claude CLI lines are not. */
-export function engineOf(entry: Entry): 'claude' | 'codex' {
-  return entry.engine === 'codex' ? 'codex' : 'claude'
+/** Engine that wrote an entry: Bridge marks the lines of other engines, Claude
+ *  CLI lines are unmarked. A mark this server does not know stays `unknown`. */
+export function engineOf(entry: Entry): AgentEngineId | 'unknown' {
+  const parsed = parseEngineId(entry.engine)
+  return parsed.kind === 'known' ? parsed.engine : parsed.kind === 'absent' ? LEGACY_AGENT_ENGINE : 'unknown'
 }
 
 /** Model of an assistant entry, or null. */
@@ -48,7 +52,7 @@ export function modelOf(entry: Entry): string | null {
   return typeof model === 'string' && model && model !== '<synthetic>' ? model : null
 }
 
-function blocks(entry: Entry): Block[] | null {
+export function blocks(entry: Entry): Block[] | null {
   const content = (entry.message as { content?: unknown } | undefined)?.content
   return Array.isArray(content) ? (content.filter((b) => b && typeof b === 'object') as Block[]) : null
 }
@@ -105,9 +109,16 @@ export function assistantText(entry: Entry): string {
     : ''
 }
 
-function oneLine(s: string, max: number): string {
-  const flat = s.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? flat.slice(0, max) + '…' : flat
+/** Only normalize enough of a potentially multi-megabyte row to fill the preview. */
+export function oneLine(s: string, max: number): string {
+  let end = max + 2
+  for (;;) {
+    const prefix = s.slice(0, end)
+    const flat = /^ | {2}|[^\S ]/.test(prefix) ? prefix.replace(/\s+/g, ' ').trim() : prefix.trimEnd()
+    if (flat.length > max) return flat.slice(0, max) + '…'
+    if (end >= s.length) return flat
+    end *= 2
+  }
 }
 
 function toolResultText(content: unknown): string {
@@ -155,11 +166,10 @@ export function renderBody(entry: Entry, kind: Kind, opts: RenderOptions): strin
         else if (b.type === 'thinking' && (opts.includeThinking || full)) out.push(`[thinking]\n${str(b.thinking)}`)
         else if (b.type === 'redacted_thinking' && full) out.push('[redacted thinking]')
         else if (b.type === 'tool_use') {
-          const input = JSON.stringify(b.input ?? {})
           out.push(
             opts.includeTools || full
               ? `→ ${str(b.name)} [${str(b.id)}]\n${JSON.stringify(b.input ?? {}, null, 2)}`
-              : `→ ${str(b.name)} ${oneLine(input, 200)}`,
+              : `→ ${str(b.name)} ${oneLine(JSON.stringify(b.input ?? {}), 200)}`,
           )
         }
       }

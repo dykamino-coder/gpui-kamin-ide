@@ -34,6 +34,9 @@ pub struct Ancestor {
     pub classes: Vec<String>,
     /// Все атрибуты узла: нужны атрибутным селекторам.
     pub attrs: Vec<(String, String)>,
+    /// Only allocated on elements carrying a namespaced attribute. All raw
+    /// attributes are retained there to distinguish duplicate local names.
+    pub qualified_attrs: Option<Rc<Vec<(String, String, String)>>>,
     /// Место среди соседей: нужно структурным псевдоклассам.
     pub spot: Spot,
     /// Адрес ссылки: нужен `:link`/`:visited`.
@@ -69,6 +72,9 @@ pub struct Ancestor {
     /// The control is checked or the option selected (`:checked`,
     /// `dom::form_state`).
     pub checked: bool,
+    /// Dynamic states of the element (:hover, :focus, …) the document
+    /// keeps for it (ElementState).
+    pub state: crate::style::css::ElementState,
     /// Нет детей-элементов и текста (`:empty`, selectors-4 §14.2).
     pub empty: bool,
     /// Элемент вне пространства имён XHTML (SVG, MathML): для `@namespace`
@@ -139,6 +145,7 @@ impl<'a> Sibs<'a> {
 }
 
 mod node;
+pub(crate) use node::qualified_attrs;
 pub use node::{ancestor_of, census_of, is_empty_node, link_visited};
 
 /// ASCII lowercase of a token, copying only text that has an uppercase letter.

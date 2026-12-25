@@ -7,9 +7,6 @@
 //! layout or the element tree. Its style comes from the one `Div` the box
 //! would build, without its children (`paint::box_tree::styled::own_paint_div`),
 //! the interim painter until the boxes own their used style (B1). A box with
-//! a hover style paints it refined by the hover its hitbox shows now, as its
-//! `Div` does (`gpui::Window::layer_box_hover`); a replay records again the
-//! boxes whose hover changed since their paint (`layer_hover_changes`). A box with
 //! decorations (child elements) that is all its composition group holds
 //! paints the group again: its own paint and its decorations without layout
 //! (`styled::group_painters`), the group's scene replaced whole
@@ -66,27 +63,6 @@ fn group_paint(
     painted.ok_or(why)
 }
 
-/// The path of the element with `node_id` in `nodes`: a walk, made only for
-/// the few boxes the pointer entered or left.
-fn path_of(nodes: &[crate::dom::Node], node_id: u64) -> Option<Vec<usize>> {
-    let mut path = Vec::new();
-    let mut stack = vec![(nodes, 0usize)];
-    while let Some((list, at)) = stack.pop() {
-        path.truncate(stack.len());
-        let Some(node) = list.get(at) else { continue };
-        stack.push((list, at + 1));
-        let crate::dom::Node::Element(e) = node else {
-            continue;
-        };
-        path.push(at);
-        if e.node_id == node_id {
-            return Some(path);
-        }
-        stack.push((&e.children, 0));
-    }
-    None
-}
-
 impl Builder {
     /// Record the queued boxes again before the frame replays; `false` when
     /// the frame must be built.
@@ -111,28 +87,41 @@ impl Builder {
             }
             self.store
                 .queue_repaints(self.store.due_repaints(&layer, shown));
-            // The pointer entered or left boxes with a hover style: each is
-            // recorded again with the hover it shows now, like an edit.
-            let hovers = window.layer_hover_changes(&layer, cx);
-            if !hovers.is_empty() {
-                let paths: Vec<_> = hovers
-                    .iter()
-                    .filter_map(|&owner| {
-                        let id = u64::from(owner);
-                        Some((path_of(&self.nodes, id)?, id))
-                    })
-                    .collect();
-                if paths.len() != hovers.len() {
-                    return false;
-                }
-                self.store.queue_repaints(paths);
-            }
         }
         let ids = self.store.take_repaints();
-        if ids.is_empty() {
+        let decor = self.store.take_decor_repaints();
+        if ids.is_empty() && decor.is_empty() {
             return true;
         }
         let mut moved = false;
+        // Kept paragraphs whose decorations a restyle changed: their
+        // decoration runs on the changed lines (`layer_write::decor`).
+        // No layer holding the paragraph's runs is refused too: a layer can
+        // hold its text without them (an open question, see the journal).
+        for repaint in &decor {
+            let painted = match self.store.host_layer(repaint.owner()) {
+                Ok(Some(layer)) => repaint.paint(&layer, window, cx),
+                Ok(None) => Err("no layer holds its runs"),
+                Err(why) => Err(why),
+            };
+            match painted {
+                Ok(shifted) => moved |= shifted,
+                Err(why) => {
+                    crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                        // What refused the box a run of the layer, if traced.
+                        let run = self
+                            .store
+                            .scene_layer()
+                            .and_then(|l| l.no_run(repaint.owner()));
+                        format!(
+                            "decoration runs of box {}: {why} ({run:?})",
+                            repaint.owner()
+                        )
+                    });
+                    return false;
+                }
+            }
+        }
         let mut last = None;
         for (path, id) in &ids {
             let Some(layer) = self.store.owner_layer(*id) else {
@@ -168,17 +157,6 @@ impl Builder {
             let mut div = crate::paint::box_tree::styled::own_paint_div(e, &self.opts.cx);
             let mut style = gpui::Style::default();
             style.refine(div.style());
-            // A box with a hover style paints the hover it shows now, as its
-            // `Div` decides it from its hitbox (`gpui::Window::layer_box_hover`).
-            if window.layer_box_hover(&layer, owner, cx) == Some(true)
-                && let Some(hover) = &e.hover
-            {
-                let own = crate::style::computed::BoxStyle::shared(e.style.used());
-                style.refine(&crate::paint::apply::hover_refinement(
-                    hover.cascaded(),
-                    &own,
-                ));
-            }
             // A box that is all its group holds paints the group again with
             // its decorations (`group_paint`): its run may also hold the
             // decorations an earlier group paint put there, whatever painter
@@ -229,6 +207,7 @@ impl Builder {
         f: impl FnOnce(&mut Window),
     ) -> (gpui::RetainedPaint, Option<gpui::RetainedPaint>) {
         self.store.take_repaints();
+        self.store.take_decor_repaints();
         self.store.record_layered(window, true, f)
     }
 

@@ -6,6 +6,9 @@
 // each have one fix on the Bridge side, so the user-facing text names it.
 // ============================================================================
 
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import type { RetireReason } from './codex-host-contracts'
+
 export type CodexErrorKind =
   'login-required' | 'unauthorized' | 'proxy-auth' | 'proxy-denied' | 'region-blocked' | 'tls' | 'network' | 'other'
 
@@ -47,8 +50,34 @@ const PATTERNS: Array<[Exclude<CodexErrorKind, 'other' | 'login-required' | 'pro
   ],
 ]
 
+/** codex keeps one writer per thread across processes (0.170.0
+ *  rollout/src/writer_lock.rs): a thread open in the Codex terminal is refused
+ *  to the app-server with "thread <id> already has an active writer". */
+export function isThreadWriterBusy(text: string): boolean {
+  return /already has an active writer/i.test(text)
+}
+
+/** codex 0.170.0 answers thread/resume of a thread it has no rollout for with
+ *  "no rollout found for thread id <id>" (app-server thread_processor.rs,
+ *  thread_store_resume_read_error); only that means the thread is gone. */
+export function isThreadNotFound(text: string): boolean {
+  return /no rollout found for (?:thread|conversation) id/i.test(text)
+}
+
+/** A chat still on the app-server of a sign-in the Codex terminal replaced. */
+export const ACCOUNT_CHANGED =
+  "The server's ChatGPT sign-in was changed in the Codex terminal. Send the message again: the chat continues on the new account."
+
+/** A chat still on the app-server of a sign-in the Codex terminal removed. */
+export const ACCOUNT_SIGNED_OUT =
+  "The server's ChatGPT sign-in was removed in the Codex terminal (logout). Sign in again on the Codex account card, then send the message again."
+
+export const THREAD_WRITER_BUSY =
+  'This ChatGPT conversation is open in another Codex process, such as the Codex terminal. Exit it there, then open the chat again.'
+
 export function classifyCodexError(text: string): CodexErrorInfo {
   const detail = text.trim()
+  if (isThreadWriterBusy(detail)) return { kind: 'other', message: THREAD_WRITER_BUSY, detail }
   for (const [kind, re] of PATTERNS) if (re.test(detail)) return { kind, message: HINTS[kind], detail }
   return { kind: 'other', message: detail || 'codex failed', detail }
 }
@@ -57,7 +86,40 @@ export function loginRequired(): CodexErrorInfo {
   return { kind: 'login-required', message: HINTS['login-required'], detail: 'account/read: no account' }
 }
 
+/** A codex error of a chat whose app-server the Codex terminal replaced
+ *  (`retired`): a sign-in failure there is that replacement, not an expired
+ *  sign-in, and says whether an account is left to continue on. */
+export function describeCodexErrorOnHost(text: string, retired: RetireReason | undefined): string {
+  const info = classifyCodexError(text)
+  if (
+    (retired !== 'account-changed' && retired !== 'signed-out') ||
+    (info.kind !== 'unauthorized' && info.kind !== 'login-required')
+  )
+    return describeCodexError(info)
+  return `${retired === 'signed-out' ? ACCOUNT_SIGNED_OUT : ACCOUNT_CHANGED} (${info.detail})`
+}
+
 /** `hint (detail)` unless the hint already is the detail. */
 export function describeCodexError(info: CodexErrorInfo): string {
   return info.kind === 'other' || info.message === info.detail ? info.message : `${info.message} (${info.detail})`
+}
+
+/** The event with its transport failure (TLS, 407, unauthorized) in plain language. */
+export function explainCodexEvent(event: AgentEvent, retired: RetireReason | undefined): AgentEvent {
+  if (event.kind === 'stream.gap') {
+    return {
+      kind: 'notice',
+      threadId: event.threadId,
+      at: event.at,
+      level: 'warning',
+      message: `Engine event history is incomplete (${event.droppedEvents} early events omitted). Reread the engine's authoritative history before relying on this transcript.`,
+    }
+  }
+  if (event.kind === 'turn.completed' && event.status === 'failed' && event.error) {
+    return { ...event, error: { ...event.error, message: describeCodexErrorOnHost(event.error.message, retired) } }
+  }
+  if (event.kind === 'notice' && event.level === 'error') {
+    return { ...event, message: describeCodexErrorOnHost(event.message, retired) }
+  }
+  return event
 }

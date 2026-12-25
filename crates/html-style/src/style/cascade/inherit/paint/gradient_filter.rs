@@ -1,10 +1,32 @@
-//! Наследование, окраска: цветовой `filter` элемента на его единственный
-//! градиентный фон. Filter Effects 1 §5: цветовые операции потребляют уже
-//! отрисованное изображение, поэтому градиент заворачивается в `filter(...)`
-//! как источник `bg_image` с сохранением геометрии, а размытие остаётся на
-//! группе поддерева.
+//! Inherited paint: element color filters on background images.
+//! Filter Effects 1 §5 consumes rendered pixels. Wrap the image source in
+//! `filter(...)` while preserving background geometry; blur stays on the
+//! subtree group.
 
 use crate::style::computed::{Computed, Filter, ImageFilter, ImageSource};
+
+/// URL operands need pixel filtering too: changing gradient stops cannot
+/// recolor a decoded raster or SVG. Preserve each layer's CSS geometry.
+pub(super) fn apply_urls(
+    c: &mut crate::style::background_paint::BackgroundValues,
+    f: Filter,
+    operations: &[Filter],
+) {
+    if operations.iter().all(|op| op.color_matrix().is_none()) && f.color_matrix().is_none() {
+        return;
+    }
+    for image in std::iter::once(&mut c.top.image)
+        .chain(c.layers.iter_mut().flatten().map(|layer| &mut layer.image))
+        .flatten()
+    {
+        if image.loads_url() {
+            *image = ImageSource::Filter {
+                image: Box::new(image.clone()),
+                program: ImageFilter::color_filter(f, operations),
+            };
+        }
+    }
+}
 
 pub(super) fn apply(
     c: &mut crate::style::background_paint::BackgroundValues,

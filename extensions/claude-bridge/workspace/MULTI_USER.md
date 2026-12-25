@@ -20,7 +20,7 @@ host tests a later Change PR must add.
   principal (`src/protocol.ts`).
 - Host events reach every attached view: `BridgeHost.broadcast`,
   `TerminalWorkspaceBackend.broadcast` (`src/terminals.ts`), shell layout
-  (`src/shell-state.ts`), drafts (`workspace:draft:state` in `src/runtime.ts`)
+  (`src/shell-state.ts`), drafts (`workspace:draft:state` from `BridgeHost`)
   and preview state (`src/server.ts` preview feed).
 - The active tab is one host value: `TabManager.switchTab` broadcasts
   `tab:switched`, and `runtime.ts` persists it. Switching in one page switches

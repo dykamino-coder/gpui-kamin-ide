@@ -1,10 +1,10 @@
 //! Имя варианта `ShellEvent` для `[why]` в `diag.log`: событие насоса
-//! `host_link → RootView`, после которого окно перерисовывалось (INC-2026-0001).
+//! `host_link → RootView`, после которого окно перерисовывалось.
 //!
 //! `match` намеренно без `_`: новый вариант не соберётся без имени, иначе
 //! кадры от него в логе остались бы безымянными.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 
 pub(crate) fn name(event: &ShellEvent) -> &'static str {
@@ -14,13 +14,16 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::ApplyLayoutPreset(..) => "host/ApplyLayoutPreset",
         ShellEvent::BeginRename(..) => "host/BeginRename",
         ShellEvent::CancelRename => "host/CancelRename",
-        ShellEvent::ChatBound => "host/ChatBound",
+        ShellEvent::ChatBound(_) => "host/ChatBound",
+        ShellEvent::SessionSelectSettled(..) => "host/SessionSelectSettled",
+        ShellEvent::RetryChatSwitch => "host/RetryChatSwitch",
         ShellEvent::ChipDragOver(..) => "host/ChipDragOver",
         ShellEvent::ChipPress(..) => "host/ChipPress",
         ShellEvent::ChipRelease => "host/ChipRelease",
         ShellEvent::CloseFindInFiles => "host/CloseFindInFiles",
         ShellEvent::CloseInputOverlays => "host/CloseInputOverlays",
         ShellEvent::CloseModal => "host/CloseModal",
+        ShellEvent::CloseOwnedToasts(..) => "host/CloseOwnedToasts",
         ShellEvent::ClosePalette => "host/ClosePalette",
         ShellEvent::CloseQuickOpen => "host/CloseQuickOpen",
         ShellEvent::CloseSessionMenu => "host/CloseSessionMenu",
@@ -31,7 +34,6 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::CommitRename => "host/CommitRename",
         ShellEvent::ConfirmModal => "host/ConfirmModal",
         ShellEvent::ConfirmModalInput(..) => "host/ConfirmModalInput",
-        ShellEvent::CoverTick => "host/CoverTick",
         ShellEvent::Cz(cz) => cz_name(cz),
         ShellEvent::DeleteLayoutPreset(..) => "host/DeleteLayoutPreset",
         ShellEvent::DismissHoverPill => "host/DismissHoverPill",
@@ -60,10 +62,12 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::OpenSaveLayoutPrompt => "host/OpenSaveLayoutPrompt",
         ShellEvent::OpenSessionMenu(..) => "host/OpenSessionMenu",
         ShellEvent::OpenToolPicker(..) => "host/OpenToolPicker",
+        ShellEvent::OpenFilePanelMenu(..) => "host/OpenFilePanelMenu",
         ShellEvent::OpenToolTabMenu(..) => "host/OpenToolTabMenu",
         ShellEvent::OverlayMove(..) => "host/OverlayMove",
         ShellEvent::OverlayRowHover(..) => "host/OverlayRowHover",
         ShellEvent::OverwriteLayoutPreset(..) => "host/OverwriteLayoutPreset",
+        ShellEvent::OwnedToast(..) => "host/OwnedToast",
         ShellEvent::PaletteGate(..) => "host/PaletteGate",
         ShellEvent::PinTool(..) => "host/PinTool",
         ShellEvent::QuickOpenResults(..) => "host/QuickOpenResults",
@@ -80,9 +84,12 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::Toast(..) => "host/Toast",
         ShellEvent::ToastAction(..) => "host/ToastAction",
         ShellEvent::ToastGone(..) => "host/ToastGone",
+        ShellEvent::ExpireToast(..) => "host/ExpireToast",
+        ShellEvent::ShowToastDetails(..) => "host/ShowToastDetails",
         ShellEvent::ToggleAppearancePopover => "host/ToggleAppearancePopover",
         ShellEvent::ToggleFindInFiles => "host/ToggleFindInFiles",
         ShellEvent::ToggleLayoutFlag(..) => "host/ToggleLayoutFlag",
+        ShellEvent::ToggleSlotPanel(..) => "host/ToggleSlotPanel",
         ShellEvent::ToggleLayoutPopover => "host/ToggleLayoutPopover",
         ShellEvent::ToggleNewSessionMenu(..) => "host/ToggleNewSessionMenu",
         ShellEvent::TogglePalette => "host/TogglePalette",
@@ -94,6 +101,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::ToolDragOverTab(..) => "host/ToolDragOverTab",
         ShellEvent::ToolMenuSub(..) => "host/ToolMenuSub",
         ShellEvent::ToolPress(..) => "host/ToolPress",
+        ShellEvent::ShowTool(..) => "host/ShowTool",
         ShellEvent::TooltipHide => "host/TooltipHide",
         ShellEvent::TooltipShow(..) => "host/TooltipShow",
         ShellEvent::Tree(..) => "host/Tree",
@@ -104,6 +112,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::WorkspaceSymbolsResults(..) => "host/WorkspaceSymbolsResults",
         ShellEvent::WsConnected => "host/WsConnected",
         ShellEvent::WsDisconnected => "host/WsDisconnected",
+        ShellEvent::HostRpc(..) => "host/HostRpc",
     }
 }
 
@@ -120,7 +129,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::ExtensionIcon(..) => "host/Cz/ExtensionIcon",
         CzEvent::ExtensionsLoaded(..) => "host/Cz/ExtensionsLoaded",
         CzEvent::ExtensionsStatus(..) => "host/Cz/ExtensionsStatus",
-        CzEvent::GracefulQuit => "host/Cz/GracefulQuit",
+        CzEvent::GracefulQuit { .. } => "host/Cz/GracefulQuit",
         CzEvent::IconThemeLoaded(..) => "host/Cz/IconThemeLoaded",
         CzEvent::IconThemesList(..) => "host/Cz/IconThemesList",
         CzEvent::IndexStatus(..) => "host/Cz/IndexStatus",
@@ -133,6 +142,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::PushSysLog(..) => "host/Cz/PushSysLog",
         CzEvent::SelectOutputChannel(..) => "host/Cz/SelectOutputChannel",
         CzEvent::SetContributedTheme(..) => "host/Cz/SetContributedTheme",
+        CzEvent::ThemeRead(..) => "host/Cz/ThemeRead",
         CzEvent::SetCustomizeContribPage(..) => "host/Cz/SetCustomizeContribPage",
         CzEvent::SetCustomizePanel(..) => "host/Cz/SetCustomizePanel",
         CzEvent::SetIconTheme(..) => "host/Cz/SetIconTheme",

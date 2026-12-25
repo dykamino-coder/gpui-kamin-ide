@@ -1,6 +1,6 @@
 //! Оверлеи поиска: Quick Open (Ctrl+P), Find in Files, Go to Symbol.
 //!
-//! Поля вынесены из `RootView` группой (`plan/100-refactor-250.md`): у трёх
+//! Поля собраны отдельной группой `RootView`: у трёх
 //! оверлеев одинаковая механика (инпут + подписка + результаты + debounce),
 //! и в общей куче полей корня она читалась как случайный набор.
 
@@ -23,6 +23,8 @@ pub struct SearchOverlays {
     pub(crate) qo_active: usize,
     pub(crate) fif_active: usize,
     pub(crate) ws_active: usize,
+    pub(crate) palette_active: usize,
+    pub(crate) reveal: crate::ui::row_reveal::RowReveal,
     /// Find in Files открыт.
     pub fif_open: bool,
     pub fif_input: Option<Entity<InputState>>,
@@ -36,4 +38,49 @@ pub struct SearchOverlays {
     pub ws_sub: Option<gpui::Subscription>,
     pub ws_results: Vec<crate::ui::workspace_symbols::SymbolHit>,
     pub ws_query_len: usize,
+}
+
+impl SearchOverlays {
+    pub(crate) fn toggle_find(&mut self) {
+        if self.fif_open {
+            self.close_find();
+        } else {
+            self.fif_open = true;
+        }
+    }
+
+    pub(crate) fn close_find(&mut self) {
+        self.fif_gen = self.fif_gen.wrapping_add(1);
+        self.fif_open = false;
+        self.fif_input = None;
+        self.fif_sub = None;
+        self.fif_results.clear();
+        self.fif_query_len = 0;
+        self.fif_active = 0;
+        self.fif_busy = false;
+    }
+
+    pub(crate) fn accepts_find(&self, generation: u64) -> bool {
+        self.fif_open && self.fif_gen == generation && self.fif_busy
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SearchOverlays;
+
+    #[test]
+    fn stale_search_cannot_overwrite_new_query_or_reopened_panel() {
+        let mut state = SearchOverlays::default();
+        state.toggle_find();
+        state.fif_busy = true;
+        state.fif_gen = 2;
+        assert!(!state.accepts_find(1));
+        assert!(state.accepts_find(2));
+        state.toggle_find();
+        assert!(!state.fif_busy);
+        state.toggle_find();
+        state.fif_busy = true;
+        assert!(!state.accepts_find(2));
+    }
 }

@@ -1,8 +1,12 @@
-import assert from 'node:assert/strict'
+import { fixtureEvidence } from './fixture-evidence.mjs'
 
 // Deliberately bounded: these IDs describe only the assertions in the browser
-// fixture, not OAuth, other transports, every input or composed model acceptance.
+// fixture, not external providers, other transports, every input or composed model acceptance.
 export const mcpBrowserCases = {
+  oauth: ['api:oauthConnectMcpServer', 'invoke:mcp:oauth-connect', 'api:oauthMcpStatus', 'invoke:mcp:oauth-status',
+    'api:oauthDisconnectMcpServer', 'invoke:mcp:oauth-disconnect'],
+  external: ['api:openExternal', 'invoke:open-external'],
+  registry: ['api:listMcpRegistry', 'invoke:mcp:registry-list'],
   status: ['api:getMcpStatus', 'invoke:mcp:status'],
   list: ['api:getMcpServers', 'invoke:mcp:get-servers'],
   add: ['api:addMcpServer', 'invoke:mcp:add-server', 'api:onMcpServersChanged', 'event:mcp-servers-changed'],
@@ -22,25 +26,7 @@ for (const ids of Object.values(mcpBrowserCases)) Object.freeze(ids)
 Object.freeze(mcpBrowserCases)
 
 export function mcpBrowserEvidence() {
-  const started = new Set(), passed = new Set()
-  return {
-    async prove(name, assertions) {
-      assert.ok(Object.hasOwn(mcpBrowserCases, name), 'Unknown MCP case')
-      assert.equal(typeof assertions, 'function', 'An executed assertion callback is required')
-      assert.ok(!started.has(name), 'Duplicate MCP case')
-      started.add(name)
-      await assertions()
-      passed.add(name)
-    },
-    finish() {
-      assert.equal(passed.size, Object.keys(mcpBrowserCases).length, 'Missing or failed MCP case')
-      return {
-        cases: [...passed],
-        checks: Object.entries(mcpBrowserCases).flatMap(([name, ids]) => ids.map(id => ({
-          id, status: 'PASS', test: 'workspace/test/mcp-browser.smoke.mjs',
-          assertion: `Executed browser MCP case: ${name}`,
-        }))),
-      }
-    },
-  }
+  const evidence = fixtureEvidence('mcp-browser', Object.fromEntries(Object.entries(mcpBrowserCases).map(([name, ids]) =>
+    [name, { ids, assertion: 'Executed browser MCP case: ' + name }])))
+  return { prove: evidence.prove, finish: () => ({ cases: Object.keys(mcpBrowserCases), checks: evidence.finish() }) }
 }

@@ -1,4 +1,4 @@
-//! Общий такт нативных анимаций: кадр — только к смене состояния (INC-2026-0001).
+//! Общий такт нативных анимаций: кадр — только к смене состояния.
 //!
 //! `with_animation` заказывает кадр на каждую развёртку, поэтому пульс точки
 //! статуса держал окно на 60 кадрах всё время, пока Claude работает, а мигание
@@ -8,7 +8,7 @@
 //! нет. Шаги считаются от общих часов, поэтому анимации с кратными шагами
 //! меняются в одном кадре.
 //!
-//! Два адресата срока (INC-2026-0064). `step` просит перерисовать корень окна:
+//! Два адресата срока. `step` просит перерисовать корень окна:
 //! раскладка всего окна. `step_for_view` просит перерисовать один вью: насос
 //! уведомляет только его, и изолированный вью (`ui::ticking`) перерисовывается
 //! без корня и соседей.
@@ -16,6 +16,9 @@
 use std::sync::{Mutex, OnceLock};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
+
+mod deadline;
+pub(crate) use deadline::Deadline;
 
 /// Сроки (мс от `EPOCH`), к которым нужен кадр.
 struct Due {
@@ -25,12 +28,14 @@ struct Due {
     views: Vec<(gpui::EntityId, u64)>,
     /// Вью, чей срок наступил: их забирает насос.
     ready: Vec<gpui::EntityId>,
+    jobs: deadline::Jobs,
 }
 
 static DUE: Mutex<Due> = Mutex::new(Due {
     root: u64::MAX,
     views: Vec::new(),
     ready: Vec::new(),
+    jobs: deadline::Jobs::new(),
 });
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 static TICKER: OnceLock<Thread> = OnceLock::new();
@@ -101,7 +106,10 @@ pub(crate) fn now() -> u64 {
 }
 
 fn earliest(due: &Due) -> u64 {
-    due.views.iter().map(|(_, at)| *at).fold(due.root, u64::min)
+    due.views
+        .iter()
+        .map(|(_, at)| *at)
+        .fold(due.root.min(due.jobs.earliest()), u64::min)
 }
 
 fn ticker() -> &'static Thread {
@@ -150,7 +158,12 @@ fn run() {
             continue;
         }
         let (root, views) = fire(&mut due, now);
+        let jobs = due.jobs.take_due(now);
         drop(due);
+        // Callbacks may schedule their next deadline; never run under DUE.
+        for job in jobs {
+            job();
+        }
         if root {
             crate::web::diag_why::tick("animation/tick");
             crate::web::repaint_requested();
@@ -191,6 +204,7 @@ mod tests {
             root: u64::MAX,
             views: vec![(a, 100), (b, 1_000)],
             ready: Vec::new(),
+            jobs: super::deadline::Jobs::new(),
         };
         assert_eq!(
             fire(&mut due, 100),

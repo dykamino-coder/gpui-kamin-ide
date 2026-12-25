@@ -1,0 +1,233 @@
+import type { PublishedSubmissionReceipt, SubmissionReceiptFields } from '@kamin/bridge-submissions'
+import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
+// All delivery paths share addressed receipts, including native agentInput.
+import type { PtySession } from '../types/pty'
+import { sendToClient } from './session-io'
+import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
+import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
+import { rememberAttachments } from '../conversation/submission-attachments'
+import { inputBudget, releasesInput } from './session-input-budget'
+import { publishSessionTitle } from './session-title-publication'
+import { titleSnippet } from './session-title'
+
+interface Entry {
+  sentAsFile?: boolean
+  text: string
+  /** The composer draft that produced this submission (text and attachments). */
+  original?: NavigationDraft
+  receipt?: SubmissionReceiptFields
+  delivering?: boolean
+  recordedUuid?: string
+  /** A line for the sender about how the message was handled (never part of its text). */
+  notice?: string
+}
+
+/** Every later receipt of this submission carries the notice; the view that
+ *  sent the message shows it once. */
+export function setSubmissionNotice(session: PtySession, id: string, notice: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.notice = notice
+}
+export function setSubmissionSentAsFile(session: PtySession, id: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.sentAsFile = true
+}
+const receipts = new WeakMap<PtySession, Map<string, Entry>>()
+const nativeSubmissionIds = new WeakMap<PtySession, string>()
+const queueOwners = new WeakMap<PtySession, (id: string) => boolean>()
+// Terminal tombstones contain IDs only: no draft text, context or attachments.
+const dismissed = new WeakMap<PtySession, Set<string>>()
+const MAX_RECEIPTS = 256
+
+/** A queue and its outcomes have one retention boundary. Other command
+ * traffic must not evict a receipt while that queue still advertises its ID. */
+export function retainQueueReceipts(session: PtySession, owns: (id: string) => boolean): void {
+  queueOwners.set(session, owns)
+}
+
+export function forgetQueueReceipt(session: PtySession, id: string): void {
+  receipts.get(session)?.delete(id)
+}
+
+function entries(session: PtySession): Map<string, Entry> {
+  let items = receipts.get(session)
+  if (!items) receipts.set(session, (items = new Map()))
+  return items
+}
+
+/** First acceptance owns the text and manifest; retries cannot replace them. */
+export function registerSubmission(session: PtySession, id: string, text: string, context?: unknown): void {
+  const items = entries(session)
+  if (items.has(id) || dismissed.get(session)?.has(id)) return
+  if (items.size >= MAX_RECEIPTS) {
+    // A dismissed ID remains terminal for this PTY's lifetime, including late
+    // callbacks after the ordinary replay window has rolled over.
+    const settled = [...items].find(
+      ([id, item]) =>
+        !queueOwners.get(session)?.(id) &&
+        item.receipt &&
+        (item.receipt.committed || item.receipt.rejected || ['read', 'cancelled'].includes(String(item.receipt.state))),
+    )
+    if (settled) items.delete(settled[0])
+  }
+  items.set(id, { text, original: parseSubmissionContext(context)?.original })
+  rememberSubmissionAttachments(session, items.get(id)!)
+}
+
+export function submissionNativeId(session: PtySession): string | undefined {
+  return nativeSubmissionIds.get(session) ?? session.launchConfig?.resumeConversationId ?? undefined
+}
+
+function rememberSubmissionAttachments(session: PtySession, entry: Entry): void {
+  const nativeId = submissionNativeId(session) ?? (!session.conversation ? session.cliConversationId : undefined)
+  const paths = entry.original?.attachments.map((a) => a.path) ?? []
+  if (paths.length && nativeId) rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, paths)
+}
+
+/** Flush submissions accepted before the CLI declared its native identity. */
+export function rememberSubmissionIdentity(session: PtySession, nativeId: string): void {
+  if (nativeSubmissionIds.get(session) === nativeId) return
+  nativeSubmissionIds.set(session, nativeId)
+  for (const entry of receipts.get(session)?.values() ?? []) rememberSubmissionAttachments(session, entry)
+}
+
+export function submissionOriginal(session: PtySession, id: string): NavigationDraft | undefined {
+  return parseNavigationDraft(receipts.get(session)?.get(id)?.original)
+}
+
+export function submissionContext(session: PtySession, id: string): SubmissionContext | undefined {
+  const original = submissionOriginal(session, id)
+  return original ? { original } : undefined
+}
+
+/** Native asynchronous delivery has no queue receipt until acceptance/failure. */
+export function beginSubmissionDelivery(session: PtySession, id: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.delivering = true
+}
+
+/** Either the read receipt or the transcript write can arrive first. */
+export function recordSubmissionRow(session: PtySession, id: string, uuid: string): void {
+  const entry = receipts.get(session)?.get(id)
+  if (!entry || entry.recordedUuid || entry.receipt?.rejected || entry.receipt?.committed) return
+  entry.recordedUuid = uuid
+  if (entry.receipt?.state === 'read') publishSubmission(session, entry.receipt)
+}
+
+export function publishSubmission(session: PtySession, receipt: PublishedSubmissionReceipt): void {
+  const id = receipt.id
+  if (typeof id !== 'string' || !id) return
+  if (dismissed.get(session)?.has(id)) {
+    sendDismissed(session, id)
+    return
+  }
+  if (receipt.state === 'cancelled' && receipt.committed && !receipt.rejected) {
+    closeReceipt(session, id)
+    return
+  }
+  registerSubmission(session, id, String(receipt.text ?? ''))
+  // A receipt past `sending` means the message has left Bridge's hands.
+  if (releasesInput(receipt)) inputBudget(session).settle(id)
+  const entry = entries(session).get(id)!
+  if (!receipt.rejected && (receipt.state === 'sending' || receipt.state === 'read')) {
+    const title = titleSnippet(entry.original?.text ?? entry.text)
+    if (title) publishSessionTitle(session, title, 'prompt')
+  }
+  if (entry.recordedUuid && receipt.state === 'read' && !receipt.rejected)
+    receipt = { ...receipt, uuid: entry.recordedUuid, committed: true }
+  if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
+  // A refused message goes back to a composer. The view that sent it may be
+  // gone (reloaded, another window), so the refusal itself carries the draft.
+  const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
+  // Delivered into the running turn: every later receipt of that delivery says so.
+  const cutIn = receipt.cutIn || (receipt.state !== 'queued' && !receipt.rejected && entry.receipt?.cutIn)
+  entry.receipt = {
+    ...receipt,
+    ...(cutIn ? { cutIn: true } : {}),
+    actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
+    text: entry.text,
+    ...(entry.sentAsFile ? { sentAsFile: true } : {}),
+    ...(restore ? { restore } : {}),
+    ...(entry.notice ? { notice: entry.notice } : {}),
+  }
+  sendToClient(session.ws, { ...entry.receipt, type: 'session:submission', sessionId: session.id })
+}
+
+export function replaySubmissionReceipt(session: PtySession, id: string): boolean {
+  if (dismissed.get(session)?.has(id)) {
+    sendDismissed(session, id)
+    return true
+  }
+  const entry = receipts.get(session)?.get(id)
+  const receipt = entry?.receipt
+  if (!receipt) return !!entry?.delivering
+  sendToClient(session.ws, { ...receipt, type: 'session:submission', sessionId: session.id, snapshot: true })
+  return true
+}
+
+export function replaySubmissionReceipts(session: PtySession): void {
+  for (const id of submissionReceiptIds(session)) replaySubmissionReceipt(session, id)
+}
+
+export function submissionReceiptIds(session: PtySession): string[] {
+  return [...(receipts.get(session)?.keys() ?? []), ...(dismissed.get(session) ?? [])]
+}
+
+function sendDismissed(session: PtySession, id: string, receiptMissing = false): void {
+  sendToClient(session.ws, {
+    type: 'session:submission',
+    sessionId: session.id,
+    id,
+    state: 'cancelled',
+    committed: true,
+    cancelable: false,
+    actions: [],
+    ...(receiptMissing ? { receiptMissing: true } : {}),
+  })
+}
+
+function closeReceipt(session: PtySession, id: string, receiptMissing = false): void {
+  let ids = dismissed.get(session)
+  if (!ids) dismissed.set(session, (ids = new Set()))
+  ids.add(id)
+  receipts.get(session)?.delete(id)
+  inputBudget(session).settle(id)
+  sendDismissed(session, id, receiptMissing)
+}
+
+/** The message the latest turn answers, with those sent into that turn: what
+ *  Retry of a turn cut by a restart sends. Undefined when none is confirmed. */
+export function latestTurnMessage(session: PtySession): TurnRetry | undefined {
+  const parts: { uuid: string; entry: Entry }[] = []
+  for (const entry of [...(receipts.get(session)?.values() ?? [])].reverse()) {
+    const { receipt } = entry
+    if (receipt?.state !== 'read' || receipt.rejected || receipt.localResponse !== undefined) continue
+    const uuid = entry.recordedUuid ?? receipt.uuid
+    if (!uuid) return undefined
+    parts.unshift({ uuid, entry })
+    if (!receipt.cutIn) break
+  }
+  if (!parts.length) return undefined
+  const draft = parts.length === 1 ? parseNavigationDraft(parts[0]!.entry.original) : undefined
+  return {
+    uuids: parts.map((part) => part.uuid),
+    text: parts.map((part) => part.entry.text).join('\n\n'),
+    ...(draft ? { draft } : {}),
+  }
+}
+
+/** Called after a queue's own action, so its internal lifecycle also settles. */
+export function dismissSubmissionReceipt(session: PtySession, id: string): boolean {
+  if (dismissed.get(session)?.has(id)) return replaySubmissionReceipt(session, id)
+  const entry = receipts.get(session)?.get(id)
+  // A replacement PTY cannot know a receipt restored by only one client.
+  // Acknowledge its absence definitively; never leave that Dismiss unanswered.
+  if (!entry) {
+    closeReceipt(session, id, true)
+    return true
+  }
+  if (!entry.receipt) return false
+  if (entry.receipt.state !== 'uncertain') return false
+  closeReceipt(session, id)
+  return true
+}

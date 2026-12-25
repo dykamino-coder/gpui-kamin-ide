@@ -1,0 +1,176 @@
+// The host owns each tab's draft, so it is the one that puts a refused
+// message back into it. No page has to be open or to survive until the refusal
+// arrives: every page sees the result as an ordinary draft change. How the
+// message meets the draft and that it does so once per draft owner is the
+// library rule (submission-lifecycle): this class reads and writes the store.
+import { NEWER_INPUT, ReturnOnce, returnInto, withoutBridgeContext, type ReturnedBlock } from '@kamin/bridge-submissions'
+import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import type { WorkspaceDrafts } from './draft-state.js'
+import type { DraftReturn } from './draft-recovery.js'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+
+export class WorkspaceRefusalRestores {
+  private readonly once = new ReturnOnce()
+  /** Open tabs seen here, each under the owner of its draft. */
+  private readonly tabs = new Map<string, string>()
+  private readonly blocks = new Map<string, ReturnedBlock>()
+  /** The draft revision of its owner when each message was sent (bounded). */
+  private readonly sentAt = new Map<string, number>()
+
+  /** `claim` takes the draft the tab's connection kept for this refusal. */
+  constructor(
+    /** A tab's draft (the KaminIDE host files it under the tab's chat).
+     *  `owner` names whose draft that is: tabs of one chat share one. */
+    private readonly drafts: Pick<WorkspaceDrafts, 'get' | 'update'> & { owner?: (tabId: string) => string },
+    private readonly claim: (tabId: string, id: string) => CheckedDraft | undefined,
+    /** Tells every page the tab's new draft state. */
+    private readonly announce: (tabId: string, state: WorkspaceDraftWireState) => void,
+    /** Tells every page the tab's draft notice: what could not be returned. */
+    private readonly notice: (tabId: string, text: string) => void = () => {},
+    /** A refusal the draft could not take: kept whole by the tab's connection
+     *  (claimed back through submission:claim-restores) and told to every view. */
+    private readonly kept?: {
+      saved?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
+      keep: (tabId: string, id: string, draft: WorkspaceDraft) => void
+      notice: (tabId: string, update: Record<string, unknown>) => void
+    },
+    /** A refused message of the tab is on its way back to the input. */
+    private readonly returning: (tabId: string) => void = () => {},
+  ) {}
+
+  private owner(tabId: string): string {
+    const owner = this.drafts.owner?.(tabId) ?? tabId
+    this.tabs.set(tabId, owner)
+    return owner
+  }
+
+  /** A message of the tab was accepted for sending: its draft's revision now
+   *  tells later whether anything in the draft was written after the send. */
+  sent(tabId: string, id: string): void {
+    const key = JSON.stringify([this.owner(tabId), id])
+    this.sentAt.delete(key)
+    this.sentAt.set(key, this.drafts.get(tabId).revision)
+    if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value!)
+  }
+
+  /** Writes a returned message into the tab's draft. `asked`: the user took
+   *  it back. Else it goes in only where it meets no newer input. */
+  private put(tabId: string, value: WorkspaceDraft, batch: DraftReturn, asked: boolean, sentAt?: number): 'put' | 'keep' | 'conflict' {
+    const owner = this.owner(tabId)
+    const state = this.drafts.get(tabId)
+    const next = returnInto(state.value, value, this.blocks.get(owner), asked, state.revision === sentAt)
+    if (next.verdict === 'held') return 'put'
+    if (next.verdict === 'keep') return 'keep'
+    // The existing manifest covers unchanged files. Avoid serializing their
+    // previews again on disk and on every connected page.
+    // An explicit empty list also lets a freshly attached view initialize without a read.
+    const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments
+    const update = reuse ? { text: next.draft.text } : next.draft
+    const result = this.drafts.update(tabId, state.revision, update, batch)
+    if (!result.accepted) return 'conflict'
+    this.blocks.set(owner, next.block)
+    // A page may hold newer text the store has not seen yet: the message it
+    // finds put in front is offered back to it, not taken as another page's draft.
+    const announced = asked ? result.state : { ...result.state, returned: value }
+    // The write succeeded even if a view disconnected during notification.
+    try { this.announce(tabId, announced) } catch (error) {
+      console.warn('[bridge] Could not announce restored draft', error)
+    }
+    return 'put'
+  }
+
+  /** One draft write for the entire fallback queue, before dismissing any row. */
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean {
+    try {
+      const text = items.map(item => item.text).filter(Boolean).join('\n')
+      const attachments = items.flatMap(item => item.attachments)
+      if (this.put(tabId, { text, attachments }, { kind: 'queue', ids }, true) === 'put') return true
+    } catch (error) {
+      console.warn('[bridge] Could not restore queued messages', error)
+    }
+    this.notice(tabId, 'Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.')
+    return false
+  }
+
+  /** Claim, save and resolve in one synchronous host operation. A view can
+   * disconnect before the reply without losing the draft or applying it twice. */
+  resolve(tabId: string, id: string, action: unknown): 'done' | 'missing' {
+    if (action !== 'restore' && action !== 'discard') throw new Error('Unknown refusal action')
+    if (!this.kept) throw new Error('Refusal storage unavailable')
+    const saved = this.kept.saved?.(tabId, id)
+    if (saved === null) return 'missing'
+    const checked = this.claim(tabId, id)?.draft ?? saved
+    if (!checked) return 'missing'
+    if (action === 'restore') {
+      try {
+        const { text, attachments } = checked
+        if (this.put(tabId, { text: withoutBridgeContext(text), attachments }, { kind: 'refusal', ids: [id] }, true) !== 'put')
+          throw new Error('The draft changed while restoring the message')
+      } catch (error) {
+        this.kept.keep(tabId, id, checked)
+        throw error
+      }
+    }
+    this.kept.notice(tabId, { id, state: 'cancelled', rejected: true, kept: null })
+    return 'done'
+  }
+
+  observe(frame: HostFrame): void {
+    if (frame.kind !== 'event' || !Array.isArray(frame.args)) return
+    if (frame.channel === 'tab:closed') {
+      const tabId = frame.args[0]
+      if (typeof tabId !== 'string') return
+      const owner = this.tabs.get(tabId) ?? tabId
+      this.tabs.delete(tabId)
+      // Another tab may still show the same draft: its returns stay applied.
+      if ([...this.tabs.values()].includes(owner)) return
+      this.blocks.delete(owner)
+      // Clients may reuse both identifiers for another chat after closing this tab.
+      this.once.forget(owner)
+      for (const key of this.sentAt.keys()) if (JSON.parse(key)[0] === owner) this.sentAt.delete(key)
+      return
+    }
+    if (frame.channel !== 'session:submission') return
+    const [tabId, update] = frame.args as [unknown, Record<string, unknown> | undefined]
+    if (typeof tabId !== 'string' || !update || typeof update.id !== 'string' || !update.id) return
+    if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== undefined) return
+    const owner = this.owner(tabId)
+    if (this.kept?.saved?.(tabId, update.id) !== undefined || !this.once.take(owner, update.id)) return
+    const sentKey = JSON.stringify([owner, update.id])
+    const sentAt = this.sentAt.get(sentKey)
+    this.sentAt.delete(sentKey)
+    this.returning(tabId)
+    const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ??
+      { draft: { text: typeof update.text === 'string' ? update.text : '', attachments: [] }, unrestored: [] }
+    // Why it came back, said in the tab's input: the chat only drops the row,
+    // so a message put back into a tab not in view looked lost (F9).
+    const told = [typeof update.warning === 'string' ? update.warning : '',
+      checked.unrestored.length ? unrestoredNotice(checked.unrestored) : ''].filter(Boolean).join(' ')
+    if (checked.unrestored.length) this.notice(tabId, told)
+    const value = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments }
+    if (!value.text && !value.attachments.length) return
+    const batch: DraftReturn = { kind: 'refusal', ids: [update.id] }
+    let reason: string
+    try {
+      const put = this.put(tabId, value, batch, false, sentAt)
+      // No store to keep it in: it joins the draft rather than being dropped.
+      if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) {
+        if (told && !checked.unrestored.length) this.notice(tabId, told)
+        return
+      }
+      reason = put === 'keep' ? NEWER_INPUT : 'the input changed meanwhile'
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error)
+    }
+    // The input keeps what it holds (the user wrote on after sending, or
+    // together they exceed what a draft holds). The refused message is not
+    // dropped: the host keeps it whole and the views offer it back.
+    this.kept?.keep(tabId, update.id, checked.draft)
+    const refused = typeof update.warning === 'string' && update.warning ? update.warning.replace(/[^.!?]$/, '$&.') + ' ' : ''
+    const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.`
+      : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`
+    this.kept?.notice(tabId, { id: update.id, state: 'cancelled', rejected: true, cancelable: false,
+      kept: { bytes: Buffer.byteLength(value.text) },
+      warning: `${refused}The refused message (${formatBytes(Buffer.byteLength(value.text))}) was not put back into the input${why}` })
+  }
+}

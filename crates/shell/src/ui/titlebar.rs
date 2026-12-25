@@ -25,8 +25,6 @@ pub struct TitlebarState {
     pub theme_glyph: &'static str,
     /// Поповер Layout panels открыт (active-подсветка триггера).
     pub layout_popover_open: bool,
-    /// Customize-режим активен (active-подсветка gear).
-    pub customize_open: bool,
     /// Дропдаун «+» (folder/no-folder) открыт.
     pub on_toggle_sidebar: Box<dyn Fn()>,
     pub on_open_palette: Box<dyn Fn()>,
@@ -39,7 +37,7 @@ pub fn titlebar(
     state: TitlebarState,
     // `SessionTabs` при НУЛЕ сессий возвращает `null` целиком
     // (`SessionTabs.tsx:98`): ни чипов, ни «+», ни спейсера. У нас «+»
-    // висел всегда — здесь это `None` (ревью ц.35)
+    // висел всегда — здесь это `None`
     tabs: Option<AnyElement>,
     window: &Window,
     _cx: &App,
@@ -101,10 +99,10 @@ pub fn titlebar(
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_muted))
         .child(probe_area("titlebar"))
-        .child(crate::ui::titlebar_parts::left_cluster(
+        .child(crate::ui::titlebar_content::left_cluster(
             p, &state, window, toggle,
         ))
-        .child(crate::ui::titlebar_parts::tabs_slot(
+        .child(crate::ui::titlebar_content::tabs_slot(
             p, &state, window, tabs,
         ))
         .children(crate::ui::titlebar_right::search_and_actions(

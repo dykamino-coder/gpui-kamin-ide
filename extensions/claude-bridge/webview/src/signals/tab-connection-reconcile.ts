@@ -1,4 +1,4 @@
-import type { ConnectionState, TabInfo } from '../../shared/types'
+import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
 
 /** Latest connection event per tab, including events that arrive before the
  * initial listTabs response has materialised that tab in the renderer. */
@@ -6,7 +6,16 @@ const latest = new Map<string, ConnectionState>()
 /** Authorities superseded by a newer manager for this tab. A late frame from a
  * dead extension host must not take authority back after respawn. */
 const retiredAuthorities = new Map<string, Set<string>>()
+// Recently closed tabs: a late event or snapshot row for one must not bring it
+// back. Only recent closes can still have events in flight, so the memory is
+// bounded to the most recent ones (Set order is insertion order).
+export const CLOSED_TABS_REMEMBERED = 256
 const closed = new Set<string>()
+
+/** Events may precede tab:created on startup. Only reject known closed IDs. */
+export function isClosedTab(id: string): boolean {
+  return closed.has(id)
+}
 
 /** Orders asynchronous host snapshots within one mounted renderer. A response
  * from an older reconnect must not apply after a later reconnect already began. */
@@ -44,6 +53,9 @@ function fromTab(tab: TabInfo): ConnectionState {
     nextRetryAt: tab.nextRetryAt,
     retryAttempt: tab.retryAttempt,
     refusal: tab.refusal,
+    transportFailure: tab.transportFailure,
+    inputBytes: tab.inputBytes,
+    workspaceSyncFailed: tab.workspaceSyncFailed,
   }
 }
 
@@ -61,6 +73,9 @@ function withState(tab: TabInfo, state: ConnectionState): TabInfo {
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    transportFailure: state.transportFailure,
+    inputBytes: state.inputBytes,
+    workspaceSyncFailed: state.workspaceSyncFailed,
   }
 }
 
@@ -76,6 +91,9 @@ function sameState(tab: TabInfo, state: ConnectionState): boolean {
     && tab.nextRetryAt === state.nextRetryAt
     && tab.retryAttempt === state.retryAttempt
     && tab.refusal === state.refusal
+    && tab.transportFailure === state.transportFailure
+    && tab.inputBytes === state.inputBytes
+    && !tab.workspaceSyncFailed === !state.workspaceSyncFailed
 }
 
 function remember(tabId: string, candidate: ConnectionState): { state: ConnectionState; accepted: boolean } {
@@ -139,7 +157,7 @@ export function applyConnectionEvent(tabList: TabInfo[], tabId: string, state: C
 
 /** Reconcile a host tab-list snapshot with newer direct connection events. */
 export function reconcileTabSnapshot(snapshot: TabInfo[]): TabInfo[] {
-  return snapshot.filter(tab => !closed.has(tab.id)).map(reconcileTab)
+  return snapshot.map(tab => closed.has(tab.id) ? reconcileCreatedTab(tab) : reconcileTab(tab))
 }
 
 /** Keep the composer's secondary prompt-readiness gate aligned with an
@@ -199,7 +217,9 @@ export function reconcileCreatedTab(tab: TabInfo): TabInfo {
 export function forgetTabConnection(tabId: string): void {
   latest.delete(tabId)
   retiredAuthorities.delete(tabId)
+  closed.delete(tabId)
   closed.add(tabId)
+  if (closed.size > CLOSED_TABS_REMEMBERED) closed.delete(closed.values().next().value as string)
 }
 
 /** Test-only reset for module-scoped ordering state. */

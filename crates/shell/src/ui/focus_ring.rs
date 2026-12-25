@@ -2,92 +2,74 @@
 //! КЛАВИАТУРНОГО фокуса; клик мышью кольцо не показывает. Кольцо отступает
 //! внутрь элемента, чтобы overflow-клипы строк и вкладок не обрезали его.
 //!
-//! Клавиатурную модальность различает вендорный патч gpui
-//! (`Window::focus_visible`). Здесь — реестр фокус-хэндлов по строковому id:
-//! рисующие функции (`tool_btn` и т.п.) не получают ни `cx`, ни `window`,
-//! поэтому хэндлы чеканятся один раз в конце кадра (`flush`), а состояние
-//! фокуса снимается в начале (`begin_frame`).
+//! GPUI хранит lease в состоянии каждого элемента: replay кеша сохраняет
+//! его, исчезновение из кадра освобождает. Реестр не владеет lease; один
+//! дополнительный хэндл закреплён, пока отсутствующая строка держит фокус.
+//! Хэндл создаётся до layout, включая первый render кешируемой панели.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use gpui::prelude::*;
-use gpui::{App, FocusHandle, Window, div, px};
+use gpui::{App, Window, div, px};
 
+mod owner;
+mod registry;
 mod reveal;
 pub use reveal::reveal_in;
 
 #[cfg(test)]
-mod keymap_tests;
+mod leak_tests;
 #[cfg(test)]
 mod paint_tests;
 #[cfg(test)]
 mod reveal_tests;
+#[cfg(test)]
+mod scope_tests;
+#[cfg(test)]
+pub(crate) mod test_scope;
 
 /// Толщина кольца (`outline: 2px`).
 const RING: f32 = 2.0;
 /// Отступ внутрь элемента: кольцо остаётся внутри его overflow-клипа.
 const OFFSET: f32 = 2.0;
 
-static HANDLES: LazyLock<Mutex<HashMap<String, FocusHandle>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-/// id, которые запросили в этом кадре, но хэндла ещё нет.
-static PENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
-/// Кадровый снимок: (клавиатурная модальность, id сфокусированного элемента).
-static FRAME: LazyLock<Mutex<(bool, Option<String>)>> = LazyLock::new(|| Mutex::new((false, None)));
+/// Кадр: клавиатурная модальность, id фокуса и длительность begin_frame в ns.
+type Frame = (bool, Option<String>, Option<u64>);
+static FRAME: LazyLock<Mutex<Frame>> = LazyLock::new(|| Mutex::new((false, None, None)));
 
-/// Снять состояние фокуса на кадр. Вызывать в начале `RootView::render`.
-pub fn begin_frame(window: &Window) {
+/// Начать рендер корня и снять состояние фокуса на кадр. Вызывать в начале
+/// `RootView::render`.
+pub fn begin_frame(window: &Window, cx: &App) {
+    #[cfg(test)]
+    test_scope::assert_isolated();
+    #[cfg(feature = "probe")]
+    let started = std::time::Instant::now();
     let visible = window.focus_visible();
-    let focused = HANDLES
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(_, h)| h.is_focused(window))
-        .map(|(k, _)| k.clone());
+    let focused = registry::focused(window, cx);
     let mut frame = FRAME.lock().unwrap();
     if frame.1 != focused {
         reveal::focus_changed(visible, focused.as_deref());
     }
-    *frame = (visible, focused);
-}
-
-/// Отчеканить хэндлы, запрошенные за кадр. Возвращает true, если появились
-/// новые — тогда нужен ещё один кадр, чтобы элементы их подхватили.
-pub fn flush(cx: &mut App) -> bool {
-    let pending: Vec<String> = PENDING.lock().unwrap().drain().collect();
-    if pending.is_empty() {
-        return false;
+    frame.0 = visible;
+    frame.1 = focused;
+    #[cfg(feature = "probe")]
+    {
+        frame.2 = Some(started.elapsed().as_nanos().min(u64::MAX as u128) as u64);
     }
-    let mut handles = HANDLES.lock().unwrap();
-    for id in pending {
-        // `.tab_index()` элемента применяется только к автоматически
-        // созданному хэндлу (`div.rs:1584-1598`); свой помечаем сами, иначе
-        // он попадает в `tab_stops` как НЕ-остановка и Tab его пропускает
-        handles
-            .entry(id)
-            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true));
-    }
-    true
 }
 
 /// Сделать элемент фокусируемым (tab-стоп) и надеть кольцо, когда фокус
 /// пришёл с клавиатуры. `radius` — скругление самого элемента; у внутреннего
 /// кольца радиус уменьшается на величину отступа.
-pub fn focusable<E>(el: E, id: &str, radius: f32, accent: gpui::Rgba) -> E
+pub fn focusable<E>(el: E, id: &str, radius: f32, accent: gpui::Rgba) -> owner::Owner<E>
 where
-    E: gpui::InteractiveElement + ParentElement + Styled,
+    E: gpui::Element + gpui::InteractiveElement + ParentElement + Styled,
 {
-    let handle = HANDLES.lock().unwrap().get(id).cloned();
-    let Some(handle) = handle else {
-        PENDING.lock().unwrap().insert(id.to_string());
-        return el;
-    };
+    let el = owner::Owner::new(el, id);
     let (visible, focused) = {
         let f = FRAME.lock().unwrap();
         (f.0, f.1.clone())
     };
-    let el = el.track_focus(&handle);
     if !(visible && focused.as_deref() == Some(id)) {
         return el;
     }
@@ -112,43 +94,67 @@ pub fn focused_id() -> Option<String> {
     FRAME.lock().unwrap().1.clone()
 }
 
-/// Сфокусировать элемент по id (если хэндл уже отчеканен). Нужно там, где
-/// оригинал ставит `autoFocus`/`ref.focus()` — например кнопке Confirm
-/// модалки (`ConfirmModal.tsx:46-56`).
-pub fn focus_id(id: &str, window: &mut Window, cx: &mut App) -> bool {
-    let handle = HANDLES.lock().unwrap().get(id).cloned();
-    match handle {
-        Some(h) => {
-            window.focus(&h, cx);
-            true
-        }
-        None => {
-            // Хэндла ещё нет — попросим отчеканить на следующем кадре
-            PENDING.lock().unwrap().insert(id.to_string());
-            false
-        }
-    }
+/// Хэндл живого элемента для подписки на фокус его поддерева.
+pub(crate) fn handle(id: &str) -> Option<gpui::FocusHandle> {
+    registry::lookup(id)
 }
 
-/// Снимок для probe: (клавиатурная модальность, id в фокусе, все tab-стопы).
+/// Актуальный фокус на момент нажатия, включая переход Tab между кадрами.
+pub(crate) fn is_focused(id: &str, window: &Window) -> bool {
+    registry::lookup(id).is_some_and(|h| h.is_focused(window))
+}
+
+/// Сфокусировать элемент по id. Нужно там, где оригинал ставит
+/// `autoFocus`/`ref.focus()` — например кнопке Confirm модалки
+/// (`ConfirmModal.tsx:46-56`) — и для возврата фокуса. Элемента нет на
+/// экране — фокус ждёт его на закреплённом хэндле, элемент подхватит его,
+/// когда будет нарисован. Всегда `true`.
+pub fn focus_id(id: &str, window: &mut Window, cx: &mut App) -> bool {
+    match registry::lookup(id) {
+        Some(h) => window.focus(&h, cx),
+        None => registry::focus_new(id, window, cx),
+    }
+    true
+}
+
+/// Снимок для probe: (клавиатурная модальность, id в фокусе, все живые
+/// tab-стопы).
 pub fn debug_state() -> (bool, Option<String>, Vec<String>) {
     let f = FRAME.lock().unwrap();
-    let mut ids: Vec<String> = HANDLES.lock().unwrap().keys().cloned().collect();
-    ids.sort();
-    (f.0, f.1.clone(), ids)
+    (f.0, f.1.clone(), registry::ids())
+}
+
+/// Счётчики для probe и тестов: (живые хэндлы, записи, осмотренные
+/// последним `begin_frame`).
+pub fn debug_counts() -> (usize, usize) {
+    registry::counts()
+}
+
+/// Длительность последнего begin_frame; до первого кадра измерения нет.
+#[cfg(feature = "probe")]
+pub(crate) fn begin_frame_ns() -> Option<u64> {
+    FRAME.lock().ok()?.2
+}
+
+/// Сбросить реестр между тестами (статики общие для потоков теста).
+#[cfg(test)]
+pub(crate) fn reset_for_tests() {
+    registry::reset();
+    *FRAME.lock().unwrap() = (false, None, None);
+    reveal::focus_changed(false, None);
 }
 
 /// Тот же `focusable`, но методом — чтобы вешать кольцо ВНУТРИ цепочки
 /// builder-а, не разрывая её на биндинги.
 pub trait FocusRing: Sized {
-    fn focus_ring(self, id: &str, radius: f32, accent: gpui::Rgba) -> Self;
+    fn focus_ring(self, id: &str, radius: f32, accent: gpui::Rgba) -> owner::Owner<Self>;
 }
 
 impl<E> FocusRing for E
 where
-    E: gpui::InteractiveElement + ParentElement + Styled,
+    E: gpui::Element + gpui::InteractiveElement + ParentElement + Styled,
 {
-    fn focus_ring(self, id: &str, radius: f32, accent: gpui::Rgba) -> Self {
+    fn focus_ring(self, id: &str, radius: f32, accent: gpui::Rgba) -> owner::Owner<Self> {
         focusable(self, id, radius, accent)
     }
 }

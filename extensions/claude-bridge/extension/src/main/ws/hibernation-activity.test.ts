@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { handleServerMessage, type HandlerCtx } from './handle-server-message'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/tab-frame-host'
+import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 
 /** Idle hibernation: the server reports a chat as asleep / waking / awake on
  *  the activity frame. The webview needs the state (it shows the wake and warms
@@ -37,6 +38,15 @@ describe('hibernation state on session:activity', () => {
         args: ['tab-1', expect.objectContaining({ hibernation, isWorking: hibernation === 'waking', hookDriven: true })],
       },
     ])
+    expect(ctx.trackActivityForIdle).not.toHaveBeenCalled()
+    expect(ctx.notifyActivity).not.toHaveBeenCalled()
+  })
+
+  it('forwards a waiting-only notification without inventing an idle edge', () => {
+    const { ctx, sent } = ctxWithSpy()
+    handleServerMessage({ type: 'session:activity', sessionId: 's-1', hookDriven: true, waiting: true } as never, ctx)
+    expect(sent[0]!.args[1]).toMatchObject({ waiting: true })
+    expect(sent[0]!.args[1]).not.toHaveProperty('isWorking')
     expect(ctx.trackActivityForIdle).not.toHaveBeenCalled()
     expect(ctx.notifyActivity).not.toHaveBeenCalled()
   })

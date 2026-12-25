@@ -1,0 +1,34 @@
+{
+  "name": "@kamin/bridge-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Client core of the Kamin Bridge session protocol: transport, session start, send, receipts and reconnect. Portable session policies and transport, with Node transcript storage behind host ports.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "default": "./dist/http.js"
+    },
+    "./composer": {
+      "types": "./dist/composer.d.ts",
+      "default": "./dist/composer.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./transcript": {
+      "types": "./dist/transcript.d.ts",
+      "default": "./dist/transcript.js"
+    }
+  },
+  "files": ["dist", "README.md"],
+  "dependencies": {
+    "@kamin/bridge-submissions": "0.0.0"
+  }
+}

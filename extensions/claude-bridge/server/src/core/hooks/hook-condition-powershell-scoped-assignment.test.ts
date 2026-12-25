@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 // Native Windows CLI 2.1.322 results from an isolated local-API fixture.
 // Assignment operators and scoped/braced variables are outside the RHS

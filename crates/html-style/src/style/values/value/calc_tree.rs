@@ -13,8 +13,10 @@
 //! (`CSSMathExpressionNode` -> `CalculationExpressionNode`) and Gecko
 //! (`GenericCalcNode`) do the same: only percentages survive the computed value.
 //!
-//! Percentages inside a tree are not accepted yet: only layout knows their
-//! basis, so such a value is still dropped.
+//! A percentage leaf stays in the tree until used-value time (§10.10: a
+//! percentage that cannot be resolved keeps the tree): a consumer that knows
+//! the basis folds it (`LenCx::px`, `Sum::fold_percent`), layout evaluates the
+//! tree with the basis of the box (`Len::math_evaluator`).
 
 use super::calc::{Calc, Val};
 use super::calc_expression::Node;
@@ -22,6 +24,9 @@ use super::calc_function::Arguments;
 use super::{Len, Sum};
 use crate::values::ValueCx;
 use std::hash::{Hash, Hasher};
+
+mod math_expr;
+pub use math_expr::MathExpr;
 
 /// Handle of a math function tree (`Len::Math`) in the document arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -32,7 +37,7 @@ pub struct MathId(crate::values::ArenaKey);
 pub struct MathTree(Node);
 
 /// Parses a value `eval_calc` could not fold, as a type-checked tree.
-/// `None`: the value is invalid or holds a percentage (only layout has its basis).
+/// `None`: the value is invalid.
 pub(super) fn deferred(raw: &str, vcx: ValueCx<'_>) -> Option<Len> {
     let mut calc = Calc::new(raw);
     calc.recording = Some(Vec::new());
@@ -42,7 +47,7 @@ pub(super) fn deferred(raw: &str, vcx: ValueCx<'_>) -> Option<Len> {
     }
     let mut nodes = calc.recording?;
     let node = nodes.pop()?;
-    if !nodes.is_empty() || node.any_leaf(&|s| s.has_percentage || s.pct != 0.0) {
+    if !nodes.is_empty() {
         return None;
     }
     Some(finish(node.simplified(), vcx))
@@ -177,38 +182,32 @@ impl Len {
     pub fn math_any(self, vcx: ValueCx<'_>, f: impl Fn(&Sum) -> bool) -> bool {
         matches!(self, Len::Math(id) if load(id, vcx).is_some_and(|n| n.any_leaf(&f)))
     }
-}
 
-impl Sum {
-    /// Folds font-relative terms into pixels by the `em` size and glyph metrics.
-    /// `false`: there were no font-relative terms.
-    pub fn fold_font(&mut self, em: f32, glyphs: impl FnOnce() -> [f32; 4]) -> bool {
-        if self.em == 0.0 && self.ch == 0.0 && self.ex == 0.0 && self.ic == 0.0 && self.cap == 0.0 {
-            return false;
+    /// A tree with a percentage leaf as a function of the percentage basis
+    /// for layout, which knows the basis only at used-value time; `fold`
+    /// substitutes the other bases into the leaves first (font units of a
+    /// node outside inheritance). Equal trees are equal expressions
+    /// (`MathExpr::same`). `None`: not a tree, or no percentage in it.
+    pub fn math_evaluator(
+        self,
+        vcx: ValueCx<'_>,
+        mut fold: impl FnMut(&mut Sum) -> bool,
+    ) -> Option<MathExpr> {
+        let Len::Math(id) = self else {
+            return None;
+        };
+        let mut node = load(id, vcx)?;
+        if !node.any_leaf(&|s| s.has_percentage || s.pct != 0.0) {
+            return None;
         }
-        let [cap, ch, ex, ic] =
-            if self.ch != 0.0 || self.ex != 0.0 || self.ic != 0.0 || self.cap != 0.0 {
-                glyphs()
-            } else {
-                [0.0; 4]
-            };
-        self.px += self.em * em + self.ch * ch + self.ex * ex + self.ic * ic + self.cap * cap;
-        self.em = 0.0;
-        self.ch = 0.0;
-        self.ex = 0.0;
-        self.ic = 0.0;
-        self.cap = 0.0;
-        true
-    }
-
-    /// Folds the `lh` term by the line height; `false`: there was none.
-    pub fn fold_line(&mut self, line: f32) -> bool {
-        if self.lh == 0.0 {
-            return false;
-        }
-        self.px += self.lh * line;
-        self.lh = 0.0;
-        true
+        node.map_leaves(&mut fold);
+        let node = node.simplified();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        node.hash_into(&mut h);
+        Some(MathExpr {
+            node,
+            hash: h.finish(),
+        })
     }
 }
 

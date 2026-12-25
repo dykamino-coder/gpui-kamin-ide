@@ -2,7 +2,7 @@
 //! хост парсит JSON (`kamin:iconTheme:load`, iconPath уже АБСОЛЮТНЫЕ) —
 //! резолв имя→иконка здесь, SVG читается gpui напрямую с диска (data-URL
 //! канал хоста не нужен). fontCharacter-дефиниции — известный гэп (как в
-//! оригинале, plan/25): такие темы дают фолбэк на Catppuccin.
+//! оригинале): такие темы дают фолбэк на Catppuccin.
 
 pub mod img;
 pub mod lang;

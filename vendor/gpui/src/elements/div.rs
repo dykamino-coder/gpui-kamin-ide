@@ -1836,6 +1836,7 @@ pub fn div() -> Div {
         layout_observer: None,
         child_painter: None,
         paint_metadata: None,
+        far_cull: None,
     }
 }
 
@@ -1850,7 +1851,20 @@ pub struct Div {
     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
     // KaminIDE patch: layout inputs must observe this node, not a wrapper box.
     layout_observer: Option<Box<dyn LayoutObserver>>,
+    // KaminIDE patch: the subtree may be skipped far from the window (`Window::far_subtree`).
+    far_cull: Option<FarCull>,
 }
+
+/// KaminIDE patch: the owner of a subtree that may be skipped far from the
+/// window, given the subtree's window rect and layout node from layout; it
+/// keeps what the skipped prepaint would have published (the subtree's
+/// scrollable overflow, for instance) and returns what the skipped paint
+/// does instead, or `None` when the subtree is drawn.
+pub type FarCull = Box<dyn FnOnce(Bounds<Pixels>, LayoutId, &mut Window) -> Option<FarPaint>>;
+
+/// KaminIDE patch: run at the paint of a subtree skipped far from the window:
+/// only a painted frame learns which boxes it left out, not a probe's prepaint.
+pub type FarPaint = Box<dyn FnOnce(&mut Window)>;
 
 /// KaminIDE patch: observes a box's layout lifecycle without adding a node.
 /// The request phase records identity; prepaint sees the completed layout.
@@ -1883,6 +1897,24 @@ impl Div {
         self
     }
 
+    /// KaminIDE patch: the box records a hit entry that names `key` (not 0)
+    /// in the current key space when it paints (`Window::record_hit`), with
+    /// the cursor it asks for: a host finds the box under a point with
+    /// `Window::element_at`, without a hitbox per box. The entry is replayed
+    /// with the box's paint.
+    pub fn hit_key(mut self, key: u64, cursor: Option<crate::CursorStyle>) -> Self {
+        self.interactivity.hit_key = key;
+        self.interactivity.hit_cursor = cursor;
+        self
+    }
+
+    /// KaminIDE patch: the box is the root of its key space (the root
+    /// element): its entry lies under the bottom layer (`Window::record_hit`).
+    pub fn hit_root(mut self) -> Self {
+        self.interactivity.hit_root = true;
+        self
+    }
+
     /// KaminIDE patch: name the values the box's own paint binds in a scene
     /// layer (`LayerHandle::set_background`) by `owner`; 0 for none.
     pub fn paint_owner(mut self, owner: u32) -> Self {
@@ -1901,6 +1933,14 @@ impl Div {
     /// Layout, prepaint and event registration keep their original order.
     pub fn paint_children_with(mut self, painter: crate::ChildPainter) -> Self {
         self.child_painter = Some(painter);
+        self
+    }
+
+    /// KaminIDE patch: skip the prepaint and paint of this subtree when its
+    /// layout overflow lies far from the window and cull agrees
+    /// (Window::far_subtree); its rect is offered to the open ink sinks.
+    pub fn cull_far(mut self, cull: FarCull) -> Self {
+        self.far_cull = Some(cull);
         self
     }
 
@@ -1954,6 +1994,8 @@ pub struct DivFrameState {
     /// bounds (set in prepaint) for device-pixel snapping of CSS borders.
     layout_id: Option<LayoutId>,
     exact_bounds: Option<Bounds<Pixels>>,
+    /// KaminIDE patch: the window rect of a subtree skipped far from the window.
+    far: Option<(Bounds<Pixels>, Option<FarPaint>)>,
 }
 
 /// Interactivity state displayed an manipulated in the inspector.
@@ -2083,6 +2125,7 @@ impl Element for Div {
                 child_layout_ids,
                 layout_id: Some(layout_id),
                 exact_bounds: None,
+                far: None,
             },
         )
     }
@@ -2101,6 +2144,16 @@ impl Element for Div {
         if let Some(observer) = &mut self.layout_observer
             && !observer.prepaint(window)
         {
+            return None;
+        }
+        // KaminIDE patch: a subtree far from the window is not drawn.
+        request_layout.far = None;
+        if let Some(cull) = self.far_cull.take()
+            && let Some(id) = request_layout.layout_id
+            && let Some(far) = window.far_subtree(id, bounds)
+            && let Some(paint) = cull(far, id, window)
+        {
+            request_layout.far = Some((far, Some(paint)));
             return None;
         }
         let image_cache = self
@@ -2238,6 +2291,14 @@ impl Element for Div {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // KaminIDE patch: a skipped subtree's rect is the ink it paints for records.
+        if let Some((far, paint)) = request_layout.far.as_mut() {
+            window.offer_ink(*far);
+            if let Some(paint) = paint.take() {
+                paint(window);
+            }
+            return;
+        }
         let image_cache = self
             .image_cache
             .as_mut()
@@ -2341,6 +2402,10 @@ pub struct Interactivity {
     /// KaminIDE patch: the owner the box's own paint binds its values to
     /// (`Window::with_paint_owner`); 0 for none.
     pub(crate) paint_owner: u32,
+    /// KaminIDE patch: the key its hit entry names (`Div::hit_key`); 0 for none.
+    pub(crate) hit_key: u64,
+    pub(crate) hit_cursor: Option<crate::CursorStyle>,
+    pub(crate) hit_root: bool,
     pub(super) box_run: crate::scene::BoxContents,
     /// The element ID of the element. In id is required to support a stateful subset of the interactivity such as on_click.
     pub element_id: Option<ElementId>,
@@ -2392,6 +2457,9 @@ impl Default for Interactivity {
         Self {
             box_painter: None,
             paint_owner: 0,
+            hit_key: 0,
+            hit_cursor: None,
+            hit_root: false,
             box_run: crate::scene::BoxContents::Own,
             element_id: None,
             active: None,
@@ -2840,12 +2908,25 @@ impl Interactivity {
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
+            let read = *scroll_offset;
 
-            scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
+            // KaminIDE patch: a range its host measures only after this
+            // prepaint (`ScrollHandle::measure_range_after_prepaint`) is not
+            // known yet: the offset asked for stays, and the host clamps it.
+            let host_range = tracked_scroll_handle.as_deref().is_some_and(|state| state.host_range);
+            if !host_range {
+                *scroll_offset = clamped_offset(*scroll_offset, scroll_max);
+            }
             if scroll_to_bottom {
                 scroll_offset.y = -scroll_max.y;
-            } else {
-                scroll_offset.y = scroll_offset.y.clamp(-scroll_max.y, px(0.));
+            }
+            // KaminIDE patch: DevTools `why` names a prepaint that moved a
+            // scroll offset its layout read (the record then cannot replay).
+            if *scroll_offset != read {
+                let node = self.tracked_scroll_handle.as_ref().map(crate::ScrollNodeId::of);
+                note_clamped(node, read, *scroll_offset, || {
+                    format!("max {scroll_max:?} content {:?} bounds {bounds:?} to bottom {scroll_to_bottom}", self.content_size)
+                });
             }
 
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
@@ -2854,7 +2935,9 @@ impl Interactivity {
                 scroll_handle_state.bounds = bounds;
             }
 
-            *scroll_offset
+            // KaminIDE patch: the children move by the translation the frame
+            // paints, whole device pixels; the position stays exact.
+            ScrollHandle::painted(*scroll_offset, scroll_max, window.scale_factor())
         } else {
             Point::default()
         }
@@ -3252,7 +3335,7 @@ impl Interactivity {
                     let was_hovered = hover_state.borrow().element;
                     if phase == DispatchPhase::Capture && hovered != was_hovered {
                         hover_state.borrow_mut().element = hovered;
-                        cx.notify(current_view);
+                        window.notify_hover(current_view, cx);
                     }
                 });
             }
@@ -3274,7 +3357,7 @@ impl Interactivity {
                     if phase == DispatchPhase::Capture && group_hovered != was_group_hovered {
                         if let Some(hover_state) = &hover_state {
                             hover_state.borrow_mut().group = group_hovered;
-                            cx.notify(current_view);
+                            window.notify_hover(current_view, cx);
                         }
                     }
                 });
@@ -3710,6 +3793,11 @@ impl Interactivity {
         // whether this paint showed it (`compute_style`).
         let hovered = self.rare().is_some_and(|rare| rare.hover_style.is_some());
         window.run_hover = hitbox.filter(|_| hovered).map(|h| (h.id, window.hover_shown(h.id, cx)));
+        // KaminIDE patch: where the box lies, before its own commands.
+        if self.hit_key != 0 {
+            let radii = style.corner_radii.to_pixels(window.rem_size()).clamp_radii_for_quad_size(bounds.size);
+            window.record_hit(self.hit_key, bounds, radii, self.hit_cursor, self.hit_root);
+        }
         window.with_run(self.paint_owner, bounds, painter, |window| {
             style.paint_box_with(bounds, self.box_painter.as_ref(), window, cx)
         });
@@ -4676,6 +4764,23 @@ struct ScrollHandleState {
     scroll_to_bottom: bool,
     overflow: Point<Overflow>,
     active_item: Option<ScrollActiveItem>,
+    // KaminIDE patch: its host measures the range after the prepaint
+    // (`measure_range_after_prepaint`).
+    host_range: bool,
+}
+
+/// KaminIDE patch: `offset` inside the scroll range up to `max`.
+fn clamped_offset(offset: Point<Pixels>, max: Point<Pixels>) -> Point<Pixels> {
+    point(offset.x.clamp(-max.x, px(0.)), offset.y.clamp(-max.y, px(0.)))
+}
+
+/// KaminIDE patch: DevTools `why` (`scroll.clamped`): a clamp moved the
+/// offset of `node` from `read` to `now`; `why` tells by what range.
+#[track_caller]
+fn note_clamped(node: Option<crate::ScrollNodeId>, read: Point<Pixels>, now: Point<Pixels>, why: impl FnOnce() -> String) {
+    crate::dirty_sources::trace::push_with("scroll.clamped", core::panic::Location::caller(), || {
+        format!("node {node:?} offset {read:?} -> {now:?}: {}", why())
+    });
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -4721,6 +4826,40 @@ impl ScrollHandle {
         *self.0.borrow().offset.borrow()
     }
 
+    /// KaminIDE patch: the scroll translation a frame paints for this handle
+    /// at device `scale` (`Self::painted`).
+    pub fn painted_offset(&self, scale: f32) -> Point<Pixels> {
+        let state = self.0.borrow();
+        let offset = *state.offset.borrow();
+        Self::painted(offset, state.max_offset, scale)
+    }
+
+    /// KaminIDE patch: the scroll offset `offset` (within `0..=max` up and
+    /// left) aligned to whole device pixels at `scale`. The scroll position
+    /// itself stays exact (CSSOM View §6 fractional positions; sub-pixel input
+    /// adds up), but the translation a frame paints moves by whole device
+    /// pixels only, so the frame at any offset is the frame at 0 moved pixel
+    /// for pixel: no box edge, ring or glyph lands between the pixels it snaps
+    /// to on its own. cc snaps a scroll translation the same way in screen
+    /// space (`TransformTree::UpdateSnapping`); Gecko aligns the position.
+    /// An end of the range between two device pixels stays where it is.
+    pub fn painted(offset: Point<Pixels>, max: Point<Pixels>, scale: f32) -> Point<Pixels> {
+        if scale.is_nan() || scale <= 0.0 {
+            return offset;
+        }
+        let align = |v: Pixels, max: Pixels| {
+            let (exact, lo) = (v.0 * scale, -max.0.max(0.0) * scale);
+            let mut d = exact.round();
+            // Toward the inside of the range rather than past its end (an
+            // offset outside a range not measured yet is left to the clamp).
+            if d < lo && exact >= lo {
+                d = lo.ceil();
+            }
+            if d == exact { v } else { px(d / scale) }
+        };
+        point(align(offset.x, max.x), align(offset.y, max.y))
+    }
+
     pub(crate) fn has_pending_scroll(&self) -> bool {
         let state = self.0.borrow();
         state.scroll_to_bottom || state.active_item.is_some()
@@ -4764,10 +4903,44 @@ impl ScrollHandle {
             .max(&Default::default());
         let offset = *state.offset.borrow();
         if offset.x < -range.x || offset.y < -range.y {
+            // The range a host measured after the prepaint is known now: the
+            // offset its prepaint kept takes it (`measure_range_after_prepaint`).
+            if state.host_range {
+                let now = clamped_offset(offset, range);
+                *state.offset.borrow_mut() = now;
+                note_clamped(Some(crate::ScrollNodeId::of(self)), offset, now, || format!("measured range {range:?}"));
+            }
             return false;
         }
         state.child_bounds = items;
         state.max_offset = range;
+        true
+    }
+
+    /// KaminIDE patch: the host of this scroller measures its range only
+    /// after the prepaint (`host`): a proxy child sized from what the content
+    /// measured before (`resize_item`). Its prepaint then keeps the offset
+    /// asked for instead of clamping it to a range not measured yet, as CSSOM
+    /// View clamps a scroll position to the scrolling area layout gives (a
+    /// document opened at a restored or fragment offset shows there at once),
+    /// and the host clamps it once measured (`resize_item`, `clamp_to_range`).
+    pub fn measure_range_after_prepaint(&self, host: bool) {
+        self.0.borrow_mut().host_range = host;
+    }
+
+    /// KaminIDE patch: clamp the offset to the range the last prepaint or
+    /// `resize_item` recorded; true when it moved (a layout must place the
+    /// content there).
+    #[track_caller]
+    pub fn clamp_to_range(&self) -> bool {
+        let state = self.0.borrow();
+        let (read, max) = (*state.offset.borrow(), state.max_offset);
+        let now = clamped_offset(read, max);
+        if now == read {
+            return false;
+        }
+        *state.offset.borrow_mut() = now;
+        note_clamped(Some(crate::ScrollNodeId::of(self)), read, now, || format!("range {max:?}"));
         true
     }
 
@@ -4967,6 +5140,23 @@ mod tests {
             std::mem::size_of::<InteractivityListeners>()
                 >= 18 * std::mem::size_of::<Vec<()>>()
         );
+    }
+
+    #[test]
+    fn a_painted_scroll_offset_is_whole_device_pixels_within_the_range() {
+        let p = |y: f32, max: f32, s: f32| {
+            ScrollHandle::painted(point(px(0.), px(y)), point(px(0.), px(max)), s).y.0 * s
+        };
+        let whole = |d: f32| (d - d.round()).abs() < 1e-4;
+        // 53 CSS px at 1.25 are 66.25 device px: the frame moves by 66.
+        assert!((p(-53.0, 500.0, 1.25) + 66.0).abs() < 1e-4);
+        assert_eq!(p(-53.0, 500.0, 1.0), -53.0);
+        assert!((p(-10.3, 500.0, 1.5) + 15.0).abs() < 1e-4);
+        // The end of the range between two device pixels: inside it, not past.
+        let end = p(-100.5, 100.5, 1.25);
+        assert!(whole(end) && end >= -100.5 * 1.25, "{end}");
+        // An offset outside a range not measured yet is left to the clamp.
+        assert!((p(-40.4, 0.0, 1.25) + 51.0).abs() < 1e-4);
     }
 
     struct GroupHoverTestView {
@@ -6173,6 +6363,75 @@ mod tests {
         scroll_handle.set_offset(point(px(0.), -resized.y));
         assert!(!scroll_handle.resize_item(0, size(px(10.), px(60.))));
         assert_eq!(scroll_handle.max_offset(), resized, "unchanged");
+    }
+
+    /// KaminIDE patch: a scroller whose host measures the range after the
+    /// prepaint keeps the offset asked for past the range of its proxy; the
+    /// measured range clamps it, and the DevTools `why` journal names the
+    /// clamp (`scroll.clamped`), as it names a prepaint's clamp otherwise.
+    #[gpui::test]
+    fn a_host_measured_range_clamps_the_offset_once_measured(cx: &mut TestAppContext) {
+        use crate::dirty_sources::trace;
+        struct Proxy(ScrollHandle);
+
+        impl Render for Proxy {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(
+                    div()
+                        .id("container")
+                        .h(px(50.))
+                        .w(px(100.))
+                        .py(px(4.))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.0)
+                        .child(div().absolute().w(px(10.)).h(px(80.)))
+                        .child(div().w_full().h(px(20.))),
+                )
+            }
+        }
+
+        let _reader = trace::Trace::start();
+        let handle = ScrollHandle::new();
+        let window: AnyWindowHandle = cx.add_window({
+            let handle = handle.clone();
+            move |_, _| Proxy(handle)
+        })
+        .into();
+        let draw = |cx: &mut TestAppContext| {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            })
+            .unwrap()
+        };
+        let node = format!("{:?}", Some(crate::ScrollNodeId::of(&handle)));
+        let clamps = |site: &str| {
+            let (events, _) = trace::take();
+            let clamp = |e: &&trace::Event| e.kind == "scroll.clamped" && e.detail.contains(&node) && e.detail.contains(site);
+            events.iter().filter(clamp).count()
+        };
+        handle.measure_range_after_prepaint(true);
+        handle.set_offset(point(px(0.), px(-100.)));
+        draw(cx);
+        assert_eq!(handle.offset().y, px(-100.), "the prepaint clamped to the proxy's range");
+        assert_eq!(handle.max_offset().y, px(38.));
+        assert_eq!(clamps("-100"), 0, "a clamp was noted");
+        // The host measures 130px: the offset takes the end of that range.
+        assert!(!handle.resize_item(0, size(px(10.), px(130.))));
+        assert_eq!(handle.offset().y, px(-88.));
+        assert_eq!(clamps("measured range"), 1, "the measured clamp is not noted");
+        // Unchanged content: the recorded range clamps it.
+        handle.set_offset(point(px(0.), px(-100.)));
+        assert!(handle.clamp_to_range());
+        assert_eq!(handle.offset().y, px(-38.));
+        assert!(!handle.clamp_to_range(), "within the range");
+        assert_eq!(clamps("range"), 1);
+        // Without a host the prepaint clamps, and says so.
+        handle.measure_range_after_prepaint(false);
+        handle.set_offset(point(px(0.), px(-100.)));
+        draw(cx);
+        assert_eq!(handle.offset().y, px(-38.));
+        assert_eq!(clamps("content"), 1, "the prepaint's clamp is not noted");
     }
 
     struct ContentSizedGrid;

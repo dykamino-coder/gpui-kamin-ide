@@ -21,15 +21,15 @@ function remember(tree: AgentTreeState, id: string, update: FollowUp): void {
   map.set(id, { ...map.get(id), ...update })
   while (map.size > MAX_FOLLOW_UPS) map.delete(map.keys().next().value!)
 }
-/** Never guess between same-name members; mailbox identity takes precedence. */
-export function findTeammate(tree: AgentTreeState, recipient: string): AgentInfo | undefined {
+/** null means ambiguous, undefined means no known sender. */
+export function findTeammate(tree: AgentTreeState, recipient: string): AgentInfo | null | undefined {
   const exact = tree.agentIdToAgent.get(recipient)
   if (exact) return exact
   const candidates = new Set<AgentInfo>(tree.agentIdToAgent.values())
   for (const agent of tree.standaloneAgents.values()) candidates.add(agent)
   for (const team of tree.teams.values()) for (const agent of team.agents.values()) candidates.add(agent)
   const matches = [...candidates].filter(a => a.name === recipient || a.inputName === recipient)
-  return matches.length === 1 ? matches[0] : undefined
+  return matches.length > 1 ? null : matches[0]
 }
 export function inheritTeammateCycle(prior: AgentInfo, next: AgentInfo): void {
   const cycle = cycles.get(prior)

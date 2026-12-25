@@ -1,11 +1,100 @@
 import { z } from 'zod'
+import { ADMIN_ENGINES } from '../engine/engines'
+import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 
 export const str = z.string()
 export const num = z.number()
 export const bool = z.boolean()
 export const nullableString = str.nullable()
-// Values arrive through JSON.parse (or Response.json), so {} is precisely the
-// JSON-valued extension contract, without recursive local $refs in OpenAPI.
+export { networkCustomSnapshot, networkSnapshot } from './network-schemas'
+export const dashboardEngineId = z.enum(ADMIN_ENGINES.map((engine) => engine.id))
+const engineTimes = z.object({
+  auth: str,
+  quotas: str,
+  settings: str,
+  statistics: str,
+  models: str,
+  defaultModel: str,
+  cli: str,
+  network: str,
+})
+const engineIdentity = z.object({
+  email: nullableString,
+  plan: nullableString,
+  tokenExpiresAt: nullableString.optional(),
+  signInExpiresAt: nullableString.optional(),
+})
+const engineSnapshot = engineIdentity.extend({
+  state: z.enum(['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable']).optional(),
+  usageAllowed: bool.nullable().optional(),
+  credits: z.object({ hasCredits: bool, unlimited: bool, balance: nullableString }).nullable().optional(),
+  reached: z.array(z.object({ scope: str, reason: str })).optional(),
+  notReported: z.array(z.object({ id: str, label: str, cli: str, detail: str })).optional(),
+  windows: z.array(
+    z.object({
+      id: str,
+      label: str,
+      scope: str,
+      usedPercent: num,
+      resetsAt: nullableString,
+      resetText: nullableString.optional(),
+      stale: bool.optional(),
+    }),
+  ),
+  observedAt: nullableString,
+  errors: z.array(str),
+})
+export const dashboardEngine = z.object({
+  id: dashboardEngineId,
+  displayName: str,
+  color: str,
+  icon: z.object({ paths: z.array(str) }),
+  console: z.object({
+    title: str,
+    commands: z.array(
+      z.intersection(
+        z.object({ label: str, icon: str, notice: str.optional() }),
+        z.union([z.object({ launch: str }), z.object({ account: z.enum(['login', 'logout']) })]),
+      ),
+    ),
+  }),
+  loginCommand: nullableString,
+  accountSource: z.literal('dashboard-account').nullable(),
+  runnable: bool,
+  enabled: bool,
+  observedAt: engineTimes,
+  capabilities: z.object({
+    login: z.enum(['terminal', 'device-code', 'pending']),
+    models: z.enum(['history', 'catalog', 'pending']),
+    quotas: z.enum(['available', 'pending']),
+    usage: z.enum(['available', 'pending']),
+    settings: z.enum(['shared', 'pending']),
+    cliUpdate: z.literal(false),
+    hooks: z.literal(false),
+    plugins: z.literal(false),
+    permissions: z.literal(false),
+  }),
+  cli: z.object({ available: bool, version: nullableString, reason: nullableString, observedAt: str.optional() }),
+  account: z.object({ loggedIn: bool.nullable(), error: nullableString }),
+  details: z
+    .object({
+      models: num.optional(),
+      defaultModel: str.optional(),
+      accountSnapshot: engineSnapshot.optional(),
+      authSnapshot: engineIdentity.optional(),
+      quotaSnapshot: engineSnapshot.optional(),
+      observedAt: engineTimes.partial().optional(),
+      quotas: z
+        .array(z.object({ label: str, description: str.optional(), remaining: num, limit: num, unit: str }))
+        .optional(),
+      quotasAt: str.optional(),
+      usage: z.object({ inputTokens: num, outputTokens: num }).optional(),
+      statisticsError: str.optional(),
+      network: z.object({ proxy: bool, tlsVerify: bool.optional() }).optional(),
+    })
+    .optional(),
+}) satisfies z.ZodType<DashboardEngine>
+// Values arrive through JSON.parse, so {} is the JSON-valued extension contract (no recursive $refs in OpenAPI).
 export const json = z.unknown()
 export const object = z.record(str, json)
 export const numbers = z.record(str, num)
@@ -32,6 +121,7 @@ export const proxy = z.object({
   caCert: nullableString,
 })
 export const settings = proxy.extend({
+  githubReleasesMirror: nullableString.optional(),
   maxConcurrent: num,
   maxConcurrentOpus: num,
   maxConcurrentSonnet: num,
@@ -44,12 +134,10 @@ export const settings = proxy.extend({
   compression: bool,
   maxRequests: num,
   sessionCache: bool,
+  sendCutIn: bool,
 })
-export const settingsPatch = z.object({
-  httpProxy: nullableString.optional(),
-  httpsProxy: nullableString.optional(),
-  noProxy: nullableString.optional(),
-  caCert: nullableString.optional(),
+export const settingsPatch = proxy.partial().extend({
+  githubReleasesMirror: nullableString.optional(),
   logLevel: nullableString.optional(),
   maxRequests: num.int().positive().optional(),
 })
@@ -104,14 +192,14 @@ export const usage = z.object({
       resetsAt: nullableString,
       resetText: nullableString,
       observedAt: str,
-      source: z.enum(['statusline', 'tui-compatibility']),
+      source: z.enum(['control', 'statusline', 'tui-compatibility']),
       freshness: z.enum(['fresh', 'stale']),
       reason: nullableString,
     }),
   ),
   observedAt: str,
   attemptedAt: str,
-  source: z.enum(['statusline', 'tui-compatibility', 'unavailable']),
+  source: z.enum(['control', 'statusline', 'tui-compatibility', 'unavailable']),
   claudeCodeVersion: nullableString,
   state: z.enum(['complete', 'partial', 'unavailable']),
   reason: nullableString,
@@ -150,7 +238,8 @@ export const session = z.object({
   id: str,
   userName: str,
   tokenId: str,
-  engine: z.enum(['claude', 'codex']),
+  // Every registered engine's chats are listed, an Antigravity one too.
+  engine: dashboardEngineId,
   cwd: str,
   state: str,
   createdAt: str,
@@ -240,6 +329,18 @@ export const mcpReport = z.object({
   observedSessions: num,
   wastedBytes: num,
 })
+export const engineSpend = z.object({
+  usd: num,
+  reportedUsd: num,
+  estimated: z.boolean(),
+  unpricedTokens: num,
+  unpricedModels: z.array(str),
+  estimatedModelTokens: num.optional(),
+  pricesAsOf: nullableString,
+  note: str,
+  basis: str,
+})
+
 export const user = z.object({
   userName: str,
   activeSessions: num,
@@ -247,17 +348,27 @@ export const user = z.object({
   tokens: z.object({ input: num, output: num, cacheRead: num, cacheCreation: num }),
   contextTokens: num,
   cost: num,
-  codex: object,
+  /** Plan-billed engines' API-equivalent cost, by engine id. */
+  apiEquivalent: object,
+  /** Every engine's spend by engine id (dashboard/controllers/engine-spend.ts). */
+  costs: z.record(str, engineSpend),
   engines: object,
   firstSeen: nullableString,
   lastSeen: nullableString,
   periodTokens: z.object({ d7: num, d30: num }),
 })
 
+export const costSeries = z.object({
+  ready: z.boolean(),
+  building: num.optional(),
+  since: str,
+  engines: z.record(str, engineSpend),
+  hours: z.array(z.object({ hour: str, engine: str, usd: num })),
+})
+
 export const forceQuery = z.object({ force: z.enum(['true', 'false', '1', '0']).optional() })
-export const engineQuery = z.object({ engine: z.enum(['all', 'claude', 'codex']).optional() })
+export const engineQuery = z.object({ engine: z.enum(['all', ...ADMIN_ENGINES.map((engine) => engine.id)]).optional() })
 export const integerQuery = str.regex(/^-?\d+$/).describe('Integer encoded as a query string')
-export const pageQuery = z.object({ limit: integerQuery.optional(), offset: integerQuery.optional() })
 export const statsQuery = engineQuery.extend({
   range: z.enum(['all', '30d', '7d']).optional(),
   token: str.optional(),

@@ -4,7 +4,8 @@ import { createServer, type Server, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BASH_HOME_HEADER, buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './proxy-rewriter'
+import { BASH_HOME_HEADER } from './hook-environment'
+import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
 
 const servers: Server[] = []
 afterEach(async () => {

@@ -1,13 +1,13 @@
-// project_session_outline and project_session_brief (INC-2026-0072).
-// Both stream the whole transcript once and keep only bounded aggregates:
-// capped maps, a ring of recent turns and the latest compact summary.
-
-import { isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
-import { DIGEST_STRIDE, digestOf, type Digest } from '../engine/transcript-digest'
+// One transcript pass for outline and brief (INC-2026-0072).
+// Bound maps and recent turns and keep only the latest compact summary.
+import { bounds } from './tool-schemas'
+import { isEngineUsageLine, isUsagelessItemLine } from '@kamin/bridge-contracts/engine-accounting'
+import { logMap } from './log-map'
+import { digestOf } from '../engine/transcript-digest'
 import { intArg } from './args'
 import { openTranscript, readLines } from './line-reader'
 import { redact } from './redact'
-import { assistantText, classify, parseEntry, promptText, timestampOf, type Entry, type Kind } from './render'
+import { assistantText, classify, oneLine, promptText, timestampOf, type Entry, type Kind } from './render'
 import type { CallerContext } from './scope'
 import { resolveTarget } from './target'
 import type { ToolOutput } from './types'
@@ -15,38 +15,8 @@ import type { ToolOutput } from './types'
 const MAX_TOOLS = 200
 const MAX_FILES = 500
 const PROMPT_CHARS = 300
-const MAP_FIRST_REQUESTS = 20
-const MAP_LAST_REQUESTS = 40
-const MAP_LAST_HOURS = 48
 
-/** Where things are in the log, from its digest: every pointer is a line
- *  number for from_index, its byte offset and the entry uuid. */
-function logMap(d: Digest | null): Record<string, unknown> | null {
-  if (!d) return null
-  const r = d.requests
-  const shown =
-    r.length <= MAP_FIRST_REQUESTS + MAP_LAST_REQUESTS
-      ? r
-      : [...r.slice(0, MAP_FIRST_REQUESTS), ...r.slice(-MAP_LAST_REQUESTS)]
-  return {
-    how_to_use: 'Each line is a from_index for project_session_read; read from it to see that part in full.',
-    lines: d.lines,
-    line_index_stride: DIGEST_STRIDE,
-    segments: d.segments,
-    compactions: d.compactions,
-    hours_total: d.periods.length + (d.period ? 1 : 0),
-    hours: (d.period ? [...d.periods, d.period] : d.periods).slice(-MAP_LAST_HOURS),
-    requests_total: r.length,
-    requests_omitted: r.length - shown.length,
-    requests: shown,
-  }
-}
 type Block = Record<string, unknown>
-
-function oneLine(s: string, max: number): string {
-  const flat = s.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? flat.slice(0, max) + '…' : flat
-}
 
 function toolUses(entry: Entry): Block[] {
   const content = (entry.message as { content?: unknown } | undefined)?.content
@@ -74,11 +44,13 @@ function bump(map: Map<string, number>, key: string, cap: number): void {
 export async function outlineSession(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
   const target = await resolveTarget(ctx, args)
   const kinds: Record<string, number> = {}
-  const types: Record<string, number> = {}
+  const types: Record<string, number> = Object.create(null)
+  let typeCount = 0
   const tools = new Map<string, number>()
   const files = new Map<string, number>()
   const models = new Map<string, number>()
   const branches = new Set<string>()
+  const usageIds = new Set<string>()
   const compacts: Array<Record<string, unknown>> = []
   const firstPrompts: Array<{ index: number; text: string }> = []
   const lastPrompts: Array<{ index: number; text: string }> = []
@@ -93,13 +65,13 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
   let last: string | null = null
   const fh = await openTranscript(target.file)
   try {
-    for await (const line of readLines(fh)) {
+    for await (const line of readLines(fh, 0, 0, undefined, ctx.signal)) {
       lines++
       if (line.text === null) {
         oversized++
         continue
       }
-      const entry = parseEntry(line.text)
+      const entry = target.entry(line.text)
       if (!entry) {
         if (line.text.trim()) unparsable++
         continue
@@ -107,7 +79,11 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
       const kind: Kind = classify(entry)
       kinds[kind] = (kinds[kind] ?? 0) + 1
       const type = typeof entry.type === 'string' ? entry.type : '(none)'
-      if (Object.keys(types).length < 100 || type in types) types[type] = (types[type] ?? 0) + 1
+      if (types[type] !== undefined) types[type]++
+      else if (typeCount < 100) {
+        types[type] = 1
+        typeCount++
+      }
       const ts = timestampOf(entry)
       if (ts) {
         first ??= ts
@@ -140,7 +116,7 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
           if (typeof b.name === 'string') bump(tools, b.name, MAX_TOOLS)
           for (const p of touchedPaths(b)) bump(files, p, MAX_FILES)
         }
-        const msg = entry.message as { id?: unknown; model?: unknown; usage?: Record<string, number> }
+        const msg = (entry.message ?? {}) as { id?: unknown; model?: unknown; usage?: Record<string, number> }
         const id = typeof msg.id === 'string' ? msg.id : null
         // A codex item is not a response: its `api_usage` line counts it.
         if (!isUsagelessItemLine(entry) && (id === null || id !== lastMsgId)) {
@@ -156,6 +132,10 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
           }
         }
       } else if (isEngineUsageLine(entry)) {
+        if (typeof entry.uuid === 'string' && entry.uuid) {
+          if (usageIds.has(entry.uuid)) continue
+          usageIds.add(entry.uuid)
+        }
         const e = entry as { model?: unknown; usage?: Record<string, number> }
         usage.assistant_messages++
         if (typeof e.model === 'string') bump(models, e.model, 50)
@@ -215,8 +195,8 @@ const TURN_ANSWER_CHARS = 6000
 const SUMMARY_KEEP_CHARS = 120_000
 
 export async function briefSession(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const turnsWanted = intArg(args.turns, 'turns', 10, 1, 50)
-  const maxChars = intArg(args.max_chars, 'max_chars', 40_000, 2000, 200_000)
+  const turnsWanted = intArg(args.turns, 'turns', bounds.turns)
+  const maxChars = intArg(args.max_chars, 'max_chars', bounds.briefChars)
   const target = await resolveTarget(ctx, args)
   const ring: Turn[] = []
   const files = new Map<string, number>()
@@ -226,8 +206,8 @@ export async function briefSession(ctx: CallerContext, args: Record<string, unkn
   let last: string | null = null
   const fh = await openTranscript(target.file)
   try {
-    for await (const line of readLines(fh)) {
-      const entry = parseEntry(line.text)
+    for await (const line of readLines(fh, 0, 0, undefined, ctx.signal)) {
+      const entry = target.entry(line.text)
       if (!entry) continue
       const kind = classify(entry)
       const ts = timestampOf(entry)

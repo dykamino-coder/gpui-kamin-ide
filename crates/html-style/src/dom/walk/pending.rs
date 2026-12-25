@@ -17,7 +17,6 @@ pub(super) struct Pending<'a> {
     pub vars: Rc<VarMap>,
     pub shadow: Option<Rc<Shadow>>,
     pub important: Option<DeclBlock>,
-    pub hover: Option<Box<Computed>>,
     pub first_letter: Option<Box<Computed>>,
     pub first_line: Option<Box<Computed>>,
     pub list_item: Option<i64>,

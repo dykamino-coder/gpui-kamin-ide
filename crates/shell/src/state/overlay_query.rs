@@ -1,14 +1,17 @@
 //! Гейт палитры и активные индексы оверлеев поиска.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host_link::{self};
 use crate::state::model::RootView;
 impl RootView {
-    /// Гейт палитры на ТЕКУЩИХ ключах контекста: реестровые ключи плюс
-    /// локальные, которые оригинал держит в `localContextKeys`
-    /// (`MonacoEditor.tsx:216-294`) — язык и расширение активного файла.
+    /// Гейт палитры на ТЕКУЩИХ ключах контекста.
     pub fn palette_gate(&self) -> std::collections::HashMap<String, bool> {
+        crate::ui::command_palette::palette_gate(&self.palette_menu, &self.context_values())
+    }
+
+    /// Реестровые ключи плюс локальные, которые оригинал держит в
+    /// `localContextKeys` (`MonacoEditor.tsx:216-294`) — имя и расширение
+    /// активного файла.
+    fn context_values(&self) -> crate::when::ContextValues {
         let mut ctx = self.context_keys.clone();
         if let Some(tab) = self.ed.editor_tabs.get(self.ed.editor_active) {
             let name = tab.path.rsplit(['/', '\\']).next().unwrap_or("");
@@ -22,7 +25,34 @@ impl RootView {
             ctx.insert("resourceScheme".into(), serde_json::json!("file"));
             ctx.insert("editorFocus".into(), serde_json::json!(true));
         }
-        crate::ui::command_palette::palette_gate(&self.palette_menu, &ctx)
+        ctx
+    }
+
+    /// The same for a pressed key, with what has the keyboard right now.
+    pub(crate) fn key_context(
+        &self,
+        window: &gpui::Window,
+        cx: &gpui::App,
+    ) -> crate::when::ContextValues {
+        let mut ctx = self.context_values();
+        let editor = (self.ed.editor_tabs.get(self.ed.editor_active)).is_some_and(|tab| {
+            gpui::Focusable::focus_handle(tab.input.read(cx), cx).is_focused(window)
+        });
+        let terminal = self.terminal_focus.is_focused(window);
+        let input = terminal || window.context_stack().iter().any(|c| c.contains("Input"));
+        for (names, value) in [
+            (
+                &["editorFocus", "editorTextFocus", "kamin.editorFocus"][..],
+                editor,
+            ),
+            (&["terminalFocus"], terminal),
+            (&["inputFocus", "textInputFocus"], input),
+        ] {
+            for name in names {
+                ctx.insert((*name).into(), serde_json::json!(value));
+            }
+        }
+        ctx
     }
 
     /// Запись в system-лог (кап 500 записей).
@@ -51,41 +81,90 @@ impl RootView {
     /// prompt-инпута (CreateEntry/RenameFs). Host-RPC/fs — в фоне.
     /// Индексы активных строк оверлеев с кламом по длине списка.
     pub fn qo_active_idx(&self) -> usize {
-        self.sov
-            .qo_active
-            .min(self.sov.quickopen_results.len().saturating_sub(1))
+        crate::list_cursor::ListCursor::index(self.sov.qo_active, self.sov.quickopen_results.len())
+    }
+
+    /// The palette's list for the text typed into it.
+    pub(crate) fn palette_items(
+        &self,
+        cx: &gpui::App,
+    ) -> Vec<crate::ui::palette_filter::CommandItem> {
+        let query = self
+            .palette_input
+            .as_ref()
+            .map(|input| input.read(cx).value());
+        crate::ui::palette_filter::filter_gated(
+            &self.commands,
+            query.as_deref().unwrap_or_default(),
+            &self.palette_gate(),
+        )
     }
 
     pub fn fif_active_idx(&self) -> usize {
-        self.sov
-            .fif_active
-            .min(self.sov.fif_results.len().saturating_sub(1))
+        crate::list_cursor::ListCursor::index(self.sov.fif_active, self.sov.fif_results.len())
     }
 
     pub fn ws_active_idx(&self) -> usize {
-        self.sov
-            .ws_active
-            .min(self.sov.ws_results.len().saturating_sub(1))
+        crate::list_cursor::ListCursor::index(self.sov.ws_active, self.sov.ws_results.len())
     }
 
     /// ↑/↓ в открытом инпут-оверлее: сдвиг активной строки с кламом
     /// (`Math.min(len-1, a+1)` / `Math.max(0, a-1)` оригинала).
-    pub(crate) fn move_overlay_active(&mut self, delta: i32) {
-        let (active, len) = if self.sov.ws_open {
-            (&mut self.sov.ws_active, self.sov.ws_results.len())
-        } else if self.sov.fif_open {
-            (&mut self.sov.fif_active, self.sov.fif_results.len())
-        } else if self.sov.quickopen_open {
-            (&mut self.sov.qo_active, self.sov.quickopen_results.len())
+    pub(crate) fn move_overlay_active(&mut self, delta: i32, cx: &gpui::App) {
+        use crate::ui::{find_in_files, palette_filter, quick_open, workspace_symbols};
+        let commands = if self.palette_open {
+            self.palette_items(cx).len().min(palette_filter::MAX_ROWS)
         } else {
-            return;
+            0
         };
-        if len == 0 {
-            *active = 0;
-            return;
+        self.sov.reveal.request();
+        let (active, len) = if let Some(pick) = self.quick_pick.as_mut() {
+            let query = self.qp_input.as_ref().map(|input| input.read(cx).value());
+            let len = pick.selectable(query.as_deref().unwrap_or_default()).len();
+            (&mut pick.active, len)
+        } else if self.sov.ws_open {
+            (
+                &mut self.sov.ws_active,
+                self.sov.ws_results.len().min(workspace_symbols::MAX_ROWS),
+            )
+        } else if self.sov.fif_open {
+            (
+                &mut self.sov.fif_active,
+                self.sov.fif_results.len().min(find_in_files::MAX_ROWS),
+            )
+        } else if self.sov.quickopen_open {
+            (
+                &mut self.sov.qo_active,
+                self.sov.quickopen_results.len().min(quick_open::MAX_ROWS),
+            )
+        } else {
+            (&mut self.sov.palette_active, commands)
+        };
+        crate::list_cursor::ListCursor::move_by(active, len, delta);
+    }
+
+    /// Keys of the open picker that its text field would take: the arrows, and
+    /// Space, which marks the active item of a multiple choice while nothing is typed.
+    pub(crate) fn picker_key(&mut self, key: &gpui::Keystroke, cx: &gpui::App) -> bool {
+        let search = self.sov.quickopen_open || self.sov.fif_open || self.sov.ws_open;
+        if key.modifiers.modified() || !(search || self.palette_open || self.quick_pick.is_some()) {
+            return false;
         }
-        let next = (*active as i32 + delta).clamp(0, len as i32 - 1);
-        *active = next as usize;
+        match key.key.as_str() {
+            "down" => self.move_overlay_active(1, cx),
+            "up" => self.move_overlay_active(-1, cx),
+            "space" => {
+                let typed =
+                    (self.qp_input.as_ref()).is_some_and(|i| !i.read(cx).value().is_empty());
+                return !typed
+                    && self
+                        .quick_pick
+                        .as_mut()
+                        .is_some_and(|pick| pick.toggle_active());
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Раскрыть все директории, чей листинг уже загружен, и запросить

@@ -1,0 +1,1 @@
+Block container mark: Style::block_container is passed to taffy Style::block_container, which lets auto inline margins of a block-emulating flex box solve against the stretched size; Style::fit_content_inline is passed to taffy Style::item_fit_content_inline, the item kind that keeps its own automatic inline size (vendor/fixes/taffy/block-auto-inline-margins.txt).

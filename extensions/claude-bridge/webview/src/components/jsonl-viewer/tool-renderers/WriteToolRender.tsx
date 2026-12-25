@@ -21,13 +21,13 @@ export function WriteToolRender({ input }: { input: WriteInput }): JSX.Element {
   return (
     <div style="padding:6px 0">
       {input.file_path && (
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--accent-primary);padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-xs) var(--radius-xs) 0 0;border-bottom:none;display:flex;align-items:center;gap:8px">
+        <div style="font-family:var(--font-mono);font-size:var(--fs-code);color:var(--accent-primary);padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-xs) var(--radius-xs) 0 0;border-bottom:none;display:flex;align-items:center;gap:8px">
           <i class="fas fa-file-lines" style="color:var(--accent-green);font-size:10px" />
           {input.file_path}
-          <span style="margin-left:auto;color:var(--text-muted);font-size:10px">{lines.length} lines</span>
+          <span style="margin-left:auto;color:var(--text-muted);font-size:var(--fs-xs)">{lines.length} lines</span>
         </div>
       )}
-      <pre style="margin:0;padding:6px 10px;background:var(--bg-sidebar);color:var(--text-primary);font-family:var(--font-mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:0 0 var(--radius-xs) var(--radius-xs);overflow-x:auto">
+      <pre style="margin:0;padding:6px 10px;background:var(--bg-sidebar);color:var(--text-primary);font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:0 0 var(--radius-xs) var(--radius-xs);overflow-x:auto">
         {shown}
         {truncated && '\n...'}
       </pre>
@@ -35,7 +35,7 @@ export function WriteToolRender({ input }: { input: WriteInput }): JSX.Element {
         <button
           onClick={() => setExpanded(!expanded)}
           type="button"
-          style="margin-top:4px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:10px"
+          style="margin-top:4px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:var(--fs-xs)"
         >
           {expanded ? `Collapse (${PREVIEW_LINES} lines)` : `Show full (${lines.length - PREVIEW_LINES} more lines)`}
         </button>

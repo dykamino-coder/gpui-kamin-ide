@@ -12,6 +12,7 @@ import { useThemeHotkey } from '../hooks/useThemeHotkey'
 import { CustomizeContentPanel, sectionFromPageUrl } from '../components/customize/CustomizeContentPanel'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
+import { PluginHookApprovalModal } from '../components/customize/hooks/PluginHookApprovalModal'
 
 // Claude Bridge "Customize" PAGE — one section (Settings/Skills/MCP/…), rendered
 // inside KaminIDE's own Customize area. Each section is its OWN webview view
@@ -41,6 +42,8 @@ export function CustomizeRoot(): JSX.Element {
       </div>
       <Tooltip />
       <ConfirmModalHost />
+      {/* Opened by the Compatibility view's Approve; the chat page reviews the rest on its own. */}
+      <PluginHookApprovalModal requestedOnly />
     </Fragment>
   )
 }

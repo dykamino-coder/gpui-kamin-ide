@@ -30,28 +30,45 @@ pub struct ScrollReplay {
 
 #[derive(Clone, Copy)]
 pub(super) struct PlannedNode {
+    id: ScrollNodeId,
     offset: Point<Pixels>,
     /// Shift of the node's children since the record (window pixels).
     shift: Point<Pixels>,
+    /// The shift is whole device pixels (not a follower's own function).
+    whole: bool,
     clip: Bounds<Pixels>,
     chain: Bounds<Pixels>,
     interest: Bounds<Pixels>,
+    visibility_changed: bool,
+    /// KaminIDE patch: the curve node of the boxes around it where it is
+    /// now: its `curve` with the curves set inside the parent moved with the
+    /// parent's paint, under the parent's (`corner_clip::stepped`).
+    curve: crate::CurveId,
 }
 
 impl ScrollReplay {
     /// Whether nothing moves (a plain replay draws the same).
     pub fn is_still(&self) -> bool {
-        self.nodes.iter().all(|node| node.shift == Point::default())
+        self.nodes.iter().all(|node| node.shift == Point::default() && !node.visibility_changed)
     }
 
     pub(super) fn node(&self, id: ScrollNodeId) -> &PlannedNode {
         &self.nodes[self.by_id[&id]]
     }
 
-    /// A planned node's shift and clip in scene pixels (`Scene::replay_scrolled`).
-    pub(super) fn scaled(&self, id: ScrollNodeId, scale: f32) -> (Point<ScaledPixels>, Bounds<ScaledPixels>) {
+    /// A planned node's shift, clip and chain curve in scene pixels
+    /// (`Scene::replay_scrolled`).
+    pub(super) fn scaled(&self, id: ScrollNodeId, scale: f32) -> crate::scene::scroll_marks::NodePlace {
         let node = self.node(id);
-        (node.shift.scale(scale), node.clip.scale(scale))
+        (node.device_shift(scale), node.clip.scale(scale), node.curve)
+    }
+}
+
+impl PlannedNode {
+    /// Its shift in scene pixels, whole ones unless it follows its own function.
+    fn device_shift(&self, scale: f32) -> Point<ScaledPixels> {
+        let shift = self.shift.scale(scale);
+        shift.map(|v| if self.whole { ScaledPixels(v.0.round()) } else { v })
     }
 }
 
@@ -71,7 +88,7 @@ impl Window {
         self.rendered_frame.scroll_nodes[range.start.scroll_nodes_index..range.end.scroll_nodes_index]
             .iter()
             .chain(self.deferred_scroll_nodes(&range))
-            .any(|node| node.source.offset() != node.offset)
+            .any(|node| node.source.offset(self.scale_factor()) != node.offset || node.source.visible() != node.visible)
     }
 
     /// Plan the replay of a record made in the rendered frame with each of its
@@ -149,7 +166,7 @@ impl Window {
                     node.id,
                     refused.unwrap_or_default(),
                     node.offset,
-                    node.source.offset()
+                    node.source.offset(self.scale_factor())
                 ),
                 None => String::new(),
             },
@@ -171,12 +188,12 @@ impl Window {
                         None => self.describe_space(space),
                     },
                 };
-                let why = if node.torn {
-                    "torn"
+                let why = if let Some(site) = node.torn {
+                    format!("torn at {}:{}", site.file(), site.line())
                 } else if node.paint.is_none() {
-                    "no paint, and it moves apart from its parent into a clip that shows"
+                    "no paint, and it moves apart from its parent into a clip that shows".into()
                 } else {
-                    "painted in a scene the part does not own"
+                    "painted in a scene the part does not own".into()
                 };
                 format!(
                     "scroll node {:?} (frame node {}): {why}; painted in {scene}, anchored {}, offset {:?} -> {:?}, chain {:?}, clip {:?}, parent {:?}",
@@ -184,7 +201,7 @@ impl Window {
                     refused.unwrap_or_default(),
                     node.anchored,
                     node.offset,
-                    node.source.offset(),
+                    node.source.offset(self.scale_factor()),
                     node.chain,
                     node.clip,
                     node.parent
@@ -195,12 +212,13 @@ impl Window {
             | ScrollRefusal::ForeignMark
             | ScrollRefusal::RetainedLayer
             | ScrollRefusal::LayerReservoir => {
-                // The record's own nodes in its scene; a deferred draw's are not named.
+                // The record's own nodes in its scene, then its deferred draws'.
                 let nodes = &self.rendered_frame.scroll_nodes[range.start.scroll_nodes_index..range.end.scroll_nodes_index];
                 let content = layer.map(LayerHandle::content);
                 let source = content.as_deref().map_or(&self.rendered_frame.scene, |layer| layer.scene());
                 source
                     .scroll_refusal_detail(nodes.iter().flat_map(|node| node.ranges()))
+                    .or_else(|| self.deferred_refusal_detail(&range))
                     .unwrap_or_else(|| "in a deferred draw of the record".into())
             }
             ScrollRefusal::Groups => {
@@ -253,6 +271,7 @@ impl Window {
                     },
                 );
                 let layered = if layer.is_some() { "painted in a scene layer; " } else { "" };
+                let refused = refused.or_else(|| self.deferred_groups_refusal_detail(&range, source));
                 format!("{layered}{}", refused.unwrap_or_else(|| "a group's marks name a node the plan does not know".into()))
             }
             _ => String::new(),
@@ -301,7 +320,9 @@ impl Window {
             let draw = &self.rendered_frame.deferred_draws[index];
             let (nodes, painted, nested) = self.deferred_scroll_part(draw).map_err(|refusal| at(refusal))?;
             plan.draws.insert(index, parts.len() - 1);
-            parts.push((nodes, painted, &self.rendered_frame.scene, draw.groups.clone()));
+            // KaminIDE patch: root-local deferred commands belong to the retained scene.
+            let scene = if draw.local { source } else { &self.rendered_frame.scene };
+            parts.push((nodes, painted, scene, draw.groups.clone()));
             owners.push(Some(draw.scroll.owner));
             draws.extend(nested);
             next += 1;
@@ -337,34 +358,51 @@ impl Window {
                         let drawn = drawn.get_or_insert_with(|| super::scroll_nodes::layer_spaces(&scene.paint_operations[span.clone()]));
                         drawn.contains(&space)
                     });
-                if (foreign && !layered) || node.torn {
+                if (foreign && !layered) || node.torn.is_some() {
                     return Err(at_node(ScrollRefusal::Node, index));
                 }
                 let span = group.map_or(span.clone(), |group| 0..group.scene.paint_operations.len());
                 if !layered && !node.ranges().all(|painted| painted.start >= span.start && painted.end <= span.end) {
                     return Err(at(ScrollRefusal::NodeRange));
                 }
-                let new = node.source.offset();
+                let new = node.source.offset(self.scale_factor());
                 let parent = node.parent.and_then(|parent| slots.get(&parent)).map(|&parent| plan.nodes[parent]);
                 let parent_shift = parent.map_or(Point::default(), |parent| parent.shift);
                 // An anchor's mask stays in the viewport; a node's moves with its parent.
                 let chain = if node.anchored { node.chain } else { moved(node.chain, parent_shift) };
+                let visible = node.source.visible();
                 let clip = match parent {
                     Some(parent) => parent.clip.intersect(&chain),
-                    None => node.clip,
+                    None => chain,
                 };
-                let shift = node.source.replay_shift(parent_shift, node.offset, new);
+                let clip = if visible { clip } else { Bounds::default() };
+                let shift = node.source.replay_shift(parent_shift, node.offset, new, self.scale_factor());
                 // A matrix without its pivot is drawn only where it was built.
                 if node.unpivoted && shift != Point::default() {
                     return Err(at_node(ScrollRefusal::Transform, index));
                 }
+                // Its chain's curve: the boxes right outside it move with the
+                // parent's paint (an anchor's stays, as its mask), within the
+                // parent's chain curve where it is now.
+                // A node whose parent the plan does not move keeps its chain's.
+                let curve = match parent {
+                    None => node.curve.id(),
+                    Some(parent) => {
+                        let shift = if node.anchored { Point::default() } else { parent.device_shift(self.scale_factor()) };
+                        crate::scene::corner_clip::stepped(crate::scene::corner_clip::moved(node.curve.id(), shift), parent.id, parent.curve)
+                    }
+                };
                 // A move by a fraction of a device pixel lands its paint between
                 // the pixels a fresh paint there snaps to: it is built. A
                 // follower (a scrollbar thumb, a sticky box) is placed by its
                 // own function of the offset, unsnapped, so it moves exactly.
                 let device = shift.scale(self.scale_factor());
-                let follower = matches!(node.source, scroll_nodes::NodeSource::Follow { .. });
-                if !follower && (device.x.0.fract() != 0.0 || device.y.0.fract() != 0.0) {
+                let follower = matches!(node.source, scroll_nodes::NodeSource::Follow { device_grid: false, .. });
+                // Painted offsets are whole device pixels (`ScrollHandle::painted`)
+                // up to the f32 error of their CSS values.
+                let off = |v: f32| (v - v.round()).abs() > 1e-3;
+                let grid = node.source.device_grid() && parent.is_none_or(|parent| parent.whole);
+                if !follower && !grid && (off(device.x.0) || off(device.y.0)) {
                     return Err(at_node(ScrollRefusal::Fractional, index));
                 }
                 // A node whose children painted nothing as it (hidden, or painted
@@ -384,7 +422,7 @@ impl Window {
                 }
                 slots.insert(index as u32, plan.nodes.len());
                 plan.by_id.insert(node.id, plan.nodes.len());
-                plan.nodes.push(PlannedNode { offset: new, shift, clip, chain, interest });
+                plan.nodes.push(PlannedNode { id: node.id, offset: new, shift, whole: !follower, clip, chain, interest, visibility_changed: visible != node.visible, curve });
             }
         }
         // Paint that follows a moved node's offset outside it (a thumb).
@@ -407,15 +445,16 @@ impl Window {
                 return Err(at(ScrollRefusal::Groups));
             }
         }
-        // So do those of its deferred draws, in the frame's scene
-        // (`reuse_deferred_paint`).
+        // So do those of its deferred draws, in their owning scene
+        // (`reuse_deferred_paint`). Local draws are inside the retained root.
         let frame = &self.rendered_frame;
         for draw in plan.draws.keys().map(|&index| &frame.deferred_draws[index]) {
             let painted = draw.paint_range.start.scene_index..draw.paint_range.end.scene_index;
             let groups = draw.groups.clone();
             if !groups.is_empty() {
-                let labels = frame.scene.group_labels(painted, groups.clone());
-                if !frame.scene.groups_scrollable(groups, &labels, |id| plan.by_id.contains_key(&id)) {
+                let scene = if draw.local { source } else { &frame.scene };
+                let labels = scene.group_labels(painted, groups.clone());
+                if !scene.groups_scrollable(groups, &labels, |id| plan.by_id.contains_key(&id)) {
                     return Err(at(ScrollRefusal::Groups));
                 }
             }
@@ -458,11 +497,17 @@ impl Window {
         let frame = &mut self.next_frame;
         for (node, planned) in frame.scroll_nodes[start.scroll_nodes_index..].iter_mut().zip(&plan.nodes[slots]) {
             node.offset = planned.offset;
+            node.visible = node.source.visible();
             // KaminIDE patch: the children landed moved by the plan (`scroll_step`).
             node.children_offset += planned.shift;
             node.clip = planned.clip;
             node.chain = planned.chain;
             node.interest = planned.interest;
+            // KaminIDE patch: its chain curve where the plan puts it; the
+            // paint landing then takes it to the place (`ScrollNodeRecord::land`).
+            if node.curve.id() != planned.curve {
+                node.curve = crate::scene::Curve::of(planned.curve);
+            }
         }
         let from = frame.scroll_hitboxes.partition_point(|mark| (mark.index as usize) < start.hitboxes_index);
         for mark in &mut frame.scroll_hitboxes[from..] {
@@ -486,16 +531,23 @@ impl Window {
         let node = |id: ScrollNodeId| plan.scaled(id, scale);
         // Groups come from the rendered frame (`plan_scrolled_replay` refuses a layer's).
         let labels = self.rendered_frame.scene.group_labels(scenes.clone(), record.groups());
-        let groups = self.replay_groups(record.groups(), Some((&labels, &node)));
-        self.replay_scenes_scrolled(scenes, plan);
+        // KaminIDE patch: stepped, then landed in the place it is in now
+        // (another one if a box around it changed in this frame), as an
+        // in-place replay lands (`with_curve_landing`).
+        let (groups, place) = self.with_curve_landing(record, Point::default(), |window| {
+            let groups = window.replay_groups(record.groups(), Some((&labels, &node)));
+            window.replay_scenes_scrolled(scenes, range.start.hit_edge()..range.end.hit_edge(), plan);
+            groups
+        });
         self.next_frame.scene.relabel = 0;
         self.allow_replayed(record);
-        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups)
+        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups).landed_in(place)
     }
 
     /// The scene commands `scenes` of the record's scene replayed with the
-    /// plan's shifts, with the copied nodes' ranges and dependents in them.
-    pub(super) fn replay_scenes_scrolled(&mut self, scenes: Range<usize>, plan: &ScrollReplay) {
+    /// plan's shifts, with the copied nodes' ranges and dependents in them,
+    /// and the hit entries between the record's edges `hits`.
+    pub(super) fn replay_scenes_scrolled(&mut self, scenes: Range<usize>, hits: Range<crate::scene::hits::Edge>, plan: &ScrollReplay) {
         let scale = self.scale_factor();
         // The record's scene: the source layer's while one records
         // (`plan_scrolled_replay` with a layer), else the rendered frame's.
@@ -517,17 +569,21 @@ impl Window {
             .map(|&(id, at, _)| (id, at))
             .collect();
         edges.extend(dependents.iter().map(|&(_, at)| (at, 0)));
+        edges.extend(self.local_deferred_edges(&scenes, space));
         edges.sort_unstable();
         edges.dedup();
         let node = |id: ScrollNodeId| plan.scaled(id, scale);
         let source = layer.as_deref().map_or(&self.rendered_frame.scene, |layer| layer.scene());
         let from = self.next_frame.scene.paint_operations.len();
-        self.next_frame.scene.replay_scrolled(scenes, source, node, &mut edges);
+        self.next_frame.scene.replay_boxes_scrolled(scenes.clone(), hits, source, node, &mut edges);
         let land = |old: usize| edges[edges.partition_point(|edge| edge.0 < old)].1;
+        self.land_local_deferred(&scenes, space, here, land);
         let landed: Vec<_> = dependents.iter().map(|&(id, at)| (id, land(at), here)).collect();
         self.next_frame.scroll_dependents.extend(landed);
+        // Their curves, stepped by the plan (`place_scrolled_prepaint`), land with them.
+        let place = self.next_frame.scene.scroll.place;
         for (index, paint, _, main) in mine {
-            self.next_frame.scroll_nodes[index as usize].land(land(paint.start)..land(paint.end), here, main);
+            self.next_frame.scroll_nodes[index as usize].land(land(paint.start)..land(paint.end), here, main, place);
         }
         self.land_in_drawn_layers(from);
     }
@@ -545,13 +601,17 @@ impl Window {
         let (held, rest): (Vec<_>, Vec<_>) = landing.into_iter().partition(|entry| drawn.contains(&entry.2));
         frame.scroll_paint.landing = rest;
         for (index, paint, space, main) in held {
-            frame.scroll_nodes[index as usize].land(paint, space, main);
+            frame.scroll_nodes[index as usize].land(paint, space, main, None);
         }
         let kept: Vec<_> = self.rendered_frame.scroll_dependents.iter().filter(|entry| drawn.contains(&entry.2)).copied().collect();
         self.next_frame.scroll_dependents.extend(kept);
     }
 }
 
+#[cfg(test)]
+mod corner_clip_tests;
+#[cfg(test)]
+mod corner_clip_step_tests;
 #[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]

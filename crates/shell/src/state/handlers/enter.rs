@@ -1,18 +1,34 @@
 //! Enter корня: приоритет оверлеев и подтверждение inline rename.
 
 use crate::actions::PressEnter;
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::{Context, Window};
 
 impl RootView {
-    pub(super) fn press_enter(&mut self, _: &PressEnter, _: &mut Window, cx: &mut Context<Self>) {
-        // Confirm-модалка без инпута: у оригинала кнопка Confirm
-        // автофокусится, и Enter её нажимает (`ConfirmModal.tsx:46-56`).
-        // Prompt-вариант ловит Enter сам — в своём инпуте (overlay).
-        if self.modal.as_ref().is_some_and(|m| m.prompt.is_none()) {
-            let _ = self.tx.try_send(ShellEvent::ConfirmModal);
+    pub(super) fn press_enter(
+        &mut self,
+        _: &PressEnter,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Prompt ловит Enter сам. До установки фокуса учитываем безопасную
+        // кнопку текущего диалога, даже если прошлый оставил фокус на Confirm.
+        if let Some(modal) = self.modal.as_ref().filter(|m| m.prompt.is_none()) {
+            let confirm = if self.modal_autofocus_pending {
+                modal.default_button() == "modal-confirm"
+            } else if crate::ui::focus_ring::is_focused("modal-cancel", window) {
+                false
+            } else {
+                modal.default_button() == "modal-confirm"
+                    || crate::ui::focus_ring::is_focused("modal-confirm", window)
+            };
+            let _ = self.tx.try_send(if confirm {
+                ShellEvent::ConfirmModal
+            } else {
+                ShellEvent::CloseModal
+            });
             cx.notify();
             return;
         }
@@ -21,7 +37,7 @@ impl RootView {
             // multi → отмеченные, single → первый ОТФИЛЬТРОВАННЫЙ
             // не-сепаратор (`QuickPickModal.tsx:83-87`); раньше здесь
             // безусловно уезжал `[0]` — мимо фильтра, мимо чекбоксов
-            // и с риском вернуть сепаратор (ревью ц.25)
+            // и с риском вернуть сепаратор
             let query = self
                 .qp_input
                 .as_ref()
@@ -67,18 +83,11 @@ impl RootView {
                 let _ = self.tx.try_send(ShellEvent::CloseQuickOpen);
             }
         } else if self.palette_open {
-            // Первый пункт отфильтрованного списка — ровно то, что
-            // выполняет Enter у оригинала (`CommandPalette.tsx:47-54`)
-            let q = self
-                .palette_input
-                .as_ref()
-                .map(|inp| inp.read(cx).value().to_string())
-                .unwrap_or_default();
-            if let Some(first) =
-                crate::ui::command_palette::filter_gated(&self.commands, &q, &self.palette_gate())
-                    .first()
-            {
-                let _ = self.tx.try_send(ShellEvent::RunCommand(first.id.clone()));
+            let items = self.palette_items(cx);
+            let active =
+                crate::list_cursor::ListCursor::index(self.sov.palette_active, items.len());
+            if let Some(command) = items.get(active) {
+                let _ = self.tx.try_send(ShellEvent::RunCommand(command.id.clone()));
             }
         } else if let Some(id) = &self.renaming_session {
             // Root keymap потребляет Enter раньше on_key_down строки.
@@ -86,6 +95,10 @@ impl RootView {
             // Хэндл инпута умирает вместе с ним: без возврата фокус остаётся
             // на мёртвом id, и Tab/F2 не доходят до Root до первого клика.
             self.modal_focus_return = Some(format!("srow:{id}"));
+        } else if self.modal.is_none() {
+            // Nothing above the window waits for Enter: the focused control does.
+            cx.propagate();
+            return;
         }
         cx.notify();
     }

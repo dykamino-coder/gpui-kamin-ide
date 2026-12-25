@@ -1,22 +1,15 @@
 import type { JSX } from 'preact'
+import { memo } from 'preact/compat'
 import { activeTodos, type TodoItem } from '../../signals/todos'
 import { EmptyState } from '../ui/EmptyState'
-import { STATUS_STYLES, type Status } from './status-styles'
+import { STATUS_STYLES } from './status-styles'
 
 /** Mirrors PlanList visual style but reflects the LAST TodoWrite call.
  *  Whole list is overwritten on each TodoWrite, so we just render the
  *  snapshot — no merge logic needed. */
 export function TodoList(): JSX.Element {
   const snap = activeTodos.value
-  if (!snap) {
-    return (
-      <EmptyState
-        icon="fa-list-ul"
-        title="No todos yet."
-        hint={<>Claude will populate this panel when it calls <code>TodoWrite</code>.</>}
-      />
-    )
-  }
+  if (!snap) return <EmptyState title="No todos yet." />
 
   return (
     <div style="display:flex;flex-direction:column;height:100%">
@@ -32,22 +25,39 @@ export function TodoList(): JSX.Element {
               ? `${snap.inProgress} in progress`
               : 'pending'}
         </span>
-        {snap.allDone && (
-          <span style="margin-left:auto;padding:1px 8px;border-radius:999px;background:var(--tint-green-strong);color:var(--accent-green);font-size:var(--fs-xs);font-weight:700;letter-spacing:0.06em">
-            COMPLETE
-          </span>
-        )}
       </header>
       <div style="flex:1;overflow-y:auto;padding:var(--space-2) var(--space-2) var(--space-7);display:flex;flex-direction:column;gap:var(--space-1)">
-        {snap.items.map((t, i) => <TodoRow key={i} item={t} />)}
+        {todoRows(snap.items)}
       </div>
     </div>
   )
 }
 
+// Keep long lists searchable while the browser skips layout outside the viewport.
+// A write recreates every item, so compare the displayed fields in small groups.
+const GROUP_SIZE = 20
+function todoRows(items: TodoItem[]): JSX.Element[] {
+  if (items.length <= 100) return items.map((item, i) => <TodoRow key={i} item={item} />)
+  const groups = []
+  for (let i = 0; i < items.length; i += GROUP_SIZE) {
+    groups.push(<TodoGroup key={i} items={items.slice(i, i + GROUP_SIZE)} />)
+  }
+  return groups
+}
+
+const TodoGroup = memo(function TodoGroup({ items }: { items: TodoItem[] }) {
+  return (
+    <div style={`display:flex;flex-direction:column;gap:var(--space-1);flex:none;content-visibility:auto;contain-intrinsic-height:auto ${items.length * 40}px`}>
+      {items.map((item, i) => <TodoRow key={i} item={item} />)}
+    </div>
+  )
+}, (a, b) => a.items.length === b.items.length && a.items.every((item, i) => {
+  const next = b.items[i]!
+  return item.content === next.content && item.status === next.status && item.activeForm === next.activeForm
+}))
+
 function TodoRow({ item }: { item: TodoItem }): JSX.Element {
-  // TodoItem.status is a strict subset of Status; widening is safe.
-  const style = STATUS_STYLES[item.status as Status] ?? STATUS_STYLES.pending
+  const style = STATUS_STYLES[item.status] ?? STATUS_STYLES.pending
   const label = item.status === 'in_progress' && item.activeForm ? item.activeForm : item.content
 
   return (

@@ -10,9 +10,7 @@ pub(super) fn reversed(c: &Computed) -> [bool; 2] {
 }
 
 pub(super) fn block(c: &Computed) -> [bool; 3] {
-    let vertical = c.wm().vertical();
-    let axes = reversed(c);
-    [vertical, vertical && axes[0], axes[usize::from(vertical)]]
+    crate::layout::block::flow_axes(c)
 }
 
 #[cfg(test)]

@@ -78,6 +78,7 @@ impl Document {
         let before = adopt_identities(before, retained);
         let mut memo = crate::dom::CascadedMemo::default();
         if !crate::dom::same_cascaded_tree(&before, retained, false, &mut memo) {
+            super::why_isolated::note(&before, retained);
             return Err("isolated");
         }
         let (node, new_above) = passes

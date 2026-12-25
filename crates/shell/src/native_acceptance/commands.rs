@@ -44,6 +44,17 @@ pub(crate) fn handle(cmd: &str, req: &Value) -> Option<Value> {
                     .unwrap_or_else(|_| json!({"ok": false, "err": "editor did not respond"})),
             );
         }
+        Some("projects") => {
+            let width = req["width"].as_f64().unwrap_or(240.);
+            let snapshot = serde_json::from_value(req["snapshot"].clone());
+            let Ok(snapshot) = snapshot else {
+                return Some(json!({"ok": false, "err": "invalid sessions snapshot"}));
+            };
+            if !(120. ..=800.).contains(&width) {
+                return Some(json!({"ok": false, "err": "invalid sidebar width"}));
+            }
+            Action::Projects { width, snapshot }
+        }
         Some("loaders") => Action::Loaders,
         Some("waiting") => Action::Waiting,
         Some("ready") => Action::Ready,

@@ -1,11 +1,11 @@
 //! Таб терминала в тулбаре: заголовок, активность, закрытие.
-//!
-//! Тело цикла вынесено как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::term_tb_parts::concave_corner;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
+use crate::ui::terminal_tab_controls::concave_corner;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -22,11 +22,12 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
 ) -> E {
     let mut tabs = tabs;
     let is_active = i == active;
-    // .tab: h30, px10, скругление только сверху 8, fs 11 / 500 / .02em
+    // .tab: h30, px10, скругление только сверху 8, fs FS_LABEL / 500 / .02em
     let hover_bg = tint(rgba(p.bg_surface), 0.5);
     let group = SharedString::from(format!("term-tab-g-{i}"));
     let mut tab = div()
         .id(SharedString::from(format!("term-tab-{i}")))
+        .focus_ring(&format!("term-tab-{i}"), 4.0, rgba(p.accent_primary))
         .group(group.clone())
         .relative()
         .flex()
@@ -40,27 +41,31 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         .max_w(px(220.0))
         .rounded_tl(px(8.0))
         .rounded_tr(px(8.0))
-        .text_size(px(11.0))
-        .letter_spacing(px(11.0 * 0.02))
+        .text_size(px(m::FS_LABEL))
+        .letter_spacing(px(m::FS_LABEL * 0.02))
         .font_weight(gpui::FontWeight::MEDIUM)
         .font_family(crate::root::UI_FONT)
         .text_color(rgba(p.text_secondary))
         .whitespace_nowrap()
         .cursor_pointer()
-        .on_mouse_down(gpui::MouseButton::Left, {
+        .on_press({
             let tx = tx.clone();
-            move |_, _, cx| {
+            move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Term(TermEvent::TermSelect(i)));
             }
         })
-        .child(crate::ui::icon::codicon("\u{ea85}", 12.0)) // codicon-terminal
+        .child(match t.exit {
+            None => crate::ui::icon::codicon("\u{ea85}", 12.0), // codicon-terminal
+            // codicon-circle-slash: шелл завершился
+            Some(_) => crate::ui::icon::codicon("\u{eabd}", 12.0).text_color(rgba(p.accent_red)),
+        })
         .child(
             div()
                 .max_w(px(160.0))
                 .overflow_hidden()
                 .text_ellipsis()
-                .child(SharedString::from(t.title.clone())),
+                .child(SharedString::from(t.title())),
         );
     if is_active {
         // Активный сливается с editor-bg поверхностью тела +
@@ -77,6 +82,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
     let txc = tx.clone();
     let mut close = div()
         .id(SharedString::from(format!("term-tabx-{i}")))
+        .focus_ring(&format!("term-tabx-{i}"), 4.0, rgba(p.accent_primary))
         .w(px(16.0))
         .h(px(16.0))
         .flex()
@@ -88,7 +94,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
             move |s| s.bg(hb).opacity(1.0)
         })
         .tooltip(crate::ui::tooltip::tooltip("Close"))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = txc.try_send(ShellEvent::Term(TermEvent::TermClose(i)));
         })
@@ -98,6 +104,10 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
     } else {
         close.opacity(0.0).group_hover(group, |s| s.opacity(0.7))
     };
+    close = close.when(
+        crate::ui::focus_ring::focused_id().as_deref() == Some(&format!("term-tabx-{i}")),
+        |c| c.opacity(0.7),
+    );
     tab = tab.child(close);
     tabs = tabs.child(tab);
     tabs

@@ -32,7 +32,7 @@ export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: Ask
         borderRadius: '6px',
         padding: '8px',
         color: 'var(--text-primary)',
-        fontSize: '13px',
+        fontSize: 'var(--fs-sm)',
         fontFamily: 'inherit',
         resize: 'vertical',
         minHeight: '40px',

@@ -1,23 +1,21 @@
 //! Пассивные слои: живой тултип, тосты, hover-пилюля.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::div;
 use gpui::prelude::*;
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 pub(crate) fn add_passive(
-    mut layer: Div,
+    mut layer: OverlayLayer,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     vh: f32,
     window: &mut gpui::Window,
-) -> Div {
+) -> OverlayLayer {
     // Живой тултип рисует overlay_stack ПОСЛЕДНИМ ребёнком: тултип элемента
     // ВНУТРИ поповера/меню обязан лечь поверх самого поповера (скрин юзера:
     // подсказка кнопки layout-поповера пряталась под его картой).
@@ -29,30 +27,30 @@ pub(crate) fn add_passive(
         // Якорим ОТ ЛЕВОГО-ВЕРХНЕГО угла по размеру MAIN-вьюпорта:
         // `bottom/right` резолвятся к вьюпорту overlay-окна, который
         // после win32-ресайза бывает больше main — стопка уезжала за
-        // пределы окна и не показывалась вовсе (ревью ц.14 + замер).
+        // пределы окна и не показывалась вовсе.
         let stack_w = crate::ui::toasts::TOAST_MAX_W;
         // Слот до верха окна (отступ 8): многострочные тосты стопкой из 3–8
-        // в слот высотой 260 не помещались. Слой рисуется в главном окне
-        // (Ф6), клики берут сами карты (`occlude` + обработчики), пустой
-        // слот их не ест; hit_area здесь только копил ректы каждый кадр.
+        // в слот высотой 260 не помещались. Оверлей закрывает страницу в
+        // своих границах (`ui::overlay_cover`), поэтому слот — по высоте самих
+        // тостов, прижатый к низу: пустое место над ними нажатий не ест.
         let stack_h = (vh - 36.0 - 8.0).max(0.0);
         layer = layer.child(
             div()
                 .absolute()
                 .left(gpui::px((vw - kamin_metrics::SPACE_4 - stack_w).max(8.0)))
-                .top(gpui::px((vh - 36.0 - stack_h).max(8.0)))
-                .h(gpui::px(stack_h))
+                .bottom(gpui::px(36.0))
+                .max_h(gpui::px(stack_h))
                 .flex()
                 .flex_col()
                 .justify_end()
                 // `.stack { right: var(--space-4) }`: бокс схлопнут по
                 // контенту и прижат ВПРАВО — узкие карты держатся
-                // правого края, а не левого края слота (ревью ц.15)
+                // правого края, а не левого края слота
                 .items_end()
                 // Слот ФИКСИРОВАННОЙ ширины 360: у absolute-бокса без
                 // ширины она схлопывается по контенту и `items_end`
                 // выравнивать нечему — карта оставалась у левого края
-                // (замер ц.15: правый зазор 245 вместо 16)
+                // (правый зазор 245 вместо 16)
                 .w(gpui::px(stack_w))
                 // БЕЗ .relative(): он перезаписывал position=Absolute
                 // (последний вызов выигрывает) — тосты улетали в
@@ -62,7 +60,7 @@ pub(crate) fn add_passive(
     }
 
     // Пилюля только по якорю ТОЙ ЖЕ строки и никогда для строки в inline
-    // rename: инпут не должен быть перекрыт actions overlay (BR-29).
+    // rename: инпут не должен быть перекрыт actions overlay.
     if let Some(hp) = r.hover_pill.clone()
         && r.renaming_session.as_deref() != Some(hp.as_str())
         && let Some(a) = crate::ui::sessions_list::anchor_for(&hp)

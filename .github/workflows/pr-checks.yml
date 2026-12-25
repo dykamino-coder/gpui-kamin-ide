@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      installer:
+        description: Build the Windows installer of this branch as a test artifact
+        type: boolean
+        default: false
 
 concurrency:
   # A later main push must not cancel the exact quality run a release needs.
@@ -35,6 +40,8 @@ jobs:
       bridge_extension: ${{ steps.changes.outputs.bridge_extension }}
       bridge_webview: ${{ steps.changes.outputs.bridge_webview }}
       bridge_workspace: ${{ steps.changes.outputs.bridge_workspace }}
+      bridge_imports: ${{ steps.changes.outputs.bridge_imports }}
+      library_budget: ${{ steps.changes.outputs.library_budget }}
       rust: ${{ steps.changes.outputs.rust }}
       vendor: ${{ steps.changes.outputs.vendor }}
       vendor_taffy: ${{ steps.changes.outputs.vendor_taffy }}
@@ -56,10 +63,16 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
+          INSTALLER_REQUESTED: ${{ inputs.installer }}
         shell: bash
         run: |
           set -euo pipefail
           base_sha="$PR_BASE_SHA"
+          # The event's base SHA is the base at the last pull request update.
+          # The merge candidate's first parent is the base it was built on.
+          if [[ "$EVENT_NAME" == "pull_request" ]] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            base_sha="$(git rev-parse HEAD^1)"
+          fi
           if [[ -z "$base_sha" && "$EVENT_NAME" == "push" && \
                 "$PUSH_BEFORE" =~ ^[0-9a-f]{40}$ && \
                 ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
@@ -79,7 +92,8 @@ jobs:
           echo "release_candidate=$release_candidate" >> "$GITHUB_OUTPUT"
 
           installer_candidate="$release_candidate"
-          if grep -Eq '^(\.github/workflows/(docker|pr-checks)\.yml$|scripts/(build-runtime-payload|build_installer|build_setup_rust)\.mjs$|scripts/release/)' "$changed_files"; then
+          if [[ "$INSTALLER_REQUESTED" == "true" ]] || \
+             grep -Eq '^(\.github/workflows/(docker|pr-checks)\.yml$|scripts/(build-runtime-payload|build_installer|build_setup_rust)\.mjs$|scripts/release/|scripts/ci/installer-cache\.mjs$)' "$changed_files"; then
             installer_candidate=true
           fi
           echo "installer_candidate=$installer_candidate" >> "$GITHUB_OUTPUT"
@@ -100,17 +114,22 @@ jobs:
             fi
           }
 
-          set_scope root_node '^(src/|tests/|package(-lock)?\.json$|tsconfig\.json$|eslint\.config\.mjs$|vitest\.config\.[^/]+$|vite\.[^/]*\.config\.[^/]+$|scripts/.*\.(js|mjs|ts)$|\.github/(main-ruleset\.json|workflows/pr-metadata\.yml)$)'
-          set_scope bridge_server '^extensions/claude-bridge/server/'
+          set_scope root_node '^(src/|tests/|extensions/claude-bridge/(packages|browser-client)/|package(-lock)?\.json$|tsconfig\.json$|eslint\.config\.mjs$|vitest\.config\.[^/]+$|vite\.[^/]*\.config\.[^/]+$|scripts/.*\.(js|mjs|ts)$|\.github/(main-ruleset\.json|workflows/pr-metadata\.yml)$)'
+          set_scope bridge_server '^extensions/claude-bridge/(server|packages)/'
           set_scope bridge_dashboard '^extensions/claude-bridge/server/src/ui/'
-          set_scope bridge_extension '^(extensions/claude-bridge/(extension/|server/)|builtin-extensions/claude-bridge/(extension\.js|package\.json)$|src/kamin-host/rolling-log\.ts$)'
-          set_scope bridge_webview '^(extensions/claude-bridge/(webview|browser-client)/|extensions/claude-bridge/server/src/ui/src/lib/terminal-console/|builtin-extensions/claude-bridge/(chat|tools|customize)\.html$)'
-          set_scope bridge_workspace '^(extensions/claude-bridge/(workspace|extension|webview|browser-client|server)/|src/kamin-host/services/(pty[^/]*\.ts|shells\.ts)$|package(-lock)?\.json$|\.github/workflows/bridge-workspace\.yml$)'
+          # The webview's copies of the server registry are checked against it here
+          # (extension/acceptance/client-fallback-registry.test.ts).
+          set_scope bridge_extension '^(extensions/claude-bridge/(extension/|server/|packages/|webview/shared/types\.ts$|webview/src/lib/model-options\.ts$)|builtin-extensions/claude-bridge/(extension\.js|package\.json)$)'
+          set_scope bridge_webview '^(extensions/claude-bridge/(webview|packages)/|builtin-extensions/claude-bridge/((chat|tools|customize)\.html|pages/.*)$)'
+          set_scope bridge_workspace '^(extensions/claude-bridge/(workspace|extension|webview|server|packages)/|package(-lock)?\.json$|\.github/workflows/bridge-workspace\.yml$)'
+          set_scope bridge_imports '^(extensions/claude-bridge/(server|extension|webview|workspace|packages)/|scripts/ci/bridge-app-imports|package(-lock)?\.json$)'
           set_scope rust '^(Cargo\.(toml|lock)$|rust-toolchain(\.toml)?$|\.cargo/|crates/|vendor/|scripts/(check_(event_routing|conventions|engine_test_support)|fetch_main_baseline|test_fetch_main_baseline|ci/(build_main_baseline|test_build_main_baseline))\.py$|(clippy|rustfmt)\.toml$)'
           set_scope vendor '^(vendor/|rust-toolchain\.toml$)'
           set_scope vendor_taffy '^(vendor/taffy/|vendor/taffy-kaminide\.patch$|rust-toolchain\.toml$)'
           set_scope vendor_gpui '^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/check_vendor_gpui\.py$)'
-          set_scope release_pipeline '^(\.github/workflows/docker\.yml$|scripts/release/|extensions/claude-bridge/server/)'
+          # The three release libraries bundle the workspace, extension and shared sources.
+          set_scope library_budget '^(extensions/claude-bridge/(server|extension|workspace|packages)/|scripts/release/(pack-embedding|library-budget)|package(-lock)?\.json$)'
+          set_scope release_pipeline '^(\.github/workflows/docker\.yml$|scripts/release/|extensions/claude-bridge/(server|packages)/)'
 
           {
             echo '### Pull request scope'
@@ -120,6 +139,13 @@ jobs:
             echo "- coordinated release: \`$release_candidate\`"
             echo "- build Windows installer candidate: \`$installer_candidate\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check added convention debt (duplicates are advisory)
+        env:
+          BASE_SHA: ${{ steps.changes.outputs.base_sha }}
+        run: |
+          python3 -m unittest discover -s scripts -p test_check_conventions.py
+          python3 scripts/check_conventions.py "$BASE_SHA"
 
       - name: Verify recorded runtime deliveries against published releases
         env:
@@ -139,9 +165,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -165,9 +191,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             extensions/claude-bridge/server/package-lock.json
@@ -178,8 +204,9 @@ jobs:
         working-directory: extensions/claude-bridge/server/src/ui
         run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Unused files and exports
+        run: npm run knip
       - run: npm run lint
-      - run: npm test
       # The tool list a codex chat offers the model is a merge gate for the
       # codex version the image pins. The npm package ships the native binary
       # from the npm registry and the gate mocks the model API locally, so this
@@ -193,7 +220,21 @@ jobs:
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@$version"
           export BRIDGE_CODEX_BIN="$RUNNER_TEMP/codex/node_modules/@openai/codex/bin/codex.js"
           node "$BRIDGE_CODEX_BIN" --version | grep -F "$version"
-          BRIDGE_CODEX_GATE=1 npx vitest run src/core/codex/tool-gate.codex.test.ts
+          BRIDGE_CODEX_GATE=1 npx vitest run src/core/codex/tool-gate.codex.test.ts src/core/codex/subagents.codex.test.ts src/core/codex/tool-list-change.codex.test.ts
+      - name: Antigravity journal writer against the image-pinned CLI schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="$(sed -n 's/^ARG AGY_URL=//p' Dockerfile)"
+          checksum="$(sed -n 's/^ARG AGY_SHA512=//p' Dockerfile)"
+          test -n "$url" && test -n "$checksum"
+          mkdir -p "$RUNNER_TEMP/agy-schema"
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/agy-schema/cli.tar.gz"
+          printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/agy-schema/cli.tar.gz" | sha512sum --check
+          tar -xzf "$RUNNER_TEMP/agy-schema/cli.tar.gz" -C "$RUNNER_TEMP/agy-schema"
+          export AGY_SCHEMA_BINARY="$RUNNER_TEMP/agy-schema/antigravity"
+          chmod +x "$AGY_SCHEMA_BINARY"
+          npx vitest run src/core/pty/antigravity-journal-schema.test.ts
       - name: Check formatting of changed Bridge server files
         env:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
@@ -209,6 +250,43 @@ jobs:
           if (( ${#files[@]} > 0 )); then
             npx prettier --check "${files[@]}"
           fi
+
+  # One worker runs the suite's files in turn (server/vitest.config.ts), so the
+  # suite is split over runners instead.
+  bridge-server-tests:
+    name: Bridge server tests (${{ matrix.shard }}/4)
+    needs: scope
+    if: needs.scope.outputs.bridge_server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: extensions/claude-bridge/server
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            extensions/claude-bridge/server/package-lock.json
+            extensions/claude-bridge/server/src/ui/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - name: Install dashboard dependencies for shared polling tests
+        working-directory: extensions/claude-bridge/server/src/ui
+        run: npm ci --no-audit --no-fund
+      - run: npm test -- --shard=${{ matrix.shard }}/4
 
   bridge-extension:
     name: Bridge extension checks
@@ -226,9 +304,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             extensions/claude-bridge/extension/package-lock.json
@@ -239,6 +317,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Unused files and exports
+        run: npm run knip
       # The in-process Glob/Grep is tested against the real ripgrep.
       - name: Install ripgrep for the differential search test
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep && rg --version
@@ -264,9 +344,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: extensions/claude-bridge/server/src/ui/package-lock.json
 
@@ -289,22 +369,24 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             extensions/claude-bridge/webview/package-lock.json
-            extensions/claude-bridge/browser-client/package-lock.json
+            extensions/claude-bridge/packages/browser-client/package-lock.json
 
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Unused files and exports
+        run: npm run knip
       - run: npm test
       - run: npm run build
       # The webview bundles compile the browser-client sources; the package is
       # checked and packed here so its release asset cannot drift from them.
       - name: Check and pack the browser client package
-        working-directory: extensions/claude-bridge/browser-client
+        working-directory: extensions/claude-bridge/packages/browser-client
         run: |
           npm ci --no-audit --no-fund
           npm run typecheck
@@ -313,7 +395,7 @@ jobs:
           npm run pack:client -- --out "$RUNNER_TEMP/browser-client"
       - name: Verify the committed webview bundles
         working-directory: ${{ github.workspace }}
-        run: git diff --exit-code -- builtin-extensions/claude-bridge/chat.html builtin-extensions/claude-bridge/tools.html builtin-extensions/claude-bridge/customize.html
+        run: git diff --exit-code -- builtin-extensions/claude-bridge/chat.html builtin-extensions/claude-bridge/tools.html builtin-extensions/claude-bridge/customize.html builtin-extensions/claude-bridge/pages && test -z "$(git status --porcelain -- builtin-extensions/claude-bridge/pages)"
 
   # The workspace host runs the extension's real session lifecycle, including
   # tab close and shutdown, on both platforms. It was a separate optional
@@ -338,14 +420,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             package-lock.json
             extensions/claude-bridge/workspace/package-lock.json
             extensions/claude-bridge/extension/package-lock.json
+            extensions/claude-bridge/server/package-lock.json
+            extensions/claude-bridge/server/src/ui/package-lock.json
 
       - run: npm ci --no-audit --no-fund
         working-directory: .
@@ -357,6 +441,85 @@ jobs:
       - run: npm run test:parity
       - run: npm run test:acceptance
       - run: npm run build
+      # This opt-in server test needs the built workspace and exercises the
+      # HTTP/SSE, WebSocket and client filesystem path with a synthetic CLI.
+      - run: npm ci --no-audit --no-fund
+        working-directory: extensions/claude-bridge/server
+      - run: npm ci --no-audit --no-fund
+        working-directory: extensions/claude-bridge/server/src/ui
+      - name: Check MCP tools through the workspace host
+        working-directory: extensions/claude-bridge/server
+        env:
+          BRIDGE_GREP_ACCEPTANCE: '1'
+          BRIDGE_WORKSPACE_TOOLS: '1'
+          BRIDGE_WORKSPACE_UI: '1'
+          BRIDGE_WORKSPACE_CATALOG: '1'
+          BRIDGE_WORKSPACE_LSP: '1'
+        run: node node_modules/vitest/vitest.mjs run --maxWorkers=1 --reporter=verbose src/core/pty/grep-roundtrip.test.ts
+
+  # The Bridge applications may not import each other's files. The existing
+  # imports are a committed list that can only shrink (ARCHITECTURE.md).
+  bridge-app-imports:
+    name: Bridge application imports
+    needs: scope
+    if: needs.scope.outputs.bridge_imports == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # The root package pins the TypeScript compiler the check reads sources with.
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test import extraction, resolution and the shrinking baseline
+        run: node --test scripts/ci/bridge-app-imports.test.mjs scripts/ci/bridge-app-imports.entries.test.mjs
+
+      - name: Enforce the cross-application import baseline
+        env:
+          BASE_SHA: ${{ needs.scope.outputs.base_sha }}
+        run: node scripts/ci/bridge-app-imports.mjs --base "$BASE_SHA"
+
+  library-budget:
+    name: Bridge library size budget
+    needs: scope
+    if: needs.scope.outputs.library_budget == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      # Packs the release tarballs as the release does, then holds each to its
+      # packed and JS gzip budget (scripts/release/library-budget.json); a
+      # failure names the source modules that grew.
+      - name: Pack the release libraries and check their size budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          for package in extension workspace packages/browser-client; do
+            npm --prefix "extensions/claude-bridge/$package" ci --no-audit --no-fund
+          done
+          node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"
+          node scripts/release/library-budget.mjs --tarballs "$RUNNER_TEMP/embedding"
 
   html-layer-imports:
     name: HTML layer imports
@@ -417,6 +580,86 @@ jobs:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
         run: python3 scripts/check_computed.py --base "$BASE_SHA"
 
+  rust-lint:
+    name: Windows Rust lint (no GUI acceptance)
+    needs: scope
+    if: needs.scope.outputs.rust == 'true' || needs.scope.outputs.installer_candidate == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      # Same profile settings as the tests job so both restore one cache.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust quality components
+        run: rustup component add rustfmt clippy
+
+      # Only the units the lint commands read (cargo-cache.yml warms and
+      # prunes this cache). Never restore artifacts built with a different toolchain.
+      - name: Restore Cargo inputs and build output
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Mark sources unchanged since the cached build
+        shell: pwsh
+        env:
+          CACHE_KEY: ${{ steps.cargo-cache.outputs.cache-matched-key }}
+        run: ./scripts/ci/age-unchanged-sources.ps1 -CacheKey "$env:CACHE_KEY"
+
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -j 4 -- -D warnings
+      - run: cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 -- -D warnings
+      # The session recording of the test browser builds and runs its tests
+      # in `cargo test --workspace`; only its wiring into the profiler panel
+      # and the window tests of a recorded session need `why-profiler`,
+      # which no other command enables. This step compiles them; enabling
+      # the feature in the test job would rebuild gpui and the engine twice.
+      - name: Lint the test browser with the engine journal
+        run: cargo clippy -p kamin-html --example kamin-browser --features why-profiler --profile test -j 4 -- -D warnings
+      - name: Check the opt-in engine benchmark host
+        run: cargo check -p engine-bench --all-targets --features engine-bench -j 4
+      # Tests behind `work-counters` are not part of `cargo test --workspace`;
+      # this keeps them compiling in the crate that can name what they use.
+      - name: Check the engine tests that count work
+        run: cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4
+      - name: Prove the narrow kamin-layout surface in a build without test support
+        run: cargo clippy -p kamin-layout -p kamin-html --lib -j 4 -- -D warnings
+      - name: Keep engine test helpers out of ordinary builds
+        env:
+          BASE_SHA: ${{ needs.scope.outputs.base_sha }}
+        run: python scripts/check_engine_test_support.py --features kamin-html/wpt-harness --base "$env:BASE_SHA"
+
+      # Report only: which restored build units the lint commands above read.
+      - name: Report restored build units the lint job reads
+        shell: pwsh
+        run: |
+          $live = Join-Path $env:RUNNER_TEMP 'live-lint.jsonl'
+          cargo clippy --workspace --all-targets -j 4 --message-format=json -- -D warnings > $live
+          cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 --message-format=json -- -D warnings >> $live
+          cargo clippy -p kamin-html --example kamin-browser --features why-profiler --profile test -j 4 --message-format=json -- -D warnings >> $live
+          cargo check -p engine-bench --all-targets --features engine-bench -j 4 --message-format=json >> $live
+          cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4 --message-format=json >> $live
+          cargo clippy -p kamin-layout -p kamin-html --lib -j 4 --message-format=json -- -D warnings >> $live
+          node scripts/ci/cargo-live-target.mjs --dir target/debug --live "lint=$live"
+
   rust-windows:
     name: Windows Rust tests (no GUI acceptance)
     needs: scope
@@ -428,6 +671,11 @@ jobs:
       # cache size. Incremental artifacts are useless on a fresh runner.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      # Workspace crates build at opt-level 1 in CI (dependencies keep the
+      # dev profile's opt-level 2 from Cargo.toml). Measured on main: the
+      # kamin-html test binary compiles in 230 s instead of 431 s and the full
+      # kamin-html suite (2202 tests, depth tests included) still passes.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "4"
     steps:
@@ -436,7 +684,7 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ### Windows CI scope
-          This job runs Rust checks; the installer is built by a parallel job.
+          This job runs the Rust tests; lint and the installer run in parallel jobs.
           It does **not** launch KaminIDE or exercise CEF, pointer, keyboard,
           extension-host recovery, or a task-specific Windows runtime scenario.
           A green result cannot satisfy a Windows runtime merge gate in a task card.
@@ -448,9 +696,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Rust quality components
-        run: rustup component add rustfmt clippy
-
+      # Only the units `cargo test --workspace` reads (cargo-cache.yml warms
+      # and prunes this cache). Never restore artifacts built with a different toolchain.
       - name: Restore Cargo inputs and build output
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -459,23 +706,16 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-v2-
+            windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-
 
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -j 4 -- -D warnings
-      - run: cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 -- -D warnings
-      - name: Check the opt-in engine benchmark host
-        run: cargo check -p engine-bench --all-targets --features engine-bench -j 4
-      - name: Keep engine test helpers out of ordinary builds
-        run: python scripts/check_engine_test_support.py --features kamin-html/wpt-harness
-
-      - name: Check added convention debt (duplicates are advisory)
+      - name: Mark sources unchanged since the cached build
+        shell: pwsh
         env:
-          BASE_SHA: ${{ needs.scope.outputs.base_sha }}
-        run: python scripts/check_conventions.py "$env:BASE_SHA"
+          CACHE_KEY: ${{ steps.cargo-cache.outputs.cache-matched-key }}
+        run: ./scripts/ci/age-unchanged-sources.ps1 -CacheKey "$env:CACHE_KEY"
 
       # crates/html tests read the html5lib and WPT parsing corpora from
       # vendor/ (gitignored locally). Pinned to the commits the local runs use.
@@ -499,13 +739,39 @@ jobs:
         shell: pwsh
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'ripgrep-15.2.0.zip'
-          Invoke-WebRequest -Uri 'https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          # A release download fails now and then (reset, 5xx, truncated body);
+          # one such failure used to cost the whole 20-minute job. Retry the
+          # transfer; a wrong digest of a complete file is still fatal at once.
+          $url = 'https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip'
+          $want = '71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5'
+          foreach ($attempt in 1..4) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 0 -TimeoutSec 60
+              break
+            } catch {
+              if ($attempt -eq 4) { throw }
+              Write-Host "ripgrep download attempt $attempt failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (5 * $attempt)
+            }
+          }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-          if ($hash -ne '71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5') { throw "ripgrep archive digest $hash" }
+          if ($hash -ne $want) { throw "ripgrep archive digest $hash" }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
           "KAMIN_RG_PATH=$(Join-Path $env:RUNNER_TEMP 'ripgrep-15.2.0-x86_64-pc-windows-msvc\rg.exe')" >> $env:GITHUB_ENV
 
-      - run: cargo test --workspace
+      # `-v` prints why Cargo rebuilds each package after the cache restore
+      # (`Dirty <package>: <reason>`); `--timings` records per-package build
+      # time. Both only report: the build and the test set are unchanged.
+      - name: Run cargo test --workspace
+        run: cargo test --workspace --timings -v
+      - name: Upload Windows Rust build timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rust-timings
+          path: target/cargo-timings/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Acceptance environment is inert without debug assertions
         shell: pwsh
         run: |
@@ -523,6 +789,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - run: python scripts/check_event_routing.py
+
+      # Report only: which restored build units the test build reads.
+      - name: Report restored build units the test job reads
+        shell: pwsh
+        run: |
+          $live = Join-Path $env:RUNNER_TEMP 'live-test.jsonl'
+          cargo test --workspace --no-run --message-format=json > $live
+          node scripts/ci/cargo-live-target.mjs --dir target/debug --live "test=$live"
 
       - name: Test baseline integrity and source checks
         run: |
@@ -558,9 +832,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js for the installer
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -572,12 +846,39 @@ jobs:
           npm run build:host
           npm run build:payload
 
+      - name: Restore Cargo sources shared with Windows checks
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: windows-cargo-inputs-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: windows-cargo-inputs-v1-
+
+      - name: Identify registry dependencies independently of the app version
+        id: installer-key
+        shell: bash
+        run: node scripts/ci/installer-cache.mjs key >> "$GITHUB_OUTPUT"
+
+      - name: Restore trusted Windows release dependencies
+        id: installer-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/installer-registry
+          key: installer-registry-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'scripts/ci/installer-cache.mjs') }}-${{ steps.installer-key.outputs.registry }}
+
+      - name: Restore Cargo unit directories
+        run: node scripts/ci/installer-cache.mjs restore
+
       - name: Build the native shell and installer
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release
-          node scripts/build_setup_rust.mjs
+          # Only a stub produced by this workspace build may be packaged.
+          test ! -e target/release/kaminide-setup.exe
+          cargo build --release --locked --workspace --timings
+          test -s target/release/kaminide-setup.exe
+          KAMIN_SETUP_STUB=1 node scripts/build_setup_rust.mjs
 
       - name: Create and verify installer provenance
         env:
@@ -659,9 +960,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
 
       - name: Exercise installer provenance without production artifacts
         shell: bash
@@ -683,12 +984,12 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          for package in extension workspace browser-client; do
+          for package in extension workspace packages/browser-client; do
             npm --prefix "extensions/claude-bridge/$package" ci --no-audit --no-fund
           done
           node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"
           version="$(jq -r .version extensions/claude-bridge/server/package.json)"
-          for name in workspace-host browser-client; do
+          for name in workspace-host browser-client client; do
             test -s "$RUNNER_TEMP/embedding/kaminide-bridge-${name}-${version}.tgz"
           done
 
@@ -720,6 +1021,7 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.version=dry-run" \
+            --build-context "bridge-packages=extensions/claude-bridge/packages" \
             --file "$CONTEXT/Dockerfile" \
             "$CONTEXT"
           test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
@@ -814,10 +1116,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/vendor-gpui
-          key: windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-
-            windows-vendor-gpui-v1-
+            windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-
 
       # GPUI, gpui-base and gpui-component are excluded from the root workspace:
       # workspace clippy/test never compile their tests, benches and examples,
@@ -831,10 +1133,14 @@ jobs:
       - scope
       - root-node
       - bridge-server
+      - bridge-server-tests
       - bridge-dashboard
       - bridge-extension
       - bridge-webview
       - bridge-workspace
+      - bridge-app-imports
+      - library-budget
+      - rust-lint
       - rust-windows
       - html-layer-imports
       - html-transitional
@@ -852,10 +1158,14 @@ jobs:
           SCOPE_RESULT: ${{ needs.scope.result }}
           ROOT_NODE_RESULT: ${{ needs.root-node.result }}
           SERVER_RESULT: ${{ needs.bridge-server.result }}
+          SERVER_TESTS_RESULT: ${{ needs.bridge-server-tests.result }}
           DASHBOARD_RESULT: ${{ needs.bridge-dashboard.result }}
           EXTENSION_RESULT: ${{ needs.bridge-extension.result }}
           WEBVIEW_RESULT: ${{ needs.bridge-webview.result }}
           WORKSPACE_RESULT: ${{ needs.bridge-workspace.result }}
+          APP_IMPORTS_RESULT: ${{ needs.bridge-app-imports.result }}
+          LIBRARY_BUDGET_RESULT: ${{ needs.library-budget.result }}
+          RUST_LINT_RESULT: ${{ needs.rust-lint.result }}
           RUST_RESULT: ${{ needs.rust-windows.result }}
           HTML_LAYERS_RESULT: ${{ needs.html-layer-imports.result }}
           HTML_TRANSITIONAL_RESULT: ${{ needs.html-transitional.result }}
@@ -871,10 +1181,14 @@ jobs:
             "$SCOPE_RESULT" \
             "$ROOT_NODE_RESULT" \
             "$SERVER_RESULT" \
+            "$SERVER_TESTS_RESULT" \
             "$DASHBOARD_RESULT" \
             "$EXTENSION_RESULT" \
             "$WEBVIEW_RESULT" \
             "$WORKSPACE_RESULT" \
+            "$APP_IMPORTS_RESULT" \
+            "$LIBRARY_BUDGET_RESULT" \
+            "$RUST_LINT_RESULT" \
             "$RUST_RESULT" \
             "$HTML_LAYERS_RESULT" \
             "$HTML_TRANSITIONAL_RESULT" \

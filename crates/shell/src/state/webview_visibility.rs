@@ -11,6 +11,7 @@ pub(super) struct Layout {
     pub file: bool,
     pub file_bottom: bool,
     pub right: bool,
+    pub right_top: bool,
     pub right_bottom: bool,
     pub has_active: bool,
     pub has_open: bool,
@@ -23,7 +24,7 @@ impl Layout {
             "main" => self.main && self.has_active,
             "mainBottom" => self.main && self.main_bottom && self.has_open,
             "centralBottom" => self.file && self.file_bottom && self.has_open,
-            "rightTop" => self.right && self.has_open,
+            "rightTop" => self.right && self.right_top && self.has_open,
             "rightBottom" => self.right && self.right_bottom && self.has_open,
             _ => false,
         }

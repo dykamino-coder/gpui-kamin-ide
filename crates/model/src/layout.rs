@@ -24,6 +24,9 @@ pub struct LayoutSnapshot {
     pub file_panel_bottom_visible: bool,
     pub file_panel_bottom_height_ratio: f64,
     pub right_panel_visible: bool,
+    /// The right column's top card. Older layout.json files have no such key:
+    /// the struct-level `default` keeps the card shown for them.
+    pub right_panel_top_visible: bool,
     pub right_panel_width_px: f64,
     pub right_panel_bottom_visible: bool,
     pub main_visible: bool,
@@ -60,6 +63,7 @@ impl Default for LayoutSnapshot {
             file_panel_bottom_visible: true,
             file_panel_bottom_height_ratio: 0.449,
             right_panel_visible: true,
+            right_panel_top_visible: true,
             right_panel_width_px: 415.0,
             right_panel_bottom_visible: true,
             main_visible: true,
@@ -126,6 +130,18 @@ mod tests {
         let out = serde_json::to_value(&snap).unwrap();
         assert!(out.get("rightPanelSplit").is_none());
         assert_eq!(out.get("themeChoice"), Some(&json!("dark")));
+    }
+
+    #[test]
+    fn a_layout_without_the_top_card_key_keeps_the_top_card_shown() {
+        let legacy: LayoutSnapshot =
+            serde_json::from_value(json!({"rightPanelVisible": true})).unwrap();
+        assert!(legacy.right_panel_top_visible);
+        let hidden: LayoutSnapshot =
+            serde_json::from_value(json!({"rightPanelTopVisible": false})).unwrap();
+        assert!(!hidden.right_panel_top_visible);
+        let out = serde_json::to_value(&hidden).unwrap();
+        assert_eq!(out.get("rightPanelTopVisible"), Some(&json!(false)));
     }
 
     #[test]

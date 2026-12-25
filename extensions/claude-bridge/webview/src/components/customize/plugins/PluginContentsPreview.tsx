@@ -1,70 +1,46 @@
 import type { JSX } from 'preact'
-import { useState, useEffect } from 'preact/hooks'
+import type { PluginContents } from '@kamin/bridge-contracts/types'
+import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginContentsPreview.module.css'
 
-interface Counts {
-  commands?: number
-  agents?: number
-  skills?: number
-  mcpServers?: number
-  lspServers?: number
-  hooks?: number
-}
-
-interface Contents {
-  skills: { name: string; description?: string }[]
-  agents: { name: string; description?: string }[]
-  commands: { name: string; description?: string }[]
-  mcpServers: string[]
-  hooks: { event: string; matcher?: string; type: string; summary: string }[]
-}
-
-/** Expandable preview of a plugin's actual contents — names + descriptions
- *  of every skill/agent/command/mcp-server it ships. Without this users
- *  see opaque counts ("3 skills · 2 agents") and have to install blind to
- *  find out whether the plugin contains what they want. Lazy-loaded:
- *  contents are fetched only when the user clicks to expand. */
-export function PluginContentsPreview({ dir, counts }: { dir: string | undefined; counts: Counts }): JSX.Element | null {
+/** The parent keys this lazy preview by directory so late responses stay with their original card.
+ *  With no directory the plugin's files are downloaded first. */
+export function PluginContentsPreview({ dir, name, marketplace }: { dir: string; name: string; marketplace: string }): JSX.Element | null {
   const bridge = useBridge()
   const [open, setOpen] = useState(false)
-  const [contents, setContents] = useState<Contents | null>(null)
+  const [contents, setContents] = useState<PluginContents | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Total items implied by counts — if zero, no point in showing the
-  // expander toggle (PluginCard already filters this case but keep the
-  // guard close to where it's used).
-  const total =
-    (counts.commands ?? 0) +
-    (counts.agents ?? 0) +
-    (counts.skills ?? 0) +
-    (counts.mcpServers ?? 0) +
-    (counts.hooks ?? 0)
-  if (total <= 0) return null
-  if (!dir) return null
-
-  useEffect(() => {
-    if (!open || contents !== null) return
+  async function toggle() {
+    setOpen(!open)
+    if (open || loading || contents) return
     setLoading(true)
     setError(null)
-    bridge.getPluginContents(dir).then(c => {
-      if (c === null) {
-        setError('Plugin not yet downloaded — install to see contents.')
-      } else {
-        setContents(c)
+    try {
+      let source: string | null = dir
+      if (!source) {
+        const download = await bridge.retryPluginSource(name, marketplace)
+        if (!download.ok) throw new Error(download.error)
+        source = await bridge.getPluginSourcePath(name, marketplace)
       }
-    }).catch((err) => {
-      setError(err?.message || 'Failed to load contents')
-    }).finally(() => setLoading(false))
-  }, [open, dir])
+      const result = source ? await bridge.getPluginContents(source) : null
+      if (result) setContents(result)
+      else setError('The contents could not be read.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load contents')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <div class={styles.wrap}>
       <button
         type="button"
         class={styles.toggle}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         title={open ? 'Hide contents' : 'Show contents'}
       >
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} />
@@ -72,7 +48,7 @@ export function PluginContentsPreview({ dir, counts }: { dir: string | undefined
       </button>
       {open && (
         <div class={styles.body}>
-          {loading && <div class={styles.muted}><i class="fas fa-spinner fa-spin" /> Loading…</div>}
+          {loading && <div class={styles.muted}><i class="fas fa-spinner fa-spin" /> {dir ? 'Loading…' : 'Downloading…'}</div>}
           {error && <div class={styles.error}>{error}</div>}
           {contents && (
             <>
@@ -83,7 +59,7 @@ export function PluginContentsPreview({ dir, counts }: { dir: string | undefined
                 items={contents.skills}
               />
               <Section
-                icon="fa-user-robot"
+                icon="fa-robot"
                 color="var(--accent-primary)"
                 label="Agents"
                 items={contents.agents}

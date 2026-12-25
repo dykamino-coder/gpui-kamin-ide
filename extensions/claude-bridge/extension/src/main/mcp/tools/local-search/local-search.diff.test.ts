@@ -6,19 +6,13 @@
 // lines; random trees and patterns follow, with the seed in the log
 // (LOCAL_SEARCH_SEED=<n> repeats a run). Without ripgrep the test is skipped
 // locally and fails in CI.
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ripgrepPath } from '../ripgrep-path'
-import { ripgrepArgs, grepOptions } from '../grep-tool'
-import { globQuery, ripgrepListArgs } from '../glob-tool'
-import { localGrep } from './local-grep'
-import { localGlobFiles } from './local-glob'
+import { ripgrepPath } from '@kamin/bridge-host/main/mcp/tools/ripgrep-path'
+import { comparisons } from './ripgrep-comparisons.test-support'
 
-const VCS = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
-const unlimited = () => ({ entries: 1e9, bytes: 1e12, deadline: Infinity })
 let rg: string | null = null
 const savedXdg = process.env.XDG_CONFIG_HOME
 let tmp = ''
@@ -34,7 +28,7 @@ beforeAll(async () => {
 afterAll(() => {
   if (savedXdg === undefined) delete process.env.XDG_CONFIG_HOME
   else process.env.XDG_CONFIG_HOME = savedXdg
-  fs.rmSync(tmp, { recursive: true, force: true })
+  if (tmp) fs.rmSync(tmp, { recursive: true, force: true })
 })
 
 function put(root: string, rel: string, data: string | Buffer): void {
@@ -48,31 +42,7 @@ interface Counts {
   delegated: number
 }
 
-/** Compares one Grep call; returns whether the in-process path answered. */
-function checkGrep(input: Record<string, unknown>, label: string): boolean {
-  const o = grepOptions(input)
-  if (typeof o === 'string') throw new Error(o)
-  const local = localGrep({ ...o, vcsDirectories: VCS, maxColumns: 500 }, unlimited())
-  if (!local) return false
-  const run = spawnSync(rg!, ripgrepArgs(o), { encoding: 'buffer' })
-  expect({ label, stdout: byFile(local.stdout), code: local.code }).toEqual({ label, stdout: byFile(run.stdout.toString('utf8')), code: run.status })
-  return true
-}
-
-/** ripgrep prints whole per-file blocks in a walk order of its own (parallel
- *  workers; the single-threaded order also differs between versions): blocks
- *  are compared byte for byte, the order of files is not. A stable sort by
- *  the file name keeps each file's lines in their printed order. */
-function byFile(stdout: string): string {
-  const lines = stdout.split('\n')
-  const key = (l: string): string => {
-    const i = l.indexOf(':', /^[A-Za-z]:[\\/]/.test(l) ? 2 : 0)
-    return i === -1 ? l : l.slice(0, i)
-  }
-  return lines.map((l, i) => [key(l), i, l] as const).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]).join('\n')
-}
-
-/** Runs n with this process (and so ripgrep) in dir; null keeps the current one. */
+/** Runs fn with this process (and so ripgrep) in dir; null keeps the current one. */
 function inDir<T>(dir: string | null, fn: () => T): T {
   const saved = process.cwd()
   if (dir) process.chdir(dir)
@@ -81,16 +51,6 @@ function inDir<T>(dir: string | null, fn: () => T): T {
   } finally {
     process.chdir(saved)
   }
-}
-
-function checkGlob(pattern: string, base: string, label: string): boolean {
-  const q = globQuery(pattern, base)
-  const local = localGlobFiles(q, unlimited())
-  if (!local) return false
-  const run = spawnSync(rg!, ripgrepListArgs(q), { cwd: q.base, encoding: 'buffer' })
-  const listed = run.stdout.toString('utf8').split('\0').filter(Boolean).map((p) => p.replace(/\\/g, '/'))
-  expect({ label, files: [...local].sort() }).toEqual({ label, files: listed.sort() })
-  return true
 }
 
 function fixedTree(root: string, repo: boolean): void {
@@ -138,8 +98,9 @@ for (const repo of [true, false]) {
       fixedTree(root, repo)
     })
 
-    it('answers Grep exactly as ripgrep', () => {
-      if (!rg) return
+    it('answers Grep exactly as ripgrep', async (ctx) => {
+      if (!rg) return ctx.skip('ripgrep is required for differential search')
+      const { checkGrep, verify } = comparisons(rg)
       const c: Counts = { local: 0, delegated: 0 }
       let slashLocal = 0
       for (const pattern of GREP_PATTERNS) {
@@ -158,26 +119,30 @@ for (const repo of [true, false]) {
             else c.delegated++
           }
         }
+        await verify()
       }
       // The common shapes must stay in-process, or the test proves nothing.
       expect(c.local).toBeGreaterThan(c.delegated)
       expect(slashLocal).toBeGreaterThan(GREP_PATTERNS.length * 3 * 6)
     }, 300_000)
 
-    it('answers Glob exactly as ripgrep', () => {
-      if (!rg) return
+    it('answers Glob exactly as ripgrep', async (ctx) => {
+      if (!rg) return ctx.skip('ripgrep is required for differential search')
+      const { checkGlob, verify } = comparisons(rg)
       let local = 0
       for (const pattern of ['*.ts', '**/*.ts', 'src/*.ts', 'src/**/*.{ts,tsx}', '*.log', '**/*', '.*', '*', 'node_modules/**/*.js', '**/deep/*', 'src', 'b?n/*.bin', '[a-e]*.txt', '[!a-e]*.txt', '/enc/*', `${root.replace(/\\/g, '/')}/src/*.ts`]) {
         if (checkGlob(pattern, root, pattern)) local++
       }
+      await verify()
       expect(local).toBeGreaterThan(12)
     }, 120_000)
   })
 }
 
 describe('in-process search equals ripgrep on escaped ignore lines', () => {
-  it('reads backslash escapes, trailing spaces, \\# and \\! as ripgrep does', () => {
-    if (!rg) return
+  it('reads backslash escapes, trailing spaces, \\# and \\! as ripgrep does', async (ctx) => {
+    if (!rg) return ctx.skip('ripgrep is required for differential search')
+    const { checkGrep, checkGlob, verify } = comparisons(rg)
     const root = path.join(tmp, 'escapes')
     const posix = process.platform !== 'win32'
     fs.mkdirSync(path.join(root, '.git'), { recursive: true })
@@ -197,6 +162,7 @@ describe('in-process search equals ripgrep on escaped ignore lines', () => {
     expect(local).toBe(8)
     // The Glob tool reads a backslash as a path separator on Windows.
     for (const g of [...(posix ? ['\\#*', '\\[br].txt', '*\\.md', '\\{c,d\\}.txt'] : []), '[]x]*', '[!a-c]z.txt', '{c,d}.txt']) expect(checkGlob(g, root, g)).toBe(true)
+    await verify()
   }, 60_000)
 })
 
@@ -208,8 +174,9 @@ describe('in-process search equals ripgrep with a global git excludes file', () 
   afterAll(() => {
     process.env.XDG_CONFIG_HOME = saved
   })
-  it('applies unanchored lines everywhere and anchored ones under the working directory only', () => {
-    if (!rg) return
+  it('applies unanchored lines everywhere and anchored ones under the working directory only', async (ctx) => {
+    if (!rg) return ctx.skip('ripgrep is required for differential search')
+    const { checkGrep, verify } = comparisons(rg)
     const xdg = path.join(tmp, 'xdg')
     put(xdg, 'git/ignore', 'sub/x.txt\n/top.txt\n*.zz\nskipdir/\n\\#g.txt\nesc\\aped.txt\n*.b\\ak\n')
     process.env.XDG_CONFIG_HOME = xdg
@@ -219,6 +186,7 @@ describe('in-process search equals ripgrep with a global git excludes file', () 
     let local = 0
     for (const mode of ['content', 'files_with_matches']) if (checkGrep({ pattern: 'hit', output_mode: mode, path: root }, `global ${mode}`)) local++
     expect(local).toBe(2)
+    await verify()
   }, 60_000)
 })
 
@@ -236,8 +204,9 @@ function prng(seed: number): () => number {
 
 describe('in-process search equals ripgrep on random trees', () => {
   const seed = Number(process.env.LOCAL_SEARCH_SEED) || Date.now() % 1_000_000_007
-  it(`random trees and patterns (seed ${seed})`, () => {
-    if (!rg) return
+  it(`random trees and patterns (seed ${seed})`, async (ctx) => {
+    if (!rg) return ctx.skip('ripgrep is required for differential search')
+    const { checkGrep, checkGlob, verify } = comparisons(rg)
     console.log(`local-search differential seed: ${seed}`)
     const r = prng(seed)
     const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!
@@ -278,6 +247,7 @@ describe('in-process search equals ripgrep on random trees', () => {
         const g = pick(['*.ts', '**/*', '**/a/*', 'src/**/*.ts', '*.{ts,tsx}', '?.ts', '[a-c]*', 'b*/**', '.*', 'x\\.ts', '\\[ab]', '\\{a,b}', '\\#*', '?', '[!a]*'])
         checkGlob(g, root, `seed ${seed} tree ${t} glob ${g}`)
       }
+      await verify()
     }
     expect(local).toBeGreaterThan(100)
   }, 300_000)

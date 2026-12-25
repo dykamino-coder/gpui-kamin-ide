@@ -43,6 +43,11 @@ fn ra(c: Color, a: f32) -> String {
 /// (= vscode-colors.css); при contributed теме поверх — сырой проброс её
 /// colors (как в оригинале).
 pub fn css_vars(p: &Palette, light: bool) -> String {
+    vars_with(p, light, CONTRIB_COLORS.lock().unwrap().as_deref())
+}
+
+/// `css_vars` над явно переданными colors contributed-темы.
+fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>) -> String {
     let mut vars: Vec<(String, String)> = Vec::with_capacity(140);
     let mut put = |k: &str, v: String| {
         vars.push((format!("--vscode-{k}"), v));
@@ -206,11 +211,15 @@ pub fn css_vars(p: &Palette, light: bool) -> String {
         "--vscode-font-family".into(),
         "'Bricolage Grotesque',system-ui,sans-serif".into(),
     ));
-    vars.push(("--vscode-font-size".into(), "13px".into()));
+    // Базовый кегль страниц расширений — подпись шкалы (`FS_LABEL`).
+    vars.push((
+        "--vscode-font-size".into(),
+        format!("{}px", kamin_metrics::FS_LABEL),
+    ));
     // Contributed тема: сырой проброс ВСЕЙ colors-семьи поверх дефолтов
     // (заменяет совпавшие имена, добавляет отсутствующие в базе ключи —
     // menu.*, list.*, tab.* и прочие ~600 идентификаторов темы).
-    if let Some(colors) = CONTRIB_COLORS.lock().unwrap().as_ref() {
+    if let Some(colors) = contributed {
         for (k, v) in colors {
             let name = format!("--vscode-{}", k.replace('.', "-"));
             match vars.iter_mut().find(|(n, _)| *n == name) {
@@ -242,7 +251,7 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
             "<style>html,body{{color:var(--vscode-foreground);",
             "background-color:var(--vscode-editor-background);",
             "font-family:var(--vscode-font-family,system-ui,sans-serif);",
-            "font-size:var(--vscode-font-size,13px);margin:0;padding:0 20px;}}",
+            "font-size:var(--vscode-font-size,14px);margin:0;padding:0 20px;}}",
             "a{{color:var(--vscode-textLink-foreground);text-decoration:none;}}",
             "a:hover{{color:var(--vscode-textLink-activeForeground);text-decoration:underline;}}",
             "code,pre{{background-color:var(--vscode-textCodeBlock-background);}}</style>",

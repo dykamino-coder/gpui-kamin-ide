@@ -25,7 +25,7 @@ export function SettingsInput({ label, type, placeholder, value, onChange, label
       <label class={styles.label} htmlFor={id}>
         {label}
         {labelHint && (
-          <span style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--bg-surface);color:var(--accent-green);font-size:10px;font-weight:500;letter-spacing:0.2px">
+          <span style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--bg-surface);color:var(--accent-green);font-size:var(--fs-xs);font-weight:500;letter-spacing:0.2px">
             {labelHint}
           </span>
         )}
@@ -45,7 +45,7 @@ export function SettingsInput({ label, type, placeholder, value, onChange, label
         {value && !readOnly && (
           <button
             onClick={() => onChange('')}
-            style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:11px;padding:2px 4px"
+            style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px"
             data-tooltip="Clear"
             type="button"
           >

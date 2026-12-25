@@ -36,7 +36,7 @@ pub use traits::LayoutBlockContainer;
 #[cfg(feature = "taffy_tree")]
 mod taffy_tree;
 #[cfg(feature = "taffy_tree")]
-pub use taffy_tree::{SharedStyle, TaffyError, TaffyResult, TaffyTree};
+pub use taffy_tree::{LayoutDependencyEvent, SharedStyle, TaffyError, TaffyResult, TaffyTree};
 #[cfg(feature = "taffy_tree")]
 mod kamin_calc;
 #[cfg(feature = "taffy_tree")]
@@ -44,7 +44,7 @@ mod kamin_output;
 #[cfg(feature = "taffy_tree")]
 pub use kamin_calc::calc_value;
 #[cfg(all(feature = "taffy_tree", feature = "std"))]
-pub use kamin_calc::{calc_handle, CalcScope};
+pub use kamin_calc::{calc_handle, calc_term_handle, CalcExpr, CalcScope, CalcTerm};
 
 pub use layout::DetailedLayoutInfo;
 

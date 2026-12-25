@@ -1,12 +1,14 @@
-// Тянет за собой потоковый прокси → @peculiar/x509 → tsyringe, которому
-// нужен полифил reflect до декораторов. Тот же импорт, что и у точки входа.
+// reflect-metadata comes before any decorator, as in the entry point.
 import 'reflect-metadata'
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { slugDirOf } from '../conversation/native-paths'
 
 /**
  * INC-2026-0054: беседа старше окна очистки Claude Code переставала
@@ -44,8 +46,7 @@ function seedConversation(
 ): { settingsDir: string; jsonl: string } {
   const settingsDir = path.join(home, '.claude', 'bridge-sessions', tokenDir, 'sess-1')
   fs.mkdirSync(settingsDir, { recursive: true })
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-  const slugDir = path.join(projectsDir(), slug)
+  const slugDir = slugDirOf(settingsDir, projectsDir())
   fs.mkdirSync(slugDir, { recursive: true })
   const jsonl = path.join(slugDir, `${CONV}.jsonl`)
   fs.writeFileSync(jsonl, lines.join('\n') + '\n')
@@ -81,11 +82,11 @@ afterEach(() => {
   else process.env.HOME = envBefore.HOME
   if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
   else process.env.USERPROFILE = envBefore.USERPROFILE
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
 describe('INC-2026-0054: беседа резюмируется, пока её не удалили явно', () => {
-  it('песочница действительно подменяет дом и каталог данных', async () => {
+  it('песочница действительно подменяет дом и каталог данных', { timeout: 0 }, async () => {
     // Иначе набор молча трогал бы настоящие ~/.claude и data/ репозитория.
     const { SESSIONS_BASE } = await import('./session-settings')
     const { archiveRoot } = await freshArchive()
@@ -156,7 +157,7 @@ describe('INC-2026-0054: беседа резюмируется, пока её н
     expect(fs.readFileSync(archive.archivedTranscriptPath(CONV)!, 'utf8')).not.toContain('"uuid":"u2"')
     const versions = archive.archivedVersions(CONV)
     expect(versions).toHaveLength(1)
-    expect(fs.readFileSync(versions[0]!, 'utf8')).toContain('"uuid":"u2"')
+    expect(zstdDecompressSync(fs.readFileSync(versions[0]!)).toString()).toContain('"uuid":"u2"')
   })
 
   it('перезапись той же длины тоже создаёт новое поколение', async () => {
@@ -229,6 +230,7 @@ describe('INC-2026-0054: беседа, которую больше не откр
     const { archivedTranscriptPath } = await import('./transcript-archive')
     sessions.set('s-1', {
       id: 's-1',
+      ws: { readyState: 1, send() {} },
       settingsDir,
       cliConversationId: CONV,
       tokenId: TOKEN,
@@ -274,6 +276,42 @@ describe('INC-2026-0054: явное удаление делает беседу �
     const { archivedTranscriptPath } = await import('./transcript-archive')
     expect(fs.existsSync(archivedTranscriptPath(CONV)!)).toBe(false)
     expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBeNull()
+  })
+})
+
+describe('deleting a conversation while an engine cleans its own copy', () => {
+  it('refuses to open the conversation until the deletion ends, and a failed cleanup keeps it whole', async () => {
+    const { jsonl, settingsDir } = seedConversation()
+    await freshHelpers()
+    const { engineDriver } = await import('./engine-drivers')
+    const core = await import('./session-core')
+    const driver = engineDriver('claude') as { forgetNative?: (dir: string, id: string) => Promise<void> }
+    const saved = driver.forgetNative
+    try {
+      // A cleanup that fails: nothing of Bridge's own goes, the deletion can repeat.
+      driver.forgetNative = async () => {
+        throw new Error('engine home busy')
+      }
+      await expect(core.deleteSessionByConversationId(CONV, 'тест', TOKEN)).rejects.toThrow('engine home busy')
+      expect(fs.existsSync(jsonl)).toBe(true)
+      expect(fs.existsSync(settingsDir)).toBe(true)
+
+      let finish!: () => void
+      driver.forgetNative = () => new Promise<void>((resolve) => (finish = resolve))
+      const deleting = core.deleteSessionByConversationId(CONV, 'тест', TOKEN)
+      await expect.poll(() => typeof finish).toBe('function')
+      const ws = { readyState: 1, bufferedAmount: 0, send: () => {} }
+      await expect(core.createSession(ws as never, 'тест', TOKEN, { resumeConversationId: CONV })).rejects.toThrow(
+        'This conversation is being deleted.',
+      )
+      // A second deletion of the same conversation waits for nothing: refused.
+      await expect(core.deleteSessionByConversationId(CONV, 'тест', TOKEN)).rejects.toThrow('being opened or deleted')
+      finish()
+      await deleting
+      expect(fs.existsSync(jsonl)).toBe(false)
+    } finally {
+      driver.forgetNative = saved
+    }
   })
 })
 

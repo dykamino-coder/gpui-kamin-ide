@@ -1,10 +1,8 @@
 //! Семпл дерева в дизайн-панели.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::ds::state::DesignState;
 use gpui::prelude::*;
@@ -16,7 +14,7 @@ use smol::channel::Sender;
 /// Семпл дерева = НАСТОЯЩИЙ generic `Tree` (элементы 102/103), а не копия
 /// рецепта file-tree: у него свой индент 14, padding 4/8, gap 8, базовый цвет
 /// text-primary, бокс шеврона 14, иконка папки accent-yellow и колонка `meta`
-/// (ревью ц.13: прежний семпл расходился по каждому свойству).
+/// (прежний семпл расходился по каждому свойству).
 /// Данные — `SAMPLE_TREE` оригинала (`component-samples.tsx:14-37`).
 pub(crate) fn sample_tree(
     design: &DesignState,

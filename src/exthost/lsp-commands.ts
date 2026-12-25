@@ -12,6 +12,7 @@
 // from the contributed-language table (extensions/filenames) so providers fire
 // for un-opened files too.
 
+import { CancellationTokenSource } from "./api/classes-core.js"
 import type { LanguageFeatures } from "./api/language-features.js"
 import type { WorkspaceHost } from "./host-services.js"
 import type { Registry } from "./registry.js"
@@ -31,12 +32,28 @@ const numField = (p: unknown, key: "line" | "character"): number => {
 const posLine = (p: unknown): number => numField(p, "line")
 const posChar = (p: unknown): number => numField(p, "character")
 
-/** Register the four `vscode.execute*Provider` commands against the shared
- *  registry + languageFeatures. Idempotent per registry (register once). */
+// Bridge runs inside the extension host. Its optional third command
+// argument is local to this process and never part of the renderer RPC.
+async function withToken<T>(signal: unknown, run: (token?: CancellationTokenSource["token"]) => Promise<T>): Promise<T> {
+  if (!(signal instanceof AbortSignal)) return await run()
+  signal.throwIfAborted()
+  const source = new CancellationTokenSource()
+  const cancel = () => { source.cancel() }
+  signal.addEventListener("abort", cancel, { once: true })
+  try {
+    return await run(source.token)
+  } finally {
+    signal.removeEventListener("abort", cancel)
+    source.dispose()
+  }
+}
+
+/** Register the four `vscode.execute*Provider` commands and the provider check
+ *  against the shared registry + languageFeatures. Idempotent per registry (register once). */
 export function registerLspCommands(
   registry: Registry,
   languageFeatures: LanguageFeatures,
-  workspaceHost: WorkspaceHost,
+  workspaceHost: { documents: Pick<WorkspaceHost["documents"], "get"> },
 ): void {
   /** Resolve a languageId for a path: prefer the real id if the doc is open
    *  and non-plaintext, else map by contributed filename/extension. */
@@ -53,19 +70,26 @@ export function registerLspCommands(
     return open ?? "plaintext"
   }
 
-  registry.registerCommand("vscode.executeHoverProvider", (uri, pos) => {
+  // The vscode commands answer [] both when a provider found nothing and when
+  // none is registered; the Bridge LSP tools must tell the two apart.
+  registry.registerCommand("_kaminide.hasLanguageProvider", (uri, kind) => {
+    if (kind !== "hover" && kind !== "definition" && kind !== "references") throw new Error(`Unknown language provider kind: ${String(kind)}`)
+    return languageFeatures.hasProvider(kind, langForUri(fsPathOf(uri)))
+  }, { title: "Has Language Provider", category: "LSP" })
+
+  registry.registerCommand("vscode.executeHoverProvider", (uri, pos, signal) => {
     const fs = fsPathOf(uri)
-    return languageFeatures.provideHover(fs, langForUri(fs), posLine(pos), posChar(pos))
+    return withToken(signal, token => languageFeatures.provideHover(fs, langForUri(fs), posLine(pos), posChar(pos), token))
   }, { title: "Execute Hover Provider", category: "LSP" })
 
-  registry.registerCommand("vscode.executeDefinitionProvider", (uri, pos) => {
+  registry.registerCommand("vscode.executeDefinitionProvider", (uri, pos, signal) => {
     const fs = fsPathOf(uri)
-    return languageFeatures.provideDefinition(fs, langForUri(fs), posLine(pos), posChar(pos))
+    return withToken(signal, token => languageFeatures.provideDefinition(fs, langForUri(fs), posLine(pos), posChar(pos), token))
   }, { title: "Execute Definition Provider", category: "LSP" })
 
-  registry.registerCommand("vscode.executeReferenceProvider", (uri, pos) => {
+  registry.registerCommand("vscode.executeReferenceProvider", (uri, pos, signal) => {
     const fs = fsPathOf(uri)
-    return languageFeatures.provideReferences(fs, langForUri(fs), posLine(pos), posChar(pos), true)
+    return withToken(signal, token => languageFeatures.provideReferences(fs, langForUri(fs), posLine(pos), posChar(pos), true, token))
   }, { title: "Execute Reference Provider", category: "LSP" })
 
   registry.registerCommand("vscode.executeDocumentSymbolProvider", (uri) => {

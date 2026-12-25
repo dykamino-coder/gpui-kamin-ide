@@ -4,7 +4,6 @@ use gpui::Rgba;
 use kamin_theme::Color;
 
 /// Тот же цвет с другой альфой — в CSS это `rgba(var(--token), a)`.
-/// Раньше эта функция была скопирована в 31 файл слово в слово.
 pub fn tint(mut c: Rgba, a: f32) -> Rgba {
     c.a = a;
     c
@@ -22,8 +21,7 @@ pub fn rgba(c: Color) -> Rgba {
 /// "#rrggbb" → Rgba (цвета сессий из host); мусор → fallback.
 /// Произвольный CSS-цвет из `style={{ color }}` расширения: hex 3/6,
 /// `rgb()/rgba()` и базовые именованные. Браузер принимает всё это, поэтому
-/// статус-элемент красится и по `red`, и по `rgb(...)` (ревью ц.17: раньше
-/// проходил только `#rrggbb`).
+/// статус-элемент красится и по `red`, и по `rgb(...)`.
 pub fn parse_css_color(s: &str, fallback: Rgba) -> Rgba {
     let t = s.trim().to_ascii_lowercase();
     if let Some(hex) = t.strip_prefix('#') {

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { localQueue, enqueueLocal, clearLocalQueue, reconcileQueueWithEntries, dropQueueOnEngineSwitch } from './queue'
-import { jsonlEntriesByTab } from './jsonl'
+import { localQueue, enqueueLocal, clearLocalQueue, removeLocalQueueItem, sweepStaleQueue, reconcileQueueWithEntries, dropQueueOnEngineSwitch, consumedRowCount } from './queue'
+import { appendJsonlEntries, jsonlEntriesByTab } from './jsonl'
 import type { JsonlEntryData } from '../types/jsonl'
 
 const TAB = 't1'
@@ -22,6 +22,30 @@ describe('reconcileQueueWithEntries', () => {
     jsonlEntriesByTab.value = new Map()
   })
 
+  it('settles an accepted message after a burst of transcript batches', async () => {
+    const content = 'a local submission observed in the transcript'
+    enqueueLocal(TAB, content)
+    appendJsonlEntries(TAB, [{ type: 'user', uuid: 'first', _ord: ++ord, message: { role: 'user', content } }])
+    appendJsonlEntries(TAB, [{ type: 'system', uuid: 'second', _ord: ++ord, content: 'notice' }])
+    await Promise.resolve()
+    expect(queued()).toBe(0)
+  })
+
+  it('skips old bodies but keeps their identities across replay', () => {
+    const content = 'a repeated prompt with a distinct delivery'
+    const old = row({ type: 'user', uuid: 'old' })
+    Object.defineProperty(old, 'message', { get() { throw Error('read old body') } })
+    setEntries([old])
+    enqueueLocal(TAB, content)
+    const replay = row({ type: 'user', uuid: 'old', message: { content } })
+    setEntries([old, replay])
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(1)
+    setEntries([old, replay, row({ type: 'user', uuid: 'new', message: { content } })])
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(0)
+  })
+
   it('clears an item once the CLI records it as a user message', () => {
     enqueueLocal(TAB, 'уточни где виджет по траншам')
     setEntries([row({ type: 'user', message: { content: 'уточни где виджет по траншам' } })])
@@ -29,6 +53,21 @@ describe('reconcileQueueWithEntries', () => {
     expect(queued()).toBe(0)
   })
 
+  it('forgets the rows that answered delivered items once nothing older can match', () => {
+    const delivered: unknown[] = []
+    for (let i = 0; i < 20; i++) {
+      enqueueLocal(TAB, `message number ${i} for the queue`)
+      delivered.push(row({ type: 'user', message: { content: `message number ${i} for the queue` } }))
+      setEntries(delivered)
+      reconcileQueueWithEntries(TAB)
+    }
+    expect(queued()).toBe(0)
+    expect(consumedRowCount(TAB)).toBe(0)
+    // A repeat of an old text still waits for its own row.
+    enqueueLocal(TAB, 'message number 3 for the queue')
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(1)
+  })
   it('is not consumed by the PREVIOUS message it was queued behind', () => {
     // Queue a message one second after sending another: the first message's own
     // user row is already in the stream. Matching on timestamps needed slack for
@@ -84,6 +123,41 @@ describe('reconcileQueueWithEntries', () => {
     expect(localQueue.value.get(TAB)?.map(item => item.content)).toEqual(['/effort high'])
   })
 
+  it.each(['привет', '👍', 'a'.repeat(250) + ' one', '/model ' + 'a'.repeat(250) + ' one'])(
+    'keeps distinct prompts pending even with a shared prefix: %s', content => {
+      enqueueLocal(TAB, content)
+      const other = content.length > 200 ? content.slice(0, -3) + 'two' : 'другой вопрос'
+      setEntries([row({ type: 'user', message: { content: other } })])
+      reconcileQueueWithEntries(TAB)
+      expect(queued()).toBe(1)
+      setEntries([row({ type: 'user', message: { content } })])
+      reconcileQueueWithEntries(TAB)
+      expect(queued()).toBe(0)
+    },
+  )
+
+  it('does not let a different user message acknowledge an attachment', () => {
+    enqueueLocal(TAB, '/tmp/image.png')
+    setEntries([row({ type: 'user', message: { content: 'other question' } })])
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(1)
+    setEntries([row({ type: 'user', message: { content: '[Image #1]' } })])
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(0)
+  })
+
+  it('rejects tool replies with text and side conversations', () => {
+    const content = 'a request only the main thread can accept'
+    enqueueLocal(TAB, content)
+    setEntries([
+      row({ type: 'user', isSidechain: true, message: { content } }),
+      row({ type: 'user', agentId: 'agent', message: { content } }),
+      row({ type: 'user', message: { content: [{ type: 'text', text: content }, { type: 'tool_result' }] } }),
+    ])
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(1)
+  })
+
   it('clears an image-only message via the FIFO fallback', () => {
     // The CLI rewrites such prompts, so no text overlap exists — but a real
     // user submission newer than the item still means it was taken.
@@ -112,6 +186,32 @@ describe('reconcileQueueWithEntries', () => {
     setEntries([row({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } })])
     reconcileQueueWithEntries(TAB)
     expect(queued()).toBe(1)
+  })
+
+  it.each(['remove', 'expire'])('releases finite row claims after %s without touching host items', action => {
+    enqueueLocal(TAB, 'same', { id: 'one' })
+    enqueueLocal(TAB, 'same', { id: 'two', enqueuedAt: 0 })
+    enqueueLocal(TAB, 'same', { id: 'host', hostOwned: true, enqueuedAt: 0 })
+    setEntries([row({ type: 'user', uuid: 'first', message: { content: 'same' } })])
+    reconcileQueueWithEntries(TAB)
+    expect(consumedRowCount(TAB)).toBe(1)
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(2)
+    if (action === 'expire') sweepStaleQueue()
+    else removeLocalQueueItem(TAB, 'two')
+    expect(consumedRowCount(TAB)).toBe(0)
+    expect(localQueue.peek().get(TAB)?.map(item => item.id)).toEqual(['host'])
+    enqueueLocal(TAB, 'same', { id: 'three' })
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(2)
+  })
+
+  it('skips claimed prefixes without skipping rows rejected only by an earlier cutoff', () => {
+    for (const [id, afterOrd] of [['first', 0], ['later', 10], ['second', 1]] as const)
+      enqueueLocal(TAB, 'repeat', { id, afterOrd })
+    setEntries([1, 2].map(_ord => row({ type: 'user', _ord, message: { content: 'repeat' } })))
+    reconcileQueueWithEntries(TAB)
+    expect(localQueue.peek().get(TAB)?.map(item => item.id)).toEqual(['later'])
   })
 
   it('counts duplicate rows in one replay only once', () => {

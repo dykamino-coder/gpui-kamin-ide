@@ -15,8 +15,12 @@ podman build --format docker --ignorefile extensions/claude-bridge/workspace/con
   -t localhost/bridgeweb-acc-workspace:local .
 ```
 
-The image pins Node 22.23.5 by its multi-platform image digest and installs
+The image pins Node 26.15.0 by its multi-platform image digest and installs
 ripgrep 15.2.0 from upstream amd64/arm64 archives with pinned SHA256 checksums.
+A separate Rust build stage compiles the same **kamin-search** helper as
+KaminIDE using the repository lockfile. Grep and Glob reuse that process
+until it has been idle for ten minutes. Unsupported requests and worker
+failures fall back to ripgrep. Set `KAMIN_SEARCH=0` to force that path.
 It also contains Bash, PowerShell, Git, Python 3 and tini,
 running as UID/GID 10001. `/workspace` and `/home/workspace` are persistent mount
 locations. No Claude CLI/login is installed in the client. The image's listener
@@ -91,7 +95,9 @@ access to its authenticated client identity.
 Do not install or launch a native Windows browser for this task. The launcher
 below starts a Linux Playwright container with a read-only checkout mount,
 then copies allowed source roots into its disposable execution directory,
-and retains sanitized evidence outside the checkout. Build the runner locally:
+and retains sanitized evidence outside the checkout. Build the workspace image first. The runner copies its PowerShell
+installation for the offline tool tests. If the workspace image has a custom
+tag, pass it with `--build-arg WORKSPACE_IMAGE=<tag>` when building the runner.
 
 ```sh
 podman build --ignorefile extensions/claude-bridge/workspace/containerignore \
@@ -106,6 +112,25 @@ npm run test:browser:container -- --report-dir /private/bridgeweb-fixture
 npm run test:live -- --report-dir /private/bridgeweb-live --strict
 node acceptance/container-runner.mjs --mode credentials --report-dir /private/bridgeweb-credentials --strict
 ```
+
+For live and credentials runs, pass both `--engine` and `--model` to select a
+specific combination, for example `--engine codex --model gpt-6.3-astra` or
+`--engine antigravity --model gemini-4-neon-high`. Omit both to use the
+configured defaults. The runner checks the selected tab before sending and
+checks the engine on the matching reply. Codex and Antigravity also require an
+exact reply model ID. Claude can expand model aliases on the server.
+
+Live workspace checks switch two real tabs with independent drafts at normal
+speed and with Chromium CPU throttled 4×. Adding
+`--switch-engine antigravity --switch-model gemini-4-neon-high` to the Codex
+example requests eight additional paid turns. Four switches in one chat test
+recall of the preceding random marker. Two pairs of neighbouring chats test
+cross-engine search and reading in both directions.
+
+For each effort change, `readyMs` measures the first editable frame after
+the matching event. `hostVerifiedMs` and `replayMs` measure elapsed time
+through the host and history checks. For model variants, `stableVerifiedMs`
+includes a separate 1.5-second idle observation and a second history check.
 
 On Windows use absolute private Windows paths outside the checkout. The runner's
 live mode is tailored to the approved server published at Podman-VM loopback 3462.
@@ -124,6 +149,16 @@ an executed assertion; FAIL remains a failure, BLOCKED means unrun, and XFAIL is
 incomplete acceptance. `--strict` makes known missing features fail. Live model
 output, raw logs, credentials, screenshots, traces and transcripts are not retained.
 Fixture smoke is deterministic UI/transport evidence, not live-model parity.
+The live close-mid-turn check samples page heap during foreground Bash, then
+signals the command from the runner only after the last page closes. It records
+workspace process RSS while detached and after each of five fresh page opens.
+The first open includes any remaining model latency. The next four restore the
+same idle transcript. Each sample records the first observed reply in the viewport
+(`visibleMs`) independently of the wait for idle and transcript verification
+(`projectedMs`). The final visibility check waits two frames after verification
+(`renderedMs`). Post-GC page heap must stay below
+128 MiB with at most 16 MiB spread across reopens. Host RSS is diagnostic.
+
 The credentials gate checks fresh registration, automatic loopback access,
 unchanged cookies and credentials across restart/recreation, recovery of the
 same completed agent conversation through Resume, and foreign Origin/Host

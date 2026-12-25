@@ -11,7 +11,7 @@ export function TerminalResizeHandle({ onResize }: TerminalResizeHandleProps): J
 
   return (
     <div
-      ref={handleRef as any}
+      ref={handleRef}
       class={`${styles.resizeHandle} ${isDragging ? styles.resizeHandleDragging : ''}`}
     />
   )

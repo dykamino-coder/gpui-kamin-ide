@@ -1,13 +1,11 @@
 //! Вычисление разобранного выражения when.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
+use crate::bounded_cache::BoundedCache;
 use crate::when::lexer::tokenize;
 use crate::when::values::{coerce_str, loose_eq, member_of};
 use crate::when::{ContextValues, Node, Parser};
 use serde_json::Value;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 fn as_num(v: &Value) -> f64 {
     match v {
@@ -57,20 +55,32 @@ fn eval_node(n: &Node, ctx: &ContextValues) -> Value {
         }
     }
 }
-/// Compile-кэш: when-строка парсится ОДИН раз (как VS Code — parse при
-/// регистрации); None кэширует ошибку парсинга (не пере-логировать).
-fn compile(expr: &str) -> Option<Node> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Node>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Mutex::default);
-    if let Some(cached) = cache.lock().unwrap().get(expr) {
+/// Горячие AST разделяются без глубокого копирования; ошибки тоже кэшируются.
+fn compile(expr: &str) -> Option<Arc<Node>> {
+    static CACHE: LazyLock<Mutex<BoundedCache<Option<Arc<Node>>>>> =
+        LazyLock::new(|| Mutex::new(BoundedCache::new(512, 4096)));
+    if let Some(cached) = CACHE.lock().unwrap().get(expr) {
         return cached.clone();
     }
     let ast = tokenize(expr)
         .and_then(|toks| Parser { toks, i: 0 }.parse())
         .map_err(|e| eprintln!("when-clause: failed to parse \"{expr}\": {e}"))
-        .ok();
-    cache.lock().unwrap().insert(expr.to_string(), ast.clone());
+        .ok()
+        .map(Arc::new);
+    CACHE.lock().unwrap().insert(expr, ast.clone());
     ast
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_hits_share_the_ast() {
+        let first = compile("cacheIdentity && editorFocus").unwrap();
+        let second = compile("cacheIdentity && editorFocus").unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+    }
 }
 /// Пустое выражение = true (нет условия); битое = false (fail-closed).
 pub fn evaluate_when(expr: &str, ctx: &ContextValues) -> bool {

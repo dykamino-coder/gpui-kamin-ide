@@ -1,4 +1,4 @@
-//! Радиальный фон приложения (AppLayout .appWrapper, plan/24 §2).
+//! Радиальный фон приложения (AppLayout .appWrapper).
 //! В gpui 0.2.2 radial-градиентов нет → бейк: каждый эллипс печётся в
 //! RenderImage (гамма-кодированный premultiplied BGRA) и рисуется прямым
 //! `paint_image` поверх bg-sidebar.
@@ -14,7 +14,7 @@ use kamin_theme::{Color, Palette};
 
 /// Кэш испечённых свечений: ключ — (размер, цвет, пик, край). Шторка
 /// переключения чата зовёт бейк КАЖДЫЙ кадр, а это генерация и PNG-кодирование
-/// 150×150 (ревью ц.23).
+/// 150×150.
 /// Ключ — (размер, цвет, пик, край).
 type GlowCache = std::sync::Mutex<HashMap<(u32, u32, u32, u32), Arc<Image>>>;
 static GLOW_CACHE: std::sync::LazyLock<GlowCache> =
@@ -22,7 +22,7 @@ static GLOW_CACHE: std::sync::LazyLock<GlowCache> =
 
 /// Радиальное свечение с явной точкой затухания `edge`: у фона окна градиент
 /// гаснет к самому краю (0.98), а у свечения под лого — на 68 % радиуса
-/// (`.logoWrap::before { …, transparent 68% }`, ревью ц.15).
+/// (`.logoWrap::before { …, transparent 68% }`).
 pub fn bake_glow_edge(size: u32, color: Color, peak_alpha: f32, edge: f32) -> Arc<Image> {
     let key = (
         size,
@@ -194,7 +194,7 @@ impl RadialBg {
     ///
     /// Без видеокарты (WARP, `web::software_render`) свечение не
     /// рисуется: это ~22 почти прозрачных квада размером с окно, и каждый кадр
-    /// процессор закрашивает их целиком ради пятна в 4–5 % (INC-2026-0001).
+    /// процессор закрашивает их целиком ради пятна в 4–5 %.
     pub fn layers(&self, viewport: Bounds<Pixels>) -> AnyElement {
         if crate::web::software_render() {
             return div().into_any_element();

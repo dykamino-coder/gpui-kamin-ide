@@ -14,19 +14,21 @@ export interface PreviewMount { name?: unknown; entry?: unknown; exposedModule?:
 /** What a browser needs to render the preview: the descriptor and the current entry fingerprint. */
 export interface PreviewSnapshot { descriptor: PreviewDescriptor | null; build: string | null; available: boolean }
 
+type PreviewChange = 'remount' | 'props'
+
 export class WorkspacePreview {
   private descriptor: PreviewDescriptor | null = null
   private upstream?: URL
   private revision = 0
   private forbidden: number[] = []
   private listeners = new Set<() => void>()
-  private changes = new Set<() => void>()
+  private changes = new Set<(change: PreviewChange) => void>()
 
   /** Fires on mount, remount and unmount; open preview sockets belong to the previous remote. */
   onRemount(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   /** Fires on every descriptor change, including props updates. */
-  onChange(listener: () => void): () => void { this.changes.add(listener); return () => { this.changes.delete(listener) } }
-  private changed(): void { for (const listener of [...this.changes]) listener() }
+  onChange(listener: (change: PreviewChange) => void): () => void { this.changes.add(listener); return () => { this.changes.delete(listener) } }
+  private changed(change: PreviewChange): void { for (const listener of [...this.changes]) listener(change) }
 
   blockPorts(ports: number[]): void { this.forbidden = [...new Set([...this.forbidden, ...ports])] }
 
@@ -52,14 +54,14 @@ export class WorkspacePreview {
     this.descriptor = { name: input.name, entry: url.pathname.startsWith(base + '/') ? url.pathname : base + url.pathname,
       exposedModule: input.exposedModule, props, type: input.type === 'module' ? 'module' : 'global', revision: ++this.revision }
     for (const listener of this.listeners) listener()
-    this.changed()
+    this.changed('remount')
     return this.copy()!
   }
 
   update(props: unknown): PreviewDescriptor {
     if (!this.descriptor) throw new Error('No remote is mounted')
     this.descriptor = { ...this.descriptor, props: this.props(props) }
-    this.changed()
+    this.changed('props')
     return this.copy()!
   }
 
@@ -67,7 +69,7 @@ export class WorkspacePreview {
     this.descriptor = null
     this.upstream = undefined
     for (const listener of this.listeners) listener()
-    this.changed()
+    this.changed('remount')
   }
   copy(): PreviewDescriptor | null { return this.descriptor ? structuredClone(this.descriptor) : null }
 
@@ -89,24 +91,42 @@ export class WorkspacePreview {
     return { port: Number(this.upstream.port), path: transport === 'websocket' || prefixed ? url : path }
   }
 
-  async snapshot(): Promise<PreviewSnapshot> {
-    const descriptor = this.copy()
+  get remoteName(): string | undefined { return this.descriptor?.name }
+
+  async snapshot(signal?: AbortSignal): Promise<PreviewSnapshot> {
     const upstream = this.upstream
-    if (!descriptor || !upstream) return { descriptor, build: null, available: false }
-    // Entry fingerprints provide a remount fallback for full rebuilds, without
-    // reloading the chat document. Framework HMR remains the primary path.
-    const build = await new Promise<string | null>(resolve => {
-      const req = request(upstream, { headers: { 'Cache-Control': 'no-cache' } }, response => {
+    const hash = await this.fingerprint(signal)
+    const build = upstream === this.upstream ? hash : null
+    return { descriptor: this.copy(), build, available: build !== null }
+  }
+
+  // Fallback for rebuilds without HMR. An absolute deadline also bounds
+  // servers that keep the connection active by trickling bytes.
+  async fingerprint(signal?: AbortSignal): Promise<string | null> {
+    const upstream = this.upstream
+    if (!upstream || signal?.aborted) return null
+    const limit = 8 * 1024 * 1024
+    return new Promise<string | null>(resolve => {
+      const req = request(upstream, { signal, headers: { 'Cache-Control': 'no-cache' } }, response => {
+        response.on('error', () => resolve(null))
+        if (response.statusCode !== 200 || Number(response.headers['content-length']) > limit) {
+          req.destroy()
+          resolve(null)
+          return
+        }
         const hash = createHash('sha256')
         let bytes = 0
-        response.on('data', chunk => { bytes += chunk.length; if (bytes > 8 * 1024 * 1024) req.destroy(); else hash.update(chunk) })
-        response.on('end', () => resolve(response.statusCode === 200 ? hash.digest('hex') : null))
-        response.on('error', () => resolve(null))
+        response.on('data', chunk => {
+          bytes += chunk.length
+          if (bytes > limit) { req.destroy(); resolve(null) }
+          else hash.update(chunk)
+        })
+        response.on('end', () => resolve(hash.digest('hex')))
       })
-      req.setTimeout(1500, () => req.destroy())
-      req.on('error', () => resolve(null))
+      const timer = setTimeout(() => req.destroy(), 1500)
+      req.once('close', () => { clearTimeout(timer); resolve(null) })
+      req.once('error', () => resolve(null))
       req.end()
     })
-    return { descriptor, build, available: build !== null }
   }
 }

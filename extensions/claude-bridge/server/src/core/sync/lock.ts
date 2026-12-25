@@ -1,7 +1,8 @@
 const syncQueues = new Map<string, Promise<unknown>>()
 
-function tokenKey(tokenHash: string): string {
-  return `token:${tokenHash}`
+/** Serialize writes and restores of the same archive without blocking other chats. */
+export function withArchiveLock<T>(dir: string, operation: () => Promise<T>): Promise<T> {
+  return runQueued(`archive:${process.platform === 'win32' ? dir.toLowerCase() : dir}`, operation)
 }
 
 async function runQueued<T>(key: string, operation: () => Promise<T> | T): Promise<T> {
@@ -15,19 +16,8 @@ async function runQueued<T>(key: string, operation: () => Promise<T> | T): Promi
   }
 }
 
-export function withUserSyncLock<T>(tokenHash: string, operation: () => Promise<T>): Promise<T> {
-  return runQueued(tokenKey(tokenHash), operation)
-}
-
-export function withProjectSyncLock<T>(
-  tokenHash: string,
-  _projectPath: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return runQueued(tokenKey(tokenHash), operation)
-}
-
-/** Run a session's snapshot copy under the same token-level lock as uploads. */
+/** One at a time for the published files of a token: an upload of either scope,
+ *  a removal, or a session copying the snapshot it starts with. */
 export function withSyncSnapshotLock<T>(tokenHash: string, operation: () => Promise<T> | T): Promise<T> {
-  return runQueued(tokenKey(tokenHash), operation)
+  return runQueued(`token:${tokenHash}`, operation)
 }

@@ -29,31 +29,8 @@ impl Surface {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Mode {
-    Cold,
-    Warm,
-    Both,
-    Relayout,
-    /// One wheel step on the root scroller before each frame (`frames::WHEEL_STEP`).
-    Scroll,
-    /// Локальная правка разметки между кадрами (`edit::Edit`, `edits`).
-    Edit,
-}
-
-#[cfg(windows)]
-impl Mode {
-    pub(super) fn phases(self) -> &'static [(&'static str, bool)] {
-        match self {
-            Self::Cold => &[("cold", true)],
-            Self::Warm => &[("warm", false)],
-            Self::Both => &[("cold", true), ("warm", false)],
-            Self::Relayout => &[("relayout", false)],
-            Self::Scroll => &[("scroll", false)],
-            Self::Edit => &[],
-        }
-    }
-}
+mod mode;
+pub(super) use mode::Mode;
 
 #[cfg(test)]
 mod tests;
@@ -75,12 +52,18 @@ pub(super) struct Args {
     /// document, so a long run crosses it down and up again.
     pub(super) scroll_back: bool,
     pub(super) scroll_step: f32,
+    /// Hover-scroll: the time between two wheel steps (`--wheel-interval-ms`).
+    pub(super) wheel_interval: std::time::Duration,
     pub(super) memory_settle_ms: u64,
     pub(super) snapshot: Option<PathBuf>,
     pub(super) frame_diff_dir: Option<PathBuf>,
     pub(super) fresh_check_dir: Option<PathBuf>,
     /// DevTools `why` journal of each sampled frame into this directory (`why`).
     pub(super) why: Option<PathBuf>,
+    /// `--why-geometry`: the journal also records frame geometry by node.
+    pub(super) why_geometry: bool,
+    /// One platform pointer move to this CSS point before the cold frame (`--pointer X,Y`).
+    pub(super) pointer: Option<(f32, f32)>,
     pub(super) surface: Surface,
     /// Every phase of this plan file in one process (`plan.rs`).
     pub(super) plan: Option<PathBuf>,
@@ -120,11 +103,14 @@ impl Args {
             trace_frames: false,
             scroll_back: false,
             scroll_step: 120.0,
+            wheel_interval: std::time::Duration::from_millis(50),
             memory_settle_ms: 0,
             snapshot: None,
             frame_diff_dir: None,
             fresh_check_dir: None,
             why: None,
+            why_geometry: false,
+            pointer: None,
             surface: Surface::Offscreen,
             plan: None,
             steady_each_phase: true,
@@ -141,8 +127,9 @@ impl Args {
                 out.scroll_back = true;
                 continue;
             }
-            if flag == "--trace-frames" {
-                out.trace_frames = true;
+            if flag == "--trace-frames" || flag == "--why-geometry" {
+                out.trace_frames |= flag == "--trace-frames";
+                out.why_geometry |= flag == "--why-geometry";
                 continue;
             }
             let value = args.next().ok_or("missing option value")?;
@@ -171,21 +158,7 @@ impl Args {
                         return Err("runs must be 1..100000".into());
                     }
                 }
-                "--mode" => {
-                    out.mode = match value.as_str() {
-                        "cold" => Mode::Cold,
-                        "warm" => Mode::Warm,
-                        "both" => Mode::Both,
-                        "relayout" => Mode::Relayout,
-                        "scroll" => Mode::Scroll,
-                        "edit" => Mode::Edit,
-                        _ => {
-                            return Err(
-                                "mode must be cold, warm, both, relayout, scroll or edit".into()
-                            );
-                        }
-                    };
-                }
+                "--mode" => out.mode = Mode::parse(&value)?,
                 "--edit" => out.edit = super::edit::Edit::parse(&value)?,
                 "--edit-markup" => {
                     if out.edit_markup.replace(value.into()).is_some() {
@@ -211,9 +184,19 @@ impl Args {
                         return Err("scroll step must be 1..100000 CSS pixels".into());
                     }
                 }
+                "--wheel-interval-ms" => {
+                    out.wheel_interval = animation::parse(&value)?;
+                    if !(1..=1000).contains(&out.wheel_interval.as_millis()) {
+                        return Err("wheel interval must be 1..1000 ms".into());
+                    }
+                }
                 "--frame-diff-dir" => out.frame_diff_dir = Some(value.into()),
                 "--fresh-check-dir" => out.fresh_check_dir = Some(value.into()),
                 "--why" => out.why = Some(value.into()),
+                "--pointer" => {
+                    let (x, y) = value.split_once(',').ok_or("pointer must be X,Y")?;
+                    out.pointer = Some((x.parse()?, y.parse()?));
+                }
                 "--surface" => {
                     out.surface = match value.as_str() {
                         "offscreen" => Surface::Offscreen,
@@ -228,10 +211,19 @@ impl Args {
             && (out.runs < 5
                 || matches!(
                     out.mode,
-                    Mode::Cold | Mode::Relayout | Mode::Scroll | Mode::Edit
+                    Mode::Cold
+                        | Mode::Relayout
+                        | Mode::Scroll
+                        | Mode::Smooth
+                        | Mode::Edit
+                        | Mode::Pointer
+                        | Mode::HoverScroll
                 ))
         {
             return Err("memory audit requires at least five unchanged warm frames".into());
+        }
+        if out.mode == Mode::HoverScroll && out.pointer.is_none() {
+            return Err("hover-scroll needs the still pointer: --pointer X,Y".into());
         }
         out.animation_step
             .get_or_insert(std::time::Duration::from_micros(16_667));

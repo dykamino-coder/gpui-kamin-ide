@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks'
 import { api } from '../../services/api-client'
 import { Card, SectionHeader } from '../shared'
+import { LoadFailed } from '../shared/LoadFailed'
 import { McpUsageTable, catalogKB } from './McpUsageTable'
-import type { McpUsageReport as Report } from '../../../../shared/mcp-report'
+import type { McpUsageReport as Report } from '@kamin/bridge-contracts/mcp-report'
 import styles from './McpUsageReport.module.css'
 
 export function McpUsageReport() {
@@ -57,7 +58,7 @@ export function McpUsageReport() {
           shown as “Not recorded”. Telemetry may be incomplete after a crash or storage failure.
         </p>
       </details>
-      {error && <p role="status">MCP report unavailable. Try Refresh.</p>}
+      {error && <LoadFailed what="the tool usage" retry={refresh} />}
       {!report && !error && <p role="status">Loading…</p>}
       {report && report.rows.length === 0 && <p>No MCP catalogs observed yet.</p>}
       {report && report.rows.length > 0 && (

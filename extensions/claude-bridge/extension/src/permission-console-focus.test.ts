@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest'
-import type { WebviewView } from 'vscode'
+import type { Webview, WebviewView } from 'vscode'
 import { PermissionConsoleFocus } from './permission-console-focus'
+
+// The host's per-view queue, reduced to its transport.
+const send = (view: Webview, frame: Record<string, unknown>) => view.postMessage(frame)
 
 function viewFixture() {
   let message: (message: unknown) => void = () => {}
@@ -23,11 +26,11 @@ function viewFixture() {
   }
 }
 
-it('hands focus to the requested mounted Claude terminal once, including a cold reveal', () => {
+it('hands focus to the requested mounted conversation terminal once, including a cold reveal', () => {
   let active = 'a'
   const reveal = vi.fn()
   const focus = vi.fn()
-  const action = new PermissionConsoleFocus(id => id === active ? 'first' : undefined, reveal, focus)
+  const action = new PermissionConsoleFocus(id => id === active ? 'first' : undefined, reveal, focus, send)
   const console = viewFixture()
   action.request('a')
   expect(reveal).toHaveBeenCalledTimes(1)
@@ -54,14 +57,14 @@ it('hands focus to the requested mounted Claude terminal once, including a cold 
   expect(focus).toHaveBeenCalledTimes(2)
 })
 
-it('discards a late terminal acknowledgement after a Claude to Codex to Claude round trip in one tab', () => {
+it('discards a late terminal acknowledgement after the terminal runtime is replaced in one tab', () => {
   let runtime: string | undefined = 'original'
   const focus = vi.fn()
-  const action = new PermissionConsoleFocus(() => runtime, vi.fn(), focus)
+  const action = new PermissionConsoleFocus(() => runtime, vi.fn(), focus, send)
   const console = viewFixture()
   action.attach(console.view)
   action.request('same-tab')
-  runtime = undefined // Codex owns the tab.
+  runtime = undefined // The replacement terminal is not mounted yet.
   action.request('same-tab')
   runtime = 'returned'
   console.ready('same-tab', 'original')

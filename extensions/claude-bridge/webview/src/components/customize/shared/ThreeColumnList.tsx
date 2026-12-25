@@ -26,6 +26,7 @@ export function ThreeColumnList({
           type="text"
           class={styles.search}
           placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           value={searchValue}
           onInput={(e) => onSearchChange((e.target as HTMLInputElement).value)}
         />

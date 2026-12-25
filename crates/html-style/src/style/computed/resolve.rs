@@ -7,7 +7,7 @@ use crate::values::ValueCx;
 
 mod container_lengths;
 mod container_units;
-mod decor_inset;
+pub(in crate::style::computed) mod decor_inset;
 mod derived;
 mod em;
 mod font_size;
@@ -25,6 +25,8 @@ pub(super) mod image_lengths;
 mod logical;
 mod logical_sharing;
 pub use logical_sharing::LogicalSharing;
+#[cfg(test)]
+mod em_tests;
 #[cfg(test)]
 mod mask_tests;
 

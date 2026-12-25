@@ -38,6 +38,7 @@ impl DirectXRenderer {
         self.atlas.gpu_memory(sink);
         if let Some(gradients) = &self.pipelines.quad_pipeline.gradients { gradients.gpu_memory(sink); }
         self.layer_cache.gradient_memory(sink);
+        self.corner_clips_memory(sink);
         let mut whole = |path: &'static str, texture: &ID3D11Texture2D| {
             let bytes = texture_bytes(texture);
             sink(path, bytes, bytes);
@@ -50,12 +51,17 @@ impl DirectXRenderer {
             if let Some(back) = &resources.back_buffer {
                 whole("gpu/target/back-buffer", back);
             }
-            whole("gpu/target/path-msaa", &resources.path_intermediate_msaa_texture);
+            if let Some(texture) = &resources.path_intermediate_msaa_texture {
+                whole("gpu/target/path-msaa", texture);
+            }
         }
         if let Some((_, _, scratch)) = &self.retained.scratch {
             whole("gpu/target/shift-scratch", scratch);
         }
         let blur = &self.blur;
+        for texture in blur.mask_cache.textures() {
+            whole("gpu/group/mask", texture);
+        }
         let single = [
             ("gpu/group/stage", &blur.stage),
             ("gpu/group/level-backdrop", &blur.level_backdrop),

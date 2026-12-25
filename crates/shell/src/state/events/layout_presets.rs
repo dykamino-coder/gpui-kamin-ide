@@ -4,8 +4,8 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::{request_extensions, request_extensions_blocking};
 use gpui::Context;
@@ -24,7 +24,7 @@ impl RootView {
                 self.cz.customize_open = !self.cz.customize_open;
                 // Оригинал размонтирует CustomizeMode при выходе, а раскрытие
                 // группы живёт в его `useState(true)` — при входе оно снова
-                // раскрыто (ревью ц.7).
+                // раскрыто.
                 if self.cz.customize_open {
                     self.cz.customize_contrib_collapsed.clear();
                 }
@@ -56,12 +56,17 @@ impl RootView {
                 }
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ = c.request(
-                            "kamin:extensions:setEnabled",
-                            vec![serde_json::json!(id), serde_json::json!(enabled)],
-                        );
-                    }
+                    let failed = if enabled {
+                        "The extension was not turned on"
+                    } else {
+                        "The extension was not turned off"
+                    };
+                    crate::host::rpc::request_shown(
+                        "kamin:extensions:setEnabled",
+                        vec![serde_json::json!(id), serde_json::json!(enabled)],
+                        &tx,
+                        failed,
+                    );
                     request_extensions_blocking(&tx);
                 });
             }
@@ -85,12 +90,7 @@ impl RootView {
                         _ => {}
                     }
                 }
-                std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ =
-                            c.request("kamin:prefs:set", vec![serde_json::json!({ key: value })]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:prefs:set", vec![serde_json::json!({ key: value })]);
             }
             ShellEvent::Ed(EdEvent::TabDragOver(i)) => {
                 if let Some(td) = self.ed.tab_drag.as_mut()
@@ -100,38 +100,18 @@ impl RootView {
                 }
             }
             ShellEvent::ToggleLayoutFlag(key) => {
-                let l = &mut self.layout;
-                let (field, value): (&str, bool) = match key {
-                    "main" => {
-                        l.main_visible = !l.main_visible;
-                        ("mainVisible", l.main_visible)
-                    }
-                    "mainBottom" => {
-                        l.main_bottom_visible = !l.main_bottom_visible;
-                        ("mainBottomVisible", l.main_bottom_visible)
-                    }
-                    "file" => {
-                        l.file_panel_visible = !l.file_panel_visible;
-                        ("filePanelVisible", l.file_panel_visible)
-                    }
-                    "fileBottom" => {
-                        l.file_panel_bottom_visible = !l.file_panel_bottom_visible;
-                        ("filePanelBottomVisible", l.file_panel_bottom_visible)
-                    }
-                    "right" => {
-                        l.right_panel_visible = !l.right_panel_visible;
-                        ("rightPanelVisible", l.right_panel_visible)
-                    }
-                    "rightBottom" => {
-                        l.right_panel_bottom_visible = !l.right_panel_bottom_visible;
-                        ("rightPanelBottomVisible", l.right_panel_bottom_visible)
-                    }
-                    _ => return,
+                let Some((flag, _)) = crate::layout_visibility::flag_mut(&mut self.layout, key)
+                else {
+                    return;
                 };
-                crate::layout_store::save_patch(serde_json::json!({ field: value }));
-                // Снапшот активной сессии обновляется на КАЖДОЕ изменение
-                // лейаута (см. persist_active_session_layout)
-                self.persist_active_session_layout();
+                let value = !*flag;
+                // Same owner as rail clicks and the Tools picker; the active
+                // session's snapshot follows every layout change.
+                self.apply_layout_flags(&[key], value);
+            }
+            ShellEvent::ToggleSlotPanel(slot) => {
+                let patch = crate::slot_toggle::toggle_slot(&mut self.layout, slot);
+                self.persist_layout_patch(patch);
             }
             ShellEvent::ApplyLayoutPreset(name) => {
                 let presets = crate::layout_store::load_presets();
@@ -139,12 +119,15 @@ impl RootView {
                     // Патч, НЕ полная замена файла: replace_layout стирал
                     // все вне-схемные ключи (открытые файлы, тему, раскладку
                     // тулов, порядок чипов) одним кликом (аудит персиста, P0).
-                    crate::layout_store::save_patch(pr.snapshot.clone());
-                    if let Ok(snap) =
-                        serde_json::from_value::<kamin_model::LayoutSnapshot>(pr.snapshot.clone())
-                    {
+                    let mut patch = pr.snapshot.clone();
+                    // A preset saved before the right top card had its own
+                    // flag shows that card, in the file as on screen.
+                    if let Some(obj) = patch.as_object_mut() {
+                        obj.entry("rightPanelTopVisible").or_insert(true.into());
+                    }
+                    crate::layout_store::save_patch(patch.clone());
+                    if let Ok(snap) = serde_json::from_value::<kamin_model::LayoutSnapshot>(patch) {
                         self.layout = snap;
-                        self.sidebar_visible = self.layout.sidebar_visible;
                     }
                 }
             }

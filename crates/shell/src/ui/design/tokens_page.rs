@@ -1,6 +1,4 @@
 //! Страница токенов: цвета, типографика, отступы, радиусы, тени.
-//!
-//! Блоки перенесены из `design_panel` как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
@@ -106,11 +104,11 @@ pub(crate) fn token_sections(
         .border_t_1()
         .border_color(tint(rgba(p.bg_surface), 0.5));
     for (name, value, size) in [
-        ("fs-xs", "11px", m::FS_XS),
-        ("fs-sm", "12px", m::FS_SM),
-        ("fs-md", "13px", m::FS_MD),
+        ("fs-xs", "12px", m::FS_XS),
+        ("fs-sm", "14px", m::FS_SM),
+        ("fs-md", "14px", m::FS_MD),
         ("fs-lg", "16px", m::FS_LG),
-        ("fs-xl", "22px", m::FS_XL),
+        ("fs-xl", "20px", m::FS_XL),
     ] {
         typo_scale = typo_scale.child(
             // .typoRow: grid 90px 60px 1fr, baseline

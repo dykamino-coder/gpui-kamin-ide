@@ -33,6 +33,7 @@ export function processMemoryLimitBytes(readFile: (p: string) => string = (p) =>
 export interface DuckDbBudget {
   memory_limit: string
   threads: string
+  allocator_background_threads: string
 }
 
 /** DuckDB settings for this process. `OCB_DUCKDB_MEMORY_LIMIT` (DuckDB syntax,
@@ -49,5 +50,9 @@ export function duckDbBudget(
   return {
     memory_limit: env.OCB_DUCKDB_MEMORY_LIMIT?.trim() || `${derived}MB`,
     threads: env.OCB_DUCKDB_THREADS?.trim() || String(threads),
+    // DuckDB's allocator returns freed pages only when a thread happens to pass
+    // through it. After dashboard queries the process kept 220-250 MB that no
+    // table used; the background thread returns it while the database is idle.
+    allocator_background_threads: 'true',
   }
 }

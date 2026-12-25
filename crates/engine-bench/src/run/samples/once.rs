@@ -86,7 +86,7 @@ pub(super) async fn sample_once(
                     .viewport((args.viewport.0 as f32, args.viewport.1 as f32));
                 // Scroll measures the standalone browser view, whose root scroller
                 // takes the wheel (`host::DocumentView`).
-                let doc = if args.mode == Mode::Scroll {
+                let doc = if matches!(args.mode, Mode::Scroll | Mode::Smooth | Mode::HoverScroll) {
                     builder.build_root_scroller()?
                 } else {
                     builder.build()?
@@ -173,7 +173,10 @@ pub(super) async fn sample_once(
         || after.frames.wrapping_sub(before.frames) != 1
         || phases.borrow().frame_renders() != 1;
     // Scroll mode's load is no sample: a page may draw again as it loads.
-    if ambiguous && !(args.mode == Mode::Scroll && matches!(step, Step::Cold(_))) {
+    if ambiguous
+        && !(matches!(args.mode, Mode::Scroll | Mode::Smooth | Mode::HoverScroll)
+            && matches!(step, Step::Cold(_)))
+    {
         return Err(format!(
             "unexpected extra/reused frame: start={seq}, completed={completed}, first={}, latest={}, draws={}, renders={}, layout retries={}; refusing an ambiguous phase sample",
             frame.seq,
@@ -184,7 +187,13 @@ pub(super) async fn sample_once(
         ).into());
     }
     let pixels = &frame.pixels;
-    if (pixels.width, pixels.height) != args.viewport {
+    // The capture is in device pixels: the CSS viewport at the device scale
+    // (KAMIN_FORCE_SCALE), rounded up as the window sizes its target.
+    let scale = kamin_html::host::instrumentation::from_env()
+        .scale_factor
+        .unwrap_or(1.);
+    let device = |css: u32| (css as f32 * scale).ceil() as u32;
+    if (pixels.width, pixels.height) != (device(args.viewport.0), device(args.viewport.1)) {
         return Err(format!(
             "capture size {}x{} differs from requested viewport",
             pixels.width, pixels.height

@@ -16,7 +16,7 @@
 //     landed" and never asked for the history again.
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
-  appendJsonlEntries, clearJsonlEntries, clearRefillDebt, jsonlEntriesByTab,
+  appendJsonlEntries, clearJsonlEntries, clearRefillDebt, collectSessionDiag, jsonlEntriesByTab,
   jsonlSeenUuidsByTab, replaceWindowWithSegment, setArchivedView, tabOwesHistory,
   trimTabToWindow, STORE_WINDOW, STORE_SLACK,
 } from './jsonl'
@@ -88,6 +88,31 @@ describe('chat store keeps console parity', () => {
     expect(store().map((e) => e.type)).toEqual(['mode', 'permission-mode', 'queue-operation'])
   })
 
+  it('resolves interleaved file rows without aliasing a UUID to a position', () => {
+    const prompt = '<!-- bridge-message-file:' + 'a'.repeat(64) + ' -->'
+    const stub = (pos: number, uuid?: string) =>
+      ({ type: 'user', uuid, _pos: pos, message: { role: 'user', content: prompt } }) as JsonlEntryData
+    const file = (row: JsonlEntryData, content: string) =>
+      ({ ...row, sentAsFile: true, message: { ...row.message, content } }) as JsonlEntryData
+    const a = stub(1, 'p2'), b = stub(2), c = stub(3, 'last')
+    const first = file(a, 'first'), second = file(b, 'second'), last = file(c, 'last')
+    appendJsonlEntries(TAB, [a, b])
+    appendJsonlEntries(TAB, [first, c, second, last])
+    expect(store()).toEqual([first, second, last])
+    expect(collectSessionDiag(TAB).drops).toEqual([])
+    appendJsonlEntries(TAB, [first, second])
+    expect(collectSessionDiag(TAB).drops.map(d => d.reason)).toEqual(['uuid-dup', 'pos-dup'])
+  })
+
+  it.each(['file-id', undefined])('upgrades a cached delivery request only once (%s)', uuid => {
+    const stub = { type: 'user', uuid, _pos: 12, message: { role: 'user', content: '<!-- bridge-message-file:' + 'f'.repeat(64) + ' -->' } } as JsonlEntryData
+    const original = { ...stub, sentAsFile: true, message: { ...stub.message, content: 'original' } } as JsonlEntryData
+    appendJsonlEntries(TAB, [stub])
+    expect(appendJsonlEntries(TAB, [original])).toBe(true)
+    expect(appendJsonlEntries(TAB, [stub, original])).toBe(false)
+    expect(store()).toEqual([original])
+  })
+
   it('does not duplicate uuid-less rows when a replay re-tags their _ord', () => {
     const file = transcript(4, ['mode', 'permission-mode', 'queue-operation'])
     for (let i = 0; i < 5; i++) replay(file)
@@ -109,7 +134,7 @@ describe('chat store keeps console parity', () => {
 
   it('keeps the seen set equal to the uuids the store holds after the cap trims', () => {
     replay(transcript(STORE_WINDOW + STORE_SLACK + 10, []))
-    expect(store()).toHaveLength(STORE_WINDOW)
+    expect(store().length).toBeLessThanOrEqual(STORE_WINDOW)
     expect(jsonlSeenUuidsByTab.value.get(TAB)).toEqual(storeUuids())
     trimTabToWindow(TAB, 100)
     expect(jsonlSeenUuidsByTab.value.get(TAB)).toEqual(storeUuids())

@@ -59,6 +59,7 @@ pub(super) fn frame_opts(
     state.begin_frame();
     crate::values::image_values::refresh(state.frame_values());
     let mut opts = opts.with_doc(state.clone());
+    crate::render::child_builder::bind(&mut opts.cx);
     opts.cx.clamp.input = None;
     opts.cx.values.inert_clear = false;
     opts.cx.contracts.document_root = Some((nodes.as_ptr() as usize, nodes.len()));

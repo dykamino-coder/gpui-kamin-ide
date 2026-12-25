@@ -1,0 +1,87 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const holder = vi.hoisted(() => ({ dataDir: '' }))
+vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
+
+import { agyProcessStarted, flushAntigravityForgets, forgetAntigravityTraces } from './antigravity-forget'
+
+const ID = '021c3acb-82ec-4ffb-99e9-db12b8b665a5'
+const OTHER = '021d8449-561e-4db6-92fc-fab465f22238'
+let root = ''
+let appDir = ''
+let workspace = ''
+
+const file = (...parts: string[]) => path.join(appDir, ...parts)
+const write = (target: string, text: string) => {
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, text)
+}
+const kept = () => [
+  JSON.stringify({ display: 'elsewhere', timestamp: 1, workspace: '/elsewhere' }),
+  JSON.stringify({ display: 'nested', timestamp: 3, workspace: path.join(workspace, 'sub') }),
+]
+
+function seed() {
+  for (const id of [ID, OTHER]) {
+    write(file('annotations', `${id}.pbtxt`), 'title:"t"')
+    write(file('presence', `${id}.lock`), '')
+  }
+  write(
+    file('cache', 'conversation_metadata.json'),
+    JSON.stringify({ conversations: { [ID]: { summary: { Preview: 'secret' } }, [OTHER]: { summary: {} } } }),
+  )
+  write(file('cache', 'last_conversations.json'), JSON.stringify({ [workspace]: ID, '/elsewhere': OTHER }))
+  write(
+    file('history.jsonl'),
+    [JSON.stringify({ display: 'secret prompt', timestamp: 2, workspace }), ...kept(), ''].join('\n'),
+  )
+}
+
+function expectSharedCleaned() {
+  const metadata = JSON.parse(fs.readFileSync(file('cache', 'conversation_metadata.json'), 'utf8'))
+  expect(Object.keys(metadata.conversations)).toEqual([OTHER])
+  expect(JSON.parse(fs.readFileSync(file('cache', 'last_conversations.json'), 'utf8'))).toEqual({
+    '/elsewhere': OTHER,
+  })
+  expect(fs.readFileSync(file('history.jsonl'), 'utf8')).toBe([...kept(), ''].join('\n'))
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-forget-'))
+  appDir = path.join(root, 'antigravity-cli')
+  workspace = path.join(root, 'bridge-sessions', 'token-workspace', 'e4beea43-69eb-43d5-b1d5-41e8240ec800')
+  holder.dataDir = path.join(root, 'data')
+})
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+describe('forgetAntigravityTraces', () => {
+  it("removes the conversation's title, presence, cached preview, pointer and prompts; keeps the others", async () => {
+    seed()
+    await forgetAntigravityTraces(appDir, workspace, ID)
+    expect(fs.readdirSync(file('annotations'))).toEqual([`${OTHER}.pbtxt`])
+    expect(fs.readdirSync(file('presence'))).toEqual([`${OTHER}.lock`])
+    expectSharedCleaned()
+    expect(fs.existsSync(path.join(holder.dataDir, 'antigravity-forget-pending.json'))).toBe(false)
+  })
+
+  it('leaves the shared files to a running agy and edits them once the last agy exits', async () => {
+    seed()
+    const before = fs.readFileSync(file('history.jsonl'), 'utf8')
+    const release = agyProcessStarted()
+    await forgetAntigravityTraces(appDir, workspace, ID)
+    // The conversation's own files go at once; the shared ones wait.
+    expect(fs.readdirSync(file('annotations'))).toEqual([`${OTHER}.pbtxt`])
+    expect(fs.readFileSync(file('history.jsonl'), 'utf8')).toBe(before)
+    release()
+    await flushAntigravityForgets()
+    expectSharedCleaned()
+    expect(fs.existsSync(path.join(holder.dataDir, 'antigravity-forget-pending.json'))).toBe(false)
+  })
+
+  it('is a no-op on a home without these files', async () => {
+    await expect(forgetAntigravityTraces(appDir, workspace, ID)).resolves.toBeUndefined()
+  })
+})

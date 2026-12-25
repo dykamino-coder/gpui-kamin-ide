@@ -1,10 +1,8 @@
 //! Меню-пилюли действий: сессия, проект, оверлейная отрисовка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::ui::icon::{ADD, codicon};
 use crate::ui::sessions::glyphs::{DISCONNECT, EDIT, FOLDER_OPENED, TRASH};
 use crate::ui::sessions::pill::{pill_btn, pill_wrap};
@@ -25,7 +23,7 @@ pub fn session_actions_pill(s: &Session, tx: &Sender<ShellEvent>, p: &Palette) -
         Some(rgba(p.accent_primary)),
         false,
         // `.popAction > i{13px}` — это (0,1,1), вендорная база
-        // `.codicon[class*=codicon-]` (0,2,0) сильнее: эффективно 16 (ревью ц.14)
+        // `.codicon[class*=codicon-]` (0,2,0) сильнее: эффективно 16
         16.0,
         p,
         {
@@ -51,11 +49,11 @@ pub fn session_actions_pill(s: &Session, tx: &Sender<ShellEvent>, p: &Palette) -
                 move || {
                     let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
                     let id = id.clone();
-                    std::thread::spawn(move || {
-                        if let Some(c) = host_link::client() {
-                            let _ = c.request("kamin:sessions:deactivate", vec![json!(id)]);
-                        }
-                    });
+                    let _ = tx.try_send(ShellEvent::HostRpc(
+                        "kamin:sessions:deactivate",
+                        vec![json!(id)],
+                        None,
+                    ));
                 }
             },
         ));
@@ -115,13 +113,13 @@ pub(crate) fn action_row(
         .group(group.clone())
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(m::SPACE_2))
         .w_full()
-        .px(px(m::SPACE_2))
-        .py(px(6.0))
-        .rounded(px(m::RADIUS_SM))
+        .h(px(m::SIDEBAR_ACTION_HEIGHT))
+        .px(px(m::SIDEBAR_ROW_PAD_X))
+        .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .text_size(px(m::FS_MD))
+        .text_size(px(m::SIDEBAR_FONT_SIZE))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .whitespace_nowrap()
@@ -164,17 +162,13 @@ pub fn project_actions_pill(
             let pid = pid.to_string();
             move || {
                 let pid = pid.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ = c.request("kamin:sessions:newSession", vec![json!(pid)]);
-                    }
-                });
+                crate::host_link::send_rpc("kamin:sessions:newSession", vec![json!(pid)]);
             }
         },
     ));
     if let Some(folder) = folder_path.filter(|f| !f.is_empty()) {
         // Открыть папку проекта в Проводнике (решение владельца, 2026-10-13)
-        let win_path = folder.replace('/', "\\");
+        let (tx, folder) = (tx.clone(), folder.to_string());
         pill = pill.child(pill_btn(
             format!("pdir-{pid}"),
             FOLDER_OPENED,
@@ -183,11 +177,7 @@ pub fn project_actions_pill(
             false,
             14.0,
             p,
-            move || {
-                let _ = std::process::Command::new("explorer.exe")
-                    .arg(&win_path)
-                    .spawn();
-            },
+            move || crate::os_open::reveal_from(folder.clone(), &tx),
         ));
     }
     pill.child(pill_btn(format!("pdel-{pid}"), TRASH, "Delete project + its sessions", Some(rgba(p.accent_red)), true, 14.0, p, {
@@ -198,7 +188,7 @@ pub fn project_actions_pill(
                 let _ = tx.try_send(ShellEvent::OpenModal(crate::ui::modal::Modal {
                     title: "Delete project?".into(),
                     // Пустой проект — ОТДЕЛЬНЫЙ текст без «This cannot be
-                    // undone» (`sessions-ui.ts:28`, ревью ц.21)
+                    // undone» (`sessions-ui.ts:28`)
                     body: if count == 0 {
                         format!("Empty project “{name}” will be removed.").into()
                     } else {

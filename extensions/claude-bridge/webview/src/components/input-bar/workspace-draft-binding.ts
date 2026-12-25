@@ -6,14 +6,13 @@ export function bindWorkspaceDraft(port: InputDraftPort, tabId: string, el: HTML
   setHasText: (value: boolean) => void): () => void {
   let applying = false
   let loaded = false
-  let last = ''
+  let last: ReturnType<typeof current> | undefined
   const current = () => ({ text: el?.value ?? '', attachments: pendingAttachments.value })
   function flush(): void {
     if (!loaded || applying) return
     const value = current()
-    const serialized = JSON.stringify(value)
-    if (serialized === last) return
-    last = serialized
+    if (value.text === last?.text && value.attachments === last.attachments) return
+    last = value
     port.save(tabId, value)
   }
   if (el) { el.value = ''; el.readOnly = true }
@@ -24,7 +23,7 @@ export function bindWorkspaceDraft(port: InputDraftPort, tabId: string, el: HTML
     loaded = true
     if (el) { el.value = value.text; el.readOnly = false }
     pendingAttachments.value = value.attachments
-    last = JSON.stringify(value)
+    last = value
     setHasText(!!value.text.trim())
     el?.dispatchEvent(new Event('input', { bubbles: true }))
     applying = false

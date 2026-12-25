@@ -4,12 +4,13 @@ import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV, rewriteHooksForCli } from './proxy-rewriter'
+import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession, listSession, registerSessionHooks } from './registry'
 import { cancelSessionLocalExecs, dispatchHook, handleLocalHookResponse } from './dispatcher'
 import { buildClaudeArgs, buildSessionEnv } from '../pty/session-env'
 import type { HookSettings } from './types'
-import { findOwnedLiveSession } from './routes'
+import { findOwnedLiveSession } from './admin-routes'
 
 const sessions = ['plugin-async-test', 'plugin-sync-test', 'cancel-a', 'cancel-b']
 afterEach(() => sessions.forEach(clearSession))
@@ -69,7 +70,7 @@ describe('plugin hook proxy', () => {
     process.env.KAMIN_HOOK_HTTP = '0'
     try {
       const hooks: HookSettings = { PostToolUse: [{ hooks: [{ type: 'command', command: 'fmt' }] }] }
-      const rewritten = rewriteHooksForCli('plugin-sync-test', hooks, { kind: 'user' })
+      const rewritten = rewriteHooksForCli('plugin-sync-test', hooks, { kind: 'user', client: true })
       expect((rewritten.PostToolUse?.[0]?.hooks[0] as any).command).toBe('node')
     } finally {
       delete process.env.KAMIN_HOOK_HTTP
@@ -127,6 +128,7 @@ describe('plugin hook proxy', () => {
     let receivedBody = ''
     let receivedAuth = ''
     let receivedRelay = ''
+    let receivedAt = 0
     const server = createServer((req, res) => {
       req.setEncoding('utf8')
       req.on('data', (chunk) => {
@@ -135,6 +137,7 @@ describe('plugin hook proxy', () => {
       req.on('end', () => {
         receivedAuth = String(req.headers.authorization ?? '')
         receivedRelay = String(req.headers['x-bridge-hook-relay'] ?? '')
+        receivedAt = Number(req.headers['x-bridge-hook-emitted-at'])
         res.setHeader('Content-Type', 'application/json')
         res.end(
           JSON.stringify({
@@ -177,6 +180,8 @@ describe('plugin hook proxy', () => {
       expect(receivedBody).toBe('{"hook_event_name":"PreToolUse"}')
       expect(receivedAuth).toBe('Bearer secret')
       expect(receivedRelay).toBe('command')
+      expect(receivedAt).toBeGreaterThan(0)
+      expect(receivedAt).toBeLessThanOrEqual(Date.now())
       expect(result).toEqual({
         stdout: '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}',
         stderr: 'blocked by guard',
@@ -189,8 +194,8 @@ describe('plugin hook proxy', () => {
 
   it('cancels only hooks owned by the closing session', async () => {
     const hooks: HookSettings = { PreToolUse: [{ hooks: [{ type: 'command', command: 'guard' }] }] }
-    registerSessionHooks('cancel-a', hooks, { kind: 'user' })
-    registerSessionHooks('cancel-b', hooks, { kind: 'user' })
+    registerSessionHooks('cancel-a', hooks, { kind: 'user', client: true })
+    registerSessionHooks('cancel-b', hooks, { kind: 'user', client: true })
     const first = listSession('cancel-a')[0]!
     const second = listSession('cancel-b')[0]!
     let secondRequestId = ''
@@ -224,7 +229,7 @@ describe('plugin hook proxy', () => {
   })
 
   it('keeps the CLI workflow scheduler enabled for proxy plugins', () => {
-    const env = buildSessionEnv('workflow-test', 'tester')
+    const env = buildSessionEnv()
     expect(env.CLAUDE_CODE_DISABLE_WORKFLOWS).toBeUndefined()
   })
 })

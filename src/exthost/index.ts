@@ -28,7 +28,13 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
   const languageFeatures = new LanguageFeatures()
   setRevealBroadcast(opts.broadcast)
   const diagnostics = new Diagnostics(opts.broadcast)
-  const webviews = new Webviews(opts.broadcast, opts.workspaceHost, opts.webviewStore)
+  const webviews = new Webviews(opts.broadcast, opts.workspaceHost, opts.webviewStore, async (entry, owners) => {
+    const selected = await opts.showQuickPick(owners.map(label => ({ label })), {
+      title: `Restore saved panel: ${entry.title}`,
+      placeHolder: "Choose the extension allowed to receive this saved panel and its state",
+    })
+    return selected?.[0] === undefined ? undefined : owners[selected[0]]
+  })
   const treeViews = new TreeViews(opts.broadcast)
   const fileDecorations = new FileDecorations(opts.broadcast)
   const statusBar = new StatusBar(opts.broadcast)
@@ -43,12 +49,14 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     registry,
     emitNotification,
     showMessage: opts.showMessage,
+    closeMessages: opts.closeMessages,
     showInputBox: opts.showInputBox,
     showQuickPick: opts.showQuickPick,
     showOpenDialog: opts.showOpenDialog,
     showSaveDialog: opts.showSaveDialog,
     openExternal: opts.openExternal,
     readClipboard: opts.readClipboard,
+    readClipboardFiles: opts.readClipboardFiles,
     emitOutputEvent: opts.emitOutputEvent,
     writeClipboard: (text: string) => { opts.broadcast("kamin:clipboard:write", text); },
     workspaceHost: opts.workspaceHost,
@@ -100,14 +108,13 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     return true
   })
 
-  // VS Code's built-in "Reveal in File Explorer/Finder". Extensions (incl. the
-  // Bridge's "Show in Explorer" on Skills/Agents) call it with a Uri; without it
-  // registered the executeCommand rejected → surfaced as an "Extension crashed"
-  // toast. Extract the path and hand it to the host's OS-reveal via the renderer.
-  registry.registerCommand("revealFileInOS", (arg: unknown) => {
+  // VS Code's built-in "Reveal in File Explorer": extensions call it with a Uri.
+  // The shell shows the path; a refusal reaches the caller as a rejection.
+  registry.registerCommand("revealFileInOS", async (arg: unknown) => {
     const u = arg as { fsPath?: string; path?: string } | string | undefined
     const p = typeof u === "string" ? u : (u?.fsPath ?? u?.path)
-    if (p) opts.broadcast("kamin:fs:reveal", p)
+    if (!p) throw new Error("revealFileInOS: a file URI is required")
+    await opts.revealPath(p)
   }, { title: "Reveal in File Explorer", category: "File" })
 
   // Restart the ext-host: this child exits cleanly → the parent supervisor
@@ -196,9 +203,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     executeCommand: (id, ...args) => registry.executeCommand(id, ...args),
     listExtensions: () => loader.list(),
     setExtensionEnabled: async (id, enabled) => {
-      // Close the extension's open webview panels first (they aren't in its
-      // subscriptions), then unload/reload it.
-      if (!enabled) webviews.disposeForExtension(id)
       await loader.setExtensionEnabled(id, enabled)
       opts.broadcast("kamin:extensions:changed", { id, enabled })
     },
@@ -207,11 +211,8 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       opts.broadcast("kamin:extensions:changed", { id: descriptor.id, enabled: true })
       return descriptor
     },
-    uninstallExtension: (id) => {
-      // Close the extension's open webview panels (not in its subscriptions),
-      // then unload it and hand back its dir for deletion.
-      webviews.disposeForExtension(id)
-      const dir = loader.uninstall(id)
+    uninstallExtension: async (id) => {
+      const dir = await loader.uninstall(id)
       opts.broadcast("kamin:extensions:changed", { id, enabled: false })
       return dir
     },
@@ -248,12 +249,14 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     provideCodeActions: (uri, range) => languageFeatures.provideCodeActions(uri, langOf(uri), range),
     provideDocumentSemanticTokens: (uri) => languageFeatures.provideDocumentSemanticTokens(uri, langOf(uri)),
     provideWorkspaceSymbols: (query) => languageFeatures.provideWorkspaceSymbols(query),
-    webviewMessage: (id, msg) => { webviews.deliverMessage(id, msg) },
-    webviewViewState: (id, active, visible) => { webviews.updateViewState(id, active, visible) },
+    webviewMessage: (id, msg, owner) => webviews.deliverMessage(id, msg, owner),
+    webviewMessages: (id, msgs, owner) => webviews.deliverMessages(id, msgs, owner),
+    webviewViewState: (id, active, visible, column) => { webviews.updateViewState(id, active, visible, column) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
-    resolveWebviewView: (viewId) => { webviews.resolveView(viewId) },
-    restoreWebviews: () => { webviews.restore() },
-    webviewPersistState: (id, state) => { webviews.persistPanelState(id, state) },
+    resolveWebviewView: (viewId, snapshot) => { webviews.resolveView(viewId, snapshot) },
+    restoreWebviews: () => { webviews.restore(type => loader.activateByWebviewPanel(type)) },
+    webviewPersistState: (id, state, provider, hasState, project, owner) => webviews.persistPanelState(id, state, provider, hasState, project, owner),
+    flushWebviewState: () => webviews.flushState(),
     treeGetChildren: (viewId, handle) => treeViews.getChildren(viewId, handle),
     treeReportSelection: (viewId, handles) => { treeViews.reportSelection(viewId, handles) },
     treeReportExpansion: (viewId, handle, expanded) => { treeViews.reportExpansion(viewId, handle, expanded) },
@@ -267,9 +270,10 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     statusBarSnapshot: () => statusBar.snapshot(),
     diagnosticsSnapshot: () => diagnostics.snapshotDtos(),
     dispose() {
+      webviews.dispose()
       subUpdate.dispose()
       sessionsApi.dispose()
-      loader.unloadAll()
+      void loader.unloadAll()
     },
   }
 }

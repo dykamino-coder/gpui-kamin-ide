@@ -39,12 +39,12 @@ function useLiveText(rawText: string, visible: boolean): string {
   }, [rawText, visible])
 
   useEffect(() => {
-    if (!visible) return
+    if (!visible || !anchor.current) return
     const id = setInterval(() => setTick(t => t + 1), 500)
     return () => clearInterval(id)
-  }, [visible])
+  }, [rawText, visible])
 
-  if (!anchor.current) return rawText
+  if (!anchor.current || anchor.current.rawText !== rawText) return rawText
   const a = anchor.current
   const elapsed = a.serverSec + Math.floor((Date.now() - a.receivedAt) / 1000)
   return a.rawText.replace(/\(\d+s/, `(${elapsed}s`)
@@ -56,22 +56,26 @@ function useLiveText(rawText: string, visible: boolean): string {
  *  (INC-2026-0001). The CSS module steps through them, no JS timer. */
 const GLYPHS = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢']
 
-export function ActivityIndicator({ visible, text, thinking, color }: ActivityIndicatorProps): JSX.Element {
-  const liveText = useLiveText(text, visible)
+export function ActivityIndicator({ visible, text, thinking, color }: ActivityIndicatorProps): JSX.Element | null {
+  const label = /^[\s.·…✢✳✶✻✽]*$/.test(text) ? '' : text.trim()
+  const preview = thinking ? truncateThinking(thinking) : ''
+  // Working can arrive before the first tool or between two status updates.
+  const liveText = useLiveText(label || (preview ? '' : 'Working…'), visible)
+  if (!visible) return null
   // CSS-module class still owns the spinner geometry/animation; we only
   // override the glyph colour inline so the indicator picks up the
   // active tab's accent (red/pink/orange/etc.) instead of the always-
   // blue --accent-primary fallback.
   const spinnerStyle = color ? `color:${color}` : undefined
   return (
-    <div class={`${styles.indicator}${visible ? ` ${styles.visible}` : ''}`}>
+    <span class={styles.indicator} role="status">
       <span class={styles.spinner} style={spinnerStyle} aria-hidden="true">
         <span class={styles.frames}>
           {GLYPHS.map((g, i) => <span key={i}>{g}</span>)}
         </span>
       </span>
-      <span class={styles.text}>{liveText}</span>
-      {thinking && <span class={styles.thinking} data-tooltip={thinking}>· {truncateThinking(thinking)}</span>}
-    </div>
+      {liveText && <span class={styles.text}>{liveText}</span>}
+      {preview && <span class={styles.thinking} aria-hidden="true" data-tooltip={thinking}>{liveText && '· '}{preview}</span>}
+    </span>
   )
 }

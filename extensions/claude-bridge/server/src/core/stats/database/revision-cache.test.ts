@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createRevisionCache } from './revision-cache'
 
 const later = <T>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms))
@@ -44,4 +44,27 @@ describe('revision cache', () => {
     await cache.get('k', 'r1', async () => 'old')
     expect((await cache.get('k', 'r2', async () => Promise.reject(new Error('boom')))).data).toBe('old')
   })
+})
+
+it('evicts old keys and cannot refill a cleared cache from a late completion', async () => {
+  const cache = createRevisionCache<string>({ max: 1, maxStaleMs: 0 })
+  let release!: (data: string) => void
+  const before = cache.get(
+    'k',
+    '',
+    () =>
+      new Promise<string>((resolve) => {
+        release = resolve
+      }),
+  )
+  cache.clear()
+  const compute = vi.fn(async () => 'after')
+  expect((await cache.get('k', '', compute)).data).toBe('after')
+  release('before')
+  expect((await before).data).toBe('before')
+  expect((await cache.get('k', '', compute)).data).toBe('after')
+  expect(compute).toHaveBeenCalledOnce()
+  await cache.get('another', '', async () => 'new key')
+  await cache.get('k', '', compute)
+  expect(compute).toHaveBeenCalledTimes(2)
 })

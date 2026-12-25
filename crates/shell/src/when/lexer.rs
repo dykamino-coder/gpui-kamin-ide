@@ -1,6 +1,4 @@
 //! Лексер выражений when: токены и разбор строки.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Tok {

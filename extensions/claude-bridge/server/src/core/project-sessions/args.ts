@@ -3,23 +3,26 @@
 // invalid one fails the call with a short, actionable message.
 
 import { KINDS, type Kind } from './render'
-
-export const DEFAULT_MAX_CHARS = 60_000
-export const MAX_MAX_CHARS = 200_000
+import { bounds } from './tool-schemas'
 
 export class ArgError extends Error {}
 
-export function intArg(v: unknown, name: string, def: number, min: number, max: number): number {
-  if (v === undefined || v === null) return def
+type Range = { minimum: number; maximum: number }
+
+function integerIn(v: unknown, name: string, { minimum, maximum }: Range): number {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max) {
-    throw new ArgError(`${name} must be an integer in [${min}, ${max}]`)
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < minimum || n > maximum) {
+    throw new ArgError(`${name} must be an integer in [${minimum}, ${maximum}]`)
   }
   return n
 }
 
-export function optIntArg(v: unknown, name: string, min: number, max: number): number | null {
-  return v === undefined || v === null ? null : intArg(v, name, 0, min, max)
+export function intArg(v: unknown, name: string, range: Range & { default: number }): number {
+  return v == null ? range.default : integerIn(v, name, range)
+}
+
+export function optIntArg(v: unknown, name: string, range: Range): number | null {
+  return v == null ? null : integerIn(v, name, range)
 }
 
 export function boolArg(v: unknown, name: string, def: boolean): boolean {
@@ -59,7 +62,7 @@ export function kindsArg(v: unknown): Set<Kind> | null {
 }
 
 export function maxCharsArg(v: unknown): number {
-  return intArg(v, 'max_chars', DEFAULT_MAX_CHARS, 1000, MAX_MAX_CHARS)
+  return intArg(v, 'max_chars', bounds.maxChars)
 }
 
 /** Opaque continuation: entry index, byte offset of its line, offset inside it. */

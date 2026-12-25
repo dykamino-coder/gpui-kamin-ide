@@ -3,9 +3,11 @@
 //! dirname, пилюля-счётчик), строки min-h22 pl26 (sev 14 + message + origin +
 //! [Ln, Col]), капы 100 файлов / 200 строк + «Show more».
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
+use crate::ui::problem_filters::{FILE_CAP_STEP, ROW_CAP};
 pub use crate::ui::problems_diag::Diag;
-use crate::ui::problems_parts::{FILE_CAP_STEP, ROW_CAP};
 use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;
@@ -19,13 +21,7 @@ use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 
-pub(crate) fn base_name(path: &str) -> String {
-    path.replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_string()
-}
+pub(crate) use crate::file_names::base_name;
 
 /// Панель Problems: хедер + группы + капы. Стейт (фильтр/collapse/cap) — RootView.
 pub fn problems_panel(
@@ -79,7 +75,6 @@ pub fn problems_panel(
         .flex_1()
         .min_h(px(0.))
         .overflow_y_scrollbar()
-        .pb(px(m::SPACE_2))
         .text_size(px(m::FS_SM));
 
     if total_files == 0 {
@@ -134,6 +129,7 @@ pub fn problems_panel(
         list_el = list_el.child(
             div()
                 .id("prob-show-more")
+                .focus_ring("prob-show-more", 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -147,7 +143,7 @@ pub fn problems_panel(
                     let hb = tint(rgba(p.bg_surface), 0.55);
                     move |s| s.bg(hb).text_color(rgba(p.text_primary))
                 })
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::Cz(CzEvent::ProblemsShowMore));
                 })

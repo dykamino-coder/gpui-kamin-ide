@@ -16,8 +16,18 @@ type Groups = (Vec<gpui::Bounds<gpui::ScaledPixels>>, Vec<String>);
 /// The drawn areas of the group labels and each group that draws with its
 /// bounds and drawn quads (translation folded into the bounds, orders
 /// dropped), sorted.
-fn groups(cx: &mut VisualTestContext) -> Groups {
-    let (labels, groups) = cx.update(|window, _| window.painted_groups());
+pub(in super::super) fn groups(cx: &mut VisualTestContext) -> Groups {
+    let (labels, groups, viewport) = cx.update(|window, _| {
+        let (labels, groups) = window.painted_groups();
+        (
+            labels,
+            groups,
+            gpui::Bounds::new(
+                gpui::Point::default(),
+                window.viewport_size().scale(window.scale_factor()),
+            ),
+        )
+    });
     let mut areas: Vec<_> = labels.into_iter().map(|(_, area)| area).collect();
     areas.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
     // A group of a label out of view draws nothing; how many such groups a
@@ -38,6 +48,9 @@ fn groups(cx: &mut VisualTestContext) -> Groups {
                 })
                 .collect();
             quads.sort();
+            // A reserve hull may move outside the window; the renderer allocates
+            // its viewport intersection (group_region::Region::for_group).
+            let bounds = bounds.intersect(&viewport);
             format!("{bounds:?} {quads:?}")
         })
         .collect();
@@ -153,8 +166,21 @@ fn wheel_steps_after_a_decoration_edit_of_a_group_root_match_fresh(cx: &mut Test
 /// every scrolled frame still draws what a fresh tree at that offset draws.
 #[gpui::test]
 fn wheel_steps_after_an_edit_inside_a_group_match_fresh(cx: &mut TestAppContext) {
+    edit_inside_a_group_then_wheel(cx, "");
+}
+
+/// The same in a no-quirks document: the edit is recorded in place in the
+/// document's layer there too (a quirks page used to rebuild instead).
+#[gpui::test]
+fn wheel_steps_after_an_edit_inside_a_group_of_a_standards_page_match_fresh(
+    cx: &mut TestAppContext,
+) {
+    edit_inside_a_group_then_wheel(cx, "<!doctype html>");
+}
+
+fn edit_inside_a_group_then_wheel(cx: &mut TestAppContext, doctype: &str) {
     let style = format!("{STYLE}<style>[data-edit]{{background:#e45}}</style>");
-    let html = rows(&style);
+    let html = format!("{doctype}{}", rows(&style));
     let edited = html.replace(
         "<div class=r>row 13</div>",
         "<div class=r data-edit>row 13</div>",

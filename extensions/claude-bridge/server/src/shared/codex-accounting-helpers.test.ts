@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { codexErrorType } from '../core/stats/api-errors'
+import { providerErrorType } from '../core/stats/api-errors'
 import { engineClause, nullableEngineClause, parseEngineFilter } from '../core/stats/engine-filter'
-import { limitWindowLabel, parseCodexRateLimits } from './codex-rate-limits'
-import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from './engine-accounting'
-import { isLongOpenAiRequest, openAiCost, openAiRateFor, openAiRequestCost } from './openai-pricing'
+import { parseCodexRateLimits } from '../core/codex/codex-rate-limits'
+import { limitWindowLabel } from './engine-rate-limits'
+import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from '@kamin/bridge-contracts/engine-accounting'
+import {
+  isLongOpenAiRequest,
+  openAiCost,
+  openAiRateFor,
+  openAiRequestCost,
+} from '@kamin/bridge-contracts/openai-pricing'
 
 const tokens = (input: number, cacheRead = 0, cacheWrite = 0, output = 0) => ({ input, cacheRead, cacheWrite, output })
 
 describe('OpenAI API-equivalent prices', () => {
+  it('prices GPT-6.3 Astra on both sides of the long-context boundary', () => {
+    const model = 'gpt-6.3-astra'
+    expect(openAiRequestCost(model, tokens(270_000, 1_000, 1_000, 1_000))).toBeCloseTo(2.2104, 6)
+    expect(openAiRequestCost(model, tokens(270_001, 1_000, 1_000, 1_000))).toBeCloseTo(4.400816, 6)
+  })
+
   it('matches exact model ids only, ignoring case and the openai/ prefix', () => {
     expect(openAiRateFor('gpt-5.5')).not.toBeNull()
     expect(openAiRateFor('OpenAI/GPT-5.5')).toEqual(openAiRateFor('gpt-5.5'))
@@ -50,6 +62,10 @@ describe('engine of a transcript line', () => {
   it('tells usage lines, codex item lines and Claude lines apart', () => {
     expect(lineEngine({ type: 'assistant' })).toBe('claude')
     expect(lineEngine({ engine: 'codex' })).toBe('codex')
+    expect(lineEngine({ engine: 'antigravity' })).toBe('antigravity')
+    expect(lineEngine({ engine: 'future-engine' })).toBe('future-engine')
+    expect(lineEngine({ engine: '' })).toBe('unknown')
+    expect(lineEngine({ engine: null })).toBe('claude')
     expect(isEngineUsageLine(usage)).toBe(true)
     expect(isEngineUsageLine({ ...usage, engine: undefined })).toBe(false)
     expect(isEngineUsageLine({ type: 'system', subtype: 'compact_boundary', engine: 'codex' })).toBe(false)
@@ -58,8 +74,19 @@ describe('engine of a transcript line', () => {
     expect(isUsagelessItemLine(usage)).toBe(false)
   })
 
+  it('never books an unregistered or malformed engine as Claude', () => {
+    expect(lineEngine({ engine: 'antigravity' })).toBe('antigravity')
+    expect(lineEngine({ engine: 'future-engine' })).toBe('future-engine')
+    expect(lineEngine({ engine: 42 })).toBe('unknown')
+    expect(lineEngine({ engine: ' ' })).toBe('unknown')
+    expect(lineEngine({ engine: null })).toBe('claude')
+    expect(isUsagelessItemLine({ type: 'assistant', engine: 'future-engine' })).toBe(true)
+    expect(isEngineUsageLine({ ...usage, engine: 'future-engine' })).toBe(true)
+  })
+
   it('whitelists the engine filter before it reaches SQL', () => {
     expect(parseEngineFilter('codex')).toBe('codex')
+    expect(parseEngineFilter('antigravity')).toBe('antigravity')
     expect(parseEngineFilter("codex' OR 1=1 --")).toBeNull()
     expect(parseEngineFilter(undefined)).toBeNull()
     expect(engineClause('e.engine', 'claude')).toBe(" AND e.engine = 'claude'")
@@ -70,10 +97,10 @@ describe('engine of a transcript line', () => {
 
 describe('codex errors and plan limits', () => {
   it('classifies codex turn errors for the errors chart', () => {
-    expect(codexErrorType('unexpected status 429 Too Many Requests')).toBe('429')
-    expect(codexErrorType('stream disconnected: request timed out')).toBe('timeout')
-    expect(codexErrorType("You've hit your usage limit")).toBe('rate_limit')
-    expect(codexErrorType('')).toBe('error')
+    expect(providerErrorType('unexpected status 429 Too Many Requests')).toBe('429')
+    expect(providerErrorType('stream disconnected: request timed out')).toBe('timeout')
+    expect(providerErrorType("You've hit your usage limit")).toBe('rate_limit')
+    expect(providerErrorType('')).toBe('error')
   })
 
   it('normalizes account/rateLimits/read windows and labels them', () => {

@@ -1,28 +1,10 @@
 //! Действия над сессиями: активация, создание, данные контекст-меню.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host_link::{self};
 use kamin_metrics as m;
 use kamin_model::Session;
-use serde_json::json;
 
-/// Активация сессии (общая для сайдбара и табов титлбара).
-pub fn activate_session(id: String) {
-    std::thread::spawn(move || {
-        if let Some(client) = host_link::client()
-            && let Err(e) = client.request("kamin:sessions:setActive", vec![json!(id)])
-        {
-            eprintln!("setActive failed: {e}");
-        }
-    });
-}
 pub(crate) fn new_no_folder_session() {
-    std::thread::spawn(|| {
-        if let Some(client) = host_link::client() {
-            let _ = client.request("kamin:sessions:newNoFolderSession", vec![]);
-        }
-    });
+    crate::host_link::send_rpc("kamin:sessions:newNoFolderSession", vec![]);
 }
 /// SessionMenuData из сессии (для контекст-меню; используют сайдбар И табы).
 pub fn menu_data(s: &Session) -> crate::ui::context_menu::SessionMenuData {
@@ -46,11 +28,11 @@ pub fn menu_data(s: &Session) -> crate::ui::context_menu::SessionMenuData {
 /// «46d» на fs-xs 11 semibold) + свой `gap` 8, `.pin` 20 + `gap` 8 у
 /// закреплённых.
 pub(crate) fn label_deduction(s: &Session) -> f32 {
-    const ROW_INSETS: f32 = 16.0 + 8.0 + 2.0;
+    const ROW_INSETS: f32 = m::SIDEBAR_ROW_INDENT + m::SIDEBAR_ROW_PAD_X + 2.0;
     // Инсеты КОНТЕЙНЕРОВ вокруг строки (root SPACE_1×2 + list SPACE_1 слева
     // + SPACE_3 справа): sidebar_w приходит сырой шириной сайдбара, а строка
     // живёт внутри этих отступов — без вычета имя лезло на колонку времени.
-    const LIST_INSETS: f32 = 8.0 + m::SPACE_1 + m::SPACE_3;
+    use super::layout::LIST_INSETS;
     const DOT: f32 = 4.0 + m::SPACE_2;
     const PIN: f32 = 20.0 + m::SPACE_2;
     let time = crate::ui::text_fit::approx_width(

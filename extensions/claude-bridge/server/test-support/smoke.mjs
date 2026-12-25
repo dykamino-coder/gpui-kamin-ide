@@ -6,14 +6,14 @@ const port = Number(process.argv[2] ?? 3456)
 const deadlineSignal = AbortSignal.timeout(120000)
 const origin = `http://127.0.0.1:${port}`
 let health
-while (!health) {
+while (!health || health.status === 'starting') {
   deadlineSignal.throwIfAborted()
   try {
     health = await fetch(`${origin}/health`, { signal: deadlineSignal }).then((r) => r.json())
   } catch {
     deadlineSignal.throwIfAborted()
-    await setTimeout(100)
   }
+  await setTimeout(100)
 }
 if (health.status !== 'ok') throw new Error('Bridge health failed')
 const token = await fetch(`${origin}/api/dashboard/tokens`, {
