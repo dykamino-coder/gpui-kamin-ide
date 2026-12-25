@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
+import { openOutside } from '../../../lib/open-outside'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { ListSkeleton } from '../../ui/ListSkeleton'
@@ -248,13 +249,13 @@ export function AgentsPanel(): JSX.Element {
               {isBrowserHost() ? <ContainerPathButton path={selected.path} /> : <>
               <button
                 style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--accent-action);background:var(--accent-action);color:var(--accent-action-fg);font-weight:500;transition:opacity .15s"
-                onClick={() => bridge.openSkill(selected.path)}
+                onClick={() => void openOutside(bridge.openSkill(selected.path), 'File was not opened')}
               >
                 Open in editor
               </button>
               <button
                 style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--bg-overlay);background:var(--bg-surface);color:var(--text-secondary);transition:background .15s"
-                onClick={() => bridge.showSkillInFolder(selected.path)}
+                onClick={() => void openOutside(bridge.showSkillInFolder(selected.path), 'Folder was not opened')}
               >
                 <i class="fas fa-folder-open" /> Show in Explorer
               </button>

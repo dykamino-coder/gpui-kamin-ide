@@ -2161,19 +2161,12 @@ var init_host_compat = __esm({
       async openPath(p) {
         try {
           await vscode2.window.showTextDocument(vscode2.Uri.file(p));
-          return "";
-        } catch {
-          try {
-            await vscode2.env.openExternal(vscode2.Uri.file(p));
-            return "";
-          } catch (e) {
-            return String(e);
-          }
+        } catch (error) {
+          if (await vscode2.env.openExternal(vscode2.Uri.file(p)) === false) throw error;
         }
       },
-      showItemInFolder(p) {
-        void vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p)).then(void 0, () => {
-        });
+      async showItemInFolder(p) {
+        await vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p));
       }
     };
     app = {
@@ -59694,12 +59687,9 @@ function registerCoreIpc(context3, configStore, tabs2) {
   ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
     return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto6.randomUUID)());
   });
-  const revealInOs = (_e, p) => {
-    void vscode3.commands.executeCommand("revealFileInOS", vscode3.Uri.file(p)).then(void 0, () => {
-    });
-  };
-  ipcMain.on("open-folder", revealInOs);
-  ipcMain.on("reveal-in-explorer", revealInOs);
+  ipcMain.handle("open-folder", async (_e, p) => {
+    await vscode3.commands.executeCommand("revealFileInOS", vscode3.Uri.file(p));
+  });
   ipcMain.handle("fs:path-exists", async (_e, p) => {
     try {
       await import_fs6.default.promises.access(p);
@@ -65916,12 +65906,8 @@ function registerSkillsAgentsIPC(ctx) {
     deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath);
     skillsChanged();
   });
-  ipcMain.handle("skills:open", (_event, filePath) => {
-    shell.openPath(filePath);
-  });
-  ipcMain.handle("skills:show-in-folder", (_event, filePath) => {
-    shell.showItemInFolder(filePath);
-  });
+  ipcMain.handle("skills:open", (_event, filePath) => shell.openPath(filePath));
+  ipcMain.handle("skills:show-in-folder", (_event, filePath) => shell.showItemInFolder(filePath));
   ipcMain.handle("skills:read", async (_event, filePath) => {
     try {
       return await readCatalogText(filePath);

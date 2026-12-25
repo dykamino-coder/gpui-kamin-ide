@@ -4,6 +4,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
 import { isBrowserHost } from '../../../lib/webview-api'
+import { openOutside } from '../../../lib/open-outside'
 import { copyWithFeedback } from '../../../lib/clipboard'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import styles from './PluginCardActions.module.css'
@@ -61,7 +62,7 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
   }
 
   async function handleOpenCache(): Promise<void> {
-    if (installPath) bridge.openFolder(installPath)
+    if (installPath) await openOutside(bridge.openFolder(installPath), 'Folder was not opened')
   }
 
   async function handleOpenSource(): Promise<void> {

@@ -3,6 +3,7 @@ import { useState, useEffect } from 'preact/hooks'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
+import { openOutside } from '../../../lib/open-outside'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorActions } from './ConnectorActions'
@@ -107,8 +108,8 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         {server.sourcePath && (
           isBrowserHost() ? <ContainerPathButton path={server.sourcePath} /> : <div
             class={styles.sourcePath}
-            title="Click to open in editor"
-            onClick={() => bridge.openFolder(server.sourcePath!)}
+            title="Show in Explorer"
+            onClick={() => void openOutside(bridge.openFolder(server.sourcePath!), 'Folder was not opened')}
           >
             <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:9px;" />
             {server.sourcePath}

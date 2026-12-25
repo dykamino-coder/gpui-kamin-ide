@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
+import { openOutside } from '../../../lib/open-outside'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import styles from './SkillActions.module.css'
 
@@ -33,10 +34,10 @@ export function SkillActions({ path, canDelete, onDeleted }: Props): JSX.Element
   return (
     <div class={styles.actions}>
       {isBrowserHost() ? <ContainerPathButton path={path} /> : <>
-        <button class={styles.primary} onClick={() => bridge.openSkill(path)}>
+        <button class={styles.primary} onClick={() => void openOutside(bridge.openSkill(path), 'File was not opened')}>
           Open in editor
         </button>
-        <button class={styles.secondary} onClick={() => bridge.showSkillInFolder(path)}>
+        <button class={styles.secondary} onClick={() => void openOutside(bridge.showSkillInFolder(path), 'Folder was not opened')}>
           <i class="fas fa-folder-open" /> Show in Explorer
         </button>
       </>}
