@@ -41,10 +41,10 @@ let come!: (page: Element) => void
 let frames: FrameRequestCallback[]
 
 const pageAt = (cursor: number) => root.querySelector<HTMLElement>(`[data-cursor="${cursor}"]`)!
-const read = (beforePos: number, nextPos: number) => {
+const read = (beforePos: number, nextPos: number, type = (_row: number) => 'user') => {
   come(pageAt(beforePos))
   const records = Array.from({ length: ROWS }, (_, i) => ({
-    type: 'user', uuid: `${beforePos}-${i}`, _pos: nextPos + i, message: { role: 'user', content: `request ${i}` },
+    type: type(i), uuid: `${beforePos}-${i}`, _pos: nextPos + i, message: { role: type(i), content: `text ${i}` },
   }))
   act(() => { for (const fn of bridge.listeners) fn(TAB, { beforePos, nextPos, records }) })
 }
@@ -87,6 +87,19 @@ it('draws a page over several frames and gives it its height once, with the last
   expect(drawnRows).toHaveLength(ROWS)
   expect(pageAt(5000).querySelectorAll('[data-row-key]')).toHaveLength(ROWS)
   expect(pageAt(4000), 'the page before it can be asked for now').not.toBeNull()
+})
+
+it.each([true, false])('keeps the answers in the block that gives them their place (reader below: %s)', (below) => {
+  if (!below) panel.getBoundingClientRect = () => ({ top: -100 }) as DOMRect
+  read(5000, 4000, (row) => (row % 5 ? 'assistant' : 'user'))
+  const first = root.querySelector('.asst-merge-container')!
+  drawAll(5000)
+  const blocks = [...pageAt(5000).querySelectorAll('.asst-merge-container')]
+  expect(blocks.map((block) => block.querySelectorAll('[data-row-key]').length)).toEqual(Array(ROWS / 5).fill(4))
+  expect(pageAt(5000).querySelectorAll('[data-row-key]')).toHaveLength(ROWS)
+  expect(blocks, 'a block already shown is kept').toContain(first)
+  expect(drawnRows, 'no row is drawn twice').toHaveLength(ROWS)
+  delete (panel as Partial<HTMLElement>).getBoundingClientRect
 })
 
 it('starts with the rows next to the reader below the page', () => {

@@ -115,6 +115,19 @@ for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step 
     const off = moves.filter(moved => moved === null || Math.abs(moved - Math.min(WHEEL, room)) > 2)
     if (off.length || !moves.length) wrong.push({ step, room: Math.round(room), moved: off.map(px => px && Math.round(px)) })
   }
+  if (kind === 'archive') {
+    // The left edge of every answer: the pages read from disk keep it.
+    const edges = await panel.evaluate(host => {
+      const edges = { disk: [], live: [] }
+      for (const text of host.querySelectorAll('.assistant-message p'))
+        edges[text.closest('[data-cursor]') ? 'disk' : 'live'].push(Math.round(text.getBoundingClientRect().left - host.getBoundingClientRect().left))
+      return { disk: [...new Set(edges.disk)], live: [...new Set(edges.live)] }
+    })
+    t.diagnostic(JSON.stringify(edges))
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+    assert.equal(edges.disk.length, 1, 'answers read from disk stand on one line')
+    if (edges.live.length) assert.deepEqual(edges.disk, edges.live, 'an answer read from disk stands where a live one does')
+  }
   // Any write of the position ends a wheel step that is under way.
   const written = await panel.evaluate(host => new Promise(done => {
     const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
