@@ -90,6 +90,10 @@ test('the chosen tab looks the same on every page and in a question', { timeout:
   await views.first().focus()
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Tab')
+  assert.equal(await views.first().innerText(), 'Installed')
   assert.notEqual(await views.first().evaluate(button => getComputedStyle(button).outlineStyle), 'none', 'the keyboard focus is visible')
   await shots('focus')
+
+  const cards = await page.getByText(/^(Changelog|Code review|Deploy notes|Test writer)$/).allInnerTexts()
+  assert.deepEqual(cards, ['Code review', 'Test writer', 'Changelog', 'Deploy notes'], 'the plugins turned off come last')
 })

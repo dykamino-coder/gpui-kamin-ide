@@ -87,10 +87,10 @@ export function PluginCard({
   const displayName = prettifyPluginName(name)
   const authorDisplay = author || marketplace
   const isBrokenMarketplace = counts?.isBrokenMarketplace === true
-  const iconColor = cloneFailed
+  const iconColor = cloneFailed || isBrokenMarketplace
     ? 'var(--accent-red)'
-    : isBrokenMarketplace
-      ? 'var(--accent-red)'
+    : !enabled
+      ? 'var(--text-disabled)'
       : isInstalled ? (isCached ? 'var(--accent-green)' : 'var(--accent-yellow)') : 'var(--accent-primary)'
 
   async function handleInstall(): Promise<void> {
@@ -121,7 +121,7 @@ export function PluginCard({
   }
 
   return (
-    <div class={styles.card}>
+    <div class={`${styles.card}${enabled ? '' : ` ${styles.off}`}`}>
       <PluginCardHeader
         iconColor={iconColor}
         isInstalled={isInstalled}
@@ -141,6 +141,7 @@ export function PluginCard({
         version={version}
         isInstalled={isInstalled}
         isCached={isCached}
+        enabled={enabled}
       />
       <div class={styles.author}>{isInstalled ? 'from' : 'by'} {authorDisplay}</div>
       {isBrokenMarketplace && (

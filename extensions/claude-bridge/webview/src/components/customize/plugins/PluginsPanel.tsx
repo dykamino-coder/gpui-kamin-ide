@@ -12,16 +12,16 @@ import { PluginCard } from './PluginCard'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
-import { pluginMatchesSearch } from './plugin-search'
+import { installedInOrder, pluginMatchesSearch } from './plugin-search'
 import styles from './PluginsPanel.module.css'
 
-type Tab = 'active' | 'anthropic' | 'personal'
+type Tab = 'installed' | 'anthropic' | 'personal'
 
 const errorText = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
 export function PluginsPanel(): JSX.Element {
   const bridge = useBridge()
-  const [tab, setTab] = useState<Tab>('active')
+  const [tab, setTab] = useState<Tab>('installed')
   const [search, setSearch] = useState('')
   const [marketplaces, setMarketplaces] = useState<MarketplaceInfo[]>([])
   const [selectedMarketplace, setSelectedMarketplace] = useState<string | null>(null)
@@ -47,14 +47,14 @@ export function PluginsPanel(): JSX.Element {
     return () => { disposed.current = true; loadGeneration.current++ }
   }, [bridge])
 
-  // Active hides marketplace chips, so it owns its completion subscription.
+  // Installed hides marketplace chips, so it owns its completion subscription.
   // Coalesce a completion burst into one in-flight read and one trailing read.
   useEffect(() => {
     let cancelled = false
     let running = false
     let queued = false
     const off = bridge.onMarketplaceUpdated((payload) => {
-      if (cancelled || disposed.current || currentTab.current !== 'active') return
+      if (cancelled || disposed.current || currentTab.current !== 'installed') return
       if (payload.ok === false) showToast({ type: 'error', title: payload.name, message: payload.error || 'Update failed' })
       queued = true
       if (running) return
@@ -64,7 +64,7 @@ export function PluginsPanel(): JSX.Element {
           do {
             queued = false
             await loadInstalled(true) // Disk may have partial successes.
-          } while (queued && !cancelled && !disposed.current && currentTab.current === 'active')
+          } while (queued && !cancelled && !disposed.current && currentTab.current === 'installed')
         } finally { running = false }
       })().catch(() => {
         if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable' })
@@ -76,7 +76,7 @@ export function PluginsPanel(): JSX.Element {
   // Subscribe once to the browse-progress stream of a long marketplace list.
   useEffect(() => {
     const off = bridge.onPluginsBrowseProgress((p) => {
-      if (disposed.current || currentTab.current === 'active') return
+      if (disposed.current || currentTab.current === 'installed') return
       if (p.done >= p.total) setLoadProgress(null)
       else setLoadProgress({ done: p.done, total: p.total, current: p.current })
     })
@@ -86,7 +86,7 @@ export function PluginsPanel(): JSX.Element {
   async function loadMarketplaces(activeTab: Tab, force = false): Promise<void> {
     const generation = ++loadGeneration.current
     setLoadError(null)
-    if (activeTab === 'active') {
+    if (activeTab === 'installed') {
       await loadInstalled(force, generation)
       return
     }
@@ -113,7 +113,7 @@ export function PluginsPanel(): JSX.Element {
   }
 
   async function loadInstalled(force = false, generation?: number): Promise<void> {
-    if (disposed.current || currentTab.current !== 'active') return
+    if (disposed.current || currentTab.current !== 'installed') return
     generation ??= ++loadGeneration.current
     const cached = force ? null : readPluginsCache<any[]>('installed')
     if (cached) {
@@ -123,7 +123,7 @@ export function PluginsPanel(): JSX.Element {
     }
     try {
       const result = await bridge.listInstalledPlugins()
-      if (!isCurrent(generation) || currentTab.current !== 'active') return
+      if (!isCurrent(generation) || currentTab.current !== 'installed') return
       setInstalledPlugins(result ?? [])
       writePluginsCache('installed', result ?? [])
     } catch {
@@ -138,7 +138,7 @@ export function PluginsPanel(): JSX.Element {
   // revalidate in the BACKGROUND (thin progress bar, panel stays interactive).
   // `force` (the refresh button) bypasses the cache for a full reload.
   async function loadMarketplacePlugins(name: string, force = false, generation?: number): Promise<void> {
-    if (disposed.current || currentTab.current === 'active' || (currentMarketplace.current && currentMarketplace.current !== name)) return
+    if (disposed.current || currentTab.current === 'installed' || (currentMarketplace.current && currentMarketplace.current !== name)) return
     generation ??= ++loadGeneration.current
     setLoadError(null)
     const cacheKey = `mkt.${name}`
@@ -212,7 +212,7 @@ export function PluginsPanel(): JSX.Element {
       if (result) {
         if (isBrowserHost()) {
           setSearch('')
-          handleTabChange('active')
+          handleTabChange('installed')
         } else await handleRefresh()
       }
     } catch (err: any) {
@@ -220,8 +220,8 @@ export function PluginsPanel(): JSX.Element {
     }
   }
 
-  const isActiveTab = tab === 'active'
-  const showMarketplaceRow = !isActiveTab
+  const isInstalledTab = tab === 'installed'
+  const showMarketplaceRow = !isInstalledTab
 
   let content: JSX.Element
   if (loading) {
@@ -239,11 +239,11 @@ export function PluginsPanel(): JSX.Element {
         <i class="fas fa-spinner fa-spin" /> Loading...
       </div>
     )
-  } else if (isActiveTab) {
-    const filtered = installedPlugins.filter((p) => pluginMatchesSearch(p, search))
+  } else if (isInstalledTab) {
+    const filtered = installedInOrder(installedPlugins, search)
     if (filtered.length === 0) {
       content = <div class={styles.placeholder}>
-        {search ? 'No installed plugins match your search.' : 'No active plugins installed.'}
+        {search ? 'No installed plugins match your search.' : 'No plugins installed.'}
         {!search && isBrowserHost() && <>
           <p style="color:var(--text-secondary);line-height:1.5">Browse a marketplace, or import a plugin directory from the workspace container.</p>
           <Button onClick={() => handleTabChange('personal')}>Add a plugin</Button>
