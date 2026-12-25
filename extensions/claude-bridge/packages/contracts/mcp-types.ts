@@ -185,6 +185,8 @@ export interface McpRegistryEntry {
 export interface MarketplaceInfo {
   name: string
   source: { source: string; url?: string; repo?: string; path?: string }
+  /** `owner/repo`, a URL without credentials, or a folder. Not in the answer to addMarketplace. */
+  address?: string
   installLocation: string
   lastUpdated: string
   /** If false, skipped by background auto-refresh on app start. Missing ⇒ true. */

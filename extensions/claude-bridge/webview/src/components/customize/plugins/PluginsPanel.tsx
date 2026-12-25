@@ -258,7 +258,7 @@ export function PluginsPanel(): JSX.Element {
               name={p.name}
               version={p.version}
               description={(p as any).description}
-              marketplace={p.marketplace}
+              marketplace={p.marketplace} marketplaceAddress={p.marketplaceAddress}
               isCached={(p as any).isCached}
               isInstalled={true}
               enabled={(p as any).enabled !== false}
@@ -299,7 +299,7 @@ export function PluginsPanel(): JSX.Element {
               name={p.name}
               version={p.version}
               description={p.description}
-              marketplace={p.marketplace}
+              marketplace={p.marketplace} marketplaceAddress={marketplaces.find((m) => m.name === p.marketplace)?.address}
               author={(p as any).author}
               isCached={(p as any).isCached}
               isInstalled={p.isInstalled}

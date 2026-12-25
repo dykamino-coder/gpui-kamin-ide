@@ -61990,13 +61990,14 @@ function redactUrl(url) {
   try {
     const u = new URL(url);
     if (u.password) u.password = "***";
+    else if (u.username && /^https?:$/.test(u.protocol)) u.username = "***";
     return u.toString();
   } catch {
     return redactUrlsInText(url);
   }
 }
 function redactUrlsInText(text7) {
-  return text7.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
+  return text7.replace(/(https?:\/\/)(?:([^@\s/:]*:)[^@\s/]*|[^@\s/]+)@/gi, "$1$2***@");
 }
 function sourceUrl(source = {}) {
   if (source.source === "github" && typeof source.repo === "string") return `https://github.com/${source.repo}.git`;
@@ -62004,6 +62005,10 @@ function sourceUrl(source = {}) {
 }
 function displaySource(source) {
   return typeof source.url === "string" ? { ...source, url: redactUrl(source.url) } : source;
+}
+function marketplaceAddress(source = {}) {
+  const address2 = [source.repo, source.url, source.path].find((value2) => typeof value2 === "string");
+  return (address2 ?? "").replace(/^(https?:\/\/)[^@\s/]*@/i, "$1").replace(/^(https?:\/\/[^?#]*)[?#].*$/i, "$1");
 }
 
 // ../packages/host/main/lib/git-async.ts
@@ -62756,6 +62761,7 @@ function listMarketplaces() {
   return Object.entries(knownMarketplaces()).map(([name, info]) => ({
     name,
     source: displaySource(info.source || {}),
+    address: marketplaceAddress(info.source),
     installLocation: info.installLocation || "",
     lastUpdated: info.lastUpdated || "",
     // Mirror known_marketplaces.json semantics: missing ⇒ true (auto-update on).
@@ -64949,6 +64955,7 @@ function registerContentHandlers() {
         rows.push({
           name,
           marketplace: marketplace || "",
+          marketplaceAddress: marketplaceAddress(known[marketplace ?? ""]?.source),
           enabled: enabledMap.get(key2) !== false,
           version: entry?.version || "unknown",
           scope: entry?.scope || "user",
@@ -65111,6 +65118,7 @@ function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
     description: p.description || "",
     pluginPath: pluginDir,
     isInstalled: !!installed3[key2],
+    ...isCached ? { installPath } : {},
     isCached,
     isRemoteSource: source.kind === "git"
   };
@@ -65169,11 +65177,8 @@ function registerBrowseHandlers() {
         }
         const key2 = `${name}@${marketplaceName}`;
         const counts = countPluginContents(dir, { marketplaceRoot: baseDir });
-        let isCached = false;
-        if (installedKeys.has(key2)) {
-          const ie = installedPluginsMap[key2]?.[0];
-          if (ie?.installPath && import_fs29.default.existsSync(ie.installPath)) isCached = true;
-        }
+        const installPath = installedPluginsMap[key2]?.[0]?.installPath;
+        const isCached = !!installPath && import_fs29.default.existsSync(installPath);
         results.push({
           name,
           version: version2,
@@ -65183,6 +65188,7 @@ function registerBrowseHandlers() {
           keywords,
           pluginPath: dir,
           isInstalled: installedKeys.has(key2),
+          ...isCached ? { installPath } : {},
           isCached,
           hasCommands,
           counts

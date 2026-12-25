@@ -1,6 +1,7 @@
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Up to three in a row, one on a phone. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, (100% - 25px) / 3)), 1fr));
   gap: 12px;
   padding: 16px 24px 24px;
   overflow-y: auto;

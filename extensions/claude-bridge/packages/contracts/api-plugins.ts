@@ -22,6 +22,8 @@ export interface PluginsApi {
       version: string
       scope: string
       installPath: string
+      /** Of its marketplace (MarketplaceInfo.address); empty when it is not known. */
+      marketplaceAddress: string
       isCached: boolean
     }[]
   >

@@ -31,6 +31,10 @@ async function prepare({ home }) {
     installed[id] = [{ scope: 'user', installPath: dir, version: '1.4.0' }]
     enabledPlugins[id] = enabled
   }
+  await put(path.join(root, 'known_marketplaces.json'), { 'team-tools': {
+    source: { source: 'git', url: 'https://oauth2:synthetic-token@git.example.test/platform/assistants/team-tools.git' },
+    installLocation: path.join(root, 'marketplaces/team-tools'), lastUpdated: '2026-01-01T00:00:00.000Z',
+  } })
   await put(path.join(root, 'installed_plugins.json'), { version: 2, plugins: installed })
   await put(path.join(home, '.kbridge/settings.json'), { enabledPlugins })
 }
@@ -98,6 +102,18 @@ test('the chosen tab looks the same on every page and in a question', { timeout:
     while (getComputedStyle(list).display !== 'grid') list = list.parentElement
     return list.scrollWidth <= list.clientWidth
   }), 'the cards fit the page')
+
+  const address = page.getByRole('button', { name: 'Copy marketplace address: https://git.example.test/platform/assistants/team-tools.git' })
+  assert.equal(await address.count(), 4)
+  assert.equal(await page.getByRole('button', { name: /^Copy plugin folder: .*code-review/ }).count(), 1)
+  assert.ok(!(await page.content()).includes('synthetic-token'), 'the token stays out of the page')
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await address.first().scrollIntoViewIfNeeded()
+    await page.mouse.move(5, 895)
+    await shots(`cards-${width}`)
+  }
+  await page.setViewportSize({ width: 1100, height: 820 })
 
   const cards = await page.getByText(/^(Changelog|Code review|Deploy notes|Test writer)$/).allInnerTexts()
   assert.deepEqual(cards, ['Code review', 'Test writer', 'Changelog', 'Deploy notes'], 'the plugins turned off come last')

@@ -4,6 +4,7 @@ import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
+import { openFolder } from '../../../lib/open-folder'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorActions } from './ConnectorActions'
 import { ConnectorConsent } from './ConnectorConsent'
@@ -108,7 +109,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           isBrowserHost() ? <ContainerPathButton path={server.sourcePath} /> : <div
             class={styles.sourcePath}
             title="Click to open in editor"
-            onClick={() => bridge.openFolder(server.sourcePath!)}
+            onClick={() => void openFolder(bridge, server.sourcePath!)}
           >
             <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:9px;" />
             {server.sourcePath}

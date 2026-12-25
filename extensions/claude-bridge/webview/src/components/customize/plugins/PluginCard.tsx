@@ -4,6 +4,9 @@ import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { showToast } from '../../../signals/toasts'
+import { isBrowserHost } from '../../../lib/webview-api'
+import { openFolder } from '../../../lib/open-folder'
+import { AddressLine } from '../shared/AddressLine'
 import { PluginCardHeader } from './PluginCardHeader'
 import { PluginCardInfo } from './PluginCardInfo'
 import { PluginBadges } from './PluginBadges'
@@ -29,6 +32,8 @@ interface Props {
   version?: string
   description?: string
   marketplace: string
+  /** Without credentials; empty when it is not known. */
+  marketplaceAddress?: string
   author?: string
   isCached?: boolean
   isInstalled?: boolean
@@ -60,6 +65,7 @@ export function PluginCard({
   version,
   description,
   marketplace,
+  marketplaceAddress,
   author,
   isCached = false,
   isInstalled = false,
@@ -82,7 +88,7 @@ export function PluginCard({
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [installError, setInstallError] = useState<string | null>(null)
 
-  const previewDir = installPath || pluginPath
+  const previewDir = pluginPath || installPath
   const hasPreview = counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks
   const displayName = prettifyPluginName(name)
   const authorDisplay = author || marketplace
@@ -144,6 +150,11 @@ export function PluginCard({
         enabled={enabled}
       />
       <div class={styles.author}>{isInstalled ? 'from' : 'by'} {authorDisplay}</div>
+      {(isInstalled && installPath || marketplaceAddress) && <div>
+        {isInstalled && installPath && <AddressLine icon="fa-folder" label="Plugin folder" value={installPath}
+          onOpen={isBrowserHost() ? undefined : () => void openFolder(bridge, installPath)} />}
+        {marketplaceAddress && <AddressLine icon="fa-store" label="Marketplace address" value={marketplaceAddress} />}
+      </div>}
       {isBrokenMarketplace && (
         <PluginCardSubPlugins
           installPath={installPath}
@@ -178,7 +189,6 @@ export function PluginCard({
           name={name}
           marketplace={marketplace}
           isCached={isCached}
-          installPath={installPath}
           isRemoteSource={isRemoteSource}
           enabled={enabled}
           onRefresh={onRefresh}
