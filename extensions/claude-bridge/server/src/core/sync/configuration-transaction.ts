@@ -5,7 +5,7 @@ import { engineDrivers } from '../pty/engine-drivers'
 import { engineEnabled } from '../engine/engine-enablement'
 import { getProjectSyncDir, getUserSyncDir, publishedProjects } from './storage'
 import { warnLog } from '../logging'
-import type { SyncUserData } from '../types/pty'
+import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { forget, renamedTree, treeFingerprint as fingerprint } from './content-identity'
 
 export interface ConfigurationRejection {

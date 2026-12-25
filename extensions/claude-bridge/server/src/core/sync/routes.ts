@@ -4,7 +4,7 @@
 
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
-import type { SyncProjectData, SyncUserData } from '../types/pty'
+import type { SyncProjectData, SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { requireOwnedToken } from './access'
 import { publish } from './publish'
 import { publishedFile, publishedStatus, publishedTree } from './published-files'

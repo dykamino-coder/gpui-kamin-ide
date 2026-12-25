@@ -3,7 +3,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { ALLOWED_HOOKS_FILE } from '../pty/user-config-snapshot'
-import type { SyncProjectData, SyncUserData } from '../types/pty'
+import type { SyncProjectData, SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { writePluginSnapshots } from './plugin-snapshots'
 import { fileMapEqual } from './read-file-map'
 import { writeFileMap } from './write-file-map'
