@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ExtensionText } from '@kamin/bridge-contracts/extension-item'
 import { replaceState } from '../../atomic-state'
+import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { refuseLinkedAncestors, skillSlug, withSkillFrontmatter } from '../ipc/skill-files'
 
@@ -15,14 +16,14 @@ export const ENTRYPOINT_MAX_BYTES = 100_000
 const folderOf = (kind: ComponentKind): string => bridgeHome()[`${kind}s`]
 
 /** Puts a folder that is ready in place of `target`, whatever is there. */
-function putFolder(ready: string, target: string): void {
+async function putFolder(ready: string, target: string): Promise<void> {
   const old = `${ready}-old`
   const there = !!fs.lstatSync(target, { throwIfNoEntry: false })
-  if (there) fs.renameSync(target, old)
+  if (there) await moveFolder(target, old)
   try {
-    fs.renameSync(ready, target)
+    await moveFolder(ready, target)
   } catch (error) {
-    if (there) fs.renameSync(old, target)
+    if (there) await moveFolder(old, target)
     throw error
   }
   // Of a linked skill only the link goes.
@@ -35,7 +36,7 @@ export function refuseTaken(id: string): never {
 }
 
 /** Writes one; answers its place in the id. `replace`: all of the one there is goes, a skill with its whole folder. */
-export function writeComponent(kind: ComponentKind, { name, text }: ExtensionText, replace: boolean): string {
+export async function writeComponent(kind: ComponentKind, { name, text }: ExtensionText, replace: boolean): Promise<string> {
   if (typeof name !== 'string' || typeof text !== 'string' || !text.trim()) throw new Error(`A ${kind} needs a name and a text.`)
   const place = (kind === 'command' ? name.split('/') : [name]).map(skillSlug)
   if (place.includes('')) throw new Error(`The name of a ${kind} needs letters or digits.`)
@@ -52,7 +53,7 @@ export function writeComponent(kind: ComponentKind, { name, text }: ExtensionTex
     try {
       fs.mkdirSync(ready)
       fs.writeFileSync(path.join(ready, 'SKILL.md'), content)
-      putFolder(ready, target)
+      await putFolder(ready, target)
     } finally {
       fs.rmSync(ready, { recursive: true, force: true })
     }
@@ -61,14 +62,14 @@ export function writeComponent(kind: ComponentKind, { name, text }: ExtensionTex
 }
 
 /** Puts a whole folder in place as a skill; answers its place in the id. The folder is on the same disk. */
-export function adoptSkill(folder: string, name: string, replace: boolean): string {
+export async function adoptSkill(folder: string, name: string, replace: boolean): Promise<string> {
   const place = skillSlug(name) || skillSlug(path.basename(folder))
   if (!place) throw new Error('The name of a skill needs letters or digits.')
   const target = path.join(folderOf('skill'), place)
   refuseLinkedAncestors(path.dirname(target))
   if (!replace && fs.lstatSync(target, { throwIfNoEntry: false })) refuseTaken(`skill/${place}`)
   fs.mkdirSync(path.dirname(target), { recursive: true })
-  putFolder(folder, target)
+  await putFolder(folder, target)
   return place
 }
 
