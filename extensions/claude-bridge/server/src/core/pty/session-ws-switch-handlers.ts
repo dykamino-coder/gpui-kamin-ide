@@ -5,7 +5,7 @@ import { isAgentEngineId } from '../engine/engines'
 import { errorLog } from '../logging'
 import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 import { switchConversationIdentity } from './session-conversation-identity'
 import { sendToClient } from './session-io'
 import { getSession, submitText, switchSessionEngine } from './session-manager'
@@ -20,7 +20,7 @@ const SWITCH_SUPERSEDED = 'The agent switch was stopped: the chat ended or resta
  *  moved to the other engine: it is not sent on, the user decides. */
 const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
-  'Check the chat; your text is back in the input.'
+  'Check the chat before you send it again.'
 
 export async function handleSessionSwitchEngine(
   ctx: SocketContext,

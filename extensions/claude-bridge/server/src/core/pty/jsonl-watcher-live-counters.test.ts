@@ -6,6 +6,7 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession } from '../types/pty'
@@ -62,11 +63,11 @@ async function setup(initial: string, opts: { writable?: () => boolean; full?: b
     opts.full ? undefined : { mode: 'paged' },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   return { w, file, session }
 }
 
-const tail = (w: JsonlWatcher) => (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+const tail = (w: JsonlWatcher) => partsOf(w).tail.check()
 
 it('counts a long paged session once across its tail and repeated reattaches', async () => {
   // Larger than one history page: the counters must cover the whole file.

@@ -61,7 +61,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
     // 2026-11-12: such a chat came back as "Conversation not found").
     await runtimeMod.codexRuntime().close({ shutdown: true })
     runtimeMod.setCodexRuntimeForTests(newRuntime({ FAKE_CODEX_ROLLOUT_ON_TURN: '1' }))
-    const { codexTranscriptPath } = await import('./session-codex')
+    const { codexTranscriptPath } = await import('./codex-transcript-state')
     const client = await Client.open(port)
     const created = await createChat(client, { engine: 'codex' })
     client.send({ type: 'session:change-model', model: 'gpt-fake-mini' })

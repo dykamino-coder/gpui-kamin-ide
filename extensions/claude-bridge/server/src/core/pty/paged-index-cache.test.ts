@@ -10,6 +10,7 @@ import { initSchema } from '../stats/database/schema'
 import { pagedIndexStore, type PagedIndexStore } from '../stats/database/paged-index-store'
 import { accumulateJsonlStats, checkpointJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { ConversationCostPublisher } from './conversation-cost-publisher'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
 
@@ -84,9 +85,11 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
   )
   let index: unknown
   let title: string | undefined
+  let refusedName: string | undefined
   const folded: string[] = []
-  const applyTitle = (entry: JsonlEntry) => {
-    title = String(entry.message?.content)
+  const applyTitle = (entry: JsonlEntry, refused = false) => {
+    if (refused) refusedName = (entry as { aiTitle?: string }).aiTitle
+    else title = String(entry.message?.content)
   }
   const w = new JsonlWatcher(
     Date.now(),
@@ -110,11 +113,15 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
         applyTitle(entry)
         w.noteTitle('prompt', start, end)
       }
+      if (entry.uuid === 'refused') {
+        applyTitle(entry, true)
+        w.noteTitle('refused', start, end)
+      }
     },
     undefined,
     { mode: 'paged' },
   )
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   let saved = false
   if (store)
     w.openIndexCache = () =>
@@ -136,7 +143,11 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
     w.replayAll({ mode: 'paged' })
     await expect.poll(() => !!index, { timeout: 10_000, interval: 10 }).toBe(true)
     if (waitForWrite) await expect.poll(() => saved, { timeout: 5_000, interval: 10 }).toBe(true)
-    return { folded, result: { index, title, publisher: publisher.checkpoint(), live: checkpointJsonlStats(session) } }
+    return {
+      folded,
+      refusedName,
+      result: { index, title, publisher: publisher.checkpoint(), live: checkpointJsonlStats(session) },
+    }
   } finally {
     w.stop()
     publisher.dispose()
@@ -164,6 +175,15 @@ it('restores complete counts, compact boundaries and agent state, then folds onl
     compactions: 1,
     tokens: 42,
   })
+})
+
+it("restores the engine's name that is not the chat's beside the title", async () => {
+  const name = line({ type: 'ai-title', uuid: 'refused', aiTitle: 'Teammate says done' })
+  const file = await journal(pad() + prompt + name)
+  const store = memoryStore()
+  expect((await scan(file, store, 'v1', true)).refusedName).toBe('Teammate says done')
+  const cached = await scan(file, store)
+  expect(cached).toMatchObject({ folded: [], refusedName: 'Teammate says done', result: { title: 'PRIVATE_PROMPT' } })
 })
 
 it('preserves agent order across sparse read batches and oversized rows', async () => {

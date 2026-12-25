@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { buildSegmentIndex } from './segment-index'
 import { loadBatch, RecordIndex, REPLAY_BATCH_BYTES, type SendOutcome } from './jsonl-replay'
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
@@ -70,7 +71,7 @@ function harness(
     writable,
   )
   watchers.push(w)
-  ;(w as unknown as { filePath: string }).filePath = file
+  partsOf(w).at.filePath = file
   const done = async (): Promise<void> => {
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 15_000 }).toBe(true)
   }
@@ -195,12 +196,12 @@ describe('bounded replay pipeline', () => {
       (e) => inputs.push(String(e.uuid)),
     )
     watchers.push(w)
-    ;(w as unknown as { filePath: string }).filePath = file
+    partsOf(w).at.filePath = file
     w.replayAll()
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 5000 }).toBe(true)
     expect(inputs).toEqual([])
     writeFileSync(file, JSON.stringify(row(100, 'live')) + '\n', { flag: 'a' })
-    await (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+    await partsOf(w).tail.check()
     expect(inputs).toEqual(['u-100'])
   })
 

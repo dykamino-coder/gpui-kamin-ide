@@ -150,7 +150,7 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
     session.engine = 'codex'
     const send = vi.fn(async () => {})
     const rename = vi.fn(async () => {})
-    const { CodexSessionBinding } = await import('./session-codex')
+    const { CodexSessionBinding } = await import('./codex-session-binding')
     const binding = new CodexSessionBinding(
       session,
       {

@@ -220,7 +220,9 @@ describe('the page of a chat', () => {
     expect(page.bytesRead).toBeLessThan(HISTORY_SKIP_BYTES + 2 * HISTORY_PAGE_BYTES)
     // The cursor goes on from there: the next request finds the message.
     expect((await readChatPage(file, page.nextPos)).records.map((r) => r.uuid)).toEqual(['first'])
-    expect((await readChatPage(file, Infinity, 0, () => false)).bytesRead).toBeLessThan(2 * HISTORY_PAGE_BYTES)
+    expect((await readChatPage(file, Infinity, 0, { wanted: () => false })).bytesRead).toBeLessThan(
+      2 * HISTORY_PAGE_BYTES,
+    )
   })
 
   it('does not look below the lower end of its range', async () => {

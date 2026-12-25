@@ -17,8 +17,8 @@ vi.mock('../utils/registered-timers', async (original) => {
           const startup =
             controlled &&
             ((kind === 'core.pty.mcp-tools-listed' && fn.name === 'abort') ||
-              (kind === 'core.pty.antigravity-launch' &&
-                (fn.name === 'gone' || /refuseStart\(['"]start['"]\)/.test(fn.toString()))))
+              (kind === 'core.pty.antigravity-screen-text' && fn.name === 'gone') ||
+              (kind === 'core.pty.antigravity-start-guard' && /refuse\(['"]start['"]\)/.test(fn.toString())))
           if (!startup) return timers.setTimeout(fn, ms, ...args)
           const timer = {
             unref() {

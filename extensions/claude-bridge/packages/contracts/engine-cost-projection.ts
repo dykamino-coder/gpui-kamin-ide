@@ -32,6 +32,8 @@ export interface CostState {
   conversations: Record<string, ConversationCost>
   legacyUsage?: LegacyUsageState
   titleSource?: 'custom' | 'ai' | 'fallback'
+  /** Who asked last (the server's title-author.ts). */
+  titleAsker?: 'own' | 'person' | 'other'
 }
 export interface UsageAssignment {
   uuid: string

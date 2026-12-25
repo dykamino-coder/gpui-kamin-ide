@@ -6,7 +6,7 @@ import { expect } from 'vitest'
 import { Hono } from 'hono'
 // Load the runtime while Vitest imports this fixture. A scenario's deadline
 // measures PTY and relay behavior, rather than a cold transform of the server.
-import { antigravityDriver } from './antigravity-launch'
+import { antigravityDriver } from './antigravity-driver'
 import * as gateway from './session-mcp-call'
 import * as core from './session-core'
 import { handleMcpRequest } from './mcp-http-handler'

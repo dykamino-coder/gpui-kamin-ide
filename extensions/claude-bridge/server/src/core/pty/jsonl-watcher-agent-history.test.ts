@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { fingerprintTranscript } from './jsonl-fingerprint'
 
@@ -39,7 +40,7 @@ it('replays a cold page with a proof and discards stale indexed agents on a mism
     await writeFile(file, history('first'))
     const fp = (await fingerprintTranscript(file))!
     const pageProof = { head: fp.head, pos: fp.size }
-    Object.assign(watcher, { filePath: file })
+    Object.assign(partsOf(watcher).at, { filePath: file })
     watcher.replayAll({ mode: 'paged', pageProof })
     const snapshot = () => JSON.stringify(statuses.filter((s) => s.segmentIndex))
     await expect.poll(snapshot).toContain('"first"')

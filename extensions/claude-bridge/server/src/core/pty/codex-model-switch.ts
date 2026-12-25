@@ -5,7 +5,7 @@
 import { formatSwitchNotice } from '../conversation/switch-record'
 import { noteLiveModelSwitch } from './model-switch-note'
 import { deliverSwitchNative, makeSwitch, type ModelSwitchRecording } from './model-switch-native'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 
 export const codexModelSwitch: ModelSwitchRecording = {
   async inPlace(session, nativeId, switched) {

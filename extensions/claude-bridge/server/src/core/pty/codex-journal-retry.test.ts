@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
-import { CodexSessionBinding } from './session-codex'
+import { CodexSessionBinding } from './codex-session-binding'
 
 let home: string
 let transcript: string
@@ -58,7 +58,7 @@ it('writes the answers when the disk is back, in order, and tells the person onc
   expect(errors()).toEqual([
     { type: 'session:error', fatal: false, error: expect.stringContaining('cannot save this chat now') },
   ])
-  await expect(binding.clearCommand()).rejects.toThrow('cannot save this chat now')
+  await expect(binding.replaceThread(undefined)).rejects.toThrow('cannot save this chat now')
   expect(open).not.toHaveBeenCalled()
 
   unblock()

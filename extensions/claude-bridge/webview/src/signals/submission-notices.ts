@@ -1,5 +1,16 @@
 import type { SubmissionUpdate } from '@kamin/bridge-contracts/types'
 import type { Submission } from './submissions'
+import { draftNotices } from './draft-notices'
+import { keptRefusals } from './kept-refusals'
+import { activeTabId } from './tabs'
+
+/** The open chat already says this beside its input (DraftNotice, KeptRefusalNotice):
+ *  a toast is for what the person would not see there, first of all another chat. */
+export function isSaidInOpenChat(tabId: string, warning: string): boolean {
+  if (activeTabId.peek() !== tabId) return false
+  const said = [draftNotices.peek().get(tabId), ...(keptRefusals.peek().get(tabId) ?? []).map((kept) => kept.warning)]
+  return said.some((text) => text?.includes(warning))
+}
 
 /** A delivery toast is for the view that sent the message, once per warning:
  *  a refusal, a terminal fallback, an engine declining the message, or a

@@ -9,6 +9,7 @@ import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 import type { PtySession } from '../types/pty'
 import { ConversationCostPublisher } from './conversation-cost-publisher'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 
@@ -76,7 +77,7 @@ async function open(file: string, saved?: ReturnType<typeof store>) {
     undefined,
     { mode: 'paged' },
   )
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   if (saved) w.openIndexCache = () => new PagedIndexCache(session, publisher, saved, 'v1', () => {})
   w.onStatsReady = (path) => publisher.finishReplay(path)
   try {

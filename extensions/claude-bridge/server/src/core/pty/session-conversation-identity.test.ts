@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { claudeDriver } from './claude-driver'
-import { antigravityDriver } from './antigravity-launch'
+import { antigravityDriver } from './antigravity-driver'
 import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
 import type { PtySession } from '../types/pty'
 import fs from 'node:fs'

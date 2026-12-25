@@ -66725,6 +66725,7 @@ var WorkspaceRefusalRestores = class {
       reason = error instanceof Error ? error.message : String(error);
     }
     this.kept?.keep(tabId, update.id, checked.draft);
+    const refused2 = typeof update.warning === "string" && update.warning ? update.warning.replace(/[^.!?]$/, "$&.") + " " : "";
     const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.` : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`;
     this.kept?.notice(tabId, {
       id: update.id,
@@ -66732,7 +66733,7 @@ var WorkspaceRefusalRestores = class {
       rejected: true,
       cancelable: false,
       kept: { bytes: Buffer.byteLength(value2.text) },
-      warning: `The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input${why}`
+      warning: `${refused2}The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input${why}`
     });
   }
 };
@@ -67049,10 +67050,10 @@ function trackPending(tabs, tabId, id) {
 var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
-var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
-var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Your text is back in the input; send it again once the chat is back.";
-var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Your text is back in the input; send it again once some of them are answered.";
-var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it. Your text is back in the input.";
+var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Send it again once storage works.";
+var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Send it again once the chat is back.";
+var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Send it again once some of them are answered.";
+var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
 function sentDraft(value2) {
   const checked = draftOf(value2);
   if (!checked) return void 0;

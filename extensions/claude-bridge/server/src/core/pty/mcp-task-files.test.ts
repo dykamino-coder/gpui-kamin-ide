@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { taskFiles } from './mcp-task-files'
 import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
+import { partsOf } from './mcp-task-store.test-support'
 
 let directory: string
 let store: McpTaskStore
@@ -50,7 +51,7 @@ it('keeps only metadata while retrying deletion of a result already expired at r
   const restarted = new McpTaskStore(directory, () => Date.now() + TASK_LIMITS.ttlMs)
   const failure = vi.spyOn(fs, 'unlink').mockRejectedValueOnce(new Error('temporary I/O failure'))
   expect(await restarted.get(task.owner, task.taskId)).toBeUndefined()
-  const retiring = (restarted as unknown as { retiring: Map<string, unknown> }).retiring
+  const retiring = (partsOf(restarted).bodies as unknown as { retiring: Map<string, unknown> }).retiring
   expect(retiring.get(task.taskId)).toHaveProperty('owner', task.owner)
   expect(retiring.get(task.taskId)).not.toHaveProperty('result.content')
   failure.mockRestore()
@@ -95,7 +96,7 @@ it('rolls back the owner reservation after a temporary payload cannot be synced'
 
 it('keeps the first published outcome across retries after a directory sync error', async () => {
   const { taskId } = await store.create('owner', 'Bash', {})
-  const sync = vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory')
+  const sync = vi.spyOn(partsOf(store).markers, 'syncDirectory')
   sync.mockRejectedValueOnce(new Error('sync failed')).mockRejectedValueOnce(new Error('still unavailable'))
   const publish = vi.fn()
   const settle = (value: string) => store.settle('owner', taskId, value, undefined, undefined, publish)
@@ -113,7 +114,7 @@ it('keeps the first published outcome across retries after a directory sync erro
 it('never dispatches a task again after the outcome rename succeeded', async () => {
   const { taskId } = await store.create('owner', 'Bash', {})
   const neighbor = await store.create('another', 'Bash', {})
-  const sync = vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory')
+  const sync = vi.spyOn(partsOf(store).markers, 'syncDirectory')
   sync.mockRejectedValueOnce(new Error('sync failed'))
   await expect(store.settle('owner', taskId, null, 'denied')).rejects.toThrow('sync failed')
   expect((await store.get('another', neighbor.taskId))?.status).toBe('working')
@@ -128,7 +129,7 @@ it('avoids a second directory flush if a durable acknowledgement has no receipt 
   const { taskId } = await store.create('owner', 'Bash', {})
   await store.offer('owner', taskId, 'host', vi.fn())
   await store.settle('owner', taskId, 'ok', undefined, 'host')
-  const sync = vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory')
+  const sync = vi.spyOn(partsOf(store).markers, 'syncDirectory')
   expect(await store.acknowledgeOutcome('owner', taskId, 'host')).toBe(true)
   expect(sync).toHaveBeenCalledTimes(1)
   expect((await new McpTaskStore(directory).get('owner', taskId))?.delivery?.outcomeAcknowledged).toBe(true)
@@ -138,9 +139,9 @@ it('retries a failed directory flush after removing the executor receipt', async
   const { taskId } = await store.create('owner', 'Bash', {})
   await store.offer('owner', taskId, 'host', vi.fn())
   await store.settle('owner', taskId, 'ok', undefined, 'host')
-  const paths = store as unknown as { receiptPath(owner: string, id: string, executor: string): string }
+  const paths = partsOf(store).markers as unknown as { receiptPath(...of: string[]): string }
   await fs.writeFile(paths.receiptPath('owner', taskId, 'host'), '')
-  const sync = vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory')
+  const sync = vi.spyOn(partsOf(store).markers, 'syncDirectory')
   sync.mockResolvedValueOnce().mockRejectedValueOnce(new Error('unlink flush failed'))
   await expect(store.acknowledgeOutcome('owner', taskId, 'host')).rejects.toThrow('unlink flush failed')
   expect(await store.acknowledgesRetired('owner', taskId, 'host')).toBe(false)
@@ -150,7 +151,7 @@ it('retries a failed directory flush after removing the executor receipt', async
 
 it('does not discard an existing task if publishing an update fails', async () => {
   const task = await store.create('owner', 'Bash', {})
-  const sync = vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory')
+  const sync = vi.spyOn(partsOf(store).markers, 'syncDirectory')
   sync.mockRejectedValueOnce(new Error('update sync failed'))
   const publish = vi.fn()
   await expect(store.settle('owner', task.taskId, 'ok', undefined, undefined, publish)).rejects.toThrow(
@@ -162,7 +163,7 @@ it('does not discard an existing task if publishing an update fails', async () =
 })
 
 it.each([false, true])('removes a rejected admission after rename even if unlink needs a retry (%s)', async (retry) => {
-  const sync = vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory')
+  const sync = vi.spyOn(partsOf(store).markers, 'syncDirectory')
   sync.mockResolvedValueOnce().mockRejectedValueOnce(new Error('publication sync failed'))
   if (retry) vi.spyOn(fs, 'unlink').mockRejectedValueOnce(new Error('busy'))
   await expect(store.create('owner', 'Bash', { command: 'private input' })).rejects.toThrow('publication sync failed')
@@ -185,9 +186,7 @@ it.each(['owner', 'directory'])('waits for both marker syncs before rollback whe
     if (String(file).endsWith('.owner')) vi.spyOn(handle, 'sync').mockImplementation(() => sync('owner'))
     return handle
   })
-  vi.spyOn(store as unknown as { syncDirectory(): Promise<void> }, 'syncDirectory').mockImplementation(() =>
-    sync('directory'),
-  )
+  vi.spyOn(partsOf(store).markers, 'syncDirectory').mockImplementation(() => sync('directory'))
   const rename = vi.spyOn(fs, 'rename')
   const unlink = vi.spyOn(fs, 'unlink')
   const admission = expect(store.create('owner', 'Bash', {})).rejects.toThrow('marker sync failed')

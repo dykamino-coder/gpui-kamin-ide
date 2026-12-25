@@ -43,7 +43,7 @@ vi.mock('./claude-permissions', () => ({ publishClaudePermissions: vi.fn(), nati
 vi.mock('./session-cli-control', () => ({
   sessionCliControl: () => ({ inputReady: () => true, authoritative: () => true, snapshot: vi.fn() }),
 }))
-vi.mock('./session-codex', () => ({ codexBinding: () => undefined, saveCodexChoice: vi.fn() }))
+vi.mock('./codex-bindings', () => ({ codexBinding: () => undefined, saveCodexChoice: vi.fn() }))
 vi.mock('./session-io', () => ({
   resendSessionTitle: vi.fn(),
   sendToClient: (ws: { readyState: number; send: (s: string) => void }, msg: unknown) => {

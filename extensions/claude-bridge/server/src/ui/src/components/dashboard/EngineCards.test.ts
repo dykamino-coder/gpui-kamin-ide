@@ -21,14 +21,9 @@ vi.mock('./CodexAccountCard', async (original) => {
   return { ...module, useDeviceAccount: vi.fn(module.useDeviceAccount) }
 })
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-import {
-  EngineCard,
-  EngineCards,
-  EngineCardsView,
-  engineCardState,
-  engineInventoryItems,
-  engineDetailItems,
-} from './EngineCards'
+import { EngineCard } from './EngineCard'
+import { EngineCards, EngineCardsView } from './EngineCards'
+import { engineCardState, engineInventoryItems, engineDetailItems } from './engine-facts'
 import { confirmSignOut, useDeviceAccount } from './CodexAccountCard'
 import { api } from '../../services/api-client'
 import { EngineFilterTabs } from './engine'

@@ -23,8 +23,6 @@
   "[\"src/core/pty/antigravity-default-model.ts\",\"exports\",\"resetAntigravityDefaultModelForTests\"]",
   "[\"src/core/pty/antigravity-home.ts\",\"exports\",\"releaseAntigravityHomeForTests\"]",
   "[\"src/core/pty/antigravity-journal.ts\",\"exports\",\"ANTIGRAVITY_BRIDGE_RECEIPT_TABLES\"]",
-  "[\"src/core/pty/antigravity-launch.ts\",\"exports\",\"setAntigravityMcpLoadLimitForTests\"]",
-  "[\"src/core/pty/antigravity-launch.ts\",\"exports\",\"setAntigravitySignInGraceForTests\"]",
   "[\"src/core/pty/antigravity-usage.ts\",\"exports\",\"forgetAntigravityUsage\"]",
   "[\"src/core/pty/antigravity-usage.ts\",\"exports\",\"parseAgyUsage\"]",
   "[\"src/core/pty/antigravity-usage.ts\",\"exports\",\"resetAntigravityUsageForTests\"]",

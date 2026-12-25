@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 // The Agents panel opens a running foreground subagent before its result names
@@ -46,7 +47,7 @@ async function pagedWatcher() {
     { mode: 'paged' },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file, slugDir: dir })
+  Object.assign(partsOf(w).at, { filePath: file, slugDir: dir })
   const agent = async (id: string, call: string) => {
     await writeFile(
       join(agentsDir, `agent-${id}.meta.json`),
@@ -73,7 +74,7 @@ it('streams a running subagent selected by its Agent call, once the CLI has writ
   expect(rows.every((r) => (r as { _toolUseId?: string })._toolUseId === 'toolu_018uVDRPargEPowFavWeoK4c')).toBe(true)
 
   // The reader then names the same file by its id: it keeps streaming, no replay.
-  const watching = (w as unknown as { subagentWatchers: Map<string, unknown> }).subagentWatchers
+  const watching = partsOf(w).subagents.watchers
   const before = [...watching.values()]
   w.selectSubagent('a4799b980839466df')
   await w.scanSubagents()
@@ -87,8 +88,7 @@ it('streams a running subagent selected by its Agent call, once the CLI has writ
 it('a scan asked for while one runs is owed a full pass that starts after it', async () => {
   const { w } = await pagedWatcher()
   const gates: Array<() => void> = []
-  const scan = w as unknown as { scanSubagentFiles: () => Promise<void> }
-  scan.scanSubagentFiles = () => new Promise<void>((resolve) => gates.push(resolve))
+  partsOf(w).subagents.scanFiles = () => new Promise<void>((resolve) => gates.push(resolve))
   w.selectSubagent('toolu_018uVDRPargEPowFavWeoK4c')
   await expect.poll(() => gates.length).toBe(1)
   let settled = false
@@ -121,7 +121,7 @@ it('releases the old stream when the selected call moves without closing the pan
   await agent('first', 'toolu_shared')
   w.selectSubagent('toolu_shared')
   await expect.poll(() => deliveries.length).toBe(1)
-  const watching = (w as unknown as { subagentWatchers: Map<string, unknown> }).subagentWatchers
+  const watching = partsOf(w).subagents.watchers
   await writeFile(join(agentsDir, 'agent-first.meta.json'), JSON.stringify({ toolUseId: 'toolu_other' }))
   await agent('second', 'toolu_shared')
   await w.scanSubagents()

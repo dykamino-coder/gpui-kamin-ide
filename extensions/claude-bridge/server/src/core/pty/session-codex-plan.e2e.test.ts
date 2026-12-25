@@ -175,7 +175,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
       await new Promise((r) => setTimeout(r, 300))
       expect(rpcCalls('turn/start')).toHaveLength(turns)
       const { getSession } = await import('./session-core')
-      const { codexBinding } = await import('./session-codex')
+      const { codexBinding } = await import('./codex-bindings')
       const created = client.frames.find((f) => f.type === 'session:created')!
       expect(codexBinding(getSession(created.sessionId)!)!.agent.collaboration.selected).toBe('plan')
       client.send({ type: 'session:end' })

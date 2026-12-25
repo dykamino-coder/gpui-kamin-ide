@@ -217,11 +217,6 @@
       "count": 2
     }
   },
-  "src/core/pty/antigravity-launch.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/pty/antigravity-projection-tools.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
@@ -364,7 +359,7 @@
   },
   "src/core/pty/fake-cli-harness.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     }
   },
   "src/core/pty/fake-cli-transport.test.ts": {
@@ -389,7 +384,7 @@
   },
   "src/core/pty/jsonl-watcher-rewrite.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "src/core/pty/launch-phase.test.ts": {
@@ -425,11 +420,6 @@
   "src/core/pty/mcp-task-store.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 16
-    }
-  },
-  "src/core/pty/mcp-task-store.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/core/pty/permission-modes.test.ts": {

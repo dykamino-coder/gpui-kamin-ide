@@ -82,23 +82,40 @@ export async function readHistoryPage(
   }
 }
 
+export interface ChatPageOptions {
+  /** The parts of the file the chat left with /rewind, `[from, to)`. */
+  left?: readonly [number, number][] | undefined
+  /** False once nobody waits for the page. */
+  wanted?: () => boolean
+}
+
 /** The page a chat asks for: only the records it keeps. The CLI's own records can
  *  lie between two messages by the thousand (90 MB of copied requests once), and a
- *  page without a message looks like the start of the chat until the next comes. */
+ *  page without a message looks like the start of the chat until the next comes.
+ *  What the chat left with /rewind is not read at all. */
 export async function readChatPage(
   file: string,
   beforePos: number,
   lower = 0,
-  wanted: () => boolean = () => true,
+  { left = [], wanted = () => true }: ChatPageOptions = {},
 ): ReturnType<typeof readHistoryPage> {
-  let page = await readHistoryPage(file, beforePos, lower)
+  const leftAt = (pos: number) => left.find(([from, to]) => pos >= from && pos < to)
+  /** The end of what is still shown before `pos`. */
+  const shownBefore = (pos: number): number => {
+    const part = pos > 0 ? leftAt(pos - 1) : undefined
+    return part ? shownBefore(part[0]) : pos
+  }
+  const read = async (before: number) => {
+    const page = await readHistoryPage(file, shownBefore(before), lower)
+    const records = page.records.filter((row) => isChatStoredEntry(row) && !leftAt((row as Tagged)._pos!))
+    return { ...page, records, nextPos: Math.max(lower, shownBefore(page.nextPos)) }
+  }
+  let page = await read(beforePos)
   const { endPos } = page
   let { bytesRead } = page
-  let records = page.records.filter(isChatStoredEntry)
-  while (!records.length && page.nextPos > lower && bytesRead < HISTORY_SKIP_BYTES && wanted()) {
-    page = await readHistoryPage(file, page.nextPos, lower)
+  while (!page.records.length && page.nextPos > lower && bytesRead < HISTORY_SKIP_BYTES && wanted()) {
+    page = await read(page.nextPos)
     bytesRead += page.bytesRead
-    records = page.records.filter(isChatStoredEntry)
   }
-  return { records, nextPos: page.nextPos, bytesRead, endPos }
+  return { records: page.records, nextPos: page.nextPos, bytesRead, endPos }
 }

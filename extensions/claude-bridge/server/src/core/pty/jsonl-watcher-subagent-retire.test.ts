@@ -8,13 +8,13 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as settle } from 'node:timers/promises'
 import { notifyFileActivity } from '../utils/file-activity'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 
 describe('retired subagent transcripts', () => {
   let dir: string
   let watcher: JsonlWatcher
   let file: string
-  let state: { filePath: string; slugDir: string; subagentWatchers: Map<string, SubagentJsonlWatcher> }
+  let subagents: ReturnType<typeof partsOf>['subagents']
   const send = vi.fn<NonNullable<ConstructorParameters<typeof JsonlWatcher>[6]>>(() => true)
   const line = (uuid: string) => `${JSON.stringify({ type: 'assistant', uuid })}\n`
 
@@ -36,9 +36,10 @@ describe('retired subagent transcripts', () => {
       undefined,
       send,
     )
-    state = watcher as unknown as typeof state
-    state.filePath = join(dir, 'conversation.jsonl')
-    state.slugDir = dir
+    const parts = partsOf(watcher)
+    subagents = parts.subagents
+    parts.at.filePath = join(dir, 'conversation.jsonl')
+    parts.at.slugDir = dir
   })
 
   afterEach(async () => {
@@ -81,7 +82,7 @@ describe('retired subagent transcripts', () => {
       await settle(30)
     }
     expect(send).toHaveBeenCalledTimes(1)
-    expect(state.subagentWatchers.size).toBe(0)
+    expect(subagents.watchers.size).toBe(0)
   })
 
   async function recheck() {
@@ -94,7 +95,7 @@ describe('retired subagent transcripts', () => {
     await discover()
     rmSync(file)
     await retire()
-    expect(state.subagentWatchers.size).toBe(0)
+    expect(subagents.watchers.size).toBe(0)
     writeFileSync(file, line('again'))
     await watcher.scanSubagents()
     await waitForSends(2)
@@ -104,7 +105,7 @@ describe('retired subagent transcripts', () => {
   it('arms no index announcement after stop', () => {
     watcher.stop()
     const timers = vi.getTimerCount()
-    ;(watcher as unknown as { announceIndexSoon(): void }).announceIndexSoon()
+    partsOf(watcher).index.announceSoon()
     expect(vi.getTimerCount()).toBe(timers)
   })
 
@@ -138,7 +139,7 @@ describe('retired subagent transcripts', () => {
     expect(send.mock.calls[1]?.[1]).toEqual([
       expect.objectContaining({ uuid: 'new', _pos: Buffer.byteLength(line('old')) }),
     ])
-    expect(state.subagentWatchers.get(file)?.getLastOffset()).toBe(Buffer.byteLength(line('old') + line('new')))
+    expect(subagents.watchers.get(file)?.getLastOffset()).toBe(Buffer.byteLength(line('old') + line('new')))
   })
 
   it.each(['shrink', 'replace'] as const)('replays from zero after %s', async (kind) => {
@@ -169,7 +170,7 @@ describe('retired subagent transcripts', () => {
     const stat = vi.spyOn(fsp, 'stat')
     await retire()
     expect(stat).toHaveBeenCalledTimes(50)
-    expect(state.subagentWatchers.size).toBe(0)
+    expect(subagents.watchers.size).toBe(0)
     for (let cycle = 0; cycle < 3; cycle++) {
       for (let scan = 0; scan < 14; scan++) {
         stat.mockClear()
@@ -184,7 +185,7 @@ describe('retired subagent transcripts', () => {
     }
     expect(send).toHaveBeenCalledTimes(50)
     watcher.stop()
-    expect((watcher as unknown as { retiredSubagents: Map<string, unknown> }).retiredSubagents.size).toBe(0)
+    expect(subagents.retired.size).toBe(0)
   })
 
   it('retries a refused resumed tail without advancing the offset', async () => {
@@ -193,17 +194,17 @@ describe('retired subagent transcripts', () => {
     appendFileSync(file, line('new'))
     send.mockReturnValueOnce(false)
     await recheck()
-    expect(state.subagentWatchers.get(file)?.getLastOffset()).toBe(Buffer.byteLength(line('old')))
+    expect(subagents.watchers.get(file)?.getLastOffset()).toBe(Buffer.byteLength(line('old')))
     await vi.advanceTimersByTimeAsync(400)
     await waitForSends(3)
     expect(send.mock.calls[1]).toEqual(send.mock.calls[2])
-    expect(state.subagentWatchers.get(file)?.getLastOffset()).toBe(Buffer.byteLength(line('old') + line('new')))
+    expect(subagents.watchers.get(file)?.getLastOffset()).toBe(Buffer.byteLength(line('old') + line('new')))
   })
 
   it('replays retired history on an explicit client reattach', async () => {
     await discover()
     await retire()
-    vi.spyOn(watcher as unknown as { readInitialContent(): Promise<void> }, 'readInitialContent').mockResolvedValue()
+    vi.spyOn(partsOf(watcher).replay, 'show').mockReturnValue()
     watcher.replayAll()
     await waitForSends(2)
     expect(send.mock.calls[1]?.[1]).toEqual([expect.objectContaining({ uuid: 'old', _pos: 0 })])

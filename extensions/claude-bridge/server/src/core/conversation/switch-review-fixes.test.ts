@@ -32,7 +32,7 @@ import {
   peekModelSwitchNote,
   resetModelSwitchNoteCacheForTests,
 } from '../pty/model-switch-note'
-import { shouldEmitInitialConsoleHistory } from '../pty/session-codex'
+import { shouldEmitInitialConsoleHistory } from '../pty/codex-console-history'
 import type { PtySession } from '../types/pty'
 
 let tmp = ''

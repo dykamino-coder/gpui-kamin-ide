@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 
 const activity = vi.hoisted(() => ({
   changed: () => {},
@@ -27,13 +28,10 @@ it.each([false, true])('retains discovery events during an empty scan (fixed=%s)
     () => {},
   )
   watchers.push(watcher)
-  const state = watcher as unknown as {
-    scanForJsonl(): Promise<string | null>
-    startTailing(): void
-  }
+  const parts = partsOf(watcher)
   const pending = Promise.withResolvers<string | null>()
-  const scan = vi.spyOn(state, 'scanForJsonl').mockReturnValueOnce(pending.promise).mockResolvedValue('chat.jsonl')
-  const tail = vi.spyOn(state, 'startTailing').mockImplementation(() => {})
+  const scan = vi.spyOn(parts.discovery, 'find').mockReturnValueOnce(pending.promise).mockResolvedValue('chat.jsonl')
+  const tail = vi.spyOn(parts, 'open').mockImplementation(() => {})
   watcher.start(fixed ? 'chat.jsonl' : undefined)
   await Promise.resolve()
   expect(scan).toHaveBeenCalledOnce()
@@ -60,13 +58,10 @@ it('does not discover or start tailing after stop during a scan', async () => {
     () => {},
   )
   watchers.push(watcher)
-  const state = watcher as unknown as {
-    scanForJsonl(): Promise<string | null>
-    startTailing(): void
-  }
+  const parts = partsOf(watcher)
   const pending = Promise.withResolvers<string | null>()
-  const scan = vi.spyOn(state, 'scanForJsonl').mockReturnValue(pending.promise)
-  const tail = vi.spyOn(state, 'startTailing').mockImplementation(() => {})
+  const scan = vi.spyOn(parts.discovery, 'find').mockReturnValue(pending.promise)
+  const tail = vi.spyOn(parts, 'open').mockImplementation(() => {})
   watcher.start('chat.jsonl')
   await Promise.resolve()
   activity.changed()

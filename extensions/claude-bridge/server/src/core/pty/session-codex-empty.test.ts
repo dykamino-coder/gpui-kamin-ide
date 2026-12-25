@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { transcriptHasTurns } from './session-codex'
+import { transcriptHasTurns } from './codex-transcript-state'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-empty-chat-'))
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))

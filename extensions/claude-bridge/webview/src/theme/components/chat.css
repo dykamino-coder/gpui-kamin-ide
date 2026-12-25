@@ -573,9 +573,8 @@ select.mcp-input { cursor: pointer; }
   color: var(--text-primary);
   padding-block: 6px;
 }
-.input-bar > .ws-draft-status {
-  padding: var(--space-2) 0;
-}
+.input-bar > .ws-draft-status { padding: var(--space-2) 0; }
+.ws-draft-status > div { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .ws-draft-status i { color: var(--accent-yellow); margin-top: 3px; }
 .ws-draft-status > span {
   display: flex;
