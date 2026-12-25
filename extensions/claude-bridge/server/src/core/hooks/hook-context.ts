@@ -7,7 +7,7 @@
 import type { PtySession } from '../types/pty'
 import { engineDriver } from '../pty/engine-drivers'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 
 /** The session id of a hook input. `reported`: the id the engine's own hook
  *  callback names. Else the native session the engine opened (Codex starts its

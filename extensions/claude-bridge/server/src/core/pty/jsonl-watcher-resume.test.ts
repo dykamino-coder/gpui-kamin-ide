@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { JsonlWatcher, type TranscriptSwitchReason } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import { CompactionScanner } from './compaction-scanner'
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
@@ -51,7 +52,7 @@ describe('JsonlWatcher — explicit resume handoff', () => {
       (id, reason) => ids.push([id, reason]),
     )
     watchers.push(w)
-    ;(w as unknown as { filePath: string }).filePath = cleared
+    partsOf(w).at.filePath = cleared
     return { dir, resumed, cleared, entries, statuses, ids, w }
   }
 
@@ -83,10 +84,10 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     // Live order on 6.3.189: the resume arrived while the watcher still tailed
     // the resumed conversation, and the cleared file was found seconds later.
     const { resumed, cleared, statuses, ids, w } = setup()
-    ;(w as unknown as { filePath: string }).filePath = resumed
+    partsOf(w).at.filePath = resumed
     await new Promise((r) => setTimeout(r, 20))
     expect(w.adoptResumedTranscript(RESUMED)).toBe(false)
-    const discovered = (w as unknown as { onDiscoveredNewer(p: string): void }).onDiscoveredNewer.bind(w)
+    const discovered = (file: string) => partsOf(w).succession.discovered(file)
     discovered(cleared)
     expect(w.getFilePath()).toBe(resumed)
     expect(ids).toEqual([])
@@ -104,12 +105,12 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     // Live on 6.3.274: the chat was opened from the history, the new file was
     // found first, taken for another session's chat and left until its next row.
     const { dir, resumed, ids, w } = setup()
-    ;(w as unknown as { filePath: string }).filePath = resumed
+    partsOf(w).at.filePath = resumed
     w.poke({ session_id: RESUMED, source: 'resume' })
     expect(w.getFilePath()).toBe(resumed)
     const next = join(dir, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl')
     writeFileSync(next, user('aaaaaaaa-0000-4000-8000-000000000001', '/clear'))
-    ;(w as unknown as { onDiscoveredNewer(p: string): void }).onDiscoveredNewer(next)
+    partsOf(w).succession.discovered(next)
     await new Promise((r) => setTimeout(r, 100))
     expect(w.getFilePath()).toBe(resumed)
     // The report alone moves the session, before any other row or scan.
@@ -128,7 +129,7 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     w.poke({ session_id: chat, source: 'clear' })
     writeFileSync(next, user('n1', '/clear'))
     utimesSync(cleared, new Date(Date.now() + 5000), new Date(Date.now() + 5000))
-    const newer = (w as unknown as { newer: { left: Set<string>; awaits: (p: string) => boolean } }).newer
+    const { newer } = partsOf(w).succession
     const scanner = new CompactionScanner()
     const off = scanner.subscribe({
       dir,
@@ -136,7 +137,7 @@ describe('JsonlWatcher — explicit resume handoff', () => {
       sessionCreatedAt: 0,
       left: newer.left,
       awaits: newer.awaits,
-      onNewer: (file) => (w as unknown as { onDiscoveredNewer(f: string): void }).onDiscoveredNewer(file),
+      onNewer: (file) => partsOf(w).succession.discovered(file),
     })
     await scanner.sweep(dir)
     off()
@@ -146,13 +147,13 @@ describe('JsonlWatcher — explicit resume handoff', () => {
 
   it('does not wait for the first row of a chat the CLI said /clear started', async () => {
     const { dir, resumed, ids, w } = setup()
-    ;(w as unknown as { filePath: string }).filePath = resumed
+    partsOf(w).at.filePath = resumed
     const chat = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
     w.poke({ session_id: chat, source: 'clear' })
     expect(w.getFilePath()).toBe(resumed)
     const next = join(dir, `${chat}.jsonl`)
     writeFileSync(next, '')
-    ;(w as unknown as { onDiscoveredNewer(p: string): void }).onDiscoveredNewer(next)
+    partsOf(w).succession.discovered(next)
     expect(w.getFilePath()).toBe(next)
     expect(ids).toEqual([[chat, 'separate']])
   })
@@ -192,8 +193,8 @@ describe('JsonlWatcher — explicit resume handoff', () => {
   // started. That file is newer, but older than the CLI that now runs.
   it('stays on the opened chat when a newer one was there before this CLI started', async () => {
     const { resumed, cleared, ids, w } = setup()
-    ;(w as unknown as { filePath: string }).filePath = resumed
-    const found = (w as unknown as { onDiscoveredNewer(file: string): void }).onDiscoveredNewer.bind(w)
+    partsOf(w).at.filePath = resumed
+    const found = (file: string) => partsOf(w).succession.discovered(file)
     w.processStartedAt = () => Date.now() + 60_000
     found(cleared)
     await new Promise((resolve) => setTimeout(resolve, 1_300))

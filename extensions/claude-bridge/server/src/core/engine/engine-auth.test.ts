@@ -26,7 +26,7 @@ function claude(loggedIn: boolean | 'fails') {
 
 function codex(
   state: { available?: boolean; loggedIn?: boolean; known?: boolean } = {},
-): CodexRuntime & { accountStatus: ReturnType<typeof vi.fn> } {
+): CodexRuntime & { account: { status: ReturnType<typeof vi.fn> } } {
   const account = {
     loggedIn: state.loggedIn ?? true,
     email: null,
@@ -40,8 +40,7 @@ function codex(
       state.available === false
         ? { available: false, version: null, reason: 'codex is not installed on this Bridge server' }
         : { available: true, version: '0.160.1', reason: null },
-    accountStatus: vi.fn(async () => account),
-    knownAccount: () => (state.known === false ? null : account),
+    account: { status: vi.fn(async () => account), known: () => (state.known === false ? null : account) },
   } as never
 }
 
@@ -126,7 +125,7 @@ describe('ChatGPT sign-in state', () => {
   it('never starts an app-server for a passive read', async () => {
     const runtime = codex({ known: false })
     expect(await codexEngineAuth(runtime, false)).toEqual({ loggedIn: null, reason: null })
-    expect(runtime.accountStatus).not.toHaveBeenCalled()
+    expect(runtime.account.status).not.toHaveBeenCalled()
   })
 })
 
@@ -187,7 +186,7 @@ describe('ChatGPT unreachable (proxy 407, untrusted CA)', () => {
       error: { kind: 'proxy-auth', message: 'The corporate proxy requires authentication (HTTP 407).', detail: '407' },
       checkFailed: true,
     }
-    runtime.accountStatus.mockResolvedValue(status)
+    runtime.account.status.mockResolvedValue(status)
     const { monitor } = claude(true)
     monitor.record({ loggedIn: true })
     return { claude: monitor, runtime }

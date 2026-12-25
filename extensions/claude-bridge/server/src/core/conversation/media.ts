@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { READ_MEDIA, READ_MEDIA_BYTES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ContinuationContext } from './continuation'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 import { remoteMedia } from './remote-media'
 import { attachmentLookup } from './submission-attachments'
 

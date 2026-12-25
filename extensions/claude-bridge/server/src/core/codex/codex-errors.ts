@@ -6,6 +6,7 @@
 // each have one fix on the Bridge side, so the user-facing text names it.
 // ============================================================================
 
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { RetireReason } from './codex-host'
 
 export type CodexErrorKind =
@@ -101,4 +102,24 @@ export function describeCodexErrorOnHost(text: string, retired: RetireReason | u
 /** `hint (detail)` unless the hint already is the detail. */
 export function describeCodexError(info: CodexErrorInfo): string {
   return info.kind === 'other' || info.message === info.detail ? info.message : `${info.message} (${info.detail})`
+}
+
+/** The event with its transport failure (TLS, 407, unauthorized) in plain language. */
+export function explainCodexEvent(event: AgentEvent, retired: RetireReason | undefined): AgentEvent {
+  if (event.kind === 'stream.gap') {
+    return {
+      kind: 'notice',
+      threadId: event.threadId,
+      at: event.at,
+      level: 'warning',
+      message: `Engine event history is incomplete (${event.droppedEvents} early events omitted). Reread the engine's authoritative history before relying on this transcript.`,
+    }
+  }
+  if (event.kind === 'turn.completed' && event.status === 'failed' && event.error) {
+    return { ...event, error: { ...event.error, message: describeCodexErrorOnHost(event.error.message, retired) } }
+  }
+  if (event.kind === 'notice' && event.level === 'error') {
+    return { ...event, message: describeCodexErrorOnHost(event.message, retired) }
+  }
+  return event
 }

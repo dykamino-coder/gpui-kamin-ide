@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { engineDescriptor } from '../engine/engines'
-import { isTurnEntry, type DeliveryBudget } from './continuation'
+import type { DeliveryBudget } from './continuation'
+import { isTurnEntry } from './turn-entries'
 import { HistoryWindow } from './history-window'
 import {
   buildSwitchEntry,
@@ -11,7 +12,7 @@ import {
   updateTrackedAgent,
   type AgentIdentity,
 } from './switch-record'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 /** The rule with the whole history at hand: what the window has to give too. */
 function wholeHistoryAtOnce(

@@ -9,7 +9,7 @@ import type { PtySession } from '../types/pty'
 import { clearSession } from './registry'
 import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
 import { clearHookNotices } from './hook-notices'
-import { withLeadingContextBlock } from '../engine/handoff'
+import { withLeadingContextBlock } from '../engine/context-block'
 
 const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))

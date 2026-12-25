@@ -8,7 +8,7 @@
 import type { PtySession } from '../types/pty'
 import { roleToolLimits } from '../codex/agent-roles'
 import type { ToolLimit } from '../engine/agent-tool-names'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 
 const UNPLACED =
   'Bridge cannot tell which agent made this call, and an agent of this chat may use only some tools, so the call is refused.'

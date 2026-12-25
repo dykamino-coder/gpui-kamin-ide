@@ -11,7 +11,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
       await say(client, 'remember CLEAR-A7', 'c1')
       await client.entry((e) => text(e).startsWith('echo: remember CLEAR-A7'), 15_000)
       const { getSession } = await import('./session-core')
-      const { codexBinding } = await import('./session-codex')
+      const { codexBinding } = await import('./codex-bindings')
       const session = getSession(created.sessionId)!
       const first = codexBinding(session)!.agent.conversationId()!
       const starts = rpcCalls('thread/start').length
@@ -100,7 +100,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
       await say(client, 'remember BRANCH-B4', 'b1')
       await client.entry((e) => text(e).startsWith('echo: remember BRANCH-B4'), 15_000)
       const { getSession } = await import('./session-core')
-      const { codexBinding } = await import('./session-codex')
+      const { codexBinding } = await import('./codex-bindings')
       const session = getSession(created.sessionId)!
       const original = codexBinding(session)!.agent.conversationId()!
       const turns = rpcCalls('turn/start').length

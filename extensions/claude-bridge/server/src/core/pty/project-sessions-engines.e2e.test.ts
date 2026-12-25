@@ -343,7 +343,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     const { setEngineEnabled } = await import('../engine/engine-enablement')
     const { getAllSessions } = await import('./session-manager')
     const { loadManifest } = await import('../conversation/manifest')
-    const { unifiedLogPath } = await import('../conversation/conversation')
+    const { unifiedLogPath } = await import('../conversation/conversation-ref')
     const client = await chat('claude', { cwd: '/work/disabled-resume' })
     await say(client, '/fake-note 13579', 'disabled-resume-initial')
     await client.entry((e) => text(e) === 'noted: 13579')

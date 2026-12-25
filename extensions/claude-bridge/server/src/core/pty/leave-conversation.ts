@@ -3,7 +3,7 @@
 // The session moves to the new chat, and the shared one stays in the history:
 // opened again, its engine resumes the native session it had before `/clear`.
 import fs from 'node:fs'
-import { archiveConversation } from '../conversation/conversation'
+import { archiveConversation } from '../conversation/segment-restore'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
 import { nativeTranscriptPath, transcriptPathOf } from '../conversation/native-paths'
 import { warnLog } from '../logging'

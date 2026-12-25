@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ImageProgress } from './image-progress'
 import { attachOutputDebounce } from './session-io'
 import { detachSession, reattachSession, sessions } from './session-core'
-import { sleepAction } from './session-ws'
+import { sleepAction } from './session-ws-policy'
 import { OUTPUT_FLOW_HIGH, OUTPUT_FLOW_LOW } from '../server/terminal-output-flow'
 import type { PtySession } from '../types/pty'
 
@@ -123,4 +123,26 @@ it('starts a new count on a new connection and lets a paused CLI run', () => {
 
 it('a drawn report never wakes a sleeping chat', () => {
   expect(sleepAction('session:drawn')).toBe('ignore')
+})
+
+it('pauses the CLI while held output grows, and loses none of it', () => {
+  session.outputDebounce!.hold(true)
+  produce(OUTPUT_FLOW_HIGH)
+  expect(pty.pause).not.toHaveBeenCalled()
+  produce(1)
+  expect(pty.pause).toHaveBeenCalledOnce()
+  produce(64 * 1024) // read before the pause took effect
+  expect(pty.pause).toHaveBeenCalledOnce()
+  expect(frames()).toEqual([])
+  session.outputDebounce!.hold(false)
+  expect(pty.resume).toHaveBeenCalledOnce()
+  expect(frames().reduce((sum, frame) => sum + frame.data.length, 0)).toBe(OUTPUT_FLOW_HIGH + 1 + 64 * 1024)
+})
+
+it('a CLI paused for held output runs again when that output is dropped', () => {
+  session.outputDebounce!.hold(true)
+  produce(OUTPUT_FLOW_HIGH + 1)
+  session.outputDebounce!.dispose()
+  expect(pty.resume).toHaveBeenCalledOnce()
+  expect(frames()).toEqual([])
 })

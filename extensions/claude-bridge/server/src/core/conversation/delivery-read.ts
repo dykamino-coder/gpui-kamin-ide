@@ -2,19 +2,13 @@
 // (log-rows.ts): nothing here holds more of a long chat than the target gets.
 
 import type { ConversationSegment } from './manifest'
-import {
-  DeliveryBuilder,
-  freezeDelivery,
-  hasTurns,
-  prepareSegmentDelivery,
-  type DeliveryBudget,
-  type NativeSession,
-  type PreparedDelivery,
-} from './continuation'
-import type { HandoffSource } from '../engine/handoff'
+import type { DeliveryBudget, NativeSession } from './continuation'
+import { DeliveryBuilder, freezeDelivery, prepareSegmentDelivery, type PreparedDelivery } from './prepare-delivery'
+import { hasTurns } from './turn-entries'
+import type { HandoffSource } from '../engine/handoff-source'
 import type { BoundedHistory } from './history-window'
 import type { LogRows } from './log-rows'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 import { WholeTurns } from './whole-turns'
 
 /** Whether the rows hold a turn that is over. Reads up to the first one. */

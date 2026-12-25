@@ -144,9 +144,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
            ['broadcast', 'publish'].includes(node.expression.name.text)) ||
           expression === 'broadcast' ||
           // The library composes a view's catch-up through local `send` and `event`.
-          relative === 'packages/host/catch-up.ts' && ['send', 'event'].includes(expression) ||
-          // The transcript replay sends through a local `send` that targets one view or the window.
-          relative === 'packages/client/host/session-tab.ts' && expression === 'send') {
+          relative === 'packages/host/catch-up.ts' && ['send', 'event'].includes(expression)) {
           outbound('event', file, node.arguments[0], node)
         }
         // The host's one typed sender of page events: emitPageEvent(target, channel, ...args).

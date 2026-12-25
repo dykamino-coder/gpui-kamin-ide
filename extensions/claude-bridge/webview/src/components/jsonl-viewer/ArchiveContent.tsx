@@ -4,6 +4,7 @@ import { segmentIndexByTab } from '../../signals/all-segments'
 import { displaySegments, leftRows } from '../../signals/compact-segments'
 import { showSystemLines } from '../../signals/turn-steps'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { assistantRuns } from './assistant-runs'
 import { archiveModel } from './derived-cache'
 import { displayRows } from './display-rows'
 import { JsonlEntry } from './JsonlEntry'
@@ -33,11 +34,11 @@ export function ArchiveContent({ tab, entries, cursor, ready, above, onDrawn }: 
   }
   const inline = showSystemLines.value
   const left = segmentIndexByTab.value.get(tab)?.left
-  const { rows, tools } = useMemo(() => {
+  const { rows, runs, tools } = useMemo(() => {
     const tools = buildToolResultMap(entries)
     const model = archiveModel(entries, tools, leftRows(entries, left))
     const { rows } = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: inline })
-    return { rows, tools }
+    return { rows, runs: assistantRuns(rows), tools }
   }, [entries, tab, inline, left])
   const drawn = useDrawnRows(ready ? 0 : rows.length)
   const complete = ready || drawn >= rows.length
@@ -45,19 +46,27 @@ export function ArchiveContent({ tab, entries, cursor, ready, above, onDrawn }: 
     if (complete && !ready) onDrawn(cursor)
   }, [complete, ready])
   const from = complete || !above ? 0 : rows.length - drawn
-  const shown = complete ? rows : rows.slice(from, from + drawn)
+  const to = complete ? rows.length : from + drawn
+  const row = (entry: JsonlEntryData, index: number) => (
+    <div
+      key={rowKey(entry) ?? index}
+      class={styles.liveEntry}
+      data-history-end={endOf(entry.timestamp)}
+      data-row-key={rowKey(entry) ?? undefined}
+    >
+      <JsonlEntry entry={entry} toolResults={tools} />
+    </div>
+  )
   return (
     <div style="flex-shrink:0">
-      {shown.map((entry, index) => (
-        <div
-          key={rowKey(entry) ?? from + index}
-          class={styles.liveEntry}
-          data-history-end={endOf(entry.timestamp)}
-          data-row-key={rowKey(entry) ?? undefined}
-        >
-          <JsonlEntry entry={entry} toolResults={tools} />
-        </div>
-      ))}
+      {runs.filter((run) => run.from < to && run.to > from).flatMap((run) => {
+        const start = Math.max(run.from, from)
+        const drawnNow = rows.slice(start, Math.min(run.to, to)).map((entry, index) => row(entry, start + index))
+        // Named by its first row, drawn or not: more rows of the run join the same block.
+        return run.assistant
+          ? <div key={`run-${rowKey(rows[run.from]!) ?? run.from}`} class="asst-merge-container">{drawnNow}</div>
+          : drawnNow
+      })}
     </div>
   )
 }

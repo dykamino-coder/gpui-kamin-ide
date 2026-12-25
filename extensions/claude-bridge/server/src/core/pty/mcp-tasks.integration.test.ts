@@ -6,7 +6,8 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
-import { McpTaskStore, TASK_LIMITS, taskView, type TaskRecord } from './mcp-task-store'
+import { McpTaskStore, TASK_LIMITS, taskView } from './mcp-task-store'
+import { partsOf } from './mcp-task-store.test-support'
 import { mcpInstructions } from './mcp-instructions'
 import * as toolHooks from '../hooks/codex-tool-hooks'
 
@@ -18,7 +19,7 @@ vi.mock('./session-manager', () => ({
   getSession: (id: string) => mock.sessions.find((s) => s.id === id),
   sendMcpCall: mock.call,
 }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: mock.send }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
@@ -308,7 +309,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)
       expect(record?.status).toBe(state === 'running' ? 'working' : 'indeterminate')
       if (state === 'indeterminate') {
-        const save = vi.spyOn(tasks.mcpTasks as unknown as { store(task: unknown): Promise<void> }, 'store')
+        const save = vi.spyOn(partsOf(tasks.mcpTasks).bodies, 'store')
         await tasks.receiveMcpReceipt(session, {
           requestId: id,
           taskOwner: session.mcpEndpoint!.id,
@@ -345,7 +346,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
           true,
         ),
       )
-      const save = vi.spyOn(tasks.mcpTasks as unknown as { store(task: { taskId: string }): Promise<void> }, 'store')
+      const save = vi.spyOn(partsOf(tasks.mcpTasks).bodies, 'store')
       const notifications = await import('./mcp-tool-notify')
       const notify = vi.spyOn(notifications, 'notifyTaskChanged')
       await Promise.all(
@@ -926,7 +927,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
   })
   it('keeps a completion queued between the first read and opening the subscription', async () => {
     const id = await create()
-    const store = tasks.mcpTasks as unknown as { read(task: TaskRecord): Promise<TaskRecord> }
+    const store = partsOf(tasks.mcpTasks).bodies
     const read = store.read.bind(store)
     let finished: Promise<boolean> | undefined
     const hook = vi.spyOn(store, 'read').mockImplementation(async (task) => {
@@ -960,8 +961,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     const { onCommandsChanged } = await import('./commands-change')
     const changed = vi.fn()
     const off = onCommandsChanged(changed)
-    const store = tasks.mcpTasks as unknown as { read(task: TaskRecord): Promise<TaskRecord> }
-    const get = vi.spyOn(store, 'read')
+    const get = vi.spyOn(partsOf(tasks.mcpTasks).bodies, 'read')
     try {
       const listen = (count: number) =>
         request('subscriptions/listen', { notifications: { taskIds: Array(count).fill(id) } })
@@ -1044,7 +1044,7 @@ describe('durable admission and issued retention through the actual HTTP handler
     } as PtySession
     mock.sessions = [original, second]
     tasks.registerMcpExecutor(second, executorId)
-    const bytes = () => (tasks.mcpTasks as unknown as { bytes: number }).bytes
+    const bytes = () => partsOf(tasks.mcpTasks).ledger.bytes
     const initialBytes = bytes()
     TASK_LIMITS.bytes = initialBytes + TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 512_000
     TASK_LIMITS.perOwner = 8

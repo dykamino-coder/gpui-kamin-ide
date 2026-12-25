@@ -3,7 +3,9 @@ import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { pendingRollup } from './rollup-window'
 import { initSchema } from './schema'
-import { initRollupSchema, rollupReady, startRollupBuild } from './rollup'
+import { startRollupBuild } from './rollup'
+import { initRollupSchema } from './rollup-schema'
+import { rollupReady } from './rollup-source'
 
 let instance: DuckDBInstance
 let db: DuckDBConnection

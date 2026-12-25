@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { expect, it, vi } from 'vitest'
 import * as archives from '../pty/transcript-archive'
 import * as manifests from './manifest'
-import { archiveConversation } from './conversation'
+import { archiveConversation } from './segment-restore'
 
 it('archives a repeatedly resumed file once, retaining distinct native paths in order', async () => {
   const ref = { dir: 'root', id: 'logical' }

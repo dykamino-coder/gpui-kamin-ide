@@ -48,35 +48,37 @@ vi.mock('../dashboard/system-stats', () => ({
   getSystemStats: () => ({ cpuPercent: 1 }),
   getProcessTreeStats: () => null,
 }))
+vi.mock('../codex/availability', () => ({ codexStatus: async () => ({ enabled: true }) }))
 vi.mock('../codex/codex-runtime', () => ({
-  codexStatus: async () => ({ enabled: true }),
   codexRuntime: () => ({
-    onAccountChange: vi.fn(),
-    accountStatus: async () => fixture.account,
-    rateLimits: async () => ({
-      buckets: [
-        {
-          id: 'test',
-          name: 'Test',
-          primary: { usedPercent: 20, windowMinutes: 300, resetsAt: 1800000000 },
-          secondary: null,
-          reached: null,
-        },
-      ],
-      credits: null,
-      planType: 'test',
-      usageAllowed: true,
-      readAt: 1800000000,
-    }),
-    startDeviceLogin: async () => ({
-      loginId: 'test',
-      verificationUrl: 'https://example.invalid',
-      userCode: 'TEST',
-      startedAt: 1,
-    }),
-    cancelLogin: vi.fn(),
+    account: {
+      onChange: vi.fn(),
+      status: async () => fixture.account,
+      limits: async () => ({
+        buckets: [
+          {
+            id: 'test',
+            name: 'Test',
+            primary: { usedPercent: 20, windowMinutes: 300, resetsAt: 1800000000 },
+            secondary: null,
+            reached: null,
+          },
+        ],
+        credits: null,
+        planType: 'test',
+        usageAllowed: true,
+        readAt: 1800000000,
+      }),
+      startLogin: async () => ({
+        loginId: 'test',
+        verificationUrl: 'https://example.invalid',
+        userCode: 'TEST',
+        startedAt: 1,
+      }),
+      cancelLogin: vi.fn(),
+    },
     logout: vi.fn(),
-    models: async () => [{ id: 'synthetic', displayName: 'Synthetic' }],
+    models: { list: async () => [{ id: 'synthetic', displayName: 'Synthetic' }] },
   }),
 }))
 
@@ -86,7 +88,7 @@ import { initSchema } from '../stats/database/schema'
 import { startRollupBuild } from '../stats/database/rollup'
 import { contracts, createSpecification, registeredContracts, openApiPath, contractMiddleware } from '../api/registry'
 import { resolveToken } from '../auth/tokens'
-import { tokenHash } from '../sync/routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { generateSyntheticStats } from '../stats/database/synthetic-stats'
 
 let instance: DuckDBInstance

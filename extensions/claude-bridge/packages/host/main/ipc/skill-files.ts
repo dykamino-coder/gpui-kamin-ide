@@ -1,6 +1,6 @@
 import path from 'path'
 import fs from 'fs'
-import { extractFrontmatter, firstBodyLine } from '../plugin-helpers'
+import { extractFrontmatter, firstBodyLine } from '../frontmatter'
 
 /** Claude Code merged custom slash commands into skills: new entries live in
  *  `<root>/.claude/skills/<name>/SKILL.md`. Legacy `.claude/commands/*.md`

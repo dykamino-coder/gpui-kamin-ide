@@ -19,7 +19,9 @@ vi.mock('../auth/tokens', () => ({
   ),
 }))
 
-import { createSyncRoutes, getUserSyncDir, tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createSyncRoutes } from './routes'
+import { getUserSyncDir } from './storage'
 import { getProjectSyncDir, prepareSyncStorage, publishedFileRoot } from './storage'
 
 afterAll(() => fs.rmSync(syncBase, { recursive: true, force: true }))

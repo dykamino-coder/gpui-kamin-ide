@@ -4,15 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
-import {
-  acknowledgeTurnContext,
-  deliverOpened,
-  deliverSwitchTail,
-  peekTurnContext,
-  releaseTurnContext,
-  unifiedLogPath,
-  type SwitchPlan,
-} from '../conversation/conversation'
+import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from '../conversation/turn-context'
+import { deliverOpened } from '../conversation/switch-delivery'
+import { deliverSwitchTail } from '../conversation/switch-tail'
+import { unifiedLogPath } from '../conversation/conversation-ref'
+import type { SwitchPlan } from '../conversation/switch-types'
 import {
   loadManifest,
   saveManifest,
@@ -137,7 +133,7 @@ describe('Item 2: turn context bound to submissionId until driver read receipt',
     expect(handoff).toBe('HANDOFF HISTORY BLOCK')
     queue.submit('sub-1', 'continue', 'continue', () => ({
       text: `${handoff}\n\ncontinue`,
-      accepted: () => acknowledgeTurnContext(ref, handoff!, 'sub-1'),
+      accepted: () => acknowledgeTurnContext(ref, handoff!),
     }))
 
     // Terminal accepted paste+Enter, but no transcript read receipt arrived yet.
@@ -154,7 +150,7 @@ describe('Item 2: turn context bound to submissionId until driver read receipt',
     expect(peekTurnContext(ref, 'sub-2')).toBe('HANDOFF HISTORY BLOCK')
 
     // Only explicit driver confirmation clears pendingContext.
-    acknowledgeTurnContext(ref, 'HANDOFF HISTORY BLOCK', 'sub-2')
+    acknowledgeTurnContext(ref, 'HANDOFF HISTORY BLOCK')
     expect(peekTurnContext(ref, 'sub-2')).toBeNull()
   })
 
@@ -202,7 +198,7 @@ describe('Item 2: turn context bound to submissionId until driver read receipt',
         return {
           text: handoff ? `${handoff}\n\nfirst message` : 'first message',
           accepted: () => {
-            if (handoff) acknowledgeTurnContext(ref, handoff, 'sub-a')
+            if (handoff) acknowledgeTurnContext(ref, handoff)
           },
           released: () => releaseTurnContext(ref, 'sub-a'),
         }
@@ -217,7 +213,7 @@ describe('Item 2: turn context bound to submissionId until driver read receipt',
         return {
           text: handoff ? `${handoff}\n\nsecond message` : 'second message',
           accepted: () => {
-            if (handoff) acknowledgeTurnContext(ref, handoff, 'sub-b')
+            if (handoff) acknowledgeTurnContext(ref, handoff)
           },
           released: () => releaseTurnContext(ref, 'sub-b'),
         }

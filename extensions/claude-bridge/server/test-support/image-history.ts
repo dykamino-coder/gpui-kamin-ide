@@ -1,5 +1,5 @@
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { LogItem } from '../src/core/conversation/unified-log'
+import type { LogItem } from '../src/core/conversation/log-read'
 
 // Distinct 1px PNGs: a user upload, a tool result and a generated image.
 export const pixels = [

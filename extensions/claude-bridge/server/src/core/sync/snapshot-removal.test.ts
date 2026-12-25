@@ -21,7 +21,7 @@ vi.mock('../auth/tokens', () => ({
   ),
 }))
 
-import { tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { createSyncApi } from './snapshot-removal'
 import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, syncTurnedOff } from './storage'
 import { applySyncData } from '../pty/session-settings'

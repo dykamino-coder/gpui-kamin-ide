@@ -5,7 +5,7 @@ import { sessionUsagePublisher } from './usage-publisher'
 import { claudeReattached } from './engine-reattached'
 
 vi.mock('./claude-permissions', () => ({ publishClaudePermissions: vi.fn() }))
-vi.mock('./session-codex', () => ({ codexBinding: vi.fn() }))
+vi.mock('./codex-bindings', () => ({ codexBinding: vi.fn() }))
 const send = vi.hoisted(() => vi.fn())
 vi.mock('./session-io', () => ({ sendToClient: send }))
 

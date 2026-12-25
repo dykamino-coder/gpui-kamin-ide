@@ -7,7 +7,8 @@ import v8 from 'node:v8'
 import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { serialized, type ContinuationOutcome } from '../conversation/continuation'
+import type { ContinuationOutcome } from '../conversation/continuation'
+import { serialized } from '../conversation/write-queue'
 
 const holder = vi.hoisted(() => ({
   dataDir: '',
@@ -32,14 +33,12 @@ vi.mock('./engine-drivers', () => ({
 }))
 
 import { exceedsContext } from '../conversation/context-cost'
-import {
-  commitSwitch,
-  deliverOpened,
-  deliverSwitchTail,
-  planSwitch,
-  slugDirOf,
-  unifiedLogPath,
-} from '../conversation/conversation'
+import { commitSwitch } from '../conversation/switch-commit'
+import { deliverOpened } from '../conversation/switch-delivery'
+import { deliverSwitchTail } from '../conversation/switch-tail'
+import { planSwitch } from '../conversation/switch-plan'
+import { slugDirOf } from '../conversation/native-paths'
+import { unifiedLogPath } from '../conversation/conversation-ref'
 import {
   activeSegment,
   loadManifest,

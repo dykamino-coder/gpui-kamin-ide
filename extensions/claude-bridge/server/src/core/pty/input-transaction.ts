@@ -51,9 +51,12 @@ export function preparedSubmission(submission: InputSubmission): InputSubmission
     return null
   }
   if (!prepared) return submission
-  if (Buffer.byteLength(prepared.text) > MAX_PREPARED_BYTES) return null
   const { written } = submission
-  const { accepted } = prepared
+  const { accepted, released } = prepared
+  if (Buffer.byteLength(prepared.text) > MAX_PREPARED_BYTES) {
+    released?.()
+    return null
+  }
   return {
     ...submission,
     text: prepared.text,
@@ -61,6 +64,7 @@ export function preparedSubmission(submission: InputSubmission): InputSubmission
       // The sender hears of its message even when the bookkeeping fails.
       try {
         if (sent) accepted()
+        else released?.()
       } catch (error) {
         warnLog('A sent message was not recorded', { error: String(error) })
       }

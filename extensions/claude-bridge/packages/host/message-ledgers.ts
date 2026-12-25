@@ -27,9 +27,9 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
     published: (id, state) => broadcast('workspace:draft:state', id, state),
     tabIds: () => tabs.listTabs().map(tab => tab.id),
     savedRestore: (tabId, id) => submissions.keptDraft(tabId, id),
-    claimRestore: (tabId, id) => tabs.claimRestores(tabId, [id])[0],
+    claimRestore: (tabId, id) => tabs.acts.claimRestores(tabId, [id])[0],
     notice: (tabId, text) => broadcast('workspace:draft:notice', tabId, text),
-    keepRestore: (tabId, id, draft) => tabs.keepRestore(tabId, id, draft),
+    keepRestore: (tabId, id, draft) => tabs.acts.keepRestore(tabId, id, draft),
     keptNotice: (tabId, update) => broadcast('session:submission', tabId, update),
   })
   const submissions: NativeSubmissions = new NativeSubmissions({

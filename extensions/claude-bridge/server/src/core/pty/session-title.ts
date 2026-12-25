@@ -17,7 +17,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { conversationText, type ConversationRecord } from '@kamin/bridge-contracts/conversation-records'
 import { isMainChatUserEntry } from '@kamin/bridge-contracts/transcript-roles'
 import { promptDisplayText } from '@kamin/bridge-submissions'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 import { runtimeCounter } from '../utils/runtime-counters'
 
 export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'

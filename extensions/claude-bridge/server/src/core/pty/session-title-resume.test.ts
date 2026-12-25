@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { computeProjectSlug } from '../conversation/native-paths'
-import { unifiedLogPath } from '../conversation/conversation'
+import { unifiedLogPath } from '../conversation/conversation-ref'
 import { acceptSessionTitle } from './session-title'
 import { seedResumedSessionTitle } from './session-title-resume'
 

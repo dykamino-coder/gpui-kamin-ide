@@ -17,10 +17,10 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
-import { withoutContextBlocks } from '../engine/handoff'
-import { isTurnEntry } from './continuation'
+import { withoutContextBlocks } from '../engine/context-block'
+import { isTurnEntry } from './turn-entries'
 import { formatSwitchNotice, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 export interface PortableTurn {
   /** The log entry the turn comes from (its timestamp); none for the digest

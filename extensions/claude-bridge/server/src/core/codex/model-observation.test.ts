@@ -33,14 +33,18 @@ it('shares a paginated catalog across concurrent selectors and preserves the rep
       : { data: [{ ...astra, id: 'older', model: 'gpt-6-astra', isDefault: false }], nextCursor: 'next' },
   )
   try {
-    const lists = await Promise.all([runtime.models(), runtime.models(), runtime.recentModels()])
+    const lists = await Promise.all([
+      runtime.models.list(),
+      runtime.models.list(),
+      runtime.models.recent().then(({ list }) => list),
+    ])
     for (const list of lists) {
       expect(list).toMatchObject([
         { model: astra.model, displayName: astra.displayName, reasoningEfforts: ['low', 'high'] },
       ])
     }
     expect(proc.requests('model/list').map((p) => p.cursor)).toEqual([null, 'next'])
-    await runtime.models()
+    await runtime.models.list()
     expect(proc.requests('model/list')).toHaveLength(4)
   } finally {
     await runtime.close()
@@ -51,12 +55,12 @@ it('discards the previous account catalog on logout', async () => {
   let data = [astra]
   const { runtime } = fixture(() => ({ data }))
   try {
-    await runtime.models()
-    expect(runtime.knownModel(astra.id)?.model).toBe(astra.model)
+    await runtime.models.list()
+    expect(runtime.models.known(astra.id)?.model).toBe(astra.model)
     data = []
     await runtime.logout()
-    expect(runtime.knownModel(astra.model)).toBeUndefined()
-    expect(await runtime.recentModels()).toEqual([])
+    expect(runtime.models.known(astra.model)).toBeUndefined()
+    expect(await runtime.models.recent().then(({ list }) => list)).toEqual([])
   } finally {
     await runtime.close()
   }
@@ -71,9 +75,9 @@ it('rejects a stale response after an account update and lets the next read retr
     return { data: [astra] }
   })
   try {
-    await expect(runtime.models()).rejects.toThrow('account changed')
-    expect(runtime.knownModel(astra.id)).toBeUndefined()
-    expect(await runtime.recentModels()).toEqual([])
+    await expect(runtime.models.list()).rejects.toThrow('account changed')
+    expect(runtime.models.known(astra.id)).toBeUndefined()
+    expect(await runtime.models.recent().then(({ list }) => list)).toEqual([])
   } finally {
     await runtime.close()
   }
@@ -87,9 +91,9 @@ it('retries after a failed shared request without caching the error', async () =
     throw new Error('unavailable')
   })
   try {
-    const results = await Promise.allSettled([runtime.models(), runtime.recentModels()])
+    const results = await Promise.allSettled([runtime.models.list(), runtime.models.recent().then(({ list }) => list)])
     expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
-    expect((await runtime.models())[0]?.displayName).toBe(astra.displayName)
+    expect((await runtime.models.list())[0]?.displayName).toBe(astra.displayName)
     expect(proc.requests('model/list')).toHaveLength(2)
   } finally {
     await runtime.close()

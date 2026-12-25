@@ -13,17 +13,12 @@
 
 import { settlePositions } from '../conversation/moved-positions'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
-import { unifiedLogPath, type ConversationRef } from '../conversation/conversation'
-import {
-  hasTurns,
-  isTurnEntry,
-  idleNativeSessions,
-  nativeSerialized,
-  nativeDeltaRows,
-  prepareSegmentDelivery,
-  serialized,
-  syncNative,
-} from '../conversation/continuation'
+import { unifiedLogPath, type ConversationRef } from '../conversation/conversation-ref'
+import { syncNative } from '../conversation/continuation'
+import { idleNativeSessions, nativeDeltaRows } from '../conversation/native-segments'
+import { prepareSegmentDelivery } from '../conversation/prepare-delivery'
+import { hasTurns, isTurnEntry } from '../conversation/turn-entries'
+import { nativeSerialized, serialized } from '../conversation/write-queue'
 import { allRows } from '../conversation/log-rows'
 import { wholeTurns } from '../conversation/whole-turns'
 import { UnifiedLog } from '../conversation/unified-log'

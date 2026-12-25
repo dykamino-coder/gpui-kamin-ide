@@ -7,9 +7,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 // Stopping a monitor reports "stopped" only after its process really ended.
 
 const fixture = vi.hoisted(() => ({ root: '', programPid: 0, shellPid: 0, treeKill: 'works' as 'works' | 'fails' }))
-vi.mock('./plugin-helpers', async importOriginal => ({
-  ...await importOriginal<typeof import('./plugin-helpers')>(),
+vi.mock('./plugins/enabled', () => ({
   listEnabledInstalledPlugins: async () => [{ key: 'watch@local', name: 'watch', marketplace: 'local', installPath: fixture.root }],
+}))
+vi.mock('./plugins/effective-manifest', () => ({
   readEffectivePluginManifest: async () => ({}),
 }))
 // The Windows tree killer is a system tool whose speed depends on the host
@@ -33,7 +34,8 @@ vi.mock('child_process', async load => {
   return { ...real, default: { ...real, spawn }, spawn }
 })
 
-import { listMonitors, setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab } from './plugin-monitors'
+import { listMonitors, startMonitorsForTab, stopMonitorsForTab } from './plugin-monitors'
+import { setMonitorsWindow } from './plugins/monitors/page'
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 
@@ -83,6 +85,22 @@ it('a stopped monitor is reported stopped only once its process tree has exited'
   expect(events.some(([channel, payload]) => channel === 'monitor:stopped' && payload.id === id), state()).toBe(true)
   expect(alive(fixture.programPid), state()).toBe(false)
   expect(listMonitors().some(monitor => monitor.id === id), state()).toBe(false)
+}, 30_000)
+
+it('a chat that signs in again gets its monitors back', async () => {
+  const { id } = await start('again')
+  const before = fixture.programPid
+  // A reconnect stops the chat's monitors and starts them without waiting.
+  const stopping = stopMonitorsForTab('again')
+  expect(await startMonitorsForTab('again', fixture.root)).toEqual([id])
+  await stopping
+  expect(alive(before)).toBe(false)
+  expect(listMonitors().map(({ id, status }) => ({ id, status }))).toEqual([{ id, status: 'running' }])
+  const pidFile = path.join(fixture.root, 'pid')
+  await vi.waitFor(() => expect(Number(fs.readFileSync(pidFile, 'utf8')) || before).not.toBe(before), { timeout: 10_000 })
+  fixture.programPid = Number(fs.readFileSync(pidFile, 'utf8'))
+  await stopMonitorsForTab('again')
+  expect(listMonitors()).toEqual([])
 }, 30_000)
 
 it.runIf(process.platform === 'win32')('a monitor whose tree could not be ended is reported as an error, not as stopped', async () => {

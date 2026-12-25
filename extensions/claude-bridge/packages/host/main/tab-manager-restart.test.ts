@@ -88,7 +88,7 @@ it('starts only the chat on screen after a restart, and another one when the use
   expect(tabs.listTabs().filter(tab => tab.dormant).map(tab => tab.conversationId)).toEqual(names(9))
   expect(info('chat-3')).toMatchObject({ dormant: true, status: 'disconnected' })
 
-  tabs.submitText(info('chat-3').id, 'go on', 'message-1')
+  tabs.acts.submitText(info('chat-3').id, 'go on', 'message-1')
   await expect.poll(() => up(info('chat-3')), { timeout: 5_000 }).toBe(true)
   expect(info('chat-3').dormant).toBeUndefined()
   expect(server.started).toEqual(['chat-9', 'chat-3'])
@@ -97,11 +97,11 @@ it('starts only the chat on screen after a restart, and another one when the use
 it('brings back at once a background chat that was in a turn or has a message waiting', async () => {
   await open(4)
   server.tell('chat-0', { type: 'session:activity', sessionId: `chat-0@${server.port}`, isWorking: true, rawTitle: '' })
-  await expect.poll(() => (tabs.getConnection(info('chat-0').id) as any).turn.open).toBe(true)
+  await expect.poll(() => (tabs.getConnection(info('chat-0').id) as any).session.turn.open).toBe(true)
   const { port } = server
   await server.stop()
   await expect.poll(() => up(info('chat-1'))).toBe(false)
-  tabs.submitText(info('chat-1').id, 'written while the server was away', 'message-1')
+  tabs.acts.submitText(info('chat-1').id, 'written while the server was away', 'message-1')
   server = await Server.start(port)
   await settled()
   expect([...server.started].sort()).toEqual(['chat-0', 'chat-1', 'chat-3'])
@@ -120,7 +120,7 @@ it('starts the chat after all when the user came to it while the server was answ
   await open(2)
   await restart()
   const tab = tabs.getTab(info('chat-0').id)!
-  const internal = tab.connection as any
+  const internal = (tab.connection as any).session
   const dispatch = internal.dispatchMessage.bind(internal)
   internal.dispatchMessage = (frame: any) => {
     if (frame.type === 'session:not-running') tabs.switchTab(tab.id)
@@ -145,7 +145,7 @@ it('asks for no engine when sleeping chats are opened one after another', async 
   expect(server.started).toEqual(['chat-7'])
   expect(server.asleep).toEqual(names(7))
 
-  tabs.submitText(info('chat-3').id, 'go on', 'message-1')
+  tabs.acts.submitText(info('chat-3').id, 'go on', 'message-1')
   await expect.poll(() => server.sent, { timeout: 5_000 }).toEqual([['chat-3', 'go on']])
 }, 30_000)
 
@@ -167,9 +167,9 @@ it('starts the engine at once when the user acts before the opened chat is conne
   await restart()
   await settled()
   show('chat-0')
-  tabs.submitText(info('chat-0').id, 'written at once', 'message-1')
+  tabs.acts.submitText(info('chat-0').id, 'written at once', 'message-1')
   show('chat-1')
-  tabs.warmSession(info('chat-1').id)
+  tabs.acts.warmSession(info('chat-1').id)
   await expect.poll(() => [...server.started].sort(), { timeout: 5_000 }).toEqual(['chat-0', 'chat-1', 'chat-3'])
   await expect.poll(() => server.sent, { timeout: 5_000 }).toEqual([['chat-0', 'written at once']])
   expect(server.asleep).toEqual([])

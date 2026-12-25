@@ -18,7 +18,7 @@ vi.mock('@xterm/headless', async (original) => {
 vi.mock('./session-io', () => ({ sendToClient: () => true }))
 
 import type { PtySession } from '../types/pty'
-import { attachClaudeCommandReceipts } from './claude-launch'
+import { attachClaudeCommandReceipts } from './claude-command-receipts'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { SessionCliControl } from './session-cli-control'

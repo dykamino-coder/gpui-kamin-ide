@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { forgetDigest } from '../engine/transcript-digest'
 import { dropArchivedTranscript } from '../pty/transcript-archive'
-import { unifiedLogPath } from './conversation'
+import { unifiedLogPath } from './conversation-ref'
 import { forgetManifest, manifestLayout } from './manifest'
 import { slugDirOf, transcriptIdOf, transcriptPathOf } from './native-paths'
-import { skippedLinesPath } from './segment-pump'
+import { skippedLinesPath } from './skipped-lines'
 import { UnifiedLog } from './unified-log'
 
 /** Explicit deletion: every segment's directory, native transcripts and

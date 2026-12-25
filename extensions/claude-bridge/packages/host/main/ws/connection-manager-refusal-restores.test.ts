@@ -19,10 +19,10 @@ function fixture() {
   managers.push(manager)
   const internal = manager as any
   const socket = { readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-  internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
-  internal.conversationId = 'conv-1'
-  const drop = () => { internal.ws = { ...socket, readyState: 3 }; internal.state.status = 'connecting' }
+  internal.session.link.adopt(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  internal.session.identity.conversationId = 'conv-1'
+  const drop = () => { internal.session.link.adopt({ ...socket, readyState: 3 }); internal.session.connection.state.status = 'connecting' }
   return { manager, internal, drop }
 }
 const file = (path: string) => ({ path, name: path.split('/').pop()!, ext: 'png' })
@@ -35,7 +35,7 @@ it('keeps a draft refused by the tab itself until a composer claims it, once', (
   vi.advanceTimersByTime(5 * 60_000)
   f.manager.submitText('escaped', 'escaped', draft('escaped', '/w/b.png'))
   f.manager.escapeSession()
-  f.internal.identityHold = { pendingId: null }
+  f.internal.session.identity.hold = { pendingId: null }
   f.manager.submitText('plain', 'plain')
   expect(f.manager.claimRestores()).toEqual([
     { id: 'held', draft: draft('held text', '/w/a.png'), unrestored: [] },
@@ -51,12 +51,12 @@ it('keeps a draft the server refused, with the attachments the tab sent it with'
   f.manager.submitText('server knows', 'b', draft('typed b'))
   f.manager.submitText('text only', 'c')
   f.manager.submitText('read', 'd', draft('read', '/w/d.png'))
-  f.internal.dispatchMessage({ type: 'session:submission', id: 'a', state: 'cancelled', rejected: true, text: 'with context' })
-  f.internal.dispatchMessage({ type: 'session:submission', id: 'b', state: 'cancelled', rejected: true, text: 'server knows', restore: draft('from server', '/w/s.png') })
-  f.internal.dispatchMessage({ type: 'session:submission', id: 'c', state: 'cancelled', rejected: true, text: 'text only' })
-  f.internal.dispatchMessage({ type: 'session:submission', id: 'd', state: 'read', text: 'read' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', id: 'a', state: 'cancelled', rejected: true, text: 'with context' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', id: 'b', state: 'cancelled', rejected: true, text: 'server knows', restore: draft('from server', '/w/s.png') })
+  f.internal.session.dispatchMessage({ type: 'session:submission', id: 'c', state: 'cancelled', rejected: true, text: 'text only' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', id: 'd', state: 'read', text: 'read' })
   // A replayed refusal is history: it was kept (or claimed) when it happened.
-  f.internal.dispatchMessage({ type: 'session:submission', id: 'e', state: 'cancelled', rejected: true, snapshot: true, text: 'old' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', id: 'e', state: 'cancelled', rejected: true, snapshot: true, text: 'old' })
   expect(f.manager.claimRestores(['c', 'a'])).toEqual([
     { id: 'a', draft: draft('typed', '/w/a.png'), unrestored: [] },
     { id: 'c', draft: draft('text only'), unrestored: [] },
@@ -73,7 +73,7 @@ it('keeps a refusal its input could not take until a view puts it back', () => {
 
 it('keeps a bounded number of unclaimed drafts, dropping the oldest', () => {
   const f = fixture()
-  f.internal.identityHold = { pendingId: null }
+  f.internal.session.identity.hold = { pendingId: null }
   for (let i = 0; i <= MAX_REFUSAL_RESTORES; i++) f.manager.submitText(`m${i}`, `m${i}`)
   const kept = f.manager.claimRestores()
   expect(kept).toHaveLength(MAX_REFUSAL_RESTORES)

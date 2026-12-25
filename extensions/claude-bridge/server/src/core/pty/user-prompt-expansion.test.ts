@@ -25,7 +25,7 @@ import type { PtySession } from '../types/pty'
 import { submitTextToSession } from './session-io'
 import { componentInvocation } from './user-components'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 
 type Engine = 'claude' | 'codex' | 'antigravity'
 const ok = { stdout: '', stderr: '', exitCode: 0, outcome: 'success' as const, durationMs: 1 }

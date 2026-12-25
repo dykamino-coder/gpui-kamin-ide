@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { codexAuthIdentity, CodexRuntime } from './codex-runtime'
+import { CodexRuntime } from './codex-runtime'
+import { codexAuthIdentity } from './sign-in-watch'
 import { CodexHost } from './codex-host'
 import { CODEX_HOME_LOCK_FILE } from './codex-home-lock'
 import { FakeCodexProcess } from './fixtures/fake-process'
@@ -34,7 +35,7 @@ it('keeps the shared app-server and its chats running while a Codex terminal is 
   signIn(home, 'account-a')
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
   const changed = vi.fn()
-  runtime.onAccountChange(changed)
+  runtime.account.onChange(changed)
   try {
     const host = await runtime.host()
     const detach = host.attach('chat-thread', { onNotification: () => {}, onGap: () => {}, onExit: () => {} })
@@ -65,7 +66,7 @@ it('moves new chats and the account to a new app-server as soon as the terminal 
   let email = 'a@example.test'
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email }))
   const changed = vi.fn()
-  runtime.onAccountChange(changed)
+  runtime.account.onChange(changed)
   try {
     const host = await runtime.host()
     const detach = host.attach('chat-thread', { onNotification: () => {}, onGap: () => {}, onExit: () => {} })
@@ -100,9 +101,9 @@ it('replaces an idle app-server right after the terminal signs out', async () =>
   let account: { type: string; email: string } | null = { type: 'chatgpt', email: 'a@example.test' }
   const { runtime, processes } = fakeRuntime(home, () => account)
   const changed = vi.fn()
-  runtime.onAccountChange(changed)
+  runtime.account.onChange(changed)
   try {
-    await runtime.accountStatus()
+    await runtime.account.status()
     const release = await runtime.acquireTerminal()
     fs.rmSync(path.join(home, 'auth.json'))
     account = null

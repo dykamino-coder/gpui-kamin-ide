@@ -1,6 +1,6 @@
 import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
-import { noteSegmentModel } from '../conversation/conversation'
+import { noteSegmentModel } from '../conversation/running-segment'
 import { engineOrLegacy } from '../engine/engines'
 import { debugLog, errorLog } from '../logging'
 import type { PtySession } from '../types/pty'

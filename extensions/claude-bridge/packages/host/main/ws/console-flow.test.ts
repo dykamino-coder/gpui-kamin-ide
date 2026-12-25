@@ -23,12 +23,12 @@ function manager() {
   managers.push(m)
   const frames: Array<Record<string, unknown>> = []
   const internal = m as any
-  internal.ws = {
+  internal.session.link.adopt({
     readyState: 1, bufferedAmount: 0,
     send: (frame: string) => frames.push(JSON.parse(frame)),
     removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn(),
-  }
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+  })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live' })
   frames.length = 0
   const output = () => send.mock.calls.filter(([channel]) => channel === 'pty-output').map(([, ...args]) => args)
   return { m, internal, frames, output }
@@ -37,7 +37,7 @@ function manager() {
 it('passes stamped console output on under a mark and reports what the views drew', () => {
   const { m, internal, frames, output } = manager()
   m.terminalDrawn('panel', 0)
-  internal.dispatchMessage({ type: 'session:output', data: 'a', total: DRAWN_REPORT_STEP })
+  internal.session.dispatchMessage({ type: 'session:output', data: 'a', total: DRAWN_REPORT_STEP })
   expect(output()).toEqual([['tab', 'a', 1]])
   expect(frames).toEqual([])
   m.terminalDrawn('panel', 1)
@@ -46,14 +46,14 @@ it('passes stamped console output on under a mark and reports what the views dre
 
 it('passes unstamped output on as before', () => {
   const { internal, output } = manager()
-  internal.dispatchMessage({ type: 'session:output', data: 'notice' })
+  internal.session.dispatchMessage({ type: 'session:output', data: 'notice' })
   expect(output()).toEqual([['tab', 'notice']])
 })
 
 it('stops waiting for a view that withdrew its console', () => {
   const { m, internal, frames } = manager()
   m.terminalDrawn('panel', 0)
-  internal.dispatchMessage({ type: 'session:output', data: 'a', total: DRAWN_REPORT_STEP })
+  internal.session.dispatchMessage({ type: 'session:output', data: 'a', total: DRAWN_REPORT_STEP })
   m.terminalDrawn('panel', null)
   expect(frames).toEqual([{ type: 'session:drawn', total: DRAWN_REPORT_STEP }])
 })

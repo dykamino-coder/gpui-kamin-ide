@@ -6,11 +6,12 @@
 // intervening records, form one indivisible interval. No source model call and
 // no rewrite of the archived conversation is involved.
 
-import type { HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff-source'
 import { engineDescriptor } from '../engine/engines'
-import { isTurnEntry, type DeliveryBudget } from './continuation'
+import type { DeliveryBudget } from './continuation'
+import { isTurnEntry } from './turn-entries'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 
 export interface BoundedHistory {
   items: LogItem[]

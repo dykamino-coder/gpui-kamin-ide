@@ -77,7 +77,7 @@ function setup(opts: { answer?: Answer; connected?: boolean; openTab?: OpenTab }
   }
   const bridge = new SessionsBridge(host as any, () => {})
   bridge.install()
-  if (opts.openTab) (bridge as any).kaminToTab.set(opts.openTab.kaminId, 'tab-open')
+  if (opts.openTab) (bridge as any).pairs.tabs.set(opts.openTab.kaminId, 'tab-open')
   return { bridge, fetch, deleteConversationData, removeSavedSession, closeTab, disconnectTab: tm.disconnectTab }
 }
 

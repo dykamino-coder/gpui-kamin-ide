@@ -5,9 +5,9 @@
 // ============================================================================
 
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import { claudeDriver } from './claude-launch'
+import { claudeDriver } from './claude-driver'
 import { codexDriver } from './codex-launch'
-import { antigravityDriver } from './antigravity-launch'
+import { antigravityDriver } from './antigravity-driver'
 import type { EngineDriver } from './engine-driver'
 
 const DRIVERS: { readonly [K in AgentEngineId]: EngineDriver } = {

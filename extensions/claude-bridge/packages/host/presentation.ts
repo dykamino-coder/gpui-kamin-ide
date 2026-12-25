@@ -25,13 +25,13 @@ const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready'
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
-  'Your text is back in the input; send it again once storage works.'
+  'Send it again once storage works.'
 export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge right now. ' +
-  'Your text is back in the input; send it again once the chat is back.'
+  'Send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
-  'Your text is back in the input; send it again once some of them are answered.'
+  'Send it again once some of them are answered.'
 export const NEVER_SENT_WARNING = 'Not sent: the workspace stopped before this message reached the agent, ' +
-  'and neither the server nor the chat has it. Your text is back in the input.'
+  'and neither the server nor the chat has it.'
 
 /** What a refused message returns to the input: the composer's text and
  *  attachments the page sent with it (previews are not kept). */

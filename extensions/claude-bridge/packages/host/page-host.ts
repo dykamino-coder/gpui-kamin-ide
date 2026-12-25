@@ -25,7 +25,7 @@ import { ViewFeed } from './view-feed'
 import { ViewTransport } from './view-transport'
 
 /** What the pages need of the chats. */
-export type PageTabs = Pick<TabManager, 'getConnection' | 'forgetTerminalView' | 'tabListSnapshot' | 'activeSwitch'>
+export type PageTabs = Pick<TabManager, 'getConnection' | 'acts' | 'tabListSnapshot' | 'activeSwitch'>
 
 export interface PageHostOptions {
   /** Split frames larger than one page post (KaminIDE: 1 MiB). */
@@ -61,7 +61,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     this.event = { sender: webContents }
     this.sink = { webContents, isDestroyed: () => this.disposed }
     this.transport = new ViewTransport(this.views, !!options.partedPosts)
-    this.feed = new ViewFeed(this.views, this.transport, view => this.tabManager.forgetTerminalView(view))
+    this.feed = new ViewFeed(this.views, this.transport, view => this.tabManager.acts.forgetTerminalView(view))
     this.invokes = new PageInvokes({
       send: (view, frame) => this.transport.send(view, frame), event: this.event, record: options.recordInvoke,
       answer: (view, msg, result) => msg.channel === 'view:start' ? this.starting(view, result as StartState) : { result },

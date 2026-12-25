@@ -185,3 +185,27 @@ describe('submission ownership across lifecycle boundaries', () => {
     expect(f.mod.submit).toHaveBeenCalledTimes(257)
   })
 })
+
+describe('the history a message carries', () => {
+  it('goes with the next message when the one that carried it is too long to be sent', () => {
+    const f = fixture()
+    let carrier: string | undefined
+    const carrying = (id: string, text: string) => () => {
+      const history = carrier === undefined || carrier === id
+      if (history) carrier = id
+      return {
+        text: history ? `history\n${text}` : text,
+        accepted: () => {},
+        released: () => {
+          if (carrier === id) carrier = undefined
+        },
+      }
+    }
+    const long = 'x'.repeat(131_070)
+    f.queue.submit('long', long, long, carrying('long', long))
+    expect(f.frames.at(-1)).toMatchObject({ id: 'long', state: 'cancelled', rejected: true })
+    f.queue.submit('next', 'short', 'short', carrying('next', 'short'))
+    expect(vi.mocked(f.mod.submit).mock.calls.at(-1)?.[0]).toBe('history\nshort')
+    f.queue.close()
+  })
+})

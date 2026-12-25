@@ -1,6 +1,7 @@
 // One interception lifecycle for real CLI launches and credential-free checks.
 import { engineNetworkEnvironment } from './environment'
-import { startNativeMitm, type NativeMitmOptions } from '../proxy/native-mitm'
+import type { NativeMitmOptions } from '../proxy/mitm-options'
+import { startNativeMitm } from '../proxy/native-mitm'
 import { claudeUpstreamProxy } from './transport'
 
 export async function startClaudeNetworkProxy(

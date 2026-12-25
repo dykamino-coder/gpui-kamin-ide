@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from './conversation'
+import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from './turn-context'
 import { resetManifestCacheForTests, saveManifest, type ConversationManifest } from './manifest'
 
 const dirs: string[] = []
@@ -48,7 +48,7 @@ it('gives the pending history to one of two messages prepared together, then to 
   expect(peekTurnContext(ref, 'first')).toBe('history')
   releaseTurnContext(ref, 'first')
   expect(peekTurnContext(ref, 'second')).toBe('history')
-  acknowledgeTurnContext(ref, 'history', 'second')
+  acknowledgeTurnContext(ref, 'history')
   expect(peekTurnContext(ref, 'third')).toBeNull()
 })
 

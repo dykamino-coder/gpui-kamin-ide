@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import {
-  buildHandoff,
-  HANDOFF_BUDGET_BYTES,
-  HISTORY_TOOLS,
-  readHandoff,
-  HANDOFF_TOOL_PREVIEW_CHARS,
-  transcriptTurns,
-  withContextBlock,
-  withoutContextBlocks,
-} from './handoff'
+import { withContextBlock, withoutContextBlocks } from './context-block'
+import { buildHandoff, HANDOFF_BUDGET_BYTES, readHandoff } from './handoff'
+import { HISTORY_TOOLS } from './history-note'
+import { HANDOFF_TOOL_PREVIEW_CHARS } from './transcript-pieces'
+import { TurnDigest } from './turn-digest'
 
 const user = (content: unknown) => ({ type: 'user', message: { role: 'user', content } }) as unknown as JsonlEntry
 const assistant = (content: unknown) =>
@@ -22,7 +17,14 @@ const source = {
   target: 'codex' as const,
 }
 
-describe('transcriptTurns', () => {
+/** The turns the digest makes of these entries. */
+function transcriptTurns(entries: readonly JsonlEntry[]) {
+  const digest = new TurnDigest(HANDOFF_BUDGET_BYTES)
+  for (const entry of entries) digest.add(entry)
+  return digest.finish().kept.map(({ role, text, author }) => ({ role, text, ...(author ? { author } : {}) }))
+}
+
+describe('the turns of a transcript', () => {
   it('keeps user and assistant text, tool calls and short results in order', () => {
     const turns = transcriptTurns([
       user('My cat is called Barsik.'),

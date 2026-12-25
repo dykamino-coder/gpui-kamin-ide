@@ -195,7 +195,7 @@ export class BridgeHost extends PageHost {
   /** Ask the chat for a new title; false when it cannot take a message now. */
   regenerateTitle(tabId: string): boolean {
     if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
-    return this.tabManager.submitText(tabId, '/rename')
+    return this.tabManager.acts.submitText(tabId, '/rename')
   }
 
   /** A page asked for a new title of a chat (an embedder may route it). */

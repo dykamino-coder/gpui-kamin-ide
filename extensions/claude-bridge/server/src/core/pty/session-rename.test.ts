@@ -12,7 +12,7 @@ import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
 import { deriveTitleFromEntries, parseRenameCommand } from './session-rename'
 import { antigravityContinuation, antigravityDatabase } from './antigravity-journal'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 import { wire } from '../../../test-support/native-format-map/protobuf'
 
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
@@ -150,7 +150,7 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
     session.engine = 'codex'
     const send = vi.fn(async () => {})
     const rename = vi.fn(async () => {})
-    const { CodexSessionBinding } = await import('./session-codex')
+    const { CodexSessionBinding } = await import('./codex-session-binding')
     const binding = new CodexSessionBinding(
       session,
       {
@@ -167,9 +167,8 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
         hostRetired: false,
       } as any,
       {
-        accountStatus: async () => ({ loggedIn: true }),
-        rateLimits: async () => null,
-        knownModel: () => undefined,
+        account: { status: async () => ({ loggedIn: true }), limits: async () => null },
+        models: { known: () => undefined },
       } as any,
       transcript,
       '/work/demo',

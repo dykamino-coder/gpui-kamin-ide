@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
+vi.mock('../../plugins/enabled', () => ({ listEnabledPluginBinDirs: async () => [] }))
 const fixture = vi.hoisted(() => ({ executable: '' }))
 vi.mock('../../utils/command-runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/command-runtime')>()),

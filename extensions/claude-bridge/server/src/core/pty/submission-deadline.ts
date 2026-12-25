@@ -1,5 +1,11 @@
 import { final, type Submission } from './cli-submission-state'
-import type { LaunchPhase } from './launch-phase'
+import type { SubmissionHolds } from './cli-submission-holds'
+import type { SubmissionQueue } from './cli-submission-queue'
+import { onInputActivity } from './input-activity'
+import { launchPhaseOf, type LaunchPhase } from './launch-phase'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 
 /** An accepted idle submit whose prompt row has not appeared this long after
  * the CLI went idle again, in a transcript read since then, is reported
@@ -44,4 +50,57 @@ export function submissionDeadline(
   consider(promptWaitSince === undefined ? undefined : promptWaitSince + PROMPT_NOTICE_MS)
   consider(promptBackSince === undefined ? undefined : promptBackSince + STUCK_TURN_MS)
   return next
+}
+
+/** When a queue looks at its messages again: input activity, and one concrete deadline. */
+export class SubmissionAlarm {
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private offActivity?: () => void
+  private readonly activity = () => this.queue.changed()
+
+  constructor(
+    private queue: SubmissionQueue,
+    private holds: SubmissionHolds,
+  ) {}
+
+  /** One concrete deadline. Readiness itself arrives through input activity. */
+  set(): void {
+    this.disarm()
+    const { queue, holds } = this
+    if (queue.retired || !queue.capable || !queue.pending()) {
+      this.offActivity?.()
+      this.offActivity = undefined
+      return
+    }
+    this.offActivity ??= onInputActivity(queue.session, this.activity)
+    const now = Date.now()
+    const sent = queue.sent()
+    const next = submissionDeadline(
+      now,
+      sent,
+      queue.busy(),
+      queue.handOffAt,
+      sent ? (queue.mod.progressAt?.(sent.id) ?? 0) : 0,
+      queue.items.values(),
+      holds.promptWaitSince,
+      holds.promptBackSince,
+      launchPhaseOf(queue.session),
+    )
+    if (next === Infinity) return
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      queue.changed()
+    }, next - now)
+    this.timer.unref()
+  }
+
+  off(): void {
+    this.disarm()
+    this.offActivity?.()
+  }
+
+  private disarm(): void {
+    clearTimeout(this.timer)
+    this.timer = undefined
+  }
 }

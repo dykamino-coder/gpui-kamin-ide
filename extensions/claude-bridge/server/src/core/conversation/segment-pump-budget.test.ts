@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SegmentPump, skippedLinesPath } from './segment-pump'
+import { SegmentPump } from './segment-pump'
+import { skippedLinesPath } from './skipped-lines'
 import { UnifiedLog } from './unified-log'
 
 vi.mock('../logging', () => ({

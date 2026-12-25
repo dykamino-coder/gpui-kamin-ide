@@ -93,7 +93,7 @@ describe('engine switch inside one chat', () => {
 
     // One transcript: every segment on one parent chain, two switch markers.
     const { SESSIONS_BASE } = await import('./session-settings')
-    const { unifiedLogPath } = await import('../conversation/conversation')
+    const { unifiedLogPath } = await import('../conversation/conversation-ref')
     const dir = path.join(
       SESSIONS_BASE,
       'tid-a-' + (await import('./session-settings')).sanitizeDirName('/work/project'),

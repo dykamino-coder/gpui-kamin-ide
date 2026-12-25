@@ -4,6 +4,7 @@
 // notice per hook and kind of failure. A native declaration never has
 // `bridgeHook`, so on an engine with the callback these select nothing.
 import type { PtySession } from '../types/pty'
+import { isRecord } from '../utils/is-record'
 import { hookSessionId } from './hook-context'
 import { listSession, registeredBy } from './registry'
 import { dispatchHook } from './dispatcher'
@@ -72,9 +73,6 @@ export function noticeHookFailure(session: PtySession, hook: RegisteredHook, res
   )
   flushHookNotices(session)
 }
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** The hook's JSON output: the transport's parsed one, or its stdout. */
 export function hookJsonOutput(result: HookExecutionResult): Record<string, unknown> | null {

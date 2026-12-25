@@ -7,7 +7,8 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { buildHandoff } from '../engine/handoff'
 import { contentText, portableTurns } from '../conversation/portable-turns'
 import { isSwitchEntry } from '../conversation/switch-record'
-import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
+import { readLogEntries } from '../conversation/log-read'
 import { getUserSyncDir } from '../sync/storage'
 import {
   applyBasePromptUpdate,
@@ -17,16 +18,16 @@ import {
   recordInitialSyncedInstructions,
   syncedInstructionsBaseline,
 } from './instruction-note'
-import { claudeDriver } from './claude-launch'
+import { claudeDriver } from './claude-driver'
 import {
   prepareAntigravityUserConfiguration,
   refreshAntigravityUserConfiguration,
   writeLaunchInstructions,
 } from './antigravity-user-config'
-import { sessionContextFor, startedContext } from './session-codex'
+import { sessionContextFor, startedContext } from './codex-session-context'
 import { engineSwitchLaunchContext } from './session-core'
 import { sessionInstructions } from './session-instructions'
-import { sleepAction } from './session-ws'
+import { sleepAction } from './session-ws-policy'
 import { buildSystemPrompt } from './system-prompt'
 import type { PtySession, SessionConfig } from '../types/pty'
 

@@ -25,16 +25,16 @@ function fixture() {
     return { frames, readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
   }
   const first = socket()
-  internal.ws = first
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
-  internal.conversationId = 'conv-1'
+  internal.session.link.adopt(first)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+  internal.session.identity.conversationId = 'conv-1'
   const rows = () => publish.mock.calls.filter(c => c[0] === 'session:submission').map(c => c[2])
   // The socket is gone: its frames went nowhere, the tab reconnects.
-  const drop = () => { internal.ws = null; internal.state = { status: 'connecting' } }
+  const drop = () => { internal.session.link.adopt(null); internal.session.connection.state = { status: 'connecting' } }
   const back = (sessionId: string) => {
     const next = socket()
-    internal.ws = next
-    internal.dispatchMessage({ type: 'session:created', sessionId, ...(sessionId === 'live' ? { reattached: true } : {}) })
+    internal.session.link.adopt(next)
+    internal.session.dispatchMessage({ type: 'session:created', sessionId, ...(sessionId === 'live' ? { reattached: true } : {}) })
     return next
   }
   const submits = (s: { frames: any[] }) => s.frames.filter(f => f.type === 'session:submitText')
@@ -49,18 +49,18 @@ it('sends a message the dead socket swallowed again, under its id, when the same
   const next = f.back('live')
   expect(f.submits(next)).toEqual([{ type: 'session:submitText', data: 'swallowed', submissionId: 'lost' }])
   // The reattach snapshot was taken before the server read it: it stays tracked.
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '', known: [] })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '', known: [] })
   expect(f.rows().at(-1).known).toContain('lost')
   // Once only.
   f.drop()
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'lost', state: 'read' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'lost', state: 'read' })
   expect(f.submits(f.back('live'))).toEqual([])
 })
 
 it('does not send again what the server already confirmed', () => {
   const f = fixture()
   f.manager.submitText('confirmed', 'ok')
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'ok', text: 'confirmed', state: 'queued' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'ok', text: 'confirmed', state: 'queued' })
   f.drop()
   expect(f.submits(f.back('live'))).toEqual([])
 })
@@ -79,10 +79,10 @@ it('asks the user to check and retry when another session answers: it may have r
 it('keeps a message that waited behind a turn a server restart cut, and sends it only on the word of the user', () => {
   const f = fixture()
   f.manager.submitText('waited', 'behind')
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'behind', text: 'waited', state: 'queued' })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'behind', text: 'waited', state: 'queued' })
   f.drop()
   const next = f.back('restarted')
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'restarted', id: '', known: [] })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'restarted', id: '', known: [] })
   expect(f.submits(next)).toEqual([])
   expect(f.rows().filter(row => row.id === 'behind').at(-1)).toMatchObject({ text: 'waited', state: 'uncertain', retryable: true, actions: ['push', 'cancel'] })
   f.manager.submissionAction('behind', 'push')

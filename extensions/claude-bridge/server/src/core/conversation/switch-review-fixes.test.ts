@@ -4,10 +4,12 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { nativeDeltaRows } from './continuation'
+import { nativeDeltaRows } from './native-segments'
 import { allRows } from './log-rows'
 import { wholeTurns } from './whole-turns'
-import { commitSwitch, planSwitch, unifiedLogPath } from './conversation'
+import { commitSwitch } from './switch-commit'
+import { planSwitch } from './switch-plan'
+import { unifiedLogPath } from './conversation-ref'
 import { loadManifest, saveManifest, type ConversationManifest } from './manifest'
 import { portableTurns } from './portable-turns'
 import {
@@ -17,7 +19,8 @@ import {
   singleEngineSwitchesPath,
 } from './switch-record'
 import { seedUnifiedLog } from './switched-log'
-import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, wholeLinesEnd } from './log-read'
 import { slugDirOf } from './native-paths'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { readHeldNotices } from '../pty/claude-held-notices'
@@ -29,7 +32,7 @@ import {
   peekModelSwitchNote,
   resetModelSwitchNoteCacheForTests,
 } from '../pty/model-switch-note'
-import { shouldEmitInitialConsoleHistory } from '../pty/session-codex'
+import { shouldEmitInitialConsoleHistory } from '../pty/codex-console-history'
 import type { PtySession } from '../types/pty'
 
 let tmp = ''

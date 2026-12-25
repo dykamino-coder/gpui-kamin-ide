@@ -26,7 +26,10 @@ vi.mock('../auth/tokens', () => ({
 vi.mock('../pty/session-core', () => ({ getAllSessions: () => [] }))
 vi.mock('../pty/session-settings', () => ({ refreshSessionSkills: vi.fn() }))
 
-import { createSyncRoutes, getProjectSyncDir, getUserSyncDir, syncSkillsSnapshot, tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createSyncRoutes } from './routes'
+import { syncSkillsSnapshot } from './snapshot-files'
+import { getProjectSyncDir, getUserSyncDir } from './storage'
 
 const tempDirs: string[] = []
 

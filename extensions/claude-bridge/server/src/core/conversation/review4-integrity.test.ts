@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { allRows, logRows, logRowsOutside } from './log-rows'
-import { readLogEntries } from './unified-log'
+import { readLogEntries } from './log-read'
 
 const readLogOutside = (...range: Parameters<typeof logRowsOutside>) => allRows(logRowsOutside(...range))
 

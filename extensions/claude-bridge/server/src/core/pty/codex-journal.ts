@@ -3,7 +3,7 @@
 // everything after it waits behind it.
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { SwitchMarkerEntry } from '../conversation/switch-record'
-import { lastUuidIn } from '../conversation/unified-log'
+import { lastUuidIn } from '../conversation/log-read'
 import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { JournalFile, type JournalWatch } from '../codex/journal-file'
 import { CodexTranscriptProjector, type CodexTranscriptEntry } from '../codex/transcript'

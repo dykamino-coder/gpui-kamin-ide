@@ -22,10 +22,10 @@ import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
-import { pendingNativeDelivery } from '../conversation/conversation'
+import { pendingNativeDelivery } from '../conversation/turn-context'
 import type { PrepareSubmission } from './cli-submissions'
 import { deferSessionPublication } from './session-publication'
-import { parseOscSessionTitle } from './session-title'
+import { terminalTitle } from './title-author'
 import { publishSessionTitle } from './session-title-publication'
 export { publishSessionTitle } from './session-title-publication'
 import { registeredTimers } from '../utils/registered-timers'
@@ -38,9 +38,6 @@ export function resendSessionTitle(session: PtySession): void {
   if (!session.sessionTitle) return
   sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
 }
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
 import {
   OUTPUT_DEBOUNCE_MS,
   OUTPUT_MAX_WAIT_MS,
@@ -71,10 +68,6 @@ const INPUT_EMIT_INTERVAL = 2000
 export function clearInputThrottle(sessionId: string): void {
   lastInputEmit.delete(sessionId)
 }
-
-// ---------------------------------------------------------------------------
-// Send helper (shared)
-// ---------------------------------------------------------------------------
 
 // Hard cap on a single connection's outbound buffer. A stalled or slow client
 // (dead socket not yet detected, or a genuinely slow link) would otherwise let
@@ -137,10 +130,6 @@ export const REPLAY_HIGH_WATER = 4 * 1024 * 1024
 export function socketWritable(ws: WS): boolean {
   return ws.readyState === 1 && (ws.bufferedAmount ?? 0) <= REPLAY_HIGH_WATER
 }
-
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
 
 /**
  * Write PTY stdin data.
@@ -265,8 +254,7 @@ export function deliverText(
     return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
     if (submissionId) beginSubmissionDelivery(session, submissionId)
-    const prepared = prepare()
-    session.agentInput.submit(prepared.text, submissionId, text, prepared.accepted)
+    session.agentInput.submit(deliveryText, submissionId, text, prepare)
     return
   }
   if (sessionCliControl(session)?.submit(deliveryText, submissionId, text, prepare)) return
@@ -348,10 +336,6 @@ export function resizeSessionTerminal(session: PtySession, cols: number, rows: n
   sessionPolicyChanged(session.id)
 }
 
-// ---------------------------------------------------------------------------
-// Startup auto-responder
-// ---------------------------------------------------------------------------
-
 /**
  * Auto-respond to interactive startup prompts.
  * Watches PTY output for known prompts and sends Enter/selection.
@@ -397,7 +381,7 @@ export function attachOutputDebounce(session: PtySession): void {
     endFlow()
     flowWs = ws
     flow = new OutputFlow({
-      buffered: () => ws.bufferedAmount ?? 0,
+      buffered: () => (ws.bufferedAmount ?? 0) + (held ? outputBuffer.length : 0),
       onWritable: (listener) => onSocketWritable(ws, listener),
       pause: () => pty.pause(),
       resume: () => {
@@ -423,6 +407,24 @@ export function attachOutputDebounce(session: PtySession): void {
     }
   }
 
+  function add(data: string) {
+    // Held output cannot make room by being sent: it is cut into frames after.
+    const limit = held ? Infinity : OUTPUT_BATCH_MAX_CHARS
+    for (let offset = 0; offset < data.length;) {
+      if (outputBuffer.length >= limit) flush()
+      let end = Math.min(data.length, offset + limit - outputBuffer.length)
+      // Keep a surrogate pair together when splitting a large chunk.
+      if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]!)) end--
+      if (end === offset) {
+        flush()
+        continue
+      }
+      outputBuffer += data.slice(offset, end)
+      offset = end
+    }
+    if (held) flowFor(session.ws).settle()
+  }
+
   function reset() {
     outputBuffer = ''
     flush()
@@ -433,7 +435,12 @@ export function attachOutputDebounce(session: PtySession): void {
     reset,
     hold(on: boolean) {
       held = on
-      if (!on) flush()
+      if (on) return
+      const kept = outputBuffer
+      outputBuffer = ''
+      add(kept)
+      flush()
+      flow?.settle()
     },
     unsent: () => outputBuffer.length,
     taken(total: unknown) {
@@ -531,10 +538,11 @@ export function attachOutputDebounce(session: PtySession): void {
         SPIN_SCAN.lastIndex = 0
         while ((sp = SPIN_SCAN.exec(data)) !== null) spinIdx.push(sp.index)
         for (let k = spinIdx.length - 1; k >= 0; k--) {
-          const plain = data
-            .slice(spinIdx[k]!, spinIdx[k]! + STATUS_WINDOW)
-            .replace(ANSI_STRIP_CSI, '')
-            .replace(ANSI_STRIP_OSC, '')
+          const window = data.slice(spinIdx[k]!, spinIdx[k]! + STATUS_WINDOW)
+          // A status has an ellipsis and then a bracket: most glyphs have neither near them.
+          const dots = window.indexOf('…')
+          if (dots < 0 || window.indexOf('(', dots) < 0) continue
+          const plain = window.replace(ANSI_STRIP_CSI, '').replace(ANSI_STRIP_OSC, '')
           const statusMatch = plain.match(STATUS_RE)
           if (statusMatch) {
             statusText = `${statusMatch[1]!.trim()} (${statusMatch[2]!.trim()})`
@@ -577,7 +585,7 @@ export function attachOutputDebounce(session: PtySession): void {
             isWorking,
           })
 
-        const parsedTitle = parseOscSessionTitle(rawOscTitle)
+        const parsedTitle = terminalTitle(session, rawOscTitle)
         if (parsedTitle) {
           publishSessionTitle(session, parsedTitle, 'osc')
         }
@@ -639,18 +647,7 @@ export function attachOutputDebounce(session: PtySession): void {
         reset()
         return
       }
-      for (let offset = 0; offset < data.length;) {
-        if (outputBuffer.length >= OUTPUT_BATCH_MAX_CHARS) flush()
-        let end = Math.min(data.length, offset + OUTPUT_BATCH_MAX_CHARS - outputBuffer.length)
-        // Keep a surrogate pair together when splitting a large chunk.
-        if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]!)) end--
-        if (end === offset) {
-          flush()
-          continue
-        }
-        outputBuffer += data.slice(offset, end)
-        offset = end
-      }
+      add(data)
       if (trailTimer) clearTimeout(trailTimer)
       trailTimer = setTimeout(flush, OUTPUT_DEBOUNCE_MS)
       if (!maxTimer) {

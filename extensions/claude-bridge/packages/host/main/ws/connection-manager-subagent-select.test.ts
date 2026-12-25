@@ -20,11 +20,10 @@ function dormant() {
     { webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab')
   managers.push(manager)
   const internal = manager as any
-  internal.announceExecutor = vi.fn()
   const frames: any[] = []
   const connect = () => {
-    internal.ws = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-    internal.dispatchMessage({ type: 'session:created', sessionId: 'tab' })
+    internal.session.link.adopt({ readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() })
+    internal.session.dispatchMessage({ type: 'session:created', sessionId: 'tab' })
   }
   const selects = () => frames.filter((f) => f.type === 'jsonl:subagent-select').map((f) => f.agentId)
   return { manager, connect, selects }

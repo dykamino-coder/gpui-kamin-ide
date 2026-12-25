@@ -3,10 +3,10 @@
 // reading the bytes after the last committed offset, including their UUIDs.
 import fs from 'node:fs'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { isTurnEntry } from '../conversation/continuation'
+import { isTurnEntry } from '../conversation/turn-entries'
 import { estimateTokens } from './claude-tokens'
 import { repairJsonlTail } from './jsonl-repair'
-import { offChain } from '../conversation/unified-log'
+import { offChain } from '../conversation/log-read'
 
 export interface JournalCursor {
   version: 1

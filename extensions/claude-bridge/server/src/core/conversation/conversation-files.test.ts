@@ -13,7 +13,9 @@ import {
 } from './manifest'
 import { SegmentPump } from './segment-pump'
 import { seedUnifiedLog } from './switched-log'
-import { ENGINE_SWITCH_SUBTYPE, UnifiedLog, lastUuidIn } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { lastUuidIn } from './log-read'
+import { ENGINE_SWITCH_SUBTYPE } from './switch-record'
 
 const roots: string[] = []
 afterEach(() => {

@@ -12,7 +12,9 @@ import type { PtySession } from '../types/pty'
 
 const live = vi.hoisted(() => ({ sessions: new Map<string, unknown>() }))
 vi.mock('./session-manager', () => ({ getSession: (id: string) => live.sessions.get(id), sendMcpCall: vi.fn() }))
-vi.mock('./session-ws', () => ({ getSessionWs: (id: string) => (live.sessions.get(id) as PtySession | undefined)?.ws }))
+vi.mock('./session-ws-sockets', () => ({
+  getSessionWs: (id: string) => (live.sessions.get(id) as PtySession | undefined)?.ws,
+}))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 
 import { CodexHost } from '../codex/codex-host'

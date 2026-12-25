@@ -15,7 +15,7 @@ function offline(readRange: (beforePos: number, count: number) => Promise<unknow
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
     { webContents: { send: publish } } as any, 'tab')
   managers.push(manager)
-  ;(manager as any).history.mirror = { readRange, close: async () => {} }
+  ;(manager as any).session.history.mirror = { readRange, close: async () => {} }
   const pages = () => publish.mock.calls.filter(([channel]) => channel === 'jsonl:older-page').map(call => call[2])
   return { manager, pages }
 }
@@ -48,7 +48,7 @@ it('never serves an unbounded mirror page into the first archive', async () => {
 it('discards an offline read if the tab changes conversations', async () => {
   const f = offline(async () => [{ uuid: 'old' }])
   const loading = f.manager.loadOlderPage(100, 10)
-  ;(f.manager as any).conversationId = 'other'
+  ;(f.manager as any).session.identity.conversationId = 'other'
   await loading
   expect(f.pages()).toEqual([])
 })

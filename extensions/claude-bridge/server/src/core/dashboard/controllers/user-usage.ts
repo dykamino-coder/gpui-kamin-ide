@@ -1,7 +1,7 @@
 // GET /api/dashboard/stats: what each user really used, from the stats rollup.
 
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { rollupReady } from '../../stats/database/rollup'
+import { rollupReady } from '../../stats/database/rollup-source'
 import { readSessionOwners } from '../../stats/database/session-owners'
 import { engineRollupStats, userCostRows } from '../../stats/database/stats-queries'
 

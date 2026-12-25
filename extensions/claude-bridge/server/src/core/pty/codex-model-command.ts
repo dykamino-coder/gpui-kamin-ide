@@ -4,7 +4,7 @@
 // applied and recorded as the model selector's live change (session-ws
 // session:change-model): the driver's in-place change, the remembered choice,
 // the switch note for the model and the client's selector.
-import type { CodexModelOption } from '../codex/codex-runtime'
+import type { CodexModelOption } from '../codex/model-list'
 import type { PtySession } from '../types/pty'
 
 export async function codexModelCommand(

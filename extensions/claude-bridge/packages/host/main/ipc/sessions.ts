@@ -10,7 +10,7 @@ import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
-import { isAgentEngine, type ConnectionConfig, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
+import { isAgentEngine, type ConnectionConfig, type ConnectionState, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
 import { registerConsoleIpc } from './console'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
@@ -123,7 +123,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   ipcMain.handle('submission:claim-restores', (_event: IpcMainInvokeEvent, tabId: string, ids?: unknown) => {
     if (typeof tabId !== 'string') return []
     const wanted = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
-    const claimed = tm()?.claimRestores(tabId, wanted) ?? []
+    const claimed = tm()?.acts.claimRestores(tabId, wanted) ?? []
     for (const { id } of claimed) ctx.claimedRestore?.(tabId, id)
     return claimed
   })
@@ -155,19 +155,10 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.reconnectTab(tabId)
   })
 
-  ipcMain.handle('get-connection-state', () => {
-    const mgr = tm()
-    const activeId = mgr?.getActiveTabId()
-    if (!activeId)
-      return {
-        status: 'disconnected',
-        authority: 'missing',
-        authorityGeneration: 0,
-        authoritySequence: 0,
-        revision: 0,
-      }
+  ipcMain.handle('get-connection-state', (): ConnectionState => {
+    const activeId = tm()?.getActiveTabId()
     return (
-      mgr?.getConnectionState(activeId) ?? {
+      (activeId && tm()?.getConnection(activeId)?.getState()) || {
         status: 'disconnected',
         authority: 'missing',
         authorityGeneration: 0,
@@ -179,25 +170,25 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   // ─── PTY / Terminal (per-tab) ──────────────────────
   ipcMain.on('session:interrupt', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.interruptSession(tabId)
+    tm()?.acts.interruptSession(tabId)
   })
   // Escape in the chat: stop the turn and return the queue (see escapeSession).
   ipcMain.on('session:escape', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.escapeSession(tabId)
+    tm()?.acts.escapeSession(tabId)
   })
 
   ipcMain.on('session:warm', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.warmSession(tabId)
+    tm()?.acts.warmSession(tabId)
   })
 
   ipcMain.on('pty-input', (_event: IpcMainEvent, tabId: string, data: string) => {
-    tm()?.sendInput(tabId, data)
+    tm()?.acts.sendInput(tabId, data)
   })
 
   ipcMain.on(
     'pty-submit-text',
     (_event: IpcMainEvent, tabId: string, text: string, submissionId?: string, original?: unknown) => {
-      tm()?.submitText(tabId, text, submissionId, original)
+      tm()?.acts.submitText(tabId, text, submissionId, original)
     },
   )
 
@@ -210,34 +201,34 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       action: import('@kamin/bridge-submissions').SubmissionAction,
       dialogEpoch?: string,
     ) => {
-      tm()?.submissionAction(tabId, id, action, dialogEpoch)
+      tm()?.acts.submissionAction(tabId, id, action, dialogEpoch)
     },
   )
 
   ipcMain.on('pty-resize', (_event: IpcMainEvent, tabId: string, cols: number, rows: number) => {
-    tm()?.resize(tabId, cols, rows)
+    tm()?.acts.resize(tabId, cols, rows)
   })
 
   registerConsoleIpc(tm)
 
   // ─── MCP permissions / responses ────────────────────
   ipcMain.on('permission-response', (_event: IpcMainEvent, requestId: string, decision: PermissionDecision, tabId?: unknown) => {
-    tm()?.respondPermission(requestId, decision, typeof tabId === 'string' ? tabId : undefined)
+    tm()?.questions.respondPermission(requestId, decision, typeof tabId === 'string' ? tabId : undefined)
   })
 
   ipcMain.on('mcp-respond', (_event: IpcMainEvent, requestId: string, result: unknown) => {
-    tm()?.respondMcp(requestId, result)
+    tm()?.questions.respondMcp(requestId, result)
   })
 
   ipcMain.on('mcp-deny', (_event: IpcMainEvent, requestId: string, reason: string) => {
-    tm()?.denyMcp(requestId, reason)
+    tm()?.questions.denyMcp(requestId, reason)
   })
 
   // ─── Elicitation ──────────────────────────────────
   ipcMain.on(
     'elicitation-response',
     (_event: IpcMainEvent, requestId: string, action: string, content?: Record<string, unknown>, tabId?: unknown) => {
-      tm()?.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content ?? undefined,
+      tm()?.questions.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content ?? undefined,
         typeof tabId === 'string' ? tabId : undefined)
     },
   )
@@ -272,18 +263,18 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   ipcMain.on('change-effort', (_event: IpcMainEvent, tabId: string, effort: string) => {
-    tm()?.changeEffort(tabId, effort)
+    tm()?.acts.changeEffort(tabId, effort)
   })
 
   ipcMain.on('change-model',
     (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
-      if (isModelSelection(model, engine)) tm()?.changeModel(tabId, model, engine, shownTurn)
+      if (isModelSelection(model, engine)) tm()?.acts.changeModel(tabId, model, engine, shownTurn)
     },
   )
 
   // The model list of an engine without its own selector request (reply: engine:models).
   ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
-    if (isAgentEngine(engine)) tm()?.requestEngineModels(tabId, engine, preferences === true)
+    if (isAgentEngine(engine)) tm()?.acts.requestEngineModels(tabId, engine, preferences === true)
   })
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────

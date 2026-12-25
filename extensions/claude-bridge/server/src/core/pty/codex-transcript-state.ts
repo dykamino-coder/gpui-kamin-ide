@@ -1,6 +1,11 @@
 import { isEngineUsageLine } from '@kamin/bridge-contracts/engine-accounting'
 import type { CodexTranscriptEntry } from '../codex/transcript'
-import { offChain, visitLinesBackwards } from '../conversation/unified-log'
+import { projectsDir, transcriptPathOf } from '../conversation/native-paths'
+import { offChain, visitLinesBackwards } from '../conversation/log-read'
+
+export function codexTranscriptPath(settingsDir: string, threadId: string, dir = projectsDir()): string {
+  return transcriptPathOf(settingsDir, threadId, dir)
+}
 
 /** Resume the chain and the most recent token report independently. Codex
  * can resend that report on attachment, even after a later system notice. */

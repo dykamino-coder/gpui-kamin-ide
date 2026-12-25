@@ -2,13 +2,13 @@ import { LspFrameDecoder, type JsonRpcMessage } from './plugin-lsp-frames'
 import { LspRequests } from './plugin-lsp-requests'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { LspDocuments } from './plugin-lsp-documents'
 import { stopPeer } from './lib/stop-peer'
 import { lspCommandExists } from './plugin-lsp-command'
 import { isInside, type PluginLspConfig } from './plugin-lsp-config'
+import { pluginDataDir } from './plugins/plugin-id'
 
 export function fileUri(filePath: string): string {
   return pathToFileURL(path.resolve(filePath)).href
@@ -77,7 +77,7 @@ export class LspProcess {
       stopPeer(this.child)
       this.child = null
     }
-    const dataDir = path.join(os.homedir(), '.claude', 'plugins', 'data', this.config.pluginId.replace(/[^a-zA-Z0-9\-_]/g, '-'))
+    const dataDir = pluginDataDir(this.config.pluginId)
     fs.mkdirSync(dataDir, { recursive: true })
     let cwd = this.projectRoot
     if (this.config.workspaceFolder) {

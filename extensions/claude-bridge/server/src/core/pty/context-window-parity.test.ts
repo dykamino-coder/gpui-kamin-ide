@@ -9,7 +9,7 @@ import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector, codexContextFact } from '../codex/transcript'
 import { agyContextReading } from './antigravity-context'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { CodexSessionBinding } from './session-codex'
+import { CodexSessionBinding } from './codex-session-binding'
 import { codexPlanUsage } from './session-codex-usage'
 import { engineContextUsage, parseSessionStatus } from '@kamin/bridge-contracts/session-usage'
 
@@ -78,7 +78,7 @@ describe('codex: its own count of its context window', () => {
       new CodexSessionBinding(
         { engine: 'codex', settingsDir: dir, clients: new Set() } as any,
         agent as any,
-        { rateLimits: async () => null, knownModel: () => undefined } as any,
+        { account: { limits: async () => null }, models: { known: () => undefined } } as any,
         file,
       )
       emit({ ...report, at: report.at + 1 })

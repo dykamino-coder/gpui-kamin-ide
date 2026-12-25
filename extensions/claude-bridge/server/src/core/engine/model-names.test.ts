@@ -10,7 +10,7 @@ const driver = vi.hoisted(() => ({ listModels: vi.fn() }))
 vi.mock('../pty/session-io', () => ({ sendToClient: (_ws: unknown, msg: Record<string, unknown>) => sent.push(msg) }))
 vi.mock('../pty/engine-drivers', () => ({ engineDriver: () => driver }))
 
-import { engineLabel } from '../conversation/conversation'
+import { engineLabel } from '../conversation/engine-label'
 import { buildSwitchEntry } from '../conversation/switch-record'
 import { agyModelEntries } from '../pty/antigravity-models'
 import { parseAgyModels } from '../pty/antigravity-catalog'

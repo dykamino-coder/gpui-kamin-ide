@@ -1,9 +1,9 @@
 import fs from 'fs'
 import semver from 'semver'
-import { assertUniqueEnabledPluginNames, listEnabledInstalledPlugins, readPluginManifest } from '../plugin-helpers'
+import { assertUniqueEnabledPluginNames, listEnabledInstalledPlugins } from './enabled'
 import { resolvePluginSource } from './source'
 import type { PluginRegistry } from './registry'
-import { pluginManifestObject } from './manifest-file'
+import { pluginManifestObject, pluginManifestObjectAsync } from './manifest-file'
 
 interface PluginDependency { id: string; version?: string }
 
@@ -129,7 +129,7 @@ export async function ensureDependencyClosure(data: PluginRegistry, pluginId: st
         if (!source.dir || !fs.existsSync(source.dir)) {
           throw new Error(`Unable to resolve dependency ${depId}: ${source.error || 'source directory not found'}`)
         }
-        const localManifest = await readPluginManifest(source.dir) ?? {}
+        const localManifest = await pluginManifestObjectAsync(source.dir) ?? {}
         const version = String(localManifest.version ?? catalogEntry.version ?? '1.0.0')
         if (dependency.version) {
           if (!semver.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`)

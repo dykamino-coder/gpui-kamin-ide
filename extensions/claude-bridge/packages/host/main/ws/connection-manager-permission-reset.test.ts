@@ -32,7 +32,7 @@ function createManager(
     tabHooks,
   )
   const internal = manager as any
-  internal.ws = { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  internal.session.link.adopt({ readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() })
   return { manager, internal, frames }
 }
 
@@ -47,16 +47,16 @@ afterEach(() => {
 describe('Antigravity permission reset notice and hibernation heartbeat', () => {
   it('reads the same main rows for the ledger without copying streams or subagent history', () => {
     const { manager, internal } = createManager('ledger')
-    internal.permissions.permissionResetNotice = true
-    internal.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: [
+    internal.session.permissions.permissionResetNotice = true
+    internal.session.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: [
       { type: 'user', _pos: 5, uuid: 'new' },
       { type: 'user', _pos: 1, uuid: 'old' },
       { type: 'cost-state', _pos: 6 },
     ] })
     const snapshot = manager.getViewSnapshot(1)
-    const streams = vi.spyOn(internal.history.streams, 'snapshot')
-    internal.history.cachedSubagentEntries.push('worker', 'agent', 'worker', [{ type: 'user', uuid: 'sub' }])
-    const agents = vi.spyOn(internal.history.cachedSubagentEntries, Symbol.iterator)
+    const streams = vi.spyOn(internal.session.history.streams, 'snapshot')
+    internal.session.history.cachedSubagentEntries.push('worker', 'agent', 'worker', [{ type: 'user', uuid: 'sub' }])
+    const agents = vi.spyOn(internal.session.history.cachedSubagentEntries, Symbol.iterator)
     const rows = manager.getChatEntries(1)
     expect(rows).toEqual(snapshot.entries)
     expect(rows.map(row => row.uuid)).toEqual(['new', 'permissions-reset:ledger'])
@@ -113,7 +113,7 @@ describe('Antigravity permission reset notice and hibernation heartbeat', () => 
     expect(resetNotices(beforeSave.manager)).toHaveLength(1)
 
     // Once session:created authenticates, onWorkspacePermission persists the migrated selection.
-    first.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'antigravity' })
+    first.internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'antigravity' })
     expect(savedMode).toBe('bypassPermissions')
     expect(savedSelection).toMatchObject({ workspace: 'bypassPermissions', origin: 'default' })
 
@@ -129,23 +129,23 @@ describe('Antigravity permission reset notice and hibernation heartbeat', () => 
 
   it('does not send mcp:executor-ready on heartbeat while hibernating', async () => {
     vi.useFakeTimers()
-    const { manager, internal, frames } = createManager('sleeping', { engine: 'antigravity' })
-    Object.defineProperty(manager, 'taskExecutor', {
+    const { internal, frames } = createManager('sleeping', { engine: 'antigravity' })
+    Object.defineProperty(internal.session.tools, 'tasks', {
       value: { id: async () => 'exec-1', reconcile: async () => {} },
       configurable: true,
     })
-    internal.dispatchMessage({ type: 'session:created', sessionId: 'sleeping' })
-    internal.mcpSessionId = 'sleeping'
-    internal.mcpTaskOwner = 'owner-1'
+    internal.session.dispatchMessage({ type: 'session:created', sessionId: 'sleeping' })
+    internal.session.tools.mcp.sessionId = 'sleeping'
+    internal.session.tools.mcp.owner = 'owner-1'
 
-    internal.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'asleep', isWorking: false })
+    internal.session.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'asleep', isWorking: false })
     frames.length = 0
-    internal.mcp.announce()
+    internal.session.tools.mcp.announce()
     await vi.advanceTimersByTimeAsync(0)
     expect(frames.some((m) => m.type === 'mcp:executor-ready')).toBe(false)
 
-    internal.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'awake', isWorking: false })
-    internal.mcp.announce()
+    internal.session.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'awake', isWorking: false })
+    internal.session.tools.mcp.announce()
     await vi.advanceTimersByTimeAsync(0)
     expect(frames.some((m) => m.type === 'mcp:executor-ready')).toBe(true)
   })

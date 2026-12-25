@@ -16,7 +16,7 @@ vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly Lo
 vi.mock('./conversation-sync', () => ({
   scheduleConversationSync: (ref: { id: string }) => holder.scheduled.push(ref.id),
 }))
-vi.mock('./session-codex', () => ({ codexBinding: () => holder.codexBinding }))
+vi.mock('./codex-bindings', () => ({ codexBinding: () => holder.codexBinding }))
 vi.mock('./engine-drivers', async () => {
   // Each engine's own recording, with the continuation under test.
   const { claudeModelSwitch } = await import('./claude-model-switch')
@@ -46,7 +46,8 @@ import type { PtySession } from '../types/pty'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/native-paths'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { seedUnifiedLog } from '../conversation/switched-log'
-import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
+import { readLogEntries, type LogItem } from '../conversation/log-read'
 
 let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}

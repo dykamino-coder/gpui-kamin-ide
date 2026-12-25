@@ -12,7 +12,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { ownsNativeTranscript } from './leave-conversation'
 import { sessionCliControl } from './session-cli-control'
-import { startSegmentPump } from '../conversation/conversation'
+import { startSegmentPump } from '../conversation/running-segment'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { conversationSubagentsDirs, segmentSubagentsDir } from '../conversation/segment-subagents'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
@@ -20,7 +20,7 @@ import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
 import { withBridgeNotices } from './restart-notice'
 import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } from './session-io'
-import { extractTranscriptTitle } from './session-title'
+import { recordTitle } from './title-author'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import { VERSION } from '../config'
@@ -130,9 +130,9 @@ function startJsonlWatcher(
   const history = session.continuedHistory ?? config.history
   session.continuedHistory = undefined
   // Watcher callbacks send via session.ws: a reattached client keeps receiving entries.
-  const publishTitle = (entry: JsonlEntry) => {
-    const detected = extractTranscriptTitle(restoreMessageFileEntry(entry, root()))
-    if (detected) publishSessionTitle(session, detected.title, detected.source)
+  const publishTitle = (entry: JsonlEntry, refused?: boolean) => {
+    const detected = recordTitle(session, restoreMessageFileEntry(entry, root()), refused)
+    if (detected && detected.source !== 'refused') publishSessionTitle(session, detected.title, detected.source)
     return detected?.source
   }
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
@@ -229,7 +229,7 @@ function startJsonlWatcher(
       session,
       conversationCostPublisher(session),
       pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
-      VERSION + '/3',
+      VERSION + '/4',
       publishTitle,
     )
   jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)

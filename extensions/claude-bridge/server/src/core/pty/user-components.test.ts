@@ -14,7 +14,7 @@ vi.mock('./user-config-snapshot', () => ({
 }))
 
 import { componentInvocation, expandComponentCommand, listComponentSkills, readComponent } from './user-components'
-import { withContextBlock, withLeadingContextBlock, withoutContextBlocks } from '../engine/handoff'
+import { withContextBlock, withLeadingContextBlock, withoutContextBlocks } from '../engine/context-block'
 import { portableTurns } from '../conversation/portable-turns'
 
 function expansionBlock(delivered: string): string {

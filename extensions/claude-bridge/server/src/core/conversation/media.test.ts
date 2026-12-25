@@ -9,7 +9,7 @@ import { mediaPage, saveMedia } from './media-sidecar'
 import { portableTurns } from './portable-turns'
 import { rememberAttachments } from './submission-attachments'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
-import type { LogItem } from './unified-log'
+import type { LogItem } from './log-read'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
 
 const dirs: string[] = []

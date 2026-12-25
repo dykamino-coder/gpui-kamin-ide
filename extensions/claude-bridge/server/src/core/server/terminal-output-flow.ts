@@ -8,7 +8,7 @@ export const OUTPUT_FLOW_HIGH = 512 * 1024
 export const OUTPUT_FLOW_LOW = 128 * 1024
 
 export interface OutputFlowPort {
-  /** Bytes the socket still holds. */
+  /** What has not left yet: bytes the socket still holds, output held back. */
   buffered(): number
   pause(): void
   resume(): void
@@ -59,7 +59,8 @@ export class OutputFlow {
     return Math.max(this.port.buffered(), this.reports ? this.sent - this.taken : 0)
   }
 
-  private settle(): void {
+  /** Pauses or resumes the CLI by what has not been taken now. */
+  settle(): void {
     const outstanding = this.outstanding()
     if (!this.paused && outstanding > OUTPUT_FLOW_HIGH) {
       this.paused = true

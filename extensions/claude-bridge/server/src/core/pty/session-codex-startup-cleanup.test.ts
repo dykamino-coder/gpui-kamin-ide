@@ -2,7 +2,8 @@ import { state, runtimeMod } from './session-codex-fixture.test-support'
 import { expect, it, vi } from 'vitest'
 import path from 'node:path'
 import { CodexAgentSession } from '../codex/codex-session'
-import { createCodexSession, CodexSessionBinding } from './session-codex'
+import { CodexSessionBinding } from './codex-session-binding'
+import { createCodexSession } from './session-codex'
 
 it('stops the thread and disposes its binding when registration throws', async () => {
   const stop = vi.spyOn(CodexAgentSession.prototype, 'stop')

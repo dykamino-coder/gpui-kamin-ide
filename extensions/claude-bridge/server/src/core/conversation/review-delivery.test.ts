@@ -5,12 +5,13 @@ import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { prepareSegmentDelivery, seedNative, syncNative } from './continuation'
+import { seedNative, syncNative } from './continuation'
+import { prepareSegmentDelivery } from './prepare-delivery'
 import type { ConversationSegment } from './manifest'
 import { nativeMedia } from './media'
 import { portableTurns } from './portable-turns'
-import type { LogItem } from './unified-log'
-import { withContextBlock, withoutContextBlocks } from '../engine/handoff'
+import type { LogItem } from './log-read'
+import { withContextBlock, withoutContextBlocks } from '../engine/context-block'
 
 const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']
 const pairs = engines.flatMap((from) => engines.map((to) => [from, to] as const))

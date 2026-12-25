@@ -14,7 +14,8 @@
 // run natively, as far as it can execute them (command and http handlers).
 import type { PtySession } from '../types/pty'
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
-import { basePayload, bridgeHooks, hookJsonOutput, isRecord, noticeHookFailure, runBridgeHook } from './bridge-hook-run'
+import { isRecord } from '../utils/is-record'
+import { basePayload, bridgeHooks, hookJsonOutput, noticeHookFailure, runBridgeHook } from './bridge-hook-run'
 import { listSession, registeredBy } from './registry'
 import { matcherAccepts } from './tool-names'
 import type { HookExecutionResult, RegisteredHook } from './types'

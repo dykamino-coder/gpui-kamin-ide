@@ -5,7 +5,7 @@
 import { disposeWarmShells } from './warm-shell'
 import { disposeShellSnapshot, getOrCreateSnapshot } from './shell-snapshot'
 import { ripgrepPath } from './ripgrep-path'
-import { listEnabledPluginBinDirs } from '../../plugin-helpers'
+import { listEnabledPluginBinDirs } from '../../plugins/enabled'
 import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
 import { disposeWarmSearch } from './warm-search'
 

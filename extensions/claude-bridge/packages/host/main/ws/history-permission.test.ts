@@ -12,7 +12,7 @@ vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './kaminide-tab'
 import { ConfigStore } from '../config/store'
 import { rememberPermission, savedChat, savedOpening } from '../config/saved-chat'
-import type { Tab } from '../tab-manager'
+import type { Tab } from '../tabs/tab'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
@@ -50,15 +50,14 @@ function chat(store: ConfigStore, conversationId?: string, filed?: string) {
   }
   const sent: Array<{ type: string; mode?: string }> = []
   const internal = connection as any
-  internal.announceExecutor = vi.fn()
-  internal.ws = { readyState: 1, bufferedAmount: 0, send: (frame: string) => sent.push(JSON.parse(frame)),
-    removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+  internal.session.link.adopt({ readyState: 1, bufferedAmount: 0, send: (frame: string) => sent.push(JSON.parse(frame)),
+    removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live' })
   return {
     connection,
-    frame: (frame: object) => internal.dispatchMessage({ sessionId: 'live', ...frame }),
+    frame: (frame: object) => internal.session.dispatchMessage({ sessionId: 'live', ...frame }),
     runs: (selected: string) =>
-      internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: 'live', available: MODES, selected }),
+      internal.session.dispatchMessage({ type: 'session:claude-permissions', sessionId: 'live', available: MODES, selected }),
     asked: () => sent.filter((frame) => frame.type === 'session:change-claude-permission-mode').map((frame) => frame.mode),
   }
 }

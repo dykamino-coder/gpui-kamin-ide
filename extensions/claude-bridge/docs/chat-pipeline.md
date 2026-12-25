@@ -18,7 +18,7 @@ All fixtures are synthetic. No text, id or timing comes from a real session.
 | 4 | Webview listeners | `webview/src/hooks/bridge-listeners/` | per-tab live flags, compaction clear |
 | 5 | Store | `webview/src/signals/jsonl.ts` | `jsonlEntriesByTab`, seen-uuid set, seen-ord set, structure version, refill debt, archived gate |
 | 6 | Render model | `components/jsonl-viewer/derived-cache.ts`, `utils.ts`, `compute-chain-uuids.ts`, `prepare-jsonl-entries.ts` | per (tab, segment, structure version) memo |
-| 7 | Drawable window + viewer | `render-window.ts`, `JsonlViewer.tsx`, `useChatScrollPin.ts` | `renderCap`, page cursor, `reachedStart`, vnode cache |
+| 7 | Drawable window + viewer | `render-window.ts`, `row-window.ts` (rows drawn), `useOlderPages.ts` (paging), `useShownChat.ts` (chat on the screen), `JsonlViewer.tsx`, `useChatScrollPin.ts` | number of drawn rows, page cursor, start of history, vnode cache |
 
 Every stage after (1) keeps its own copy or index of the transcript. Each
 historical defect of the "message missing / not drawn / empty chat with a
@@ -45,8 +45,10 @@ spinner" class is one of these copies diverging from (1) (§10).
   them; during a replay none goes by size. `requestJsonlReplay` from the webview never reaches the
   server: the host re-sends its newest 4 500 cached rows in 150-row IPC chunks,
   then status, tree and the cached streaming stub.
-- **Older pages.** `loadOlderPage(beforePos)` → server `readHistoryPage`
-  (≤200 records before `beforePos`; `nextPos` = oldest returned `_pos`); offline
+- **Older pages.** `loadOlderPage(beforePos)` → server `readChatPage`
+  (≤200 records before `beforePos`; `nextPos` = oldest returned `_pos`). It reads
+  on past the CLI's own records and leaves out what the chat left with /rewind;
+  offline
   it reads the mirror. The mirror only receives tagged rows; live rows are tagged,
   so it follows the live session (older servers: it lagged by the whole session).
 

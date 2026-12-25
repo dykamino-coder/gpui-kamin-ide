@@ -3,7 +3,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { initAccountingSchema } from './accounting-schema'
 import { initEngineCostSchema } from './engine-costs'
-import { initRollupSchema } from './rollup'
+import { initRollupSchema } from './rollup-schema'
 import { initSessionOwners } from './session-owners'
 import { debugLog, warnLog } from '../../logging'
 

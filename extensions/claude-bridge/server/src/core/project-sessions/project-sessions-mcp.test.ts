@@ -20,7 +20,7 @@ vi.mock('../pty/session-manager', () => ({
   getAllSessions: () => [...mocks.sessions.values()],
   sendMcpCall: mocks.sendMcpCall,
 }))
-vi.mock('../pty/session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('../pty/session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('../pty/session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => home, getDb: async () => db }))
@@ -313,7 +313,9 @@ describe('project session tools over MCP', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s reads omitted early text and tool results through the actual MCP route without a source turn',
     async (engine) => {
-      const { planSwitch, commitSwitch, nativeTranscriptPath } = await import('../conversation/conversation')
+      const { planSwitch } = await import('../conversation/switch-plan')
+      const { commitSwitch } = await import('../conversation/switch-commit')
+      const { nativeTranscriptPath } = await import('../conversation/native-paths')
       const nativeId = `11111111-2222-4333-8444-${String(['claude', 'codex', 'antigravity'].indexOf(engine)).padStart(12, '0')}`
       const settingsDir = seed(TOKEN, `bounded-source-${engine}`, nativeId, '')
       const early = `EARLY-SECRET-${engine}`

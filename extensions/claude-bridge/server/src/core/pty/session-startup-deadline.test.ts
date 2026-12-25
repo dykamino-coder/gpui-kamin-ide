@@ -37,11 +37,11 @@ it.each(Array.from({ length: 20 }, (_, i) => i + 1))(
 )
 
 it('cancellation returns a reservation while its sync lock is still blocked', async () => {
-  const { withUserSyncLock } = await import('../sync/lock')
+  const { withSyncSnapshotLock } = await import('../sync/lock')
   let unlock!: () => void
   let entered!: () => void
   const ready = new Promise<void>((resolve) => (entered = resolve))
-  const blocker = withUserSyncLock('blocked', () => {
+  const blocker = withSyncSnapshotLock('blocked', () => {
     entered()
     return new Promise<void>((resolve) => (unlock = resolve))
   })

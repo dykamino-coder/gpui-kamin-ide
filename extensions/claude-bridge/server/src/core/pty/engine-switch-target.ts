@@ -5,14 +5,10 @@ import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { warnLog } from '../logging'
-import {
-  type commitSwitch,
-  deliverOpened,
-  discardSeeded,
-  type planSwitch,
-  publishHistoryBoundary,
-  refreshSwitchContext,
-} from '../conversation/conversation'
+import type { commitSwitch } from '../conversation/switch-commit'
+import { deliverOpened } from '../conversation/switch-delivery'
+import { discardSeeded } from '../conversation/switch-seed'
+import { type planSwitch, publishHistoryBoundary, refreshSwitchContext } from '../conversation/switch-plan'
 import { saveManifest } from '../conversation/manifest'
 import { sessionClosing } from '../hooks/session-end'
 import type { EngineDriver } from './engine-driver'

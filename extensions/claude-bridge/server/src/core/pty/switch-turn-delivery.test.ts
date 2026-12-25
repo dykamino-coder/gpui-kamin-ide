@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { EngineDriver } from './engine-driver'
 import { forgetSwitchTurn, observeSwitchTurn, settleSwitchTurn } from './switch-turn'
-import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
+import { readLogEntries } from '../conversation/log-read'
 
 const dirs: string[] = []
 afterEach(() => {

@@ -7,18 +7,13 @@ import type { PtySession } from '../types/pty'
 import { infoLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { NativeDeliveryTimings } from '../conversation/continuation'
-import {
-  commitSwitch,
-  deliverOpened,
-  deliverSwitchTail,
-  discardSeeded,
-  engineEffortIn,
-  planSwitch,
-  resumeLostInPlan,
-  startSegmentPump,
-  stageSwitchLog,
-  switchTailHasTurns,
-} from '../conversation/conversation'
+import { commitSwitch, stageSwitchLog } from '../conversation/switch-commit'
+import { deliverOpened } from '../conversation/switch-delivery'
+import { deliverSwitchTail, switchTailHasTurns } from '../conversation/switch-tail'
+import { discardSeeded } from '../conversation/switch-seed'
+import { engineEffortIn, startSegmentPump } from '../conversation/running-segment'
+import { planSwitch } from '../conversation/switch-plan'
+import { resumeLostInPlan } from '../conversation/switch-resume'
 import { activeSegment, type ConversationManifest } from '../conversation/manifest'
 import { withWorkspaceAttachments } from './conversation-media'
 import { nativeStoreFree } from './conversation-sync'

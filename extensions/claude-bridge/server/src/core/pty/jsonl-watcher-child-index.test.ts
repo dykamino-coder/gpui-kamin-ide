@@ -3,6 +3,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import type { SegmentIndex } from './segment-index'
 
@@ -69,7 +70,7 @@ it('after an engine switch keeps every segment’s children, each with the model
     { mode: 'paged' },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file, slugDir: dir })
+  Object.assign(partsOf(w).at, { filePath: file, slugDir: dir })
   // The running engine (after the switch) is Codex; the index covers all three segments.
   w.subagentsDirOf = () => running
   w.childDirsOf = () => [agy, claude, running]
@@ -130,7 +131,7 @@ it('sends every child at any depth with the segment index, with no child reader 
     { mode: 'paged' },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file, slugDir: dir })
+  Object.assign(partsOf(w).at, { filePath: file, slugDir: dir })
   w.replayAll({ mode: 'paged' })
   const children = () =>
     statuses

@@ -5,13 +5,23 @@ import { isAgentEngineId } from '../engine/engines'
 import { errorLog } from '../logging'
 import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 import { switchConversationIdentity } from './session-conversation-identity'
 import { sendToClient } from './session-io'
 import { getSession, submitText, switchSessionEngine } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
+import { publishAttachedState } from './session-ws-ready'
 import { publishSubmission, registerSubmission, submissionContext } from './submission-receipts'
+
+/** An engine switch the chat's end (or another start) overtook. */
+const SWITCH_SUPERSEDED = 'The agent switch was stopped: the chat ended or restarted meanwhile'
+/** A queued message the leaving CLI had taken but not confirmed when the chat
+ *  moved to the other engine: it is not sent on, the user decides. */
+const SWITCH_RETURNED_WARNING =
+  'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
+  'Check the chat before you send it again.'
+
 export async function handleSessionSwitchEngine(
   ctx: SocketContext,
   msg: SocketMessage<'session:switch-engine'>,
@@ -75,7 +85,7 @@ export async function handleSessionSwitchEngine(
     )
     if (!ctx.ownsStartup(operation)) {
       ctx.releaseLateSession(next, operation)
-      refuse(ctx.SWITCH_SUPERSEDED)
+      refuse(SWITCH_SUPERSEDED)
       return
     }
     ctx.sessionWsMap.delete(oldSessionId)
@@ -104,7 +114,7 @@ export async function handleSessionSwitchEngine(
       isWorking: false,
       waiting: false,
     })
-    ctx.publishAttachedState(next)
+    publishAttachedState(next)
     next.agentInput?.replay?.()
     // The leaving CLI's queue, after the client knows the new session
     // and before the gate lets later prompts through (their order).
@@ -119,7 +129,7 @@ export async function handleSessionSwitchEngine(
         state: 'cancelled',
         rejected: true,
         cancelable: false,
-        warning: ctx.SWITCH_RETURNED_WARNING,
+        warning: SWITCH_RETURNED_WARNING,
         createdAt: item.createdAt,
       })
     for (const item of carried.moved) submitText(next.id, item.text, item.id)
@@ -127,7 +137,7 @@ export async function handleSessionSwitchEngine(
   } catch (err) {
     // Superseded (the chat ended meanwhile): its new owner is not ours to touch.
     if (operation && !ctx.ownsStartup(operation)) {
-      refuse(ctx.SWITCH_SUPERSEDED)
+      refuse(SWITCH_SUPERSEDED)
       return
     }
     const errMsg = err instanceof Error ? err.message : String(err)

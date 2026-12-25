@@ -4,16 +4,12 @@
 
 import fs from 'node:fs'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import { engineLabel } from '../conversation/conversation'
-import {
-  nativeSerialized,
-  syncNative,
-  type ConversationContinuation,
-  type NativeSession,
-} from '../conversation/continuation'
+import { engineLabel } from '../conversation/engine-label'
+import { syncNative, type ConversationContinuation, type NativeSession } from '../conversation/continuation'
+import { nativeSerialized } from '../conversation/write-queue'
 import type { ConversationSegment } from '../conversation/manifest'
 import { buildSwitchEntry, type SwitchMarkerEntry } from '../conversation/switch-record'
-import type { LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/log-read'
 import type { PtySession } from '../types/pty'
 
 export interface SwitchContext {

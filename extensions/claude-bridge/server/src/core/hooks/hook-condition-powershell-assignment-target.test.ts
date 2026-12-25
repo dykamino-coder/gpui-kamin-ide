@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 // Sampled against native Windows CLI 2.1.322 with an isolated local API.
 describe('PowerShell conditions with typed and member assignment targets', () => {

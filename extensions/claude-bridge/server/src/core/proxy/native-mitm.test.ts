@@ -191,7 +191,8 @@ it('mitm-no-drain aborts a 20 MiB SSE response at the 16 MiB cap without throttl
 })
 
 it('serializes concurrent configuration swaps without waiting for old pool drain', async () => {
-  const { startNativeMitm, resetExtraTrustRoots } = await import('./native-mitm')
+  const { startNativeMitm } = await import('./native-mitm')
+  const { resetExtraTrustRoots } = await import('./upstream-pool')
   const opts = { ptySessionId: 'config', onEntryUpdate: vi.fn() }
   await startNativeMitm(opts)
   const first = mocks.build.mock.results[0]!.value
@@ -300,7 +301,8 @@ it.each(['text/event-stream', 'application/json'])(
 it.each(['text/event-stream', 'application/json'])(
   'ignores a late old %s stream reset after CA replacement',
   async (contentType) => {
-    const { startNativeMitm, resetExtraTrustRoots } = await import('./native-mitm')
+    const { startNativeMitm } = await import('./native-mitm')
+    const { resetExtraTrustRoots } = await import('./upstream-pool')
     const opts = { ptySessionId: 'old-stream', onEntryUpdate: vi.fn() }
     await startNativeMitm(opts)
     let controller!: ReadableStreamDefaultController<Uint8Array>
@@ -440,7 +442,8 @@ it('aborts and logs an oversized chunk explicitly without recycling the pool', a
 })
 
 it('a late interrupted old response cannot retire the replacement pool', async () => {
-  const { startNativeMitm, resetExtraTrustRoots } = await import('./native-mitm')
+  const { startNativeMitm } = await import('./native-mitm')
+  const { resetExtraTrustRoots } = await import('./upstream-pool')
   const opts = { ptySessionId: 'old-interrupt', onEntryUpdate: vi.fn() }
   await startNativeMitm(opts)
   mocks.fetch.mockResolvedValue(

@@ -39,7 +39,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   for (const m of managers.splice(0)) {
-    const mirror = (m as any).history.mirror
+    const mirror = (m as any).session.history.mirror
     m.disconnect({ endSession: true })
     await mirror?.queue
     await mirror?.close()
@@ -54,9 +54,9 @@ function reattached() {
     { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', A)
   managers.push(m)
   const internal = m as any
-  internal.ws = { readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'live', reattached: true })
-  internal.dispatchMessage({ type: 'session:conversation-id', ...stamp })
+  internal.session.link.adopt({ readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live', reattached: true })
+  internal.session.dispatchMessage({ type: 'session:conversation-id', ...stamp })
   return { m, internal }
 }
 
@@ -74,22 +74,22 @@ it('five simultaneous views read and parse one tail, then release it', async () 
 it('never consults a replacement mirror after reading the old cursor', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const first = internal.history.mirror
+  const first = internal.session.history.mirror
   const to = vi.fn()
   const replay = m.replayFromMirror(200, to)
   const replacement = { readTail: vi.fn(async () => [chat('other', 0)]) }
-  internal.history.mirror = replacement
+  internal.session.history.mirror = replacement
   try {
     expect(await replay).toBe(0)
     expect(replacement.readTail).not.toHaveBeenCalled()
     expect(to).not.toHaveBeenCalled()
-  } finally { internal.history.mirror = first }
+  } finally { internal.session.history.mirror = first }
 })
 
 it('drops both paint and delivery history if the mirror changes during a read', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const first = internal.history.mirror
+  const first = internal.session.history.mirror
   const to = vi.fn()
   let finish!: (rows: unknown[]) => void
   const pending = new Promise<unknown[]>(resolve => { finish = resolve })
@@ -98,19 +98,19 @@ it('drops both paint and delivery history if the mirror changes during a read', 
   const delivery = m.readMirrorTail(200)
   await Promise.resolve()
   expect(first.readTail).toHaveBeenCalledTimes(2)
-  internal.history.mirror = null
+  internal.session.history.mirror = null
   try {
     finish([chat('stale', 0)])
     expect(await paint).toBe(0)
     expect(await delivery).toEqual([])
     expect(to).not.toHaveBeenCalled()
-  } finally { internal.history.mirror = first }
+  } finally { internal.session.history.mirror = first }
 })
 
 it('separates filters, limits and writes and retries a rejected scan', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const mirror = internal.history.mirror
+  const mirror = internal.session.history.mirror
   const keep = vi.fn(() => true)
   const read = (n = 4) => mirror.readTail(n, keep)
   const [all, last, none] = await Promise.all([read(), read(1), mirror.readTail(4, () => false)])
@@ -131,7 +131,7 @@ it('separates filters, limits and writes and retries a rejected scan', async () 
 it('discards an old tail if compaction resets the file during the scan', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const mirror = internal.history.mirror
+  const mirror = internal.session.history.mirror
   const pending = mirror.readTail(4, () => true)
   await mirror.reset()
   expect(await pending).toEqual([])
@@ -151,8 +151,8 @@ async function reload(m: ConnectionManager): Promise<string[]> {
 
 it('a reload after a delta of bookkeeping rows paints the chat from its local copy', async () => {
   const { m, internal } = reattached()
-  internal.dispatchMessage({ type: 'jsonl:entries', entries: [{ type: 'cost-state', uuid: 'c1', _pos: 400, _posEnd: 480 }], ...stamp })
-  internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 480, ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [{ type: 'cost-state', uuid: 'c1', _pos: 400, _posEnd: 480 }], ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 480, ...stamp })
   expect(await reload(m)).toEqual(['u1', 'a1', 'u2', 'a2'])
 })
 
@@ -165,19 +165,19 @@ it('counts chat rows before trimming a persisted bookkeeping tail and restores i
     { type: 'cost-state', uuid: 'cost', _pos: 600, _posEnd: 700 },
   ]
   await m.getMirrorCursor()
-  await internal.history.mirror.append(rows, 'head')
+  await internal.session.history.mirror.append(rows, 'head')
   const sent: string[] = []
   await m.replayFromMirror(2, (_, _tab, entries) => {
     for (const row of entries as { uuid: string }[]) sent.push(row.uuid)
   })
   expect(sent).toEqual(['a3', 'u4'])
-  expect(internal.mcpCallCtx().todos.json).toContain('from disk')
+  expect(internal.session.tools.callContext().todos.json).toContain('from disk')
 })
 
 it('new chat rows after the local copy come on top of it, not instead of it', async () => {
   const { m, internal } = reattached()
-  internal.dispatchMessage({ type: 'jsonl:entries', entries: [chat('u3', 400)], ...stamp })
-  internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 500, ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [chat('u3', 400)], ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 500, ...stamp })
   const sent = await reload(m)
   expect(sent.slice(0, 4)).toEqual(['u1', 'a1', 'u2', 'a2'])
   expect(sent).toContain('u3')
@@ -185,7 +185,7 @@ it('new chat rows after the local copy come on top of it, not instead of it', as
 
 it('memory that already reaches back into the local copy is the replay; the copy is not painted again', async () => {
   const { m, internal } = reattached()
-  internal.dispatchMessage({ type: 'jsonl:entries', entries: [chat('u2', 200), chat('a2', 300), chat('u3', 400)], ...stamp })
-  internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 500, ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [chat('u2', 200), chat('a2', 300), chat('u3', 400)], ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 500, ...stamp })
   expect(await m.replayFromMirror(undefined, () => {})).toBe(0)
 })

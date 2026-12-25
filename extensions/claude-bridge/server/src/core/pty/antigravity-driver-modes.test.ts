@@ -26,7 +26,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
         '--add-dir',
         '/fake/extra',
       ])
-      const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
+      const { AGY_PERMISSION_MODES } = await import('./antigravity-launch-modes')
       expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
       const { publishClaudePermissions } = await import('./claude-permissions')
       publishClaudePermissions(cli.session)
@@ -112,7 +112,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
         .filter((m) => m.type === 'session:title')
         .map((m) => m.title),
     ).toEqual(['', 'Title B'])
-    const { nativeTranscriptPath } = await import('../conversation/conversation')
+    const { nativeTranscriptPath } = await import('../conversation/native-paths')
     const projected = nativeTranscriptPath({ settingsDir: cli.session.settingsDir, nativeId: next })!
     expect(
       rows(projected)

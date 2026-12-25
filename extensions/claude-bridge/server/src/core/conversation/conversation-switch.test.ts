@@ -15,25 +15,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
-import {
-  archiveConversation,
-  commitSwitch,
-  deliverOpened,
-  ensureSegmentTranscript,
-  noteSegmentModel,
-  planSwitch,
-  refreshSwitchContext,
-  retryNativeDelivery,
-  restartSegmentFresh,
-  slugDirOf,
-  startSegmentPump,
-  takeTurnContext,
-  unifiedLogPath,
-} from './conversation'
+import { archiveConversation, ensureSegmentTranscript, restartSegmentFresh } from './segment-restore'
+import { commitSwitch } from './switch-commit'
+import { deliverOpened } from './switch-delivery'
+import { noteSegmentModel, startSegmentPump } from './running-segment'
+import { planSwitch, refreshSwitchContext } from './switch-plan'
+import { retryNativeDelivery } from './switch-tail'
+import { slugDirOf } from './native-paths'
+import { takeTurnContext } from './turn-context'
+import { unifiedLogPath } from './conversation-ref'
 import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from './manifest'
 import { conversationSubagentsDirs, segmentSubagentsDir } from './segment-subagents'
-import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
-import { foreignTo } from './continuation'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, wholeLinesEnd } from './log-read'
+import { foreignTo } from './native-segments'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'

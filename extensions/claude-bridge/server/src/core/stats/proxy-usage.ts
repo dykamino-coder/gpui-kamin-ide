@@ -2,7 +2,8 @@
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { getDb } from './database/lifecycle'
 import { writeTransaction } from './database/transaction'
-import { markProxyDirtySql, scheduleRollupDrain } from './database/rollup'
+import { scheduleRollupDrain } from './database/rollup'
+import { markProxyDirtySql } from './database/rollup-window'
 
 type UsageEntry = Pick<SynthAssistantEntry, 'timestamp' | 'isSidechain'> & {
   message: Pick<SynthAssistantEntry['message'], 'id' | 'model' | 'usage'>

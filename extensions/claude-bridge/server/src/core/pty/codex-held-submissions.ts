@@ -8,7 +8,7 @@
 import { publishSubmission } from './submission-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { RETURNED_BY_ESCAPE } from './cli-submissions'
-import { SESSION_ENDED, type CarriedSubmission } from './cli-submission-state'
+import { SESSION_ENDED, type CarriedSubmission, type PrepareSubmission } from './cli-submission-state'
 import { CodexSteers } from './codex-steered-submissions'
 import type { PtySession } from '../types/pty'
 import { deferUntilConfigured } from './session-configuration-gate'
@@ -31,7 +31,10 @@ export interface HeldSubmission {
   id: string
   text: string
   userText: string
+  /** Builds what the model gets, with the history the chat still owes it. */
+  prepare?: PrepareSubmission
   accepted?: () => void
+  released?: () => void
   createdAt: number
   /** Delivered into the running turn. */
   cutIn?: boolean
@@ -41,6 +44,23 @@ export interface HeldSubmission {
   interrupting?: boolean
   /** The latest press: an earlier one's outcome says nothing about it. */
   interruptAttempt?: number
+}
+
+/** The text as it goes now. Not built while the message waits: another one may
+ *  be cancelled or go first, and the history belongs to the one that goes. */
+export function prepareHeld(item: HeldSubmission): string {
+  const prepared = item.prepare?.()
+  item.accepted = prepared?.accepted
+  item.released = prepared?.released
+  return prepared?.text ?? item.text
+}
+
+/** What the text carried was taken with it, or is free for the next message. */
+export function settleHeld(item: HeldSubmission, taken: boolean): void {
+  const { accepted, released } = item
+  item.accepted = item.released = undefined
+  if (taken) accepted?.()
+  else released?.()
 }
 
 export class CodexHeldSubmissions {

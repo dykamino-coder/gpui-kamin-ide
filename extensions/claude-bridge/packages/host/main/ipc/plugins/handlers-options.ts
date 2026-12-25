@@ -7,7 +7,7 @@ import { readJsonObject, writeJsonAtomic } from '../../json-settings'
 import { installedPluginDir } from '../../plugins/installed'
 import { readPluginJson } from '../../plugins/json-file'
 import os from 'os'
-import { readEffectivePluginManifest } from '../../plugin-helpers'
+import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
   if (value === undefined || value === null || value === '') return

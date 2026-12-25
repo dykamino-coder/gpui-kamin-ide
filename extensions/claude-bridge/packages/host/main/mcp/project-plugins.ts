@@ -3,7 +3,7 @@
 // off in the project's settings (listEnabledInstalledPlugins).
 import path from 'node:path'
 import type { ExternalMcpServerConfig } from '../../shared/types'
-import { listEnabledInstalledPlugins } from '../plugin-helpers'
+import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { discoverPluginConfigs } from './discovery'
 import { discoverProjectScopes, type ProjectScopes } from './project-scope'
 

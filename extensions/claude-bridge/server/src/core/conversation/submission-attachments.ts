@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { withoutPasteWrapper } from '@kamin/bridge-submissions'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const directory = (owner: string) => path.join(process.cwd(), 'data', 'submission-attachments', digest(owner))

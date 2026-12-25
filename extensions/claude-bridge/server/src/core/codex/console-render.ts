@@ -10,7 +10,7 @@
 
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { plainText, preview, toolName, inputPreview, outputText } from './console-preview'
-import { withoutContextBlocks } from '../engine/handoff'
+import { withoutContextBlocks } from '../engine/context-block'
 
 export { plainText } from './console-preview'
 

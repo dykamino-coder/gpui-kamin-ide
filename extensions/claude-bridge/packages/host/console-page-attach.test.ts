@@ -26,7 +26,7 @@ afterEach(() => { for (const chat of chats.splice(0)) chat.disconnect({ endSessi
 /** A chat whose server keeps its console, and the host its pages attach to. */
 function setup(protocol: object = { consoleReplay: 1 }) {
   const { host: bridge, attach } = pageHostOf({ tabs: {
-    forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null),
+    acts: { forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null) },
     getConnection: (id: string) => id === 'tab' ? chat : undefined,
     tabListSnapshot: () => ({ tabs: [{ id: 'tab' }], revision: 1 }),
   } })
@@ -37,7 +37,7 @@ function setup(protocol: object = { consoleReplay: 1 }) {
   chats.push(chat)
   registerConsoleIpc(() => bridge.getTabManager())
 
-  const internal = chat as any
+  const internal = (chat as any).session
   let ring = '', count = 0
   const requests: string[] = []
   const server = {
@@ -59,7 +59,7 @@ function setup(protocol: object = { consoleReplay: 1 }) {
       server.answers.push(() => internal.dispatchMessage({ type: 'session:output', data, screen: 'asked' }))
     },
   }
-  internal.ws = socket
+  internal.link.adopt(socket)
   internal.dispatchMessage({ type: 'session:created', sessionId: 'live', ...protocol })
 
   /** One document of the Console panel: it asks for the console as it mounts it. */
@@ -186,7 +186,7 @@ it('the console a new connection brings goes to every page', async () => {
   server.answers.shift()!()
   server.print('old')
   await settle()
-  ;(chat as any).dispatchMessage({ type: 'session:output', data: 'old and new', screen: 'reconnect' })
+  ;(chat as any).session.dispatchMessage({ type: 'session:output', data: 'old and new', screen: 'reconnect' })
   await settle()
   expect([first.shown.text, second.shown.text]).toEqual(['old and new', 'old and new'])
 })

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { ActivityStrip } from '../chat-header/ActivityStrip'
 import { EmptyState } from '../ui/EmptyState'
+import { isAssistantRow } from './assistant-runs'
 import { noteChatWindow } from './chat-window-diag'
 import type { RenderModel } from './derived-cache'
 import type { useHistoryProjection } from './history-projection'
@@ -53,9 +54,7 @@ export function chatRows(opts: {
   const win = prepareChatWindow(opts.cache, displayedEntries, viewport, opts.ver, model.toolResults, opts.working)
   const prepared = win.drawn.map(({ index, value }) => {
     const e = displayedEntries[index]!
-    // tool_group renders as an assistant-styled card, so treat it the
-    // same for the merge-chain logic below.
-    return { index, entry: e, rendered: value, isAssistant: e.type === 'assistant' || e.type === 'tool_group' }
+    return { index, entry: e, rendered: value, isAssistant: isAssistantRow(e) }
   })
   noteChatWindow({
     storeRows: opts.held,

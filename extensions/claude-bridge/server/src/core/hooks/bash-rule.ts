@@ -4,7 +4,8 @@
 // `$(...)`, backticks and variables are such a command for a rule that says more
 // than a command's name (`git push *`). A rule that is only a name (`rm *`) looks
 // inside them instead: `echo $(rm a)` runs, `echo $(date)` does not.
-import { legacyPrefix, simpleShellCommands, wildcardMatches } from './rule-matchers'
+import { simpleShellCommands } from './bash-commands'
+import { legacyPrefix, wildcardMatches } from './wildcard-rule'
 
 /** Stands in a command for text that is known only when the shell runs it. */
 const UNKNOWN = '\u0001'

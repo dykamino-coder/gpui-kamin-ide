@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexHost } from './codex-host'
-import { CodexAgentSession, COMPLETED_TURNS_KEPT } from './codex-session'
+import { COMPLETED_TURNS_KEPT } from './active-turn'
+import { CodexAgentSession } from './codex-session'
 import { bridgeMcpThreadConfig } from './config-toml'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
 
@@ -272,7 +273,7 @@ describe('CodexAgentSession', () => {
       proc.notify('turn/completed', { threadId: 't1', turn: { id: `u${i}`, status: 'completed' } })
     }
     await flush()
-    expect((session as unknown as { completed: Set<string> }).completed.size).toBe(COMPLETED_TURNS_KEPT)
+    expect((session as unknown as { turn: { completed: Set<string> } }).turn.completed.size).toBe(COMPLETED_TURNS_KEPT)
 
     // What can still arrive late names a recent turn: it does not start again.
     for (const late of [total - 1, total - COMPLETED_TURNS_KEPT]) {
@@ -397,6 +398,22 @@ describe('CodexAgentSession', () => {
     expect(session.running).toBe(false)
     await session.send('next')
     expect(proc.requests('turn/start')[1]).not.toHaveProperty('model') // the switch applied once
+  })
+
+  it('sends a model picked while a turn request was under way with the next turn', async () => {
+    let ctx!: Awaited<ReturnType<typeof started>>
+    let turns = 0
+    ctx = await started({
+      'turn/start': () => {
+        if (++turns === 1) void ctx.session.setModel('gpt-6-sol')
+        return { turn: { id: `m${turns}`, status: 'completed', error: null } }
+      },
+    })
+    await ctx.session.send('first')
+    await ctx.session.send('second')
+    const starts = ctx.proc.requests('turn/start')
+    expect(starts[0]).not.toHaveProperty('model')
+    expect(starts[1]).toHaveProperty('model', 'gpt-6-sol')
   })
 
   it('distinguishes an omitted effort from a rejected turn request', async () => {

@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SegmentPump, type PumpPosition } from './segment-pump'
+import type { PumpPosition } from './pump-options'
+import { SegmentPump } from './segment-pump'
 import { UnifiedLog } from './unified-log'
 
 vi.mock('../logging', () => ({ warnLog: vi.fn(), infoLog: vi.fn(), debugLog: vi.fn(), errorLog: vi.fn() }))

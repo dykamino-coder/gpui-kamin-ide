@@ -109,11 +109,6 @@
       "count": 1
     }
   },
-  "src/core/conversation/conversation.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/conversation/media.test.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -140,11 +135,6 @@
     }
   },
   "src/core/engine/account-snapshot.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/core/engine/transcript-digest.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
@@ -207,11 +197,6 @@
       "count": 2
     }
   },
-  "src/core/proxy/native-mitm.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/proxy/streaming-settings.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -227,11 +212,6 @@
       "count": 2
     }
   },
-  "src/core/pty/antigravity-launch.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/pty/antigravity-projection-tools.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
@@ -245,14 +225,6 @@
   "src/core/pty/claude-journal.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 8
-    }
-  },
-  "src/core/pty/claude-launch.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 8
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/core/pty/claude-mode-switch.recorded.test.ts": {
@@ -382,7 +354,7 @@
   },
   "src/core/pty/fake-cli-harness.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     }
   },
   "src/core/pty/fake-cli-transport.test.ts": {
@@ -407,7 +379,7 @@
   },
   "src/core/pty/jsonl-watcher-rewrite.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "src/core/pty/launch-phase.test.ts": {
@@ -418,11 +390,6 @@
   "src/core/pty/local-command-responses.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
-    }
-  },
-  "src/core/pty/mcp-http-handler.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/core/pty/mcp-result-size.test.ts": {
@@ -448,11 +415,6 @@
   "src/core/pty/mcp-task-store.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 16
-    }
-  },
-  "src/core/pty/mcp-task-store.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/core/pty/permission-modes.test.ts": {
@@ -685,9 +647,6 @@
     }
   },
   "src/core/pty/session-ws.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }

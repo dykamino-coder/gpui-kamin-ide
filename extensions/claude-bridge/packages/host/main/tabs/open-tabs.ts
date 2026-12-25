@@ -1,0 +1,87 @@
+// The open tabs, which of them is shown, and what the views are told of both.
+import type { BrowserWindow } from '@kaminide/host-compat'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { TabInfo } from '../../shared/types'
+import { hostGeneration } from '../host-generation'
+import { tabInfo, type Tab } from './tab'
+
+export class OpenTabs {
+  readonly byId = new Map<string, Tab>()
+  activeId: string | null = null
+  // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
+  // was emitted; the webview keeps the highest it has seen and rejects any lower
+  // one. Without it a late switch to a session the user had already left could
+  // win across the fork-IPC boundary and render the wrong conversation. Assigned
+  // here because the extension consumes host activeChange events in order, so seq
+  // order == intent order regardless of how the IPC frames race downstream.
+  private switchSeq = 0
+  private readonly generation = hostGeneration()
+  /** Numbers every list a view is sent: a view takes the newest one, whether
+   *  it came as a change event or as the snapshot it asked for. */
+  private listRevision = 0
+  // The highest "#n" label given or restored. Labels count across folders: the
+  // native session strip lists every open chat, and per-folder numbers showed
+  // two "#1".
+  private labelCounter = 0
+  private readonly listeners = new Set<() => void>()
+
+  constructor(readonly window: BrowserWindow) {}
+
+  onDidChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private announce(): void {
+    for (const listener of this.listeners) listener()
+  }
+
+  /** A label no open tab has: the restored one while free, else the next "#n". */
+  labelFor(restored?: string): string {
+    const taken = new Set([...this.byId.values()].map((tab) => tab.label))
+    const numbered = restored?.match(/^#(\d+)$/)
+    if (numbered) this.labelCounter = Math.max(this.labelCounter, Number(numbered[1]))
+    if (restored && !taken.has(restored)) return restored
+    let label: string
+    do label = `#${++this.labelCounter}`
+    while (taken.has(label))
+    return label
+  }
+
+  /** The tab becomes the one whose transcript is drawn. */
+  show(tab: Tab): void {
+    const previous = this.activeId
+    if (previous && previous !== tab.id) this.byId.get(previous)?.connection.setRendererMuted(true)
+    this.activeId = tab.id
+    tab.connection.setRendererMuted(false)
+  }
+
+  /** The last switch every view has been told, to repeat it to a view that
+   *  missed it (same sequence number: nothing switches again). */
+  lastSwitch(): { tabId: string | null; seq: number; generation: number } {
+    return { tabId: this.activeId, seq: this.switchSeq, generation: this.generation }
+  }
+
+  tellSwitched(tabId: string | null): void {
+    emitPageEvent(this.window.webContents, 'tab:switched', tabId, ++this.switchSeq, this.generation)
+    this.announce()
+  }
+
+  list(): TabInfo[] {
+    return Array.from(this.byId.values(), tabInfo)
+  }
+
+  /** The whole list with its revision (tab:list-snapshot). */
+  snapshot(): { revision: number; tabs: TabInfo[] } {
+    return { revision: this.listRevision, tabs: this.list() }
+  }
+
+  tellListChanged(): void {
+    this.announce()
+    this.listRevision++
+    if (this.window.isDestroyed()) return
+    emitPageEvent(this.window.webContents, 'tab:list-changed', this.list(), this.listRevision)
+  }
+}

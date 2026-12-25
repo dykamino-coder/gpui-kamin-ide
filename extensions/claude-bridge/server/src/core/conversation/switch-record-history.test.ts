@@ -11,12 +11,14 @@ vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly Lo
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { wire } from '../../../test-support/native-format-map/protobuf'
-import { digestOf, handoffFromLog, resetDigestsForTests } from '../engine/transcript-digest'
+import { handoffFromLog } from '../engine/digest-handoff'
+import { digestOf, resetDigestsForTests } from '../engine/transcript-digest'
 import { claudeRecords } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { resetManifestCacheForTests } from './manifest'
-import { UnifiedLog, readLogEntries, type LogItem } from './unified-log'
+import { UnifiedLog } from './unified-log'
+import { readLogEntries, type LogItem } from './log-read'
 
 let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}

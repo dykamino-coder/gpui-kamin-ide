@@ -1,4 +1,4 @@
-import { DIGEST_STRIDE, type Digest } from '../engine/transcript-digest'
+import { DIGEST_STRIDE, type Digest } from '../engine/digest-records'
 
 const MAP_FIRST_REQUESTS = 20
 const MAP_LAST_REQUESTS = 40

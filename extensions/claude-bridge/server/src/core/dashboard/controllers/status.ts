@@ -15,7 +15,8 @@ import { getSystemStats, startSystemStatsSampler } from '../system-stats'
 import { authKind, denyApiToken } from '../authz'
 import { chatDiskSampler, measureChatDisk } from '../chat-disk'
 import { SESSIONS_BASE } from '../../pty/session-paths'
-import { codexRuntime, codexStatus, type CodexRuntime } from '../../codex/codex-runtime'
+import { codexStatus } from '../../codex/availability'
+import { codexRuntime, type CodexRuntime } from '../../codex/codex-runtime'
 
 export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = codexRuntime): void {
   const chatDisk = chatDiskSampler(async () => {

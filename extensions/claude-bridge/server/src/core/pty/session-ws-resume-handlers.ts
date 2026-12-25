@@ -12,7 +12,7 @@ import type { SessionConfig } from '../types/pty'
 import { EngineConfigurationError } from './engine-driver'
 import { normalizeHostDeclaration } from './host-declaration'
 import { SessionAdmissionError } from './session-admission'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 import { conversationIdentityStamp } from './session-conversation-identity'
 import { sendConfigurationError } from './session-error'
 import { INPUT_BUDGET } from './session-input-budget'
@@ -23,6 +23,7 @@ import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
+import { publishAttachedState, thinkingDisplayChoice, untilChatTakesInput } from './session-ws-ready'
 import { reuseResumedSession } from './session-ws-resume-reuse'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
 import { openAsleep } from './session-ws-asleep-opening'
@@ -101,7 +102,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         ...(resumeEngine ? { engine: resumeEngine } : {}),
         // The CLI is respawned, so it gets the prompt too, as a new session does.
         basePrompt: msg.basePrompt,
-        ...ctx.thinkingDisplayChoice(msg.thinkingDisplay),
+        ...thinkingDisplayChoice(msg.thinkingDisplay),
         transcriptMirrorDir: msg.transcriptMirrorDir,
         host: normalizeHostDeclaration(msg.host),
         bearerHash,
@@ -158,7 +159,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       // Messages that waited for the start go once the CLI takes input.
       if (openGate) {
         try {
-          await ctx.untilInputReady(session, ctx.WAKE_INPUT_READY_MS, operation.signal)
+          await untilChatTakesInput(session, operation.signal)
         } catch (error) {
           ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`
           ctx.returnHeldForStart(ctx.startLost)
@@ -169,7 +170,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         }
       }
 
-      ctx.publishAttachedState(session, true)
+      publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)
       // Fresh sessions have no JSONL until the first message. Complete
       // the empty replay now so the client can accept that message.

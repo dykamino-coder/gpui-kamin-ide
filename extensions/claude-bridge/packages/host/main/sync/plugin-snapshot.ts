@@ -5,13 +5,10 @@ import os from 'os'
 import path from 'path'
 import { bridgeStatePath } from '../bridge-state'
 import type { SyncPluginData } from '../../shared/sync-types'
-import {
-  listEnabledInstalledPlugins,
-  pluginSkillRefs,
-  readEffectivePluginManifest,
-  substituteUserConfig,
-} from '../plugin-helpers'
-import { buildMonitorTriggerHooks } from '../plugin-monitors'
+import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
+import { listEnabledInstalledPlugins } from '../plugins/enabled'
+import { substituteUserConfig } from '../plugins/options'
+import { buildMonitorTriggerHooks } from '../plugins/monitors/declarations'
 import { collectPluginModuleTree } from './plugin-modules'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText, skippedComponent } from './component-resources'

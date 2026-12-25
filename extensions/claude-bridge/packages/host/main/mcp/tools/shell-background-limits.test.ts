@@ -15,7 +15,7 @@ vi.mock('./shell-snapshot', () => ({
   wrapCommandWithSnapshot: (s: string) => s,
   shouldUseLoginShell: () => false,
 }))
-vi.mock('../../plugin-helpers', () => ({ listEnabledPluginBinDirs: async () => [] }))
+vi.mock('../../plugins/enabled', () => ({ listEnabledPluginBinDirs: async () => [] }))
 vi.mock('../../utils/command-runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/command-runtime')>()),
   findBashExecutable: async () => 'bash',

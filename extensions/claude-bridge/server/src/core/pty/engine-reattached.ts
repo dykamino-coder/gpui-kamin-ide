@@ -1,6 +1,6 @@
 import type { EngineDriver } from './engine-driver'
 import { publishClaudePermissions } from './claude-permissions'
-import { codexBinding } from './session-codex'
+import { codexBinding } from './codex-bindings'
 import { sessionUsagePublisher } from './usage-publisher'
 
 export const claudeReattached: EngineDriver['reattached'] = (session, phase) => {

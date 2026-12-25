@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import fs from 'fs'
-import { withProjectSyncLock, withSyncSnapshotLock, withUserSyncLock } from './lock'
+import { withSyncSnapshotLock } from './lock'
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void
@@ -14,13 +13,13 @@ describe('sync snapshot lock', () => {
   it('serializes user upload, project upload and session snapshot for one token', async () => {
     const gate = deferred()
     const order: string[] = []
-    const user = withUserSyncLock('token-a', async () => {
+    const user = withSyncSnapshotLock('token-a', async () => {
       order.push('user:start')
       await gate.promise
       order.push('user:end')
     })
     await Promise.resolve()
-    const project = withProjectSyncLock('token-a', '/project', async () => {
+    const project = withSyncSnapshotLock('token-a', async () => {
       order.push('project')
     })
     const snapshot = withSyncSnapshotLock('token-a', () => {
@@ -37,7 +36,7 @@ describe('sync snapshot lock', () => {
   it('does not serialize independent tokens', async () => {
     const gate = deferred()
     const order: string[] = []
-    const first = withUserSyncLock('token-a', async () => {
+    const first = withSyncSnapshotLock('token-a', async () => {
       order.push('a:start')
       await gate.promise
       order.push('a:end')
@@ -50,10 +49,5 @@ describe('sync snapshot lock', () => {
     expect(order).toEqual(['a:start', 'b'])
     gate.resolve()
     await first
-  })
-
-  it('keeps the project route connected to the token-level lock', () => {
-    const routes = fs.readFileSync(new URL('./routes.ts', import.meta.url), 'utf-8')
-    expect(routes).toMatch(/return withProjectSyncLock\(hash,\s*body\.projectPath/)
   })
 })

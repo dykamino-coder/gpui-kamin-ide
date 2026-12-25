@@ -7,6 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 const watchers: JsonlWatcher[] = []
@@ -37,10 +38,10 @@ async function setup(onSend: (entries: JsonlEntry[]) => void) {
     () => {},
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   return { w, file }
 }
-const tail = (w: JsonlWatcher) => (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+const tail = (w: JsonlWatcher) => partsOf(w).tail.check()
 
 it('re-reads when a write lands while a tail read is running', async () => {
   const seen: string[] = []
