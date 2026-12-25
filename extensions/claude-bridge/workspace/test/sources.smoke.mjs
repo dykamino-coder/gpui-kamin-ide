@@ -167,6 +167,8 @@ test('a person chooses what comes from Claude Code: at the first start, later in
     await page.getByRole('searchbox').fill('number 137')
     await row('rule/style.md').waitFor({ state: 'hidden' })
     await outcome.getByRole('button', { name: 'Show' }).click()
+    // A row that was never in view has no text until it is painted.
+    await row('rule/style.md').getByText('Was not brought').waitFor()
     assert.match(await row('rule/style.md').innerText(), /Was not brought: ~\/\.kbridge\/rules is a file, a folder is needed\.\s+EEXIST/)
     assert.ok(await row('rule/style.md').evaluate(element => {
       const at = element.getBoundingClientRect(), list = element.closest('[data-source-list]').getBoundingClientRect()
