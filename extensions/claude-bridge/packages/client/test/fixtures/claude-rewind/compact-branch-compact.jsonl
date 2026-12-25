@@ -1,0 +1,48 @@
+{"type":"user","uuid":"u1","parentUuid":null,"timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"say alpha"}}
+{"type":"attachment","uuid":"u2","parentUuid":"u1","timestamp":"2026-01-01T00:00:01.000Z"}
+{"type":"attachment","uuid":"u3","parentUuid":"u2","timestamp":"2026-01-01T00:00:02.000Z"}
+{"type":"attachment","uuid":"u4","parentUuid":"u3","timestamp":"2026-01-01T00:00:03.000Z"}
+{"type":"attachment","uuid":"u5","parentUuid":"u4","timestamp":"2026-01-01T00:00:04.000Z"}
+{"type":"attachment","uuid":"u6","parentUuid":"u5","timestamp":"2026-01-01T00:00:05.000Z"}
+{"type":"assistant","uuid":"u7","parentUuid":"u6","timestamp":"2026-01-01T00:00:06.000Z","message":{"role":"assistant","id":"m1","content":[{"type":"text","text":"reply-alpha"}]}}
+{"type":"attachment","uuid":"u8","parentUuid":"u7","timestamp":"2026-01-01T00:00:07.000Z"}
+{"type":"system","subtype":"stop_hook_summary","uuid":"u9","parentUuid":"u8","timestamp":"2026-01-01T00:00:08.000Z"}
+{"type":"system","subtype":"turn_duration","uuid":"u10","parentUuid":"u9","timestamp":"2026-01-01T00:00:09.000Z"}
+{"type":"user","uuid":"u11","parentUuid":"u10","timestamp":"2026-01-01T00:00:10.000Z","message":{"role":"user","content":"say bravo"}}
+{"type":"system","subtype":"compact_boundary","uuid":"u12","parentUuid":"u11","logicalParentUuid":"u13","timestamp":"2026-01-01T00:00:11.000Z","compactMetadata":{"trigger":"manual","preservedSegment":{"headUuid":"u14","anchorUuid":"u15","tailUuid":"u13"},"preservedMessages":{"uuids":["u14","u16","u13"]}},"content":"Conversation compacted"}
+{"type":"user","uuid":"u15","parentUuid":"u12","timestamp":"2026-01-01T00:00:12.000Z","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"summary"}}
+{"type":"assistant","uuid":"u14","parentUuid":"u15","timestamp":"2026-01-01T00:00:13.000Z","message":{"role":"assistant","id":"m2","content":[{"type":"text","text":"reply-bravo"}]}}
+{"type":"system","subtype":"stop_hook_summary","uuid":"u16","parentUuid":"u14","timestamp":"2026-01-01T00:00:14.000Z"}
+{"type":"system","subtype":"turn_duration","uuid":"u13","parentUuid":"u16","timestamp":"2026-01-01T00:00:15.000Z"}
+{"type":"user","uuid":"u17","parentUuid":"u13","timestamp":"2026-01-01T00:00:16.000Z","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>x</local-command-caveat>"}}
+{"type":"user","uuid":"u18","parentUuid":"u17","timestamp":"2026-01-01T00:00:17.000Z","message":{"role":"user","content":"<command-name>/compact</command-name>"}}
+{"type":"user","uuid":"u19","parentUuid":"u18","timestamp":"2026-01-01T00:00:18.000Z","message":{"role":"user","content":"<local-command-stdout>x</local-command-stdout>"}}
+{"type":"attachment","uuid":"u20","parentUuid":"u19","timestamp":"2026-01-01T00:00:19.000Z"}
+{"type":"attachment","uuid":"u21","parentUuid":"u20","timestamp":"2026-01-01T00:00:20.000Z"}
+{"type":"attachment","uuid":"u22","parentUuid":"u21","timestamp":"2026-01-01T00:00:21.000Z"}
+{"type":"attachment","uuid":"u23","parentUuid":"u22","timestamp":"2026-01-01T00:00:22.000Z"}
+{"type":"user","uuid":"u24","parentUuid":"u23","timestamp":"2026-01-01T00:00:23.000Z","message":{"role":"user","content":"say charlie"}}
+{"type":"attachment","uuid":"u25","parentUuid":"u24","timestamp":"2026-01-01T00:00:24.000Z"}
+{"type":"attachment","uuid":"u26","parentUuid":"u25","timestamp":"2026-01-01T00:00:25.000Z"}
+{"type":"attachment","uuid":"u27","parentUuid":"u26","timestamp":"2026-01-01T00:00:26.000Z"}
+{"type":"attachment","uuid":"u28","parentUuid":"u27","timestamp":"2026-01-01T00:00:27.000Z"}
+{"type":"attachment","uuid":"u29","parentUuid":"u28","timestamp":"2026-01-01T00:00:28.000Z"}
+{"type":"assistant","uuid":"u30","parentUuid":"u29","timestamp":"2026-01-01T00:00:29.000Z","message":{"role":"assistant","id":"m3","content":[{"type":"text","text":"reply-charlie"}]}}
+{"type":"attachment","uuid":"u31","parentUuid":"u30","timestamp":"2026-01-01T00:00:30.000Z"}
+{"type":"system","subtype":"stop_hook_summary","uuid":"u32","parentUuid":"u31","timestamp":"2026-01-01T00:00:31.000Z"}
+{"type":"system","subtype":"turn_duration","uuid":"u33","parentUuid":"u32","timestamp":"2026-01-01T00:00:32.000Z"}
+{"type":"system","subtype":"local_command","uuid":"u34","parentUuid":"u33","timestamp":"2026-01-01T00:00:33.000Z","content":"x"}
+{"type":"system","subtype":"local_command","uuid":"u35","parentUuid":"u34","timestamp":"2026-01-01T00:00:34.000Z","content":"x"}
+{"type":"user","uuid":"u36","parentUuid":"u35","timestamp":"2026-01-01T00:00:35.000Z","message":{"role":"user","content":"say delta"}}
+{"type":"assistant","uuid":"u37","parentUuid":"u36","timestamp":"2026-01-01T00:00:36.000Z","message":{"role":"assistant","id":"m4","content":[{"type":"text","text":"reply-delta"}]}}
+{"type":"system","subtype":"stop_hook_summary","uuid":"u38","parentUuid":"u37","timestamp":"2026-01-01T00:00:37.000Z"}
+{"type":"system","subtype":"turn_duration","uuid":"u39","parentUuid":"u38","timestamp":"2026-01-01T00:00:38.000Z"}
+{"type":"system","subtype":"compact_boundary","uuid":"u40","parentUuid":null,"logicalParentUuid":"u39","timestamp":"2026-01-01T00:00:39.000Z","compactMetadata":{"trigger":"manual","preservedSegment":{"headUuid":"u37","anchorUuid":"u41","tailUuid":"u39"},"preservedMessages":{"uuids":["u37","u38","u39"]}},"content":"Conversation compacted"}
+{"type":"user","uuid":"u41","parentUuid":"u40","timestamp":"2026-01-01T00:00:40.000Z","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"summary"}}
+{"type":"user","uuid":"u42","parentUuid":"u41","timestamp":"2026-01-01T00:00:41.000Z","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>x</local-command-caveat>"}}
+{"type":"user","uuid":"u43","parentUuid":"u42","timestamp":"2026-01-01T00:00:42.000Z","message":{"role":"user","content":"<command-name>/compact</command-name>"}}
+{"type":"user","uuid":"u44","parentUuid":"u43","timestamp":"2026-01-01T00:00:43.000Z","message":{"role":"user","content":"<local-command-stdout>x</local-command-stdout>"}}
+{"type":"attachment","uuid":"u45","parentUuid":"u44","timestamp":"2026-01-01T00:00:44.000Z"}
+{"type":"attachment","uuid":"u46","parentUuid":"u45","timestamp":"2026-01-01T00:00:45.000Z"}
+{"type":"attachment","uuid":"u47","parentUuid":"u46","timestamp":"2026-01-01T00:00:46.000Z"}
+{"type":"attachment","uuid":"u48","parentUuid":"u47","timestamp":"2026-01-01T00:00:47.000Z"}

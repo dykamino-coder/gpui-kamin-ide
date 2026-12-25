@@ -46,6 +46,8 @@ describe('a recorded chat', () => {
     'tail-compact': [2, ['say echo', 'reply-none']],
     'rewind-summarize-from': [1, ['say bravo', 'reply-bravo', 'say delta', 'reply-delta']],
     'rewind-summarize-to': [1, ['say delta', 'reply-none']],
+    // No rewind: /compact, a message, /branch, a message, /compact.
+    'compact-branch-compact': [2, []],
   }
   it('has a case for every recording', () => {
     expect(readdirSync(FIXTURES).map((file) => file.replace('.jsonl', '')).sort()).toEqual(Object.keys(cases).sort())
@@ -65,6 +67,8 @@ describe('a recorded chat', () => {
     ['tail-compact', [['say alpha', 'reply-none', 'say bravo', 'reply-bravo'], ['say charlie', 'reply-none']]],
     ['rewind-summarize-to', [['say alpha', 'reply-none', 'say bravo', 'reply-bravo']]],
     ['then-compact', [['say alpha', 'reply-none', 'say delta', 'reply-delta']]],
+    // /branch wrote bravo's reply behind the summary, where the CLI holds it.
+    ['compact-branch-compact', [['say alpha', 'reply-alpha', 'say bravo'], ['reply-bravo', 'say charlie', 'reply-charlie', 'say delta', 'reply-delta']]],
     // Nothing was left here.
     ['summarize-from', [['say alpha', 'reply-none', 'say bravo', 'reply-bravo', 'say charlie', 'reply-charlie']]],
     ['summarize-to', [['say alpha', 'reply-none', 'say bravo', 'reply-bravo', 'say charlie', 'reply-charlie']]],
