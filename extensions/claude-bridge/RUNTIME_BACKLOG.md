@@ -1,5 +1,13 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.3 / Bridge 6.3.280 delivery — 2026-12-25
+
+Release commit `9b50fe87d`, published in [kaminide-v1.1.3](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.3). It ships [#2247](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2247). The installed release started eight times of eight with its chat loaded.
+
+- Delivered, in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
+- Done after live runs on 6.3.280: [INC-2026-0042](runtime-issues/INC-2026-0042.md), [INC-2026-0087](runtime-issues/INC-2026-0087.md).
+- Not checked live: the repair of a stuck chat on ChatGPT and on Antigravity.
+
 ## KaminIDE 1.1.1 / Bridge 6.3.278 delivery — 2026-12-25
 
 Release commit `58a597dce`, published in [kaminide-v1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). It ships [#2182](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2182), [#2191](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2191), [#2195](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2195), [#2196](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2196), [#2198](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2198), [#2200](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2200), [#2201](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2201).
