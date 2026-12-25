@@ -125,9 +125,7 @@ const TRANSCRIPT = [
   'TodoStatus',
   'QUESTION_CHANNELS',
   'QuestionLedger',
-  'LeftQuestion',
-  'LeftQuestionStore',
-  'LeftQuestions',
+
   'uniqueQuestionOwner',
   'QuestionFrame',
   'MAX_CLAIM_ROWS',

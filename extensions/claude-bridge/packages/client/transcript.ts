@@ -36,7 +36,7 @@ export { assistantBlocks, mergeAssistantEntry, foldAssistantEntries, foldAssista
 export { progressNotes, type NoteRecord, type ProgressNote } from './session/progress-notes.js'
 export { compactionAfter, endsCompaction, type CompactionMarker, type RunningCompaction } from './session/compaction-progress.js'
 export { orderEntries, appendInOrder, prependInOrder, carryOrder, minimumOrdinal, recordTime } from './session/order-entries.js'
-export { LeftQuestions, type LeftQuestion, type LeftQuestionStore } from './session/left-questions.js'
+
 export { QUESTION_CHANNELS, QuestionLedger, uniqueQuestionOwner, type QuestionFrame } from './session/question-ledger.js'
 export { MAX_CLAIM_ROWS, MAX_CLAIM_TABS, TranscriptClaims, boundClaims } from './session/transcript-claims.js'
 export { PendingHistory } from './session/pending-history.js'

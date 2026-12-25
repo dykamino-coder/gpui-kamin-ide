@@ -6,6 +6,7 @@ import type { ConversationContinuation } from '../conversation/continuation'
 import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from '../types/pty'
+import type { ResumeSettings, SettingsChange, SettingsOutcome } from './engine-settings'
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { TerminalInputGrammar } from './terminal-input-screen'
 
@@ -46,22 +47,7 @@ export interface EngineLaunch {
   signal?: AbortSignal
 }
 
-/** A model or effort the user picked in a running chat. `exact`: the user named
- *  this very model, so its own effort variant wins over the chat's effort. */
-export type SettingsChange = { model: string; exact?: boolean } | { effort: string }
-
-export interface ResumeSettings {
-  model?: string | undefined
-  effort?: string | undefined
-}
-
-export type SettingsOutcome =
-  /** Applied in place: `session.model` and `session.effort` hold the new values. */
-  | { kind: 'applied' }
-  /** The engine takes these only at launch: the core restarts it with them. */
-  | { kind: 'restart'; model: string | null; effort: string | null }
-  /** Not applied; the reason is shown to the user. */
-  | { kind: 'refused'; reason: string }
+export type { ResumeSettings, SettingsChange, SettingsOutcome }
 
 export interface EngineDriver {
   readonly id: AgentEngineId

@@ -3,7 +3,7 @@
 // chat shows it again in its next tab. Only an answer, or the end of the chat,
 // takes it away. A permission or a form dies with the call that asked for it.
 import { PLAN_TOOL } from '@kamin/bridge-contracts/plan-approval'
-import type { QuestionFrame } from './question-ledger.js'
+import type { QuestionFrame } from '../session/question-ledger.js'
 
 /** A question's card, as every page of its tab got it. */
 export interface LeftQuestion {

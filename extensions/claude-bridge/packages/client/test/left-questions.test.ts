@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { LeftQuestions, type LeftQuestion } from '../session/left-questions'
+import { LeftQuestions, type LeftQuestion } from '../host/left-questions'
 import { QuestionLedger } from '../session/question-ledger'
 
 const event = (channel: string, tab: string, card: object) => ({ kind: 'event' as const, channel, args: [tab, card] })

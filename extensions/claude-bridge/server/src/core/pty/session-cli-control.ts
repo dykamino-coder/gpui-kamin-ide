@@ -46,8 +46,7 @@ export class SessionCliControl {
   private turnId: string | null = null
   private readonly stop: TurnInterrupt
   private modReady = false
-  /** The mod's last word on the composer: a dialog is open. It reports a change only. */
-  private modDialog = false
+  private modDialog = false // The mod's last word on the composer: a dialog is open. It reports changes only.
   private readonly line = new SubmittedLine()
   private readonly dialog: CliDialog
   private submissions?: CliSubmissions
@@ -142,7 +141,8 @@ export class SessionCliControl {
         const inTurn = state === 'turn' || state === 'compacting'
         if (inTurn && this.turnId === null) return
         this.compacting = state === 'compacting'
-        const next = (this.modDialog = state === 'dialog') ? 'blocked' : state === 'ready' ? 'idle' : 'working'
+        this.modDialog = state === 'dialog'
+        const next = this.modDialog ? 'blocked' : state === 'ready' ? 'idle' : 'working'
         if (inTurn) this.line.turnStarted()
         if (this.osc !== next) this.dialog.changed()
         this.osc = next

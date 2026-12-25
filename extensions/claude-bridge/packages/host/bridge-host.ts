@@ -4,7 +4,7 @@
 // started and connected: chats, drafts, delivery state, connectors, plugins, sync.
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
-import type { LeftQuestions } from '@kamin/bridge-client/transcript'
+import type { LeftQuestions } from '@kamin/bridge-client/host'
 import { chatNotices } from './chat-notices'
 import { keepChatQuestions } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'

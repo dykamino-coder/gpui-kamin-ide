@@ -2,7 +2,8 @@
 // tab puts it aside, on disk, and the chat's next tab shows it again. Its
 // answer then goes to the chat as a message, which wakes it.
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
-import { LeftQuestions, type QuestionFrame } from '@kamin/bridge-client/transcript'
+import { LeftQuestions } from '@kamin/bridge-client/host'
+import type { QuestionFrame } from '@kamin/bridge-client/transcript'
 import { bridgeStatePath } from './main/bridge-state'
 import { cancelTabQuestions } from './main/mcp/tools/question-cards'
 import { reopenQuestion } from './main/mcp/tools/ui-tools'
