@@ -83,6 +83,12 @@ export class PromptFooter {
     this.screen.refresh()
   }
 
+  /** Asks the CLI to paint its whole screen now, whatever is known of it. */
+  repaintNow(): void {
+    this.redrawnAt = Date.now()
+    this.options.redraw?.()
+  }
+
   arrowsNavigate(): boolean {
     return this.screen.current.kind === 'panel'
   }

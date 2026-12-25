@@ -37,6 +37,7 @@ import { detachedReader, segmentRange, type TranscriptReader } from './transcrip
 import { ChildAgentIndex } from './child-agent-index'
 import { OwedRun } from './owed-run'
 import { readJsonlLines, readRange } from './jsonl-lines'
+import { RowsAhead } from './jsonl-rows-ahead'
 import { TranscriptTail } from './jsonl-tail'
 import {
   RecordIndex,
@@ -144,6 +145,8 @@ export class JsonlWatcher {
    *  consumers (read receipts) do not stall while no client is attached. A
    *  retried or split delivery repeats records here. */
   onEntries?: (entries: readonly JsonlEntry[]) => void
+  /** Whether the consumer of `onEntries` waits for rows behind a batch no client takes. */
+  rowsWanted?: () => boolean
   onRead?: () => void
   /** The counter pass reached the end of its input, independently of delivery. */
   onStatsReady?: (file: string) => void
@@ -158,7 +161,6 @@ export class JsonlWatcher {
   private discoveryTimeout: ReturnType<typeof setTimeout> | null = null
   private tailTimer: ActivityWatch | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
-  private tailWatcher: fs.FSWatcher | null = null
   // The process-wide scanner's subscription: one sweep per directory, not per session.
   private compactionSub: CompactionSub | null = null
   private compactionUnsub: (() => void) | null = null
@@ -176,8 +178,6 @@ export class JsonlWatcher {
   /** A change signal arrived during a tail read, whose range was already sized: it runs again. */
   private rescanRequested = false
   private discoveryPoke: (() => Promise<void>) | null = null
-  // Re-check soon after a frame dropped by backpressure (its offset is not advanced).
-  private tailRetryTimer: ReturnType<typeof setTimeout> | null = null
   // Invalidation token for in-flight initial replays: switchToFile/stop/replayAll
   // bump it, or an old file's replay would go on and overwrite the new file's offset.
   private replayGen = 0
@@ -564,16 +564,6 @@ export class JsonlWatcher {
       this.tailTimer.clear()
       this.tailTimer = null
     }
-    if (this.tailRetryTimer) {
-      clearTimeout(this.tailRetryTimer)
-      this.tailRetryTimer = null
-    }
-    if (this.tailWatcher) {
-      try {
-        this.tailWatcher.close()
-      } catch {}
-      this.tailWatcher = null
-    }
     if (this.compactionUnsub) {
       this.compactionUnsub()
       this.compactionUnsub = null
@@ -823,20 +813,6 @@ export class JsonlWatcher {
       this.tailTimer.clear()
       this.tailTimer = null
     }
-    if (this.tailWatcher) {
-      try {
-        this.tailWatcher.close()
-      } catch {}
-      this.tailWatcher = null
-    }
-    // Kill any pending backpressure retry — it was scheduled against the OLD
-    // file/offset; letting it fire after the switch would re-read the new file
-    // from a stale offset and re-fire the per-entry stats/user hooks (#78).
-    if (this.tailRetryTimer) {
-      clearTimeout(this.tailRetryTimer)
-      this.tailRetryTimer = null
-    }
-
     this.tail?.close()
     this.tail = null
     this.filePath = newPath
@@ -1027,17 +1003,29 @@ export class JsonlWatcher {
     this.replayAbort = null
   }
 
-  private deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
+  private async deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
     // Account for source records once, even if a large frame needs splitting.
     if (entries.length) this.onEntries?.(entries)
     this.lastShown = lastRecord(entries) ?? this.lastShown
-    return deliverBatch(entries, {
-      send: (batch) => this.sendEntries(batch, replay),
-      writable: this.writable,
-      live,
-      delay,
-    })
+    this.ahead.passed(this.replayGen, entries)
+    try {
+      return await deliverBatch(entries, {
+        send: (batch) => this.sendEntries(batch, replay),
+        writable: this.writable,
+        live,
+        waiting: () => void (this.rowsWanted?.() && this.ahead.read(this.filePath, live)),
+        delay,
+      })
+    } finally {
+      this.ahead.close()
+    }
   }
+
+  private readonly ahead = new RowsAhead(
+    TAIL_BATCH_BYTES,
+    (entries) => this.onEntries?.(entries),
+    (startedAt) => (this.readThrough = Math.max(this.readThrough, startedAt)),
+  )
 
   private async readInitialContent(): Promise<void> {
     if (this.stopped || !this.filePath) return
@@ -1308,18 +1296,6 @@ export class JsonlWatcher {
       this.tailTimer.clear()
       this.tailTimer = null
     }
-    if (this.tailWatcher) {
-      try {
-        this.tailWatcher.close()
-      } catch {}
-      this.tailWatcher = null
-    }
-    // Same as switchToFile: a pending backpressure retry would race this fresh
-    // replay and re-fire stats hooks against re-read entries (#78).
-    if (this.tailRetryTimer) {
-      clearTimeout(this.tailRetryTimer)
-      this.tailRetryTimer = null
-    }
     // The new replay owns subsequent reads. An old tail continuation must not
     // keep the new poller locked or clear its lock on eventual completion.
     this.reading = false
@@ -1380,12 +1356,6 @@ export class JsonlWatcher {
       this.tailTimer.clear()
       this.tailTimer = null
     }
-    if (this.tailWatcher) {
-      try {
-        this.tailWatcher.close()
-      } catch {}
-      this.tailWatcher = null
-    }
     if (!this.filePath) return
 
     // Bound latency from the first event even during continuous writes.
@@ -1405,8 +1375,7 @@ export class JsonlWatcher {
    *  when not, one is requested. A receipt verdict waits for this evidence. */
   readSince(since: number): boolean {
     // Not tailing (no file yet, replaying, stopped): no pass can add evidence.
-    if (this.stopped || !this.filePath || (!this.tailTimer && !this.tailWatcher) || this.readThrough >= since)
-      return true
+    if (this.stopped || !this.filePath || !this.tailTimer || this.readThrough >= since) return true
     void this.checkForNewContent()
     return false
   }

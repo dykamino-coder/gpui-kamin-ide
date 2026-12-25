@@ -17,7 +17,9 @@ export function submissionActions(
 ): SubmissionAction[] {
   if (item.state === 'uncertain' && !item.committed) return ['dismiss']
   if (final(item)) return []
-  const actions: SubmissionAction[] = item.state === 'queued' ? ['cancel'] : []
+  // One that the CLI does not show is on its way, and can still be taken back.
+  const unseen = item.state === 'sending' && item.acceptedAt === undefined && !!item.warning && mod.reportsEveryEnd
+  const actions: SubmissionAction[] = item.state === 'queued' || unseen ? ['cancel'] : []
   if (item.dialogEpoch) return [...actions, 'close-dialog']
   const input = getSessionInputSnapshot(session)
   if (

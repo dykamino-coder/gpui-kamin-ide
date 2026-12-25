@@ -85,7 +85,7 @@ describe('submission queue wakeups', () => {
 })
 
 describe('submission ownership across lifecycle boundaries', () => {
-  it('keeps an uncertain outcome final and consumes its late row before a repeated text', () => {
+  it('settles an uncertain outcome by its late row only, before a repeated text', () => {
     const f = fixture()
     f.queue.submit('a', 'same question')
     const [, fallback, , accepted, dropped] = vi.mocked(f.mod.submit).mock.calls[0]!
@@ -95,13 +95,14 @@ describe('submission ownership across lifecycle boundaries', () => {
     accepted?.()
     fallback()
     dropped?.()
-    f.queue.transcript([prompt('same question', 'late-a')])
     expect(f.frames.slice(before)).toEqual([])
+    f.queue.transcript([prompt('same question', 'late-a')])
+    expect(f.frames.filter((frame) => frame.id === 'b' && frame.state === 'read')).toEqual([])
+    expect(f.frames.findLast((frame) => frame.id === 'a')).toMatchObject({ state: 'read', uuid: 'late-a' })
     f.queue.transcript([prompt('same question', 'stored-b')])
     expect(f.frames.at(-1)).toMatchObject({ id: 'b', state: 'read', uuid: 'stored-b' })
     f.queue.submit('a', 'same question')
-    expect(f.frames.at(-1)).toMatchObject({ id: 'a', state: 'uncertain' })
-    expect(f.frames.at(-1)).not.toHaveProperty('uuid', 'late-a')
+    expect(f.frames.at(-1)).toMatchObject({ id: 'a', state: 'read', uuid: 'late-a' })
     expect(f.mod.submit).toHaveBeenCalledTimes(2)
   })
 

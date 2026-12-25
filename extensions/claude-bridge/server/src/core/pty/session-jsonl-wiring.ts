@@ -157,11 +157,10 @@ function startJsonlWatcher(
     (entry) => handleJsonlUserEntry(session, restoreMessageFileEntry(entry, root())),
     root(),
     (conversationId, reason) => {
-      // Смена id (авто-compact → новый файл): помнить ПРЕЖНИЕ id — клиент,
-      // перезапустившийся со старым id из metadata, обязан находить эту живую
-      // сессию (finder ниже матчит и по alias'ам); плюс персист линка
-      // old→new, чтобы холодный резюм после смерти PTY дошёл до свежего
-      // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
+      // The id changed (an auto-compact opened a new file): the former ids stay
+      // known, so a client restarted with an old one finds this live session, and
+      // the old→new link is stored, so a cold resume after the PTY's death reaches
+      // the newest file, not the one before the compaction.
       const prev = session.cliConversationId
       if (reason === 'separate') frames = transcriptFrames(hooks.engine, false, sessionId, root())
       const successor = reason === undefined || reason === 'continued'
@@ -236,8 +235,9 @@ function startJsonlWatcher(
   jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)
   // A child that started before this engine process ended with its own (INC-2026-0186).
   jsonlWatcher.processStartedAt = () => session.createdAt?.getTime()
-  // Read receipts: the server finds the stored prompt row itself.
+  // Read receipts: the server finds the stored prompt row itself, with no client too.
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
+  jsonlWatcher.rowsWanted = () => !!sessionCliControl(session)?.liveWork()
   jsonlWatcher.onRead = () => sessionCliControl(session)?.output()
   session.jsonlWatcher = jsonlWatcher
   const resumed = config.resumeConversationId && transcriptPathOf(session.settingsDir, config.resumeConversationId)

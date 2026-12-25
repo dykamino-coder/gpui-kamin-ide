@@ -8,7 +8,7 @@ import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
 import type { PrepareSubmission } from './cli-submission-state'
 import type { MaintenanceJob } from './input-maintenance'
-import { sessionInputAllowed, type SessionInputContext } from './session-input-guard'
+import { sessionInputAllowed, type SessionInputContext, type SubmitKey } from './session-input-guard'
 import { waitForPaste } from './session-paste'
 import type { InputSurface } from './terminal-input-screen'
 
@@ -28,8 +28,10 @@ export interface InputSubmission {
   text: string
   written?: SubmissionWritten
   prepare?: PrepareSubmission
+  /** The CLI has not shown the pasted text for a while; the wait goes on. */
+  unseen?: () => void
   /** A driver's native immediate-submit key; normal messages use Enter. */
-  submitKey?: string
+  submitKey?: SubmitKey
   /** Rechecks the driver's screen immediately before each write. */
   guard?: () => boolean
   /** Bridge's own command instead of a message of the person. */
@@ -77,7 +79,7 @@ interface TransactionHost {
 export class InputTransaction implements SessionInputContext {
   /** The composer was emptied for this text: it alone may finish it. */
   ownsComposer = false
-  readonly submitKey?: string
+  readonly submitKey?: SubmitKey
   readonly maintenance?: MaintenanceJob
   private entered = false
   private over = false
@@ -114,10 +116,25 @@ export class InputTransaction implements SessionInputContext {
     this.timer = setTimeout(() => this.whenAllowed(() => this.paste()), INPUT_SETTLE_MS)
   }
 
+  /** Takes the text back before Enter: its sender knows, nobody is told. */
+  withdraw(submission: InputSubmission): boolean {
+    if (submission !== this.submission || this.entered || this.over) return false
+    this.written = undefined
+    this.finish(false)
+    return true
+  }
+
   /** Stops without another write. */
   cancel(): void {
     this.over = true
     this.stopWaiting()
+  }
+
+  /** Stops and tells the sender that it was not sent; nothing when Enter
+   *  reached the CLI before. */
+  abandon(): void {
+    this.cancel()
+    this.report(false)
   }
 
   /** Tells the sender how it ended, once. */
@@ -131,8 +148,13 @@ export class InputTransaction implements SessionInputContext {
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
     try {
-      this.cancelPaste = waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, (shown) =>
-        this.pasted(shown),
+      this.cancelPaste = waitForPaste(
+        this.session,
+        this.observe,
+        body,
+        INPUT_HARD_MAX_MS,
+        (shown) => this.pasted(shown),
+        this.submission.unseen,
       )
     } catch {
       return this.finish(false)
@@ -148,7 +170,8 @@ export class InputTransaction implements SessionInputContext {
   }
 
   private enter(): void {
-    if (!this.write(this.submitKey ?? '\r')) return this.finish(false)
+    const key = this.submitKey ?? '\r'
+    if (!this.write(typeof key === 'string' ? key : key())) return this.finish(false)
     this.entered = true
     try {
       this.host.entered(this)
