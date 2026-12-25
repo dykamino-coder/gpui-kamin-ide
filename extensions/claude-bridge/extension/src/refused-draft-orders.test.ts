@@ -22,7 +22,7 @@ import { acceptSent } from '../../packages/host/main/sent-draft'
 const TEXT = 'refuse this'
 const draft = (text: string): WorkspaceDraft => ({ text, attachments: [] })
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
-/** 	ype: the input holds exactly this now; dd: typed behind what it holds. */
+/** `type`: the input holds exactly this now; `add`: typed behind what it holds. */
 type Step = { type: string } | { add: string } | 'send'
 interface Outcome { input: string; stored: string; status: string; offered?: string; kept: string[]; reached: boolean; order: string[] }
 
