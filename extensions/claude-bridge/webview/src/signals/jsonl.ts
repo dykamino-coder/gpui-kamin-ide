@@ -5,7 +5,7 @@ import { heldBefore } from '@kamin/bridge-client/transcript'
 import type { JsonlEntryData } from '../types/jsonl'
 import { dropRenderModelCache } from './render-models'
 import { closeArchive, heldConversation, openArchive } from './archived-view'
-import { continuesAfter, forgetHistory, historyOf, nameHistory } from './history-gaps'
+import { continuesAfter, forgetHistory, historyOf, nameHistory, renewGaps } from './history-gaps'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
 import { clearTaskProjection } from './jsonl-project'
@@ -87,6 +87,7 @@ export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) 
       const held = heldRows(tabId)
       const archive = heldConversation(tabId)
       const confirmed = same && id && id === previous
+      renewGaps(tabId)
       if (confirmed && archive) {
         // The snapshot belongs behind the archive, just like live arrivals.
         continuesAfter(tabId, [...archive.window, ...archive.arrivedRows()], rows)

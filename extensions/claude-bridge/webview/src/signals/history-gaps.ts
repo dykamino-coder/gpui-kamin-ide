@@ -80,6 +80,13 @@ export function currentGap(gap: HistoryGap): boolean {
   return !!gaps.get(gap.tab)?.includes(gap)
 }
 
+/** The connection came back: what was asked over the old one gets no answer, and
+ *  a page that was refused may be there now. Every gap on the screen asks again. */
+export function renewGaps(tab: string): void {
+  const all = gaps.get(tab)
+  if (all) gaps.set(tab, all.map(gap => ({ ...gap })))
+}
+
 /** A moving cursor replaces the request's identity, so late answers do nothing. */
 export function advanceGap(gap: HistoryGap, next: number): void {
   const all = gaps.get(gap.tab)

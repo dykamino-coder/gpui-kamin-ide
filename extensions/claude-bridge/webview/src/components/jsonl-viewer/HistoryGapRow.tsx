@@ -6,7 +6,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { advanceGap, currentGap, type HistoryGap } from '../../signals/history-gaps'
 import { archivedRange, getJsonlGeneration, prependJsonlEntries } from '../../signals/jsonl'
 import { heldRows, showRows } from '../../signals/jsonl-store'
-import { activeTabId } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { LoadingCue } from '../common/LoadingCue'
 import { Button } from '../ui/Button'
 import { markdownOf, prepareMarkdown } from './first-rows'
@@ -19,6 +19,10 @@ export function HistoryGapRow({ gap }: { gap: HistoryGap }) {
   const [failed, setFailed] = useState<HistoryGap | null>(null)
   const { tab, before, lower } = gap
   const generation = getJsonlGeneration(tab)
+  // The host lost its server and found it again: no new snapshot comes then.
+  const online = tabs.value.some(({ id, status }) => id === tab && status === 'connected')
+
+  useEffect(() => { if (online) setFailed(null) }, [online])
 
   useEffect(() => {
     if (failed === gap) return

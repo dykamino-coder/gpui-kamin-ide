@@ -170,6 +170,26 @@ it('recovers an unavailable gap without input, then stops retrying after two ref
   expect(getJsonlEntries(tab).map(row => row.uuid)).toEqual(rows(100, 700).map(row => row.uuid))
 })
 
+it.each(['the page', 'the host'])('asks again without a click when %s is connected again', side => {
+  open()
+  snapshot(600, 200)
+  approach()
+  for (let refused = 0; refused < 2; refused++) {
+    unavailable(600)
+    act(() => { vi.advanceTimersByTime(1500) })
+  }
+  expect(gapRow()?.querySelector('button')).toBeTruthy()
+  expect(host.load).toHaveBeenCalledTimes(2)
+  if (side === 'the page') snapshot(600, 200)
+  else for (const status of ['reconnecting', 'connected']) act(() => { tabs.value = [{ id: tab, status } as never] })
+  act(() => { vi.advanceTimersByTime(50) })
+  expect(gapRow()?.querySelector('button')).toBeNull()
+  expect(host.load).toHaveBeenCalledTimes(3)
+  reply(600, 400)
+  reply(400, 200)
+  expect(getJsonlEntries(tab).map(row => row.uuid)).toEqual(rows(100, 700).map(row => row.uuid))
+})
+
 it('retries a lost reply, follows an empty advancing page and rejects stale answers', () => {
   open()
   snapshot(600, 200)
