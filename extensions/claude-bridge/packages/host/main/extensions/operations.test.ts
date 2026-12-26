@@ -74,6 +74,24 @@ it('installs a plugin, updates it with its switch and removes it', async () => {
   expect((await operations.remove('plugin/lint@shop')).item).toBeNull()
 })
 
+it('updates a plugin also when the source of another one of its marketplace fails', async () => {
+  market({ lint: {} })
+  await operations.install({ marketplace: 'shop', name: 'lint' })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' })
+  const listed = home.json('market/.claude-plugin/marketplace.json')
+  home.put('market/.claude-plugin/marketplace.json', { ...listed, plugins: [...listed.plugins, { name: 'gone', source: { source: 'url', url: 'https://127.0.0.1:1/gone.git' } }] })
+  const registry = home.json('.kbridge/plugins/installed_plugins.json')
+  home.put('.kbridge/plugins/installed_plugins.json', { ...registry, plugins: { ...registry.plugins, 'gone@shop': registry.plugins['lint@shop'] } })
+  home.put('market/plugins/lint/.claude-plugin/plugin.json', { name: 'lint', version: '2.0.0' })
+  git('init', '-q', home.at('market'))
+  git('-C', home.at('market'), 'add', '.')
+  git('-C', home.at('market'), 'commit', '-qm', 'one')
+  git('clone', '-q', home.at('market'), home.at('clone'))
+  home.put('.kbridge/plugins/known_marketplaces.json', { shop: { installLocation: home.at('clone'), source: { source: 'git', url: 'https://127.0.0.1:1/shop.git' } } })
+  expect((await operations.update('plugin/lint@shop')).item).toMatchObject({ version: '2.0.0' })
+  await expect(operations.update('plugin/gone@shop')).rejects.toThrow()
+})
+
 it('keeps both of two installs at once', async () => {
   market({ lint: {}, base: {} })
   const both = await Promise.all(['lint', 'base'].map((name) => operations.install({ marketplace: 'shop', name })))

@@ -2,6 +2,7 @@
 // extensions API both end here; the caller reloads what runs from plugins.
 import { refreshMarketplaceOnce } from '../marketplace/refresh'
 import { requestHookApproval } from '../sync/hook-approvals'
+import { forgetApprovals } from '../sync/plugin-hooks'
 import { declaredFiles, filesToInstall } from './declared-files'
 import { assertCanEnablePlugins, enabledDependants, resolveDependencyClosure } from './dependencies'
 import { splitPluginId } from './plugin-id'
@@ -53,7 +54,8 @@ export async function updatePlugin(id: string): Promise<void> {
   const { name, marketplace } = splitPluginId(id)
   if (marketplace === 'local') throw new Error(`${name} came from a folder. Install that folder again to update it.`)
   const market = await refreshMarketplaceOnce(marketplace, reviewPublication)
-  if (!market.ok) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`)
+  // With a time of the update only the source of some plugin failed; if it is this one, the install below says so.
+  if (!market.ok && !market.lastUpdated) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`)
   await installListed(name, marketplace, undefined, true)
 }
 
@@ -64,6 +66,7 @@ export async function uninstallPlugin(id: string): Promise<void> {
     if (dependants.length) throw new Error('Cannot uninstall ' + id + '; required by enabled plugin(s): ' + dependants.join(', '))
     await data.uninstall(name, marketplace)
   })
+  forgetApprovals([id])
 }
 export const toldUninstalled = (id: string) => tellHooks('PluginUninstalled', { pluginId: id })
 

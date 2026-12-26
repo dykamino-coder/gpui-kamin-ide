@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
 import { json, readLogin } from './http-json.js'
-import { readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
+import { AuthUnavailable, readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
 import { parseClientFrame, wireAnswerFrame, wireRefusedFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { agreeWire } from '@kamin/bridge-contracts/wire-versions'
 import type { ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
@@ -15,6 +15,7 @@ import { MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
 import { postFrame } from './socket-frames.js'
 import { PageLiveness } from './page-liveness.js'
 import { ExportStream } from './export-stream.js'
+import { recheckSessions } from './session-recheck.js'
 
 const MAX_INFLIGHT = 64
 
@@ -66,9 +67,10 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
-    void handle(request, response).catch(() => {
-      if (!response.headersSent) json(response, 400, { error: 'Invalid request' })
-      else response.destroy()
+    void handle(request, response).catch(error => {
+      if (response.headersSent) response.destroy()
+      else if (error instanceof AuthUnavailable) json(response, 503, { error: error.message })
+      else json(response, 400, { error: 'Invalid request' })
     })
   })
   server.requestTimeout = 10_000
@@ -240,31 +242,14 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     })
   })
 
-  let validating = false
-  const timer = setInterval(() => {
-    if (validating || closing) return
-    for (const socket of sockets.keys()) liveness.check(socket)
-    validating = true
-    void Promise.all([...new Set([...sockets.values(), ...previewSockets.values()])].map(async cookie => {
-      // A check that throws (an auth policy, its session store) cannot confirm
-      // the session: fail closed for its sockets, never as an unhandled rejection.
-      const valid = await Promise.resolve().then(() => options.auth.validate(cookie)).catch(error => {
-        console.warn('[workspace] session check failed:', error instanceof Error ? error.message : String(error))
-        return false
-      })
-      if (!valid) {
-        for (const [socket, id] of sockets) if (id === cookie) socket.close(4001, 'Session ended')
-        for (const [socket, id] of previewSockets) if (id === cookie) socket.destroy()
-      }
-    })).finally(() => { validating = false })
-  }, options.revalidateMs ?? 15_000)
-  timer.unref()
+  const stopRechecks = recheckSessions({ auth: options.auth, sockets, previewSockets, everyMs: options.revalidateMs ?? 15_000,
+    before: () => { for (const socket of sockets.keys()) liveness.check(socket) } })
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(options.port ?? 3460, bind, () => { server.off('error', reject); resolve() })
     })
-  } catch (error) { clearInterval(timer); detachPreview?.(); previewFeed?.close(); wss.close(); throw error }
+  } catch (error) { stopRechecks(); detachPreview?.(); previewFeed?.close(); wss.close(); throw error }
   const address = server.address() as AddressInfo
   if (!origin) origin = `http://${bind === '::1' ? '[::1]' : bind}:${address.port}`
   options.preview?.blockPorts([address.port])
@@ -276,7 +261,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       closing = true
       detachPreview?.()
       previewFeed?.close()
-      clearInterval(timer)
+      stopRechecks()
       for (const socket of previewSockets.keys()) socket.destroy()
       for (const socket of signedOut) socket.destroy()
       for (const socket of sockets.keys()) socket.terminate()

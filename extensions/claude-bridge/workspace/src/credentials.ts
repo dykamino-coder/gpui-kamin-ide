@@ -46,8 +46,9 @@ export async function loadCredentials(storage: string, serverUrl: string, env = 
   fs.mkdirSync(storage, { recursive: true, mode: 0o700 })
   fs.chmodSync(storage, 0o700)
   const base = new URL(serverUrl)
-  if (!['http:', 'https:', 'ws:', 'wss:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
-    throw new StartupError('Invalid Bridge server')
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(base.protocol)) throw new StartupError('BRIDGE_SERVER_URL has to start with http, https, ws or wss')
+  if (base.username || base.password || base.search || base.hash) {
+    throw new StartupError('BRIDGE_SERVER_URL has to be the address alone, without a name, a password, ? or #')
   }
   base.protocol = ['https:', 'wss:'].includes(base.protocol) ? 'https:' : 'http:'
   const server = base.origin
@@ -73,6 +74,7 @@ export async function loadCredentials(storage: string, serverUrl: string, env = 
       token = (await http.createToken(`workspace-${randomUUID()}`)).token
     } catch (error) {
       if (!(error instanceof HttpError)) throw error
+      if (error.status === 404) throw new StartupError('there is no KBridge server at BRIDGE_SERVER_URL')
       if (error.reason === 'status') throw new StartupError('Server registration refused; provide a bootstrap secret in BRIDGE_TOKEN_FILE')
       if (error.reason === 'invalid-answer') throw new StartupError('Invalid registration response')
       throw error

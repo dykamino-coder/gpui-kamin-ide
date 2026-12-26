@@ -46,7 +46,6 @@ interface Props {
   /** True when marketplace.json declares the plugin source as a git URL —
    *  the Update button then downloads the declared commit before
    *  refreshing the installed cache. */
-  isRemoteSource?: boolean
   /** The files come from a repository and are not here yet: they are
    *  downloaded by Install, or by the preview. */
   isDownloaded?: boolean
@@ -74,7 +73,6 @@ export function PluginCard({
   pluginPath,
   counts,
   dependencies,
-  isRemoteSource = false,
   isDownloaded = true,
   cloneFailed = false,
   cloneError,
@@ -189,7 +187,6 @@ export function PluginCard({
           name={name}
           marketplace={marketplace}
           isCached={isCached}
-          isRemoteSource={isRemoteSource}
           enabled={enabled}
           onRefresh={onRefresh}
         />

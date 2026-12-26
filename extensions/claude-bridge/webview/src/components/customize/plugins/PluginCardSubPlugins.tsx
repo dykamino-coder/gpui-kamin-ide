@@ -93,7 +93,6 @@ export function PluginCardSubPlugins({
               installPath={sp.installPath}
               pluginPath={sp.pluginPath}
               counts={sp.counts}
-              isRemoteSource={sp.isRemoteSource}
               onRefresh={handleChildRefresh}
             />
           ))}
