@@ -252,7 +252,7 @@ it('preserves CLI JSON questions and legacy string options', async () => {
 it('a question of an earlier tab is shown again, answered by a message, and gives way to a new question', async () => {
   const messages: string[][] = []
   setupUiTools(win() as any, () => null, undefined, undefined,
-    { conversation: () => 'chat', send: (tab: string, message: string) => { messages.push([tab, message]); return true } })
+    { conversation: () => 'chat', send: (tab: string, message: string) => { messages.push([tab, message]); return true }, hold: () => () => {} })
   const card = (requestId: string) => ({ requestId, question: 'color?', questions: [{ question: 'color?', options: [{ label: 'Blue' }] }], askedAt: 7 })
   reopenQuestion('b', card('left') as never)
   expect(cards()).toEqual([['ask-user-question', 'b', card('left')]])

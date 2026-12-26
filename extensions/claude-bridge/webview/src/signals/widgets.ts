@@ -1,6 +1,6 @@
 import { computed, signal } from '@preact/signals'
 import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
-import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
+import type { ElicitationRequest, KaminBridgeApi, PermissionRequest } from '@kamin/bridge-contracts/types'
 import { clearStreamRetry } from './stream-retry'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
@@ -10,7 +10,7 @@ export const QUESTION_KINDS: Record<string, WidgetType> = {
   'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
 }
 
-/** What each kind of card shows. All but the last name the chat they belong to. */
+/** What each kind of card shows. All but the last always name the chat they belong to. */
 interface CardData {
   elicitation: { tabId: string; request: ElicitationRequest }
   permission: { tabId: string; request: PermissionRequest }
@@ -31,13 +31,9 @@ interface Card<Type extends WidgetType> {
 }
 export type ActiveWidget = { [Type in WidgetType]: Card<Type> }[WidgetType]
 
-/** A question of a connector of the host (`elicitation/create`). */
-export interface McpElicitationData {
-  requestId: string
-  serverName?: string
-  message?: string
-  requestedSchema?: unknown
-}
+type ConnectorQuestion = Parameters<Parameters<KaminBridgeApi['onMcpElicitation']>[0]>[0]
+/** A question of a connector that this client asks itself. */
+export type McpElicitationData = Partial<ConnectorQuestion> & Pick<ConnectorQuestion, 'requestId'>
 
 export const activeWidgets = signal<ActiveWidget[]>([])
 
@@ -61,7 +57,7 @@ export function endQuestionSnapshot(): void {
 // A question card is identified by its tab, its kind and its request id:
 // request ids come from different sources (each server session, each tool) and
 // can repeat across tabs, so the id alone never names one card.
-export const cardTab = ({ data }: ActiveWidget): string => 'tabId' in data ? data.tabId : ''
+export const cardTab = ({ data }: ActiveWidget): string => data.tabId ?? ''
 const tabOf = cardTab
 export function hasPendingQuestion(tabId: string): boolean {
   return activeWidgets.value.some(w => !w.resolved && !w.closed && (!tabOf(w) || tabOf(w) === tabId))

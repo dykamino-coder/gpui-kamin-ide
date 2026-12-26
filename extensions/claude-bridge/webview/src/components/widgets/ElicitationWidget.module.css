@@ -16,3 +16,9 @@
 .card.resolved {
   opacity: 0.5;
 }
+
+.asker {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}

@@ -3,6 +3,7 @@ import { activeWidgets, cardTab, watchReceipts } from '../../signals/widgets'
 import { activeTabId } from '../../signals/tabs'
 import { activeLocalQueue } from '../../signals/queue'
 import { ElicitationWidget } from './ElicitationWidget'
+import { connectorTitle } from './ConnectorForm'
 import { McpElicitationWidget } from './McpElicitationWidget'
 import { PermissionWidget } from './PermissionWidget'
 import { AskUserWidget } from './AskUserWidget'
@@ -35,9 +36,10 @@ export function WidgetsPanel() {
         const key = JSON.stringify([cardTab(w), w.type, w.requestId])
         if (w.closed) {
           const request = 'request' in w.data ? w.data.request : undefined
+          const connector = request && 'connector' in request ? request.connector : undefined
           return <div key={key} class={cardStyles.card} role="status">
-            <WidgetHeader icon="fas fa-ban" title={request?.toolName || 'Question'} />
-            <WidgetBody><div class="widget-message">{request && 'message' in request && request.message}</div><p>Cancelled: connection lost</p></WidgetBody>
+            <WidgetHeader icon="fas fa-ban" title={connector ? connectorTitle(connector.name) : request?.toolName || 'Question'} />
+            <WidgetBody><div class="widget-message">{connector?.message ?? (request && 'message' in request && request.message)}</div><p>Cancelled: connection lost</p></WidgetBody>
           </div>
         }
         if (w.type === 'elicitation') {

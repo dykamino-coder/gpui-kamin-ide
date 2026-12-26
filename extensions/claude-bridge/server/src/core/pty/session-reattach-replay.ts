@@ -35,6 +35,7 @@ export function replayReattachedSession(session: PtySession): void {
       message: pe.message,
       requestedSchema: pe.requestedSchema,
       ...(pe.permission ? { permission: pe.permission } : {}),
+      ...(pe.connector ? { connector: pe.connector } : {}),
       askedAt: pe.createdAt,
     })
   }

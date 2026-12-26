@@ -224,6 +224,52 @@ test('a client that takes the chat over takes its question too', async t => {
   await noCard(here, await here.chat())
 })
 
+const row = (type: string, content: unknown, uuid: string) => ({ type, uuid, message: { role: type, content } })
+const CALL = row('assistant', [{ type: 'tool_use', id: 'toolu', name: 'mcp__user-tools__AskUserQuestion', input: { questions: QUESTIONS } }], 'call')
+const MOVED_ON = row('user', 'Never mind the question', 'next')
+
+test('a question goes when the person writes something else to its chat', async t => {
+  const { upstream, open } = await workspace(t)
+  const page = await open()
+  let tab = await page.chat()
+  upstream.say({ type: 'mcp:call', requestId: 'ask', toolName: 'AskUserQuestion', input: { questions: QUESTIONS } })
+  const { requestId } = await page.card('ask-user-question', tab)
+  await page.close(tab)
+  tab = await page.chat()
+  await page.card('ask-user-question', tab)
+  upstream.say({ type: 'jsonl:entries', entries: [CALL], replay: true })
+  upstream.say({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  upstream.say({ type: 'jsonl:entries', entries: [MOVED_ON] })
+  assert.deepEqual(await page.card('ask-user-resolved', tab), { requestId })
+  await page.close(tab)
+  await noCard(page, await page.chat())
+})
+
+test('a question whose chat went on elsewhere goes with the history', async t => {
+  const { upstream, open } = await workspace(t)
+  const page = await open()
+  let tab = await page.chat()
+  upstream.say({ type: 'mcp:call', requestId: 'ask', toolName: 'AskUserQuestion', input: { questions: QUESTIONS } })
+  const { requestId } = await page.card('ask-user-question', tab)
+  await page.close(tab)
+  tab = await page.chat()
+  await page.card('ask-user-question', tab)
+  upstream.say({ type: 'jsonl:entries', entries: [CALL, MOVED_ON], replay: true })
+  upstream.say({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  assert.deepEqual(await page.card('ask-user-resolved', tab), { requestId })
+})
+
+test('a chat is in the history of every page before its tab closes', async t => {
+  const { open, start } = await workspace(t)
+  const runtime = await start()
+  const page = await open(runtime), other = await open(runtime)
+  assert.deepEqual(await other.invoke('session:get-saved'), [])
+  const tab = await page.chat()
+  for (const one of [page, other]) await one.seen(frame => frame.channel === 'saved-sessions:changed', 'the change of the list')
+  await page.close(tab)
+  assert.deepEqual((await other.invoke('session:get-saved')).map((chat: any) => chat.conversationId), [CHAT])
+})
+
 test('a deleted chat leaves no question behind', async t => {
   const { upstream, open } = await workspace(t)
   const page = await open()
@@ -234,6 +280,21 @@ test('a deleted chat leaves no question behind', async t => {
   assert.deepEqual(await page.invoke('session:delete-data', CHAT), { ok: true })
   tab = await page.chat()
   await noCard(page, tab)
+})
+
+test('a plan turned down after its tab closed is told to the chat', async t => {
+  const { upstream, open } = await workspace(t)
+  const page = await open()
+  let tab = await page.chat()
+  upstream.say({ type: 'elicitation:request', ...PLAN, askedAt: 1_700_000_000_000 })
+  await page.card('elicitation-request', tab)
+  await page.close(tab)
+  tab = await page.chat()
+  await page.card('elicitation-request', tab)
+  page.send('elicitation-response', PLAN.requestId, 'deny', undefined, tab)
+  await page.card('elicitation-resolved', tab)
+  await upstream.heard(frame => frame.type === 'session:submitText', 'the refusal')
+  assert.match(upstream.messages()[0]!, /^You proposed this plan:\n# Plan[\s\S]+I do not approve the plan\./)
 })
 
 test('a plan outlives its tab, and its approval goes to the same chat', async t => {

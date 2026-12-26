@@ -131,6 +131,12 @@ export class ChatHistoryStore {
     this.streams.clearText()
   }
 
+  /** What the host has of the chat, in the order of the chat. */
+  orderedEntries(): readonly SentRecord[] {
+    const rows = this.cachedJsonlEntries
+    return cacheReorderIfNeeded(rows)?.map((at) => rows[at]!) ?? rows
+  }
+
   toolUsageEntries(toolName: string, max = 60): unknown[] {
     if (this.toolOrder === undefined) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder)

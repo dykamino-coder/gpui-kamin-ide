@@ -14,7 +14,6 @@ import { antigravityFirstPrompt } from './antigravity-start'
 import {
   prepareSyncedAntigravityConfiguration,
   refreshAntigravityUserConfiguration,
-  validateAntigravityUserConfiguration,
   verifyAntigravityAttach,
 } from './antigravity-user-config'
 import type { EngineDriver } from './engine-driver'
@@ -35,7 +34,6 @@ export const antigravityDriver: EngineDriver = {
   terminalCommands: ANTIGRAVITY_TERMINAL_COMMANDS,
   informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
   userConfiguration: {
-    validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
     prepare: prepareSyncedAntigravityConfiguration,
     verifyAttach: verifyAntigravityAttach,

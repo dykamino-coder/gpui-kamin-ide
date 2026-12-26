@@ -28,6 +28,34 @@ function mount() {
   act(() => render(<WidgetsPanel />, document.body))
 }
 
+const connectorSchema = { type: 'object', properties: { berth: { type: 'string', title: 'Berth' } } }
+
+it("a connector's form stands only in the chat that called it and looks the same from either side", () => {
+  tabs.value = [{ id: 'a', engine: 'claude' }, { id: 'b', engine: 'codex' }] as TabInfo[]
+  activeTabId.value = 'b'
+  const own = { requestId: 'q', tabId: 'a', serverId: 's', serverName: 'zel', message: 'Which berth?', requestedSchema: connectorSchema }
+  act(() => { showQuestion('a', 'mcpElicitation', 'q', own); render(<WidgetsPanel />, document.body) })
+  expect(document.body.textContent).toBe('')
+  act(() => { activeTabId.value = 'a' })
+  const byClient = document.body.innerHTML
+  expect(document.body.textContent).toContain('MCP: zel')
+  expect([...document.querySelectorAll('button')].map(button => button.textContent!.trim())).toEqual(['Submit', 'Cancel'])
+  expect(document.body.textContent).not.toContain('is asking')
+  act(() => {
+    settleQuestion(undefined, 'q', 'mcpElicitation')
+    showQuestion('a', 'elicitation', 'q', { tabId: 'a', request: {
+      requestId: 'q', toolName: 'elicitation', message: 'zel: Which berth?', requestedSchema: connectorSchema, connector: { name: 'zel', message: 'Which berth?' } } })
+  })
+  expect(document.body.innerHTML).toBe(byClient)
+})
+
+it("a connector's form of no known chat says so, and names the chats that call the connector", () => {
+  tabs.value = [{ id: 'a', label: 'Harbour' }, { id: 'b', label: 'Berths' }, { id: 'c', label: 'Quiet' }] as TabInfo[]
+  activeTabId.value = 'c'
+  act(() => { showQuestion('', 'mcpElicitation', 'q', { requestId: 'q', serverName: 'zel', message: 'Which berth?', calledFrom: ['a', 'b'] }); render(<WidgetsPanel />, document.body) })
+  expect(document.body.textContent).toContain('The connector asks this, not this chat. Chats that use it now: «Harbour», «Berths».')
+})
+
 it('does not reuse a draft answer across sessions with the same request ID', () => {
   mount()
   const input = document.querySelector('textarea')!

@@ -84,8 +84,8 @@ export class McpServerManager {
   }
 
   /** What the transports may use. Built anew for every use: `onToolsChanged`
-   *  may be set after construction, and a call brings its own signal. */
-  private ctx(signal?: AbortSignal): TransportContext {
+   *  may be set after construction, and a call brings its own signal and chat. */
+  private ctx(signal?: AbortSignal, tabId?: string | null): TransportContext {
     return {
       shutdownSignal: signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal,
       window: this.window,
@@ -93,7 +93,7 @@ export class McpServerManager {
       appendLog: (id, level, msg) => this.appendLog(id, level, msg),
       notifyChanged: this.publication.notifyChanged,
       onToolsChanged: this.publishing(),
-      handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended),
+      handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended, tabId),
       buildHttpHeaders: id => oauthBridge.httpHeadersFor(id, this.servers.get(id)!),
       tryRefreshTokens: id => oauthBridge.tryRefreshTokens(id, this.servers.get(id)),
       saveConfig: id => this.keep(id),
@@ -427,7 +427,7 @@ export class McpServerManager {
   }
 
   /** Execute a tool on an external server */
-  async callTool(toolName: string, input: Record<string, unknown>, signal?: AbortSignal, onProgress?: () => void, folder?: string): Promise<McpResult> {
+  async callTool(toolName: string, input: Record<string, unknown>, signal?: AbortSignal, onProgress?: () => void, folder?: string, tabId?: string | null): Promise<McpResult> {
     if (this.disposed) throw new Error('MCP manager is disposed')
     signal?.throwIfAborted()
     const found = this.views.owner(toolName, folder)
@@ -436,7 +436,7 @@ export class McpServerManager {
       console.log(`[MCP] lazy start "${found.state.config.name}" for tool "${toolName}"`)
       await this.connections.connect(found.id)
     }
-    const ctx = this.ctx(signal)
+    const ctx = this.ctx(signal, tabId)
     ctx.onProgress = onProgress
     ctx.shutdownSignal?.throwIfAborted()
     if (!found || this.servers.get(found.id) !== found.state || found.state.status !== 'connected' || !found.state.tools.includes(found.raw))

@@ -1,5 +1,5 @@
-// Publishing an upload: its files are written beside the published tree, every
-// engine checks them, and only then do they take its place.
+// Publishing an upload: its files are written beside the published tree and then
+// take its place at once.
 import type { Context } from 'hono'
 import { debugLog, warnLog } from '../logging'
 import { getAllSessions } from '../pty/session-core'
@@ -22,6 +22,9 @@ function reportConfigurationError(tokenHash: string, reason: string, projectPath
       })
 }
 
+const openFolders = (tokenHash: string) =>
+  getAllSessions().flatMap((session) => (session.bearerHash === tokenHash ? [session.cwd] : []))
+
 /** `projectPath` is absent for the user's own files. An upload without its
  *  `body` names content the client believes is published: it is told when not. */
 export function publish<T extends SyncUserData | SyncProjectData>(
@@ -42,7 +45,7 @@ export function publish<T extends SyncUserData | SyncProjectData>(
         transaction.unchanged || !body
           ? undefined
           : await write(transaction.directory, body, transaction.previousSkills)
-      await transaction.commit()
+      await transaction.commit(openFolders(owner))
       debugLog('[sync] Published', { tokenId: owner, scope, project: projectPath, unchanged: transaction.unchanged })
       const telemetry = skills?.present
         ? recordSkillsSnapshot(owner, scope, projectPath, body!.skills!, skills.changed)
@@ -50,15 +53,14 @@ export function publish<T extends SyncUserData | SyncProjectData>(
           ? undefined
           : repeatSkillsSnapshot(owner, scope, projectPath)
       refreshUserConfigurations(owner, projectPath, telemetry, transaction)
-      const { configurationErrors } = transaction
-      return c.json({ ok: true, ...(configurationErrors.length ? { configurationErrors } : {}) })
+      return c.json({ ok: true })
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       warnLog('[sync] Failed to publish', { tokenId: owner, scope, error: reason })
       reportConfigurationError(owner, reason, projectPath)
       return c.json({ error: 'Sync failed', details: reason }, 500)
     } finally {
-      transaction.dispose()
+      await transaction.dispose()
     }
   })
 }

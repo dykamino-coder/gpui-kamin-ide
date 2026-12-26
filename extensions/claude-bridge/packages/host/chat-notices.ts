@@ -5,26 +5,30 @@
 // question, a plan, a connector's form. The question ledger holds them all; the
 // notices and the marks of the tabs follow from what is open there.
 import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
+import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 import { PLAN_TOOL } from '@kamin/bridge-contracts/plan-approval'
 import type { QuestionFrame } from '@kamin/bridge-client/transcript'
 import { closeToastsMatching, spawnToast } from './main/notifications/toast-window'
 import type { TabManager } from './main/tab-manager'
 
-type Card = Partial<AskUserQuestionCard> & { requestId: string; toolName?: string; message?: string; serverName?: string }
+type Card = Partial<AskUserQuestionCard> & Partial<Pick<ElicitationRequest, 'connector'>>
+  & { requestId: string; toolName?: string; message?: string; serverName?: string; tabId?: string }
 
 interface Asked { key: string; tabId: string; card: Card; words: (chat: string) => [title: string, text: string] }
 
 const PLAN = 'A plan is waiting for your decision'
 const QUESTION = 'A chat is waiting for your answer'
+const CONNECTOR = 'A connector is waiting for your answer'
 
 /** What the notice of each kind of card says. */
 const WORDS: Readonly<Partial<Record<string, (card: Card, chat: string) => [title: string, text: string]>>> = {
   'permission-request': (_card, chat) => ['A chat is waiting for your permission', chat],
-  'elicitation-request': ({ toolName, message }, chat) => toolName === PLAN_TOOL ? [PLAN, chat] : [QUESTION, message || chat],
+  'elicitation-request': ({ toolName, message, connector }, chat) =>
+    toolName === PLAN_TOOL ? [PLAN, chat] : [connector ? CONNECTOR : QUESTION, message || chat],
   'ask-user-question': ({ isPlanApproval, questions, question }, chat) =>
     isPlanApproval ? [PLAN, chat] : [QUESTION, questions?.[0]?.question || question || chat],
   'mcp-elicitation-request': ({ serverName, message }, chat) =>
-    ['A connector is waiting for your answer', [serverName, message].filter(Boolean).join(': ') || chat],
+    [CONNECTOR, [serverName, message].filter(Boolean).join(': ') || chat],
 }
 
 /** `pageVisible`: a chat page is on the screen (it may be behind another panel)
@@ -44,12 +48,14 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
 
   const asked = ({ channel, args }: QuestionFrame): Asked | undefined => {
     const words = WORDS[channel]
-    // A connector's form is of no chat: every chat page shows it.
-    const own = channel !== 'mcp-elicitation-request'
-    const tabId = own ? args[0] : tabs.getActiveTabId() ?? ''
-    const card = args[own ? 1 : 0] as Card
+    // A connector's form is of the chat that called the connector. When no such
+    // chat is known, every chat page shows it: it waits in the active one.
+    const form = channel === 'mcp-elicitation-request'
+    const card = args[form ? 0 : 1] as Card
+    const chat = form ? card.tabId : args[0]
+    const tabId = form ? chat ?? tabs.getActiveTabId() ?? '' : chat
     return words && typeof tabId === 'string'
-      ? { key: JSON.stringify([channel, own ? tabId : null, card.requestId]), tabId, card, words: (chat) => words(card, chat) } : undefined
+      ? { key: JSON.stringify([channel, chat ?? null, card.requestId]), tabId, card, words: (name) => words(card, name) } : undefined
   }
   const closeNotice = (tabId: string, requestId: string) =>
     closeToastsMatching((shown) => shown.kind === 'question' && shown.requestId === requestId && shown.tabId === tabId)

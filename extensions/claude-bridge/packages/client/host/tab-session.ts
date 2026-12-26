@@ -1,6 +1,7 @@
 // The session of one chat tab, put together from its parts. A host never sees
 // it: SessionTab is what a host holds, the parts are what this hands frames
 // and calls to.
+import { attentionFor } from '@kamin/bridge-contracts/attention'
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-events'
 import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine, type ConnectionConfig } from '@kamin/bridge-contracts/types'
@@ -12,6 +13,7 @@ import type { SessionLink } from '../transport/link.js'
 import type { ChatHistoryStore } from './chat-history-store.js'
 import { nextState } from './connection-state.js'
 import type { ConversationDeletion } from './deletion.js'
+import { LeftCards } from './left-cards.js'
 import type { TabElicitations } from './elicitations.js'
 import { FrameIdentity } from './frame-identity.js'
 import { createHandlerCtx } from './handler-ctx.js'
@@ -58,6 +60,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
   readonly console: TabConsole
   /** The questions this session asked and the person has not answered yet. */
   readonly elicitations: TabElicitations
+  /** Its open cards whose calls have ended. */
+  readonly left = new LeftCards(() => this.history.orderedEntries())
   readonly deletion: ConversationDeletion
   todos: TabTodos
   settingsDir: string | null = null
@@ -96,9 +100,9 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.history = tabHistory(this)
     this.commands = ports.commands(tabId, tabEventPublisher(views, tabId), () => this.tools.reporter.changed())
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry))
-    this.idle = new SessionIdleTracker((rawTitle) => {
+    this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice()
-      tabHooks.onSessionIdle?.(tabId, rawTitle)
+      if (attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
     })
   }
 

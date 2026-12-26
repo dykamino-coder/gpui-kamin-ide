@@ -42,8 +42,15 @@ export interface ElicitationRequest {
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
   permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+  /** A connector asks, not the model: its name, and the question without it. */
+  connector?: ConnectorQuestion
   /** When the server asked (ms); absent from an older one. */
   askedAt?: number
+}
+
+export interface ConnectorQuestion {
+  name?: string
+  message: string
 }
 
 export interface ElicitationResponse {

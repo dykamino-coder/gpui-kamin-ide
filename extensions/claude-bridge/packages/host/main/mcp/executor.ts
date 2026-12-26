@@ -64,7 +64,7 @@ export async function executeTool(
     if (externalManager && serverId) {
       const end = trackToolCall(serverId, context?.tabId)
       try {
-        return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress, folder)
+        return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress, folder, context?.tabId)
       } finally {
         end()
       }
