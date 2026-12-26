@@ -82,3 +82,32 @@ fn preceding_atoms_and_forced_breaks_exclude_later_text() {
         assert_eq!(page(EDGES),page(""),"{prefix}");
     }
 }
+
+#[test]
+fn nested_initial_letter_sizes_the_whole_unit() {
+    let page = |content: &str| quads(&format!(
+        "<style>p{{font:16px/20px monospace;width:155px}}p:first-letter{{initial-letter:2;background:red}}</style><p>{content}</p>"
+    ),300.,200.);
+    let direct=page("“A!”bc def ghi jkl mno");
+    let nested=page("<span>“A!”bc def ghi jkl mno</span>");
+    assert_eq!(nested,direct);
+    let heights:Vec<_>=nested.iter().filter(|(_,c)|c.a==0.999).map(|(b,_)|f32::from(b.size.height)).collect();
+    assert!(heights[1]>heights[4],"{heights:?}");
+}
+
+#[test]
+fn paused_keyframes_style_the_letter_alone() {
+    let page=|rule:&str| quads(&format!(
+        "<style>@keyframes paint{{from,to{{background:lime}}}}p:first-letter{{{rule}}}</style><p>Abc</p>"
+    ),300.,150.);
+    let expected=page("background:lime");
+    assert_ne!(expected,page(""));
+    assert_eq!(page("animation:paint 1s both paused"),expected);
+}
+
+#[test]
+fn out_of_flow_content_does_not_consume_the_letter() {
+    for prefix in ["<span style='float:right'>X</span>","<i style='position:absolute'>X</i>","<span style='display:none'>X</span>","<br style='display:contents'>"] {
+        same_box(P,&format!("{prefix}[A]bc"),EDGES);
+    }
+}
