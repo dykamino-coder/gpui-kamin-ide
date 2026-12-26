@@ -59,6 +59,7 @@ export function entryIsVisible(e: ChatRow, ctx: VisibilityCtx): boolean {
   // A stored row of a subagent, by the server's own mark: during a replay and in
   // an older segment there is no chain to tell it by.
   if (e.isSidechain) return false
+  if (e.type === 'history_gap') return true
   // Bookkeeping rows have no rendering path — counting them as "visible" let a
   // run of them eat the whole render window and blank the chat (see the list).
   if (NON_RENDERING_ENTRY_TYPES.has(e.type)) return false

@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { gapOf } from '../../signals/history-gaps'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { captureAnchor, drawnPlace, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
@@ -53,7 +54,21 @@ export function useHistoryWindow(
   const anchorRow = useRef<WeakRef<RowEl> | null>(null)
   const landing = useRef(false)
   const saved = tabScrollMemory.get(tab)
-  const key = (cursor?.scope === scope && cursor.key) || saved?.anchor?.key
+  const readingGap = useRef<{ scope: string; key: string; index: number } | null>(null)
+  const gap = !atBottom && readingGap.current?.scope === scope ? readingGap.current : null
+  // When the break closes, the first recovered row takes its slot. Falling
+  // back to the next saved key would skip the whole final page.
+  const successor = gap && !rows.some(row => rowKey(row) === gap.key) ? rowKey(rows[gap.index] ?? {}) : null
+  const key = successor ?? gap?.key ?? ((cursor?.scope === scope && cursor.key) || saved?.anchor?.key)
+  useLayoutEffect(() => {
+    if (!successor || !gap || !anchor.current) return
+    const place = { key: successor, offset: anchor.current.offset }
+    anchor.current = place
+    readingGap.current = null
+    setCursor({ scope, key: successor, index: gap.index })
+    const host = ref.current?.closest<HTMLElement>('.chat-panel')
+    if (host) rememberScroll(tab, { atBottom: false, scrollTop: host.scrollTop, anchor: place })
+  }, [successor, scope])
   const index =
     atBottom || cap <= limit
       ? -1
@@ -94,6 +109,7 @@ export function useHistoryWindow(
     reader.current = (sample, pinned) => {
       const { rows, cap, end, limit } = latest.current
       landing.current = false
+      readingGap.current = null
       if (pinned) {
         anchor.current = null
         readingSegment.value = null
@@ -101,6 +117,9 @@ export function useHistoryWindow(
         return
       }
       const hit = sample && sample.anchor.offset < host.clientHeight ? sample : null
+      if (hit?.index != null && rows[hit.index] && gapOf(rows[hit.index]!)) {
+        readingGap.current = { scope, key: hit.anchor.key, index: hit.index }
+      }
       anchor.current = hit?.anchor ?? null
       anchorRow.current = hit && new WeakRef(hit.row)
       if (hit?.historyEnd != null && readingSegment.peek()?.toTs !== hit.historyEnd)
@@ -129,6 +148,7 @@ export function useHistoryWindow(
         setCursor({ scope, key: rowKey(rows[i]), index: i })
     }
     return () => {
+      readingGap.current = null
       reader.current = null
       readingSegment.value = null
     }
@@ -185,7 +205,7 @@ export function useHistoryWindow(
       cancel()
       for (const name of input) host.removeEventListener(name, cancel)
     }
-  }, [end, scope, cap, limit, atBottom, total])
+  }, [end, scope, cap, limit, atBottom, total, successor])
 
   return {
     end,
