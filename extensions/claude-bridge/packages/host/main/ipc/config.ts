@@ -11,14 +11,34 @@ export interface ConfigIpcContext {
   getUserCwd: () => string | null
 }
 
+// Pages can issue a read on the same socket without awaiting the previous
+// invoke. Only the matching preference waits. Internal chat reads stay sync.
+function orderedRead<T>(read: () => T) {
+  let pending: Promise<unknown> | undefined
+  return {
+    track<P extends Promise<unknown> | undefined>(save: P): P {
+      pending = save
+      const clear = () => { if (pending === save) pending = undefined }
+      void save?.then(clear, clear)
+      return save
+    },
+    read: async () => {
+      if (pending && await pending === false) throw new Error('Could not save settings')
+      return read()
+    },
+  }
+}
+
 export function registerConfigIPC(ctx: ConfigIpcContext): void {
-  ipcMain.handle('get-config', () => ctx.configStore.get())
+  const connection = orderedRead(() => ctx.configStore.get())
+  ipcMain.handle('get-config', connection.read)
   // Standing instructions, per token — appended to (never replacing) the
   // technical system prompt. Kept out of `config` so a token switch can't carry
   // one workspace's prompt into another.
-  ipcMain.handle('base-prompt:get', () => ctx.configStore.getBasePrompt())
+  const prompt = orderedRead(() => ctx.configStore.getBasePrompt())
+  ipcMain.handle('base-prompt:get', prompt.read)
   ipcMain.handle('base-prompt:set', async (_e: unknown, text: string) => {
-    const saved = await ctx.configStore.setBasePrompt(text)
+    const saved = await prompt.track(ctx.configStore.setBasePrompt(text))
     const tm = ctx.getTabManager()
     if (tm) {
       for (const info of tm.listTabs()) {
@@ -33,18 +53,20 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   ctx.configStore.onDidChange((config, previous) => {
     if (previous?.token && config?.token && previous.token !== config.token) ctx.getTabManager()?.closeAllTabs()
   })
-  ipcMain.handle('set-config', (_event: unknown, config: ConnectionConfig) => ctx.configStore.set(config))
+  ipcMain.handle('set-config', (_event: unknown, config: ConnectionConfig) => connection.track(ctx.configStore.set(config)))
 
   // Layout persistence (sidebar width, etc.) — written through ConfigStore.
-  ipcMain.handle('layout:get', () => ctx.configStore.getLayout())
+  const layout = orderedRead(() => ctx.configStore.getLayout())
+  ipcMain.handle('layout:get', layout.read)
   ipcMain.on('layout:set', (_event: IpcMainEvent, patch: Record<string, unknown>) => {
-    ctx.configStore.setLayout(patch as Partial<import('../config/store').LayoutState>)
+    layout.track(ctx.configStore.setLayout(patch as Partial<import('../config/store').LayoutState>))
   })
 
   // Notification preferences — which background toasts we spawn.
-  ipcMain.handle('notifications:get', () => ctx.configStore.getNotifications())
+  const notifications = orderedRead(() => ctx.configStore.getNotifications())
+  ipcMain.handle('notifications:get', notifications.read)
   ipcMain.on('notifications:set', (_event: IpcMainEvent, patch: Record<string, unknown>) => {
-    ctx.configStore.setNotifications(patch as Partial<import('../config/store').NotificationsConfig>)
+    notifications.track(ctx.configStore.setNotifications(patch as Partial<import('../config/store').NotificationsConfig>))
   })
   // Test button: spawn a demo finished-toast immediately, bypassing both the
   // "main window is focused" and the "enabled" gates.

@@ -53,3 +53,28 @@ export async function initialConfig(root: string): Promise<string> {
   } finally { storage.close() }
   return configFile
 }
+
+export async function assertConfigReplies(root: string, runtimeOutput: () => string,
+  invoke: (channel: string, args?: unknown[]) => Promise<any>) {
+  const configFile = await initialConfig(root)
+  function assertCredentialPrivate() {
+    const stored = fs.readFileSync(configFile, 'utf8')
+    assert.equal(JSON.parse(stored).config.token, '')
+    assert.equal(stored.includes('synthetic-workspace-token'), false)
+    assert.equal(runtimeOutput().includes('synthetic-workspace-token'), false, 'Runtime output must omit the credential')
+  }
+  assertCredentialPrivate()
+  // The browser can send both frames in one turn. Each reply must stand
+  // on its own, even when the process is stopped immediately afterwards.
+  const save = invoke('set-config', [{ token: 'forged', serverUrl: 'ws://attacker.invalid', whisperModel: 'fixture' }])
+  const read = invoke('get-config')
+  const checkDisk = () => assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).config.whisperModel, 'fixture')
+  const [saved, kept] = await Promise.all([
+    save.then(reply => { checkDisk(); return reply.ok }),
+    read.then(reply => { checkDisk(); return reply.result }),
+  ])
+  assert.equal(saved, true)
+  assertCredentialPrivate()
+  assert.deepEqual([kept.whisperModel, kept.serverUrl.includes('attacker'), kept.token], ['fixture', false, '[workspace credential]'])
+  return { configFile, assertCredentialPrivate }
+}
