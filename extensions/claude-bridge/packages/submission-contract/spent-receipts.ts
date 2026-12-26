@@ -5,14 +5,20 @@
 import { unresolvedReceipt } from './submission-queue.js'
 import type { SubmissionUpdate } from './submission-wire.js'
 
-/** Over, with nothing of its own to show. */
+/** Over, with nothing of its own to show. A terminal fallback is not among
+ *  them: the page keeps its queue by the receipt, whatever a late frame says. */
 export function spentReceipt(receipt: SubmissionUpdate): boolean {
   if (receipt.localResponse !== undefined || receipt.navigation || receipt.kept || receipt.cutIn) return false
   if (receipt.state === 'cancelled') return true
   // A stored row can still carry the caption of any other state.
-  const captioned = receipt.state !== 'read' && !!receipt.uuid
-  const queue = receipt.state === 'fallback' ? receipt.fallbackQueue : undefined
-  return !captioned && (!!receipt.committed || !!queue?.consumed || !!queue?.dismissed)
+  return !!receipt.committed && (receipt.state === 'read' || (receipt.state !== 'fallback' && !receipt.uuid))
+}
+
+/** A frame that says again what is over (a server repeats the receipts of a
+ *  session it takes back). A page that was not told of the message would take
+ *  it for one still on its way to the transcript. */
+export function repeatsSpent(previous: SubmissionUpdate | undefined, update: SubmissionUpdate, merged: SubmissionUpdate): boolean {
+  return !!previous && spentReceipt(previous) && spentReceipt(merged) && !update.actionRejected && merged.notice === previous.notice
 }
 
 /** Which of a chat's receipts own rows a page may otherwise give to another

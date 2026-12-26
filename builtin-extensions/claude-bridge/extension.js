@@ -3190,9 +3190,10 @@ var init_receipt_identities = __esm({
 function spentReceipt(receipt) {
   if (receipt.localResponse !== void 0 || receipt.navigation || receipt.kept || receipt.cutIn) return false;
   if (receipt.state === "cancelled") return true;
-  const captioned = receipt.state !== "read" && !!receipt.uuid;
-  const queue = receipt.state === "fallback" ? receipt.fallbackQueue : void 0;
-  return !captioned && (!!receipt.committed || !!queue?.consumed || !!queue?.dismissed);
+  return !!receipt.committed && (receipt.state === "read" || receipt.state !== "fallback" && !receipt.uuid);
+}
+function repeatsSpent(previous, update, merged) {
+  return !!previous && spentReceipt(previous) && spentReceipt(merged) && !update.actionRejected && merged.notice === previous.notice;
 }
 function rowOwnersNeeded(receipts) {
   return receipts.some(unresolvedReceipt);
@@ -73470,11 +73471,10 @@ var WorkspacePresentation = class {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id));
       if (held2) this.submissions.update(held2, receipt);
       else this.submissions.add(args[0], args[1].id, receipt);
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        this.receipts.settle(args[0], this.receipts.entries(args[0]));
-      }
+      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]));
       if (receipt.kept !== void 0) this.journal.save();
       else this.journal.persist();
+      if (repeatsSpent(previous, args[1], receipt)) return false;
     }
     if (channel === "tab:created" && typeof args[0]?.id === "string" && typeof args[0]?.engine === "string") {
       this.engines.set(args[0].id, args[0].engine);

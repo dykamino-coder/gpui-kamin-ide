@@ -328,7 +328,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     const pack = await wait(framesC, eventsC, frame => frame.kind === 'pack' && frame.frames.some((each: any) => each.channel === 'workspace:snapshot-end'))
     const told = pack.frames.filter((frame: any) => frame.channel === 'session:submission' && frame.args[1].id).map((frame: any) => frame.args[1].id)
     assert.ok(told.includes('fallback-pending') && told.includes('dismissed-submission'), told.join())
-    assert.ok(!told.includes('fallback-accepted') && !told.includes('offline-refusal') && !told.includes('live-refusal'), told.join())
+    assert.ok(!told.includes('offline-refusal') && !told.includes('live-refusal'), told.join())
     assert.equal(cancelled, false)
   }
   if (lifecycle === 'disconnect then shutdown' || lifecycle === 'tab close then shutdown') {

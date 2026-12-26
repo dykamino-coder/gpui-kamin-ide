@@ -51,6 +51,7 @@ it('a message that is over and left out changes nothing on a page that opens', (
       for (const extra of [{}, { committed: true }, { rejected: true }, { cutIn: true, committed: true }, { localResponse: 'answer', committed: true },
         { fallbackQueue: { afterOrd: 0, enqueuedAt: 1, consumed: true } }, { fallbackQueue: { afterOrd: 0, enqueuedAt: 1, dismissed: true } }]) {
         const receipt: SubmissionUpdate = { id: 'm', text: 'question', state, createdAt: 1, ...(uuid ? { uuid } : {}), ...extra }
+        if (state === 'fallback') expect(spentReceipt(receipt)).toBe(false)
         if (!spentReceipt(receipt)) continue
         left++
         expect(shown([receipt], entries), JSON.stringify(receipt)).toEqual(shown([], entries))

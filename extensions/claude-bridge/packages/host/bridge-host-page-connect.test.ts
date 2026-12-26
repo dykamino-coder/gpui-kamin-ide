@@ -100,6 +100,17 @@ it('a page that lost its connection hears how the messages it still shows as wai
   expect(f.receipts()).toEqual(['now'])
 })
 
+it('a server that says again what is over tells the page nothing of it', async () => {
+  const f = await connecting()
+  f.connect()
+  await untilConnected(f)
+  f.seen.length = 0
+  f.host.broadcast('session:submission', 'chat-3', { id: 'm3', uuid: 'u3', state: 'read', snapshot: true })
+  f.host.broadcast('session:submission', 'chat-3', { id: 'm13', uuid: 'u13', state: 'read', localResponse: 'an answer after all' })
+  await turn()
+  expect(f.receipts()).toEqual(['m13'])
+})
+
 it('a page hears at its reveal how a message ended while it was hidden', async () => {
   const f = await connecting()
   f.host.setWebviewVisible(f.page.view as never, false)
