@@ -3,7 +3,7 @@ import { QuestionLedger } from '@kamin/bridge-client/transcript'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, retainDeliveryProgress, withoutBridgeContext,
+import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, repeatsSpent, retainDeliveryProgress, withoutBridgeContext,
   type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { Returned } from './draft-recovery.js'
 import { RestoredSubmissions } from './restored-submissions.js'
@@ -84,11 +84,10 @@ export class WorkspacePresentation {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        this.receipts.settle(args[0], this.receipts.entries(args[0]))
-      }
+      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
       if (receipt.kept !== undefined) this.journal.save()
       else this.journal.persist()
+      if (repeatsSpent(previous, args[1], receipt)) return false
     }
     if (channel === 'tab:created' && typeof args[0]?.id === 'string' && typeof args[0]?.engine === 'string') {
       this.engines.set(args[0].id, args[0].engine)
@@ -135,7 +134,6 @@ export class WorkspacePresentation {
     this.refuse(args, CHAT_MISSING_WARNING)
   }
 
-  /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
     if (frame.kind === 'invoke') return this.acceptInvoke(frame)
     if (frame.kind !== 'send') return true
@@ -173,11 +171,12 @@ export class WorkspacePresentation {
   }
 
   acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {
-    if (frame.channel !== 'workspace:queue-dismiss') return true
-    const [tabId, ids] = frame.args
-    if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
-        ids.some(id => typeof id !== 'string' || !id || id.length > 1024)) throw new Error('Expected queue item IDs')
-    this.dismissQueue(tabId, ids)
+    if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
+      const [tabId, ids] = frame.args
+      if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
+          ids.some(id => typeof id !== 'string' || !id || id.length > 1024)) throw new Error('Expected queue item IDs')
+      this.dismissQueue(tabId, ids)
+    }
     return true
   }
 

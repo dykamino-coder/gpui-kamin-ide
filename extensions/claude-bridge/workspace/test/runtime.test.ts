@@ -312,6 +312,13 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal(framesA.slice(aLength).some(frame => frame.channel === 'workspace:snapshot-start' || frame.channel === 'jsonl-entries'), false,
       'A second page must not replay/reset the first page')
     assert.equal(framesC.some(frame => frame.channel === 'permission-request'), false, 'Resolved prompts must not return in a later page')
+    // A page that names what it waits for: its small frames share a message, and of
+    // the messages that are over it hears only of the one it still shows as waiting.
+    c.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 7, waiting: [[activeTab, 'dismissed-submission']] }] }))
+    const pack = await wait(framesC, eventsC, frame => frame.kind === 'pack' && frame.frames.some((each: any) => each.channel === 'workspace:snapshot-end'))
+    const told = pack.frames.filter((frame: any) => frame.channel === 'session:submission' && frame.args[1].id).map((frame: any) => frame.args[1].id)
+    assert.ok(told.includes('fallback-pending') && told.includes('dismissed-submission'), told.join())
+    assert.ok(!told.includes('offline-refusal') && !told.includes('live-refusal'), told.join())
     assert.equal(cancelled, false)
   }
   if (lifecycle === 'disconnect then shutdown' || lifecycle === 'tab close then shutdown') {

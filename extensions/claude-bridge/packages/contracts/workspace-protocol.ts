@@ -23,6 +23,11 @@ export interface WorkspacePageSends {
 export interface WorkspaceSyncRequest {
   syncId?: number
   fileViewId?: string
+  /** The messages whose outcome this page has not heard. A page that names them
+   *  also reads packed frames (message-parts.ts); the snapshot then leaves out
+   *  the other messages that are over and draw nothing. An older page sends no
+   *  list and gets every receipt, one frame each. */
+  waiting?: Array<[tabId: string, id: string]>
 }
 
 /** The browser transport's addition to a sync: the same request, with its file view. */
@@ -30,15 +35,19 @@ export function withFileView(request: WorkspaceSyncRequest | undefined, fileView
   return [{ ...(request?.syncId === undefined ? {} : { syncId: request.syncId }), fileViewId }]
 }
 
+const named = (value: unknown): value is [string, string] =>
+  Array.isArray(value) && typeof value[0] === 'string' && typeof value[1] === 'string' && !!value[1]
+
 /** The fields of a received `workspace:sync`; a field of the wrong kind is
  *  dropped (an older page sends none). */
 export function readWorkspaceSync(args: readonly unknown[]): WorkspaceSyncRequest {
   const request = args[0]
   if (!request || typeof request !== 'object') return {}
-  const { syncId, fileViewId } = request as Record<string, unknown>
+  const { syncId, fileViewId, waiting } = request as Record<string, unknown>
   return {
     ...(typeof syncId === 'number' && Number.isSafeInteger(syncId) && syncId > 0 ? { syncId } : {}),
     ...(typeof fileViewId === 'string' && fileViewId ? { fileViewId } : {}),
+    ...(Array.isArray(waiting) ? { waiting: waiting.filter(named).map(([tabId, id]): [string, string] => [tabId, id]) } : {}),
   }
 }
 

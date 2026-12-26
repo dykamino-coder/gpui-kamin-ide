@@ -148,7 +148,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
   takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.feed.takeMissedConsoles(views) }
-
+  readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)
+  readonly waitedFor: ViewFeed['waitedFor'] = views => this.feed.waitedFor(views)
   /** The question cards still waiting for an answer. */
   openQuestions(): QuestionFrame[] {
     return (this.submissions?.openQuestions() ?? []) as QuestionFrame[]
