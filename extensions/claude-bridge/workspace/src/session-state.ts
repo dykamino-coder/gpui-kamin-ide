@@ -66,6 +66,8 @@ export class WorkspaceSessionState {
     this.scope = workspaceScope(root, serverUrl, token)
   }
 
+  get canPersist(): boolean { return this.writable }
+
   recordSkippedSession(id: string, reason: string): void {
     this.recovery.skipped++
     this.recovery.reasons[reason] = (this.recovery.reasons[reason] ?? 0) + 1

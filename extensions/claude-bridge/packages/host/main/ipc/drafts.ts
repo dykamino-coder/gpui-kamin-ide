@@ -175,7 +175,14 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     },
     bound: (tabId) => {
       guard('file a draft under its chat', () => {
-        const moved = drafts().move(tabId, chats.key(tabId))
+        const target = chats.key(tabId)
+        let moved
+        try {
+          moved = drafts().move(tabId, target)
+        } catch (error) {
+          ctx.notice?.(tabId, 'Could not transfer the saved draft. Keep this chat open and check storage.')
+          throw error
+        }
         if (moved) ctx.published(tabId, moved)
       })
       for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))

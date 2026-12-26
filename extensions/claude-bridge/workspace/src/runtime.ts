@@ -76,10 +76,25 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   // sessions (SessionTabs of SessionTab), restored ones included.
   const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
-  function persistSessions(tabs?: ReturnType<typeof sessions.listTabs>): void {
-    if (disposed || restoring) return
-    try { sessionState.save(tabs ?? sessions.listTabs(), sessions.getActiveTabId()) }
+  const saved = sessionState.load()
+  const skipped: typeof saved.tabs = []
+  // A close also schedules host pruning independently of the list observer.
+  // Until both snapshots commit, protect the last membership and all live tabs.
+  let committed = saved.tabs.map(tab => tab.id)
+  host.getDrafts()?.useChats({ key: id => id, live: () => {
+    if (!sessionState.canPersist) throw new Error('Unknown saved membership, preserving all drafts')
+    return [...committed, ...sessions.listTabs().map(tab => tab.id)]
+  } })
+  function persistSessions(): boolean {
+    if (disposed || restoring) return false
+    try {
+      const tabs = [...sessions.listTabs(), ...skipped]
+      sessionState.save(tabs, sessions.getActiveTabId())
+      committed = tabs.map(tab => tab.id)
+      return true
+    }
     catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
+    return false
   }
   // A permission choice, including one a restored chat migrates to, is saved
   // when it is made, as the desktop saves it into its session metadata.
@@ -95,8 +110,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const observer = {
     postMessage(frame: HostFrame) {
       if (frame.channel === 'tab:list-changed' && !restoring) {
-        persistSessions(Array.isArray(frame.args) && Array.isArray(frame.args[0]) ? frame.args[0] : undefined)
-        host.getDrafts()?.prune()
+        if (persistSessions()) host.getDrafts()?.prune()
       } else if (frame.channel === 'tab:switched') persistSessions()
       return Promise.resolve(true)
     },
@@ -105,7 +119,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   // No page: it shows no chat, and follows only what every page is told.
   const observation = host.attach(observer, 'customize')
   host.setWebviewVisible(observer, true)
-  const saved = sessionState.load()
   for (const tab of saved.tabs) {
     try {
       const engine = tab.engine
@@ -114,6 +127,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
         { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
+      skipped.push(tab)
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
   }

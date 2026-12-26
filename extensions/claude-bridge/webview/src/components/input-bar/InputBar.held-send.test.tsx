@@ -90,6 +90,35 @@ afterEach(async () => {
 })
 
 describe('Enter while the chat still loads', () => {
+  it.each([false, true])('does not authorize replacement text (synchronized: %s)', async (restored) => {
+    await type('confirmed')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => {
+      field().value = 'unconfirmed'
+      field().dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { draftRestore: restored }))
+    })
+    await act(() => setReplayProgress(id, null))
+    await tick()
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(field().value).toBe('unconfirmed')
+    expect(notice()).toBeNull()
+    await enter()
+    expect(f.sent).toHaveBeenCalledOnce()
+  })
+
+  it('leaves candidate confirmation to the input method', async () => {
+    await type('unfinished')
+    const event = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })
+    await act(() => { field().dispatchEvent(event) })
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(field().value).toBe('unfinished')
+    field().dispatchEvent(new CompositionEvent('compositionend'))
+    await enter()
+    expect(f.sent).toHaveBeenCalledOnce()
+  })
+
   it('holds the message, says so, and sends it once the chat has loaded', async () => {
     await type('hello after restart')
     expect(f.warm).toHaveBeenCalledOnce()

@@ -322,17 +322,13 @@ export class SessionsBridge {
   }
 
   private onActive(s: KaminSession | undefined, userOpened = false): void {
-    if (s) this.show(s, userOpened)
+    if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened)
   }
 
   private show(s: KaminSession, userOpened: boolean): void {
     const tm = this.host.getTabManager()
     if (userOpened) this.closedSessions.delete(s.id)
-    const created = this.adoption.creatingFor(s.id)
-    if (created) {
-      this.bind(s.id, created)
-      tm.switchTab(created)
-    } else if (!this.closedSessions.has(s.id)) {
+    if (!this.closedSessions.has(s.id)) {
       const existing = this.pairs.tabs.get(s.id)
       if (existing && tm.getTab(existing)) {
         if (userOpened) tm.attachDormant(existing, true)
