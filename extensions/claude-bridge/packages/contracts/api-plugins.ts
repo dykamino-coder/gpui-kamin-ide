@@ -21,7 +21,6 @@ export interface PluginsApi {
   pluginCompatibility(ask: CompatibilityAsk): Promise<CompatibilityAnswer>
   /** The kept report became another one. */
   onPluginCompatibilityChanged(cb: () => void): () => void
-
   /** The folder the plugin is declared in, or its installed copy. Rejects with the reason when there is neither. */
   getPluginSourcePath(pluginName: string, marketplace: string): Promise<string>
   /** Shows a folder, or a file selected in its folder; rejects with the reason. */
@@ -122,6 +121,5 @@ export interface PluginsApi {
   /** Событие ЗАВЕРШЕНИЯ, не успеха: `ok` отсутствует у прежних отправителей,
    *  поэтому его отсутствие читается как «исход неизвестен», а не как отказ. */
   onMarketplaceUpdated(cb: (payload: { name: string; ok?: boolean; error?: string }) => void): () => void
-
   retryPluginSource(pluginName: string, marketplace: string): Promise<{ ok: boolean; error?: string }>
 }

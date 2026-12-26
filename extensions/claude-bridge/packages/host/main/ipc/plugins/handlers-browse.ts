@@ -26,7 +26,6 @@ async function declaredPluginRow(p: any, marketplace: string, baseDir: string, o
   const isCached = !!installPath && fs.existsSync(installPath)
   const source = pluginSource(p, baseDir)
   const pluginDir = presentPluginDir(p, marketplace, baseDir) ?? (isCached ? installPath : '')
-
   const row = {
     name: p.name, marketplace,
     version: shownText(p.version),

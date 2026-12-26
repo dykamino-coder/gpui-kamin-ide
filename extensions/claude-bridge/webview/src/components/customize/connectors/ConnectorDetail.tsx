@@ -52,7 +52,6 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
     )
   }
 
-
   const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
   const notAllowed = server.consent?.given === false
   const currentStatusText = statusText ?? (notAllowed ? 'Not allowed yet' : server.onDemand

@@ -23,7 +23,6 @@ export interface SourceUpdate {
   skipped?: 'no-git' | 'current'
 }
 
-
 /** Changes exactly when Git has another version of the folder. */
 async function folderRevision(baseDir: string, dir: string): Promise<string | undefined> {
   if (!fs.existsSync(path.join(baseDir, '.git'))) return undefined

@@ -11,7 +11,6 @@ import { QueueWidget } from './QueueWidget'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
 import cardStyles from './ElicitationWidget.module.css'
-
 import styles from './WidgetsPanel.module.css'
 
 export function WidgetsPanel() {

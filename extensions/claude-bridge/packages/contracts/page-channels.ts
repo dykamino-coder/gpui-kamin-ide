@@ -14,7 +14,6 @@ export const INVOKE = {
   saveTabsState: 'tabs:save-state',
   restoreTabsState: 'tabs:restore-state',
   getStartState: 'view:start',
-
   retryPluginSource: 'plugins:retry-plugin-source',
   listLogs: 'logs:list',
   clearLogs: 'logs:clear',
@@ -105,7 +104,6 @@ export const INVOKE = {
   listInstalledPlugins: 'plugins:list-installed',
   getPluginContents: 'plugins:get-contents',
   pluginCompatibility: 'plugins:compatibility',
-
   getPluginSourcePath: 'plugins:get-source-path',
   listMarketplaces: 'plugins:list-marketplaces',
   browseMarketplace: 'plugins:browse-marketplace',

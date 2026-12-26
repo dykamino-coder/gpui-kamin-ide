@@ -5,6 +5,7 @@ const SHOWN: Record<string, string[]> = {
   command: ['command', 'args', 'shell', 'host', 'async', 'asyncRewake'], prompt: ['prompt'], agent: ['prompt'],
   http: ['url'], mcp_tool: ['server', 'tool', 'input'],
 }
+
 /** A hook as the editor takes it in and gives it back. */
 export interface EditedHandler extends Record<string, unknown> {
   type?: string

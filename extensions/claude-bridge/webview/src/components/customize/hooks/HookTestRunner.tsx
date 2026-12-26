@@ -3,6 +3,7 @@ import type { JSX } from 'preact'
 import { useState, useMemo } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { errorText } from '../../../lib/own-errors'
+
 interface Props {
   event: string
   matcher?: string

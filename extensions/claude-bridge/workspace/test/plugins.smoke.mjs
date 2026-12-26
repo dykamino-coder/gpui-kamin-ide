@@ -140,7 +140,6 @@ test('local marketplace installs dependencies and refreshes without replacing an
     const missing = await call('retryPluginSource', 'missing', 'fixture')
     assert.equal(missing.ok, false)
     assert.equal((await call('retryPluginSource', 'sample', 'fixture')).ok, true)
-
     assert.equal(await text(source), 'Sample command')
   })
   await evidence.prove('browse', async () => {
