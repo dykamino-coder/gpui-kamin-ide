@@ -170,7 +170,8 @@ impl RootView {
             };
             let local = crate::layout_store::flush_before(deadline).await
                 && smol::future::or(async { journal.recv().await.unwrap_or(false) }, async {
-                    smol::Timer::at(deadline).await;
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    cx.background_executor().timer(left).await;
                     false
                 })
                 .await;
@@ -219,7 +220,7 @@ impl RootView {
         self.pending_quit = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            smol::Timer::after(QUIT_FRAME_WAIT).await;
+            cx.background_executor().timer(QUIT_FRAME_WAIT).await;
             let unframed = this.update(cx, |this, cx| this.allow_removal(cx));
             if unframed.unwrap_or(false) {
                 // Главное окно — то, чей корень `Root`; у тостов корень свой.

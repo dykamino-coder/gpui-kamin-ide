@@ -115,7 +115,9 @@ impl RootView {
         self.ed.owners.timer = true;
         let delay = checkpoint_delay(self.ed.owners.journal.last_write());
         cx.spawn(async move |this, cx| {
-            smol::Timer::after(delay).await;
+            // The executor's own timer: one from smol wakes the task on its thread, and
+            // the test scheduler aborts the process when that happens after a test.
+            cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |this, cx| {
                 this.ed.owners.timer = false;
                 if this.ed.owners.dirty_since_checkpoint {
