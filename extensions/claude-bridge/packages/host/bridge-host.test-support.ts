@@ -19,8 +19,11 @@ export const settle = async (turns = 8): Promise<void> => {
 export function testPage(post?: (frame: any) => Promise<boolean>) {
   const seen: TestFrame[] = []
   let listener: ((frame: unknown) => unknown) | undefined
+  const take = post ?? (async (frame: TestFrame) => { seen.push(frame); return true })
   const view = {
-    postMessage: vi.fn(post ?? (async (frame: TestFrame) => { seen.push(frame); return true })),
+    // A pack reaches the page's listeners frame by frame (contracts/message-parts.ts).
+    postMessage: vi.fn(async (frame: any): Promise<boolean> =>
+      frame?.kind === 'pack' ? (await Promise.all(frame.frames.map(take))).every(Boolean) : take(frame)),
     onDidReceiveMessage: (fn: (frame: unknown) => unknown) => { listener = fn; return { dispose() { listener = undefined } } },
   }
   return { view, seen, say: async (frame: object): Promise<void> => { await listener?.(frame) } }

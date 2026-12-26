@@ -10,6 +10,7 @@ import { buildServiceMethods, disposeServices } from "./services/index.js"
 import * as sessions from "./services/sessions.js"
 import * as storage from "./services/storage.js"
 import * as workspace from "./services/workspace.js"
+import { setStoreReporter } from "./store-recovery.js"
 import { testDirectories } from "./test-directories.js"
 
 vi.mock("node:fs", { spy: true })
@@ -126,7 +127,7 @@ for (const [name, good, partial, read, change] of samples) {
   }
 }
 
-it.each(["sessions", "config"])("restores the previous good %s after a zero-filled write", name => {
+it.each([["sessions", "Projects and sessions: restored"], ["config", "Settings: restored"]])("restores the previous good %s after a zero-filled write", (name, title) => {
   const dir = tmp()
   const store = new JsonStore(dir, name, { revision: 0 })
   for (const revision of [1, 2]) {
@@ -134,7 +135,12 @@ it.each(["sessions", "config"])("restores the previous good %s after a zero-fill
     expect(JsonStore.flushAllSync()).toBe(true)
   }
   writeFileSync(join(dir, `${name}.json`), Buffer.alloc(100))
+  setStoreReporter(broadcast)
   expect(new JsonStore(dir, name, { revision: 0 }).get().revision).toBe(1)
+  // The toast shows its first lines: they tell what happened, not where the file is.
+  const shown = broadcast.mock.calls[0]?.[1] as { message: string }
+  expect(shown).toMatchObject({ title, sticky: true })
+  expect(shown.message.split("\n")[0]).toMatch(/^The file was damaged\. The previous save is in use/)
 })
 
 it.each(["write", "verification"])("uses memory only after failed backup %s", failure => {
@@ -150,5 +156,5 @@ it.each(["write", "verification"])("uses memory only after failed backup %s", fa
   expect(getAppPrefs().skipDeleteConfirm).toBe(true)
   JsonStore.flushAllSync()
   expect(fs.readFileSync(path, "utf8")).toBe("{invalid")
-  expect(JSON.stringify(broadcast.mock.calls)).toContain("in memory only")
+  expect(JSON.stringify(broadcast.mock.calls)).toContain("Changes are not saved now")
 })

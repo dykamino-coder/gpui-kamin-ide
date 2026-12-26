@@ -295,6 +295,7 @@ export class Webviews {
   /** Close every panel an extension opened — called when it's disabled so its
    *  webviews don't linger as orphaned, script-running tabs. */
   disposeForExtension(extId: string, extensionRoot?: string, contributedViews: string[] = []): void {
+    if (!this.workspace.active()) return
     forgetExtensionViews(extId, extensionRoot, contributedViews, this.viewOwners, this.viewStates, id => {
       this.disposeFromRenderer(id)
       this.viewProviders.delete(id)

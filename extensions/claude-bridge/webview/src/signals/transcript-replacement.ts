@@ -2,6 +2,7 @@
 // server that sends the chat again from its start. The shown rows stay until the
 // new ones are all here and change in one step. Wiped first, the chat went empty
 // and then waited behind the loading cover until its new rows were prepared.
+import { nameHistory } from './history-gaps'
 import type { JsonlEntryData } from '../types/jsonl'
 
 /** A replay can die on its way (a reconnection, the next compaction). After this
@@ -12,9 +13,10 @@ type Rows = JsonlEntryData[]
 /** Makes what the drawing of `rows` needs, then calls `done`. */
 type Prepare = (tabId: string, rows: Rows, done: () => void) => void
 /** Shows `rows` in place of the held ones. `ended`: these are all of them. */
-type Swap = (rows: Rows, ended: boolean) => void
+type Swap = (rows: Rows, ended: boolean, historyId?: string) => void
 interface Replacement {
   /** The host said something of the new transcript. */
+  historyId?: string
   answered: boolean
   readonly rows: Rows
   readonly swap: Swap
@@ -65,8 +67,12 @@ function endReplacement(tabId: string): void {
 }
 
 /** What the host says of the transcript that comes. */
-export function noteReplacementStatus(tabId: string, complete: boolean): void {
+export function noteReplacementStatus(tabId: string, complete: boolean, historyId?: string): void {
   const replacement = replacements.get(tabId)
+  if (historyId) {
+    if (replacement) replacement.historyId = historyId
+    else nameHistory(tabId, historyId)
+  }
   if (replacement) replacement.answered = true
   if (complete) endReplacement(tabId)
 }
@@ -93,7 +99,7 @@ function show(tabId: string, replacement: Replacement): void {
   const done = (): void => {
     if (replacements.get(tabId) !== replacement) return // wiped, or replaced again meanwhile
     forgetReplacement(tabId)
-    swap(rows, replacement.ended)
+    swap(rows, replacement.ended, replacement.historyId)
   }
   if (prepare) prepare(tabId, rows, done)
   else done()

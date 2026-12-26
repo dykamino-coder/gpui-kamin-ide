@@ -126,6 +126,19 @@ export class ViewFeed {
     return this.frames.takeMissed(views)
   }
 
+  /** The page reads packed frames, and shows these messages as on their way. */
+  readsPacks(view: vscode.Webview, waiting: ReadonlyArray<[tabId: string, id: string]>): void {
+    this.views.saidPacks(view)
+    for (const [tabId, id] of waiting) this.frames.waitsFor(view, tabId, id)
+  }
+
+  /** Which messages that are over `views` still wait for, each asked once;
+   *  undefined: an older page is told of every one. */
+  waitedFor(views: readonly vscode.Webview[]): ((tabId: string, id: string) => boolean) | undefined {
+    if (!views.every(view => this.views.readsPacks(view))) return undefined
+    return (tabId, id) => views.filter(view => this.frames.takeWaiting(view, tabId, id)).length > 0
+  }
+
   /** One frame to every page that draws it. */
   post(frame: HostFrame): void {
     const channel = typeof frame.channel === 'string' ? frame.channel : ''
@@ -135,6 +148,7 @@ export class ViewFeed {
     const args = frame.kind === 'event' && Array.isArray(frame.args) ? frame.args as unknown[] : undefined
     if (args) this.frames.observe(channel, args)
     for (const view of this.views.all()) {
+      if (args && channel === 'tab:closed') this.frames.forgetChat(view, args[0])
       if (!this.views.renders(view, channel)) continue
       // Without hooks, pages infer prompt state from the console output.
       if (args && channel === CONSOLE_OUTPUT && !this.views.drawsConsole(view) && !this.frames.outputNeeded(args[0])) continue
@@ -144,6 +158,7 @@ export class ViewFeed {
       // one-shot (toast, dialog) must not latch a full replay on every reveal.
       if (this.resync.isHidden(view)) {
         if (resyncable) this.missedBy(view, frame)
+        else this.frames.miss(view, frame)
         continue
       }
       if (args && !this.frames.admit(view, channel, args)) continue
@@ -214,7 +229,11 @@ export class ViewFeed {
     if (!this.views.has(view)) return
     if (accepted) { this.refusing.delete(view); return }
     this.frames.forget(view)
-    if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
+    if (!resyncable) {
+      this.frames.miss(view, frame)
+      transportLog.warn('[bridge] one-shot webview delivery refused')
+      return
+    }
     this.refusing.add(view)
     this.missedBy(view, frame)
     // The page missed output: it draws nothing a CLI could wait for until it

@@ -200,8 +200,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return ctx.configStore.getSavedSessions()
   })
 
-  ipcMain.handle('session:remove-saved', (_event: IpcMainInvokeEvent, conversationId: string) => {
-    ctx.configStore.removeSavedSession(conversationId)
+  ipcMain.handle('session:remove-saved', async (_event: IpcMainInvokeEvent, conversationId: string) => {
+    if (await ctx.configStore.removeSavedSession(conversationId) === false) throw new Error('Could not save the chat list')
   })
 
   // Resolves with the server's outcome: the renderer drops the chat only once
