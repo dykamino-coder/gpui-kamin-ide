@@ -59,7 +59,7 @@ pub(crate) fn line_break() -> AnyElement {
 ///
 /// Хангыль сюда НЕ входит: по спецификации он пишется через пробелы, и
 /// перевод между слогами обязан стать пробелом.
-pub(super) fn wide_cjk(ch: char) -> bool {
+pub(in crate::text::inline) fn wide_cjk(ch: char) -> bool {
     let c = ch as u32;
     let hangul = (0x1100..=0x11FF).contains(&c)
         || (0x3130..=0x318F).contains(&c)
@@ -83,7 +83,7 @@ pub(super) fn wide_cjk(ch: char) -> bool {
 }
 
 /// Широкий (F/W/H) знак препинания письма CJK.
-pub(super) fn wide_punct(ch: char) -> bool {
+pub(in crate::text::inline) fn wide_punct(ch: char) -> bool {
     let c = ch as u32;
     (0x3000..=0x303F).contains(&c)
         || c == 0x30A0

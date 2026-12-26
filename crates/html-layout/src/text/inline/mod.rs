@@ -214,7 +214,6 @@ fn collect_cx(
     runs: Option<collect::retained::Runs>,
 ) -> collect::CollectCx {
     collect::CollectCx {
-        case: text_case::Context::default(),
         layout: cx.clone(),
         inline_parents: Vec::new(),
         inline_cb_depth: 0,

@@ -76,7 +76,7 @@ fn build_contexts_that_wrap_or_count_the_box_keep_the_general_route() {
 }
 
 #[test]
-fn a_blank_node_that_ends_the_inline_run_keeps_the_general_route() {
+fn a_blank_node_can_continue_but_cannot_start_a_run() {
     let merged = BoxStyle::default();
     let leading = block(
         "div",
@@ -89,7 +89,7 @@ fn a_blank_node_that_ends_the_inline_run_keeps_the_general_route() {
         Computed::default(),
         vec![Node::Text("alpha".into()), Node::Text("\n".into())],
     );
-    assert!(!straight(&trailing, &merged));
+    assert!(straight(&trailing, &merged));
 }
 
 #[test]

@@ -120,7 +120,6 @@ use crate::text::inline::*;
 /// the paragraph block (`LayoutCx`; its available width is the containing
 /// block of inline-box percentages).
 pub(crate) struct CollectCx {
-    pub(super) case: text_case::Context,
     pub(super) layout: crate::layout::cx::LayoutCx,
     /// BoxStyle styles of the open inline ancestors (`atom_parent`): an atom
     /// inherits from the nearest one.
@@ -155,11 +154,15 @@ pub(super) fn collect_with_empty_metrics(
 ) -> Vec<Piece> {
     // The layout state outlives the collection; holding it frees cx for the collection.
     let layout = std::rc::Rc::clone(cx.layout.layout());
-    layout.collect_stacks.with_stack(|stack| {
+    let mut pieces = layout.collect_stacks.with_stack(|stack| {
         stack
             .enter(|stk| collect_stack(stk, children, inherited, atom, has_text, cx))
             .finish()
-    })
+    });
+    if cx.runs.is_none() {
+        text_nodes::normalize(&mut pieces);
+    }
+    pieces
 }
 
 // Продолжения строчных предков хранятся в heap, как у блочного построителя.
@@ -188,7 +191,7 @@ async fn collect_stack(
                 } else {
                     t
                 };
-                collect_text(t, inherited, &mut cx.case, cx.runs.as_mut(), &mut out);
+                collect_text(t, inherited, cx.runs.as_mut(), &mut out);
             }
             Node::Element(e) => {
                 stk.run(|stk| {

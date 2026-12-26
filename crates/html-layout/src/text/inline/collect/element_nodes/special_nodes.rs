@@ -25,8 +25,10 @@ pub(super) async fn special_node(
     // line break, no break opportunity
     // (`display-contents-sharing-001`).
     if matches!(e.tag.as_str(), "br" | "wbr")
-        && e.style.used().reset_box_layout.display
-            == Some(crate::style::computed::Display::Contents)
+        && matches!(
+            e.style.used().reset_box_layout.display,
+            Some(crate::style::computed::Display::Contents | crate::style::computed::Display::None)
+        )
     {
         return true;
     }
@@ -36,7 +38,6 @@ pub(super) async fn special_node(
         if inherited.tree.ruby_suppress_breaks {
             return true;
         }
-        cx.case.boundary();
         out.push(Piece::Text {
             text: "\n".into(),
             style: inherited.clone(),

@@ -64,9 +64,6 @@ pub(super) async fn collect_element(
         if join {
             out.push(joiner());
         }
-        if matches!(piece, Piece::Atom(_)) {
-            cx.case.boundary();
-        }
         out.push(piece);
         if join {
             out.push(joiner());

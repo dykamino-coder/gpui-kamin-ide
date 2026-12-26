@@ -2,11 +2,11 @@
 //! письма, подсказки переносчику только для чужого набора, сборка кусков разного кегля в один
 //! блок, наследование текстовых свойств без коробочных.
 
+use super::normalization::normalize_spaces;
 use crate::style::computed::{BoxStyle, Computed};
 use crate::style::values::value::Len;
 use crate::text::inline::hyphenate::*;
 use crate::text::inline::runs::*;
-use crate::text::inline::whitespace::*;
 use crate::values::ValueCx;
 
 use super::*;
