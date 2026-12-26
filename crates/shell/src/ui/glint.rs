@@ -149,7 +149,7 @@ pub fn glint_surface_wv_holed(p: &Palette, content: AnyElement) -> impl IntoElem
                             w.paint_quad(gpui::fill(bounds, grad1).corner_radii(px(m::RADIUS_LG)));
                             w.paint_quad(gpui::fill(bounds, grad2).corner_radii(px(m::RADIUS_LG)));
                             w.paint_quad(
-                                gpui::fill(inner, mantle).corner_radii(px(m::RADIUS_LG - 1.0)),
+                                gpui::fill(inner, mantle).corner_radii(px(m::RADIUS_PANEL_BODY)),
                             );
                         });
                     }

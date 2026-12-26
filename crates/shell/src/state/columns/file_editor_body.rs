@@ -58,7 +58,7 @@ impl RootView {
             .pt(px(8.0))
             .pb(px(10.0))
             .relative()
-            .rounded(px(m::RADIUS_MD))
+            .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
             .when_some(read_error, |d, err| {
                 d.child(

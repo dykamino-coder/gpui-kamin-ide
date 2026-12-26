@@ -60,7 +60,7 @@ impl RootView {
                             .min_h(px(0.))
                             .overflow_hidden()
                             .bg(rgba(p.bg_mantle))
-                            .rounded(px(m::RADIUS_MD))
+                            .rounded(px(m::RADIUS_PANEL_BODY))
                             .child(toolbar)
                             .child(
                                 div()
@@ -72,7 +72,7 @@ impl RootView {
                                     .justify_center()
                                     .gap(px(m::SPACE_2))
                                     .bg(rgba(p.editor_bg))
-                                    .rounded(px(m::RADIUS_MD))
+                                    .rounded(px(m::RADIUS_PANEL_BODY))
                                     .text_color(rgba(p.text_muted))
                                     .child(crate::ui::icon::codicon("\u{ea85}", 28.0).opacity(0.6))
                                     .child(div().text_size(px(m::FS_SM)).child(
@@ -174,7 +174,7 @@ impl RootView {
                         // отступы даёт обёртка ниже (padding), иначе карта выезжает
                         // за правый край панели
                         .bg(rgba(p.bg_mantle))
-                        .rounded(px(m::RADIUS_MD))
+                        .rounded(px(m::RADIUS_PANEL_BODY))
                         .font_family(crate::ui::term_canvas::FONT)
                         .text_size(px(crate::ui::term_canvas::FONT_SIZE))
                         .line_height(px(TERM_CELL_H))
@@ -188,7 +188,7 @@ impl RootView {
                                 .min_h(px(0.))
                                 .relative()
                                 .bg(rgba(p.editor_bg))
-                                .rounded(px(m::RADIUS_MD))
+                                .rounded(px(m::RADIUS_PANEL_BODY))
                                 .overflow_hidden()
                                 .pt(px(8.0))
                                 .pr(px(22.0))
