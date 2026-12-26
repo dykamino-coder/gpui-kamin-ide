@@ -10,10 +10,11 @@
 // fires rapidly) + every extension globalState/secrets/config write, stalling
 // all renderer IPC → UI jank. A synchronous last-chance flush on process exit
 // preserves durability on clean shutdown.
-import { createHash } from "node:crypto"
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { renameSync, rmSync, writeFileSync } from "node:fs"
 import { rename, rm, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
+import { notice, recover, retainPrevious, type Repair } from "./store-recovery.js"
 
 const FLUSH_DEBOUNCE_MS = 200
 const READ_RETRIES = 3
@@ -21,26 +22,64 @@ const READ_DELAY_MS = 20
 const MAX_RETRY_MS = 6400
 
 export class JsonStore<T extends object> {
-  private cache: T
+  private cache?: T
+  private memoryOnly = false
+  private good = false
+  private readonly previous: string | undefined
+  private readonly listeners = new Set<() => void>()
   private readonly path: string
   private dirty = false
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
-  private active: { renaming: boolean; superseded: boolean } | null = null
+  private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
 
   // Stores with an unflushed write, flushed synchronously on process exit.
   private static readonly pending = new Set<JsonStore<object>>()
   private static exitHookInstalled = false
 
-  constructor(dataDir: string, name: string, defaults: T, validate?: (data: Record<string, unknown>) => boolean) {
+  constructor(dataDir: string, name: string, defaults: T, repair?: Repair) {
     this.path = join(dataDir, `${name}.json`)
-    this.cache = this.hydrate(defaults, validate)
+    this.previous = name === "sessions" || name === "config" ? `${this.path}.previous` : undefined
+    const load = (): boolean => {
+      try {
+        const result = recover(this.path, this.previous, repair)
+        this.cache = { ...defaults, ...result.fields }
+        this.good = result.good
+        this.memoryOnly = result.memoryOnly
+        return true
+      } catch { return false }
+    }
+    for (let attempt = 0; attempt < READ_RETRIES; attempt++) {
+      if (load()) return
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS)
+    }
+    notice(this.path, "Пока недоступен. Изменения отклонены, чтение будет повторено.")
+    const retry = (ms: number): void => {
+      setTimeout(() => {
+        if (!load()) { retry(Math.min(ms * 2, MAX_RETRY_MS)); return }
+        if (this.good) notice(this.path, "Данные снова доступны.")
+        for (const listener of this.listeners) listener()
+        this.listeners.clear()
+      }, ms).unref()
+    }
+    retry(FLUSH_DEBOUNCE_MS)
   }
 
-  get(): T { return this.cache }
+  get available(): boolean { return this.cache !== undefined }
+
+  onRecovery(fn: () => void): () => void {
+    if (!this.available) this.listeners.add(fn)
+    return () => { this.listeners.delete(fn) }
+  }
+
+  get(): T {
+    if (!this.cache) throw new Error(`STORE_UNAVAILABLE: ${this.path} пока недоступен. Повторите позже.`)
+    return this.cache
+  }
 
   set(patch: Partial<T>): void {
-    this.cache = { ...this.cache, ...patch } // in-memory truth is immediate
+    this.cache = { ...this.get(), ...patch }
+    if (this.memoryOnly) return
     this.dirty = true
     this.scheduleFlush()
   }
@@ -63,22 +102,25 @@ export class JsonStore<T extends object> {
    *  keeps the on-disk file atomic. */
   private async flush(): Promise<void> {
     while (this.dirty) {
-      const write = { renaming: false, superseded: false }
+      const write = { tmp: `${this.path}.${randomUUID()}.tmp`, renaming: false, superseded: false }
       this.active = write
       this.dirty = false
-      const tmp = `${this.path}.tmp`
+      const tmp = write.tmp
       try {
-        await writeFile(tmp, JSON.stringify(this.cache, null, 2))
+        await writeFile(tmp, JSON.stringify(this.cache, null, 2), { flag: "wx", flush: true, mode: 0o600 })
         if (write.superseded) {
           await rm(tmp, { force: true })
         } else {
+          if (this.previous && this.good) retainPrevious(this.path, this.previous)
           write.renaming = true
           await rename(tmp, this.path)
+          this.good = true
           this.retryMs = FLUSH_DEBOUNCE_MS
         }
       } catch (err) {
         // A successful forced save invalidates a pending rename. Its ENOENT
         // is expected and must not schedule another write of the old state.
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") void rm(tmp, { force: true }).catch(() => undefined)
         if (!write.superseded) {
           this.dirty = true
           console.warn(`JsonStore(${this.path}): flush failed, will retry:`, err)
@@ -97,15 +139,17 @@ export class JsonStore<T extends object> {
    *  its source before publishing, so either it committed first or it cannot
    *  replace this newer snapshot. */
   private flushSync(): boolean {
-    const tmp = `${this.path}.flush.tmp`
+    const tmp = `${this.path}.${randomUUID()}.tmp`
     try {
-      writeFileSync(tmp, JSON.stringify(this.cache, null, 2))
-      if (this.active?.renaming) rmSync(`${this.path}.tmp`, { force: true })
+      writeFileSync(tmp, JSON.stringify(this.cache, null, 2), { flag: "wx", flush: true, mode: 0o600 })
+      if (this.active?.renaming) rmSync(this.active.tmp, { force: true })
+      if (this.previous && this.good) retainPrevious(this.path, this.previous)
       renameSync(tmp, this.path)
+      this.good = true
     } catch (err) {
       this.dirty = true
       this.scheduleFlush(true)
-      try { rmSync(tmp, { force: true }) } catch { /* keep the original save error */ }
+      try { if ((err as NodeJS.ErrnoException).code !== "EEXIST") rmSync(tmp, { force: true }) } catch { /* keep the original save error */ }
       console.warn(`JsonStore(${this.path}): forced save failed:`, err)
       return false
     }
@@ -134,49 +178,4 @@ export class JsonStore<T extends object> {
     JsonStore.exitHookInstalled = true
     process.on("exit", () => { JsonStore.flushAllSync() })
   }
-
-  private hydrate(defaults: T, validate?: (data: Record<string, unknown>) => boolean): T {
-    const bytes = this.readSnapshot()
-    if (!bytes) return { ...defaults }
-    try {
-      const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
-      if (isRecord(parsed) && (!validate || validate(parsed))) return { ...defaults, ...parsed }
-    } catch {
-      // Parser errors can contain snippets of private state. Never log them.
-    }
-    // Repeated startup attempts must not fill the drive or replace a prior backup.
-    const hash = createHash("sha256").update(bytes).digest("hex")
-    const backup = `${this.path}.${hash}.corrupt`
-    try {
-      writeFileSync(backup, bytes, { flag: "wx", mode: 0o600 })
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw new Error(`Invalid store ${this.path}, backup failed. Original untouched.`, { cause: err })
-      }
-    }
-    throw new Error(`Invalid store ${this.path}. Restore a valid snapshot before restarting.`)
-  }
-
-  // Construction precedes RPC registration. Never hand a caller a writable
-  // cache until we have either read the file or confirmed it is absent.
-  private readSnapshot(): Buffer | undefined {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return readFileSync(this.path)
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code
-        if (code === "ENOENT" && !lstatSync(this.path, { throwIfNoEntry: false })) {
-          mkdirSync(dirname(this.path), { recursive: true })
-          return undefined
-        }
-        if (attempt >= READ_RETRIES || !["EBUSY", "EAGAIN", "EINTR", "EPERM", "EACCES", "EIO", "EMFILE", "ENFILE"].includes(code ?? "")) throw err
-        // Bound the synchronous startup delay to 140 ms for a locked store.
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS * 2 ** attempt)
-      }
-    }
-  }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }

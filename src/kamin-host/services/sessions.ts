@@ -1,51 +1,61 @@
 //! Native session mutations publish snapshots to the shell and extension listeners.
-import { randomUUID } from "node:crypto"
-import { normalize } from "node:path"
-import type { KaminProject, KaminSession, SessionsSnapshot } from "../../api/types.js"
+import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
-import { loadSessions, seedSessions, type Persisted } from "./seed-sessions.js"
+import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
+import { appendSession, projectFor } from "./session-records.js"
 
-let store: JsonStore<Persisted> | null = null
-let state: Persisted = { projects: [], sessions: [], activeSessionId: null }
+let store: JsonStore<Persisted>
+const state = (): Persisted => store.get()
+export const sessionsAvailable = (): boolean => store.available
 let broadcast: (channel: string, payload: unknown) => void = () => { /* set in initSessions */ }
 
 const changeListeners = new Set<(snap: SessionsSnapshot) => void>()
 const activeListeners = new Set<(session: KaminSession | null) => void>()
 
 export function initSessions(dataDir: string, bc: (channel: string, payload: unknown) => void): void {
-  store = null
-  const loaded = loadSessions(dataDir)
-  store = loaded.store
-  state = loaded.state
+  const source = loadSessions(dataDir)
+  store = source
   broadcast = bc
-  importBridgeSessions()
+  const start = (late: boolean) => {
+    if (source !== store) return
+    reconcile(store)
+    const imported = importBridgeSessions()
+    if (late && !imported) publish(true)
+  }
+  if (source.available) start(false)
+  else source.onRecovery(() => { start(true) })
 }
 
 function importBridgeSessions(force = false): number {
-  if (!store) throw new Error("Session store unavailable")
-  if (state.bridgeImported && !force) return 0
-  const imported = seedSessions(state, findOrCreateProject)
-  state.bridgeImported = true
+  if (state().bridgeImported && !force) return 0
+  const imported = seedSessions(state(), findOrCreateProject)
+  state().bridgeImported = true
   if (imported > 0) {
-    emit(false)
+    emit(!force)
     console.info(`[sessions] seeded ${imported} Electron Bridge session(s) into the project tree`)
   } else {
-    store.set(state)
+    store.set(state())
   }
   return imported
 }
 
+/** Force a deduplicated rescan before the old Bridge configuration is removed. */
 export function reimportBridgeSessions(): number {
   return importBridgeSessions(true)
 }
 
 function snapshot(): SessionsSnapshot {
-  if (!store) throw new Error("Session store unavailable")
-  return { projects: state.projects, sessions: state.sessions, activeSessionId: state.activeSessionId }
+  return { projects: state().projects, sessions: state().sessions, activeSessionId: state().activeSessionId }
 }
 
 function emit(activeChanged: boolean): void {
-  store?.set(state)
+  store.set(state())
+  publish(activeChanged)
+}
+
+// The shell listens over WS. The extension host also needs both in-process
+// buses, including an active selection after a delayed initial snapshot.
+function publish(activeChanged: boolean): void {
   const snap = snapshot()
   broadcast("kamin:sessions:changed", snap)
   for (const fn of changeListeners) fn(snap)
@@ -65,39 +75,18 @@ export function onActiveSessionChange(fn: (session: KaminSession | null) => void
 }
 
 export function getActiveSession(): KaminSession | null {
-  return state.sessions.find((s) => s.id === state.activeSessionId) ?? null
+  return state().sessions.find((s) => s.id === state().activeSessionId) ?? null
 }
 
 /** Folder the active session's project points at (null = "No folder" or none). */
 export function getActiveProjectFolder(): string | null {
   const active = getActiveSession()
   if (!active) return null
-  return state.projects.find((p) => p.id === active.projectId)?.folderPath ?? null
+  return state().projects.find((p) => p.id === active.projectId)?.folderPath ?? null
 }
 
-function findOrCreateProject(folderPath: string | null): KaminProject {
-  const norm = folderPath === null ? null : normalize(folderPath)
-  const existing = state.projects.find((p) => p.folderPath === norm)
-  if (existing) return existing
-  const proj: KaminProject = { id: randomUUID(), folderPath: norm, createdAt: Date.now() }
-  state.projects = [...state.projects, proj]
-  return proj
-}
-
-function addSession(projectId: string, name?: string): KaminSession {
-  const count = state.sessions.filter((s) => s.projectId === projectId).length
-  const session: KaminSession = {
-    id: randomUUID(),
-    name: name ?? `Session ${String(count + 1)}`,
-    projectId,
-    open: true, // a freshly created session is active (a titlebar tab)
-    lastOpened: Date.now(),
-    createdAt: Date.now(),
-  }
-  state.sessions = [...state.sessions, session]
-  state.activeSessionId = session.id
-  return session
-}
+const findOrCreateProject = (path: string | null) => projectFor(state(), path)
+const addSession = (projectId: string, name?: string) => appendSession(state(), projectId, name)
 
 export function newSessionInFolder(folderPath: string): KaminSession {
   const proj = findOrCreateProject(folderPath)
@@ -109,7 +98,7 @@ export function newSessionInFolder(folderPath: string): KaminSession {
 /** New session under `projectId` (defaults to the active session's project, else
  *  a "No folder" bucket). Becomes active. */
 export function newSession(projectId?: string, name?: string): KaminSession {
-  let pid = projectId ?? getActiveSession()?.projectId ?? state.projects[0]?.id
+  let pid = projectId ?? getActiveSession()?.projectId ?? state().projects[0]?.id
   pid ??= findOrCreateProject(null).id
   const session = addSession(pid, name)
   emit(true)
@@ -124,14 +113,14 @@ export function newNoFolderSession(): KaminSession {
 }
 
 function patchSession(id: string, patch: Partial<KaminSession>): void {
-  state.sessions = state.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s))
+  state().sessions = state().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s))
 }
 
 export function renameSession(id: string, name: string): SessionsSnapshot {
   // An explicit user rename is sticky: mark it so the Bridge's CLI auto-title
   // (updateSession below) can't silently overwrite it. Cleared when the user
   // asks to regenerate the title from chat (metadata.nameSetByUser = false).
-  const cur = state.sessions.find((s) => s.id === id)
+  const cur = state().sessions.find((s) => s.id === id)
   patchSession(id, { name, metadata: { ...cur?.metadata, nameSetByUser: true } })
   emit(false); return snapshot()
 }
@@ -145,7 +134,7 @@ export function setSessionState(
 }
 export function setSessionColor(id: string, color: string | null): SessionsSnapshot {
   // Clear by omitting the key (exactOptionalPropertyTypes forbids color: undefined).
-  state.sessions = state.sessions.map((s) => {
+  state().sessions = state().sessions.map((s) => {
     if (s.id !== id) return s
     const next = { ...s }
     if (color) next.color = color
@@ -160,7 +149,7 @@ export function setSessionPinned(id: string, pinned: boolean): SessionsSnapshot 
 }
 /** Update pin state and shallow-merge `name`/`metadata` (the Phase-3 Bridge-VSIX control path). */
 export function updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): KaminSession | null {
-  const cur = state.sessions.find((s) => s.id === id)
+  const cur = state().sessions.find((s) => s.id === id)
   if (!cur) return null
   const merged: Partial<KaminSession> = {}
   // Merge metadata FIRST so a same-call flag change (e.g. clearing nameSetByUser
@@ -173,17 +162,17 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   if (patch.name !== undefined && nextMeta.nameSetByUser !== true) merged.name = patch.name
   patchSession(id, merged)
   emit(false)
-  return state.sessions.find((s) => s.id === id) ?? null
+  return state().sessions.find((s) => s.id === id) ?? null
 }
 
 export function deleteSession(id: string): SessionsSnapshot {
-  const wasActive = state.activeSessionId === id
-  const victim = state.sessions.find((s) => s.id === id)
-  state.sessions = state.sessions.filter((s) => s.id !== id)
+  const wasActive = state().activeSessionId === id
+  const victim = state().sessions.find((s) => s.id === id)
+  state().sessions = state().sessions.filter((s) => s.id !== id)
   if (wasActive) {
     // Fall back to another session in the same project, else any, else none.
-    const sameProject = victim ? state.sessions.find((s) => s.projectId === victim.projectId) : undefined
-    state.activeSessionId = (sameProject ?? state.sessions[0])?.id ?? null
+    const sameProject = victim ? state().sessions.find((s) => s.projectId === victim.projectId) : undefined
+    state().activeSessionId = (sameProject ?? state().sessions[0])?.id ?? null
   }
   emit(wasActive)
   return snapshot()
@@ -194,9 +183,9 @@ export function deleteSession(id: string): SessionsSnapshot {
 export function deleteProject(projectId: string): SessionsSnapshot {
   const active = getActiveSession()
   const removedActive = active?.projectId === projectId
-  state.sessions = state.sessions.filter((s) => s.projectId !== projectId)
-  state.projects = state.projects.filter((p) => p.id !== projectId)
-  if (removedActive) state.activeSessionId = state.sessions[0]?.id ?? null
+  state().sessions = state().sessions.filter((s) => s.projectId !== projectId)
+  state().projects = state().projects.filter((p) => p.id !== projectId)
+  if (removedActive) state().activeSessionId = state().sessions[0]?.id ?? null
   emit(removedActive)
   return snapshot()
 }
@@ -205,13 +194,13 @@ export function deleteProject(projectId: string): SessionsSnapshot {
  *  The renderer's titlebar tab strip reorders by dragging; the array order is
  *  the source of truth for tab order. */
 export function moveSessionBefore(id: string, beforeId: string | null): SessionsSnapshot {
-  const moved = state.sessions.find((s) => s.id === id)
+  const moved = state().sessions.find((s) => s.id === id)
   if (!moved) return snapshot()
-  const rest = state.sessions.filter((s) => s.id !== id)
+  const rest = state().sessions.filter((s) => s.id !== id)
   const idx = beforeId ? rest.findIndex((s) => s.id === beforeId) : -1
   if (idx < 0) rest.push(moved)
   else rest.splice(idx, 0, moved)
-  state.sessions = rest
+  state().sessions = rest
   emit(false)
   return snapshot()
 }
@@ -221,13 +210,13 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
 export function setActiveSession(id: string | null): SessionsSnapshot
 export function setActiveSession(id: string | null, reply: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId">
 export function setActiveSession(id: string | null, reply?: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
-  const session = id === null ? null : state.sessions.find((s) => s.id === id)
-  if (session !== undefined && (state.activeSessionId !== id || (session && !session.open) || again === "again")) {
-    state.activeSessionId = id
+  const session = id === null ? null : state().sessions.find((s) => s.id === id)
+  if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
+    state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
     emit(true)
   }
-  return reply === "active-only" ? { activeSessionId: state.activeSessionId } : snapshot()
+  return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
 }
 
 /** Deactivate a session: free it from memory (no longer a tab) but keep it
@@ -235,10 +224,10 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
  *  selection falls back to another open session (or null). */
 export function deactivateSession(id: string): SessionsSnapshot {
   patchSession(id, { open: false })
-  const wasActive = state.activeSessionId === id
+  const wasActive = state().activeSessionId === id
   if (wasActive) {
-    const next = state.sessions.find((s) => s.id !== id && s.open)
-    state.activeSessionId = next?.id ?? null
+    const next = state().sessions.find((s) => s.id !== id && s.open)
+    state().activeSessionId = next?.id ?? null
   }
   emit(wasActive)
   return snapshot()

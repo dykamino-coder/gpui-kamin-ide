@@ -71,5 +71,5 @@ export interface ExtHostSeed {
   builtinDir: string
   userExtDir: string
   workspaceFolder: string | null
-  sessions: { snapshot: SessionsSnapshot; active: KaminSession | null }
+  sessions: { snapshot: SessionsSnapshot | null; active: KaminSession | null }
 }

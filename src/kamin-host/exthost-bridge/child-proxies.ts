@@ -23,7 +23,7 @@ export interface ChildDeps {
   watchFiles: (fn: (events: readonly WatchEvent[]) => void) => () => void
   /** Sessions mirror, fed by the parent's MIRROR_SESSIONS* pushes. */
   sessions: {
-    snapshot: () => SessionsSnapshot
+    snapshot: () => SessionsSnapshot | null
     active: () => KaminSession | null
     onChange: (fn: (s: SessionsSnapshot) => void) => { dispose(): void }
     onActiveChange: (fn: (s: KaminSession | null) => void) => { dispose(): void }

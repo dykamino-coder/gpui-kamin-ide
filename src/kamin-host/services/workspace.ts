@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs"
 import { normalize } from "node:path"
 import { JsonStore } from "../json-store.js"
+import { repairWorkspace } from "./store-repairs.js"
 
 export interface WorkspaceFolderState {
   /** Absolute, normalised. `null` = no folder open. */
@@ -36,16 +37,28 @@ export function initWorkspace(
   dataDir: string,
   legacyPath: string | null,
   openFolder?: string | null,
+  recovered?: () => void,
 ): WorkspaceFolderState {
-  store = new JsonStore<WorkspaceFolderState>(dataDir, "workspace", { path: null },
-    data => data.path === null || typeof data.path === "string")
+  store = new JsonStore<WorkspaceFolderState>(dataDir, "workspace", { path: null }, repairWorkspace)
+  current = { path: null }
+  if (!store.available) {
+    store.onRecovery(() => { recovered?.() })
+    return current
+  }
+  return restoreWorkspace(legacyPath, openFolder)
+}
+
+export function workspaceAvailable(): boolean { return store?.available ?? true }
+
+export function restoreWorkspace(legacyPath: string | null, openFolder?: string | null): WorkspaceFolderState {
+  if (!store) return current
   if (openFolder && existsSync(openFolder)) {
     current = { path: normalize(openFolder) }
     store.set({ path: current.path })
     return current
   }
   const persisted = store.get().path ?? legacyPath
-  current = persisted && existsSync(persisted) ? { path: normalize(persisted) } : { path: null }
+  setWorkspaceFolderMirror(persisted && existsSync(persisted) ? normalize(persisted) : null)
   return current
 }
 
@@ -69,8 +82,8 @@ export function setWorkspaceFolder(path: string | null): WorkspaceFolderState {
   if (path !== null && !existsSync(path)) return current
   const next = path === null ? null : normalize(path)
   const changed = next !== current.path
+  store?.set({ path: next })
   current = { path: next }
-  store?.set({ path: current.path })
   if (changed) {
     for (const fn of changeListeners) fn(current.path)
   }

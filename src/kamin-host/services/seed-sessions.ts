@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { KaminProject, KaminSession } from "../../api/types.js"
-import { JsonStore, isRecord } from "../json-store.js"
+import { JsonStore } from "../json-store.js"
+import { repairSessions } from "./store-repairs.js"
 
 export interface Persisted {
   projects: KaminProject[]
@@ -14,10 +15,11 @@ export interface Persisted {
 }
 
 export function loadSessions(dataDir: string) {
-  const store = new JsonStore<Persisted>(dataDir, "sessions", { projects: [], sessions: [], activeSessionId: null },
-    data => Array.isArray(data.projects) && data.projects.every(row => isRecord(row) && typeof row.id === "string")
-      && Array.isArray(data.sessions) && data.sessions.every(row => isRecord(row) && typeof row.id === "string" && typeof row.projectId === "string"))
-  const state = { ...store.get() }
+  return new JsonStore<Persisted>(dataDir, "sessions", { projects: [], sessions: [], activeSessionId: null }, repairSessions)
+}
+
+export function reconcile(store: JsonStore<Persisted>) {
+  const state = store.get()
   // Dormant chats get no live events until selected. Drop the old process's
   // indicators before the first snapshot. Reattached tabs report fresh state.
   for (const { metadata } of state.sessions) {
@@ -31,11 +33,12 @@ export function loadSessions(dataDir: string) {
     if (!act) state.activeSessionId = null
     else act.open = true // the active session is open by definition
   }
-  return { store, state }
+  return state
 }
 
 interface LegacyBridgeSavedSession { conversationId?: string; cwd?: string; label?: string; folderName?: string; lastActivity?: string }
 
+/** One-shot legacy import across account buckets. Deduplicate by conversation ID, including on forced reimport. */
 export function seedSessions(state: { sessions: KaminSession[] }, findOrCreateProject: (path: string | null) => KaminProject): number {
   const appData = process.env.APPDATA
   const files = appData

@@ -18,8 +18,9 @@
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { JsonStore, isRecord } from "../json-store.js"
+import { JsonStore } from "../json-store.js"
 import { isDefaultDataDir } from "./default-profile.js"
+import { repairFolders, repairGlobal, repairPanels, repairSecrets } from "./store-repairs.js"
 import * as viewStates from "./webview-state-store.js"
 import { getWorkspaceFolder } from "./workspace.js"
 
@@ -46,23 +47,19 @@ let webviewPanelStore: JsonStore<WebviewPanelsState> | null = null
 const noFolderWs = new Map<string, Kv>()
 const secretListeners = new Map<string, Set<(key: string) => void>>()
 
-function validMap(value: unknown, check: (item: unknown) => boolean): boolean {
-  return isRecord(value) && Object.values(value).every(check)
-}
-
 export function initStorage(dataDir: string): void {
   dataRoot = dataDir
-  globalStore = new JsonStore<ExtStates>(dataDir, "global-state", { byExt: {} },
-    data => validMap(data.byExt, isRecord))
-  wsStore = new JsonStore<WsStates>(dataDir, "workspace-state", { byFolder: {} },
-    data => validMap(data.byFolder, folder => validMap(folder, isRecord)))
-  secretStore = new JsonStore<SecretStates>(dataDir, "secrets", { byExt: {} },
-    data => validMap(data.byExt, keys => validMap(keys, value => typeof value === "string")))
-  webviewPanelStore = new JsonStore<WebviewPanelsState>(dataDir, "webview-panels", { byFolder: {} },
-    data => validMap(data.byFolder, rows => Array.isArray(rows) && rows.every(isRecord)))
+  globalStore = new JsonStore<ExtStates>(dataDir, "global-state", { byExt: {} }, repairGlobal)
+  wsStore = new JsonStore<WsStates>(dataDir, "workspace-state", { byFolder: {} }, repairFolders)
+  secretStore = new JsonStore<SecretStates>(dataDir, "secrets", { byExt: {} }, repairSecrets)
+  webviewPanelStore = new JsonStore<WebviewPanelsState>(dataDir, "webview-panels", { byFolder: {} }, repairPanels)
 }
 
 // ── webview panels (WebviewPanelSerializer cross-restart, per-folder) ────
+export function onPanelsRecovered(fn: () => void): () => void {
+  return webviewPanelStore?.onRecovery(fn) ?? (() => undefined)
+}
+export function panelsAvailable(): boolean { return webviewPanelStore?.available ?? true }
 export function loadWebviewPanels(root = getWorkspaceFolder().path): PersistedWebviewPanel[] {
   return webviewPanelStore?.get().byFolder[folderKey(root) ?? ""] ?? []
 }

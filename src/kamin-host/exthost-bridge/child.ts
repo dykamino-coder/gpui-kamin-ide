@@ -12,6 +12,7 @@ import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
+import { setStoreReporter } from "../store-recovery.js"
 import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
@@ -43,6 +44,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
 
   const seed = await call<ExtHostSeed>(HOST_SEED)
   setWorkspaceFolderMirror(seed.workspaceFolder)
+  setStoreReporter(broadcast)
   config.initConfig(seed.dataDir)
   storage.initStorage(seed.dataDir)
 
@@ -108,6 +110,8 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
     webviewStore: {
+      available: storage.panelsAvailable,
+      onRecovery: storage.onPanelsRecovered,
       load: (root) => storage.loadWebviewPanels(root),
       save: (panels, root) => { storage.saveWebviewPanels(panels, root) },
       loadViewState: storage.loadWebviewState,
