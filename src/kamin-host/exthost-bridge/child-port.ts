@@ -45,7 +45,7 @@ export interface ParentDeps {
 export interface ExtHostHandle {
   /** Route a renderer-facing call into the child (returns its result). */
   invoke: <T>(method: string, ...params: unknown[]) => Promise<T>
-  dispose: () => void
+  dispose: () => Promise<void>
 }
 
 export function childPort(child: ChildProcess): MessagePortLike {

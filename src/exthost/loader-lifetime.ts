@@ -63,3 +63,22 @@ export async function deactivateWithin(id: string, module: ExtModule, ms: number
   const failed = result.catch((err: unknown) => { console.warn(`KaminIDE: deactivate failed for ${id}:`, err) })
   if (!await settleWithin(failed, ms)) console.warn(`KaminIDE: deactivate of ${id} exceeded ${String(ms)}ms — continuing`)
 }
+
+/** Start all hooks together. The child sets one deadline around the whole
+ * group, including hooks already running for an extension being disabled. */
+export async function deactivateForExit(
+  entries: Iterable<{ retired?: boolean; module?: ExtModule; deactivated?: boolean }>,
+  running: Iterable<Promise<void>>,
+): Promise<void> {
+  const pending = [...running]
+  for (const entry of entries) {
+    entry.retired = true
+    if (!entry.module || entry.deactivated) continue
+    entry.deactivated = true
+    const module = entry.module
+    pending.push(Promise.resolve().then(async () => { await module.deactivate?.() }))
+  }
+  for (const result of await Promise.allSettled(pending)) {
+    if (result.status === "rejected") console.warn("Extension shutdown failed", result.reason)
+  }
+}
