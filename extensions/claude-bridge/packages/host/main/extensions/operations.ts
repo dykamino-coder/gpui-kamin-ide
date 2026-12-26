@@ -13,14 +13,14 @@ import { installedPluginRows } from '../plugins/installed'
 import { installFolder, installListed, listedPlugin, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin, updatePlugin } from '../plugins/operations'
 import { splitPluginId } from '../plugins/plugin-id'
 import type { PluginCheck, PluginInstall } from '../plugins/publish'
-import { connectorItems } from './connector-items'
-import { isConnector, missing, ownPlace, pluginOf } from './extension-ids'
+import { isComponent, isConnector, missing, ownPlace, pluginOf } from './extension-ids'
 import { copyFromWorkspace } from './folder-copy'
 import { recognize, refuseOversized } from './received-folder'
-import { adoptSkill, hasComponent, refuseTaken, removeComponent, skillPlace, writeComponent, type ComponentKind } from './own-components'
+import { adoptSkill, componentPrint, hasComponent, refuseTaken, removeComponent, skillPlace, writeComponent } from './own-components'
 import { download, repositoryOf, type Downloaded, type Repository } from './repository'
-import { asShown, look, reviewItem, reviewSkill, type Approve } from './review'
+import { askAbout, asShown, look, reviewSkill, type Approve } from './review'
 import { saveConnector } from './save-connector'
+import { connectorNow, itemNow } from './item-now'
 import { deliver, type OperationSources } from './operation-sources'
 
 type OnPercent = (percent: number) => void
@@ -28,7 +28,6 @@ type Change = Promise<ExtensionChange>
 /** Of something that is there: a check when the person has to allow it. */
 type PluginRun = (check?: PluginCheck) => Change
 
-const isComponent = (kind: string): kind is ComponentKind => kind === 'skill' || kind === 'agent' || kind === 'command'
 const rowOf = (plugin: string) => installedPluginRows()[plugin]?.[0]
 const placeOf = ({ place: { git, ref, path } }: Repository, commit: string) =>
   `${git}${path ? `, folder ${path}` : ''}${ref ? `, ${ref}` : ''}, commit ${commit.slice(0, 12)}`
@@ -100,13 +99,14 @@ export class ExtensionOperations {
       }, approve)
     }
     const [kind, place] = ownPlace(id)
-    await this.allowed('remove', id, approve)
+    const same = approve && await askAbout(() => itemNow('remove', id, this.sources), approve)
     return this.next(async () => {
+      await same?.()
       if (isComponent(kind)) {
         removeComponent(kind, place)
         switchComponent(id, true)
       } else {
-        const server = this.connector(id)
+        const server = connectorNow(id, this.sources)
         if (server) this.sources.connectors.removeServer(server)
       }
       return this.done(kind, id)
@@ -123,13 +123,14 @@ export class ExtensionOperations {
       }, approve)
     }
     const [kind, place] = isConnector(id) ? (['connector', ''] as const) : ownPlace(id)
-    await this.allowed(action, id, approve)
+    const same = approve && await askAbout(() => itemNow(action, id, this.sources), approve)
     return this.next(async () => {
+      await same?.()
       if (isComponent(kind)) {
         if (!hasComponent(kind, place)) throw missing(id)
         switchComponent(id, on)
       } else {
-        const server = this.connector(id)
+        const server = connectorNow(id, this.sources)
         if (!server) throw missing(id)
         await this.sources.connectors.toggleServer(server, on)
       }
@@ -137,28 +138,13 @@ export class ExtensionOperations {
     })
   }
 
-  /** The manager's id of the connector with this id in the list. */
-  private connector(id: string): string | undefined {
-    return connectorItems(this.sources.connectors.getServers(), this.sources.folder()).find(({ item }) => item.id === id)?.server
-  }
-
-  /** Asks about something that is there and is no plugin. */
-  private async allowed(action: ExtensionAction, id: string, approve: Approve | undefined): Promise<void> {
-    if (!approve) return
-    const item = (await this.sources.extensions.refreshed()).items.find((one) => one.id === id)
-    if (!item) throw missing(id)
-    const server = this.connector(id)
-    await approve(reviewItem(action, item, this.sources.connectors.getServers().find((one) => one.id === server)))
-  }
-
   /** A change of a plugin. `show`: what the person is shown it by, when that is not `run` itself. */
   private async plugin(action: ExtensionAction, source: string | undefined, run: PluginRun, approve?: Approve, show: (check: PluginCheck) => Promise<unknown> = run): Change {
     if (!approve) return this.next(() => run())
     const shown = await this.next(() => look(action, source, show))
-    // It went to its end without a change of a plugin.
-    if (!shown) return this.next(() => run())
-    if (shown.same) return this.answer(shown.review.id, { state: 'not-needed' })
-    await approve(shown.review)
+    if (shown?.same) return this.answer(shown.review.id, { state: 'not-needed' })
+    // Nothing is shown when it went to its end without a change of a plugin. A change that is there by now is refused.
+    if (shown) await approve(shown.review)
     return this.next(() => run(asShown(shown)))
   }
 
@@ -208,13 +194,16 @@ export class ExtensionOperations {
     const found = await recognize(folder)
     if (found.kind === 'skill') {
       await refuseOversized(found.root)
-      if (approve) {
-        const place = skillPlace(found.name, found.root)
-        const taken = hasComponent('skill', place)
-        if (taken && !replace) refuseTaken(`skill/${place}`)
-        await approve(await reviewSkill(found.root, found.name, `skill/${place}`, source, taken))
-      }
-      return this.next(async () => this.done('skill', `skill/${await adoptSkill(found.root, found.name, replace)}`))
+      const place = skillPlace(found.name, found.root)
+      const same = approve && await askAbout(async () => {
+        const print = await componentPrint('skill', place)
+        if (print && !replace) refuseTaken(`skill/${place}`)
+        return { review: await reviewSkill(found.root, found.name, `skill/${place}`, source, print !== ''), print }
+      }, approve)
+      return this.next(async () => {
+        await same?.()
+        return this.done('skill', `skill/${await adoptSkill(found.root, found.name, replace)}`)
+      })
     }
     const refuse = replace ? undefined : (id: string) => refuseTaken(`plugin/${id}`)
     return this.plugin('install', source, async (check) => {

@@ -1,9 +1,9 @@
 // What the person reads before an agent's change is made: the facts of the very
 // files that will be put in place, with a fingerprint of them. The change itself
 // computes both again and stops when they are not what the person allowed.
-import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { ExtensionAction, ExtensionReview, ExtensionRun } from '@kamin/bridge-contracts/extension-review'
 import type { ExtensionItem } from '@kamin/bridge-contracts/extension-item'
 import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/types'
@@ -17,6 +17,7 @@ import { collectPluginHooks } from '../plugins/hook-declarations'
 import { monitorDeclarations } from '../plugins/monitors/declarations'
 import { splitPluginId } from '../plugins/plugin-id'
 import type { PluginCheck, PluginChange } from '../plugins/publish'
+import { changedMeanwhile, treePrint } from './fingerprint'
 
 export interface Reviewed {
   review: ExtensionReview
@@ -56,22 +57,6 @@ async function pluginRuns(root: string, name: string, manifest: Record<string, a
     runs.push({ kind: 'language-server', name: server, command: shownCommand(String(command), Array.isArray(args) ? args : []) })
   for (const monitor of await monitorDeclarations(root, manifest)) runs.push({ kind: 'monitor', name: monitor.name, command: shownCommand(monitor.command) })
   return runs
-}
-
-/** Of the names and the bytes of every file. */
-export async function treePrint(root: string): Promise<string> {
-  const hash = createHash('sha256')
-  const walk = async (folder: string): Promise<void> => {
-    const entries = await fs.promises.readdir(folder, { withFileTypes: true })
-    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      const file = path.join(folder, entry.name)
-      if (entry.isDirectory()) { await walk(file); continue }
-      const bytes = await fs.promises.readFile(file)
-      hash.update(`${path.relative(root, file)}\0${bytes.length}\0`).update(bytes)
-    }
-  }
-  await walk(root)
-  return hash.digest('hex')
 }
 
 async function reviewPlugin(action: ExtensionAction, change: PluginChange, source: string | undefined): Promise<Reviewed> {
@@ -120,12 +105,18 @@ export async function look(action: ExtensionAction, source: string | undefined, 
   return seen
 }
 
-/** Stops the change when it is not the one that was shown. */
-export const asShown = (shown: Reviewed): PluginCheck => async (change) => {
+/** Stops the change when it is not the one that was shown, and any when none was. */
+export const asShown = (shown: Reviewed | undefined): PluginCheck => async (change) => {
+  if (!shown) throw changedMeanwhile()
   const now = await reviewPlugin(shown.review.action, change, shown.review.source)
-  if (now.print !== shown.print || JSON.stringify(now.review) !== JSON.stringify(shown.review)) {
-    throw new Error('It is no longer what the user was shown. Nothing was changed. Ask again.')
-  }
+  if (now.print !== shown.print || JSON.stringify(now.review) !== JSON.stringify(shown.review)) throw changedMeanwhile()
+}
+
+/** Shows something that is no plugin. Answers what stops the change when that is no longer what was shown. */
+export async function askAbout(see: () => Promise<Omit<Reviewed, 'same'>>, approve: Approve): Promise<() => Promise<void>> {
+  const shown = await see()
+  await approve(shown.review)
+  return async () => { if (!isDeepStrictEqual(await see(), shown)) throw changedMeanwhile() }
 }
 
 /** A skill as a folder that is not in its place yet. */

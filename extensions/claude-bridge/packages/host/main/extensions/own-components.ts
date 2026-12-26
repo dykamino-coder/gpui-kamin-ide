@@ -8,6 +8,7 @@ import { replaceState } from '../../atomic-state'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { refuseLinkedAncestors, skillSlug, withSkillFrontmatter } from '../ipc/skill-files'
+import { treePrint } from './fingerprint'
 
 export type ComponentKind = 'skill' | 'agent' | 'command'
 /** The upload leaves out a longer file (sync-client.ts), so no engine would see it. */
@@ -87,6 +88,9 @@ function pathOf(kind: ComponentKind, place: string): string {
 }
 
 export const hasComponent = (kind: ComponentKind, place: string): boolean => fs.existsSync(pathOf(kind, place))
+
+/** Of all its files; empty when there is none. */
+export const componentPrint = async (kind: ComponentKind, place: string): Promise<string> => hasComponent(kind, place) ? treePrint(pathOf(kind, place)) : ''
 
 /** One that is not there is removed already. */
 export function removeComponent(kind: ComponentKind, place: string): void {
