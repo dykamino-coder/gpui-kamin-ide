@@ -54698,8 +54698,8 @@ var ReconnectOutbox = class {
 
 // ../packages/client/session/util.ts
 function newId() {
-  const crypto8 = globalThis.crypto;
-  if (crypto8?.randomUUID) return crypto8.randomUUID();
+  const crypto7 = globalThis.crypto;
+  if (crypto7?.randomUUID) return crypto7.randomUUID();
   return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 var CLIENT_INSTANCE = newId();
@@ -61064,7 +61064,7 @@ var ChatHistoryStore = class {
   mirror = null;
   mirrorHead = null;
   // A new file or conversation invalidates every page cursor, even on views that missed the reset.
-  historyId = crypto.randomUUID();
+  historyId = newId();
   selectedSubagent = null;
   getViewSnapshot(maxRecords = 200) {
     return getViewSnapshot.call(this, maxRecords);
@@ -61105,7 +61105,7 @@ var ChatHistoryStore = class {
     if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, this.streams.imageProgress);
   }
   clearJsonlCache() {
-    this.historyId = crypto.randomUUID();
+    this.historyId = newId();
     if (!this.disposed) this.stopImageProgress();
     this.jsonlKeys.reset();
     this.chatWindow.reset();
