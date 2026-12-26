@@ -40,6 +40,10 @@ fn effects_of_a_block_beside_a_float_are_those_of_the_block_alone() {
         "filter:blur(1px)",
         "opacity:.4",
         "transform:translate(20px,6px)",
+        "position:relative;left:10px;top:5px;clip-path:circle(20px)",
+        "position:relative;right:10%;bottom:5px;clip-path:inset(10px 60px)",
+        "position:relative;left:calc(10% + 3px);top:50%;opacity:.4",
+        "position:relative;left:9px;translate:4px 3px;filter:blur(1px)",
     ] {
         let alone = painted(style, "display:none");
         let beside: Vec<_> = painted(style, "")
@@ -52,7 +56,7 @@ fn effects_of_a_block_beside_a_float_are_those_of_the_block_alone() {
 }
 
 #[test]
-fn a_block_that_is_a_stacking_context_is_painted_over_the_float() {
+fn a_positioned_block_or_a_stacking_context_is_painted_over_the_float() {
     assert_eq!(order(""), [RED, BLUE], "a plain block is under the float");
     for style in [
         "opacity:.4",
@@ -61,6 +65,8 @@ fn a_block_that_is_a_stacking_context_is_painted_over_the_float() {
         "mix-blend-mode:multiply",
         "clip-path:inset(1px)",
         "position:relative;z-index:1",
+        "position:relative",
+        "position:relative;top:1px",
     ] {
         assert_eq!(order(style), [BLUE, RED], "{style}");
     }

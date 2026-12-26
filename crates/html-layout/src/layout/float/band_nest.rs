@@ -224,4 +224,4 @@ test_pub_mod! { mod group; }
 mod trim;
 use crate::style::cascade::materialize::box_style;
 use group::positioned_inside;
-pub(crate) use group::{group_of, group_shell, paint_group};
+pub(crate) use group::{displaced, group_of, group_shell, paint_group};

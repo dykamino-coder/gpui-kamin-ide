@@ -228,7 +228,9 @@ pub(crate) fn band_kids(
             start_open,
             shape,
             rtl: rtl_cb,
-            cull: !is_nest && crate::layout::reuse::layered::contained(c),
+            cull: !is_nest
+                && !crate::layout::float::band_nest::displaced(&c.style.used())
+                && crate::layout::reuse::layered::contained(c),
         });
     }
     kids

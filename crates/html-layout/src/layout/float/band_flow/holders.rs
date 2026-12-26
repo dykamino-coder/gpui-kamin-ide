@@ -89,7 +89,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
             if let Some(nest) = &kid.nest {
                 container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
             }
-            (group.wrap)(container)
+            (group.wrap)(container, at.cb)
         }
         None => el,
     };
@@ -104,9 +104,12 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
     // CSS Transforms 1 §transform-rendering), or under it with a negative
     // `z-index` (CSS 2.1 Appendix E step 3).
     Some(match group.map(|g| g.level) {
-        Some(Level::Below) => at.build.effects(held, Effect::Underlay),
+        Some(Level::Below) if kid.nest.is_some() => at.build.effects(held, Effect::Underlay),
         Some(Level::Last(key)) => crate::hooks::paint_last(held, key),
-        Some(Level::First) | None => held,
+        // The bottom layer lies right over the first fill of the frame, so a
+        // page background painted after it would cover the block. With the
+        // blocks of the host it is over that background and under the floats.
+        Some(Level::Below | Level::First) | None => held,
     })
 }
 

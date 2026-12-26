@@ -67,16 +67,16 @@ pub(crate) struct Nest {
 }
 
 /// Applies a paint group's effects (opacity, transform, filter, mask, clip)
-/// to the container holding its border box and all its descendants.
-pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
+/// to the container holding its border box and all its descendants; the
+/// second value is the inline size of the containing block.
+pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div, f32) -> gpui::AnyElement>;
 
 /// An in-flow kid that is a paint group (a stacking context, a mask or a
 /// clip): its effects wrap the box together with every descendant, the floats
 /// of a `Nest` included, while those still take part in the host's exclusions
 /// (CSS 2.2 §9.4.1; CSS Color 4 §opacity).
 #[derive(Clone)]
-#[test_pub(item)]
-pub(crate) struct Group {
+pub struct Group {
     pub(crate) wrap: GroupWrap,
     pub(crate) level: Level,
 }
@@ -93,7 +93,7 @@ pub(crate) enum Level {
     Last(u64),
 }
 
-#[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, group, intrinsic, flow, watched, flow_key, float_floor, cull))]
+#[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]
 pub(crate) struct Kid {
     /// Постоянный слот узла; смена входов и dirty-путь не зависят от кадра.
     pub(crate) intrinsic: crate::dom::IntrinsicSizes,
@@ -118,7 +118,7 @@ pub(crate) struct Kid {
     pub build: Build,
     /// Дети `Kind::Nest`.
     pub(crate) nest: Option<Nest>,
-    pub(crate) group: Option<Group>,
+    pub group: Option<Group>,
     /// Анонимный строчный прогон (CSS 2.1 §9.2.1.1): своей коробки у него
     /// нет, и сдвинуть его целиком — то же, что сдвинуть его строки.
     pub anon: bool,
