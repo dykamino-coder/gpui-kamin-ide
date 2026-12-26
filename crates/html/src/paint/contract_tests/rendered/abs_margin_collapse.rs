@@ -25,3 +25,20 @@ fn absolute_inline_with_text_lets_the_first_margin_collapse_through_body() {
         );
     }
 }
+
+#[test]
+fn absolute_static_sibling_does_not_hold_the_last_margin_inside() {
+    for position in ["absolute", "fixed"] {
+        for trim in ["none", "block-end"] {
+            let html = format!(
+                "<style>body{{margin:0}}</style><div style='background:lime;margin-trim:{trim}'>\
+                <div style='height:1px;margin-bottom:20px'></div><span style='position:{position}'>x</span></div>\
+                <div style='height:10px;margin-top:10px;background:blue'></div>"
+            );
+            let found = quads(&html, 200., 80.);
+            assert!(!is(top(&found, 50., 5.), 0x00ff00), "{html} {found:?}");
+            let y = if trim == "none" { 21. } else { 11. };
+            assert!(is(top(&found, 50., y), 0x0000ff), "{html} {found:?}");
+        }
+    }
+}

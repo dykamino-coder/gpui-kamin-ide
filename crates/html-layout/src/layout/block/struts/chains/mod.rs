@@ -172,7 +172,7 @@ pub(crate) fn trailing_chain(
     let mut children = children;
     let mut s = strut_of(0.0);
     'level: loop {
-        for (i, c) in children.iter().enumerate().rev() {
+        for (i, c) in children.iter().enumerate().rev().filter(super::flow_child) {
             let ch = match c {
                 Node::Text(t) if blank_text(t) => continue,
                 Node::Text(_) => return Some(s),

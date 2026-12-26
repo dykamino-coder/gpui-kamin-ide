@@ -23,13 +23,19 @@ pub(super) use chains::pin_inherited_margins;
 pub(super) use chains::trailing_chain;
 pub(super) use chains::{ZeroPaths, zero_paths};
 
+/// Keep the original indices for zeroing margins. Out-of-flow siblings
+/// cannot create an intervening line, regardless of their display.
+pub(super) fn flow_child((_, node): &(usize, &Node)) -> bool {
+    !matches!(node, Node::Element(e) if crate::style::flow::out_of_flow(&e.style.used()))
+}
+
 /// Первый (по направлению итератора) IN-FLOW блочный ребёнок: плавающие,
 /// абсолютные и пустые строчные пропускаются, непробельный текст и строчный
 /// элемент с содержимым (строчная коробка!) обрывают поиск.
 pub(super) fn first_in_flow<'a>(
     it: impl Iterator<Item = (usize, &'a Node)>,
 ) -> Option<(usize, &'a crate::dom::Element)> {
-    for (i, c) in it {
+    for (i, c) in it.filter(flow_child) {
         match c {
             Node::Text(t) if blank_text(t) => continue,
             Node::Text(_) => return None,
@@ -82,10 +88,6 @@ pub(super) fn first_in_flow<'a>(
                 // внутри обязан оборвать поиск — иначе отступ предыдущего
                 // блока протекает под анонимную коробку, и строка встаёт на
                 // него выше (`inline-formatting-context-002`).
-                // Out of flow, even an inline tag with text creates no line box.
-                if crate::style::flow::out_of_flow(&ch.style.used()) {
-                    continue;
-                }
                 if ch.style.used().reset_context.inline_display == Some(true) {
                     if replaced_inline(&ch.tag) || holds_line_box(&ch.children) {
                         return None;

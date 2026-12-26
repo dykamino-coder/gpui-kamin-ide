@@ -27,3 +27,32 @@ fn absolute_checkbox_paints_at_its_insets_and_leaves_the_flow() {
         "no line box above the block"
     );
 }
+
+#[test]
+fn absolute_static_checkbox_preserves_text_advance_and_transforms_once() {
+    let render = |control: &str| {
+        let html = format!(
+            "<style>body{{margin:0}}</style>x{control}<span style='background:blue'>y</span>"
+        );
+        quads(&html, 200., 80.)
+    };
+    let x = |found: &[(gpui::Bounds<gpui::Pixels>, gpui::Hsla)], color| {
+        found
+            .iter()
+            .find(|(_, c)| is(Some(*c), color))
+            .map(|(b, _)| b.origin.x)
+    };
+    let y = x(&render(""), 0x0000ff).unwrap();
+    let mut origin = None;
+    for dx in [0, 30] {
+        let found = render(&format!(
+            "<input type=checkbox checked style='position:absolute;accent-color:lime;margin:0;transform:translateX({dx}px)'>"
+        ));
+        assert_eq!(x(&found, 0x0000ff), Some(y));
+        let mark = x(&found, 0x00ff00).expect("checked accent");
+        // The native box snaps to device pixels while text can be fractional.
+        let start = *origin.get_or_insert(mark);
+        assert!((start - y).abs() <= gpui::px(0.5));
+        assert_eq!(mark - start, gpui::px(dx as f32));
+    }
+}
