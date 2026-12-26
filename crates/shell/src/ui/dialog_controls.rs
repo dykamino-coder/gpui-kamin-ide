@@ -104,7 +104,6 @@ pub(crate) fn body_text(body: &str, p: &Palette, base: gpui::Font) -> AnyElement
 pub(crate) fn dialog_button(
     id: &'static str,
     label: impl Into<SharedString>,
-    _filled: bool,
     p: &Palette,
     on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {

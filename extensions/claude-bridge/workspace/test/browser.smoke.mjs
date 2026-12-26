@@ -42,7 +42,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
     ['get-machine-id', 'browser-fixture-machine'], ['sources:found', []], ['hooks:list-pending-plugin-approvals', []],
     ['base-prompt:get', ''], ['base-prompt:set', true],
     ['bridge:server-fetch', { ok: false, status: 404, data: null }],
-    ['notifications:get', {}], ['terminal:get-prefs', {}],
+    ['notifications:get', {}],
     ['view:start', { config, tabs: [], persisted: [], activeTabId: null }],
   ])
   const effects = createBrowserEnvironment({ root: '/workspace' })

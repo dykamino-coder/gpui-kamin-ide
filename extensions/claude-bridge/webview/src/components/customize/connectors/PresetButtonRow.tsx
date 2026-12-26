@@ -1,4 +1,4 @@
-// Preset chip row extracted from AddServerForm.tsx (Sprint 5 / Stage E1).
+// Preset chip row of the connector form.
 // Hides chips whose preset name collides with an already-installed
 // connector — caller passes that filter in via `presets`.
 

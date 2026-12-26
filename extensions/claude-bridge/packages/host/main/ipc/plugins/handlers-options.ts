@@ -44,7 +44,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
 
     const sensitiveKeys: string[] = []
     for (const [k, s] of Object.entries(schema)) {
-      if (s && typeof s === 'object' && (s as any).sensitive === true && !sensitiveKeys.includes(k)) {
+      if (s && typeof s === 'object' && 'sensitive' in s && s.sensitive === true && !sensitiveKeys.includes(k)) {
         sensitiveKeys.push(k)
       }
     }

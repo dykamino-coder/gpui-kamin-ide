@@ -58,7 +58,7 @@ export function droppable<T>(read: (value: unknown) => T) {
   return { read, required: false as const, dropInvalid: true }
 }
 
-// Добавление/изменение обязательного поля требует обновить схему при typecheck.
+// A required field that is added or changed makes the type check ask for the schema too.
 export type Schema<T> = {
   [K in keyof T]-?: {
     read: (value: unknown) => Exclude<T[K], undefined>

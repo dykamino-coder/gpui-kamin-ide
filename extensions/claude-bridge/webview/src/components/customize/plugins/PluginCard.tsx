@@ -129,9 +129,6 @@ export function PluginCard({
       <PluginCardHeader
         iconColor={iconColor}
         isInstalled={isInstalled}
-        name={name}
-        marketplace={marketplace}
-        pluginPath={pluginPath}
         onInstall={handleInstall}
         onUninstall={handleUninstall}
         installing={installing}

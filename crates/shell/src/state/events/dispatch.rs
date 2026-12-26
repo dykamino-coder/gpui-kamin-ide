@@ -85,13 +85,13 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::PushFsUndo { .. })
             | ShellEvent::Ed(EdEvent::UndoFsOp)
             | ShellEvent::Ed(EdEvent::FsDeletePermanent { .. }) => {
-                self.apply_tree_interaction(event, cx)
+                self.apply_tree_interaction(event)
             }
             ShellEvent::Ed(EdEvent::FsDelete { .. })
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
             | ShellEvent::CloseFindInFiles
-            | ShellEvent::FindInFilesResults { .. } => self.apply_find_in_files(event, cx),
+            | ShellEvent::FindInFilesResults { .. } => self.apply_find_in_files(event),
             ShellEvent::OpenDevtools { .. }
             | ShellEvent::Cz(CzEvent::DiagSnapshot { .. })
             | ShellEvent::Cz(CzEvent::DiagSet { .. })
@@ -177,7 +177,7 @@ impl RootView {
             | ShellEvent::ApplyLayoutPreset { .. }
             | ShellEvent::DeleteLayoutPreset { .. }
             | ShellEvent::SetDefaultLayoutPreset { .. }
-            | ShellEvent::ToolDragOverTab { .. } => self.apply_layout_presets(event, cx),
+            | ShellEvent::ToolDragOverTab { .. } => self.apply_layout_presets(event),
             ShellEvent::Cz(CzEvent::ExtensionIcon { .. })
             | ShellEvent::Cz(CzEvent::StatusBarSnapshot { .. })
             | ShellEvent::Cz(CzEvent::StatusBarUpsert { .. })
@@ -191,7 +191,7 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::CustomizePages { .. })
             | ShellEvent::Tree(TreeEvent::RevealView { .. })
             | ShellEvent::Cz(CzEvent::SetCustomizeContribPage { .. }) => {
-                self.apply_customize_pages(event, cx)
+                self.apply_customize_pages(event)
             }
             ShellEvent::Cz(CzEvent::ExtensionsLoaded { .. })
             | ShellEvent::Cz(CzEvent::ExtensionsStatus { .. })

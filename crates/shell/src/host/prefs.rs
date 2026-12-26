@@ -29,7 +29,6 @@ pub fn request_app_prefs(tx: Sender<ShellEvent>) {
         };
         let _ = tx.try_send(ShellEvent::Cz(CzEvent::PrefsLoaded(
             flag("backgroundToasts", true),
-            flag("useConptyDll", false),
             flag("skipDeleteConfirm", false),
         )));
     });

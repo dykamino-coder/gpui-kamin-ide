@@ -5,6 +5,7 @@ use crate::host_link::ShellEvent;
 use crate::ui::activate::{Activate, centre};
 use crate::ui::popover::placement::{Side, fit};
 use crate::ui::session_tabs::Tx;
+use crate::ui::sessions::status_dot::waits_for_person;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -108,7 +109,7 @@ pub fn tabs_overflow_menu(
                     .items_center()
                     .justify_center()
                     .child(crate::ui::tabs::chip_leading::leading(
-                        s, p, dot, dot, false, false, &group, tx,
+                        s, p, dot, dot, false, &group, tx,
                     )),
             )
             .child(
@@ -177,6 +178,21 @@ pub fn overflow_button(
             on_toggle(x, y)
         })
         .child(crate::probe::registry::probe_area("tabs-overflow"))
+        // A chat that waits must not be lost among the hidden ones.
+        .when(hidden.iter().any(|s| waits_for_person(s)), |btn| {
+            btn.child(
+                div()
+                    .absolute()
+                    .top(px(3.0))
+                    .right(px(3.0))
+                    .size(px(6.0))
+                    .rounded_full()
+                    .bg(rgba(p.accent_orange)),
+            )
+            .tooltip(crate::ui::tooltip::tooltip(
+                "A chat here is waiting for you",
+            ))
+        })
         .child(format!("{}", hidden.len()))
         .child(
             div()

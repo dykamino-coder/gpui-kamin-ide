@@ -1,45 +1,14 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'node:crypto'
-import { EXTENSION_LEFT_OUT } from '@kamin/bridge-contracts/component-limits'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { readOwn, writeOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
 import { pluginSwitches, type InstalledRow } from './installed'
+import { copyTree } from './plugin-files'
 import { pluginStateChanged } from './plugin-state'
-
-const skip = new Set(EXTENSION_LEFT_OUT)
-
-// Limit in-flight copies and wait for every open file before rollback.
-// Copy linked files as regular files, never descend into linked directories.
-async function copyTree(source: string, destination: string): Promise<void> {
-  const pending = [{ source, destination }]
-  const batch: Array<{ from: string; to: string }> = []
-  async function flush() {
-    const results = await Promise.allSettled(batch.map(file => fs.promises.copyFile(file.from, file.to)))
-    const failure = results.find(result => result.status === 'rejected')
-    if (failure) throw failure.reason
-    batch.length = 0
-  }
-  while (pending.length) {
-    const dir = pending.pop()!
-    if (dir.destination !== destination) await fs.promises.mkdir(dir.destination)
-    for (const entry of await fs.promises.readdir(dir.source, { withFileTypes: true })) {
-      if (skip.has(entry.name)) continue
-      const from = path.join(dir.source, entry.name)
-      const to = path.join(dir.destination, entry.name)
-      if (entry.isDirectory()) pending.push({ source: from, destination: to })
-      // Package managers leave links that lead nowhere.
-      else if (entry.isFile() || (entry.isSymbolicLink() && (await fs.promises.stat(from).catch(() => null))?.isFile())) {
-        batch.push({ from, to })
-        if (batch.length === 16) await flush()
-      }
-    }
-  }
-  if (batch.length) await flush()
-}
 
 function revision(installed: string): string {
   const stat = fs.statSync(installed, { bigint: true, throwIfNoEntry: false })
@@ -57,9 +26,8 @@ function settings() {
 // One metadata snapshot per mutation. New payloads are private until publication.
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
-  readonly catalog = new PluginCatalog()
   private readonly installed = bridgeHome().installedPlugins
-  private readonly before: string
+  private readonly revision: string
   private readonly initial: Record<string, any>
   readonly enabled: Readonly<Record<string, boolean>>
   readonly plugins: Record<string, InstalledRow[]>
@@ -67,8 +35,8 @@ export class PluginRegistry {
   private readonly staged = new Set<string>()
   private readonly pending: string[] = []
 
-  constructor() {
-    this.before = revision(this.installed)
+  constructor(readonly catalog = new PluginCatalog()) {
+    this.revision = revision(this.installed)
     this.initial = readOwn('installedPlugins')
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
     if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
@@ -76,6 +44,16 @@ export class PluginRegistry {
     this.known = new Set(Object.keys(plugins))
     settings()
     this.enabled = Object.fromEntries(pluginSwitches())
+  }
+
+  /** Its files were put aside by this change. */
+  isStaged(id: string): boolean {
+    return this.staged.has(id)
+  }
+
+  /** What was installed before this change. */
+  before(id: string): InstalledRow | undefined {
+    return (this.initial.plugins as Record<string, InstalledRow[]> | undefined)?.[id]?.[0]
   }
 
   async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository }: Pick<InstalledRow, 'repository'> & { revision?: string } = {}): Promise<string> {
@@ -113,7 +91,7 @@ export class PluginRegistry {
     enabled?: boolean | null // null removes the plugin and its setting
     activate?: boolean
   }): void {
-    if (revision(this.installed) !== this.before) throw new Error('Installed plugins changed. Retry the operation.')
+    if (revision(this.installed) !== this.revision) throw new Error('Installed plugins changed. Retry the operation.')
     // Re-read after asynchronous discovery so unrelated settings changes survive.
     const data = settings()
     const own = data.enabledPlugins
@@ -140,7 +118,7 @@ export class PluginRegistry {
     } catch (error) {
       if (publish) {
         try {
-          if (this.before) writeOwn('installedPlugins', this.initial)
+          if (this.revision) writeOwn('installedPlugins', this.initial)
           else fs.unlinkSync(this.installed)
         } catch (rollback) {
           this.pending.length = 0 // published registry may still point to these files
@@ -172,9 +150,9 @@ export class PluginRegistry {
 
 // Serialize only registry work. File pickers and runtime reloads stay outside.
 let tail = Promise.resolve()
-export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>): Promise<T> {
+export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>, catalog?: PluginCatalog): Promise<T> {
   const result = tail.then(async () => {
-    const registry = new PluginRegistry()
+    const registry = new PluginRegistry(catalog)
     try { return await run(registry) } finally {
       await registry.discard()
       pluginStateChanged('changed')

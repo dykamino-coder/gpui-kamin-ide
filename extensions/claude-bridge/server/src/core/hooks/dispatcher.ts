@@ -160,8 +160,8 @@ async function dispatchLocal(
   const start = Date.now()
   const requestId = randomUUID()
   return new Promise<HookExecutionResult>((resolve) => {
-    // Закрытие WS не закрывает HTTP relay: возвращаем результат ровно один
-    // раз. Повтор на новом WS опасен: команда могла уже выполнить побочный эффект.
+    // A closed WS does not close the HTTP relay: the result is returned exactly
+    // once. A repeat on a new WS is unsafe: the command may have had its effect already.
     const finish = (result: HookExecutionResult) => {
       if (!pendingLocalExecs.delete(requestId)) return
       clearTimeout(timer)

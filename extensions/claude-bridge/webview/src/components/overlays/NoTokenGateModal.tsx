@@ -65,7 +65,7 @@ export function NoTokenGateModal(): JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    bridge.getConfig().then((cfg: any) => {
+    bridge.getConfig().then((cfg) => {
       if (cfg?.serverUrl) setServerUrl(cfg.serverUrl)
     }).catch(() => { /* first-launch */ })
     bridge.getMachineId().then(setMachineId).catch(() => setMachineId('this-machine'))

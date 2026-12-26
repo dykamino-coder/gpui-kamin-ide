@@ -72,7 +72,7 @@ export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetAct
     forgetTabRecency(tabId)
     resetToolUsage(tabId)
     // Closing the tab cancels its questions (the host drops their pending
-    // answers); nothing else is touched (аудит #70 C11).
+    // answers); nothing else is touched.
     forgetTabQuestions(tabId)
     forgetCardWaits(tabId)
     // If a pinned tab was closed, keep the pin alive as a ghost so the chip
@@ -151,9 +151,9 @@ export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetAct
 
   // Connection state
   const unsubConnectionState = bridge.onConnectionStateChange((tabId: string, state) => {
-    // Писать tabs ТОЛЬКО при фактическом изменении: безусловная замена
-    // массива ререндерила всех подписчиков широкого сигнала (все баблы
-    // ленты) на каждый флап соединения (аудит #70 D3).
+    // `tabs` is written ONLY when something changed: a new array renders every
+    // subscriber of this wide signal again (all bubbles of the chat) each time
+    // a connection flickers.
     const applied = applyConnectionEvent(tabs.value, tabId, state)
     tabs.value = applied.tabs
     // A replay ends with the connection sending it: the published tree stays,
@@ -176,7 +176,7 @@ export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetAct
   })
 
   const unsubSessionTitle = bridge.onSessionTitle((tabId: string, title: string) => {
-    // Только при фактической смене (см. D3 выше): title ретранслируется и без изменений.
+    // Only on a real change (see above): the title is also sent when it is the same.
     const cur = tabs.value.find(t => t.id === tabId)
     if (!cur || cur.sessionTitle === title) return
     tabs.value = tabs.value.map(t =>

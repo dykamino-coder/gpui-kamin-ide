@@ -74,6 +74,25 @@ it('installs a plugin, updates it with its switch and removes it', async () => {
   expect((await operations.remove('plugin/lint@shop')).item).toBeNull()
 })
 
+it('says when an update found nothing newer, and copies nothing then', async () => {
+  market({ lint: {} })
+  await operations.install({ marketplace: 'shop', name: 'lint' })
+  const copies = () => fs.readdirSync(home.at('.kbridge/plugins/cache/shop/lint'))
+  const before = copies()
+  expect(await operations.update('plugin/lint@shop')).toMatchObject({ unchanged: true, item: { version: '1.0.0' } })
+  expect(copies()).toEqual(before)
+  for (const change of [
+    () => home.put('market/plugins/lint/commands/fix.md', 'Fix it'),
+    () => home.put('market/plugins/lint/commands/fix.md', 'Fix is'),
+    () => fs.rmSync(home.at('market/plugins/lint/commands/fix.md')),
+    () => fs.rmSync(home.json('.kbridge/plugins/installed_plugins.json').plugins['lint@shop'][0].installPath, { recursive: true }),
+  ]) {
+    change()
+    expect(await operations.update('plugin/lint@shop')).not.toHaveProperty('unchanged')
+    expect(await operations.update('plugin/lint@shop')).toMatchObject({ unchanged: true })
+  }
+})
+
 it('updates a plugin also when the source of another one of its marketplace fails', async () => {
   market({ lint: {} })
   await operations.install({ marketplace: 'shop', name: 'lint' })

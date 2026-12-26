@@ -126,7 +126,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   // ── What the person sends ───────────────────────────────
 
   /** False when the input could not be handed to an open session socket. */
-  sendInput(data: string): boolean { return this.session.send({ type: 'session:input', data }) }
+  sendInput(data: string): boolean { this.session.idle.typed(data); return this.session.send({ type: 'session:input', data }) }
 
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. */

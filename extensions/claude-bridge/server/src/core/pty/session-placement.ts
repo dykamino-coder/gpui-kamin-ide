@@ -33,10 +33,10 @@ export async function placeConversation(
   // or a not-found fallback rewrites config.resumeConversationId.
   const requestedResumeId = config.resumeConversationId
 
-  // Клиент мог принести УСТАРЕВШИЙ conversationId (авто-compact сменил файл,
-  // пока клиент был отключён — уведомление ушло в закрытый сокет). Резюм
-  // старого id воскрешал скомпакченный файл, и чат «откатывался». Идём по
-  // персист-цепочке компактов до свежайшего id.
+  // The client may bring an OLD conversationId: a compact changed the file while
+  // it was offline, and the notice went to a closed socket. Resuming the old id
+  // brought the file from before the compact back, and the chat went back with it.
+  // So the saved chain of compacts is followed to the newest id.
   if (config.resumeConversationId) {
     const tip = followCompactLinks(config.resumeConversationId)
     if (tip !== config.resumeConversationId) {
@@ -92,18 +92,18 @@ export async function placeConversation(
     settingsDir = path.join(SESSIONS_BASE, tokenId + folderSuffix, sessionId)
   }
 
-  // Финальная страховка резюма: даже с целой картой compact-links выбранный id
-  // мог отстать от реального tip цепочки (watcher остановлен до смерти CLI,
-  // гонка записи карты, двойной писатель). CLI с отставшим id форкает файл от
-  // старой точки — «после перезагрузки пропал кусок чата и консоли». Резюмим
-  // самый свежий файл цепочки — ровно тот, что будет тейлить watcher.
+  // The last guard of a resume: even with a whole map of compact links the id can be
+  // behind the real end of the chain (the watcher stopped before the CLI, a race on
+  // the map, two writers). The CLI would then fork the file at an old point, and a
+  // part of the chat and the console would be gone after a restart. So the newest file
+  // of the chain is resumed: the very one that the watcher will follow.
   if (config.resumeConversationId) {
     const newest = await startupStep(signal, 'Finding latest conversation', () =>
       resolveNewestInChain(settingsDir, config.resumeConversationId!),
     )
     if (newest && newest !== config.resumeConversationId) {
       infoLog('Resume: newer file in chain — resuming tip', { requested: config.resumeConversationId, tip: newest })
-      recordCompactLink(config.resumeConversationId, newest) // самолечение карты
+      recordCompactLink(config.resumeConversationId, newest) // repairs the map
       config.resumeConversationId = newest
     }
   }

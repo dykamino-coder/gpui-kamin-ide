@@ -46,12 +46,12 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
   const { home, appDir } = prepareAntigravityHome()
   const cli = antigravityCli()
   const env: Record<string, string> = { ...buildInteractiveEnv(), ...engineDescriptor('antigravity').cli.env }
-  // Общий дом сервера: вход один раз на сервер.
+  // The server's shared home: one sign-in for the server.
   env.HOME = home
   env.USERPROFILE = home
   env.ANTIGRAVITY_APP_DATA_DIR = appDir
-  // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
-  // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
+  // agy is written in Go, not Node: it gets the trusted CA of Bridge under its own
+  // name too (AGY_CA_CERT, from the binary), as Codex does with CODEX_CA_CERTIFICATE.
   engineNetworkEnvironment('antigravity', env)
   return { ...cli, env }
 }

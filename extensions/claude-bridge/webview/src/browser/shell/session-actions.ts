@@ -19,7 +19,7 @@ export async function newSession(folder: boolean): Promise<void> {
     if (id) activateSession(id)
   } catch (error) { showToast({ type: 'error', title: 'Session could not be opened', message: errorText(error) }) }
 }
-export async function resumeSession(conversationId: string, cwd: string, label: string): Promise<void> {
+export async function resumeSession(conversationId: string, cwd: string): Promise<void> {
   const open = tabs.value.find(t => t.conversationId === conversationId)
   if (open) { activateSession(open.id); return }
   try {
@@ -39,7 +39,7 @@ export function closeSession(id: string): void {
 
 /** Empty pinned sessions have no conversation to resume; preserve their folder and pin. */
 export async function wakeSession(saved: PersistedTabState): Promise<void> {
-  if (saved.conversationId) { await resumeSession(saved.conversationId, saved.cwd, saved.title); return }
+  if (saved.conversationId) { await resumeSession(saved.conversationId, saved.cwd); return }
   try {
     const config = await ownErrors(window.kaminBridge).getConfig()
     const id = await ownErrors(window.kaminBridge).createTab({ ...config, cwd: saved.cwd })

@@ -46,8 +46,20 @@ export function trustedRoots(extraCaPath?: string | null): string[] {
   )
 }
 
+let shared: { roots: string; context: tls.SecureContext } | undefined
+
+/** One context for all connections with these roots. Without it each new
+ *  connection parses every root again, 50 ms in which no chat is served. */
+function contextOf(ca: string[]): tls.SecureContext {
+  const roots = ca.join('')
+  if (shared?.roots !== roots) shared = { roots, context: tls.createSecureContext({ ca }) }
+  return shared.context
+}
+
+/** `ca` stays beside its context: node:https keeps sockets and sessions apart by it. */
 export function outboundTlsOptions(extraCaPath?: string | null): tls.ConnectionOptions {
-  return { rejectUnauthorized: tlsVerificationEnabled(), ca: trustedRoots(extraCaPath) }
+  const ca = trustedRoots(extraCaPath)
+  return { rejectUnauthorized: tlsVerificationEnabled(), ca, secureContext: contextOf(ca) }
 }
 
 export function createOutboundDispatcher(extraCaPath?: string | null, proxyUrl?: string): Dispatcher {

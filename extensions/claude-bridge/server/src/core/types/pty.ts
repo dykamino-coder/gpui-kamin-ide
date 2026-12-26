@@ -156,9 +156,9 @@ export interface PtySession {
   registeredPrompts: ExternalPromptDefinition[]
   /** Claude CLI's internal conversation ID (for --resume) */
   cliConversationId: string | null
-  /** Прежние conversationId этой сессии (авто-compact меняет файл/id):
-   *  reattach-finder матчит и по ним — клиент со старым id из metadata
-   *  обязан находить живую сессию, а не резюмить скомпакченный файл. */
+  /** Former conversationIds of this session (a compact changes the file and the id).
+   *  A reattach matches them too: a client with an old id in its metadata must find the
+   *  live session and not resume the file from before the compact. */
   conversationAliases?: string[]
   /** Resume asked for a conversation this server doesn't have — a FRESH
    *  session was started instead. The WS layer tells the client immediately

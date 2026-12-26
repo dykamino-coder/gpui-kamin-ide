@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { stringify } from 'yaml'
+import { presentOr } from '../components/folders'
 import { extractFrontmatter, frontmatterFields, parseFrontmatter } from '../frontmatter'
 import { readJsonObject } from '../json-settings'
 import { connectorOf } from './codex-form'
@@ -122,7 +123,7 @@ function serversOf(folder: string, home = folder): { servers: Array<[string, Ret
 export const asksForSettings = (folder: string): boolean => Object.keys(serversOf(folder).settings).length > 0
 
 const markdownIn = async (folder: string): Promise<string[]> =>
-  (await fs.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => []))
+  (await presentOr(fs.promises.readdir(folder, { withFileTypes: true, recursive: true }), []))
     .filter((entry) => entry.isFile() && /\.md$/i.test(entry.name)).map((entry) => path.join(entry.parentPath, entry.name)).sort()
 
 /** The parts of a plugin that get another form: `[file, what it becomes]`. */

@@ -7,8 +7,6 @@ import { tabNeedsRefill } from '../signals/jsonl'
 import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
-  sidebarMode,
-  activeCustomizePanel,
   hasToken,
   filePanelVisible,
   filePanelBottomVisible,
@@ -180,9 +178,9 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         stage = 'tab:get-active'
         const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => ownErrors(bridge).getActiveTab())
         startActive = undefined
-        // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
-        // await'ами init мог прилететь tab:switched, и прямая запись затирала
-        // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
+        // Through the seq guard (seq=0 loses to ANY real switch): tab:switched can
+        // come between the awaits of init, and a direct write would replace it with
+        // the old value and show the wrong chat after a reload.
         const shownId = activeId || existingTabs[0].id
         applyTabSwitch(shownId, 0)
         // The chat viewer handles cold start. Refresh its visible tab on folder changes.

@@ -15,7 +15,7 @@ export function filePanelPeer(root) {
     ['vscode:is-available', false], ['mcp:status', []], ['mic-connected', false],
     ['get-editor-selection', null], ['bridge:server-version', null], ['get-machine-id', 'fixture'],
     ['hooks:list-pending-plugin-approvals', []], ['base-prompt:get', ''], ['base-prompt:set', true],
-    ['bridge:server-fetch', { ok: false, status: 404, data: null }], ['notifications:get', {}], ['terminal:get-prefs', {}],
+    ['bridge:server-fetch', { ok: false, status: 404, data: null }], ['notifications:get', {}],
   ])
   return { calls, unexpected, get attached() { return attached }, backend: { attach(view) {
     attached++

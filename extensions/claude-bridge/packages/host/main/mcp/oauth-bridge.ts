@@ -1,4 +1,4 @@
-// OAuth lifecycle helpers extracted from `manager.ts` (Sprint 2 / Stage C, C3).
+// OAuth lifecycle helpers of the MCP server manager.
 // All functions are pure — they take the manager's `servers` Map (and other
 // deps) explicitly so the class methods become thin one-liners that delegate
 // here. Keeps lifecycle (connect / disconnect / reload) logic separate from

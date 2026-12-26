@@ -130,7 +130,7 @@ export function LibraryHooks(): JSX.Element {
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <EventChip event={t.event} />
               {t.matcher && <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-yellow-medium);color:var(--accent-yellow);font-family:var(--font-mono)">{matchDescription(t.event, t.matcher)}</span>}
-              <HostChip host={(t.recommendedHost ?? 'local') as any} />
+              <HostChip host={t.recommendedHost ?? 'local'} />
             </div>
             {t.rationale && <div style="font-size:var(--fs-xs);color:var(--text-muted);font-style:italic">— {t.rationale}</div>}
             <button

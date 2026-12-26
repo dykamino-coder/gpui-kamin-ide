@@ -14,7 +14,6 @@ import { forgetResting } from './resting-tail'
 import { forgetStubs } from './stub-sweep'
 import { completedReplays } from './tab-load'
 import { clearThinkingExpanded } from './thinking-display'
-import type { JsonlEntryData } from '../types/jsonl'
 
 export { archivedRange, archivedViewTs } from './archived-view'
 export { collectSessionDiag } from './jsonl-diagnostics'

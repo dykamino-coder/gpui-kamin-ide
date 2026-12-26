@@ -6,7 +6,7 @@ import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import { showToast } from '../../../signals/toasts'
 import { HookTestRunner } from './HookTestRunner'
-import { notShown } from './hook-fields'
+import { notShown, type EditedHandler, type EditedHook } from './hook-fields'
 
 import { HookEventSupport } from './HookEventSupport'
 import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
@@ -21,7 +21,7 @@ const eventOptions = [
 const eventSupport = (event: string) => <HookEventSupport cells={isHookEvent(event) ? hookSupportRow(event) : null} />
 
 interface Props {
-  initial?: { event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } }
+  initial?: EditedHook
   onSave: () => void
   onCancel: () => void
 }
@@ -49,8 +49,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
   const [showTestRunner, setShowTestRunner] = useState(false)
 
-  function buildHandler(): any {
-    const h: any = { ...notShown(initial?.handler, type), type }
+  function buildHandler(): EditedHandler {
+    const h: EditedHandler = { ...notShown(initial?.handler, type), type }
     if (Number(timeout) > 0) h.timeout = Number(timeout)
     if (ifCond) h.if = ifCond
     if (type === 'command') {
@@ -108,7 +108,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
       display:flex;align-items:center;justify-content:center;z-index:var(--z-modal);
     " onClick={onCancel}>
       <div
-        onClick={(e: any) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
         style="
           background:var(--bg-mantle);border-radius:var(--radius-lg);
           padding:var(--space-5);box-sizing:border-box;width:min(560px,96vw);min-width:0;max-height:85vh;
@@ -134,7 +134,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
         <div style={rowStyle}>
           <Field label="Matcher" hint={<>optional — e.g. <code>Bash</code> / <code>Edit|Write</code></>}>
-            <input style={fieldStyle} value={matcher} onInput={(e: any) => setMatcher(e.target.value)} placeholder="leave empty to match all" />
+            <input style={fieldStyle} value={matcher} onInput={(e) => setMatcher(e.currentTarget.value)} placeholder="leave empty to match all" />
           </Field>
         </div>
 
@@ -166,7 +166,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
                 <textarea
                   style={fieldStyle + ';min-height:80px;font-family:var(--font-mono)'}
                   value={command}
-                  onInput={(e: any) => setCommand(e.target.value)}
+                  onInput={(e) => setCommand(e.currentTarget.value)}
                   placeholder="prettier --write $CLAUDE_FILE_PATHS"
                 />
               </Field>
@@ -203,7 +203,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
             {execForm && (
               <div style={rowStyle}>
                 <Field label="Arguments" hint="one argv value per line">
-                  <textarea style={fieldStyle + ';min-height:80px;font-family:var(--font-mono)'} value={argsText} onInput={(e: any) => setArgsText(e.target.value)} />
+                  <textarea style={fieldStyle + ';min-height:80px;font-family:var(--font-mono)'} value={argsText} onInput={(e) => setArgsText(e.currentTarget.value)} />
                 </Field>
               </div>
             )}
@@ -220,7 +220,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
               <textarea
                 style={fieldStyle + ';min-height:120px'}
                 value={prompt}
-                onInput={(e: any) => setPrompt(e.target.value)}
+                onInput={(e) => setPrompt(e.currentTarget.value)}
                 placeholder="Verify that this Bash command is safe..."
               />
             </Field>
@@ -230,7 +230,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         {type === 'http' && (
           <div style={rowStyle}>
             <Field label="URL">
-              <input style={fieldStyle} value={url} onInput={(e: any) => setUrl(e.target.value)} placeholder="https://hooks.slack.com/..." />
+              <input style={fieldStyle} value={url} onInput={(e) => setUrl(e.currentTarget.value)} placeholder="https://hooks.slack.com/..." />
             </Field>
           </div>
         )}
@@ -238,21 +238,21 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         {type === 'mcp_tool' && (
           <>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
-              <Field label="MCP server"><input style={fieldStyle} value={mcpServer} onInput={(e: any) => setMcpServer(e.target.value)} placeholder="plugin:name:server" /></Field>
-              <Field label="Tool"><input style={fieldStyle} value={mcpTool} onInput={(e: any) => setMcpTool(e.target.value)} placeholder="tool_name" /></Field>
+              <Field label="MCP server"><input style={fieldStyle} value={mcpServer} onInput={(e) => setMcpServer(e.currentTarget.value)} placeholder="plugin:name:server" /></Field>
+              <Field label="Tool"><input style={fieldStyle} value={mcpTool} onInput={(e) => setMcpTool(e.currentTarget.value)} placeholder="tool_name" /></Field>
             </div>
             <div style={rowStyle}>
-              <Field label="Input (JSON)"><textarea style={fieldStyle + ';min-height:100px;font-family:var(--font-mono)'} value={mcpInput} onInput={(e: any) => setMcpInput(e.target.value)} /></Field>
+              <Field label="Input (JSON)"><textarea style={fieldStyle + ';min-height:100px;font-family:var(--font-mono)'} value={mcpInput} onInput={(e) => setMcpInput(e.currentTarget.value)} /></Field>
             </div>
           </>
         )}
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
           <Field label="Timeout (sec)">
-            <input style={fieldStyle} type="number" min="1" max="600" placeholder="default" value={timeout} onInput={(e: any) => setTimeoutSec(e.target.value)} />
+            <input style={fieldStyle} type="number" min="1" max="600" placeholder="default" value={timeout} onInput={(e) => setTimeoutSec(e.currentTarget.value)} />
           </Field>
           <Field label="If condition" hint={<>permission rule, optional — e.g. <code>Bash(git *)</code></>}>
-            <input style={fieldStyle} value={ifCond} onInput={(e: any) => setIfCond(e.target.value)} placeholder="Bash(git *)" />
+            <input style={fieldStyle} value={ifCond} onInput={(e) => setIfCond(e.currentTarget.value)} placeholder="Bash(git *)" />
           </Field>
         </div>
 

@@ -15,6 +15,7 @@ home before and after the run. It deletes its folder on exit.
 | `home-env.mjs` | `homeEnvironment(folder)`: the variables for a child process that gets its own environment |
 | `hang-guards.mjs` | Time limits for a test that hangs |
 | `wait-limit.mjs` | The same limit for `vi.waitFor`; list it in `setupFiles` |
+| `tree-kill.ts` | Answers `taskkill` in the shell's tests, which must not wait for the WMI service of the host |
 | `home-guard.mjs`, `home-write-guard.mjs`, `windows-home-metadata.ps1` | Parts of `setup.mjs` |
 
 ```sh

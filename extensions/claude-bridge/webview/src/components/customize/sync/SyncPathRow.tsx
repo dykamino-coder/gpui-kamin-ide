@@ -1,5 +1,4 @@
-// Copy-on-click monospace path chip extracted from SyncedDataPanel.tsx
-// (Sprint 5 / Stage E1). Used for the "Sync base" + "Token dir" rows.
+// Copy-on-click monospace path chip. Used for the "Sync base" + "Token dir" rows.
 
 import type { JSX } from 'preact'
 import { copyWithFeedback } from '../../../lib/clipboard'

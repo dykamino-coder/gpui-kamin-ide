@@ -1,8 +1,8 @@
 //! Customize-режим (CustomizeMode + CustomizePanel 1:1, builtin-часть):
 //! сайдбар = навигация (Settings/Design/Extensions/Logs/System), main-область
 //! = панель с заголовком и телом. Settings — реальные prefs хоста
-//! (kamin:prefs:get/set): background-тосты, ConPTY DLL и удаление сессий без
-//! подтверждения. Design/Logs/System/Extensions — заглушки до своих фаз.
+//! (kamin:prefs:get/set): background-тосты и удаление сессий без
+//! подтверждения. Тела остальных панелей — в своих модулях.
 
 pub use crate::ui::cz::nav::{PANELS, customize_nav};
 pub use crate::ui::cz::page::contrib_page;
@@ -26,8 +26,8 @@ use crate::host_link::ShellEvent;
 #[allow(clippy::too_many_arguments)]
 pub fn customize_panel(
     active: &str,
-    // (backgroundToasts, useConptyDll, skipDeleteConfirm); None = не загружены
-    prefs: Option<(bool, bool, bool)>,
+    // (backgroundToasts, skipDeleteConfirm); None = не загружены
+    prefs: Option<(bool, bool)>,
     extensions: Option<&Vec<crate::ui::extensions_panel::ExtDesc>>,
     // Кэш иконок расширений (id → data-URL), как `iconCache` оригинала
     ext_icons: &std::collections::HashMap<String, Option<String>>,
@@ -56,7 +56,7 @@ pub fn customize_panel(
     let body: AnyElement = match active {
         "settings" => {
             let loaded = prefs.is_some();
-            let (toasts, conpty, skip_delete_confirm) = prefs.unwrap_or((true, false, false));
+            let (toasts, skip_delete_confirm) = prefs.unwrap_or((true, false));
             div()
                 .when_some(legacy_fp.and_then(|fp| legacy_bridge_card(fp, legacy_busy, tx, p)), |d, card| d.child(card))
                 .flex()
@@ -67,18 +67,8 @@ pub fn customize_panel(
                     "pref-toasts",
                     "backgroundToasts",
                     "Show background notifications when KaminIDE is not focused",
-                    "Raises a native, always-on-top toast when Claude is waiting for an answer or a session just finished and the window is minimised or in the background.",
+                    "Raises a native, always-on-top toast when an agent is waiting for an answer or a session just finished and the window is minimised or in the background.",
                     toasts,
-                    loaded,
-                    tx,
-                    p,
-                )], p))
-                .child(section("Terminal", vec![pref_row(
-                    "pref-conpty",
-                    "useConptyDll",
-                    "Use the system ConPTY DLL (Windows-signed)",
-                    "Off (default) uses node-pty's bundled ConPTY — instant on desktop Windows 11. Turn on if corp AppLocker blocks the bundled (unsigned) OpenConsole.exe and shell spawns hang. Re-open the terminal to apply.",
-                    conpty,
                     loaded,
                     tx,
                     p,

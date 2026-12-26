@@ -123,8 +123,8 @@ export interface EngineChatTraits {
 // until the owner's live run: the container has no keyring/D-Bus, so sign-in
 // is kept in files on the Antigravity volume; the operator, not the CLI,
 // decides when its version changes.
-// Значения сверены с кодом agy 1.5.20: файловое хранение включает ровно "1",
-// отключение автообновления — ровно "true" ("1" agy игнорирует).
+// Checked against the code of agy 1.5.20: exactly "1" turns file storage on,
+// exactly "true" turns the automatic update off (agy ignores "1" there).
 const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } as const
 const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
 /** The agy binary every Bridge process of this engine runs (chats, `agy models`,

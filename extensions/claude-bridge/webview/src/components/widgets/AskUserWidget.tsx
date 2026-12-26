@@ -1,6 +1,7 @@
 import { questionTitle } from './question-title'
 import { choiceDraft } from './question-draft'
 import { submitQuestion } from '../../signals/widgets'
+import { returnTyped, useQuestionLeave } from '../../lib/question-leave'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
@@ -16,7 +17,7 @@ interface MultiQuestion {
   header?: string
   question: string
   options?: string[]
-  /** true → выбор нескольких опций (чекбоксы вместо радио). */
+  /** true: several options can be chosen (checkboxes, not radio buttons). */
   multiSelect?: boolean
 }
 
@@ -58,6 +59,11 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
     submitQuestion(tabId, 'askUser', data.requestId, () =>
       bridge.respondAskUser(data.requestId, answer, tabId))
   }
+
+  const leaving = useQuestionLeave(() => {
+    returnTyped(tabId, 'askUser', data.requestId)
+    respond('')
+  })
 
   function updateAnswer(idx: number, patch: { selected?: number | null; picked?: number[]; text?: string }) {
     const next = answers.value.slice()
@@ -112,7 +118,7 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
   })
 
   return (
-    <div class={styles.card}>
+    <div class={styles.card} {...leaving}>
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
         {isMulti && (

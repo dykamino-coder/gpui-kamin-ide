@@ -15,7 +15,7 @@ export async function userBubbleFixture(t, rows, requestPage) {
     'vscode:is-available': false, 'mcp:status': [], 'get-editor-selection': null,
     'bridge:server-version': null, 'get-machine-id': 'bubble-fixture',
     'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '',
-    'notifications:get': {}, 'terminal:get-prefs': {},
+    'notifications:get': {},
     'view:start': { config, tabs: [tab], persisted: [], activeTabId: tab.id },
   }
   const server = await serveShippedPage()

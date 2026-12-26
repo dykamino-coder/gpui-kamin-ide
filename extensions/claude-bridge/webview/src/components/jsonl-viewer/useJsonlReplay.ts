@@ -19,7 +19,7 @@ export function useJsonlReplay(
   // sent once and may arrive synchronously, including immediately after reload.
   useLayoutEffect(
     () =>
-      bridge.onJsonlStatus((tabId: string, status: any) => {
+      bridge.onJsonlStatus((tabId, status) => {
         if (isClosedTab(tabId)) return
         if (status?.compacted || status?.replayComplete === false || status?.historyOffline) completedReplays.delete(tabId)
         markOpen(tabId, 'replay-status')

@@ -84,8 +84,8 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // lets a local mirror prove, on the next launch, that its copy is still a
       // prefix of the server's file rather than of one that has been rewritten.
       if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead)
-      // C17: settle-окно idle-трекера держится до конца реплея — фикс. 4с не
-      // хватало крупным сессиям, и stale-блип тостил «finished».
+      // The idle tracker stays quiet until the replay ends: a fixed time is
+      // too short for a large session, and an old status would say "finished".
       if (statusData.replayComplete) ctx.noteReplayComplete()
       // On compaction, clear cached entries (new JSONL file). Also drop any
       // in-flight batch — those entries belong to the pre-compact file. The

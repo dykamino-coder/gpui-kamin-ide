@@ -7,7 +7,7 @@ import { HookEventSupport } from './HookEventSupport'
 import { eventDescription, matchDescription } from './hook-display'
 import { EventChip, TypeChip, HostChip, SourceChip, resolveDisplayHost } from './HookChips'
 
-export interface FlatHookHandler {
+export interface FlatHookHandler extends Record<string, unknown> {
   type: string
   command?: string
   args?: string[]
@@ -70,7 +70,7 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
       <header style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
         <EventChip event={fh.event} />
         <TypeChip type={handler.type} />
-        <HostChip host={fh.effectiveHost ?? resolveDisplayHost(fh.event, fh.matcher, handler)} />
+        <HostChip host={fh.effectiveHost ?? resolveDisplayHost(handler)} />
         <SourceChip source={fh.source} />
       </header>
 

@@ -1,8 +1,7 @@
 // App-level preferences owned by KaminIDE itself (not any extension).
 //
 // These used to live in the Claude Bridge extension's config + UI, but they're
-// really host concerns — the OS background-notification behaviour and the local
-// node-pty ConPTY choice — so they moved to the native Settings page. Backed by
+// really host concerns, such as the OS background-notification behaviour, so they moved to the native Settings page. Backed by
 // a debounced JsonStore under the data dir.
 import { JsonStore } from "../json-store.js"
 
@@ -10,10 +9,6 @@ export interface AppPrefs {
   /** Raise a native, always-on-top toast when KaminIDE is unfocused/minimised
    *  and an extension posts a message (e.g. Claude waiting / session finished). */
   backgroundToasts: boolean
-  /** Use the Windows-signed system ConPTY instead of node-pty's bundled one.
-   *  Off by default (bundled is instant on desktop Win11); on for AppLocker
-   *  setups that block the unsigned OpenConsole.exe. */
-  useConptyDll: boolean
   /** Drop the confirmation dialog when a session or a whole project folder is
    *  deleted from the sessions sidebar. Off by default — deleting a project
    *  takes its sessions with it and nothing on the host restores them. File
@@ -24,7 +19,6 @@ export interface AppPrefs {
 
 const DEFAULTS: AppPrefs = {
   backgroundToasts: true,
-  useConptyDll: false,
   skipDeleteConfirm: false,
 }
 

@@ -90,14 +90,14 @@ function renderToolBody(toolName: string, input: any): JSX.Element {
         ? <div class="result-body" style="white-space:pre-wrap">{content}</div>
         : <GenericToolInput input={input} />
     }
-    // Исторический реплей вопроса (живой рисует ElicitationWidget).
+    // A question from the history (ElicitationWidget draws a live one).
     case 'AskUserQuestion':
       return <AskUserQuestionRender input={input} />
     case 'Agent':
       return <AgentToolRender input={input} />
     default:
-      // Ключ-значение вместо сырого JSON — «неизвестных» блоков в чате
-      // остаться не должно (аудит транскрипта 968683a8).
+      // Keys and values instead of raw JSON: the chat should show no
+      // "unknown" blocks.
       return <GenericToolInput input={input} />
   }
 }

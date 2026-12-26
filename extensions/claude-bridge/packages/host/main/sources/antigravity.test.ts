@@ -65,6 +65,20 @@ it('lists what there is, what is off there, and what has no place in Bridge', as
   ])
 })
 
+it('names a plugin it cannot read once, and lists everything else', async () => {
+  put('.gemini/config/plugins/chair/mcp_config.json', '{ "key": "hush" ')
+  put('.gemini/config/plugins/table/plugin.json', { name: 'table', version: '1.0.0' })
+  put('.gemini/config/plugins/table/mcp_config.json', '{ "key": "hush" ')
+  fs.rmSync(at(`${PLUGIN}/agents`), { recursive: true })
+  put(`${PLUGIN}/agents`, 'a file where a folder belongs')
+  const { items: all, unreadable } = await listSource('antigravity')
+  expect(all.filter(({ kind }) => kind === 'plugin')).toEqual([])
+  expect(all).toHaveLength(14)
+  expect(unreadable.map(({ file }) => path.basename(file)).sort()).toEqual(['chair', 'desk', 'table'])
+  expect(unreadable.find(({ file }) => file.endsWith('desk'))!.error).toBe('~/.gemini/config/plugins/desk/agents is a file, a folder is needed.')
+  expect(JSON.stringify(unreadable)).not.toContain('hush')
+})
+
 it('opens no sign-in, changes nothing there, and has nothing left to bring after all of it came', async () => {
   const before = snapshot()
   const opened: string[] = []

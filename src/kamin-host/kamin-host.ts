@@ -1,5 +1,5 @@
 // kamin-host entry — a thin role dispatcher. One bundle serves two processes:
-//   • parent (default): owns the user-facing services (PTY, fs, index, sessions)
+//   • parent (default): owns the user-facing services (index, sessions, workspace)
 //     and the renderer WS link; forks the child for crash isolation.
 //   • child (`--role=exthost`): runs ONLY the extension host, so a native crash
 //     in an addon takes down just this process and the parent respawns it.
@@ -14,14 +14,15 @@ import { EVT_FATAL } from "./protocol.js"
 import { RpcEndpoint } from "./rpc.js"
 
 // Монитор блокировок цикла РОДИТЕЛЯ: у ребёнка блокировок ноль, а RPC отвечают
-// через 10-25 с — значит держит этот процесс. Тик 50 мс, лог при задержке >400.
+// через 10-25 с — значит держит этот процесс. Тик раз в секунду: частый будил бы
+// простаивающий процесс, а долгую блокировку видно и так.
 {
   // Этот файл — ОДИН И ТОТ ЖЕ для родителя и для форкнутого exthost-ребёнка
   // (fork(selfScript)), поэтому монитор помечает роль: без метки 18 блоков
   // выглядели родительскими, хотя могли приходить из ребёнка.
   const role = process.argv.some((a) => a.includes(EXTHOST_ROLE_VALUE)) ? "child" : "parent"
   const t0 = Date.now()
-  const TICK_MS = 50
+  const TICK_MS = 1000
   const LAG_MS = 400
   let last = Date.now()
   const t = setInterval(() => {

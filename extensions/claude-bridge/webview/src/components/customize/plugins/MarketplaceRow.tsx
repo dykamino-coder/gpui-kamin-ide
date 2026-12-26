@@ -32,7 +32,7 @@ export function MarketplaceRow({
         <MarketplaceChip
           key={m.name}
           name={m.name}
-          autoUpdate={(m as any).autoUpdate !== false}
+          autoUpdate={m.autoUpdate !== false}
           isActive={selectedName === m.name}
           onClick={() => onSelect(m.name)}
           onRefresh={onRefresh}

@@ -6,9 +6,12 @@
 
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
+import type { MarketplacePlugin } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginCard.module.css'
 import { ownErrors } from '../../../lib/own-errors'
+
+type SubPlugin = Pick<MarketplacePlugin, 'name' | 'version' | 'description' | 'marketplace' | 'author' | 'isCached' | 'isInstalled' | 'installPath' | 'pluginPath' | 'counts' | 'isRemoteSource'>
 
 interface Props {
   installPath?: string
@@ -17,7 +20,7 @@ interface Props {
   subPluginInstalled?: number
   /** Card constructor — passed to break the circular import (PluginCard
    *  imports this, this imports PluginCard would loop). */
-  PluginCardComponent: (p: any) => JSX.Element
+  PluginCardComponent: (p: SubPlugin & { onRefresh: () => void }) => JSX.Element
   onParentRefresh: () => void
 }
 
@@ -26,7 +29,7 @@ export function PluginCardSubPlugins({
   PluginCardComponent, onParentRefresh,
 }: Props): JSX.Element {
   const bridge = useBridge()
-  const [subPlugins, setSubPlugins] = useState<any[] | null>(null)
+  const [subPlugins, setSubPlugins] = useState<SubPlugin[] | null>(null)
   const [subExpanded, setSubExpanded] = useState(false)
   const [subLoading, setSubLoading] = useState(false)
   const [subFailure, setSubFailure] = useState('')
@@ -80,7 +83,7 @@ export function PluginCardSubPlugins({
           {subPlugins && subPlugins.length === 0 && (
             <div class={styles.placeholder}>Nested marketplace.json is empty</div>
           )}
-          {subPlugins && subPlugins.map((sp: any) => (
+          {subPlugins && subPlugins.map((sp) => (
             <PluginCardComponent
               key={`${sp.marketplace}/${sp.name}`}
               name={sp.name}

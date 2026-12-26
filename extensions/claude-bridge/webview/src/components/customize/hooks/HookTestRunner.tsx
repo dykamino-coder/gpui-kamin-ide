@@ -2,11 +2,12 @@ import { sampleTool } from './hook-display'
 import type { JSX } from 'preact'
 import { useState, useMemo } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import { errorText } from '../../../lib/own-errors'
 
 interface Props {
   event: string
   matcher?: string
-  handler: any
+  handler: Record<string, unknown>
   /** When true, render as a standalone modal with overlay + close button.
    *  Otherwise render inline (used by HookEditor which already has a modal). */
   asModal?: boolean
@@ -24,16 +25,14 @@ interface TestResult {
   error?: string
 }
 
-/** CLI hook payload templates by event+matcher. These mirror the JSON
- *  Claude Code CLI pipes to hook commands on stdin. Plugins like redact
- *  branch on `tool_name` / `tool_input` / `tool_response` shape, so the
- *  template needs to match the actual event family — not a single
- *  one-size-fits-all blob. */
 // Renderer doesn't expose Node's `process` (contextIsolation), so detect
 // Windows via the user-agent string instead — accessing process.platform
 // directly throws ReferenceError and corrupts the React/Preact render cycle.
 const IS_WIN = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
+/** What the Claude Code CLI writes to a hook's stdin for this event. Plugins
+ *  branch on the shape of `tool_name` / `tool_input` / `tool_response`, so each
+ *  family of events has a sample of its own. */
 function samplePayload(event: string, matcher?: string): Record<string, unknown> {
   const base = {
     session_id: 'test-session-' + Math.random().toString(36).slice(2, 8),
@@ -98,7 +97,7 @@ function toolResponseFor(name: string): Record<string, unknown> {
 /** Best-effort parse of hook stdout for the canonical decision shape:
  *    { "decision": "deny" | "allow" | "block", "message": "...", "reason": "..." }
  *  Some plugins also emit `{ permissionDecision, hookSpecificOutput, ... }`. */
-function parseDecision(stdout: string): { decision?: string; message?: string; reason?: string; raw?: any } | null {
+function parseDecision(stdout: string): { decision?: string; message?: string; reason?: string; raw?: unknown } | null {
   if (!stdout.trim()) return null
   try {
     const parsed = JSON.parse(stdout)
@@ -127,15 +126,14 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
     let parsed: Record<string, unknown>
     try {
       parsed = JSON.parse(payloadText)
-    } catch (e: any) {
-      setResult({ ok: false, stdout: '', stderr: '', exitCode: 0, outcome: 'error', durationMs: 0, error: 'Invalid JSON: ' + (e?.message ?? String(e)) })
+    } catch (e) {
+      setResult({ ok: false, stdout: '', stderr: '', exitCode: 0, outcome: 'error', durationMs: 0, error: 'Invalid JSON: ' + errorText(e) })
       return
     }
     setRunning(true)
     setResult(null)
     try {
-      const draft = { event, matcher: matcher || undefined, handler, mockPayload: parsed }
-      const r = await bridge.hooksTest(draft as any)
+      const r = await bridge.hooksTest({ event, matcher: matcher || undefined, handler, mockPayload: parsed })
       if (r?.ok) {
         const res = r.result ?? { stdout: '', stderr: '', exitCode: 0, outcome: 'unknown', durationMs: 0 }
         setResult({
@@ -177,7 +175,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
         </label>
         <textarea
           value={payloadText}
-          onInput={(e: any) => setPayloadText(e.target.value)}
+          onInput={(e) => setPayloadText(e.currentTarget.value)}
           spellcheck={false}
           style="
             width:100%;min-height:220px;background:var(--bg-base);
@@ -274,7 +272,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
       style="position:fixed;inset:0;background:var(--overlay-modal);display:flex;align-items:center;justify-content:center;z-index:var(--z-modal)"
     >
       <div
-        onClick={(e: any) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
         style="background:var(--bg-mantle);border-radius:var(--radius-lg);padding:var(--space-5);min-width:600px;max-width:780px;max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-lg)"
       >
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-4)">

@@ -49,11 +49,9 @@ impl RootView {
             }
             cx.notify();
         }))
-        .on_action(
-            cx.listener(|this, _: &crate::actions::SaveFile, window, cx| {
-                this.save_editor(window, cx);
-            }),
-        )
+        .on_action(cx.listener(|this, _: &crate::actions::SaveFile, _, cx| {
+            this.save_editor(cx);
+        }))
         .on_action(cx.listener(|this, _: &crate::actions::UndoFileOp, _, cx| {
             this.undo_fs();
             cx.notify();
