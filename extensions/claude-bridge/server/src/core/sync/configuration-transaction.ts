@@ -1,30 +1,16 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { engineDrivers } from '../pty/engine-drivers'
-import { engineEnabled } from '../engine/engine-enablement'
-import { getProjectSyncDir, getUserSyncDir, publishedProjects } from './storage'
+import { getProjectSyncDir, getUserSyncDir, retiredSnapshot } from './storage'
 import { warnLog } from '../logging'
 import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { forget, renamedTree, treeFingerprint as fingerprint } from './content-identity'
-
-export interface ConfigurationRejection {
-  engine: string
-  projectPath: string
-  error: string
-}
-
-// An engine's verdict depends only on the token, the project path and the
-// content of the user and project roots. A user upload re-checks every
-// published project, so repeating unchanged checks would block the event loop
-// for seconds per upload (32 projects x ~0.4 s on the acceptance stand).
-const verdicts = new Map<string, { content: string; error?: string }>()
 
 // The upload each published tree was last built from, and that tree's content.
 const published = new Map<string, { upload: string; tree: string }>()
 
 // Eviction only forces a fresh content check. Do not retain every project
-// path and engine verdict ever seen by a long-running server.
+// path ever seen by a long-running server.
 function cache<T>(entries: Map<string, T>, key: string, value: T) {
   entries.delete(key)
   entries.set(key, value)
@@ -41,8 +27,8 @@ async function builtBy(destination: string, upload: string | undefined): Promise
   return (await fingerprint(destination)) === last.tree ? last.tree : undefined
 }
 
-/** A transaction that only reports the verdicts of what is published, when
- *  `upload` is what built it; undefined when its content has to be sent. */
+/** A transaction with nothing to write, when `upload` is what built the
+ *  published tree; undefined when its content has to be sent. */
 export async function repeatedTransaction(tokenHash: string, cwd: string | undefined, upload: string) {
   const destination = destinationOf(tokenHash, cwd)
   const tree = await builtBy(destination, upload)
@@ -53,8 +39,12 @@ export async function repeatedTransaction(tokenHash: string, cwd: string | undef
 
 /** The caller owns the per-user snapshot lock throughout this transaction.
  *  `upload` identifies the request content: the same upload onto the tree it
- *  built last is `unchanged`, needs no copy and no writes (the caller skips
- *  them), and only has its verdicts reported. */
+ *  built last is `unchanged` and needs no copy and no writes (the caller skips
+ *  them).
+ *
+ *  No engine checks the content here: each converts it for its own chats when
+ *  they take it (refresh-configurations.ts), and tells a chat what it refused.
+ *  Checking it for every published project held up all chats for seconds. */
 export async function configurationTransaction(
   tokenHash: string,
   cwd?: string,
@@ -99,60 +89,35 @@ function transactionOn(on: {
   const { tokenHash, cwd, upload, destination, candidate, tree } = on
   const unchanged = tree !== undefined
   let committed = unchanged
-  const checks = new Map<string, 'accepted' | 'rejected'>()
   const revisions = new Map<string, string>()
-  const configurationErrors: ConfigurationRejection[] = []
   return {
     directory: candidate,
     revision: (project: string) => revisions.get(project),
     previousSkills: path.join(destination, 'skills'),
-    validation: (engine: string, project: string) => checks.get(JSON.stringify([tokenHash, engine, project])),
     unchanged,
-    configurationErrors,
-    async commit() {
+    /** `open`: the folders of the open chats, whose content they compare by. */
+    async commit(open: Iterable<string>) {
       const candidateContent = tree ?? (await fingerprint(candidate))
       const changed = !unchanged && (await fingerprint(destination)) !== candidateContent
-      const projects = new Set<string>(cwd ? [cwd] : [''])
-      if (!cwd) {
-        for (const project of publishedProjects(tokenHash)) projects.add(project.projectPath)
-      }
       const fixedRoot = cwd ? getUserSyncDir(tokenHash) : undefined
       const fixedContent = fixedRoot ? await fingerprint(fixedRoot) : ''
-      for (const project of projects) {
-        const projectRoot = cwd ? candidate : project ? getProjectSyncDir(tokenHash, project) : undefined
-        const roots = { user: fixedRoot ?? candidate, project: projectRoot }
-        const content = cwd
-          ? `${fixedContent}:${candidateContent}`
-          : `${candidateContent}:${projectRoot ? await fingerprint(projectRoot) : ''}`
-        // Both routes identify the same overlay by its user and project contents.
-        revisions.set(project, content)
-        for (const driver of engineDrivers()) {
-          if (!engineEnabled(driver.id) || !driver.userConfiguration?.validate) continue
-          const key = JSON.stringify([tokenHash, driver.id, project])
-          let verdict = verdicts.get(key)
-          if (verdict?.content !== content) {
-            verdict = { content }
-            try {
-              driver.userConfiguration.validate(tokenHash, project, roots)
-            } catch (error) {
-              verdict.error = String(error)
-            }
-            cache(verdicts, key, verdict)
-          }
-          checks.set(key, verdict.error === undefined ? 'accepted' : 'rejected')
-          if (verdict.error !== undefined)
-            configurationErrors.push({ engine: driver.id, projectPath: project, error: verdict.error })
-        }
+      // Both routes identify the same overlay by its user and project contents.
+      for (const project of new Set(cwd ? [cwd] : open)) {
+        const projectRoot = project ? getProjectSyncDir(tokenHash, project) : undefined
+        revisions.set(
+          project,
+          cwd
+            ? `${fixedContent}:${candidateContent}`
+            : `${candidateContent}:${projectRoot ? await fingerprint(projectRoot) : ''}`,
+        )
       }
-      // Source files are shared. Conversion rejection belongs to the engine's
-      // transaction and must not prevent another engine from accepting them.
       if (!changed) {
         if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
         return false
       }
       const backup = `${destination}.previous`
       // A failed cleanup must not let the next publication overwrite a backup.
-      if (fs.existsSync(backup)) fs.rmSync(backup, { recursive: true })
+      if (fs.existsSync(backup)) fs.renameSync(backup, retiredSnapshot(destination))
       const existed = fs.existsSync(destination)
       if (existed) fs.renameSync(destination, backup)
       try {
@@ -162,20 +127,23 @@ function transactionOn(on: {
         if (existed) fs.renameSync(backup, destination)
         throw error
       }
-      try {
-        fs.rmSync(backup, { recursive: true, force: true })
-      } catch (error) {
-        warnLog('Configuration published; previous snapshot cleanup deferred', { destination, error: String(error) })
-      }
       renamedTree(candidate, destination)
       if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
       else published.delete(destination)
+      // A `.previous` left here would be removed by the next reader, all at once.
+      const retired = retiredSnapshot(destination)
+      try {
+        if (existed) fs.renameSync(backup, retired)
+        await fsp.rm(retired, { recursive: true, force: true })
+      } catch (error) {
+        warnLog('Configuration published; previous snapshot cleanup deferred', { destination, error: String(error) })
+      }
       return true
     },
-    dispose() {
+    async dispose() {
       if (committed) return
       forget(candidate)
-      fs.rmSync(candidate, { recursive: true, force: true })
+      await fsp.rm(candidate, { recursive: true, force: true })
     },
   }
 }

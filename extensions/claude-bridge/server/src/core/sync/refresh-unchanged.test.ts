@@ -14,7 +14,7 @@ it('rewrites the configuration of an open chat only when its content changed', (
     { bearerHash: 'other', cwd: '/a' },
   ]
   const upload = (revision: string | undefined) =>
-    refreshUserConfigurations('me', undefined, undefined, { validation: () => 'accepted', revision: () => revision })
+    refreshUserConfigurations('me', undefined, undefined, { revision: () => revision })
   upload('one')
   upload('one')
   expect(fixture.refresh).toHaveBeenCalledTimes(1)
