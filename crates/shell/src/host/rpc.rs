@@ -5,13 +5,37 @@ use crate::host_link::{self, ShellEvent};
 use serde_json::Value;
 use smol::channel::Sender;
 
+fn session_failure(method: &str) -> &'static str {
+    match method {
+        "kamin:sessions:setPinned" => {
+            "Could not change the session pin. Its previous setting was restored."
+        }
+        "kamin:sessions:deactivate" => "Could not close the session. It is still open.",
+        "kamin:sessions:delete" => "Could not delete the session. It is still in the list.",
+        "kamin:sessions:deleteProject" => "Could not remove the project. It is still in the list.",
+        "kamin:sessions:rename" => "Could not rename the session. Its name is unchanged.",
+        "kamin:sessions:reorder" => {
+            "Could not save the new session order. Try again when connected."
+        }
+        "kamin:sessions:setColor" => {
+            "Could not change the session color. The previous color was kept."
+        }
+        "kamin:sessions:newSession"
+        | "kamin:sessions:newNoFolderSession"
+        | "kamin:sessions:newSessionInFolder" => {
+            "Could not create the session. Try again when connected."
+        }
+        _ => "Could not save the session settings. Try again when connected.",
+    }
+}
+
 fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellEvent>>) {
     if let Err(error) = result {
         let message = format!("host RPC {method} failed: {error}");
         eprintln!("{message}");
         if let Some(tx) = tx {
             if method.starts_with("kamin:sessions:") {
-                toast(tx, "error", format!("Session change failed: {error}"));
+                toast(tx, "error", session_failure(method).into());
             }
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::SystemLog(
                 "error",
@@ -195,7 +219,7 @@ mod recovery_tests {
             Some(&tx),
         );
         assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
-            |ev| matches!(ev,ShellEvent::Toast(t) if t.message.contains("STORE_UNAVAILABLE"))
+            |ev| matches!(ev,ShellEvent::Toast(t) if t.message.contains("still open") && !t.message.contains("STORE_UNAVAILABLE"))
         ));
     }
 }

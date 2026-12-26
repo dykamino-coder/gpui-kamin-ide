@@ -8,6 +8,7 @@ use std::collections::HashMap;
 pub(super) struct Store {
     seq: u64,
     pub waiting: bool,
+    show_error: bool,
     pins: HashMap<String, (bool, u64)>,
     open: HashMap<String, (bool, u64)>,
 }
@@ -16,6 +17,7 @@ impl Default for Store {
         Self {
             seq: 0,
             waiting: true,
+            show_error: false,
             pins: Default::default(),
             open: Default::default(),
         }
@@ -35,6 +37,7 @@ impl Store {
     }
     pub fn ready(&mut self) {
         self.waiting = false;
+        self.show_error = false;
         self.pins.clear();
         self.open.clear();
     }
@@ -44,6 +47,8 @@ pub(super) fn mutation(event: &ShellEvent) -> bool {
     matches!(
         event,
         ShellEvent::ActivateSession(_)
+            | ShellEvent::ToggleProjectCollapse(_)
+            | ShellEvent::ToggleTabsOverflow(..)
             | ShellEvent::LocalSessionClosed(_)
             | ShellEvent::LocalSessionPinned(..)
             | ShellEvent::NewEmptySession
@@ -58,6 +63,21 @@ pub(super) fn mutation(event: &ShellEvent) -> bool {
 }
 
 impl RootView {
+    pub(super) fn visible_list(&self) -> Option<&kamin_model::SessionsSnapshot> {
+        self.sessions.as_ref()
+    }
+    pub(super) fn list_message(&self) -> Option<&'static str> {
+        let store = &self.session_select.store;
+        if !store.waiting {
+            return None;
+        }
+        if self.sessions.is_some() {
+            return Some("Reconnecting…");
+        }
+        store
+            .show_error
+            .then_some(crate::ui::sessions_list::UNAVAILABLE)
+    }
     pub(super) fn wait_for_session_list(&mut self) {
         self.session_select.store.waiting = true;
         self.session_menu = None;
@@ -65,14 +85,25 @@ impl RootView {
         self.tabs_overflow_open = None;
         self.chip_drag = None;
     }
-    pub(super) fn session_list_error(&mut self, error: String) {
+    pub(super) fn session_list_error(&mut self) {
         if self.session_select.store.waiting {
-            crate::host::rpc::toast(
-                &self.tx,
-                "error",
-                format!("Session list unavailable: {error}"),
-            );
+            self.session_select.store.show_error = true;
         }
+    }
+    pub(super) fn start_list_deadline(cx: &mut gpui::Context<Self>) {
+        let timer = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(3));
+        cx.spawn(async move |view, cx| {
+            timer.await;
+            let _ = view.update(cx, |root, cx| {
+                if root.session_select.store.waiting && root.sessions.is_none() {
+                    root.session_list_error();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
     pub(super) fn optimistic_session(&mut self, id: String, pin: Option<bool>) {
         let Some(s) = self
@@ -116,81 +147,4 @@ impl RootView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::{AppContext as _, TestAppContext};
-    use serde_json::json;
-
-    fn snapshot() -> ShellEvent {
-        ShellEvent::Sessions(json!({
-            "projects": [],
-            "sessions": [{
-                "id": "a", "projectId": "p", "name": "a",
-                "open": true, "createdAt": 1, "lastOpened": 1
-            }],
-            "activeSessionId": null
-        }))
-    }
-
-    #[gpui::test]
-    fn disconnected_snapshot_cannot_be_closed(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        let (tx, _rx) = smol::channel::unbounded();
-        let root = cx.new(|cx| RootView::initial_state(tx, cx));
-        root.update(cx, |root, cx| {
-            root.apply(snapshot(), cx);
-            root.apply(ShellEvent::WsDisconnected, cx);
-            root.apply(ShellEvent::LocalSessionClosed("a".into()), cx);
-            assert!(root.sessions.as_ref().unwrap().sessions[0].open);
-        });
-    }
-
-    #[gpui::test]
-    fn recovery_tests_wait_reject_and_accept_a_late_list(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        let (tx, rx) = smol::channel::unbounded();
-        let root = cx.new(|cx| RootView::initial_state(tx, cx));
-        let snap = snapshot();
-        root.update(cx, |root, cx| {
-            root.apply(
-                ShellEvent::SessionListFailed("STORE_UNAVAILABLE".into()),
-                cx,
-            );
-            assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
-                |e| matches!(e, ShellEvent::Toast(t) if t.message.contains("STORE_UNAVAILABLE"))
-            ));
-            root.apply(ShellEvent::ActivateSession("a".into()), cx);
-            assert!(root.session_select.store.waiting);
-            assert!(root.sessions.is_none() && root.cover_target.is_none());
-            root.apply(snap.clone(), cx);
-            assert!(!root.session_select.store.waiting);
-            root.apply(ShellEvent::LocalSessionPinned("a".into(), true), cx);
-            root.apply(ShellEvent::LocalSessionClosed("a".into()), cx);
-            let current = &root.sessions.as_ref().unwrap().sessions[0];
-            assert!(current.pinned && !current.open);
-            for method in ["kamin:sessions:setPinned", "kamin:sessions:deactivate"] {
-                let seq = root
-                    .session_select
-                    .store
-                    .request_sequence(method, &[json!("a")]);
-                root.apply(
-                    ShellEvent::SessionMutationFailed(method, "a".into(), seq),
-                    cx,
-                );
-            }
-            let current = &root.sessions.as_ref().unwrap().sessions[0];
-            assert!(current.open && !current.pinned);
-            root.apply(ShellEvent::LocalSessionPinned("a".into(), true), cx);
-            let stale =
-                ShellEvent::SessionMutationFailed("kamin:sessions:setPinned", "a".into(), 1);
-            root.apply(stale, cx);
-            assert!(root.sessions.as_ref().unwrap().sessions[0].pinned);
-            root.wait_for_session_list();
-            root.apply(ShellEvent::LocalSessionClosed("a".into()), cx);
-            assert!(root.sessions.as_ref().unwrap().sessions[0].open);
-            root.apply(snap, cx);
-            assert!(!root.session_select.store.waiting);
-            assert!(!root.sessions.as_ref().unwrap().sessions[0].pinned);
-        });
-    }
-}
+mod tests;

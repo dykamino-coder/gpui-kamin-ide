@@ -20,7 +20,10 @@ impl RootView {
         match event {
             ShellEvent::LocalSessionPinned(id, pinned) => self.optimistic_session(id, Some(pinned)),
             ShellEvent::LocalSessionClosed(id) => self.optimistic_session(id, None),
-            ShellEvent::SessionListFailed(error) => self.session_list_error(error),
+            ShellEvent::SessionListFailed(error) => {
+                self.push_syslog("error", "sessions", &error);
+                self.session_list_error();
+            }
             ShellEvent::SessionMutationFailed(method, id, seq) => {
                 self.rollback_session(method, &id, seq)
             }
@@ -66,11 +69,12 @@ impl RootView {
                 crate::host::session_select::select(generation, id, false);
             }
             ShellEvent::SessionSelectSettled(generation, answer) => {
-                if let Err(error) = &answer {
+                if answer.is_err() {
                     crate::host::rpc::toast(
                         &self.tx,
                         "error",
-                        format!("Session switch failed: {error}"),
+                        "Could not switch sessions. Your previous session is still selected."
+                            .into(),
                     );
                 }
                 if let Some(active) = self.session_select.settled(generation, answer.ok()) {

@@ -38,11 +38,12 @@ use crate::host_link::ShellEvent;
 /// окна подходит всегда; точный размер списка до раскладки кадра неизвестен.
 #[derive(Clone, Copy)]
 pub struct ListView<'a> {
+    pub message: Option<&'static str>,
     pub scroll: &'a gpui::ScrollHandle,
     pub height: f32,
 }
 
-pub(crate) const UNAVAILABLE: &str = "Session list temporarily unavailable. Waiting for the host…";
+pub(crate) const UNAVAILABLE: &str = "The session list file may be in use by another program or damaged. Your data is unchanged. The list will appear automatically when the file is available.";
 pub fn sessions_sidebar(
     snap: Option<&SessionsSnapshot>,
     expanded: &HashSet<String>,
@@ -67,6 +68,9 @@ pub fn sessions_sidebar(
         .text_size(px(m::SIDEBAR_FONT_SIZE));
 
     let Some(snap) = snap else {
+        if view.message.is_none() {
+            return root.into_any_element();
+        }
         return root
             .child(
                 div()
@@ -114,7 +118,8 @@ pub fn sessions_sidebar(
             .letter_spacing(px(m::FS_XS * 0.08))
             .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
             .text_color(rgba(p.text_muted))
-            .child("PROJECTS"),
+            .child(view.message.unwrap_or("PROJECTS"))
+            .whitespace_nowrap(),
     );
 
     let active = snap.active_session_id.clone().unwrap_or_default();
@@ -186,5 +191,9 @@ pub fn sessions_sidebar(
                 .child(element),
         );
     }
-    root.child(list.child(content)).into_any_element()
+    root.child(list.child(content))
+        .when(view.message.is_some(), |el| {
+            el.opacity(0.55).child(div().absolute().inset_0().occlude())
+        })
+        .into_any_element()
 }

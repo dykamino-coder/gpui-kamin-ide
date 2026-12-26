@@ -138,11 +138,17 @@ impl RootView {
     }
 
     pub(crate) fn welcome(&mut self, p: &'static Palette) -> AnyElement {
-        if self.session_select.store.waiting {
+        if self.session_select.store.waiting && self.sessions.is_none() {
+            if self.layout.sidebar_visible
+                && self.sidebar_activity == "projects"
+                && !self.cz.customize_open
+            {
+                return div().into_any_element();
+            }
             return div()
                 .p(px(16.))
                 .text_color(crate::colors::rgba(p.text_muted))
-                .child(crate::ui::sessions_list::UNAVAILABLE)
+                .children(self.list_message())
                 .into_any_element();
         }
         {
