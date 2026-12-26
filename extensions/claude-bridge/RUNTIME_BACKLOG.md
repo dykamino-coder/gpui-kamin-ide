@@ -1,5 +1,35 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.7 / Bridge 6.3.284 delivery — 2026-12-26
+
+Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.7). It ships [#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: the rest of [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- New: [INC-2026-0230](runtime-issues/INC-2026-0230.md), a short loss of the connection loses the reader's place. The fixes are merged in [#2325](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2325) and [#2362](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2362); the live check of a loss of more than 200 records is still open. The same change removes "No messages yet" at the first opening of a disconnected chat.
+- New: [INC-2026-0231](runtime-issues/INC-2026-0231.md), after `/branch` the original chat opens as its branch. Merged in [#2334](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2334), checked live, not released yet.
+- New: [INC-2026-0232](runtime-issues/INC-2026-0232.md), transcript repair and recovery can lose confirmed messages. Merged in [#2340](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2340), not released yet.
+- New: [INC-2026-0234](runtime-issues/INC-2026-0234.md), draft recovery, ownership and unintended sends. Merged in [#2342](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2342), not released yet.
+- New: [INC-2026-0233](runtime-issues/INC-2026-0233.md), returning to a prompt can revive a discarded answer or hide its replacement. Merged in [#2344](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2344), not released yet.
+- New: [INC-2026-0235](runtime-issues/INC-2026-0235.md), missing messages at archive page boundaries. The fix is merged in [#2348](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2348).
+- New: [INC-2026-0236](runtime-issues/INC-2026-0236.md), open files, unsaved text and layout have no owning session in the shell. The fix is in [#2358](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2358).
+- New: [INC-2026-0237](runtime-issues/INC-2026-0237.md), a read failure at startup can erase stored state such as the list of projects. The fix is merged in [#2351](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2351) and passed its live checks.
+- New: [INC-2026-0238](runtime-issues/INC-2026-0238.md), file operations of extensions can delete or replace unrelated files. The fix is merged in [#2354](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2354) and passed its live check.
+- New: [INC-2026-0239](runtime-issues/INC-2026-0239.md), extension storage and saves are not bound to their owners.
+- New: [INC-2026-0240](runtime-issues/INC-2026-0240.md), the shell shows an unavailable list of sessions as an empty one.
+- New: [INC-2026-0242](runtime-issues/INC-2026-0242.md), a reopened branch can turn into the chat it was made of.
+- New: [INC-2026-0241](runtime-issues/INC-2026-0241.md), saving Bridge state can stall unrelated chats.
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
+## KaminIDE 1.1.6 / Bridge 6.3.283 delivery — 2026-12-26
+
+Release commit `1d029be15`, published in [kaminide-v1.1.6](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.6). It ships [#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292), which joins [#2281](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2281), [#2282](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2282), [#2283](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2283), [#2287](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2287), [#2290](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2290), [#2291](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2291) and [#1149](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1149). The candidate started eight times of eight with its chat loaded.
+
+- Extended by this release: [INC-2026-0183](runtime-issues/INC-2026-0183.md) and [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- Found in the live round, for 1.1.7: a false notice after Ctrl+C in the console, no line for a plan that was passed over, Escape inside the card of a question, no word from an update that found nothing newer, and a web client that comes back up to 25 s after its server ([#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302)).
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
 ## KaminIDE 1.1.5 / Bridge 6.3.282 delivery — 2026-12-26
 
 Release commit `48b3ea5d2`, published in [kaminide-v1.1.5](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.5). It ships [#2284](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2284), [#2288](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2288) and [#2289](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2289). The candidate started eight times of eight with its chat loaded and its panels drawn.

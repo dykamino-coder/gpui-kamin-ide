@@ -52,7 +52,6 @@
   font-size: var(--fs-xs);
   color: var(--text-primary);
   cursor: pointer;
-  font-family: inherit;
 }
 
 .chipActive {

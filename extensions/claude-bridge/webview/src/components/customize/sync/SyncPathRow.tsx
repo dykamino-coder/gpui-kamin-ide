@@ -15,7 +15,7 @@ export function SyncPathRow({ label, value }: { label: string; value: string }):
         type="button"
         onClick={copy}
         data-tooltip="Copy"
-        style="background:var(--bg-surface);border:1px solid var(--bg-overlay);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer"
+        style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer"
       >
         <i class="fas fa-copy" />
       </button>

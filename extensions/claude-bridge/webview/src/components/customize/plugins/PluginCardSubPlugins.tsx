@@ -1,8 +1,5 @@
-// Extracted from PluginCard.tsx (Sprint 5 / Stage E1) — when a plugin's
-// install dir is actually a marketplace (".claude-plugin/marketplace.json"
-// but no plugin.json), the card can expand into a nested list of child
-// plugins, each rendered as its own PluginCard. Owns the expand/collapse
-// state and the lazy fetch of nested children via bridge.
+// A plugin can be a marketplace itself (.claude-plugin/marketplace.json and no
+// plugin.json). Its card opens into the plugins inside, read when it is opened.
 
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'

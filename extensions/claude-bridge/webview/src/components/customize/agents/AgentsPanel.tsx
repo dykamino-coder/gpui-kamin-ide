@@ -8,6 +8,7 @@ import { PanelError } from '../../ui/PanelError'
 import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
+import { DetailEmpty } from '../shared/DetailEmpty'
 import { AgentBody } from './AgentBody'
 import { AgentDescription } from './AgentDescription'
 import { SkillActions } from '../skills/SkillActions'
@@ -171,7 +172,7 @@ export function AgentsPanel(): JSX.Element {
 
       <ThreeColumnDetail>
         {!selected ? (
-          <div style="padding:24px;color:var(--text-muted)">Select an agent to view details.</div>
+          <DetailEmpty text="Select an agent to view details" />
         ) : (
           <div style="padding:20px;overflow-y:auto;height:100%">
             <div style="margin-bottom:12px">

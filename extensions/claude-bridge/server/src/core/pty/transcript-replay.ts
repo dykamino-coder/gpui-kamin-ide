@@ -39,8 +39,9 @@ export class TranscriptReplay {
     if (this.at.stopped) return
     if (!this.at.filePath) {
       // An empty chat still owes a completion signal to the client watchdog.
-      // Discovery keeps polling for the first message.
-      if (this.at.started) this.output.status({ status: 'searching', replayComplete: true })
+      // Discovery keeps polling for the first message. Until its first search
+      // ended nobody knows whether there is a history: discovery answers then.
+      if (this.at.searched) this.output.status({ status: 'searching', replayComplete: true })
       return
     }
     // Stop the live tail BEFORE re-reading from byte 0 (as a file switch does):

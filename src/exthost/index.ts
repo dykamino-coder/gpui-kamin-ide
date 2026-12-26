@@ -16,10 +16,6 @@ import { Registry } from "./registry.js"
 import { setRevealBroadcast } from "./view-reveal.js"
 export type { ExtHost } from "./exthost-contract.js"
 
-// Grace period before `restartExtensionHost` exits the child, so the command's
-// RPC response reaches the caller before the process dies.
-const RESTART_EXIT_DELAY_MS = 150
-
 // Stays `async` (stable boundary callers `await`); extension activation now runs
 // in the BACKGROUND (deferred), so the body itself no longer awaits anything.
 // eslint-disable-next-line @typescript-eslint/require-await -- async contract is intentional; activation is deferred
@@ -116,13 +112,10 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     await opts.revealPath(p)
   }, { title: "Reveal in File Explorer", category: "File" })
 
-  // Restart the ext-host: this child exits cleanly → the parent supervisor
-  // respawns it + re-seeds the renderer mirror. Many extensions (Vue/volar,
-  // C#) need this to activate language support after install. Deferred so the
-  // command's RPC response returns before the process dies.
+  // Return the command result before asking the supervisor to restart.
   registry.registerCommand("workbench.action.restartExtensionHost", () => {
     opts.broadcast("kamin:exthost:restarting", null)
-    setTimeout(() => process.exit(0), RESTART_EXIT_DELAY_MS)
+    setImmediate(() => { opts.requestRestart?.() })
   }, { title: "Restart Extension Host", category: "Developer" })
 
   // `setContext` (B4) — extensions set context keys via
@@ -269,6 +262,12 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     fileDecoration: (fsPath) => fileDecorations.provide(fsPath),
     statusBarSnapshot: () => statusBar.snapshot(),
     diagnosticsSnapshot: () => diagnostics.snapshotDtos(),
+    shutdown() {
+      // A process exit must preserve panel restoration data. Uninstalling
+      // contributions would also forget the extension's saved views.
+      try { webviews.dispose() } catch (error) { console.warn("Panel shutdown failed", error) }
+      return loader.shutdown()
+    },
     dispose() {
       webviews.dispose()
       subUpdate.dispose()

@@ -163,7 +163,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
         <button
           type="button"
           onClick={regenSample}
-          style="padding:4px 10px;background:transparent;border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-secondary);cursor:pointer;font-size:var(--fs-xs)"
+          style="padding:4px 10px;background:transparent;border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-secondary);cursor:pointer;font-size:var(--fs-xs)"
         >
           <i class="fas fa-rotate" /> Regenerate sample
         </button>
@@ -179,7 +179,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
           spellcheck={false}
           style="
             width:100%;min-height:220px;background:var(--bg-base);
-            border:1px solid var(--bg-surface);border-radius:var(--radius-sm);
+            border:1px solid var(--control-border);border-radius:var(--radius-sm);
             color:var(--text-primary);padding:var(--space-2) var(--space-3);
             font-family:var(--font-mono);font-size:var(--fs-sm);resize:vertical;
           "

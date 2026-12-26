@@ -33,6 +33,8 @@ const BELOW = 3
 
 /** Attribute that carries a drawn row's key. */
 export const ROW_KEY_ATTR = 'data-row-key'
+/** Marks a row that is laid out even while it is out of view (useNearRows). */
+export const NEAR_ATTR = 'data-near'
 
 type Keyed = { uuid?: string | null; message?: { id?: string | null } | null; _ord?: number }
 
@@ -43,7 +45,11 @@ export function rowKey(entry: unknown): string | null {
 }
 
 type Box = { top: number; bottom: number }
-export type RowEl = { getAttribute(name: string): string | null; getBoundingClientRect(): Box }
+export type RowEl = {
+  getAttribute(name: string): string | null
+  setAttribute?(name: string, value: string): void
+  getBoundingClientRect(): Box
+}
 type Host = { getBoundingClientRect(): Box }
 type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
 
@@ -83,15 +89,32 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
 }
 
 /** The anchored row, or the nearest one below it that is still drawn, with the
- *  offset it had. */
-export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl; offset: number } | null {
-  const rows = container.querySelectorAll(`[${ROW_KEY_ATTR}]`)
-  const drawn = new Map(Array.from(rows, (row) => [row.getAttribute(ROW_KEY_ATTR), row]))
+ *  offset it had; it is `rows[at]` of the drawn ones. */
+export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl; offset: number; rows: RowEl[]; at: number } | null {
+  const rows = Array.from(container.querySelectorAll(`[${ROW_KEY_ATTR}]`))
+  const drawn = new Map(rows.map((row, i) => [row.getAttribute(ROW_KEY_ATTR), i]))
   for (const { key, offset } of [anchor, ...(anchor.below ?? [])]) {
-    const row = drawn.get(key)
-    if (row) return { row, offset }
+    const at = drawn.get(key)
+    if (at !== undefined) return { row: rows[at]!, offset, rows, at }
   }
   return null
+}
+
+/** Gives the rows of a screen with `rows[at]` at `offset` their real heights in
+ *  this frame. A row not laid out yet has a guessed height: the reader's line deep
+ *  inside a tall one lay past its end, the row itself landed above the screen, and
+ *  the browser then held the wrong row while this one took its height. The rows
+ *  above the anchored one are the screen's too when that one stands below the top:
+ *  one that shrank to its height took the text with it. */
+function layOut(rows: RowEl[], at: number, offset: number, screen: number): void {
+  const topOf = (i: number): number => rows[i]!.getBoundingClientRect().top
+  for (let i = at, portion = 1; i < rows.length; portion *= 2) {
+    for (const row of rows.slice(i, i + portion)) row.setAttribute?.(NEAR_ATTR, '')
+    i += portion
+    const last = rows[Math.min(i, rows.length) - 1]!
+    if (offset + last.getBoundingClientRect().bottom - topOf(at) >= screen) break
+  }
+  for (let i = at - 1; i >= 0 && topOf(at) - topOf(i + 1) < offset; i--) rows[i]!.setAttribute?.(NEAR_ATTR, '')
 }
 
 /** Put the anchored row back at its offset. False when nothing of it is drawn.
@@ -99,7 +122,9 @@ export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl;
 export function restoreAnchor(host: Host & { scrollTop: number }, container: Rows, anchor: ScrollAnchor): boolean {
   const place = drawnPlace(container, anchor)
   if (!place) return false
-  const off = place.row.getBoundingClientRect().top - host.getBoundingClientRect().top - place.offset
+  const { top, bottom } = host.getBoundingClientRect()
+  layOut(place.rows, place.at, place.offset, bottom - top)
+  const off = place.row.getBoundingClientRect().top - top - place.offset
   if (Math.abs(off) >= 1) host.scrollTop += off
   return true
 }

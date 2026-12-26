@@ -46,11 +46,15 @@ export class SessionsApi {
   readonly onDidChangeSessions = this.sessionsEmitter.event
   readonly onDidChangeActiveSession = this.activeEmitter.event
   readonly onDidChangeProjects = this.projectsEmitter.event
-  private snap: SessionsSnapshot
+  private current: SessionsSnapshot | null
+  private snapshot(): SessionsSnapshot {
+    if (!this.current) throw new Error("STORE_UNAVAILABLE: sessions.json is temporarily unavailable. Try again later.")
+    return this.current
+  }
   private readonly subs: { dispose(): void }[]
 
   constructor(private readonly host: SessionsHost) {
-    this.snap = host.list()
+    this.current = host.list()
     // Bridge the in-process host bus once → diff into typed vscode events. Held
     // so dispose() can detach them (the host bus outlives a host teardown).
     this.subs = [
@@ -62,7 +66,8 @@ export class SessionsApi {
   dispose(): void { for (const s of this.subs) s.dispose() }
 
   private diff(next: SessionsSnapshot): void {
-    const prev = new Map(this.snap.sessions.map((s) => [s.id, s]))
+    const previous = this.current ?? { projects: [], sessions: [] }
+    const prev = new Map(previous.sessions.map((s) => [s.id, s]))
     const nextIds = new Set(next.sessions.map((s) => s.id))
     const added: KaminSession[] = []
     const changed: KaminSession[] = []
@@ -71,9 +76,9 @@ export class SessionsApi {
       if (!before) added.push(s)
       else if (!sessionEq(before, s)) changed.push(s)
     }
-    const removed = this.snap.sessions.filter((s) => !nextIds.has(s.id))
-    const projectsChanged = !sameProjectIds(this.snap.projects, next.projects)
-    this.snap = next
+    const removed = previous.sessions.filter((s) => !nextIds.has(s.id))
+    const projectsChanged = !sameProjectIds(previous.projects, next.projects)
+    this.current = next
     if (added.length > 0 || removed.length > 0 || changed.length > 0) {
       this.sessionsEmitter.fire({ added, removed, changed })
     }
@@ -82,13 +87,13 @@ export class SessionsApi {
 
   // ── Snapshot getters — served from the captured `snap`, so a read inside an
   //    onDidChange* handler sees exactly the snapshot that fired the event. ──
-  get all(): readonly KaminSession[] { return this.snap.sessions }
-  get projects(): readonly KaminProject[] { return this.snap.projects }
+  get all(): readonly KaminSession[] { return this.snapshot().sessions }
+  get projects(): readonly KaminProject[] { return this.snapshot().projects }
   get active(): KaminSession | undefined {
-    return this.snap.sessions.find((s) => s.id === this.snap.activeSessionId) ?? undefined
+    return this.snapshot().sessions.find((s) => s.id === this.snapshot().activeSessionId) ?? undefined
   }
   getSession(id: string): KaminSession | undefined {
-    return this.snap.sessions.find((s) => s.id === id)
+    return this.snapshot().sessions.find((s) => s.id === id)
   }
 
   // ── Control (round-trips the host store, which broadcasts the change). The
@@ -97,9 +102,9 @@ export class SessionsApi {
   createSession(opts?: { projectId?: string; name?: string }): Promise<KaminSession> {
     return this.host.createSession(opts ?? {})
   }
-  setActiveSession(id: string): void { this.host.setActiveSession(id) }
+  setActiveSession(id: string): void { this.snapshot(); this.host.setActiveSession(id) }
   async updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): Promise<KaminSession | undefined> {
     return (await this.host.updateSession(id, patch)) ?? undefined
   }
-  deleteSession(id: string): void { this.host.deleteSession(id) }
+  deleteSession(id: string): void { this.snapshot(); this.host.deleteSession(id) }
 }

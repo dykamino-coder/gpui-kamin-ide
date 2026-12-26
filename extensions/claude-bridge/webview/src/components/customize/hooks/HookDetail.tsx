@@ -1,10 +1,9 @@
-// Right-column hook detail card extracted from ActiveHooks.tsx
-// (Sprint 5 / Stage E1).
+// The chosen hook of the Active tab, in the right column.
 
 import type { JSX } from 'preact'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { HookEventSupport } from './HookEventSupport'
-import { eventDescription, matchDescription } from './hook-display'
+import { commandSummary, eventDescription, matchDescription } from './hook-display'
 import { EventChip, TypeChip, HostChip, SourceChip, resolveDisplayHost } from './HookChips'
 
 export interface FlatHookHandler extends Record<string, unknown> {
@@ -57,7 +56,7 @@ function readOnlyReason(source: FlatHook['source']): string {
 
 export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDelete }: Props): JSX.Element {
   const handler = fh.handler
-  const summary = handler.command || handler.prompt || handler.url || '(no body)'
+  const summary = commandSummary({ ...handler, args: undefined })
   const sourceLabel = fh.source.pluginId ? `Plugin: ${fh.source.pluginId}`
     : fh.source.projectPath ? `Project: ${fh.source.projectPath}`
     : fh.source.kind === 'user' ? 'User-global (~/.kbridge/settings.json)'

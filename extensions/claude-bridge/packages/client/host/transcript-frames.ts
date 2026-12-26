@@ -131,7 +131,8 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       if (statusData.status !== 'watching' || replayComplete !== undefined) {
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
-      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, statusData)
+      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId,
+        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData)
       if (statusData.compacted) ctx.batcher.replaceMain(announce)
       else announce()
       break

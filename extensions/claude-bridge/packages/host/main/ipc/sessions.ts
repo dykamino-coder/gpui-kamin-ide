@@ -121,7 +121,11 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (config.token) {
       try { persisted = loadTabsState(config.token) ?? [] } catch { persisted = null }
     }
-    return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
+    const active = tm()?.activeSwitch()
+    return {
+      config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: active?.tabId ?? null,
+      ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation } } : {}),
+    }
   })
 
   // ─── Connection (legacy) ──────
@@ -196,8 +200,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return ctx.configStore.getSavedSessions()
   })
 
-  ipcMain.handle('session:remove-saved', (_event: IpcMainInvokeEvent, conversationId: string) => {
-    ctx.configStore.removeSavedSession(conversationId)
+  ipcMain.handle('session:remove-saved', async (_event: IpcMainInvokeEvent, conversationId: string) => {
+    if (await ctx.configStore.removeSavedSession(conversationId) === false) throw new Error('Could not save the chat list')
   })
 
   // Resolves with the server's outcome: the renderer drops the chat only once

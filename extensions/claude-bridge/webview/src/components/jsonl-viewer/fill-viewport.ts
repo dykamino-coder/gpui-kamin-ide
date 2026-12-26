@@ -22,6 +22,13 @@ export function shortAbove(scrollTop: number, clientHeight: number): boolean {
   return clientHeight > 0 && scrollTop < 2 * clientHeight
 }
 
+/** Offline pages may omit nextPos. Read the lower bound before filtering
+ * bookkeeping or joining messages. Zero is a real boundary. */
+export function pageStart(page: { nextPos?: number; records: { _pos?: number }[] }, before: number): number | undefined {
+  const pos = page.nextPos ?? page.records[0]?._pos
+  return typeof pos === 'number' && Number.isSafeInteger(pos) && pos >= 0 && pos < before ? pos : undefined
+}
+
 /** What an older page that added no rows means. `unavailable`: the host could
  *  not serve it (offline and not held locally, or unreadable) — ask again
  *  later, the history has not ended. Otherwise a cursor that moved back keeps

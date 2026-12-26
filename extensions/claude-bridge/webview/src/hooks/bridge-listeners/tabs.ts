@@ -15,6 +15,7 @@ import { dropColdOutput } from '../../signals/terminal-cold'
 import { forgetTabSignals } from '../../signals/tab-lifetime'
 import { forgetJsonlTab } from '../../signals/jsonl'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../../signals/jsonl-eviction'
+import { restLeftTabs } from '../../signals/resting-tail'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { settleSegmentNav } from '../../signals/segment-nav'
 import { resetToolUsage } from '../../signals/tool-usage'
@@ -143,6 +144,7 @@ export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetAct
     touchTab(tabId)
     const evicted = sweepTabMemory(tabId)
     if (evicted.length > 0) console.info('[bridge] released background transcripts', evicted)
+    restLeftTabs()
   })
 
   const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[], revision?: number) => {

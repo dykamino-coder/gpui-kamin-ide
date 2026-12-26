@@ -74,6 +74,29 @@ it('installs a plugin, updates it with its switch and removes it', async () => {
   expect((await operations.remove('plugin/lint@shop')).item).toBeNull()
 })
 
+const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' })
+
+it('says so also for a plugin in a folder of a Git marketplace, whose revision only the refresh knows', async () => {
+  market({ lint: {} })
+  const [origin, clone] = [home.at('market'), home.at('clone')]
+  const commit = () => { git('-C', origin, 'add', '.'); git('-C', origin, 'commit', '-qm', 'next') }
+  git('init', '-q', origin)
+  commit()
+  git('clone', '-q', origin, clone)
+  home.put('.kbridge/plugins/known_marketplaces.json', { shop: { installLocation: clone, source: { source: 'git', url: 'https://127.0.0.1:1/shop.git' } } })
+  await operations.install({ marketplace: 'shop', name: 'lint' })
+  const row = () => home.json('.kbridge/plugins/installed_plugins.json').plugins['lint@shop'][0]
+  const { installPath } = row()
+  for (let click = 0; click < 2; click++) expect(await operations.update('plugin/lint@shop')).toMatchObject({ unchanged: true, item: { version: '1.0.0' } })
+  expect(row()).toMatchObject({ installPath, sourceRevision: expect.stringMatching(/^[a-f0-9]{40}$/) })
+  expect(fs.readdirSync(home.at('.kbridge/plugins/cache/shop/lint'))).toHaveLength(1)
+
+  home.put('market/plugins/lint/commands/fix.md', 'Fix it')
+  commit()
+  expect(await operations.update('plugin/lint@shop')).not.toHaveProperty('unchanged')
+  expect(row().installPath).not.toBe(installPath)
+}, 60_000)
+
 it('says when an update found nothing newer, and copies nothing then', async () => {
   market({ lint: {} })
   await operations.install({ marketplace: 'shop', name: 'lint' })
@@ -96,7 +119,6 @@ it('says when an update found nothing newer, and copies nothing then', async () 
 it('updates a plugin also when the source of another one of its marketplace fails', async () => {
   market({ lint: {} })
   await operations.install({ marketplace: 'shop', name: 'lint' })
-  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' })
   const listed = home.json('market/.claude-plugin/marketplace.json')
   home.put('market/.claude-plugin/marketplace.json', { ...listed, plugins: [...listed.plugins, { name: 'gone', source: { source: 'url', url: 'https://127.0.0.1:1/gone.git' } }] })
   const registry = home.json('.kbridge/plugins/installed_plugins.json')

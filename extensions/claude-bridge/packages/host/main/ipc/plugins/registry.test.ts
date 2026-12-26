@@ -77,6 +77,7 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   git.mockImplementation(async ([command]: string[]) => ({ stdout: command === 'pull' ? 'Already up to date.' : revision }))
   await call('install', 'sample', 'local', dir)
   revision = 'c'.repeat(40)
+  put(path.join(dir, 'notes.json'), { from: revision })
   const update = () => refreshMarketplaceOnce('local', published)
   expect(await update()).toMatchObject({ ok: true, changed: true })
   const repaired = read(installed)

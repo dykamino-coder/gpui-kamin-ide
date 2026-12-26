@@ -8,7 +8,8 @@ import { isPromptRow, projectTaskRows } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
 import { tasksListedTo } from './all-segments'
 import { heldConversation } from './archived-view'
-import { heldRows, replaceRows } from './jsonl-store'
+import { trimGaps } from './history-gaps'
+import { heldRows, jsonlEntriesByTab, replaceRows } from './jsonl-store'
 import { STORE_WINDOW } from './jsonl-window'
 import { tabScrollMemory } from './scroll-memory'
 import { activeTabId } from './tabs'
@@ -84,7 +85,9 @@ export function restTab(tabId: string, cover?: number): boolean {
   if (!start || (start < wanted && start < MARGIN_ROWS)) return false
   // The render models and tool results of the released records would keep them.
   dropRenderModelCache(tabId)
-  replaceRows(tabId, rows.slice(start))
+  const kept = rows.slice(start)
+  trimGaps(tabId, kept)
+  replaceRows(tabId, kept)
   return true
 }
 
@@ -101,6 +104,21 @@ export function restInBackground(tabId: string): void {
   if (due !== undefined && length < due && length > due - 2 * CHECK_EVERY) return
   restTab(tabId)
   nextCheck.set(tabId, heldRows(tabId).length + CHECK_EVERY)
+}
+
+const REST_AFTER_MS = 3000
+let resting: ReturnType<typeof setTimeout> | undefined
+
+/** The same for the chats the reader has left. One opened for a moment never
+ *  rested at its end, and kept what its replay brought until new records came.
+ *  One chat in a task: their records are read through. */
+export function restLeftTabs(): void {
+  const next = (left: string[]): void => {
+    const tab = left.pop()
+    resting = tab === undefined ? undefined : setTimeout(next, 0, left)
+    if (tab !== undefined) restInBackground(tab)
+  }
+  resting ??= setTimeout(() => next([...jsonlEntriesByTab.peek().keys()]), REST_AFTER_MS)
 }
 
 export function forgetResting(tabId: string): void {

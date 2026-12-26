@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { conversationFiles } from '../conversation/delete-conversation'
 import { manifestLayout } from '../conversation/manifest'
 import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import { projectOwner, settingsDirs } from '../conversation/project-owner'
@@ -32,7 +33,7 @@ export async function conversationOf(tokenId: string, id: string): Promise<Conve
     for await (const { dir } of settingsDirs(SESSIONS_BASE, tokenId, false)) {
       const manifest = manifestOf(dir)
       if (!manifest || path.resolve(manifest.dir) !== path.resolve(dir)) continue
-      const ids = [manifest.id, ...manifest.segments.flatMap(({ nativeId }) => nativeId ?? [])]
+      const ids = conversationFiles(manifest).map(({ id }) => id)
       if (ids.includes(id)) return { id: manifest.id, ids: [...new Set(ids)] }
     }
   return { id, ids: [id] }
@@ -49,7 +50,7 @@ function manifestOf(dir: string) {
 /** The list of engines in a session directory, when it is this chat's own. */
 export function layoutOf(settingsDir: string, id: string): ReturnType<typeof manifestLayout> {
   const layout = manifestLayout(settingsDir)
-  return layout && (layout.id === id || layout.segments.some(({ nativeId }) => nativeId === id)) ? layout : null
+  return layout && (layout.id === id || conversationFiles(layout).some((file) => file.id === id)) ? layout : null
 }
 
 /** The last step of a chat's deletion, its transcripts already gone: its
@@ -69,7 +70,7 @@ export function removeSessionDirectory(
     [...live].some(({ settingsDir: dir, conversation }) =>
       [dir, conversation?.dir].some((used) => used && path.resolve(used) === here),
     ) ||
-    (layout && ![layout.id, ...layout.segments.map(({ nativeId }) => nativeId ?? '')].some((id) => ids.has(id))) ||
+    (layout && !conversationFiles(layout).some(({ id }) => ids.has(id))) ||
     (fs.existsSync(slugDir) && fs.readdirSync(slugDir).some(transcriptIdOf))
   for (const entry of fs.readdirSync(settingsDir)) {
     const file = path.join(settingsDir, entry)

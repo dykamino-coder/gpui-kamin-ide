@@ -6,6 +6,7 @@ import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import type { PluginPublication } from '../plugins/publish'
 import { updateInstalledSources, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
+import { pullCheckout } from './pull'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface RefreshResult {
@@ -65,8 +66,7 @@ export async function refreshMarketplaceOnce(
   assertAbsolutePath(loc, 'installLocation')
 
   try {
-    const { stdout: out } = await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
-    let changed = !/Already up to date\.?/i.test(out)
+    let changed = await pullCheckout(loc)
     const lastUpdated = stamp()
     // Reconcile the installed plugins' sources with their cache even when
     // this pull is unchanged: the previous launch may have advanced source
@@ -112,7 +112,7 @@ export async function marketplaceAhead(name: string, place: string): Promise<str
     const origin = (await git(loc, 'remote', 'get-url', 'origin')).stdout.trim()
     await git(place, 'clone', '--quiet', loc, copy)
     await git(copy, 'remote', 'set-url', 'origin', origin)
-    await git(copy, 'pull', '--ff-only')
+    await pullCheckout(copy)
   } catch (error) {
     throw new Error(pullFailure(error))
   }
@@ -124,7 +124,7 @@ export async function pullMarketplace(name: string): Promise<void> {
   const loc = knownMarketplaces()[name]?.installLocation
   if (!loc) throw new Error(`Marketplace "${name}" not found`)
   try {
-    await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
+    await pullCheckout(loc)
   } catch (error) {
     throw new Error(pullFailure(error))
   }
@@ -136,8 +136,8 @@ function pullFailure(err: any): string {
   let hint = ''
   if (/authentication failed|could not read (Username|Password)|unable to access/i.test(stderrRaw)) {
     hint = 'Authentication required. The stored URL probably lost its token — re-add the marketplace with a Personal Access Token.'
-  } else if (/non-fast-forward|diverged/i.test(stderrRaw)) {
-    hint = 'Local marketplace checkout diverged from remote. Remove and re-add the marketplace, or manually reset with git.'
+  } else if (/fast-forward|diverg|unrelated histories|overwritten by|not uptodate/i.test(stderrRaw)) {
+    hint = 'The copy of this marketplace on your computer has changes of its own, so it was not updated. To drop them, remove the marketplace and add it again.'
   } else if (/terminal prompts disabled/i.test(stderrRaw)) {
     hint = 'Git needs credentials but none are available. Re-add the marketplace with a token.'
   }

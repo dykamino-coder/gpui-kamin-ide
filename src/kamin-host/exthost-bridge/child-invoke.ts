@@ -9,6 +9,12 @@ import * as editors from "../services/editors.js"
 
 type Fn = (...params: unknown[]) => unknown
 
+function tabOwner(value: unknown): string | undefined {
+  if (value == null) return undefined
+  if (typeof value !== "string" || !value) throw new Error("Invalid document owner")
+  return value
+}
+
 export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknown): Record<string, Fn> {
   const s = (v: unknown) => v as string
   const n = (v: unknown) => v as number
@@ -74,10 +80,13 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     diagnosticsSnapshot: () => host.diagnosticsSnapshot(),
     // ── renderer Monaco doc/editor sync (B5/B5b) — fed straight to the
     //    in-child mirror services so textDocuments/activeTextEditor track ──
-    "doc:open": (doc) => { documents.syncDocOpen(doc as documents.DocState) },
+    "doc:open": (doc, owner) => { documents.syncDocOpen(doc as documents.DocState, tabOwner(owner)) },
     "doc:change": (uri, changes, version) => { documents.syncDocChange(s(uri), changes as documents.DocChange[], n(version)) },
     "doc:setLanguage": (uri, lang) => { documents.syncDocSetLanguage(s(uri), s(lang)) },
-    "doc:close": (uri) => { documents.syncDocClose(s(uri)); editors.dropEditor(s(uri)) },
+    "doc:close": (uri, owner) => {
+      try { documents.syncDocClose(s(uri), tabOwner(owner)) }
+      finally { if (!documents.getDoc(s(uri))) editors.dropEditor(s(uri)) }
+    },
     "doc:save": (uri) => { documents.syncDocSave(s(uri)) },
     "editor:active": (uri) => { editors.setActiveEditor(uri as string | null) },
     "editor:selections": (uri, sels) => { editors.setEditorSelections(s(uri), sels as editors.HostSelection[]) },

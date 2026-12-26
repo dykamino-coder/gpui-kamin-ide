@@ -47,7 +47,13 @@ export function readJsonFile(file: string): unknown {
 
 /** Moves an unreadable file aside (kept as evidence) so a later write cannot
  * replace it silently. Returns the new name, or undefined if it could not move. */
-export function keepUnreadable(file: string): string | undefined {
+export function keepUnreadable(file: string): string | undefined
+export function keepUnreadable(file: string, asyncMove: true): Promise<void>
+export function keepUnreadable(file: string, asyncMove = false) {
   const target = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`
+  if (asyncMove) return fs.promises.rename(file, target).catch(error => {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      throw new Error('the unreadable file could not be moved aside')
+  })
   try { fs.renameSync(file, target); return target } catch { return undefined }
 }

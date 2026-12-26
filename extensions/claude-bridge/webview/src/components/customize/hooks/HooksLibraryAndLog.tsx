@@ -1,9 +1,6 @@
-import { matchDescription } from './hook-display'
-// Library tab + Log tab + LogRow row component — extracted from
-// `HooksPanel.tsx` (Sprint 2 / Stage C, C10 second pass). Both tabs are
-// self-contained: each has its own state, fetches its own data via the
-// bridge, and only depends on shared chips + types.
+// The Library and Log tabs of the hooks page. Each reads its own data.
 
+import { matchDescription } from './hook-display'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'

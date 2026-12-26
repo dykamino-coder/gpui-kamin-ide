@@ -16,6 +16,12 @@ const ACK_WAIT_MS = 9_000
 // there would send another failing delivery, including asynchronous refusals.
 export const transportLog = new Console({ stdout: process.stderr, stderr: process.stderr })
 
+/** A receipt without its text; every other frame as it is. */
+function frameForView(frame: HostFrame): HostFrame {
+  return frame.kind === 'event' && frame.channel === 'session:submission' && Array.isArray(frame.args)
+    ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame
+}
+
 interface ViewQueue {
   box: ViewOutbox
   /** Frames whose post failed, as opposed to one the page refused. */
@@ -46,7 +52,7 @@ export class ViewTransport {
 
   /** A frame of a catch-up, paced by what the page takes. */
   stream(view: vscode.Webview, frame: HostFrame, settled: (accepted: boolean) => void, current?: () => boolean): void {
-    this.queue(view).box.stream([frame], settled, current)
+    this.queue(view).box.stream(function* () { yield frameForView(frame) }(), settled, current)
   }
 
   close(view: vscode.Webview): void {
@@ -66,7 +72,7 @@ export class ViewTransport {
     const fail = (frame: object): false => { failed.add(frame); return false }
     const box = new ViewOutbox(frame => {
       try { return this.deliver(view, frame).catch(() => fail(frame)) } catch { return Promise.resolve(fail(frame)) }
-    })
+    }, () => this.views.readsPacks(view))
     const queue = { box, failed }
     // A page that is gone (a late reply) gets no queue kept for it.
     if (this.views.has(view)) this.queues.set(view, queue)
@@ -81,8 +87,7 @@ export class ViewTransport {
    *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
    *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   private async deliver(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
-    const shown = frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args)
-      ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame
+    const shown = frameForView(frame)
     const posts = this.partedPosts ? postsFor(shown) : [shown]
     if (!posts.length) return false
     const before = this.partedTails.get(view)

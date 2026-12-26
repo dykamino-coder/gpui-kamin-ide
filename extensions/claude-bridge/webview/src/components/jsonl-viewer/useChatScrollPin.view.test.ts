@@ -3,15 +3,19 @@ import { afterEach, expect, it, vi } from 'vitest'
 // A second call of the hook is a re-render: refs keep their slot, and an effect
 // runs again only when its dependencies changed.
 const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, refs: [] as Array<{ current: unknown }>, deps: [] as Array<unknown[] | undefined>, slot: 0, fx: 0, scroll: () => {} }))
-vi.mock('preact/hooks', () => ({
-  useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
-  useEffect: (effect: () => unknown, deps?: unknown[]) => {
+vi.mock('preact/hooks', () => {
+  const useEffect = (effect: () => unknown, deps?: unknown[]) => {
     const i = harness.fx++, old = harness.deps[i]
     if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
     harness.deps[i] = deps
     harness.effects.push(effect)
-  },
-}))
+  }
+  return {
+    useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
+    useEffect,
+    useLayoutEffect: useEffect,
+  }
+})
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
 vi.mock('../../signals/scroll-memory', () => {
@@ -112,6 +116,7 @@ it.each([false, true])('releases the scroll callback on unmount (replaced: %s)',
   const page: { __scrollChatToBottom?: () => void } = {}
   vi.stubGlobal('window', page)
   vi.stubGlobal('requestAnimationFrame', () => 1)
+  vi.stubGlobal('cancelAnimationFrame', () => {})
   harness.slot = 0
   harness.fx = 0
   const hook = useChatScrollPin('tab', [1])

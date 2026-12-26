@@ -95,6 +95,7 @@
     "./shared/types": "./shared/types.ts",
     "./shells": "./shells.ts",
     "./shim/host-compat": "./shim/host-compat.ts",
+    "./state-writer": "./state-writer.ts",
     "./submission-state": "./submission-state.ts",
     "./sync-namespace": "./sync-namespace.ts",
     "./view-outbox": "./view-outbox.ts",

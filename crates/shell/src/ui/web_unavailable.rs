@@ -42,7 +42,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
     let (title, hint) = texts(state);
     let hover_bg = tint(rgba(p.text_primary), 0.12);
     super::webview_body::panel_overlay()
-        .rounded(px(m::RADIUS_MD))
+        .rounded(px(m::RADIUS_PANEL_BODY))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))
         .flex()

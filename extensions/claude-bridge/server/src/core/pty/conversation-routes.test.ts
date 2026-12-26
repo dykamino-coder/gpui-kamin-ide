@@ -72,3 +72,8 @@ describe('DELETE /api/conversations/:conversationId', () => {
     }
   })
 })
+
+it('reports skipped native identities without returning private paths', async () => {
+  h.deleteData.mockResolvedValueOnce({ ids: [CONV], skipped: 1 } as never)
+  expect(await remove({ Authorization: 'Bearer owner-token' })).toEqual({ status: 200, body: { ok: true, skipped: 1 } })
+})
