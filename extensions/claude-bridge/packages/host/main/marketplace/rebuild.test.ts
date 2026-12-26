@@ -49,7 +49,7 @@ const aside = () => fs.readdirSync(at('.kbridge/plugins')).filter(name => name.i
 
 beforeEach(() => {
   registerInstallHandlers(async () => {})
-  registerSourceHandlers(async () => {})
+  registerSourceHandlers()
   notices.showWarningMessage.mockClear()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })

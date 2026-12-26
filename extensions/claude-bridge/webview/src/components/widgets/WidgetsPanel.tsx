@@ -1,17 +1,16 @@
 import { useSignalEffect } from '@preact/signals'
-import { activeWidgets, watchReceipts } from '../../signals/widgets'
+import { activeWidgets, cardTab, watchReceipts } from '../../signals/widgets'
 import { activeTabId } from '../../signals/tabs'
 import { activeLocalQueue } from '../../signals/queue'
 import { ElicitationWidget } from './ElicitationWidget'
 import { connectorTitle } from './ConnectorForm'
-import { McpElicitationWidget, type McpElicitationData } from './McpElicitationWidget'
+import { McpElicitationWidget } from './McpElicitationWidget'
 import { PermissionWidget } from './PermissionWidget'
 import { AskUserWidget } from './AskUserWidget'
 import { QueueWidget } from './QueueWidget'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
 import cardStyles from './ElicitationWidget.module.css'
-import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import styles from './WidgetsPanel.module.css'
 
 export function WidgetsPanel() {
@@ -20,7 +19,7 @@ export function WidgetsPanel() {
   // source tabId (permission too), so a request arriving for a non-active chat
   // stays scoped to that chat and re-appears when the user switches tabs.
   const widgets = activeWidgets.value.filter(w => {
-    const widgetTabId = w.data?.tabId
+    const widgetTabId = cardTab(w)
     return !widgetTabId || widgetTabId === currentTabId
   })
 
@@ -33,12 +32,13 @@ export function WidgetsPanel() {
   return (
     <div class={panelClass}>
       {widgets.map(w => {
-        const key = JSON.stringify([w.data?.tabId, w.type, w.requestId])
+        const key = JSON.stringify([cardTab(w), w.type, w.requestId])
         if (w.closed) {
-          const { toolName, message, connector } = w.data.request as ElicitationRequest
+          const request = 'request' in w.data ? w.data.request : undefined
+          const connector = request && 'connector' in request ? request.connector : undefined
           return <div key={key} class={cardStyles.card} role="status">
-            <WidgetHeader icon="fas fa-ban" title={connector ? connectorTitle(connector.name) : toolName || 'Question'} />
-            <WidgetBody><div class="widget-message">{connector?.message ?? message}</div><p>Cancelled: connection lost</p></WidgetBody>
+            <WidgetHeader icon="fas fa-ban" title={connector ? connectorTitle(connector.name) : request?.toolName || 'Question'} />
+            <WidgetBody><div class="widget-message">{connector?.message ?? (request && 'message' in request && request.message)}</div><p>Cancelled: connection lost</p></WidgetBody>
           </div>
         }
         if (w.type === 'elicitation') {
@@ -47,7 +47,7 @@ export function WidgetsPanel() {
               card={w.data}
               key={key}
               tabId={w.data.tabId}
-              request={w.data.request as ElicitationRequest}
+              request={w.data.request}
               answered={w.resolved}
             />
           )
@@ -57,7 +57,7 @@ export function WidgetsPanel() {
             <PermissionWidget
               key={key}
               tabId={w.data.tabId}
-              request={w.data.request as PermissionRequest}
+              request={w.data.request}
               answered={w.resolved}
             />
           )
@@ -74,7 +74,7 @@ export function WidgetsPanel() {
           )
         }
         if (w.type === 'mcpElicitation') {
-          return <McpElicitationWidget key={key} data={w.data as McpElicitationData} />
+          return <McpElicitationWidget key={key} data={w.data} />
         }
         return null
       })}

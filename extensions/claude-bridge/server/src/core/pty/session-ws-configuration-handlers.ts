@@ -88,7 +88,7 @@ export async function handleMcpRegisterExternalTools(
   const session = getSession(ctx.authenticatedSessionId)
   if (!session) return
 
-  const externalTools = (msg as any).tools as Array<{
+  const externalTools = msg.tools as Array<{
     name: string
     description: string
     inputSchema: Record<string, unknown>

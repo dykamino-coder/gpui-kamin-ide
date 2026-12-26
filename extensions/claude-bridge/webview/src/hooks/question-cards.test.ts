@@ -16,7 +16,7 @@ vi.mock('../lib/webview-api', () => ({
   onHostMessage: (receiver: (frame: unknown) => void) => { state.receivers.add(receiver); return () => state.receivers.delete(receiver) },
 } }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { activeWidgets, markAnswered } from '../signals/widgets'
+import { activeWidgets, cardTab, markAnswered } from '../signals/widgets'
 import { tabs } from '../signals/tabs'
 
 afterEach(() => {
@@ -35,7 +35,7 @@ function listen() {
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
   return handlers
 }
-const cards = () => activeWidgets.value.map(w => [w.data.tabId, w.type, w.requestId, w.resolved])
+const cards = () => activeWidgets.value.map(w => [cardTab(w), w.type, w.requestId, w.resolved])
 
 it('a second question keeps the first, and the same id in another tab is another card', () => {
   const on = listen()
@@ -47,7 +47,7 @@ it('a second question keeps the first, and the same id in another tab is another
   expect(cards()).toEqual([
     ['a', 'askUser', 'q1', false], ['a', 'elicitation', 'e1', false], ['a', 'askUser', 'q2', false], ['b', 'askUser', 'q1', false],
   ])
-  expect(activeWidgets.value[0]!.data.data.question).toBe('first, resent')
+  expect(activeWidgets.value[0]!.data).toMatchObject({ data: { question: 'first, resent' } })
 })
 
 it('an answered card stays until its own receipt, of its own tab and kind', () => {

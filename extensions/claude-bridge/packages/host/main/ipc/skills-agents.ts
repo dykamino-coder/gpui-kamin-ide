@@ -93,11 +93,6 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
   ipcMain.handle('skills:show-in-folder', (_event: IpcMainInvokeEvent, filePath: string) =>
     shell.showItemInFolder(filePath))
 
-  ipcMain.handle('skills:read', async (_event: IpcMainInvokeEvent, filePath: string) => {
-    try {
-      return await readCatalogText(filePath)
-    } catch {
-      return null
-    }
-  })
+  /** Null: the file is no longer there. Any other failure is told to the page. */
+  ipcMain.handle('skills:read', (_event: IpcMainInvokeEvent, filePath: string) => readCatalogText(filePath))
 }

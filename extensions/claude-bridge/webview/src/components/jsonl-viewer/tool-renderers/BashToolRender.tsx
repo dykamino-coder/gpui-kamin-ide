@@ -169,13 +169,13 @@ function BlockAction({
         font-size:var(--fs-xs);cursor:${disabled ? 'default' : 'pointer'};
         transition:background 0.12s,color 0.12s,border-color 0.12s;
       `}
-      onMouseEnter={(e: any) => {
+      onMouseEnter={(e) => {
         if (disabled) return
         e.currentTarget.style.background = 'var(--bg-primary)'
         e.currentTarget.style.color = 'var(--text-primary)'
         e.currentTarget.style.borderColor = 'var(--bg-overlay)'
       }}
-      onMouseLeave={(e: any) => {
+      onMouseLeave={(e) => {
         e.currentTarget.style.background = 'transparent'
         e.currentTarget.style.color = disabled ? 'var(--bg-overlay)' : 'var(--text-secondary)'
         e.currentTarget.style.borderColor = 'var(--bg-surface)'

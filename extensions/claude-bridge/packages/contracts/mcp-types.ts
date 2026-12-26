@@ -1,5 +1,6 @@
 import type { AgentEngine } from './engine-types.js'
 import type { ToolCategory } from './client-tools.js'
+import type { PluginContentCounts } from './plugin-contents.js'
 import type { PermissionSelection } from './permission-policy.js'
 
 // MCP tool call from server
@@ -212,4 +213,16 @@ export interface MarketplacePlugin {
   pluginPath: string
   isInstalled: boolean
   hasCommands: boolean
+  counts?: PluginContentCounts
+  /** Where it is installed, while those files are there (`isCached`). */
+  installPath?: string
+  isCached?: boolean
+  /** The marketplace names a repository for it. */
+  isRemoteSource?: boolean
+  /** `false`: its files are not on this computer yet. */
+  isDownloaded?: boolean
+  /** It cannot be installed, and why; `declaredSourcePath` is what the marketplace says. */
+  cloneFailed?: boolean
+  cloneError?: string
+  declaredSourcePath?: string
 }

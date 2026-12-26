@@ -138,7 +138,7 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
         config.env = out
       }
       if (typeof entry.workingDirectory === 'string' && entry.workingDirectory.trim()) {
-        ;(config as any).workingDirectory = resolveAll(entry.workingDirectory)
+        config.workingDirectory = resolveAll(entry.workingDirectory)
       }
     }
 

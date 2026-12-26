@@ -47,6 +47,9 @@ export const terminalSessions = signal(0)
 export const ptySessions = signal<PtySessionInfo[]>([])
 export const serverStatus = signal<{
   chatDisk?: import('@kamin/bridge-contracts/chat-disk').ChatDisk | null
+  version?: string
+  db?: { type?: string; version?: string | null; sizeBytes?: number }
+  system?: { cpuPercent?: number; memPercent?: number }
   os?: string
   nodeVersion?: string
   startedAt?: string

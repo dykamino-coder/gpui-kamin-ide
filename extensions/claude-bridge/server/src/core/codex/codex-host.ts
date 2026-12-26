@@ -6,7 +6,7 @@
 import type { CodexExit } from './app-server'
 import { CodexAppServer, type CodexAppServerOptions } from './app-server'
 import { EarlyHistory, replayEarly, type EarlyHistoryLimits } from './codex-early-history'
-import type { CodexProcess, RetireReason, ThreadSink } from './codex-host-contracts'
+import type { CodexProcess, RetireReason, ThreadParams, ThreadSink } from './codex-host-contracts'
 import { HostLifetime } from './codex-host-lifetime'
 import { answerServerRequest } from './codex-server-requests'
 import type { JsonRpcConnection } from './jsonrpc'
@@ -158,9 +158,8 @@ export class CodexHost {
 
   private route(method: string, params: unknown, emittedAtMs: unknown): void {
     if (this.closed) return
-    const threadId = (params as { threadId?: unknown } | undefined)?.threadId
-    const id =
-      typeof threadId === 'string' ? threadId : method === 'thread/started' ? (params as any)?.thread?.id : undefined
+    const { threadId, thread } = (params ?? {}) as ThreadParams
+    const id = typeof threadId === 'string' ? threadId : method === 'thread/started' ? thread?.id : undefined
     if (typeof id !== 'string') {
       for (const listener of this.hostListeners) listener(method, params)
       return
@@ -172,7 +171,7 @@ export class CodexHost {
     }
     if (this.early.hasLeft(id) && !this.admissions.has(id)) return
     const pending = this.early.keep(id, method, params, emittedAtMs, this.admissions.get(id)?.historyLost)
-    const parent = method === 'thread/started' ? (params as any)?.thread?.parentThreadId : undefined
+    const parent = method === 'thread/started' ? thread?.parentThreadId : undefined
     if (typeof parent === 'string') {
       pending.parent ??= parent
       this.sinks.get(parent)?.onChildThread?.(id)

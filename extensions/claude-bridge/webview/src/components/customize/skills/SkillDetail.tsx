@@ -1,8 +1,8 @@
 import type { JSX } from 'preact'
-import { useState, useEffect } from 'preact/hooks'
-import { useBridge } from '../../../hooks/useBridge'
 import type { SkillItem } from '../../../signals/customize'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
+import { PanelError } from '../../ui/PanelError'
+import { useFileText } from '../shared/useFileText'
 import { SkillActions } from './SkillActions'
 import { SkillContent } from './SkillContent'
 import styles from './SkillDetail.module.css'
@@ -13,18 +13,7 @@ interface Props {
 }
 
 export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
-  const bridge = useBridge()
-  const [content, setContent] = useState<string | null>()
-
-  useEffect(() => {
-    let current = true
-    setContent(undefined)
-    void bridge.readSkill(skill.path).then(
-      text => { if (current) setContent(text) },
-      () => { if (current) setContent(null) },
-    )
-    return () => { current = false }
-  }, [skill.path, bridge])
+  const { text, failed, retry } = useFileText(skill.path)
 
   const sourceBadge = skill.source === 'project'
     ? 'Project'
@@ -46,8 +35,8 @@ export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
 
       <SkillActions path={skill.path} onDeleted={skill.canDelete ? onDeleted : undefined} />
 
-      {content === null && <p role="alert">Could not read this skill.</p>}
-      {content && <SkillContent content={content} />}
+      {failed && <PanelError message={failed} onRetry={retry} kept />}
+      {text && <SkillContent content={text} />}
     </div>
   )
 }

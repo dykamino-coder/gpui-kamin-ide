@@ -35,10 +35,7 @@ export async function httpFetch(
     if (cause?.port) parts.push(`port=${cause.port}`)
     if (cause instanceof Error && cause.message && cause.message !== err?.message) parts.push(`cause="${cause.message}"`)
     const detailed = parts.join(' · ')
-    const wrapped = new Error(`POST ${url} → ${detailed}`)
-    ;(wrapped as any).cause = cause ?? err
-    ;(wrapped as any).hint = suggestFetchHint(cause, host)
-    throw wrapped
+    throw Object.assign(new Error(`POST ${url} → ${detailed}`), { cause: cause ?? err, hint: suggestFetchHint(cause, host) })
   }
 }
 

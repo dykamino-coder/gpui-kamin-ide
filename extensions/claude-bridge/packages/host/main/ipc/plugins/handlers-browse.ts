@@ -6,27 +6,30 @@ import path from 'path'
 import fs from 'fs'
 import { setImmediate as nextTurn } from 'timers/promises'
 import { knownMarketplaces } from '../../marketplace/known-store'
-import { pluginSource, presentPluginDir } from '../../plugins/source'
+import { pluginSource, presentPluginDir, shownText } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-import { installedPluginRows } from '../../plugins/installed'
+import { installedPluginRows, type InstalledRow } from '../../plugins/installed'
+import type { MarketplacePlugin } from '@kamin/bridge-contracts/types'
 import { findPluginManifest, hasPluginManifest } from '../../plugins/manifest-file'
 import { readMarketplace } from '../../plugins/marketplace-file'
+
+/** An author is a name or an object with one. */
+const named = (author: unknown): string => shownText(author && typeof author === 'object' && 'name' in author ? author.name : author)
 
 /** One plugin of a marketplace, from what the marketplace says about it and the
  *  files already here. Nothing is downloaded for a list: the official
  *  marketplace names 260 repositories. */
-async function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: string | undefined, installed: Record<string, any[]>) {
+async function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: string, installed: Record<string, InstalledRow[]>): Promise<MarketplacePlugin> {
   const key = `${p.name}@${marketplace}`
   const installPath = installed[key]?.[0]?.installPath
   const isCached = !!installPath && fs.existsSync(installPath)
   const source = pluginSource(p, baseDir)
   const pluginDir = presentPluginDir(p, marketplace, baseDir) ?? (isCached ? installPath : '')
-  const named = (author: any): string => author?.name || (typeof author === 'string' ? author : '')
   const row = {
     name: p.name, marketplace,
-    version: p.version || '',
-    description: p.description || '',
+    version: shownText(p.version),
+    description: shownText(p.description),
     pluginPath: pluginDir,
     isInstalled: !!installed[key],
     ...(isCached ? { installPath } : {}),
@@ -35,14 +38,14 @@ async function declaredPluginRow(p: any, marketplace: string, baseDir: string, o
   }
   if (source.kind === 'unavailable') {
     return {
-      ...row, author: named(p.author) || owner || '', keywords: [], hasCommands: false,
+      ...row, author: named(p.author) || owner, keywords: [], hasCommands: false,
       counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },
       cloneFailed: true,
       cloneError: source.error,
       ...(typeof p.source === 'string' ? { declaredSourcePath: p.source } : {}),
     }
   }
-  const manifest = pluginDir ? findPluginManifest(pluginDir)?.manifest as any : null
+  const manifest = pluginDir ? findPluginManifest(pluginDir)?.manifest : null
   let keywords: string[] = Array.isArray(manifest?.keywords) ? manifest.keywords : []
   if (!keywords.length && Array.isArray(p.keywords)) keywords = p.keywords
   if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
@@ -57,7 +60,7 @@ async function declaredPluginRow(p: any, marketplace: string, baseDir: string, o
   if (Array.isArray(p.agents)) counts.agents = p.agents.length
   return {
     ...row, keywords, counts,
-    author: named(manifest?.author) || named(p.author) || owner || '',
+    author: named(manifest?.author) || named(p.author) || owner,
     hasCommands: !!pluginDir && fs.existsSync(path.join(pluginDir, 'commands')),
     ...(pluginDir ? {} : { isDownloaded: false }),
   }
@@ -75,7 +78,7 @@ export function registerBrowseHandlers(): void {
       const installedPluginsMap = installedPluginRows()
       const installedKeys = new Set(Object.keys(installedPluginsMap))
 
-      const results: any[] = []
+      const results: MarketplacePlugin[] = []
 
       const mktData = readMarketplace(baseDir)
       if (mktData) {
@@ -89,7 +92,7 @@ export function registerBrowseHandlers(): void {
               // The scan reads the disk at once; chats and tool calls run between plugins.
               if (index % 16 === 0) progress(index, p.name)
               await nextTurn()
-              results.push(await declaredPluginRow(p, marketplaceName, baseDir, mktData.owner?.name, installedPluginsMap))
+              results.push(await declaredPluginRow(p, marketplaceName, baseDir, named(mktData.owner), installedPluginsMap))
             }
             progress(total, null)
             return results
@@ -108,7 +111,7 @@ export function registerBrowseHandlers(): void {
       if (!fs.existsSync(scanDir)) return results
 
       async function scanPluginDir(dir: string, pluginDirName: string): Promise<void> {
-        const manifest = findPluginManifest(dir)?.manifest as any
+        const manifest = findPluginManifest(dir)?.manifest
         const commandsDir = path.join(dir, 'commands')
         const hasCommands = fs.existsSync(commandsDir) && fs.statSync(commandsDir).isDirectory()
 
@@ -121,10 +124,10 @@ export function registerBrowseHandlers(): void {
         let keywords: string[] = []
 
         if (manifest) {
-          name = manifest.name || pluginDirName
-          version = manifest.version || ''
-          description = manifest.description || ''
-          author = manifest.author?.name || (typeof manifest.author === 'string' ? manifest.author : '')
+          name = shownText(manifest.name) || pluginDirName
+          version = shownText(manifest.version)
+          description = shownText(manifest.description)
+          author = named(manifest.author)
           keywords = Array.isArray(manifest.keywords) ? manifest.keywords : []
         }
 
@@ -190,7 +193,7 @@ export function registerBrowseHandlers(): void {
       const nestedName = typeof mktData.name === 'string' ? mktData.name : path.basename(pluginPath)
       const installed = installedPluginRows()
       const installedKeys = new Set(Object.keys(installed))
-      const results: any[] = []
+      const results: MarketplacePlugin[] = []
       for (const p of mktData.plugins) {
         await nextTurn()
         const name: string = p.name
@@ -210,9 +213,9 @@ export function registerBrowseHandlers(): void {
         }
         results.push({
           name,
-          version: p.version || '',
-          description: p.description || '',
-          author: p.author?.name || (typeof p.author === 'string' ? p.author : '') || mktData.owner?.name || '',
+          version: shownText(p.version),
+          description: shownText(p.description),
+          author: named(p.author) || named(mktData.owner),
           marketplace: nestedName,
           keywords: Array.isArray(p.keywords) ? p.keywords : [],
           pluginPath: childDir || '',

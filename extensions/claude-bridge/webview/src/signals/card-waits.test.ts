@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cardWaits, forgetCardWaits } from './card-waits'
 import { activeWidgets, markAnswered, reopenQuestion, settleQuestion, showQuestion } from './widgets'
+import { elicitationCard, permissionCard } from './question-cards.test-support'
 
 const at = (s: number) => Date.UTC(2026, 11, 24, 12, 0, s)
 const clock = (s: number) => vi.setSystemTime(at(s))
 const ask = (tab: string, id: string, askedAt?: number) =>
-  showQuestion(tab, 'permission', id, { tabId: tab, request: { requestId: id, ...(askedAt === undefined ? {} : { askedAt }) } })
+  showQuestion(tab, 'permission', id, permissionCard(tab, id, askedAt === undefined ? {} : { askedAt }))
 
 beforeEach(() => { vi.useFakeTimers(); clock(0) })
 afterEach(() => { activeWidgets.value = []; forgetCardWaits('a'); forgetCardWaits('b'); vi.useRealTimers() })
@@ -26,7 +27,7 @@ it('a card waits from the moment it was asked, also on a page that opened later'
 it('a sender that names no time is timed here, and a resend keeps that time', () => {
   ask('a', 'one')
   clock(30)
-  showQuestion('a', 'permission', 'one', { tabId: 'a', request: { requestId: 'one', reason: 'changed' } })
+  showQuestion('a', 'permission', 'one', permissionCard('a', 'one', { input: { command: 'changed' } }))
   expect(cardWaits.value.get('a')?.since).toBe(at(0))
 })
 
@@ -45,7 +46,7 @@ it('two cards of one chat are one wait until the last is answered; another chat 
 })
 
 it('an answer that did not arrive leaves the card waiting since it was asked', () => {
-  showQuestion('a', 'elicitation', 'one', { tabId: 'a', request: { requestId: 'one', askedAt: at(0) } })
+  showQuestion('a', 'elicitation', 'one', elicitationCard('a', 'one', { askedAt: at(0) }))
   clock(10)
   markAnswered('a', 'elicitation', 'one')
   clock(12)
