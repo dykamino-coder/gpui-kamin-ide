@@ -31,6 +31,9 @@ pub(super) struct Materialized {
     /// if the values read them.
     pub(super) generation: Stored,
     pub(super) computed: Published,
+    /// Computed for a repaint in place (`recompute_rewritten`): the next walk
+    /// of the document still reports it as a new style.
+    pub(super) unwalked: bool,
 }
 
 impl Materialized {

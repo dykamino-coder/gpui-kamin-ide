@@ -36,7 +36,7 @@ use crate::document::Document;
 use crate::dom::Node;
 use crate::paint_path::{self as why, refuse};
 use crate::style::computed::{Computed, Damage};
-use paths::style_paths;
+use paths::{style_paths, write_styles};
 use std::collections::HashMap;
 
 /// The restyle of one element its boxes take in place: their tag, the
@@ -201,7 +201,8 @@ impl Document {
         if restyles.is_empty() && attrs_to_write.is_empty() && units.is_none() {
             return Some(Plan::Clean(None));
         }
-        let style_paths = match style_paths(&self.nodes, boxes, restyles, self.state.values()) {
+        let vcx = self.state.values();
+        let style_paths = match style_paths(&self.nodes, boxes, restyles, vcx) {
             Ok(paths) => paths,
             Err(why) => return roots::fall_back_document(why),
         };
@@ -216,18 +217,13 @@ impl Document {
         if restyles.is_empty() && units.is_none() {
             return Some(Plan::Clean(Some(edited(nodes))));
         }
-        for (path, id) in &style_paths {
-            let (Some(Node::Element(e)), Some(r)) = (apply(&mut nodes, path), restyles.get(id))
-            else {
-                return roots::fall_back_document("a box path");
-            };
-            e.style.set_cascaded_paint(&r.new);
+        if !write_styles(&self.nodes, &mut nodes, &style_paths, restyles, vcx) {
+            return roots::fall_back_document("a box path");
         }
         let mut restyled: Vec<u64> = restyles.keys().copied().collect();
         let damage = match units {
             None => Damage::Paint,
             Some(units) => {
-                let vcx = self.state.values();
                 for unit in &units.0 {
                     let Some(slot) = apply(&mut nodes, &unit.path) else {
                         return roots::fall_back_document("a box path");

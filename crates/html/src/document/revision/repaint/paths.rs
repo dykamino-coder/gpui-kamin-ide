@@ -3,10 +3,13 @@
 
 use super::Restyle;
 use crate::document::revision::boxes::{Boxes, at};
-use crate::document::revision::patch::{Path, elements};
+use crate::document::revision::patch::{Path, apply, elements};
 use crate::dom::{Element, Node};
+use crate::style::cascade::materialize::recompute_rewritten;
+use crate::style::computed::Computed;
 use crate::values::ValueCx;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// The tree keeps its `body` box (under `html` and the viewport box).
 pub(super) fn wrapped(nodes: &[Node]) -> bool {
@@ -24,6 +27,40 @@ pub(super) fn wrapped(nodes: &[Node]) -> bool {
         level = next;
     }
     false
+}
+
+/// Write the new paint values of `restyles` into the boxes at `paths` of `nodes`, a copy
+/// of `old`, and compute their styles: the repaint in place comes before the next walk of
+/// the document. Parents come first, a child of a rewritten box is computed under its new
+/// style. `false` when a path leads to no element.
+pub(super) fn write_styles(
+    old: &[Node],
+    nodes: &mut Vec<Node>,
+    paths: &[(Path, u64)],
+    restyles: &HashMap<u64, Restyle>,
+    vcx: ValueCx<'_>,
+) -> bool {
+    let mut order: Vec<_> = paths.iter().collect();
+    order.sort_unstable_by_key(|(path, _)| path.len());
+    let mut written: HashMap<&[usize], [Rc<Computed>; 2]> = HashMap::new();
+    for (path, id) in order {
+        let (Some(before), Some(Node::Element(e)), Some(r)) =
+            (at(old, path), apply(nodes, path), restyles.get(id))
+        else {
+            return false;
+        };
+        e.style.set_cascaded_paint(&r.new);
+        let replaced = |parent: &Rc<Computed>| {
+            let above = (0..path.len())
+                .rev()
+                .filter_map(|n| written.get(&path[..n]));
+            let mut own = above.filter(|[old, _]| Rc::ptr_eq(old, parent));
+            own.next().map(|[_, new]| new.clone())
+        };
+        recompute_rewritten(&before.style, &e.style, replaced, vcx);
+        written.insert(path, [before.style.computed(), e.style.computed()]);
+    }
+    true
 }
 
 /// Пути к коробкам перерассчитанных элементов (с их тегом и прежними
