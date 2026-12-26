@@ -93,15 +93,19 @@ fn entry(raw: &str) -> Option<Entry> {
 /// The whole list for missing-glyph fallback (CSS Fonts 4 §5.2): a generic keyword
 /// becomes its platform face; a generic without a face is dropped.
 fn families(value: &str, vcx: crate::values::ValueCx<'_>) -> Vec<String> {
+    let fonts = vcx.doc.font_snapshot();
     value
         .split(',')
         .filter_map(entry)
         .filter_map(|entry| match entry {
             Entry::Generic(generic) if generic == "monospace" => {
-                Some(vcx.doc.font_snapshot().mono_family(None).to_string())
+                Some(fonts.mono_family(None).to_string())
             }
             Entry::Generic(generic) => generic_family(&generic).map(str::to_string),
-            Entry::Named(name) => Some(name),
+            Entry::Named(name) => Some(match fonts.system_alternate(&name) {
+                Some(alternate) => alternate.to_string(),
+                None => name,
+            }),
         })
         .collect()
 }
