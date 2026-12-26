@@ -9,10 +9,16 @@ const CALM_FRAMES = 3
 /** What moves the view or is about to: the reader's own way ends the hold of the old place. */
 const INPUT = ['wheel', 'pointerdown', 'touchmove', 'keydown']
 
+export interface OpeningHold {
+  place(): void
+  /** The reader took the view: what he does from now on is his place. */
+  end(): void
+}
+
 /** Puts an opened chat where its reader left it, or at its end, before the first
  *  frame that shows its rows, and again whenever the rows take other heights in
  *  the frames that follow: a row has a guessed height until the frame that draws
- *  it. Returns that act while it goes on, for the observer of the list, which
+ *  it. Returns that hold while it goes on, for the observer of the list, which
  *  runs after the layout of a frame and before its paint. It goes on until the
  *  heights stay, however long the frames take: a height that changes later is
  *  taken for a new line and is eased. A reader's row is held the same way: the
@@ -27,8 +33,8 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
   toEnd(): void
   placed(top: number): void
   settled(): void
-}): { current: (() => void) | null } {
-  const restoring = useRef<(() => void) | null>(null)
+}): { current: OpeningHold | null } {
+  const restoring = useRef<OpeningHold | null>(null)
   useLayoutEffect(() => {
     if (!tab) return
     const saved = tabScrollMemory.get(tab)
@@ -63,7 +69,7 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
     // Heard before the panel's own handlers: the scroll that follows is the reader's.
     if (left) for (const name of INPUT) chat.host()?.addEventListener(name, end, { passive: true })
     chat.pin(!left)
-    restoring.current = place
+    restoring.current = { place, end }
     place()
     const wait = (): void => {
       frame = requestAnimationFrame(() => {

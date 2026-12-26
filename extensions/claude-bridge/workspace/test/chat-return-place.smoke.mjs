@@ -1,7 +1,7 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CHATS, openChats, watchFrames } from './long-chats.mjs'
+import { CHATS, ROWS, openChats, watchFrames } from './long-chats.mjs'
 
 /** The row at the top of the view, and where it stands. */
 const readPlace = () => {
@@ -11,22 +11,40 @@ const readPlace = () => {
   return { at: Math.round(row.getBoundingClientRect().top), fromEnd: Math.round(host.scrollHeight - host.scrollTop - host.clientHeight) }
 }
 
+/** The view stands: neither the place nor the heights changed for a while. */
+const still = () => new Promise(done => {
+  const host = document.querySelector('.chat-panel')
+  let last = '', since = performance.now()
+  const look = () => {
+    const now = `${host.scrollTop} ${host.scrollHeight}`
+    if (now !== last) [last, since] = [now, performance.now()]
+    if (performance.now() - since > 400) done()
+    else requestAnimationFrame(look)
+  }
+  look()
+})
+
 /** Goes up a chat by steps; after each one the reader leaves the chat and comes
  *  back. Every frame of the return shows the row he was at where it was. */
 async function comesBack(t, answer, step, steps) {
   const { page } = await openChats(t, { answer }, watchFrames)
-  // The rows take their heights over more frames, as on a busy machine.
+  // The rows take their heights over more frames, as on a busy machine, and the chat opens for longer.
+  page.setDefaultTimeout(30_000)
   const devtools = await page.context().newCDPSession(page)
   await devtools.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   const open = id => page.evaluate(id => { window.__frames.splice(0); void window.bridgeCmd.switchTab(id) }, id)
   const wrong = [], from = []
+  const panel = await page.locator('.chat-panel').boundingBox()
+  await page.mouse.move(panel.x + panel.width / 2, panel.y + panel.height / 2)
   for (const chat of CHATS.slice(1, 3)) {
     await open(chat)
-    await page.waitForTimeout(1500)
+    await page.locator(`.chat-panel [data-row-key="${chat}-${ROWS - 1}"]`).waitFor()
+    await page.evaluate(still)
     for (let i = 0; i < steps; i++) {
-      await page.locator('.chat-panel').hover()
+      const before = await page.evaluate(() => document.querySelector('.chat-panel').scrollTop)
       await page.mouse.wheel(0, -step)
-      await page.waitForTimeout(700)
+      await page.waitForFunction(before => document.querySelector('.chat-panel').scrollTop !== before, before)
+      await page.evaluate(still)
       const place = await page.evaluate(readPlace)
       from.push(place.fromEnd)
       await open(CHATS[0])
@@ -45,9 +63,9 @@ async function comesBack(t, answer, step, steps) {
 
 // From one line to three screens: the top of the view is mostly deep inside a row,
 // far past the height the row is guessed to have before it is laid out.
-test('a chat left deep inside a tall answer comes back to the same line, in every frame', { timeout: 180_000 }, t =>
+test('a chat left deep inside a tall answer comes back to the same line, in every frame', { timeout: 300_000 }, t =>
   comesBack(t, turn => Array.from({ length: [2, 45, 7, 90, 1, 25][turn % 6] }, (_, i) => `${i + 1}. fact ${i} of answer ${turn}`).join('\n'), 450, 12))
 
 // Many rows above the place, and views that begin between two of them.
-test('a chat left among short rows comes back to the same row, in every frame', { timeout: 180_000 }, t =>
+test('a chat left among short rows comes back to the same row, in every frame', { timeout: 300_000 }, t =>
   comesBack(t, turn => Array.from({ length: [2, 5, 1, 12, 1, 3][turn % 6] }, (_, i) => `${i + 1}. fact ${i} of answer ${turn}`).join('\n'), 900, 8))
