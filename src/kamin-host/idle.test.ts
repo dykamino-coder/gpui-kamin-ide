@@ -1,31 +1,60 @@
-// Import the dispatcher with both boot paths stubbed. Neither process starts.
-import { afterEach, expect, it, vi } from "vitest"
+// Exercise incoming frames on the real endpoint without booting either host.
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { RpcFrame } from "./protocol.js"
 
-vi.mock("./port.js", () => ({ openChildPort: () => ({ onFrame: vi.fn() }) }))
-vi.mock("./host-main.js", () => ({ runHost: vi.fn() }))
-vi.mock("./exthost-bridge/child.js", () => ({ runExtHostChild: vi.fn() }))
-
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.resetModules()
+})
 afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
-  vi.unstubAllEnvs()
 })
 
-it.each([false, true])("counts diagnostic callbacks in ten idle minutes, enabled=%s", async enabled => {
-  vi.useFakeTimers()
-  vi.stubEnv("KAMIN_HOST_LOOP_MONITOR", enabled ? "1" : undefined)
-  const interval = globalThis.setInterval
-  const tick = vi.fn()
-  vi.spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms: number) =>
-    interval(() => { tick(); fn() }, ms)) as typeof setInterval)
-  const argv = process.argv
-  try {
-    for (const args of [[], ["--role=exthost"]]) {
-      vi.resetModules()
-      process.argv = args
-      await import("./kamin-host.js")
-    }
-  } finally { process.argv = argv }
+async function link(role: "parent" | "child") {
+  const { RpcEndpoint, monitorRpcActivity } = await import("./rpc.js")
+  monitorRpcActivity(role)
+  let receive!: (frame: RpcFrame) => void
+  const endpoint = new RpcEndpoint({ post: vi.fn(), onFrame(fn) { receive = fn } })
+  endpoint.handle("noop", () => true)
+  return {
+    event: () => { receive({ kind: "evt", channel: "changed", payload: null }) },
+    request: () => { receive({ kind: "req", method: "noop", id: 1, params: [] }) },
+  }
+}
+
+it("schedules no monitor callbacks during ten quiet minutes", async () => {
+  const spy = vi.spyOn(globalThis, "setInterval")
+  await link("parent")
   vi.advanceTimersByTime(600_000)
-  expect(tick).toHaveBeenCalledTimes(enabled ? 1200 : 0)
+  expect(spy).not.toHaveBeenCalled()
+})
+
+it.each(["parent", "child"] as const)("logs a delayed RPC tick once with the %s role", async role => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined)
+  const { request, event } = await link(role)
+  request()
+  vi.advanceTimersByTime(3000)
+  event()
+  expect(vi.getTimerCount()).toBe(1)
+  vi.setSystemTime(Date.now() + 400)
+  vi.advanceTimersByTime(1000)
+  expect(log).not.toHaveBeenCalled()
+  vi.setSystemTime(Date.now() + 401)
+  vi.advanceTimersByTime(1000)
+  expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`[loop блок ${role}] 401ms`))
+})
+
+it("stops after a burst and starts a fresh clock on the next event", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined)
+  const { event } = await link("child")
+  event()
+  vi.advanceTimersByTime(4000)
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(600_000)
+  event()
+  expect(vi.getTimerCount()).toBe(1)
+  vi.advanceTimersByTime(4000)
+  expect(log).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
 })

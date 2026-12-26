@@ -11,24 +11,7 @@
 import { EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE } from "./exthost-bridge/protocol.js"
 import { openChildPort } from "./port.js"
 import { EVT_FATAL } from "./protocol.js"
-import { RpcEndpoint } from "./rpc.js"
-
-// Opt in for both roles when diagnosing delayed RPCs. Even an unref'ed
-// interval would otherwise wake both event loops once a second while idle.
-if (process.env.KAMIN_HOST_LOOP_MONITOR === "1") {
-  const role = argValue(EXTHOST_ROLE_ARG) === EXTHOST_ROLE_VALUE ? "child" : "parent"
-  const t0 = Date.now()
-  const TICK_MS = 1000
-  const LAG_MS = 400
-  let last = Date.now()
-  const t = setInterval(() => {
-    const now = Date.now()
-    const lag = now - last - TICK_MS
-    if (lag > LAG_MS) console.error(`[loop блок ${role}] ${lag}ms на ${now - t0}ms от старта`)
-    last = now
-  }, TICK_MS)
-  t.unref()
-}
+import { monitorRpcActivity, RpcEndpoint } from "./rpc.js"
 
 function argValue(name: string): string | null {
   const prefix = `--${name}=`
@@ -36,8 +19,10 @@ function argValue(name: string): string | null {
   return hit ? hit.slice(prefix.length) : null
 }
 
-const endpoint = new RpcEndpoint(openChildPort())
 const isChild = argValue(EXTHOST_ROLE_ARG) === EXTHOST_ROLE_VALUE
+
+monitorRpcActivity(isChild ? "child" : "parent")
+const endpoint = new RpcEndpoint(openChildPort())
 
 const boot = isChild
   ? import("./exthost-bridge/child.js").then((m) => m.runExtHostChild(endpoint))
