@@ -94,13 +94,7 @@ pub(in crate::layout::atom) fn static_position_atom(
         ..Default::default()
     });
     if let Some(recorder) = &opts.cx.position.geometry_record {
-        recorder.spot(
-            e.node_id,
-            &spot,
-            opts.cx.position.line_box.clone(),
-            &e.style.used(),
-            opts.cx.vcx(),
-        );
+        recorder.spot(e.node_id, &spot, opts.cx.position.line_box.clone());
     }
     let probe = crate::layout::positioned::containing_block::spot_probe(
         spot.clone(),

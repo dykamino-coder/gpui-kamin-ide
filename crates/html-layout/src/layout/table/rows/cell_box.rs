@@ -95,7 +95,7 @@ pub(super) fn prepare_cell_box(
         && !orthogonal_inline
         && matches!(
             used.reset_box_layout.width,
-            Some(Len::Px(_)) | Some(Len::Pct(_)) | Some(Len::Calc(_))
+            Some(Len::Px(_) | Len::Pct(_) | Len::Calc(_) | Len::Math(_))
         );
     // Кегльная ширина уходит с коробки, как Px и доля: колонка
     // разрешает её сама (Em-ветка col_widths), а на коробке она

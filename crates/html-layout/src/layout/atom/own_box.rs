@@ -5,7 +5,7 @@ use crate::layout::box_tree::pseudo_line_layers;
 use crate::layout::build_contracts::Effect;
 use crate::layout::options::RenderOpts;
 use crate::style::cascade::materialize::box_style;
-use crate::style::computed::{Align, BoxStyle, Display};
+use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
 use crate::text::text_box::{has_text, line_height_px};
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, px};
@@ -63,19 +63,6 @@ pub(super) fn own_box_atom(
         && !merged.contains_height()
     {
         box_ = box_.h(px(line_height_px(&merged, opts)));
-    }
-    // `vertical-align` коробки в строке: верх/низ/середина СТРОКИ
-    // (CSS 2.1 §10.8.1) — как у строчной таблицы выше. Без этого
-    // `inline-block` с `vertical-align: top` сидел на базовой линии
-    // и в высокой строке уезжал вниз.
-    let self_align = match e.style.own_vertical_align() {
-        Some(Align::End) => Some(gpui::AlignItems::FlexEnd),
-        Some(Align::Start) => Some(gpui::AlignItems::FlexStart),
-        Some(Align::Center) => Some(gpui::AlignItems::Center),
-        _ => None,
-    };
-    if let Some(a) = self_align {
-        box_.style().align_self = Some(a);
     }
     // Проверено: открывать здесь слой содержащего блока, как блочный путь
     // (`cb_open`/`cb_close` ниже по файлу), ничего не меняет — до

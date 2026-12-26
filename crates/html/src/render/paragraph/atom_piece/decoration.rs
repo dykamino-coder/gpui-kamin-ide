@@ -7,22 +7,18 @@ use crate::layout::positioned::static_position::at_static_position;
 use crate::paint::effects::grouped::grouped;
 use crate::paint::effects::transform::transformed;
 use crate::style::computed::Computed;
-use crate::style::values::value::Len;
 use crate::text::inline;
 use gpui::AnyElement;
-use gpui::{IntoElement, ParentElement, Styled, div};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decorate_atom(
     el: AnyElement,
     e: &Element,
     inherited: &Computed,
-    original_margin: crate::style::computed::Sides,
     abs_cb: bool,
     line_box: Option<crate::layout::positioned::containing_block::LineBoxSlot>,
     frame: FrameCx<'_>,
 ) -> inline::Piece {
-    let vcx = frame.values;
     // `mix-blend-mode` на ЗАМЕЩАЕМОМ атоме строки: блочный путь,
     // атом с коробкой и флоат смешивают через `grouped`, а `<svg>`,
     // `<iframe>`, `<img>` в строке шли мимо, и режим пропадал
@@ -67,40 +63,6 @@ pub(crate) fn decorate_atom(
             inherited,
             frame,
         )
-    };
-    // `vertical-align` НА САМОМ куске (`img { vertical-align: top }`):
-    // ряд строит базовую линию, а кускам с top/middle/bottom нужен
-    // собственный прижим (wm-propagation-body-033-ref: полоса-картинка
-    // в строке с квадратом прижата к верху, у нас висела на базовой).
-    // Проверено: выражать `text-top`/`text-bottom` у атомарного куска
-    // прижимом к краю строки ничего не меняет — этим парам нужен сдвиг
-    // относительно ТЕКСТОВОЙ области родителя, а не край строки.
-    use crate::style::computed::Align;
-    let self_align = match e.style.own_vertical_align() {
-        Some(Align::Start) => Some(gpui::AlignItems::FlexStart),
-        Some(Align::End) => Some(gpui::AlignItems::FlexEnd),
-        Some(Align::Center) => Some(gpui::AlignItems::Center),
-        _ => None,
-    };
-    let el = match self_align {
-        Some(a) => {
-            let mut w = crate::paint::apply::margins(div().flex_shrink_0(), &original_margin, vcx);
-            w.style().align_self = Some(a);
-            // Доля куска считается от его КОНТЕЙНЕРА, а обёртка встаёт
-            // между ним и рядом: без своей ширины она сжимается по
-            // содержимому, и `width: 100%` внутри разрешался в ноль —
-            // картинка пропадала целиком (`background-repeat-002-ref`:
-            // `img{vertical-align:top}` + `width="100%"`). Долю
-            // повторяем на обёртке, чтобы отсчёт остался прежним.
-            if let Some(Len::Pct(k)) = e.style.used().reset_box_layout.width {
-                w = w.w(gpui::relative(k));
-            }
-            if let Some(Len::Pct(k)) = e.style.used().reset_box_layout.height {
-                w = w.h(gpui::relative(k));
-            }
-            w.child(el).into_any_element()
-        }
-        None => el,
     };
     // Отрицательный `z-index` строчного замещаемого: краска уходит
     // ПОД содержимое до него (CSS 2.1 §9.9 шаг 3) — как у блочного

@@ -31,11 +31,5 @@ pub(super) fn static_source_probe(
         ..Default::default()
     });
     out.push(spot_probe(spot.clone(), true, None, &opts.cx));
-    recorder.spot(
-        e.node_id,
-        &spot,
-        opts.cx.position.line_box.clone(),
-        &e.style.used(),
-        opts.cx.vcx(),
-    );
+    recorder.spot(e.node_id, &spot, opts.cx.position.line_box.clone());
 }

@@ -9,7 +9,7 @@ use crate::layout::replaced::replaced_content::svg_replaced;
 use crate::layout::replaced::replaced_used_style;
 use crate::layout::table::table;
 use crate::style::cascade::materialize::box_style;
-use crate::style::computed::{Align, BoxStyle, Computed, Display};
+use crate::style::computed::{BoxStyle, Computed, Display};
 use crate::style::values::value::Len;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
@@ -51,22 +51,7 @@ pub(super) fn container_atom(
     // Таблица в строке — атомарная коробка со своей табличной раскладкой:
     // путь блока строил бы детей-ряды как обычные блоки, без решётки.
     if e.style.used().reset_box_layout.display == Some(Display::InlineTable) {
-        let built = table(e, &box_style(inherited, &e.style, vcx), opts);
-        // `vertical-align` коробки в строке: низ/верх/середина СТРОКИ, а не
-        // базовая линия. Строка — гибкий ряд, и место коробки задаёт её
-        // собственный `align-self`.
-        let self_align = match e.style.own_vertical_align() {
-            Some(Align::End) => Some(gpui::AlignItems::FlexEnd),
-            Some(Align::Start) => Some(gpui::AlignItems::FlexStart),
-            Some(Align::Center) => Some(gpui::AlignItems::Center),
-            _ => None,
-        };
-        if let Some(a) = self_align {
-            let mut wrap = div().flex_shrink_0();
-            wrap.style().align_self = Some(a);
-            return Some(Some(wrap.child(built).into_any_element()));
-        }
-        return Some(Some(built));
+        return Some(Some(table(e, &box_style(inherited, &e.style, vcx), opts)));
     }
     None
 }
