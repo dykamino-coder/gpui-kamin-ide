@@ -19,9 +19,11 @@ function collect(entry: JsonlEntryData, results: ToolResultMap, own: ToolResultM
 }
 
 /** The results `entry` shows: `last` itself while none of them changed. */
-export function ownResults(entry: JsonlEntryData, results: ToolResultMap, last?: ToolResultMap): ToolResultMap {
+export function ownResults(entry: JsonlEntryData | JsonlEntryData[], results: ToolResultMap, last?: ToolResultMap): ToolResultMap {
   const own: ToolResultMap = new Map()
-  collect(entry, results, own)
+  if (Array.isArray(entry)) {
+    for (const row of entry) collect(row, results, own)
+  } else collect(entry, results, own)
   if (last?.size !== own.size) return own
   for (const [id, result] of own) if (last.get(id) !== result) return own
   return last
