@@ -43,14 +43,18 @@ pub(super) fn deferred(paint: &SvgPaint) -> bool {
 
 impl<'a> SerializeCx<'a> {
     pub(super) fn root(e: &'a Element) -> Self {
-        let mut cx = Self::default().descend(e);
+        let cx = Self::default().descend(e);
         // The enclosing HTML parent is absent from the rasterizer document.
         // A published color has already evaluated any function on this root.
         if let Some(color) = e.style.used().inh.ui.color {
-            cx.color = color;
-            cx.boundary = true;
+            Self {
+                color,
+                boundary: true,
+                ..cx
+            }
+        } else {
+            cx
         }
-        cx
     }
 
     // Resolve all inherited presentation inputs against this traversal's
