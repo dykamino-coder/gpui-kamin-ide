@@ -95,7 +95,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   }
 
   const fieldStyle = `
-    width:100%;background:var(--bg-base);border:1px solid var(--bg-surface);
+    width:100%;background:var(--bg-base);border:1px solid var(--control-border);
     border-radius:var(--radius-sm);color:var(--text-primary);
     padding:6px 10px;font-size:var(--fs-base);font-family:inherit;
   `
@@ -150,7 +150,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
                   flex:1;padding:6px;border-radius:var(--radius-sm);
                   background:${type === t ? 'var(--accent-primary)' : 'var(--bg-base)'};
                   color:${type === t ? 'var(--bg-mantle)' : 'var(--text-primary)'};
-                  border:1px solid var(--bg-surface);cursor:pointer;
+                  border:1px solid var(--control-border);cursor:pointer;
                   font-size:var(--fs-sm);font-weight:600;
                 `}
               >{t}</button>

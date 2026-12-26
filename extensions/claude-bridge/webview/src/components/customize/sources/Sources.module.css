@@ -34,7 +34,7 @@
   padding: 5px 10px;
   box-sizing: border-box;
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   font-size: var(--fs-sm);

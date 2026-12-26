@@ -172,10 +172,10 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
               placeholder="e.g. my-kaminide-client"
               autoFocus
-              style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
+              style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
             />
             <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm)">Cancel</button>
+              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--control-border);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm)">Cancel</button>
               <button onClick={handleCreateToken} disabled={creating || !newTokenName.trim()} style="padding:8px 16px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);font-weight:600">
                 {creating ? 'Creating...' : 'Create'}
               </button>

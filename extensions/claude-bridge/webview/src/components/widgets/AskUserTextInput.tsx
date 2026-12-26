@@ -28,7 +28,7 @@ export function AskUserTextInput({ placeholder, value, onChange }: AskUserTextIn
         marginTop: '8px',
         width: '100%',
         background: 'var(--bg-mantle)',
-        border: `1px solid ${focused.value ? 'var(--accent-primary)' : 'var(--bg-surface)'}`,
+        border: `1px solid ${focused.value ? 'var(--accent-primary)' : 'var(--control-border)'}`,
         borderRadius: '6px',
         padding: '8px',
         color: 'var(--text-primary)',

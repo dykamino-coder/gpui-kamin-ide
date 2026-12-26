@@ -96,7 +96,7 @@
 
 .input {
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-xs);
   padding: 8px 10px;
   color: var(--text-primary);
@@ -130,7 +130,7 @@
 .cancelBtn {
   padding: 8px 14px;
   border-radius: var(--radius-xs);
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;

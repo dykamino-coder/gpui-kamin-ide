@@ -2,7 +2,7 @@
   width: 100%;
   padding: 8px;
   background: transparent;
-  border: 1px dashed var(--bg-overlay);
+  border: 1px dashed var(--control-border);
   color: var(--text-muted);
   border-radius: var(--radius-sm);
   cursor: pointer;
