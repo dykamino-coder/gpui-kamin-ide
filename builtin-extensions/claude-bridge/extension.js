@@ -80741,7 +80741,7 @@ async function deactivate() {
   stopHost?.();
   stopHost = void 0;
   disposeShellTools();
-  await flushStateWrites(1200);
+  await flushStateWrites(5e3);
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

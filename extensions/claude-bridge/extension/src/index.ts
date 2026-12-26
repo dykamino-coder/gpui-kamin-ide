@@ -228,5 +228,5 @@ export async function deactivate(): Promise<void> {
   stopHost?.()
   stopHost = undefined
   disposeShellTools()
-  await flushStateWrites(1200)
+  await flushStateWrites(5000)
 }
