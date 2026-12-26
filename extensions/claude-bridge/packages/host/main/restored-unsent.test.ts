@@ -1,3 +1,4 @@
+import { flushStateWrites } from '../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,7 +28,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'restored-unsent-'))
   handlers.clear()
 })
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+afterEach(async () => { await flushStateWrites(); fs.rmSync(dir, { recursive: true, force: true }) })
 
 /** One KaminIDE start over the same disk. Every frame goes to the drafts and
  *  the ledger as the host's broadcast sends it (bridge-host.ts). */
@@ -74,7 +75,7 @@ const attach = (run: Run, known: string[]) => run.deliver('session:submission', 
 it('a stop between the ledger write and the send: after the restart the text is in the input once, no row', async () => {
   const first = start()
   type('never left the host')
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'never left the host', 'm1'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'never left the host', 'm1'])).toBe(true)
   expect(draft()).toBe('')
 
   const second = start()
@@ -91,20 +92,21 @@ it('a stop between the ledger write and the send: after the restart the text is 
 
   // Once: a later attach, and another restart, give nothing back again.
   attach(second, [])
+  await second.submissions.flush()
   const third = start()
   await bind(third)
   attach(third, [])
   expect(draft()).toBe('never left the host')
   expect(rows(third, 'm1')).toEqual([])
   // Its id stays a duplicate barrier: a replayed frame does not send it.
-  expect(third.submissions.accept({ kind: 'send', channel: 'pty-submit-text', args: [TAB, 'never left the host', 'm1'] })).toBe(false)
+  expect(await third.submissions.accept({ kind: 'send', channel: 'pty-submit-text', args: [TAB, 'never left the host', 'm1'] })).toBe(false)
 })
 
 it('a stop before the draft was cleared as well: the input holds the text once, not twice', async () => {
   const first = start()
   type('written, not cleared')
   const stopped = { sentFrom: first.drafts.sentFrom, clearSent: () => {} }
-  expect(acceptSent(first.submissions, stopped, 'pty-submit-text', [TAB, 'written, not cleared', 'm2'])).toBe(true)
+  expect(await acceptSent(first.submissions, stopped, 'pty-submit-text', [TAB, 'written, not cleared', 'm2'])).toBe(true)
   expect(draft()).toBe('written, not cleared')
 
   const second = start()
@@ -117,7 +119,7 @@ it('a stop before the draft was cleared as well: the input holds the text once, 
 it('a stop after the server accepted it: delivered, the input stays empty', async () => {
   const first = start()
   type('the server has this')
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'the server has this', 'm3'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'the server has this', 'm3'])).toBe(true)
 
   const second = start()
   await bind(second)
@@ -135,7 +137,7 @@ it('a delivered message the server no longer tracks is settled by the transcript
   const first = start()
   type('the transcript has this')
   const sentAt = Date.now()
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'the transcript has this', 'm4'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'the transcript has this', 'm4'])).toBe(true)
 
   const second = start([{ type: 'user', uuid: 'row-4', timestamp: new Date(sentAt + 1000).toISOString(),
     message: { content: 'the transcript has this' } }])
@@ -148,7 +150,7 @@ it('a delivered message the server no longer tracks is settled by the transcript
 it('a message older than the part of the transcript read from disk stays unconfirmed, not given back', async () => {
   const first = start()
   type('sent long ago')
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'sent long ago', 'm6'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'sent long ago', 'm6'])).toBe(true)
 
   // The disk tail starts after it was sent: its absence there proves nothing.
   const later = new Date(Date.now() + 60_000).toISOString()
@@ -165,7 +167,7 @@ it('an unsent message composed with attachments comes back with them', async () 
   const { revision } = handlers.get('workspace:draft:get')!({}, TAB) as { revision: number }
   handlers.get('workspace:draft:update')!({}, TAB, revision, { text: 'look', attachments })
   const message = 'look\nC:/synthetic/shot.png'
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, message, 'm5', { text: 'look', attachments }])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, message, 'm5', { text: 'look', attachments }])).toBe(true)
 
   const second = start()
   await bind(second)

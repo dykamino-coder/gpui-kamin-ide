@@ -50,8 +50,8 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  flush(): void {
-    this.journal.flush()
+  flush() {
+    return this.journal.flush()
   }
 
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
@@ -136,7 +136,7 @@ export class WorkspacePresentation {
   }
 
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame: ClientFrame, draft?: DraftRef): boolean {
+  accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
     if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
       const [tabId, ids] = frame.args
       if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
@@ -173,12 +173,7 @@ export class WorkspacePresentation {
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
       // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      if (!this.journal.save()) {
-        this.submissions.remove(held) // the refusal is this identity's first receipt
-        refuse(STORAGE_REFUSED_WARNING)
-        return false
-      }
-      this.publish('session:submission', args[0], receipt)
+      return this.journal.accept(held, () => refuse(STORAGE_REFUSED_WARNING))
     }
     return this.questions.answer(channel, args)
   }
@@ -257,7 +252,7 @@ export class WorkspacePresentation {
         : frame)
     const held = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all()
     for (const { tabId, receipt } of held) {
-      if (!this.restored.hides(tabId, receipt.id))
+      if (!this.journal.writing.has(receipt) && !this.restored.hides(tabId, receipt.id))
         frames.push({ kind: 'event', channel: 'session:submission', args: [tabId, { ...receipt, snapshot: true }] })
     }
     return only ? frames : frames.concat(this.questions.open())

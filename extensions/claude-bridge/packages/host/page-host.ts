@@ -196,7 +196,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
       return this.invokes.note(msg, source)
     if (typeof msg.channel !== 'string') return
     const args = Array.isArray(msg.args) ? msg.args : []
-    if (msg.kind === 'send') this.onSend(msg, args, source)
+    if (msg.kind === 'send') return this.onSend(msg, args, source)
     else if (msg.kind === 'invoke') await this.invokes.run(msg, args, source)
   }
 
@@ -209,14 +209,17 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
   }
 
-  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void {
+  private async onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): Promise<void> {
     // A hidden page, or one refusing delivery, is sent no console output; a
     // late report from its terminal must not make a CLI wait for it again.
     if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
     if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
-    if (this.submissions && !fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)) return
+    if (this.submissions) {
+      const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)
+      if (!(typeof result === 'boolean' ? result : await result) || this.disposed) return
+    }
     ipcMain.emit(msg.channel, this.viewEvent(source), ...args)
     if (msg.channel !== 'jsonl:request-replay') return
     // A replay of everything is a page that lost everything (a reload): it

@@ -108,8 +108,8 @@ async function syncParent(file) {
     await directory.close();
   }
 }
-async function replaceFile(file, data, durable2 = true) {
-  await import_promises.default.mkdir(import_node_path.default.dirname(file), { recursive: true });
+async function replaceFile(file, data, durable2 = true, createDirectory = true) {
+  if (createDirectory) await import_promises.default.mkdir(import_node_path.default.dirname(file), { recursive: true });
   const temp = file + "." + (0, import_node_crypto.randomUUID)() + ".tmp";
   const handle = await import_promises.default.open(temp, "wx", 384);
   try {
@@ -73477,24 +73477,65 @@ var SubmissionJournal = class {
     consumeCommitted(held2.receipt);
     this.submissions.update(held2, held2.receipt);
     this.persist();
-    this.publish("session:submission", held2.tabId, held2.receipt);
+    if (!this.writing.has(held2.receipt)) this.publish("session:submission", held2.tabId, held2.receipt);
   }
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false) {
     if (!this.storage || this.timer) return;
     this.timer = setTimeout(() => {
-      if (!this.save() && !retry) this.persist(true);
+      const retryFailure = (ok) => {
+        if (!ok && !retry) this.persist(true);
+      };
+      const saved = this.save();
+      if (typeof saved === "boolean") retryFailure(saved);
+      else void saved.then(retryFailure);
     }, retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS);
     this.timer.unref?.();
   }
+  pending;
+  writing = /* @__PURE__ */ new Set();
+  accept(held2, refused2) {
+    const { tabId, receipt } = held2;
+    this.writing.add(receipt);
+    const finish = (ok) => {
+      this.writing.delete(receipt);
+      if (this.submissions.get(tabId, receipt.id) !== held2) return false;
+      if (!ok) {
+        this.submissions.remove(held2);
+        refused2();
+        return false;
+      }
+      this.publish("session:submission", tabId, receipt);
+      return true;
+    };
+    const saved = this.save();
+    return typeof saved === "boolean" ? finish(saved) : saved.then(finish);
+  }
   flush() {
-    if (this.timer || this.storageFailed) this.save();
+    if (this.timer || this.storageFailed) return this.save();
+    return this.pending;
   }
   /** A failed write retains pending returns until the next successful write. */
   save() {
     clearTimeout(this.timer);
     this.timer = void 0;
     if (!this.storage) return true;
+    const markers = new Map(this.returns);
+    const failed2 = () => {
+      if (!this.storageFailed) console.warn("Could not persist workspace submission state; new submissions are refused until it can be saved");
+      this.storageFailed = true;
+      return false;
+    };
+    const saved = () => {
+      if (this.storageFailed) console.warn("Workspace submission state saved again; submissions accepted");
+      for (const [tab, marker] of markers) {
+        if (this.returns.get(tab) !== marker) continue;
+        marker.acknowledge();
+        this.returns.delete(tab);
+      }
+      this.storageFailed = false;
+      return true;
+    };
     try {
       const submissions = [...this.submissions.all()].filter((held2) => held2.digest !== void 0).map((held2) => ({
         tabId: held2.tabId,
@@ -73504,16 +73545,12 @@ var SubmissionJournal = class {
         ...held2.draft ? { draft: held2.draft } : {},
         ...held2.source ? { source: held2.source } : {}
       }));
-      this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
+      const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
+      if (!commit) return saved();
+      return this.pending = commit.then(saved, failed2);
     } catch {
-      if (!this.storageFailed) console.warn("Could not persist workspace submission state; new submissions are refused until it can be saved");
-      this.storageFailed = true;
-      return false;
+      return failed2();
     }
-    if (this.storageFailed) console.warn("Workspace submission state saved again; submissions accepted");
-    this.returns.saved();
-    this.storageFailed = false;
-    return true;
   }
 };
 
@@ -73604,7 +73641,7 @@ var WorkspacePresentation = class {
   /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
   restored;
   flush() {
-    this.journal.flush();
+    return this.journal.flush();
   }
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame, drafts) {
@@ -73728,12 +73765,7 @@ var WorkspacePresentation = class {
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now }
       };
       const held2 = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
-      if (!this.journal.save()) {
-        this.submissions.remove(held2);
-        refuse(STORAGE_REFUSED_WARNING);
-        return false;
-      }
-      this.publish("session:submission", args[0], receipt);
+      return this.journal.accept(held2, () => refuse(STORAGE_REFUSED_WARNING));
     }
     return this.questions.answer(channel, args);
   }
@@ -73803,7 +73835,7 @@ var WorkspacePresentation = class {
     const frames = only ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
     const held2 = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
     for (const { tabId, receipt } of held2) {
-      if (!this.restored.hides(tabId, receipt.id))
+      if (!this.journal.writing.has(receipt) && !this.restored.hides(tabId, receipt.id))
         frames.push({ kind: "event", channel: "session:submission", args: [tabId, { ...receipt, snapshot: true }] });
     }
     return only ? frames : frames.concat(this.questions.open());
@@ -73812,12 +73844,21 @@ var WorkspacePresentation = class {
 
 // ../packages/host/submission-state.ts
 var import_node_crypto40 = require("node:crypto");
+init_state_writer();
 var import_node_fs73 = __toESM(require("node:fs"), 1);
 var import_node_path91 = __toESM(require("node:path"), 1);
 init_transcript();
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
+async function* ledgerChunks(snapshot2) {
+  let bytes = 0;
+  for await (const chunk of jsonChunks(snapshot2)) {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > MAX_FILE) throw new Error("Workspace submission state limit reached");
+    yield chunk;
+  }
+}
 var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
 var text7 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
 var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
@@ -73842,26 +73883,21 @@ var WorkspaceSubmissionState = class {
       throw new Error("Workspace submission state is unreadable; restore storage before starting");
     }
   }
+  failures = 0;
   save(state) {
-    const value2 = JSON.stringify({ version: 1, scope: this.scope, ...this.validate(state) });
-    if (Buffer.byteLength(value2) > MAX_FILE) throw new Error("Workspace submission state limit reached");
-    const temporary = `${this.file}.tmp`;
-    const descriptor = import_node_fs73.default.openSync(temporary, "w", 384);
-    try {
-      import_node_fs73.default.writeFileSync(descriptor, value2);
-      import_node_fs73.default.fsyncSync(descriptor);
-    } finally {
-      import_node_fs73.default.closeSync(descriptor);
-    }
-    import_node_fs73.default.renameSync(temporary, this.file);
-    if (process.platform !== "win32") {
-      const directory = import_node_fs73.default.openSync(import_node_path91.default.dirname(this.file), "r");
+    const snapshot2 = { version: 1, scope: this.scope, ...this.validate(state) };
+    const generation3 = this.failures;
+    return enqueueState(this.file, async () => {
+      if (this.failures !== generation3) throw new Error("Previous submission write failed");
       try {
-        import_node_fs73.default.fsyncSync(directory);
-      } finally {
-        import_node_fs73.default.closeSync(directory);
+        const small = snapshot2.submissions.length <= 64 && !snapshot2.settled?.length && snapshot2.consumedRows.length === 0 && snapshot2.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
+        const data = small ? JSON.stringify(snapshot2) : ledgerChunks(snapshot2);
+        await replaceFile(this.file, data, true, false);
+      } catch (error) {
+        this.failures++;
+        throw error;
       }
-    }
+    }, this);
   }
   validContent({ receipt, bytes, digest: digest2 }) {
     const value2 = receipt.text;
@@ -74005,7 +74041,7 @@ var ChatFiledStorage = class {
     const settled = (state.settled ?? []).map(([tabId, id, digest2]) => [chat(tabId), id, digest2]);
     const held2 = new Set(keys.values());
     const other = (key2) => !held2.has(key2);
-    this.file().save({
+    return this.file().save({
       submissions: [...submissions, ...dormant.submissions.filter((item2) => other(item2.tabId))],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => other(key2)), ...consumedRows]),
       settled: [...settled, ...(dormant.settled ?? []).filter(([key2]) => other(key2))]
@@ -74105,7 +74141,7 @@ var NativeSubmissions = class {
   }
   /** Writes what is pending now (shutdown). */
   flush() {
-    this.presentation.flush();
+    return this.presentation.flush();
   }
 };
 
@@ -74130,21 +74166,28 @@ function acceptSent(submissions, drafts, channel, args) {
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
   const draft2 = source && drafts?.sentFrom(tabId, source);
   const accepted = submissions.accept({ kind: "send", channel, args }, draft2);
-  if (accepted && draft2) drafts?.clearSent(tabId, draft2);
-  else if (accepted && source) drafts?.expectSent?.(tabId, source);
-  if (accepted && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
-  return accepted;
+  const finish = (accepted2) => {
+    if (accepted2 && draft2) drafts?.clearSent(tabId, draft2);
+    else if (accepted2 && source) drafts?.expectSent?.(tabId, source);
+    if (accepted2 && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
+    return accepted2;
+  };
+  return typeof accepted === "boolean" ? finish(accepted) : accepted.then(finish);
 }
 function fileSend(submissions, drafts, hasChat, channel, args) {
   if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !hasChat(args[0]))) {
     submissions.refuseForMissingChat(args);
     return false;
   }
-  try {
-    return acceptSent(submissions, drafts, channel, args);
-  } catch (error) {
+  const failed2 = (error) => {
     console.warn("[bridge] message refused before delivery:", error instanceof Error ? error.message : error);
     return false;
+  };
+  try {
+    const result = acceptSent(submissions, drafts, channel, args);
+    return typeof result === "boolean" ? result : result.catch(failed2);
+  } catch (error) {
+    return failed2(error);
   }
 }
 function bindSentDrafts(submissions, drafts) {
@@ -75737,7 +75780,7 @@ var PageHost = class {
       return this.invokes.note(msg, source);
     if (typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
-    if (msg.kind === "send") this.onSend(msg, args, source);
+    if (msg.kind === "send") return this.onSend(msg, args, source);
     else if (msg.kind === "invoke") await this.invokes.run(msg, args, source);
   }
   /** A page's first message: it listens now. What it missed while loading and
@@ -75748,11 +75791,14 @@ var PageHost = class {
     this.feed.tellFolderChange(view);
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true });
   }
-  onSend(msg, args, source) {
+  async onSend(msg, args, source) {
     if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.takesOutput(source)) return;
     if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) return;
     const hasChat = (tabId) => !!this.tabManager.getConnection(tabId);
-    if (this.submissions && !fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)) return;
+    if (this.submissions) {
+      const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args);
+      if (!(typeof result === "boolean" ? result : await result) || this.disposed) return;
+    }
     ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
     if (msg.channel !== "jsonl:request-replay") return;
     if (typeof args[0] !== "string") catchUp(this, [source], { delivery: true });
@@ -79758,6 +79804,7 @@ function sessionDraftChats(tabToSession, tm) {
 }
 
 // src/native-respawn-state.ts
+init_state_writer();
 var import_fs34 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
 var import_crypto13 = require("crypto");
@@ -79834,7 +79881,7 @@ var NativeRespawnState = class {
     }
     return true;
   }
-  save() {
+  async save() {
     if (this.generation === 0) return;
     const snapshot2 = {
       parent: process.ppid,
@@ -79864,7 +79911,7 @@ var NativeRespawnState = class {
           sessionTitle,
           engine,
           workspacePermission: workspacePermission2,
-          permissionSelection: permissionSelection2,
+          permissionSelection: permissionSelection2 && { ...permissionSelection2 },
           dormant,
           model: model ?? this.tm.getTab(id)?.config.model,
           nativeId: this.tabToNative.get(id)
@@ -79873,13 +79920,21 @@ var NativeRespawnState = class {
       activeTabId: this.tm.getActiveTabId(),
       activeNativeId: this.nativeActive()?.id
     };
-    const data = JSON.stringify(snapshot2);
-    if (data === this.lastSaved) return;
     try {
-      import_fs34.default.mkdirSync(import_path37.default.dirname(this.file), { recursive: true });
-      import_fs34.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
-      import_fs34.default.renameSync(`${this.file}.tmp`, this.file);
-      this.lastSaved = data;
+      await enqueueState(this.file, async () => {
+        const hash = (0, import_crypto13.createHash)("sha256");
+        const parts = [];
+        for await (const part of jsonChunks(snapshot2)) {
+          parts.push(part);
+          hash.update(part);
+        }
+        const digest2 = hash.digest("hex");
+        if (digest2 === this.lastSaved) return;
+        await replaceFile(this.file, (async function* () {
+          yield* parts;
+        })(), false);
+        this.lastSaved = digest2;
+      }, this);
     } catch {
     }
   }

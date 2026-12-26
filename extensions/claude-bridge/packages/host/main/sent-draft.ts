@@ -13,7 +13,7 @@ export function acceptSent(
   drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
-): boolean {
+): boolean | Promise<boolean> {
   const tabId = args[0]
   if (channel === 'session:escape' && typeof tabId === 'string') {
     drafts?.forgetSent?.(tabId)
@@ -39,12 +39,15 @@ export function acceptSent(
       : undefined
   const draft = source && drafts?.sentFrom(tabId as string, source)
   const accepted = submissions.accept({ kind: 'send', channel, args }, draft)
-  if (accepted && draft) drafts?.clearSent(tabId as string, draft)
-  // Sent before the page's save of it landed: that save is cleared when it does.
-  else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
-  // After its draft was settled: only what is written from here on is newer than it.
-  if (accepted && source && typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
-  return accepted
+  const finish = (accepted: boolean) => {
+    if (accepted && draft) drafts?.clearSent(tabId as string, draft)
+    // Sent before the page's save of it landed: that save is cleared when it does.
+    else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
+    // After its draft was settled: only what is written from here on is newer than it.
+    if (accepted && source && typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
+    return accepted
+  }
+  return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }
 
 /** Files a page's send before it is handled. False when it must not go on: the
@@ -56,19 +59,21 @@ export function fileSend(
   hasChat: (tabId: string) => boolean,
   channel: string,
   args: unknown[],
-): boolean {
+): boolean | Promise<boolean> {
   // A message for a chat this host does not have can be neither filed nor
   // delivered: it is refused with its text back in the input, never dropped.
   if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !hasChat(args[0]))) {
     submissions.refuseForMissingChat(args)
     return false
   }
-  try {
-    return acceptSent(submissions, drafts, channel, args)
-  } catch (error) {
+  const failed = (error: unknown) => {
     console.warn('[bridge] message refused before delivery:', error instanceof Error ? error.message : error)
     return false
   }
+  try {
+    const result = acceptSent(submissions, drafts, channel, args)
+    return typeof result === 'boolean' ? result : result.catch(failed)
+  } catch (error) { return failed(error) }
 }
 
 /** A chat bound to its tab gets back its ledger, and the ledger settles the
