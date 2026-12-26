@@ -79,6 +79,8 @@ export class ChatHistoryStore {
   )
   mirror: TranscriptMirror | null = null
   mirrorHead: string | null = null
+  // A new file or conversation invalidates every page cursor, even on views that missed the reset.
+  historyId = crypto.randomUUID()
   selectedSubagent: string | null = null
 
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
@@ -119,6 +121,7 @@ export class ChatHistoryStore {
   }
 
   clearJsonlCache(): void {
+    this.historyId = crypto.randomUUID()
     if (!this.disposed) this.stopImageProgress()
     this.jsonlKeys.reset()
     this.chatWindow.reset()

@@ -11,11 +11,11 @@ import { olderPageIsStale, olderPageOutcome, pageStart } from './fill-viewport'
 import type { RowWindow } from './row-window'
 
 /** Records of one page read from disk. */
-const OLDER_PAGE = 400
+export const OLDER_PAGE = 400
 /** A page whose reply does not come within this long is given up, and the same
  *  cursor is asked for again: by the next approach to the top, or at once when
  *  the page was asked for to fill the viewport. */
-const OLDER_PAGE_TIMEOUT_MS = 15_000
+export const OLDER_PAGE_TIMEOUT_MS = 15_000
 /** The mirror may answer before the host reconnects: no tight loop while offline. */
 const UNAVAILABLE_RETRY_MS = 1500
 

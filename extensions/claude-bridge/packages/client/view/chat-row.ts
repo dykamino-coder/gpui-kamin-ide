@@ -70,6 +70,7 @@ export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile'> {
   _ord?: number
   /** Stable byte offset in the session JSONL file (absent on legacy rows). */
   _pos?: number
+  _posEnd?: number
   timestamp?: string | undefined
   message?: ChatRowMessage
   /** For system entries */
