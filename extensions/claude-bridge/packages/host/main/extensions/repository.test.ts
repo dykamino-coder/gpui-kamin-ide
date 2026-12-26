@@ -69,10 +69,12 @@ it('installs a plugin of a repository, remembers where it is from and updates it
 
   await operations.disable('plugin/lint@local')
   const files = rows()['lint@local'][0].installPath
-  expect((await operations.update('plugin/lint@local')).item).toMatchObject({ version: '1.0.0', enabled: false })
+  expect(await operations.update('plugin/lint@local')).toMatchObject({ unchanged: true, item: { version: '1.0.0', enabled: false } })
   expect(rows()['lint@local'][0].installPath).toBe(files)
   const second = await commit('lint', plugin('2.0.0', 'renamed'))
-  expect((await operations.update('plugin/lint@local')).item).toMatchObject({ version: '2.0.0', enabled: false, repository: { commit: second } })
+  const newer = await operations.update('plugin/lint@local')
+  expect(newer.item).toMatchObject({ version: '2.0.0', enabled: false, repository: { commit: second } })
+  expect(newer).not.toHaveProperty('unchanged')
   expect(Object.keys(rows())).toEqual(['lint@local'])
   await expect(operations.install({ git: `${HOST}lint`, ref: first })).rejects.toMatchObject({ code: 'EXTENSION_EXISTS' })
   expect((await operations.install({ git: `${HOST}lint`, ref: first }, { replace: true })).item).toMatchObject({ version: '1.0.0', repository: { ref: first } })

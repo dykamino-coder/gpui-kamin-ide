@@ -5,6 +5,7 @@ import { requestHookApproval } from '../sync/hook-approvals'
 import { forgetApprovals } from '../sync/plugin-hooks'
 import { declaredFiles, filesToInstall } from './declared-files'
 import { assertCanEnablePlugins, enabledDependants, resolveDependencyClosure } from './dependencies'
+import { installedPluginRows } from './installed'
 import { splitPluginId } from './plugin-id'
 import { publishPlugin, type PluginCheck, type PluginInstall, type PluginPublication } from './publish'
 import { changePlugins, type PluginRegistry } from './registry'
@@ -56,13 +57,18 @@ export function listedPlugin(id: string): { name: string; marketplace: string } 
   return { name, marketplace }
 }
 
-/** Takes what the marketplace offers now. A marketplace is one checkout, so its other installed plugins are updated with it. */
-export async function updatePlugin(id: string): Promise<void> {
+/** Takes what the marketplace offers now; false: the plugin has it. A marketplace is
+ *  one checkout, so its other installed plugins are updated with it. */
+export async function updatePlugin(id: string): Promise<boolean> {
   const { name, marketplace } = listedPlugin(id)
+  const place = () => installedPluginRows()[id]?.[0]?.installPath
+  const before = place()
   const market = await refreshMarketplaceOnce(marketplace, reviewPublication)
   // With a time of the update only the source of some plugin failed; if it is this one, the install below says so.
   if (!market.ok && !market.lastUpdated) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`)
-  await installListed(name, marketplace, undefined, true)
+  const published = await publishPlugin({ name, marketplace, preserveEnabled: true, unlessSame: true, ...await declaredFiles(name, marketplace) })
+  if (published) await reviewPublication(published)
+  return place() !== before
 }
 
 export async function uninstallPlugin(id: string, check?: PluginCheck): Promise<void> {

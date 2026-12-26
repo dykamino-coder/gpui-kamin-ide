@@ -10,6 +10,7 @@
     "./preview/hot": "./src/preview/hot.ts",
     "./preview/renderer": "./src/preview/renderer.ts",
     "./preview/view": "./src/preview/view.ts",
+    "./return-watch": "./src/return-watch.ts",
     "./socket": "./src/socket.ts",
     "./tab-open": "./src/tab-open.ts",
     "./transport": "./src/transport.ts",

@@ -42,21 +42,31 @@ export class SessionIdleTracker {
   /** The person stopped the running turn. Work the console still shows after
    *  that is the end of the same turn; only a new one is told of again: the one
    *  the transcript begins after the stop, the one the CLI's own event opens
-   *  once this one was idle, or the one after this one has settled. */
-  private stop: { idle: boolean; written: boolean } | null = null
+   *  once this one was idle, or the one after this one has settled. `typed`:
+   *  by a key of the console, which a panel or an editor there can take for
+   *  itself; an answer that ends the turn says so. */
+  private stop: { idle: boolean; written: boolean; typed: boolean } | null = null
 
   constructor(private onIdle: (rawTitle: string, status: 'completed' | 'interrupted') => void) {}
 
   /** The person stopped the turn: its end is no news to them. */
-  stopped(): void {
-    if (this.wasWorking) this.stop ??= { idle: false, written: false }
+  stopped(typed = false): void {
+    if (!this.wasWorking) return
+    this.stop ??= { idle: false, written: false, typed }
+    if (!typed) this.stop.typed = false
+  }
+
+  /** Typed in the console: Ctrl+C and Escape stop the turn there. */
+  typed(data: string): void {
+    if (data.includes('\x03') || data === '\x1b') this.stopped(true)
   }
 
   /** What the transcript says of the turns. A message that waited for the stop
    *  begins its turn with no idle between; the message of the stopped turn can
    *  come later than the person's Stop, but not later than the written one. */
-  read({ stopped, started }: TurnBounds): void {
+  read({ stopped, started, finished }: TurnBounds): void {
     if (stopped) this.stopped()
+    else if (finished && this.stop?.typed) this.stop = null
     if (stopped && this.stop) this.stop.written = true
     if (started && (this.stop?.written || this.stop?.idle)) this.stop = null
   }

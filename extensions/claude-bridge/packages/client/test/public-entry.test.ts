@@ -336,7 +336,7 @@ const CHAT_VIEW = [
   'TurnSteps', 'TurnStepsEntry', 'rowBlocks', 'isPromptRow', 'members',
   'stepLabel', 'toolUses', 'workedText', 'contentWithThinkingDuration', 'separateThinkingRows',
   'isCaveatOnlyEntry', 'isSyntheticUserText', 'isToolOnlyAssistantEntry', 'isToolResultEntry', 'isVisibleAttachment',
-  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'askedQuestions', 'AskedQuestion', 'assistantHasVisibleContent',
+  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'askedQuestions', 'AskedQuestion', 'askedCall', 'askedRow', 'AskedRow', 'assistantHasVisibleContent',
   'compactSummaryText', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
   'TurnEndNotice', 'turnRetry', 'TurnRetry', 'mergeRows', 'MergedRows',
   'RepeatedRow', 'SeenRows', 'answerOf', 'joinAnswer', 'joinAnswers',

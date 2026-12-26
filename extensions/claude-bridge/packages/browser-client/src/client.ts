@@ -57,6 +57,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     createSocket: options.createSocket,
     fileViewIdentity: options.fileViewIdentity ?? sessionStorageIdentity(socketUrl),
     port: (socket) => snapshots.port(socket),
+    answers: http.signedIn,
     lost: () => snapshots.disconnect(),
     over() {
       tabs = []

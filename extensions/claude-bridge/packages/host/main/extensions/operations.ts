@@ -75,8 +75,10 @@ export class ExtensionOperations {
     if (repository) return this.updateFromRepository(plugin, repositoryOf(repository), onDownload, approve)
     if (approve) return this.updateListed(plugin, approve)
     return this.next(async () => {
-      await updatePlugin(plugin)
-      return this.pluginChanged(plugin)
+      const newer = await updatePlugin(plugin)
+      // Others of its marketplace can be newer now.
+      const change = await this.pluginChanged(plugin)
+      return newer ? change : { ...change, unchanged: true }
     })
   }
 
@@ -159,7 +161,8 @@ export class ExtensionOperations {
       const row = rowOf(plugin)
       if (!row) throw missing(id)
       if (row.sourceRevision === commit && row.installPath && fs.existsSync(row.installPath)) {
-        return approve ? this.answer(id, { state: 'not-needed' }) : this.next(() => this.done('plugin', id))
+        const same = await (approve ? this.answer(id, { state: 'not-needed' }) : this.next(() => this.done('plugin', id)))
+        return { ...same, unchanged: true }
       }
       const found = await recognize(folder)
       if (found.kind !== 'plugin') throw new Error('The repository holds no plugin any more.')

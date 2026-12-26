@@ -1,6 +1,7 @@
 import { questionTitle } from './question-title'
 import { choiceDraft } from './question-draft'
 import { submitQuestion } from '../../signals/widgets'
+import { returnTyped, useQuestionLeave } from '../../lib/question-leave'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
@@ -59,6 +60,11 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
       bridge.respondAskUser(data.requestId, answer, tabId))
   }
 
+  const leaving = useQuestionLeave(() => {
+    returnTyped(tabId, 'askUser', data.requestId)
+    respond('')
+  })
+
   function updateAnswer(idx: number, patch: { selected?: number | null; picked?: number[]; text?: string }) {
     const next = answers.value.slice()
     next[idx] = { ...next[idx]!, ...patch }
@@ -112,7 +118,7 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
   })
 
   return (
-    <div class={styles.card}>
+    <div class={styles.card} {...leaving}>
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
         {isMulti && (
