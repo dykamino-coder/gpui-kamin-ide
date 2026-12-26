@@ -215,11 +215,20 @@ pub(super) fn box_overflow(mut d: Div, c: &BoxStyle, vcx: ValueCx<'_>) -> Div {
     crate::interactive::scrollbar_gutter::positioned::apply(box_inset(d, c, vcx), c, vcx)
 }
 
+/// The shift of an in-flow box from its place in the layout: the relative
+/// offset (CSS 2.1 §9.4.3) or that of a box that is not positioned.
+pub(crate) fn visual_shift(d: Div, c: &BoxStyle, vcx: ValueCx<'_>) -> Div {
+    if c.reset_positioned.position == Some(Position::Relative) {
+        return box_inset(d, c, vcx);
+    }
+    static_shift(d, c)
+}
+
 /// The visual shift of a box that is not positioned: `translate`
 /// (css-transforms-2 §individual-transforms) plus a pure px `transform`
 /// shift folded into it (`Computed::folded_shift`); the transform wrapper
 /// then leaves its matrix alone.
-pub(crate) fn static_shift(mut d: Div, c: &BoxStyle) -> Div {
+fn static_shift(mut d: Div, c: &BoxStyle) -> Div {
     // Чистый px-сдвиг `transform` складывается сюда же
     // (`Computed::folded_shift`); матрицу обёртки он тогда не трогает.
     let folded = c.folded_shift();

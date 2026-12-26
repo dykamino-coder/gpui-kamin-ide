@@ -210,6 +210,7 @@ mod atoms;
 mod collect;
 mod continuations;
 mod first_line;
+mod float_groups;
 mod floats;
 use collect::collect;
 

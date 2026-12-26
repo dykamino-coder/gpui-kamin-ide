@@ -53,8 +53,8 @@ pub(crate) fn block_group(
 
 /// The paint group of block `e` around `container`, a container of its
 /// border box with its descendants: the same chain as a block in the flow
-/// (`position_element`): the folded shift and opacity on the container,
-/// then its transform, then the grouped effects.
+/// (`position_element`): the relative offset or the folded shift and opacity
+/// on the container, then its transform, then the grouped effects.
 pub(crate) fn paint_group(
     container: gpui::Div,
     e: &Element,
@@ -62,10 +62,8 @@ pub(crate) fn paint_group(
     frame: FrameCx<'_>,
 ) -> AnyElement {
     let vcx = frame.values;
-    let el = crate::paint::apply::static_shift(
-        container,
-        &crate::style::computed::BoxStyle::shared(e.style.used()),
-    );
+    let boxed = crate::style::cascade::materialize::box_style(inherited, &e.style, vcx);
+    let el = crate::paint::apply::visual_shift(container, &boxed, vcx);
     let el = crate::paint::apply::apply_opacity(el, &BoxStyle::shared(e.style.used()), vcx);
     let el = crate::paint::effects::transform::transformed(
         gpui::IntoElement::into_any_element(el),

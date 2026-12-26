@@ -40,6 +40,7 @@ fn kid(kind: Kind, builds: Rc<Cell<usize>>, bounds: Rc<Cell<Option<Bounds<Pixels
             .hooked()
         }),
         nest: None,
+        group: None,
         anon: false,
         lead: None,
         lead_base: None,
@@ -199,7 +200,6 @@ fn nested_shell_reuses_its_clamp_probe(cx: &mut gpui::TestAppContext) {
                     inset: [Edge::Px(0.); 4],
                     height: None,
                     width: None,
-                    group: None,
                 });
                 BandFlow::new(vec![shell], true, &block_cx())
                     .clamp_measure(measure, None)

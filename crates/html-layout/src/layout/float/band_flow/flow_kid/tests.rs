@@ -19,6 +19,7 @@ fn kid(id: u64, kind: Kind) -> Kid {
         margin: [Edge::Px(0.); 4],
         build: Rc::new(|_, _, _, _, _| panic!("numeric intrinsic traversal builds no elements")),
         nest: None,
+        group: None,
         anon: false,
         lead: None,
         lead_base: None,
@@ -85,7 +86,6 @@ fn nested_intrinsic_sizes_measure_each_leaf_once_for_both_components() {
             inset: [Edge::Px(0.), Edge::Px(5.), Edge::Px(0.), Edge::Px(2.)],
             height: None,
             width: None,
-            group: None,
         });
         root = parent;
     }

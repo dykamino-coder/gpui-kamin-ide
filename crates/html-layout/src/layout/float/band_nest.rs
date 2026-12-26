@@ -107,8 +107,6 @@ pub(super) fn band_nest(
         return None;
     }
     let vcx = opts.cx.vcx();
-    // The step-8 key of a paint group comes before its descendants' keys.
-    let group_key = paint_group(&c.style.used()).then(|| opts.cx.next_paint_key());
     let cb = opts.cx.constraints.cb_width();
     let inner_em = band_em(&c.style.used(), em)?;
     let mut merged = box_style(inherited, &c.style, vcx);
@@ -145,9 +143,7 @@ pub(super) fn band_nest(
     )?;
     trim::route_end(&mut seq, &merged);
     let kids = band_kids(&seq, 0, &merged, opts, inner_em, top_edge_open(c), wm);
-    let group = group_key.map(|key| (group_wrap(c, inherited, &opts.cx), key));
     Some(crate::layout::float::band_flow::Nest {
-        group,
         kids,
         inset: band_inset(c, em)?,
         height,
@@ -227,5 +223,5 @@ pub(super) fn band_seq(
 test_pub_mod! { mod group; }
 mod trim;
 use crate::style::cascade::materialize::box_style;
-pub(crate) use group::{group_shell, paint_group};
-use group::{group_wrap, positioned_inside};
+use group::positioned_inside;
+pub(crate) use group::{displaced, group_of, group_shell, paint_group};

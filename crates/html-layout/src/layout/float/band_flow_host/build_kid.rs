@@ -19,6 +19,7 @@ pub(super) fn build_band_kid(
     inherited: &BoxStyle,
     opts: &RenderOpts,
     is_nest: bool,
+    is_group: bool,
     vertical: bool,
     cb_height: Option<Len>,
     cb_block_w: Option<Len>,
@@ -70,17 +71,17 @@ pub(super) fn build_band_kid(
         copy.style.used_mut().reset_context.flow_root = Some(true);
         native_vertical::claim_float_inline_size(copy.style.used_mut(), inherited, &copy.children);
     }
+    // A paint group's opacity and transform belong to the group around the
+    // box and its descendants (`Kid::group`), not to the box alone.
+    if is_group {
+        crate::layout::float::band_nest::group_shell(copy.style.used_mut());
+    }
     if is_nest {
         // Коробка `Kind::Nest` — без детей (их кладут полосы) и
         // высотой содержимого из плана.
         copy.children.clear();
         copy.style.used_mut().reset_box_layout.height = height.map(Len::Px);
         copy.style.used_mut().reset_border.border_box = None;
-        // A paint group's opacity and transform belong to the group around
-        // the box and its descendants (`Nest::group`), not to the box alone.
-        if crate::layout::float::band_nest::paint_group(&copy.style.used()) {
-            crate::layout::float::band_nest::group_shell(copy.style.used_mut());
-        }
         return opts.cx.contracts.build.element(&copy, inherited, opts);
     }
     // Доля ширины — от СОДЕРЖАЩЕГО БЛОКА (§10.2), а каркас пробы
@@ -221,8 +222,7 @@ pub(super) fn build_band_kid(
     let multicol = crate::layout::multicol::spanner::multicol_container(&copy.style.used());
     if float && !table && !replaced && !vertical && !own_vertical && !list_item && !multicol {
         // Флоат — блочная коробка (§9.7) каким бы ни был тег.
-        // Таблица — своей веткой `element` ниже: каркас блока её
-        // не соберёт.
+        // A table takes the `element` branch below: this frame cannot build it.
         super::float_box::float_box(&copy, node, cb, inherited, opts)
     } else {
         // Общий путь отрисовки узла — тот же, что в потоке:
