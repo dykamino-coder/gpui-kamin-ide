@@ -157,34 +157,17 @@ impl RootView {
                 // Открытие файла ГАРАНТИРУЕТ видимую file-панель в режиме
                 // Files (запрос юзера): панель включить, Web → Files
                 self.reveal_file_panel();
-                host_link::request_read_file(self.tx.clone(), path, None);
+                self.open_owned(path, None);
             }
             ShellEvent::Ed(EdEvent::OpenFileAt(path, line)) => {
                 self.reveal_file_panel();
-                host_link::request_read_file(self.tx.clone(), path, Some((line, 1)));
+                self.open_owned(path, Some((line, 1)));
             }
             ShellEvent::Ed(EdEvent::OpenTextLocation(path, line, column)) => {
                 self.reveal_file_panel();
-                host_link::request_read_file(self.tx.clone(), path, Some((line, column)));
+                self.open_owned(path, Some((line, column)));
             }
-            ShellEvent::Ed(EdEvent::FileOpened(path, document, target)) => {
-                // Успешное чтение снимает прежнюю карточку ошибки
-                if document.base.is_some() || !document.text.is_empty() {
-                    self.ed.editor_errors.remove(&path);
-                }
-                // Уже открыт → просто активировать таб (как оригинал);
-                // иначе создать в render (нужен window). target = строка
-                // из поиска → goto в render (scroll-to-line).
-                if let Some((line, column)) = target {
-                    self.ed.pending_goto = Some((path.clone(), line, column));
-                }
-                if let Some(i) = self.ed.editor_tabs.iter().position(|t| t.path == path) {
-                    self.ed.editor_active = i;
-                    self.ed.tabs_reveal_active = true;
-                } else {
-                    self.ed.pending_editor = Some((path, document));
-                }
-            }
+            ShellEvent::Ed(EdEvent::FileOpened(id, doc)) => self.ed.owners.complete(id, Ok(doc)),
             ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow) => {
                 self.ed.file_tabs_overflow_open = self.toggles_open("file_tabs_overflow");
             }

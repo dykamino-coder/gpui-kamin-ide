@@ -163,6 +163,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::UninstallExtension(..) => "host/Cz/UninstallExtension",
         CzEvent::UpdateAvailable(..) => "host/Cz/UpdateAvailable",
         CzEvent::UpdateInstallFailed(..) => "host/Cz/UpdateInstallFailed",
+        CzEvent::UpdateReady(..) => "host/Cz/UpdateReady",
         CzEvent::UpdateProgress(..) => "host/Cz/UpdateProgress",
     }
 }

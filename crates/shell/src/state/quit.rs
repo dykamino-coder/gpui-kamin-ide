@@ -68,7 +68,6 @@ fn save_warning() -> Modal {
     }
 }
 
-/// Правки редактора живут только в памяти: штатный выход их не сохраняет.
 fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
     let first = crate::file_names::basename_of(paths.first()?);
     let body = match paths.len() {
@@ -82,7 +81,7 @@ fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
         body: body.into(),
         confirm_label: "Discard and quit".into(),
         cancel_label: Some("Keep editing".into()),
-        action: ModalAction::DiscardAndQuit,
+        action: ModalAction::DiscardAndQuit(Default::default()),
         ..save_warning()
     })
 }
@@ -119,6 +118,17 @@ impl RootView {
         });
     }
 
+    fn abort_update(&mut self) -> bool {
+        if self.ed.owners.installer.take().is_none() {
+            return false;
+        }
+        let message =
+            "Your session changed or could not be saved. Review your files and retry the update.";
+        let event = crate::events::CzEvent::UpdateInstallFailed(message.into());
+        let _ = self.tx.try_send(ShellEvent::Cz(event));
+        true
+    }
+
     fn quit_session(&self) -> Option<&str> {
         self.sessions.as_ref()?.active_session_id.as_deref()
     }
@@ -131,8 +141,8 @@ impl RootView {
             *waiting |= handoff;
             return;
         }
-        // Преемник или инсталлер уже запущен и ждёт: спрашивать поздно.
-        if !handoff && let Some(warning) = unsaved_warning(&self.unsaved_files()) {
+        if let Some(mut warning) = unsaved_warning(&self.unsaved_files()) {
+            warning.action = ModalAction::DiscardAndQuit(self.dirty_revisions().into());
             let _ = self.tx.try_send(ShellEvent::OpenModal(warning));
             return;
         }
@@ -140,6 +150,9 @@ impl RootView {
     }
 
     pub(crate) fn save_and_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
+        self.checkpoint(cx);
+        let journal = self.ed.owners.journal.flush();
+        let checkpoint = self.ed.owners.generation;
         self.saving_for_quit = Some(handoff);
         let active = self.quit_session().map(str::to_owned);
         let layout = self.layout.clone();
@@ -155,26 +168,40 @@ impl RootView {
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            let local = crate::layout_store::flush_before(deadline).await;
+            let local = crate::layout_store::flush_before(deadline).await
+                && smol::future::or(async { journal.recv().await.unwrap_or(false) }, async {
+                    smol::Timer::at(deadline).await;
+                    false
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 let handoff = this.saving_for_quit.take().unwrap_or_default();
                 let current = host_link::current_link().map(|(generation, _)| generation);
+                if !this.unsaved_files().is_empty() || checkpoint != this.ed.owners.generation {
+                    if !this.abort_update() {
+                        this.request_quit(false, cx);
+                    }
+                    return;
+                }
                 if saved
                     && local
                     && current == generation
                     && active.as_deref() == this.quit_session()
                     && layout == this.layout
                 {
-                    this.finish_quit(cx);
+                    if let Some(path) = this.ed.owners.installer.take() {
+                        this.ed.owners.launching = true;
+                        crate::updater::launch(path, this.tx.clone());
+                        cx.notify();
+                    } else {
+                        this.finish_quit(cx);
+                    }
                     return;
                 }
                 crate::web::startup_log(format!(
                     "[quit] save not confirmed, host={saved} layout={local} handoff={handoff}"
                 ));
-                // Уже запущенный инсталлер или преемник ждёт выхода процесса.
-                if handoff {
-                    this.finish_quit(cx);
-                } else if this.modal.is_none() {
+                if !this.abort_update() && this.modal.is_none() {
                     let _ = this.tx.try_send(ShellEvent::OpenModal(save_warning()));
                 }
             });
@@ -193,7 +220,7 @@ impl RootView {
         cx.notify();
         cx.spawn(async move |this, cx| {
             smol::Timer::after(QUIT_FRAME_WAIT).await;
-            let unframed = this.update(cx, |this, _| std::mem::take(&mut this.pending_quit));
+            let unframed = this.update(cx, |this, cx| this.allow_removal(cx));
             if unframed.unwrap_or(false) {
                 // Главное окно — то, чей корень `Root`; у тостов корень свой.
                 cx.update(|cx| {
