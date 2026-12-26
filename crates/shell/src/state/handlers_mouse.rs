@@ -2,13 +2,13 @@
 
 use crate::state::drag::move_item;
 use crate::state::model::RootView;
-use gpui::{Context, MouseMoveEvent, MouseUpEvent, Window};
+use gpui::{Context, MouseMoveEvent, MouseUpEvent};
 use kamin_metrics as m;
 
 impl RootView {
     /// Мышь окна: драг сплиттеров, плиток и чипов.
     // Драг сплиттеров: движение/отпускание ловим на корне
-    pub(crate) fn bind_mouse<E>(&self, root: E, _window: &mut Window, cx: &mut Context<Self>) -> E
+    pub(crate) fn bind_mouse<E>(&self, root: E, cx: &mut Context<Self>) -> E
     where
         E: gpui::InteractiveElement,
     {

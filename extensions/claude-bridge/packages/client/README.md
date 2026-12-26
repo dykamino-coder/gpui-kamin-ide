@@ -395,7 +395,8 @@ rows only the model reads are left out, and the steps of each turn fold into one
 how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
 A call that ended without a result says why in words for the person (`ToolResult.unfinished`).
 A question or a plan answered after its call had ended is `answeredLater`: its answer is a later message,
-so draw no result for it.
+so draw no result for it. `askedCall` finds the one question or plan of a burst, `askedRow` gives its
+name and what the person decided in a few words.
 
 ```ts
 import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'

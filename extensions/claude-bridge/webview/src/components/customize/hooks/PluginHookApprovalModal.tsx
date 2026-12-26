@@ -180,7 +180,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                     type="checkbox"
                     checked={selected.has(h.hash)}
                     disabled={saving || !reviewable}
-                    onChange={(e: any) => { toggle(h.hash, e.target.checked) }}
+                    onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}
                     style="grid-column:1;grid-row:1;margin:3px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--accent-action)"
                   />
                   <label

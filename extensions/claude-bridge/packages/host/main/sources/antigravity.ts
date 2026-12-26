@@ -8,11 +8,9 @@ import { readJsonObject } from '../json-settings'
 import { agentFrom, agentName, asksForSettings, connectorFrom, intoClaudeForm, pluginManifest, pluginNotes, ruleFrom } from './antigravity-form'
 import { findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, pages, written, type Place } from './files'
-import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { failures, field, held, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
 import { findPlugins } from './plugins'
-
-type Failed = (file: string, error: unknown) => void
 
 export const antigravityFolders = (): SourceFolder[] => {
   const { config, app, shared } = antigravityHome()
@@ -61,14 +59,14 @@ async function declarations(context: Context, failed: Failed): Promise<Found[]> 
   const add = async (file: string, make: (text: string) => Found) => {
     try { found.push(make(await fs.promises.readFile(file, 'utf8'))) } catch (error) { failed(file, error) }
   }
-  for (const { about } of await entries('agent', theirs.agents, own.agents)) {
+  for (const { about } of await entries('agent', theirs.agents, own.agents, failed)) {
     const file = about.find((one) => fs.existsSync(one))
     if (file) await add(file, (text) => {
       const { name = '', ...agent } = agentFrom(text, agentName(file))
       return written(context, { kind: 'agent', id: name, name, to: path.join(own.agents, `${name.replace(/[^\p{L}\p{N}._-]+/gu, '-')}.md`), ...agent })
     })
   }
-  for (const { id, from, to } of await pages('rule', theirs.rules, own.rules))
+  for (const { id, from, to } of await pages('rule', theirs.rules, own.rules, failed))
     await add(from, (text) => written(context, { kind: 'rule', id, name: id.replace(/\.md$/i, ''), to, ...ruleFrom(text) }))
   return found
 }
@@ -80,15 +78,15 @@ async function pluginLists(choices: Json, failed: Failed): Promise<{ installed: 
   const { plugins: folder } = antigravityHome()
   const plugins: Json = {}
   const enabledPlugins: Json = {}
-  for (const entry of await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+  for (const entry of await held(fs.promises.readdir(folder, { withFileTypes: true }), folder, failed)) {
     const installPath = path.join(folder, entry.name)
-    if (!fs.statSync(installPath, { throwIfNoEntry: false })?.isDirectory()) continue
     try {
+      if (!fs.statSync(installPath, { throwIfNoEntry: false })?.isDirectory()) continue
       const { version } = pluginManifest(installPath)
       const id = `${entry.name}@${MARKETPLACE}`
-      put(plugins, id, [{ scope: 'user', installPath, ...(version ? { version } : {}) }])
       const chosen = objectOf(field(choices, entry.name)).enabled
       put(enabledPlugins, id, typeof chosen === 'boolean' ? chosen : !asksForSettings(installPath))
+      put(plugins, id, [{ scope: 'user', installPath, ...(version ? { version } : {}) }])
     } catch (error) { failed(installPath, error) }
   }
   return { installed: { version: 2, plugins }, enabledPlugins }
@@ -106,19 +104,15 @@ function whatStays(settings: Json): string[] {
 
 export async function findInAntigravity(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable']; stays: string[] }> {
   const home = antigravityHome()
-  const unreadable: SourceList['unreadable'] = []
-  const failed: Failed = (file, error) => { unreadable.push({ file, error: error instanceof Error ? error.message : String(error) }) }
-  const read = (file: string): Json => {
-    try { return readJsonObject(file) } catch (error) { failed(file, error); return {} }
-  }
-  const stays = whatStays(read(home.settings))
+  const { unreadable, failed, read } = failures()
+  const stays = whatStays(read(home.settings, readJsonObject))
 
   const mcpServers: Json = {}
   const mcpOAuth: Json = {}
   const notes = new Map<string, string[]>()
   // The older place first: a connector that is in both is taken from the newer one.
   for (const file of [...home.connectors].reverse()) {
-    for (const [name, server] of Object.entries(objectOf(read(file).mcpServers))) {
+    for (const [name, server] of Object.entries(objectOf(read(file, readJsonObject).mcpServers))) {
       if (!isObject(server)) continue
       const connector = connectorFrom(name, server)
       put(mcpServers, name, connector.entry)
@@ -127,12 +121,12 @@ export async function findInAntigravity(context: Context): Promise<{ found: Foun
     }
   }
 
-  const { installed, enabledPlugins } = await pluginLists(objectOf(read(home.choices).plugins), failed)
+  const { installed, enabledPlugins } = await pluginLists(objectOf(read(home.choices, readJsonObject).plugins), failed)
   if (Object.keys(enabledPlugins).length) stays.push('what the plugins saved for themselves')
   const own = bridgeHome()
   const files = [
-    ...await fromFolders(home.skills, (folder) => entries('skill', folder, own.skills), stays),
-    ...await fromFolders(home.workflows, (folder) => pages('command', folder, own.commands), stays),
+    ...await fromFolders(home.skills, (folder) => entries('skill', folder, own.skills, failed), stays),
+    ...await fromFolders(home.workflows, (folder) => pages('command', folder, own.commands, failed), stays),
     ...instructions(),
   ]
   return {
@@ -140,7 +134,7 @@ export async function findInAntigravity(context: Context): Promise<{ found: Foun
       ...await findPlugins(context, {
         root: home.root, settings: { enabledPlugins }, credentials: {}, marketplaces: {}, installed,
         form: { manifest: pluginManifest, notes: pluginNotes, change: intoClaudeForm },
-      }),
+      }, failed),
       ...await findFiles(context, files, failed),
       ...await declarations(context, failed),
       ...findConnectors(context, { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes }),

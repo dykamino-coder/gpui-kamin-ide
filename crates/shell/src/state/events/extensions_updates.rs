@@ -14,7 +14,6 @@ use crate::root::{RootView, system_theme};
 impl RootView {
     /// Расширения и самообновление: список и статусы расширений.
     pub(crate) fn apply_extensions_updates(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::Cz(CzEvent::ExtensionsLoaded(list)) => {
                 // Иконки тянем по одной на id, как `iconCache` оригинала

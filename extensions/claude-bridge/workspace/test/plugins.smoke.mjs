@@ -48,8 +48,8 @@ test('local marketplace installs dependencies and refreshes without replacing an
       assertion: 'Directory registration updates on request and in a filtered sweep, notifies the page and detaches without deleting its files',
     },
     retry: {
-      ids: ['api:retryPluginSource', 'invoke:plugins:retry-plugin-source', 'api:refreshPluginSource', 'invoke:plugins:refresh-plugin-source'],
-      assertion: 'Retry resolves an existing inline source, update reports no Git checkout and neither operation deletes the command',
+      ids: ['api:retryPluginSource', 'invoke:plugins:retry-plugin-source'],
+      assertion: 'Retry resolves an existing inline source, says no of a plugin the marketplace does not list, and leaves the command',
     },
     browse: {
       ids: ['api:listMarketplaces', 'invoke:plugins:list-marketplaces', 'api:browseMarketplace', 'invoke:plugins:browse-marketplace',
@@ -75,8 +75,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
       assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id, and a skill sent as a folder keeps its files. A download from Git tells how far it is',
     },
     refresh: {
-      ids: ['api:setPluginEnabled', 'invoke:plugins:set-enabled', 'api:syncPluginCache', 'invoke:plugins:sync-cache',
-        'api:uninstallPlugin', 'invoke:plugins:uninstall'],
+      ids: ['api:setPluginEnabled', 'invoke:plugins:set-enabled', 'api:uninstallPlugin', 'invoke:plugins:uninstall'],
       assertion: 'Dependency guards hold, refresh preserves disabled state and previous bytes, uninstall leaves source intact',
     },
   })
@@ -141,8 +140,6 @@ test('local marketplace installs dependencies and refreshes without replacing an
     const missing = await call('retryPluginSource', 'missing', 'fixture')
     assert.equal(missing.ok, false)
     assert.equal((await call('retryPluginSource', 'sample', 'fixture')).ok, true)
-    const update = await call('refreshPluginSource', 'sample', 'fixture')
-    assert.equal(update.skipped, 'no-git')
     assert.equal(await text(source), 'Sample command')
   })
   await evidence.prove('browse', async () => {
@@ -227,7 +224,8 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.equal((await call('setPluginEnabled', 'base@fixture', false)).ok, false)
     assert.equal((await call('setPluginEnabled', id, false)).ok, true)
     await writeFile(path.join(source, 'commands/demo.md'), 'Second copy')
-    const { cacheDir } = await call('syncPluginCache', 'sample', 'fixture')
+    assert.equal((await call('updateExtension', `plugin/${id}`)).item.enabled, false)
+    const cacheDir = (await call('listInstalledPlugins')).find(p => p.name === 'sample').installPath
     assert.equal(await text(previous), 'Sample command')
     assert.equal(await text(cacheDir), 'Second copy')
     assert.equal((await call('listInstalledPlugins')).find(p => p.name === 'sample').enabled, false)

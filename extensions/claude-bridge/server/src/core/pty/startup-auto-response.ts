@@ -1,4 +1,4 @@
-// Стартовые подсказки: ограниченный слушатель и одна запись, принадлежащие PTY.
+// Prompts at the start: a limited listener and one write, both owned by the PTY.
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
 import { registerPtyWork } from './pty-work'
@@ -16,7 +16,7 @@ export function startupAutoResponse(session: PtySession, write: () => void): voi
     if (disposed) return
     if (session.pty !== pty || session.state !== 'running') return stop()
     accumulated += data
-    // Проверяем итоговый prompt до очистки найденной стартовой подсказки.
+    // The final prompt is checked before the startup prompt that was found is cleared.
     if (accumulated.includes('\n> ') || accumulated.includes('\n❯ ')) return stop()
     if (
       response === undefined &&

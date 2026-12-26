@@ -1,7 +1,6 @@
 // Transport abstraction shared by the Node kamin-host processes. The native
 // Rust/GPUI shell talks to the kamin-host parent over stdio; that parent forks
-// the extension-host child over Node IPC (`process.send`). `parentPort` remains
-// as compatibility for the retired utility-process launcher.
+// the extension-host child over Node IPC (`process.send`).
 import { isRpcFrame, type RpcFrame } from "./protocol.js"
 
 export interface MessagePortLike {
@@ -11,21 +10,9 @@ export interface MessagePortLike {
   onFrame(fn: (frame: RpcFrame) => void): void
 }
 
-/** Legacy utility-process parent-port surface, typed without importing an
- * Electron runtime dependency. */
-interface ParentPortLike {
-  postMessage(message: unknown): void
-  on(event: "message", listener: (e: { data: unknown }) => void): void
-}
-
-function getParentPort(): ParentPortLike | null {
-  const candidate = (process as unknown as { parentPort?: ParentPortLike }).parentPort
-  return candidate ?? null
-}
-
 export function openChildPort(): MessagePortLike {
-  // The Rust shell spawns the kamin-host parent as plain `node.exe`, which gets
-  // neither `parentPort` nor `process.send`. It signals stdio explicitly via
+  // The Rust shell spawns the kamin-host parent as a plain program, which gets no
+  // `process.send`. It signals stdio explicitly via
   // env. Frames are newline-delimited JSON
   // on stdin/stdout; the reader skips any non-frame line, so interleaved
   // log output on stdout is tolerated.
@@ -53,15 +40,6 @@ export function openChildPort(): MessagePortLike {
     }
   }
 
-  const parentPort = getParentPort()
-  if (parentPort) {
-    return {
-      post: (frame) => { parentPort.postMessage(frame) },
-      onFrame: (fn) => {
-        parentPort.on("message", (e) => { if (isRpcFrame(e.data)) fn(e.data) })
-      },
-    }
-  }
   if (typeof process.send === "function") {
     return {
       // Обратный вызов обязателен. Без него отказ канала IPC всплывает

@@ -71,7 +71,8 @@ describe('outbound TLS policy', () => {
     vi.stubEnv('BRIDGE_TLS_VERIFY', mode)
     createOutboundDispatcher(corporate)
     createOutboundDispatcher(corporate, 'https://proxy.example:8443')
-    const options = { rejectUnauthorized: mode === '1', ca: trustedRoots(corporate) }
+    const { secureContext } = outboundTlsOptions(corporate)
+    const options = { rejectUnauthorized: mode === '1', ca: trustedRoots(corporate), secureContext }
     expect(EnvHttpProxyAgent).toHaveBeenCalledWith({
       connect: options,
       requestTls: options,
@@ -87,6 +88,14 @@ describe('outbound TLS policy', () => {
     expect(setGlobalDispatcher).toHaveBeenCalled()
     expect(https.globalAgent.options).toMatchObject(options)
     expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined()
+  })
+
+  it('parses the roots once for all connections, and again when they change', () => {
+    const { secureContext } = outboundTlsOptions(corporate)
+    expect(secureContext).toBeDefined()
+    expect(outboundTlsOptions(corporate).secureContext).toBe(secureContext)
+    fs.writeFileSync(corporate, tls.rootCertificates[4]!)
+    expect(outboundTlsOptions(corporate).secureContext).not.toBe(secureContext)
   })
 
   it('logs one unfiltered warning at startup when verification is off', () => {

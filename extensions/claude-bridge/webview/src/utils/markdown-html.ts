@@ -1,8 +1,8 @@
 // The HTML of each Markdown construct in the chat and the skill viewers.
 // Everything that comes from the text is escaped here: the result goes into
 // innerHTML, and the model may only be echoing what somebody else wrote.
-import hljs from 'highlight.js/lib/common'
 import type { Tokens } from 'marked'
+import { highlightCode } from './code-languages'
 
 export function escapeHtml(s: string): string {
   return s
@@ -36,9 +36,8 @@ const COPY_BUTTON =
 /** Only a named language is highlighted: an unlabelled block is often a log,
  *  and trying every grammar on it can block scrolling for a frame. */
 function highlighted(code: string, lang: string): string {
-  if (!lang || !hljs.getLanguage(lang)) return escapeHtml(code)
   try {
-    return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value
+    return highlightCode(code, lang) ?? escapeHtml(code)
   } catch {
     return escapeHtml(code)
   }

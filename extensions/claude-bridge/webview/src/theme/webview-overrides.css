@@ -8,8 +8,8 @@ html,
 body,
 #app,
 #root {
-  /* Match the file EDITOR surface (user: "цвет по аналогии с редактором файла
-     или терминала") — the host frame is a rounded borderless card around this. */
+  /* Match the surface of the file EDITOR: the host frame is a rounded
+     borderless card around this. */
   background: var(--vscode-editor-background, var(--vscode-sideBar-background, transparent)) !important;
 }
 

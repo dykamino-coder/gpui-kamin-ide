@@ -1,3 +1,5 @@
+import type { GitPlace } from './extension-item.js'
+
 export interface PluginContentCounts {
   commands: number
   agents: number
@@ -9,6 +11,27 @@ export interface PluginContentCounts {
   subPluginTotal?: number
   subPluginInstalled?: number
   nestedMarketplaceName?: string
+}
+
+/** An installed plugin with what it holds and needs, as a person reads it (`plugins:list-installed`). */
+export interface InstalledPluginInfo {
+  name: string
+  marketplace: string
+  /** Of its marketplace (MarketplaceInfo.address); empty when it is not known. */
+  marketplaceAddress: string
+  /** Not switched off by the person. */
+  enabled: boolean
+  version: string
+  scope: string
+  installPath: string
+  installedAt: string
+  description: string
+  /** Its files are on this computer. */
+  isCached: boolean
+  counts: PluginContentCounts
+  /** A plugin of no marketplace that was downloaded. */
+  repository?: GitPlace & { commit: string }
+  dependencies: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }>
 }
 
 export interface PluginContentItem { name: string; description?: string }

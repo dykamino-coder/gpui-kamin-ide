@@ -1,5 +1,5 @@
-// Владелец диалога сообщает состояние конкретного вызова через async-контекст.
-// Несколько одновременных диалогов держат билет до ответа на последний.
+// The owner of a dialog tells the state of its call through the async context.
+// Several dialogs at once hold the ticket until the last one is answered.
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 export type HumanWait = (waiting: boolean) => void

@@ -87,8 +87,8 @@ export function registerSessionHistoryIpc(ctx: Pick<SessionsIpcContext, 'getTabM
     tm()?.getConnection(tabId)?.selectSubagent(agentId)
   })
 
-  // Применения тула для инлайн-просмотра в панели Tools (панельный стор —
-  // только plan/todo-срез, полные записи живут в кэше хоста).
+  // The uses of a tool, shown inside the Tools panel. The panel's store keeps
+  // only plans and todos; the full records are in the host's cache.
   ipcMain.handle('toolusage:entries', (_event: IpcMainInvokeEvent, tabId: string, toolName: string) => {
     const conn = tm()?.getConnection(tabId)
     return conn && typeof toolName === 'string' ? conn.toolUsageHistory(toolName) : []

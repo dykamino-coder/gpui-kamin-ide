@@ -1,5 +1,5 @@
 // Auto-focus the prompt textarea once per tab as soon as it's ready.
-// Extracted from InputBar.tsx (Sprint 5 / Stage E1).
+
 //
 // Triggers on tab creation (new tab + ready) and tab activation (switch +
 // ready). Tab remembers its auto-focused state — if user clicks xterm we

@@ -26,8 +26,14 @@
 }
 
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Left info panel */
@@ -118,10 +124,9 @@
 .input {
   padding: 8px 12px;
   font-size: 14px;
-  font-family: var(--font-sans);
   color: var(--text-primary);
   background: var(--bg-tertiary);
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   outline: none;
   transition: var(--transition-fast);
@@ -136,7 +141,6 @@
   padding: 10px 20px;
   font-size: 14px;
   font-weight: 600;
-  font-family: var(--font-sans);
   color: #fff;
   background: var(--accent-coral);
   border: none;

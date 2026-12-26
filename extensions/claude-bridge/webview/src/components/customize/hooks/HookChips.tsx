@@ -1,7 +1,5 @@
 // Atomic chip primitives + the host-resolution helper used across the Hooks
-// tab (active hook detail, library card, log row). Extracted from
-// `HooksPanel.tsx` (Sprint 2 / Stage C, C10) — these were 6 tiny components
-// jammed at the bottom of the 658-LOC monolith.
+// tab (active hook detail, library card, log row).
 
 import type { JSX } from 'preact'
 
@@ -92,7 +90,7 @@ export function CategoryChip({ category }: { category: string }): JSX.Element {
 /** Resolve which host badge to display next to a hook in the Active / Library
  *  panes. Honours an explicit `host` field, otherwise falls back to type-based
  *  defaults (prompt/agent → server, http → http, command → auto). */
-export function resolveDisplayHost(event: string, matcher: string | undefined, h: HookHandlerLike): 'local' | 'server' | 'http' | 'auto' {
+export function resolveDisplayHost(h: HookHandlerLike): 'local' | 'server' | 'http' | 'auto' {
   if (h.host === 'local' || h.host === 'server' || h.host === 'http') return h.host
   if (h.type === 'prompt' || h.type === 'agent') return 'server'
   if (h.type === 'http') return 'http'

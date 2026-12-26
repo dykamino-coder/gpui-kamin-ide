@@ -1,5 +1,15 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.7 / Bridge 6.3.284 delivery — 2026-12-26
+
+Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.7). It ships [#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: the rest of [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- New: [INC-2026-0230](runtime-issues/INC-2026-0230.md), a short loss of the connection loses the reader's place. The fix is in [#2325](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2325), together with "No messages yet" at the first opening of a disconnected chat.
+- New: [INC-2026-0231](runtime-issues/INC-2026-0231.md), after `/branch` the original chat opens as its branch.
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
 ## KaminIDE 1.1.6 / Bridge 6.3.283 delivery — 2026-12-26
 
 Release commit `1d029be15`, published in [kaminide-v1.1.6](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.6). It ships [#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292), which joins [#2281](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2281), [#2282](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2282), [#2283](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2283), [#2287](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2287), [#2290](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2290), [#2291](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2291) and [#1149](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1149). The candidate started eight times of eight with its chat loaded.

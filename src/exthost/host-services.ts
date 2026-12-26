@@ -221,23 +221,6 @@ export interface EditorHost {
   setSelections(uri: string, selections: readonly HostSelection[]): void
 }
 
-/** One variable mutation. `type` is vscode.EnvironmentVariableMutatorType
- *  (Replace 1 / Append 2 / Prepend 3). */
-export interface EnvVarMutationDto { type: number; value: string }
-/** An extension's whole `environmentVariableCollection` as the child holds it. */
-export interface EnvCollectionSnapshot { persistent: boolean; description?: string; vars: Record<string, EnvVarMutationDto> }
-
-/** Backs `vscode.ExtensionContext.environmentVariableCollection` (#11). The
- *  collection lives in the child (vscode's get/forEach are synchronous); the
- *  child pushes a full snapshot to the parent on every change, where it is
- *  applied to integrated-terminal spawns and the persistent part is saved. */
-export interface EnvHost {
-  sync(extId: string, snapshot: EnvCollectionSnapshot): void
-  /** Drop an extension's session contribution on disable/unload. Persistent
-   *  mutations survive on disk and reapply next boot (VS Code parity). */
-  drop(extId: string): void
-}
-
 /** Workspace-facing host surface backing `vscode.workspace`. */
 export interface WorkspaceHost {
   /** The single open folder's absolute path, or null. Read live on each

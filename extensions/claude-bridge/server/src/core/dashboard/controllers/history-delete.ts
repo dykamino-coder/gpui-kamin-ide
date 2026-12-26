@@ -17,11 +17,10 @@ export function registerHistoryDeleteRoutes(api: Hono): void {
   // DELETE /api/dashboard/requests/filter -- delete by filter. A per-user token
   // may only clear its OWN userName; admin may target anyone.
   api.delete('/api/dashboard/requests/filter', async (c) => {
-    // Здесь и была потеря данных: фильтр «пользователь + ошибки» сужал только
-    // устаревшую таблицу, а затем стирал ВСЕ события и метрики пользователя.
-    // Записи телеметрии статус отдельным полем не хранят, поэтому такой фильтр
-    // отвергается — молча проигнорированный фильтр в запросе на УДАЛЕНИЕ и
-    // есть потеря данных (INC-2026-0016).
+    // The filter "user + errors" once narrowed only the old table, and then ALL
+    // events and metrics of the user were deleted. Telemetry records have no
+    // field for the status, so such a filter is refused: a filter that is
+    // silently ignored in a request to DELETE loses data (INC-2026-0016).
     const parsed = parseDeleteFilter({
       userName: c.req.query('userName'),
       status: c.req.query('status'),
@@ -33,7 +32,7 @@ export function registerHistoryDeleteRoutes(api: Hono): void {
     if (denied) return denied
     const legacy = await deleteUserRequests(userName)
     const telemetry = await clearTelemetryForUser(userName)
-    // Счёт описывает то, что действительно удалено, по каждому набору.
+    // The count says what was really deleted, for each data set.
     return c.json({ ok: true, deleted: legacy + telemetry.events, ...telemetry, legacy })
   })
 }

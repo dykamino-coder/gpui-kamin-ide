@@ -188,7 +188,7 @@ export class WorkspacePresentation {
       const held = this.submissions.get(tabId, id)
       const receipt = held?.receipt
       if (!held || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue
-      // Это сброс отображаемой очереди, не подтверждение отмены доставки CLI.
+      // This clears the queue that is shown; it does not confirm that the CLI cancelled a delivery.
       receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true }
       this.journal.changed(held)
     }

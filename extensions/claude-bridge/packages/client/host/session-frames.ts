@@ -108,15 +108,15 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
     }
 
     case 'session:model-changed':
-      // Горячая смена модели (/model в живой PTY): sessionId прежний, реплей
-      // и JSONL-кэш НЕ трогаем — обновляем только UI-плашки.
+      // The model changed in the running PTY (/model): the session is the same,
+      // so the replay and the journal cache stay and only the labels change.
       emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
-        // PTY не перезапускался — консоль чистить нечего. Признак несёт
-        // сервер; его отсутствие (сервер старого образца) читается как
-        // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
+        // The PTY was not restarted, so the console is not cleared. The server
+        // says so; an older server does not, and that reads as a real restart
+        // (INC-2026-0053).
         inPlace: msg.inPlace === true,
       })
       ctx.notifySessionInfo(msg.effort, msg.model)

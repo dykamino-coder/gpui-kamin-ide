@@ -29,12 +29,16 @@ pub(super) fn changed(last: &mut Option<String>, next: String) -> Option<String>
     Some(next)
 }
 
+/// The system counts CPU time in steps of one timer tick, so a single step says
+/// only that the process is alive.
+const CPU_TICK_MS: u64 = 16;
+
 pub(super) fn line(
     cpu_ms: Option<u64>,
     frames: &[(String, u64)],
     ticks: &[(String, u64)],
 ) -> Option<String> {
-    if cpu_ms.unwrap_or(0) == 0 && frames.is_empty() && ticks.is_empty() {
+    if cpu_ms.unwrap_or(0) <= CPU_TICK_MS && frames.is_empty() && ticks.is_empty() {
         return None;
     }
     Some(format!(
@@ -57,6 +61,8 @@ mod tests {
     #[test]
     fn zero_summary_is_suppressed_and_names_cannot_split_records() {
         assert!(line(Some(0), &[], &[]).is_none());
+        assert!(line(Some(16), &[], &[]).is_none());
+        assert!(line(Some(31), &[], &[]).is_some());
         let record = line(None, &[("view\nname".into(), 1)], &[]).unwrap();
         assert!(!record.contains('\n'));
         assert!(record.contains("view\\nname"));

@@ -41,10 +41,10 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
   return (
     <div class="entry-text cli-xml-content">
       {cmdName && (
-        // flex-shrink:0 + nowrap на ИМЕНИ: без них длинные аргументы забирали
-        // всю ширину строки, и `/goal` схлопывался в вертикальный столбик из
-        // букв (жалоба юзера). Аргументы — отдельным блоком под именем: они
-        // бывают в абзац длиной, в одну строку с именем не помещаются.
+        // flex-shrink:0 + nowrap on the NAME: long arguments took the whole
+        // line, and `/goal` shrank to a column of single letters. The
+        // arguments are a block of their own below the name: they can be a
+        // paragraph long and do not fit on one line with it.
         <div style="margin-bottom:4px">
           <span style="color:var(--accent-green);font-family:'Cascadia Code','Fira Code',monospace;font-weight:600;white-space:nowrap;flex-shrink:0">
             {cmdName}
@@ -57,9 +57,9 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
         </div>
       )}
       {shell && <pre style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">! {shell}</pre>}
-      {/* Вывод команды дублирует аргументы (`/goal <текст>` → «Goal set: <тот
-          же текст>») — печатаем только НЕ-дублирующую часть, иначе один и тот
-          же абзац стоял в пузыре дважды. */}
+      {/* The command's output repeats its arguments (`/goal <text>` → "Goal
+          set: <the same text>"), so only the rest is shown: the paragraph would
+          stand in the bubble twice. */}
       {stdout && !(cmdArgs && stdout.includes(cmdArgs.trim()) && cmdArgs.trim().length > 24) && (
         <div style="color:var(--text-secondary);font-size:var(--fs-sm);padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere">
           {stdout.replace(/\x1b\[[0-9;]*m/g, '')}

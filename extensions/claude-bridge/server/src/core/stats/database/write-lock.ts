@@ -1,26 +1,24 @@
 import { warnLog } from '../../logging'
-// Единственный писатель статистической DuckDB.
+// The only writer of the statistics DuckDB.
 //
-// Зачем. DuckDB роняет ВЕСЬ процесс, если у транзакции не удался COMMIT и
-// откат наткнулся на индекс: `duckdb::FatalException` в `RevertCommit` →
-// `terminate called`, Node это не перехватывает. Ровно так упал сервер
-// 6.3.131: два воркера сборщика JSONL писали в `jsonl_events` с разных
-// соединений, второй COMMIT получил дубликат первичного ключа, откат упёрся в
-// тот же ключ. Единственный способ сделать это невозможным — не иметь двух
-// одновременных пишущих транзакций. Чтение остаётся параллельным — MVCC.
+// DuckDB ends the WHOLE process when a transaction fails to COMMIT and its rollback
+// runs into the index: `duckdb::FatalException` in `RevertCommit` → `terminate
+// called`, which Node cannot catch. Server 6.3.131 fell this way: two workers wrote
+// to `jsonl_events` over different connections, the second COMMIT got a duplicate
+// primary key, and the rollback hit the same key. The only way to make it impossible
+// is to never have two writing transactions at once. Reads stay parallel (MVCC).
 //
-// Владелец записи (INC-2026-0078, F06):
-//  - очередь FIFO с ОГРАНИЧЕННЫМ допуском: при переполнении новая работа
-//    сразу получает `WriteQueueFullError`, а не копит замыкания и данные;
-//  - ожидание в очереди ограничено сроком и `AbortSignal`: снятая работа
-//    не исполняется;
-//  - голова под наблюдением: дольше `headTimeoutMs` — её текущий нативный
-//    запрос прерывается (`interrupt`), работа завершается ошибкой, и только
-//    ПОСЛЕ этого ход получает следующий. Следующий писатель никогда не
-//    стартует поверх ещё работающего — «Promise.race и дальше» нарушил бы
-//    сериализацию;
-//  - повторный вход из уже владеющего контекста (AsyncLocalStorage) исполняется
-//    сразу — вложенный вызов не может заблокировать сам себя.
+// The owner of writes (INC-2026-0078, F06):
+//  - a FIFO queue with a LIMIT: when it is full, new work gets
+//    `WriteQueueFullError` at once and does not pile up closures and data;
+//  - the wait in the queue is limited by a time and an `AbortSignal`: work that was
+//    taken out does not run;
+//  - the head is watched: after `headTimeoutMs` its running native query is
+//    interrupted, the work ends with an error, and only AFTER that the next one
+//    gets its turn. The next writer never starts on top of one that still works:
+//    a `Promise.race` that goes on would break the order;
+//  - a call from inside the one that already owns the queue (AsyncLocalStorage) runs
+//    at once, so a nested call cannot block itself.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { registeredTimers } from '../../utils/registered-timers'
@@ -96,7 +94,7 @@ export function trackWriteCall(conn: Interruptible): () => void {
   }
 }
 
-/** Выполнить пишущую операцию строго после всех ранее поставленных. */
+/** Runs a write strictly after all that were queued before it. */
 export function withStatsWrite<T>(fn: () => Promise<T>, opts: WriteOptions = {}): Promise<T> {
   if (insideStatsWrite()) return fn()
   if (opts.signal?.aborted) return Promise.reject(opts.signal.reason ?? new Error('aborted'))
@@ -199,7 +197,7 @@ export function droppedStatsWrites(): number {
   return droppedWrites
 }
 
-/** Сколько писателей ждут или исполняются — для диагностики и тестов. */
+/** How many writers wait or run, for diagnostics and tests. */
 export function statsWriteDepth(): number {
   return queue.length + (head ? 1 : 0)
 }

@@ -13,7 +13,7 @@ import { awaitMcpTask, cancelMcpTask, createMcpTask, mcpTasks } from './mcp-task
 import type { ToolCall } from './mcp-tools-call'
 import { traceEnd, traceStart } from './mcp-trace'
 import { failedAfterWait } from './person-waits'
-import { McpCallInterrupted } from './session-mcp-call'
+import { McpCallInterrupted } from './mcp-call-interrupted'
 
 /** Undefined when the session cannot keep tasks: the call goes to the client as usual. */
 export async function runShellAsTask(context: McpRequestContext, call: ToolCall): Promise<Response | undefined> {

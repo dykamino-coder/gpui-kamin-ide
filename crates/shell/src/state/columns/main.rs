@@ -137,12 +137,7 @@ impl RootView {
         }
     }
 
-    pub(crate) fn welcome(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-        p: &'static Palette,
-    ) -> AnyElement {
+    pub(crate) fn welcome(&mut self, p: &'static Palette) -> AnyElement {
         {
             crate::ui::welcome::welcome(
                 env!("CARGO_PKG_VERSION"),

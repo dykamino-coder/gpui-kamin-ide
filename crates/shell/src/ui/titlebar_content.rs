@@ -8,19 +8,16 @@ use crate::ui::icon::{FA_PLUS, fa};
 use crate::ui::titlebar::TitlebarState;
 use crate::ui::titlebar_buttons::action_button;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, Window, div, img, px, svg};
+use gpui::{AnyElement, SharedString, div, img, px, svg};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// Левый кластер: логотип и переключатель сайдбара.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn left_cluster(
     p: &Palette,
     state: &TitlebarState,
-    window: &Window,
     toggle: Box<dyn Fn()>,
 ) -> AnyElement {
-    let _ = window;
     // Ширина auto: вкладки не должны смещаться при изменении сайдбара.
     div()
         .relative()
@@ -100,11 +97,9 @@ pub(crate) fn left_cluster(
 }
 
 /// Слот табов сессий: чипы, «+», спейсер-драг.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn tabs_slot(
     p: &Palette,
     state: &TitlebarState,
-    _window: &Window,
     tabs: Option<AnyElement>,
 ) -> AnyElement {
     // `.tabsSlot`: flex 1, min-w 0, padding 0 12. Внутри — `.strip` с

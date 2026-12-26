@@ -10,6 +10,7 @@ import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { EmptyState } from '../../ui/EmptyState'
 import { PanelError } from '../../ui/PanelError'
 import { HookEditor } from './HookEditor'
+import type { EditedHook } from './hook-fields'
 import { HookTestRunner } from './HookTestRunner'
 import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
@@ -52,7 +53,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   const [userHooks, setUserHooks] = useState<HooksByEvent>({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [editor, setEditor] = useState<{ event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } } | null>(null)
+  const [editor, setEditor] = useState<EditedHook | null>(null)
   const [showTest, setShowTest] = useState(false)
   const [filter, setFilter] = useState('')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)

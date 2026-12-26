@@ -57,7 +57,7 @@ const sessionsPoll = signal<PollState>({ lastSuccessAt: null, error: null })
 const fetchStatus = createPoll(
   () => api.getStatus(),
   (data) => {
-    serverStatus.value = data as any
+    serverStatus.value = data
   },
   statusPoll,
 )

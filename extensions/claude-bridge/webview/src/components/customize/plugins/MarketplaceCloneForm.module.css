@@ -14,13 +14,12 @@
 .input {
   flex: 1;
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   padding: 6px 12px;
   color: var(--text-primary);
   font-size: var(--fs-sm);
   outline: none;
-  font-family: inherit;
 }
 
 .inputNarrow {
@@ -40,7 +39,6 @@
   padding: 2px 4px;
   cursor: pointer;
   text-decoration: underline;
-  font-family: inherit;
 }
 
 .toggleAuth:hover {

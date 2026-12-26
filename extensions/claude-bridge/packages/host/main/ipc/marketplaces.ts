@@ -44,8 +44,8 @@ export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null
   })
 
   ipcMain.handle('plugins:refresh-all-marketplaces', async () => {
-    // Безусловное `{ok:true}` скрывало отказ отдельного маркетплейса за сводом
-    // (INC-2026-0041): `ok` теперь ложно, если отказал хоть один.
+    // `ok` is false when even one marketplace failed. A constant `{ok:true}`
+    // hid that failure (INC-2026-0041).
     return await refreshAllMarketplaces(getMainWindow() ?? undefined, reloadPlugins, reviewPublication)
   })
 
@@ -62,8 +62,8 @@ export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null
   // git requests at cold start. Matches CLI's at-session-start behaviour.
   const startupTimer = setTimeout(() => {
     refreshAllMarketplaces(getMainWindow() ?? undefined, reloadPlugins, reviewPublication).then(sweep => {
-      // Обычный отказ `git pull` — разрешённое обещание, до внешнего `catch`
-      // он не доходил. Стойкий след теперь остаётся и для фонового прогона.
+      // A `git pull` that fails resolves the promise, so the outer `catch` does
+      // not see it. This leaves a trace of the run in the background too.
       for (const result of sweep.results) {
         if (!result.ok) console.warn(`[marketplaces] auto-refresh failed for "${result.name}": ${result.error ?? ''}`)
       }

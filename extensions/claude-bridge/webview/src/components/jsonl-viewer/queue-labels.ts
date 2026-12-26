@@ -1,4 +1,4 @@
-// Локаль берётся из настроек страницы, как у остальных подписей webview.
+// The language comes from the page's settings, as for the other labels of the webview.
 export function queueLabels() {
   const ru = (document.documentElement.lang || navigator.language).toLowerCase().startsWith('ru')
   return ru ? {

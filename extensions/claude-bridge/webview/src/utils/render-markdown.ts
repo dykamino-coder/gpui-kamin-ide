@@ -23,9 +23,16 @@ export interface MarkdownOptions {
 const normalized = (md: string): string => md.replace(/\r\n?/g, '\n').replace(/\0/g, '\uFFFD')
 const plain = (text: string): string => `<p style="white-space:pre-wrap">${escapeHtml(text)}</p>`
 
+const linksFiles = (options: MarkdownOptions): boolean => options.workspaceLinks === true && !isBrowserHost()
+const cacheKey = (md: string, options: MarkdownOptions): string =>
+  `${linksFiles(options) ? 'chat' : options.document ? 'file' : 'text'}:${md}`
+
+/** `renderMarkdown` of this text costs nothing now. */
+export const markdownReady = (md: string, options: MarkdownOptions = {}): boolean => cacheGet(cacheKey(md, options)) !== undefined
+
 export function renderMarkdown(md: string, options: MarkdownOptions = {}): string {
-  const workspaceLinks = options.workspaceLinks === true && !isBrowserHost()
-  const key = `${workspaceLinks ? 'chat' : options.document ? 'file' : 'text'}:${md}`
+  const workspaceLinks = linksFiles(options)
+  const key = cacheKey(md, options)
   const cached = cacheGet(key)
   if (cached !== undefined) return cached
   let text = normalized(md)
@@ -59,7 +66,7 @@ export class GrowingMarkdown {
       this.done = []
       this.settled = ''
     }
-    const workspaceLinks = options.workspaceLinks === true && !isBrowserHost()
+    const workspaceLinks = linksFiles(options)
     return timedMarkdown(() => this.grow(text.slice(this.settled.length), workspaceLinks))
   }
 

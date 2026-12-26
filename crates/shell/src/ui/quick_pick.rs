@@ -49,7 +49,6 @@ pub fn quick_pick(
     // Один источник правды с Enter: те же индексы, что вернёт `enter_pick`
     let visible = st.filtered(filter);
     let active = st.active_item(filter);
-    let mut shown = 0usize;
     for (pos, i) in visible.iter().copied().enumerate() {
         list = crate::ui::qp_row::qp_row(
             list,
@@ -57,7 +56,6 @@ pub fn quick_pick(
             pos,
             i,
             (active == Some(i)).then_some(reveal),
-            &mut shown,
             req_id,
             tx,
             p,
@@ -67,7 +65,6 @@ pub fn quick_pick(
     // `filtered.length === 0` (`QuickPickModal.tsx:91`): сепараторы входят в
     // `filtered`, значит пик с сепараторами и нулём совпадений подписи НЕ
     // показывает — мы считали только не-сепараторы
-    let _ = shown;
     if visible.is_empty() {
         // `.empty`: 12/16, italic, text-muted
         list = list.child(

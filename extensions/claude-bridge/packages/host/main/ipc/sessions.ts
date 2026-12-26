@@ -121,7 +121,11 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (config.token) {
       try { persisted = loadTabsState(config.token) ?? [] } catch { persisted = null }
     }
-    return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
+    const active = tm()?.activeSwitch()
+    return {
+      config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: active?.tabId ?? null,
+      ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation } } : {}),
+    }
   })
 
   // ─── Connection (legacy) ──────

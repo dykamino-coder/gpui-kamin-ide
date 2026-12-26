@@ -1,7 +1,4 @@
-// Shared primitives for filesystem MCP tools (Read / Write / Edit / Glob /
-// Grep). Extracted from `file-system.ts` (Sprint 2 / Stage C, C6) so the
-// per-tool modules don't pull in the whole 770-LOC file just to construct
-// a result envelope.
+// Shared primitives for filesystem MCP tools (Read / Write / Edit / Glob / Grep).
 
 export type { McpResult } from '../tool-result'
 export { textResult, errorResult } from '../tool-result'
