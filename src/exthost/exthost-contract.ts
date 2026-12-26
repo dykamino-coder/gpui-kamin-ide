@@ -8,7 +8,7 @@ import type { RangeDto } from "./api/range-dto.js"
 import type { StatusBarItemState } from "./api/status-bar.js"
 import type { WebviewStore } from "./api/webview.js"
 import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
-import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
+import type { SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 
 export interface StartOptions {
   builtinDir: string
@@ -54,7 +54,6 @@ export interface StartOptions {
   /** Extension persistence backing globalState/workspaceState/secrets (B9). */
   storage: StorageHost
   /** environmentVariableCollection sink — applied to integrated-terminal spawns (#11). */
-  env: EnvHost
   /** Disk persistence of open webview panels (WebviewPanelSerializer restore). */
   webviewStore: WebviewStore
   /** Projects + Sessions store backing `require('kaminide')` (Phase 3). */

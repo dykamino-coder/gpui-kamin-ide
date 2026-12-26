@@ -2,33 +2,14 @@
 import fs from 'fs'
 import path from 'path'
 import { setImmediate as nextTurn } from 'timers/promises'
-import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
-import type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
+import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
 import { knownMarketplaces } from '../marketplace/known-store'
 import { marketplaceAddress } from '../marketplace/url-auth'
 import { countPluginContents } from '../ipc/plugins/content-scan'
 import { installedPluginRows, pluginSwitches } from './installed'
 import { findPluginManifest } from './manifest-file'
 import { readMarketplace } from './marketplace-file'
-
-export interface InstalledPluginInfo {
-  name: string
-  marketplace: string
-  marketplaceAddress: ReturnType<typeof marketplaceAddress>
-  /** Not switched off by the person. */
-  enabled: boolean
-  version: string
-  scope: string
-  installPath: string
-  installedAt: string
-  description: string
-  /** Its files are on this computer. */
-  isCached: boolean
-  counts: PluginContentCounts
-  /** A plugin of no marketplace that was downloaded. */
-  repository?: GitPlace & { commit: string }
-  dependencies: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }>
-}
+import { shownText } from './source'
 
 /** The names a manifest asks for, each a string or an object with a name. */
 const requestedNames = (dependencies: unknown): string[] =>
@@ -65,11 +46,11 @@ export async function installedPlugins(): Promise<InstalledPluginInfo[]> {
     const declared = marketplace ? declaredEntry(marketplace, name) : null
     const entry = entries[0]
     const installPath = entry?.installPath || ''
-    const manifest = installPath ? findPluginManifest(installPath)?.manifest as any : undefined
-    let description: string = manifest?.description || ''
+    const manifest = installPath ? findPluginManifest(installPath)?.manifest : undefined
+    let description = shownText(manifest?.description)
     let needs = manifest?.dependencies
     if (installPath && !description && declared) {
-      description = declared.description || ''
+      description = shownText(declared.description)
       needs ||= declared.dependencies
     }
     const isCached = !!installPath && fs.existsSync(installPath)

@@ -35,8 +35,8 @@ impl RootView {
                 gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
             });
         self.frame_focus(window, cx);
-        self.frame_overlay(window, cx);
-        self.frame_webviews(window, cx);
+        self.frame_overlay();
+        self.frame_webviews();
         crate::web::diag_views::sample_ui(
             &self.webviews_alive,
             &self.view_resolve_tries,

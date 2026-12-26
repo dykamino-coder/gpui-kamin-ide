@@ -436,7 +436,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 }
 .block-tool-result.expanded .result-body { display: block; }
 
-/* Уведомление задачи — служебная строка без карточки пользователя. */
+/* A task's notification is a service line without the user's card. */
 .task-notification { margin: 4px 0; color: var(--text-secondary); font-size: var(--fs-sm); }
 .task-notification-header {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 2px 0;

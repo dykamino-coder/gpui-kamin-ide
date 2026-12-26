@@ -7,6 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { WorkspaceSessionState } from '../src/session-state.js'
+import { WorkspaceDrafts } from '../../packages/host/draft-state.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
@@ -105,7 +106,14 @@ test('every workspace document receives recovery counts from disk and runtime fa
     label: `#${i + 1}`, createdAt: '2026-12-04T00:00:00Z',
   }))
   const store = new WorkspaceSessionState(storage, root, upstreamUrl, 'synthetic-workspace-token')
+  const conversationId = '00000000-0000-4000-8000-000000000011'
+  tabs.push(Object.assign({ ...tabs[4], id: 'resume-me', label: '#6' }, { conversationId }))
+  tabs.push({ ...tabs[4], id: 'close-me', label: '#7' })
   store.save(tabs, tabs[0].id)
+  const drafts = () => new WorkspaceDrafts(storage, root, upstreamUrl, 'synthetic-workspace-token')
+  const original = { text: 'resume after remount', attachments: [] }
+  drafts().update(tabs[4].id, 0, original)
+  drafts().update('resume-me', 0, original)
   const file = path.join(storage, 'workspace-sessions.json')
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
@@ -121,11 +129,38 @@ test('every workspace document receives recovery counts from disk and runtime fa
     socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
     const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start')
     assert.deepEqual(snapshot.args[0].map((tab: any) => tab.id), tabs.slice(0, 3).map(tab => tab.id))
-    assert.equal(snapshot.args[2].skipped, 4)
+    assert.equal(snapshot.args[2].skipped, 6)
     assert.equal(snapshot.args[2].reasons['invalid session record'], 1)
     assert.equal(snapshot.args[2].reasons['duplicate ID'], 1)
     assert.equal(snapshot.args[2].reasons['Unavailable session engine'], 1)
     assert.match(Object.keys(snapshot.args[2].reasons).join('\n'), /missing/i)
+    if (document === 1) {
+      socket.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'tab:create', args: [{ cwd: root }] }))
+      const reply = await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 1)
+      assert.equal(reply.ok, true)
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result))
+      for (const snapshotFile of [file, file + '.bak']) {
+        const ids = JSON.parse(fs.readFileSync(snapshotFile, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
+        assert.ok(ids.includes(reply.result))
+        assert.ok(ids.includes(tabs[4].id), 'skipped chat retained')
+      }
+      assert.deepEqual(drafts().get(tabs[4].id).value, original)
+      const savedIds = () => JSON.parse(fs.readFileSync(file, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
+      socket.send(JSON.stringify({ kind: 'invoke', id: 2, generation: 'recovery', channel: 'session:resume', args: [{ cwd: root, conversationId }] }))
+      const resumed = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 2)
+      assert.equal(resumed.ok, true)
+      assert.ok(!savedIds().includes('resume-me'))
+      assert.deepEqual(drafts().get(resumed.result).value, original)
+      socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [resumed.result] }))
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !savedIds().includes(resumed.result))
+      assert.ok(!savedIds().includes('resume-me'))
+      assert.ok(!savedIds().includes(tabs[3].id))
+      assert.ok(!savedIds().includes('bad-shape'))
+      socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: ['close-me'] }))
+      socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'recovery', channel: 'tab:list', args: [] }))
+      await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 3)
+      assert.ok(!savedIds().includes('close-me'))
+    }
     socket.terminate()
   }
   child.send('shutdown')
@@ -135,4 +170,23 @@ test('every workspace document receives recovery counts from disk and runtime fa
     exited.finally(() => clearTimeout(timer))
   })])
   assert.equal(code, 0)
+  fs.mkdirSync(tabs[4].cwd)
+  const next = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+  const auth = await fetch(next.ready.origin + '/auth/login', { method: 'POST',
+    headers: { Origin: next.ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
+  const page = new WebSocket(next.ready.origin.replace('http:', 'ws:') + '/bridge',
+    { headers: { Origin: next.ready.origin, Cookie: auth.headers.get('set-cookie')!.split(';')[0] } })
+  cleanup.push(() => page.terminate())
+  const frames: unknown[] = [], events = new EventEmitter()
+  page.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
+  await once(page, 'open')
+  page.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+  const restored = await waitFrame(frames, events, f => f.channel === 'workspace:snapshot-start')
+  assert.ok(restored.args[0].some((tab: { id: string }) => tab.id === tabs[4].id))
+  page.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'workspace:draft:get', args: [tabs[4].id] }))
+  const answer = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 1)
+  assert.deepEqual(answer.result.value, original)
+  page.terminate()
+  next.child.send('shutdown')
+  await next.exited
 })

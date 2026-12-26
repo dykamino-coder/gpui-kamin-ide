@@ -12,10 +12,11 @@ import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
+import { setStoreReporter } from "../store-recovery.js"
 import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
-import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
@@ -43,6 +44,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
 
   const seed = await call<ExtHostSeed>(HOST_SEED)
   setWorkspaceFolderMirror(seed.workspaceFolder)
+  setStoreReporter(broadcast)
   config.initConfig(seed.dataDir)
   storage.initStorage(seed.dataDir)
 
@@ -76,6 +78,25 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     },
   }
 
+  // Install mirror listeners first. The parent keeps serving workspace RPCs
+  // while the extension registry waits for authoritative synchronous getters.
+  const waiting = [...storage.pendingStorage(), config.pendingConfig()].filter(task => task !== undefined)
+  if (!sessionsSnap) {
+    waiting.push(new Promise<void>(resolve => {
+      const loaded = () => { sessionChange.delete(loaded); resolve() }
+      sessionChange.add(loaded)
+    }))
+  }
+  if (waiting.length) {
+    const id = "storage:activation"
+    broadcast("kamin:notification:show", {
+      id, severity: "warning", title: "Waiting for extension data",
+      message: "Extensions will start automatically when storage is available. You can browse files now.",
+    })
+    await Promise.all(waiting)
+    broadcast("kamin:notification:show", { id, severity: "info", message: "Storage recovered. Starting extensions." })
+  }
+
   // Диагностика бюджета старта: сколько занимает подъём exthost до момента,
   // когда становится доступна таблица CHILD_INVOKE (до этого ВСЕ RPC ждут).
   const tStart = Date.now()
@@ -107,8 +128,9 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     emitOutputEvent: (event) => { broadcast("kamin:output:event", event) },
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
-    env: buildEnvHost(deps),
     webviewStore: {
+      available: storage.panelsAvailable,
+      onRecovery: storage.onPanelsRecovered,
       load: (root) => storage.loadWebviewPanels(root),
       save: (panels, root) => { storage.saveWebviewPanels(panels, root) },
       loadViewState: storage.loadWebviewState,

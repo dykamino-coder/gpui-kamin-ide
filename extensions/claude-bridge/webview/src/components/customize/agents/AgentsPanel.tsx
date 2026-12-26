@@ -8,9 +8,10 @@ import { PanelError } from '../../ui/PanelError'
 import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
+import { DetailEmpty } from '../shared/DetailEmpty'
+import { AgentBody } from './AgentBody'
 import { AgentDescription } from './AgentDescription'
 import { SkillActions } from '../skills/SkillActions'
-import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { errorText, ownErrors } from '../../../lib/own-errors'
@@ -81,22 +82,11 @@ function AgentListItem({
   )
 }
 
-function AgentBody({ path, body }: { path: string; body: string | null | undefined }): JSX.Element {
-  if (body === undefined) {
-    return <div style="padding:12px 0;color:var(--text-muted);font-size:var(--fs-xs);font-style:italic">Loading…</div>
-  }
-  if (!body) {
-    return <div style="padding:12px 0;color:var(--text-muted);font-size:var(--fs-xs);font-style:italic">No body content.</div>
-  }
-  return <SkillContent key={path} content={body} />
-}
-
 export function AgentsPanel(): JSX.Element {
   const bridge = useBridge()
   const [agents, setAgents] = useState<AgentInfo[]>([])
   const [filter, setFilter] = useState('')
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
-  const [bodyCache, setBodyCache] = useState<Map<string, string | null>>(new Map())
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -121,22 +111,6 @@ export function AgentsPanel(): JSX.Element {
     if (cached) { setAgents(cached); setLoading(false) }
     void refresh()
   }, [bridge])
-
-  // Lazy-load the markdown body (everything after frontmatter) when the user
-  // selects an agent. Cached per path so switching back is instant.
-  useEffect(() => {
-    if (!selectedPath) return
-    if (bodyCache.has(selectedPath)) return
-    let cancelled = false
-    bridge.readSkill(selectedPath).then(raw => {
-      if (cancelled) return
-      const body = (raw ?? '').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim()
-      setBodyCache(prev => new Map(prev).set(selectedPath, body || null))
-    }).catch(() => {
-      setBodyCache(prev => new Map(prev).set(selectedPath, null))
-    })
-    return () => { cancelled = true }
-  }, [selectedPath, bridge])
 
   const q = filter.toLowerCase()
   const filtered = agents.filter(a =>
@@ -198,7 +172,7 @@ export function AgentsPanel(): JSX.Element {
 
       <ThreeColumnDetail>
         {!selected ? (
-          <div style="padding:24px;color:var(--text-muted)">Select an agent to view details.</div>
+          <DetailEmpty text="Select an agent to view details" />
         ) : (
           <div style="padding:20px;overflow-y:auto;height:100%">
             <div style="margin-bottom:12px">
@@ -261,7 +235,7 @@ export function AgentsPanel(): JSX.Element {
 
             <div style="font-size:var(--fs-code);color:var(--text-disabled);font-family:monospace;word-break:break-all;margin-bottom:12px">{selected.path}</div>
 
-            <AgentBody path={selected.path} body={bodyCache.get(selected.path)} />
+            <AgentBody path={selected.path} />
           </div>
         )}
       </ThreeColumnDetail>

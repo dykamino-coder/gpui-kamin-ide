@@ -13,7 +13,6 @@ use crate::root::RootView;
 impl RootView {
     /// Каналы вывода, системный лог, проблемы, экспорт и импорт.
     pub(crate) fn apply_output(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::Ed(EdEvent::CopyToClipboard(text)) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));

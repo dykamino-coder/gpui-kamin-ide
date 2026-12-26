@@ -1,8 +1,6 @@
 // ============================================================================
 // Codex app-server ThreadItem -> normalized AgentEvent projection helpers.
-//
-// Extracted from normalize.ts so notification dispatch and ThreadItem field
-// projection stay focused and under 250 lines each.
+// Notification dispatch is in normalize.ts.
 // ============================================================================
 
 import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'

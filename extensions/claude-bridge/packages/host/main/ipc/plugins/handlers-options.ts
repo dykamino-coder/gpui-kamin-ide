@@ -1,5 +1,4 @@
-// IPC handlers: plugin userConfig schema + values (read/write).
-// Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
+// The options of a plugin: what it asks for (userConfig) and what is saved.
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { readJsonObject } from '../../json-settings'
@@ -44,7 +43,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
 
     const sensitiveKeys: string[] = []
     for (const [k, s] of Object.entries(schema)) {
-      if (s && typeof s === 'object' && (s as any).sensitive === true && !sensitiveKeys.includes(k)) {
+      if (s && typeof s === 'object' && 'sensitive' in s && s.sensitive === true && !sensitiveKeys.includes(k)) {
         sensitiveKeys.push(k)
       }
     }

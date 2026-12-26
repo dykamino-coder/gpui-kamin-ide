@@ -19,11 +19,6 @@
       "count": 3
     }
   },
-  "src/core/codex/codex-host.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "src/core/codex/codex-session.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -189,12 +184,7 @@
   },
   "src/core/proxy/entry-synthesizer.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
-  "src/core/proxy/leaf-cert.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "src/core/pty/antigravity-driver-compact.test.ts": {
@@ -603,11 +593,6 @@
       "count": 1
     }
   },
-  "src/core/pty/session-ws-configuration-handlers.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/pty/session-ws-hibernation-end.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
@@ -624,11 +609,6 @@
   "src/core/pty/session-ws-hibernation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 11
-    }
-  },
-  "src/core/pty/session-ws-input-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/core/pty/session-ws-opening.test.ts": {

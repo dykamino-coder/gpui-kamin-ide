@@ -24,10 +24,11 @@ vi.mock('../lib/webview-api', () => ({
   },
 } }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { activeWidgets } from '../signals/widgets'
+import { activeWidgets, cardTab } from '../signals/widgets'
 import { activeTabId, tabs } from '../signals/tabs'
-import { jsonlEntriesByTab } from '../signals/jsonl'
+import { applyStreamingEntry, forgetJsonlTab, jsonlEntriesByTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
+import { elicitationCard, permissionCard } from '../signals/question-cards.test-support'
 
 afterEach(() => {
   for (const cleanup of state.effects.splice(0)) cleanup()
@@ -95,10 +96,10 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
   activeWidgets.value = [
-    { requestId: 'pending', resolved: false, type: 'permission', data: { tabId: 'a' } },
-    { requestId: 'other', resolved: false, type: 'permission', data: { tabId: 'a' } },
-    { requestId: 'pending', resolved: false, type: 'permission', data: { tabId: 'b' } },
-    { requestId: 'pending', resolved: false, type: 'elicitation', data: { tabId: 'a' } },
+    { requestId: 'pending', resolved: false, type: 'permission', data: permissionCard('a', 'pending') },
+    { requestId: 'other', resolved: false, type: 'permission', data: permissionCard('a', 'other') },
+    { requestId: 'pending', resolved: false, type: 'permission', data: permissionCard('b', 'pending') },
+    { requestId: 'pending', resolved: false, type: 'elicitation', data: elicitationCard('a', 'pending') },
   ]
   const resolved = { kind: 'event', channel: 'permission-resolved', args: ['a', { requestId: 'pending' }] }
   const receive = () => {
@@ -107,11 +108,11 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   }
   receive()
   receive()
-  expect(activeWidgets.value.map(widget => [widget.requestId, widget.type, widget.data.tabId])).toEqual([
+  expect(activeWidgets.value.map(widget => [widget.requestId, widget.type, cardTab(widget)])).toEqual([
     ['other', 'permission', 'a'], ['pending', 'permission', 'b'], ['pending', 'elicitation', 'a'],
   ])
   for (const cleanup of state.effects.splice(0)) cleanup()
-  activeWidgets.value = [{ requestId: 'pending', resolved: false, type: 'permission', data: { tabId: 'a' } }]
+  activeWidgets.value = [{ requestId: 'pending', resolved: false, type: 'permission', data: permissionCard('a', 'pending') }]
   receive()
   expect(activeWidgets.value).toHaveLength(1)
 })
@@ -134,6 +135,62 @@ it('a snapshot after a lost socket asks again for the consoles the page draws', 
   } finally { terminalRegistry.delete('drawn') }
 })
 
+// A chat whose own connection came back makes the page ask for a snapshot. The
+// snapshot wiped the rows it was about to send: the loading cover came up over them.
+it('a snapshot of the chat on the screen takes the place of its rows in one step', () => {
+  vi.useFakeTimers()
+  const send = (channel: string, ...args: unknown[]) => { for (const receiver of [...state.receivers]) receiver({ kind: 'event', channel, args }) }
+  const transport = createBridgeTransport({ postMessage: state.postMessage, getState: () => null, setState: () => {},
+    onHostMessage: (receiver: (frame: unknown) => void) => { state.receivers.add(receiver); return () => { state.receivers.delete(receiver) } } }, new EventTarget() as unknown as Window)
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return (callback: (...args: unknown[]) => void) => transport.sub(EVENT[name as keyof typeof EVENT], callback)
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  const row = (uuid: string) => ({ type: 'user', uuid, message: { role: 'user', content: uuid } })
+  const answer = (id: string, text: string) => ({ type: 'assistant', uuid: `stub-${id}`, __streaming: true, message: { id, role: 'assistant', content: [{ type: 'text', text }] } }) as never
+  const held = () => (jsonlEntriesByTab.peek().get('shown') ?? []).map(entry => entry.uuid).join(' ')
+  const seen: string[] = []
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  activeTabId.value = 'shown'
+  send('jsonl-entries', 'shown', [row('one'), row('two')])
+  applyStreamingEntry('shown', answer('gone', 'an answer that ended meanwhile'))
+  applyStreamingEntry('shown', answer('live', 'an answer'))
+  vi.advanceTimersByTime(1_000)
+  const stop = jsonlEntriesByTab.subscribe(() => seen.push(held()))
+  try {
+    seen.length = 0
+    send('workspace:snapshot-start', [], 'shown')
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: false })
+    send('jsonl-entries', 'shown', [row('two')])
+    applyStreamingEntry('shown', answer('live', 'an answer that goes on'))
+    send('jsonl-entries', 'shown', [row('three')])
+    expect(held()).toBe('one two stub-gone stub-live')
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: true })
+    send('workspace:snapshot-end')
+    expect(held(), 'the host sends the end of the chat: the row before it stays').toBe('one two three stub-live')
+    expect(seen.filter(rows => !rows.includes('two')), 'no moment without the rows').toEqual([])
+
+    vi.advanceTimersByTime(1_000)
+    // The host is new and still waits for the server: it has no rows, and the page has.
+    send('workspace:snapshot-start', [], 'shown')
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: false })
+    send('workspace:snapshot-end')
+    vi.advanceTimersByTime(10_000)
+    expect(held()).toContain('one two three')
+    send('jsonl-entries', 'shown', [row('two'), row('three'), row('four')])
+    expect(held()).toBe('one two three four')
+
+    vi.advanceTimersByTime(1_000)
+    // More was written meanwhile than the host sends: nothing joins the held rows to it.
+    send('workspace:snapshot-start', [], 'shown')
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: false })
+    send('jsonl-entries', 'shown', [row('nine'), row('ten')])
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: true })
+    send('workspace:snapshot-end')
+    expect(held()).toBe('nine ten')
+  } finally { stop(); forgetJsonlTab('shown'); vi.useRealTimers() }
+})
+
 it('installs the host snapshot receiver before sync, replaces stale projection and detaches subscriptions', () => {
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return () => () => {}
@@ -145,7 +202,7 @@ it('installs the host snapshot receiver before sync, replaces stale projection a
       for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'host-tab'] })
     }
   })
-  activeWidgets.value = [{ requestId: 'stale', type: 'permission', resolved: false, data: { tabId: 'a' } }]
+  activeWidgets.value = [{ requestId: 'stale', type: 'permission', resolved: false, data: permissionCard('a', 'stale') }]
   jsonlEntriesByTab.value = new Map([['host-tab', [{ type: 'user', uuid: 'stale-row' }]]])
   useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   expect(state.postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'workspace:sync', args: [] })
@@ -154,7 +211,7 @@ it('installs the host snapshot receiver before sync, replaces stale projection a
   for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-end', args: [] })
   expect(activeWidgets.value).toEqual([])
   expect(jsonlEntriesByTab.value.get('host-tab') ?? []).toEqual([])
-  activeWidgets.value = [{ requestId: 'answered' }, { requestId: 'still-pending' }] as typeof activeWidgets.value
+  activeWidgets.value = ['answered', 'still-pending'].map(requestId => ({ requestId, type: 'permission', resolved: false, data: permissionCard('a', requestId) }))
   for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:question-resolved', args: ['answered'] })
   expect(activeWidgets.value.map(widget => widget.requestId)).toEqual(['still-pending'])
   for (const cleanup of state.effects.splice(0)) cleanup()

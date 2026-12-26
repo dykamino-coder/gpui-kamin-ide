@@ -16,7 +16,7 @@ export function listenToStreaming({ bridge, role }: ListenerPage): () => void {
   }) : undefined
 
   // MITM proxy live streaming entry — replace-by-message-id, no batching.
-  const unsubStreamingEntry = streamingOn ? bridge.onStreamingEntry?.((tabId: string, entry: any) => {
+  const unsubStreamingEntry = streamingOn ? bridge.onStreamingEntry?.((tabId, entry) => {
     if (isClosedTab(tabId)) return
     if (!entry.isSidechain && entry.__streaming) clearStreamRetry(tabId)
     applyStreamingEntry(tabId, entry)

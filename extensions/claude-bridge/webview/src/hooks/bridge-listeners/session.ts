@@ -24,9 +24,9 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
     if (isClosedTab(tabId)) return
     if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
     const entry = terminalRegistry.get(tabId)
-    // Горячая смена модели PTY не перезапускает: чистка выбрасывала живую
-    // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
-    // отправитель старого образца, то есть настоящий перезапуск.
+    // A model changed in place does not restart the PTY: clearing would throw
+    // away the console's live scrollback for nothing (INC-2026-0053). Without
+    // the field the sender is older, and that is a real restart.
     if (entry && data?.inPlace !== true) entry.needsClear = true
     else if (!entry && data?.inPlace !== true && consolesHosted()) restartColdOutput(tabId)
     if (data?.inPlace !== true) forgetActivitySource(tabId)

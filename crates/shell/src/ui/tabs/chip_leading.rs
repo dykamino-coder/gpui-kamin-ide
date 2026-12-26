@@ -4,20 +4,18 @@ use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::session_tabs::Tx;
 use crate::ui::sessions::glyphs::FA_THUMBTACK;
+use crate::ui::sessions::status_dot::waits_for_person;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
 use kamin_model::Session;
 use kamin_theme::Palette;
 
-// Компонент дизайн-системы: аргументы — его пропсы.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn leading(
     s: &Session,
     p: &Palette,
     tab_color: gpui::Rgba,
     dot_color: gpui::Rgba,
-    _is_active: bool,
     switching: bool,
     group: &SharedString,
     tx: &Tx,
@@ -33,6 +31,15 @@ pub(crate) fn leading(
     } else {
         "Pin session"
     };
+    // A waiting chat shows its mark in place of a fixed pin too: the pin comes
+    // back under the pointer, as on any other tab.
+    let waits = waits_for_person(s);
+    let (dot_color, dot_size) = if waits {
+        (rgba(p.accent_orange), 6.0)
+    } else {
+        (dot_color, 4.0)
+    };
+    let pin_shown = s.pinned && !waits;
     let pin_id = s.id.clone();
     let pinned = s.pinned;
     let pin_tx = tx.clone();
@@ -46,11 +53,11 @@ pub(crate) fn leading(
             // `.switching .dot` — «дышит» 1→0.25→1 за 1s; анимируется
             // ТОЛЬКО точка, пин остаётся в слоте
             let dot = div()
-                .w(px(4.0))
-                .h(px(4.0))
+                .w(px(dot_size))
+                .h(px(dot_size))
                 .rounded_full()
                 .bg(dot_color)
-                .when(s.pinned, |d| d.invisible())
+                .when(pin_shown, |d| d.invisible())
                 .group_hover(group.clone(), |st| st.invisible());
             // Под RDP «дыхание» точки гонит кадры по сети — статичная точка.
             // Мигание 1 → 0.25 раз в полсекунды по общему такту `anim_tick`:
@@ -74,7 +81,7 @@ pub(crate) fn leading(
                 .rounded(px(m::RADIUS_XS))
                 .text_color(pin_color)
                 .cursor_pointer()
-                .when(!s.pinned, |d| {
+                .when(!pin_shown, |d| {
                     d.invisible().group_hover(group.clone(), |st| st.visible())
                 })
                 .hover(move |st| st.bg(pin_hb))

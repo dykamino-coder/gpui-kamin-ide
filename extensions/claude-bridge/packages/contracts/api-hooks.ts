@@ -8,7 +8,7 @@ export interface HookTemplate<Handler = Record<string, unknown>> {
   handler: Handler
   rationale: string
   category: string
-  recommendedHost?: string
+  recommendedHost?: 'local' | 'server'
 }
 
 /** How a saved hook review got to the server. */

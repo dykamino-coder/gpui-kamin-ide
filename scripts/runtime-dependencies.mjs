@@ -1,6 +1,6 @@
 // Select the runtime dependency closure from the checked npm lock, preserving
 // exact versions, integrity hashes and nested Node resolution paths.
-export const RUNTIME_DEPS = ["@homebridge/node-pty-prebuilt-multiarch", "ws", "chokidar"]
+export const RUNTIME_DEPS = ["ws"]
 
 export function runtimeDependencyPlan(manifest, lock) {
   if (lock.lockfileVersion !== 3 || !lock.packages?.[""]) {

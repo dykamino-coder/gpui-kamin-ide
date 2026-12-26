@@ -29,9 +29,9 @@ export function clearInputThrottle(sessionId: string): void {
  * Write PTY stdin data.
  */
 export function writeInputToSession(session: PtySession, data: string): boolean {
-  // Отдаёт, ЛЕГЛА ли запись. Молчаливый возврат на неживом PTY приводил к
-  // тому, что смена модели рапортовалась успешной, даже когда команду никто
-  // не получил (INC-2026-0053).
+  // Says whether the write WENT IN. A silent return on a dead PTY made a change of
+  // the model look successful although nobody had received the command
+  // (INC-2026-0053).
   if (!acceptsInput(session)) return false
   session.lastActivityAt = new Date()
   // Non-PTY engines (codex app-server) own their input; see SessionAgentInput.

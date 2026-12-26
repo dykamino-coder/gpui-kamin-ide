@@ -36,6 +36,8 @@ pub const RADIUS_XS: f32 = 4.0;
 pub const RADIUS_SM: f32 = 8.0;
 pub const RADIUS_MD: f32 = 12.0;
 pub const RADIUS_LG: f32 = 16.0;
+/// What fills a panel ends inside its 1 px frame: with a smaller radius it covers the frame's arc.
+pub const RADIUS_PANEL_BODY: f32 = RADIUS_LG - 1.0;
 
 // ── Шрифтовая шкала (едина с Bridge webview, Claude & Codex) ────
 // Шкала Claude desktop, общая для оболочки и Bridge webview (`--fs-*` в

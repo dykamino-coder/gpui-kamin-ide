@@ -28,8 +28,8 @@ export interface SafeConnectionTransition {
   retryAttempt: number
 }
 
-/** Отметка о непоместившейся записи. Заведомо короткая: она обязана лечь в
- *  пустое поколение даже тогда, когда исходная запись в него не поместилась. */
+/** Marks a record that did not fit. It is short on purpose: it has to fit into
+ *  an empty generation even when the record itself did not. */
 export interface SafeRecordDropped {
   event: "record-dropped"
   dropped: SafeConnectionTransition["event"] | SafeRendererSample["event"] | SafeInvokeBoundary['event'] | SafeConversationIdentity["event"]
@@ -187,13 +187,12 @@ let installed = false
 let incidentLog: RollingLogWriter | null = null
 let dropMarked = false
 
-/** Ротация обязана проходить МЕЖДУ записями, а не внутри одной.
+/** The log rotates BETWEEN records, never inside one.
  *
- *  `write` дозаполняет остаток поколения и лишь потом вращает журнал — верно
- *  для сырого потока, неверно для строки `[incident] <json>`: голова строки
- *  оставалась в `.1`, хвост уходил в новое поколение, и ни один обломок не
- *  разбирался как JSONL (INC-2026-0026). `writeRecord` вращает журнал заранее
- *  и кладёт запись целиком. */
+ *  `write` fills the rest of a generation and rotates after that. This is right
+ *  for a raw stream and wrong for a line `[incident] <json>`: its head stayed in
+ *  `.1`, its tail went to the new generation, and neither could be parsed as
+ *  JSONL (INC-2026-0026). `writeRecord` rotates first and writes the record whole. */
 function emit(record: SafeConnectionTransition | SafeRendererSample | SafeInvokeBoundary | SafeConversationIdentity): void {
   const log = incidentLog
   if (!log) return

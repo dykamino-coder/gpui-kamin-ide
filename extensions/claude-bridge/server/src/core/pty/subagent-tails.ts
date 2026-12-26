@@ -232,7 +232,6 @@ export class SubagentTails {
 
     console.log(`[subagent] watcher start: ${agentName} (${path.basename(jsonlPath)})`)
     const watcher = new SubagentJsonlWatcher(
-      agentName,
       jsonlPath,
       (entries) => {
         if (!live()) return false

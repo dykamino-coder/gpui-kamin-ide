@@ -31,7 +31,7 @@ impl RootView {
             } else if !self.ed.editor_tabs.is_empty() {
                 self.file_top_editor(window, cx, p, viewport_h)
             } else {
-                self.file_top_tree(window, cx, p)
+                self.file_top_tree(p)
             };
             let top_content = self.editor_panels_content(top_content, window, cx, p);
             // Верхняя карта: modeHeader (justify-end, pad 6/8/0) + контент.

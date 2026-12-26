@@ -1,5 +1,4 @@
-// JSONL-based input tracking extracted from session-core.ts (Sprint 5 /
-// Stage E1). The watcher hands us each `type: "user"` entry from the
+// JSONL-based input tracking. The watcher hands us each `type: "user"` entry from the
 // JSONL file; this is the source of truth for user-input counting (PTY
 // keystroke tracking was lossy). Tool-result entries are also "user"
 // type but skipped because they're not real user input.

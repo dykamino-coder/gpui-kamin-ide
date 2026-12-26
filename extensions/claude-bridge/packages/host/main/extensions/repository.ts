@@ -67,7 +67,7 @@ function reason(error: unknown): string {
 
 /** Puts the file in the place of a link to it. A link that leads out of the
  *  repository would bring a file of this computer, so it goes, as one to a folder. */
-async function settleLinks(root: string, folder: string): Promise<void> {
+export async function settleLinks(root: string, folder: string): Promise<void> {
   let files = 0
   let bytes = 0
   const walk = async (dir: string): Promise<void> => {

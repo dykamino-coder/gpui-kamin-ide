@@ -140,20 +140,15 @@ impl RootView {
                     .when_some(cover, |c, opacity| {
                         c.child(
                             crate::ui::webview_body::panel_overlay()
-                                .rounded(px(kamin_metrics::RADIUS_MD))
+                                .rounded(px(kamin_metrics::RADIUS_PANEL_BODY))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .bg(rgba(p.bg_surface))
                                 .opacity(opacity)
-                                .child(crate::ui::icon::spinner_ring(
+                                .child(crate::ui::icon::spinner(
                                     gpui::SharedString::from(format!("wvspin:{}", d.id)),
                                     22.0,
-                                    {
-                                        let mut c = rgba(p.text_primary);
-                                        c.a = 0.16;
-                                        c
-                                    },
                                     rgba(p.accent_action),
                                 )),
                         )

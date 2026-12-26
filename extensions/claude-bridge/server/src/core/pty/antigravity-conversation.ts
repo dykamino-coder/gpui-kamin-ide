@@ -138,8 +138,8 @@ export class AntigravityConversation {
     if (!this.failed) this.chat.conversation?.transcript.turnStarted()
   }
 
-  // Заметка хода в истории чата (тот же вид system-записи, что у ChatGPT);
-  // без журнала — сообщением сессии, чтобы ошибка не терялась.
+  // A note about the turn in the chat's history (a system record, as ChatGPT has);
+  // without a journal it is a session message, so that the error is not lost.
   note(kind: string, level: 'info' | 'error', text: string, interrupted = false): void {
     const { conversation } = this.chat
     try {

@@ -46,7 +46,7 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
     await copy(from, to, mode)
     throw new Error('Synthetic partial copy failure')
   })
-  if (failure === 'metadata write') vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+  if (failure === 'metadata write') vi.spyOn(fs, 'writeFileSync').mockImplementation((file, _data, options) => {
     write(file, '{', options)
     throw new Error('Synthetic partial metadata write failure')
   })

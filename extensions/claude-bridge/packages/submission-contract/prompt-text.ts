@@ -1,7 +1,7 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
 // The Claude CLI can store pasted input inside a wrapper:
-//   <pasted_content id="9459">\nвЂ¦textвЂ¦\n</pasted_content id="9459">
+//   <pasted_content id="9459">\n…text…\n</pasted_content id="9459">
 // The wrapper is the CLI's record of how the text arrived, not part of what the
 // user wrote. The chat and the queue matcher compare and show the text alone.
 // Shared by the CLI receipt tracker, webview and browser workspace host.

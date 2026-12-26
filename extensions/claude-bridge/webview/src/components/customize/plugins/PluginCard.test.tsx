@@ -93,6 +93,18 @@ it('says why a plugin was not uninstalled or updated', async () => {
   expect(refreshed).not.toHaveBeenCalled()
 })
 
+it.each([
+  [{ item: { version: '1.4.0' }, unchanged: true }, 'This is the latest version, 1.4.0.'],
+  [{ item: { version: '2.0.0' } }, 'Updated: 2.0.0.'],
+])('says on the card what an update came to: %j', async (change, line) => {
+  bridge.getPluginOptionsSchema.mockResolvedValue(null)
+  bridge.updateExtension.mockResolvedValueOnce({ server: { state: 'accepted' }, version: '1', ...change })
+  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled isCached onRefresh={vi.fn()} />, root))
+  await act(async () => button('Update').click())
+  expect(root.querySelector('[role=status]')!.textContent).toBe(line)
+  expect(toasts.value).toEqual([])
+})
+
 it('updates and turns off an installed plugin wherever it came from, and says when the server did not take it', async () => {
   bridge.getPluginOptionsSchema.mockResolvedValue(null)
   bridge.updateExtension.mockResolvedValueOnce({ item: null, server: { state: 'accepted' }, version: '1' })

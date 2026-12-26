@@ -145,7 +145,6 @@ export interface UserEngineSummary {
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number }
 }
 
-import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
 import type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
 export type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'

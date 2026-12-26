@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let release: (() => void) | undefined
 vi.mock('../lib/git-async', () => ({
-  runGit: () => new Promise(resolve => { release = () => resolve({ stdout: 'Updating 1..2', stderr: '', code: 0 }) }),
+  runGit: ([command]: string[]) => new Promise(resolve => {
+    const done = () => resolve({ stdout: '', stderr: '', code: 0 })
+    if (command === 'fetch') release = done
+    else done()
+  }),
 }))
 vi.mock('../plugins/sub-clone', () => ({ updateInstalledSources: async () => [], syncPluginCacheFromSubClone: () => ({ ok: true }) }))
 

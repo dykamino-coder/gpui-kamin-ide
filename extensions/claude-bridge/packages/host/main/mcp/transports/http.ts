@@ -228,8 +228,8 @@ async function tryDiscoverOAuthFrom401(
     if (prmParsed.protocol !== 'http:' && prmParsed.protocol !== 'https:') return null
     const prmRes = await fetch(prmUrl, { signal: ctx.shutdownSignal })
     if (!prmRes.ok) return null
-    const prm = await prmRes.json() as any
-    const authServers: unknown = prm?.authorization_servers
+    const prm = await prmRes.json() as { authorization_servers?: unknown; scopes_supported?: unknown } | null
+    const authServers = prm?.authorization_servers
     if (!Array.isArray(authServers) || authServers.length === 0) return null
     const asRaw = authServers[0]
     if (typeof asRaw !== 'string') return null
@@ -241,7 +241,7 @@ async function tryDiscoverOAuthFrom401(
     try { parsed = new URL(asRaw) } catch { return null }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
     const asUrl = parsed.toString().replace(/\/$/, '')
-    const scopes: string[] | undefined = Array.isArray(prm.scopes_supported) ? prm.scopes_supported : undefined
+    const scopes: string[] | undefined = Array.isArray(prm?.scopes_supported) ? prm.scopes_supported : undefined
 
     ctx.setDiscoveredOAuthMetadata(id, asUrl, scopes)
     return asUrl

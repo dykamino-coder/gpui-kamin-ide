@@ -1,4 +1,3 @@
-import { storage } from "@bridge/storage"
 import type { JSX } from 'preact'
 import { activeSelection, attachActiveFile, setAttachActiveFile } from '../../signals/file-viewer'
 

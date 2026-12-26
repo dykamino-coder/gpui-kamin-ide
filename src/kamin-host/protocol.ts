@@ -44,7 +44,6 @@ export type RpcFrame = RpcRequest | RpcResponse | RpcEvent
  *  exthost-bridge/parent и ws-server: тюнить в ОДНОМ месте (ревью). */
 export const SLOW_FRAME_MS = 150
 
-export const EVT_BROADCAST = "kamin-host:broadcast"
 export const EVT_READY = "kamin-host:ready"
 export const EVT_FATAL = "kamin-host:fatal"
 
@@ -63,37 +62,8 @@ export const SHELL_READ_CLIPBOARD = "shell.readClipboard"
 /** The paths of the files and folders on the OS clipboard. */
 export const SHELL_READ_CLIPBOARD_FILES = "shell.readClipboardFiles"
 
-/** Methods the kamin-host exposes to the shell. */
-export const HOST_SNAPSHOT = "host.snapshot"
-export const HOST_EXECUTE_COMMAND = "host.executeCommand"
-export const HOST_LIST_EXTENSIONS = "host.listExtensions"
-export const HOST_DISPOSE = "host.dispose"
-
 /** Host-internal method the shell calls after its folder-picker dialog. */
 export const HOST_WORKSPACE_SET = "workspace.set"
-
-/** Renderer-facing channels the shell forwards to kamin-host 1:1 — the
- *  RPC method name IS the channel name, so forwarding is a loop, not a
- *  hand-written map. invoke = request/response; send = fire-and-forget. */
-export const FORWARDED_INVOKE_CHANNELS = [
-  "kamin:workspace:get",
-  "kamin:workspace:close",
-  "kamin:fs:listDir",
-  "kamin:fs:readText",
-  "kamin:fs:writeText",
-  "kamin:fs:delete",
-  "kamin:fs:move",
-  "kamin:index:findFile",
-  "kamin:index:findInFiles",
-  "kamin:shells:list",
-  "kamin:pty:create",
-  "kamin:pty:dispose",
-] as const
-
-export const FORWARDED_SEND_CHANNELS = [
-  "kamin:pty:write",
-  "kamin:pty:resize",
-] as const
 
 export function isRpcFrame(v: unknown): v is RpcFrame {
   if (typeof v !== "object" || v === null) return false

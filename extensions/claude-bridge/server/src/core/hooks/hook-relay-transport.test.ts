@@ -116,7 +116,7 @@ describe('hook relay transport', () => {
   })
 
   it('settles a truncated response instead of waiting forever', async () => {
-    const url = await listen((req, res) => {
+    const url = await listen((_req, res) => {
       res.writeHead(200, { 'Content-Length': 1000 })
       res.write('{"result":')
       setImmediate(() => res.destroy())
@@ -128,7 +128,7 @@ describe('hook relay transport', () => {
 
   it('does not echo an HTTP error body containing a credential or follow a redirect', async () => {
     let requests = 0
-    const url = await listen((req, res) => {
+    const url = await listen((_req, res) => {
       requests++
       res.writeHead(307, { Location: '/somewhere?token=do-not-print' })
       res.end('secret-do-not-print')

@@ -1,4 +1,4 @@
-// Только числовой usage: ни prompts, ни tool inputs в ledger не записываются.
+// Only the numbers of the usage: neither prompts nor tool inputs are written to the ledger.
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { getDb } from './database/lifecycle'
 import { writeTransaction } from './database/transaction'

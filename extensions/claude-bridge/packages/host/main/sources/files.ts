@@ -4,10 +4,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { SourceItemKind } from '@kamin/bridge-contracts/extension-source'
 import { bridgeHome } from '../bridge-home'
-import { commandFiles, presentOr } from '../components/folders'
+import { commandFiles } from '../components/folders'
 import { firstBodyLine, frontmatterFields } from '../frontmatter'
 import { skipComponentDirectory } from '../sync/component-resources'
-import type { Context, Found } from './found'
+import { held, type Context, type Failed, type Found } from './found'
 import { copyTree, readTree } from './tree'
 
 /** One such thing: where it is, where Bridge keeps it, and the files that say what it is. */
@@ -23,8 +23,8 @@ async function describe(files: string[]): Promise<string | undefined> {
   return undefined
 }
 
-export async function entries(kind: 'skill' | 'agent', folder: string, own: string): Promise<Place[]> {
-  const names = await presentOr(fs.promises.readdir(folder), [])
+export async function entries(kind: 'skill' | 'agent', folder: string, own: string, failed: Failed): Promise<Place[]> {
+  const names = await held(fs.promises.readdir(folder), folder, failed)
   const places = await Promise.all(names.map(async (name): Promise<Place[]> => {
     const from = path.join(folder, name)
     // A link to nothing is nothing.
@@ -37,8 +37,8 @@ export async function entries(kind: 'skill' | 'agent', folder: string, own: stri
   return places.flat()
 }
 
-export const pages = async (kind: 'command' | 'rule', folder: string, own: string): Promise<Place[]> =>
-  (await commandFiles(folder)).map(({ path: from }) => {
+export const pages = async (kind: 'command' | 'rule', folder: string, own: string, failed: Failed): Promise<Place[]> =>
+  (await held(commandFiles(folder), folder, failed)).map(({ path: from }) => {
     const id = path.relative(folder, from).split(path.sep).join('/')
     return { kind, id, from, to: path.join(own, id), about: [from] }
   })
@@ -62,7 +62,7 @@ export function written({ mark, paths }: Context, { text, to, ...about }: Omit<F
   }
 }
 
-export async function findFiles(context: Context, places: Place[], unreadable: (file: string, error: unknown) => void): Promise<Found[]> {
+export async function findFiles(context: Context, places: Place[], failed: Failed): Promise<Found[]> {
   const found: Found[] = []
   // One after another: the list is opened by hand, and a skill may be large.
   for (const { kind, id, from, to, about, off } of places) {
@@ -78,7 +78,7 @@ export async function findFiles(context: Context, places: Place[], unreadable: (
         },
       })
     } catch (error) {
-      unreadable(from, error)
+      failed(from, error)
     }
   }
   return found

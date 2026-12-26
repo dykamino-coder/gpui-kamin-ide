@@ -35,6 +35,21 @@ const SWITCH_COMPLETIONS = new Set([
   'elicitation:response',
 ])
 
+/** What is read without the chat's engine. A page or a copy of the chat comes from
+ *  its file, and the file is there before the engine: a start can take half a minute,
+ *  and the page shows a loading cover for as long as the rows above do not come.
+ *  The lists of models belong to the account. */
+function readsNow(socket: ChatSocket, msg: ClientToServerMsg): boolean {
+  if (msg.type === 'engine:models' || msg.type === 'codex:models')
+    return !!socket.authenticatedTokenId || typeof msg.token === 'string'
+  if (msg.type !== 'jsonl:segment-request' && msg.type !== 'jsonl:download-request') return false
+  const { storedTranscript, authenticatedSessionId: id } = socket
+  if (!storedTranscript) return !!id && !!getSession(id)?.jsonlWatcher
+  // The bounds of a segment are in its index, which a starting chat gets from its session.
+  const bounded = msg.type === 'jsonl:segment-request' && msg.paged && !!(msg.fromTs || msg.toTs)
+  return !!storedTranscript.reader() && (!bounded || !!socket.sleep.asleep)
+}
+
 export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | string): Promise<void> {
   const { ws, configMailbox, deliveries } = socket
   if (!socket.open) return
@@ -133,7 +148,7 @@ async function handleMessage(socket: ChatSocket, msg: ClientToServerMsg): Promis
     confirmQueued(socket, socket.cliPending, msg)
   }
   // An earlier waiter can start another switch as the previous gate opens.
-  while (socket.engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
+  while (socket.engineSwitch && !SWITCH_COMPLETIONS.has(msg.type) && !readsNow(socket, msg)) {
     await socket.engineSwitch.catch(() => {})
     if (!socket.open) return
     const lost = socket.restartLost ?? socket.startLost

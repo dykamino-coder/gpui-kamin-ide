@@ -69,7 +69,6 @@ export class SubagentJsonlWatcher {
   private gapTimer: ReturnType<typeof setTimeout> | null = null
   private resumeGap: (() => void) | null = null
   constructor(
-    agentToolUseId: string,
     filePath: string,
     sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome,
     private options: {

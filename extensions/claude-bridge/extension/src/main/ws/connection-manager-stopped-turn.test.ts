@@ -43,6 +43,8 @@ it('a turn that ended by itself is finished', () => {
 it.each([
   ['Stop', ({ m }: ReturnType<typeof chat>) => m.interruptSession()],
   ['Escape', ({ m }: ReturnType<typeof chat>) => m.escapeSession()],
+  ['Ctrl+C in the console, its row still to come', ({ m }: ReturnType<typeof chat>) => { m.sendInput('\x03') }],
+  ['Escape in the console, its row still to come', ({ m }: ReturnType<typeof chat>) => { m.sendInput('\x1b') }],
   ['a key in the console', ({ say }: ReturnType<typeof chat>) =>
     say({ type: 'jsonl:entries', sessionId: 's', entries: [{ type: 'user', uuid: 'u', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }] })],
 ])('a turn the person stopped with %s is not finished; the next one is', (_what, stop) => {
@@ -51,4 +53,17 @@ it.each([
   expect(one.finished).not.toHaveBeenCalled()
   one.turn()
   expect(one.finished).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['a key for a panel of the console, and the turn answered to its end', '\x1b', 'end_turn', 1],
+  ['the last words before the stop', '\x03', null, 0],
+  ['an arrow key', '\x1b[A', null, 1],
+])('%s', (_what, key, stop_reason, told) => {
+  const { m, say, turn, finished } = chat()
+  turn(() => {
+    m.sendInput(key)
+    say({ type: 'jsonl:entries', sessionId: 's', entries: [{ type: 'assistant', uuid: 'a', message: { role: 'assistant', stop_reason, content: [{ type: 'text', text: 'Done' }] } }] })
+  })
+  expect(finished).toHaveBeenCalledTimes(told)
 })

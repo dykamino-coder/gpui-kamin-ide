@@ -4,14 +4,12 @@
 //! в `RootView.sov` рядом с остальными оверлеями поиска.
 
 use crate::host_link::ShellEvent;
-use gpui::Context;
 
 use crate::root::RootView;
 
 impl RootView {
     /// Панель «Найти в файлах»: открытие, закрытие, приём результатов.
-    pub(crate) fn apply_find_in_files(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
+    pub(crate) fn apply_find_in_files(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::ToggleFindInFiles => {
                 self.sov.toggle_find();

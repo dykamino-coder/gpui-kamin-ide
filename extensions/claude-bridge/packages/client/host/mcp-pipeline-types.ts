@@ -4,6 +4,7 @@ import type { ClientMessage } from '../session/client-frames.js'
 import type { McpOutcome } from './mcp-types.js'
 import type { ToolCategory } from '@kamin/bridge-contracts/client-tools'
 import type { HookOutcome } from '@kamin/bridge-contracts/hook-decision'
+import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 
 /** A cancellation signal (the runtime's AbortSignal fits). */
 export interface CallSignal {
@@ -81,7 +82,11 @@ export interface McpExecuteOptions {
   serverSkillCatalog: boolean
   onProgress?: (() => void) | undefined
   onOutput: (chunk: string) => void
+  /** Shows the person what the tool is about to do. In every permission mode. */
+  askPerson: (review: ExtensionReview) => Promise<PermissionOutcome>
 }
+
+export type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }
 
 /** The host's permission policy for one tab. */
 export interface McpPermissionPolicy {

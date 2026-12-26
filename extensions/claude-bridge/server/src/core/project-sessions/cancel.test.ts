@@ -48,7 +48,7 @@ it('lets cancellation run when tiny rows follow a large record', async () => {
   const task = new AbortController()
   const mib = 1024 * 1024
   const source = {
-    async read(buf: Buffer, offset: number, length: number, pos: number) {
+    async read(buf: Buffer, _offset: number, length: number, pos: number) {
       if (pos >= 2 * mib) return { bytesRead: 0 }
       buf.fill(pos < mib ? 65 : 10)
       return { bytesRead: length }

@@ -130,11 +130,11 @@ export interface EngineDriver {
   readonly firstPrompt: import('./launch-phase').FirstPromptContract | null
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
-  /** Источник живого потока выбирает драйвер; журнал остаётся историей. */
+  /** The driver chooses where the live stream comes from; the journal stays the history. */
   readonly liveSource?: 'proxy' | 'transcript'
   /** The model and effort a stopped chat goes on with, as its next start resolves them; absent: nothing says. */
   resumeSettings?(settingsDir: string, nativeId: string): ResumeSettings
-  /** Подготовка родного сеанса без манифеста; ремонт формата принадлежит движку. */
+  /** Prepares a native session that has no manifest; repairing its format is up to the engine. */
   prepareNativeResume?(settingsDir: string, nativeId: string): Promise<unknown>
   /** Start the session. The driver must, as both current drivers do:
    *  - call `host.register(session)` once the session exists (the core then

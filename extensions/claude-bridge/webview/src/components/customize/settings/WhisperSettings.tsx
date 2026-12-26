@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { isBrowserHost } from '../../../lib/webview-api'
+import { Button } from '../../ui/Button'
 import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
 import { useMicTest } from './useMicTest'
@@ -77,15 +78,15 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
       <SettingsInput label="Model" type="text" placeholder="whisper-1" value={model} onChange={onModelChange} />
       <SettingsInput label="Whisper API Token" type="password" placeholder="Bearer token or API key" value={token} onChange={onTokenChange} />
       <div style="display:flex;gap:8px;margin-top:4px">
-        <button class={styles.saveBtn} onClick={handleSave} disabled={saveLabel === 'Saving…'} style="flex:1">{saveLabel}</button>
-        <button
+        <Button onClick={() => { void handleSave() }} disabled={saveLabel === 'Saving…'}>{saveLabel}</Button>
+        <Button
+          variant={mic.recording ? 'danger' : 'secondary'}
+          icon={mic.recording ? 'fa-stop' : 'fa-microphone'}
           disabled={transcribing}
           onClick={handleTestMic}
-          style={`flex:1;padding:8px;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);border:none;color:var(--bg-primary);font-weight:500;background:${mic.recording ? 'var(--accent-red)' : 'var(--accent-purple)'}`}
         >
-          <i class={`fas ${mic.recording ? 'fa-stop' : 'fa-microphone'}`} style="margin-right:6px" />
-          {mic.recording ? 'Stop' : 'Test Mic'}
-        </button>
+          {mic.recording ? 'Stop' : 'Test microphone'}
+        </Button>
       </div>
       {mic.recording && (
         <div style="margin-top:6px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);display:flex;align-items:center;gap:10px">

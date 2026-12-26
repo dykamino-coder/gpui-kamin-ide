@@ -41,10 +41,10 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     throw err
   }
 
-  // Замерено на машине с защитным ПО/прокси: `npx -y <pkg>@latest`
-  // отвечает на initialize через ~29 СЕКУНД (резолв реестра до старта
-  // сервера). Прежний 30с-таймаут убивал процесс за долю секунды до
-  // готовности и заводил вечный цикл reconnect → npx → SIGTERM.
+  // Measured behind a proxy with security software: `npx -y <pkg>@latest`
+  // answers initialize after about 29 SECONDS, because it asks the registry
+  // before the server starts. A limit of 30 s killed the process just before it
+  // was ready and began an endless loop of reconnect → npx → SIGTERM.
   const CONNECT_TIMEOUT_MS = 90_000
 
   return new Promise<void>((resolve, reject) => {
@@ -107,7 +107,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     let lastLine = ''
     let lastLineCount = 0
     let circuitTripped = false
-    // Сколько строк stderr пускаем в консоль процесса (панель логов — без лимита)
+    // How many stderr lines go to the process console (the log panel gets them all)
     const STDERR_CONSOLE_LIMIT = 5
     let stderrConsoleCount = 0
     const tripCircuit = (reason: string) => {
@@ -151,12 +151,12 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         } else {
           lastLineCount = 0
         }
-        // В КОНСОЛЬ — только первые строки: каждая идёт через IPC ребёнок →
-        // родитель → stdout → клиент, и на холодном старте сломанный сервер
-        // (unity-mcp: 168 строк за прогон) забивал этот путь. В панель логов
-        // пишем ВСЁ — там оно и нужно.
-        // Файл сервера отсутствует (плагин снесли, запись осталась) — это не
-        // лечится ретраями; exit-хендлер увидит диагноз и не станет реконнектить.
+        // Only the first lines go to the CONSOLE: each one travels child →
+        // parent → stdout → client, and a broken server (unity-mcp: 168 lines
+        // in one run) blocked that path on a cold start. The log panel gets
+        // EVERYTHING. A missing server file (the plugin was removed, its entry
+        // stayed) is not cured by retries: the exit handler sees the reason and
+        // does not reconnect.
         if (!state.permanentFailure && (line.includes('Cannot find module') || line.includes('MODULE_NOT_FOUND'))) {
           state.permanentFailure = line.trim()
         }
@@ -165,7 +165,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
           const log = failure ? console.error : console.info
           log(`[MCP ${state.config.name}] stderr:`, line)
         } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
-          console.info(`[MCP ${state.config.name}] stderr: …дальше только в панель логов`)
+          console.info(`[MCP ${state.config.name}] stderr: …the rest is only in the log panel`)
         }
         ctx.appendLog(id, 'stderr', line)
         // A launcher can print instructions after its actual error. Keep the
@@ -219,8 +219,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       state.tools = []
       ctx.notifyChanged()
       ctx.onToolsChanged?.()
-      // Перманентная поломка (MODULE_NOT_FOUND и т.п.): реконнект гонял бы
-      // пустые спавны node на каждом буте — сразу error без ретраев.
+      // A failure for good (MODULE_NOT_FOUND and the like): a reconnect would
+      // start node for nothing on every launch, so this is an error at once.
       if (state.permanentFailure) {
         state.status = 'error'
         state.error = `Server file is broken (fix or remove the entry): ${state.permanentFailure}`

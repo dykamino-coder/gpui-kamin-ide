@@ -128,22 +128,47 @@ it('keeps one chat when a successor journal repeats the history', async () => {
   expect(chat.session.sessionTitle).toBe('Fix the parser')
 })
 
-it('opens the chat left by /clear although an older server linked it to the new one', async () => {
-  const slug = path.join(projectsDir(), `links-${randomUUID()}`)
-  fs.mkdirSync(slug, { recursive: true })
-  cleanups.push(() => fs.rmSync(slug, { recursive: true, force: true }))
-  const [before, compacted, cleared] = [randomUUID(), randomUUID(), randomUUID()]
-  const question = row(randomUUID(), null, 'Fix the parser')
-  fs.writeFileSync(path.join(slug, `${before}.jsonl`), journal(question))
-  fs.writeFileSync(path.join(slug, `${compacted}.jsonl`), journal(question, row(randomUUID(), null, 'Go on')))
-  fs.writeFileSync(path.join(slug, `${cleared}.jsonl`), clearedJournal(cleared))
-  const file = path.join(slug, 'links.json')
-  fs.writeFileSync(file, JSON.stringify({ [before]: compacted, [compacted]: cleared }))
-  const store = createCompactLinkStore(file)
-  await store.load()
-  expect(store.follow(before)).toBe(cleared)
-  await store.loadFor(before)
-  expect(store.follow(before)).toBe(compacted)
-  await store.flush()
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ [before]: compacted })
+const branchedJournal = (id: string, of: string, rows: string[]) =>
+  journal(
+    ...rows.map((text) => {
+      const copy = JSON.parse(text) as { uuid: string }
+      return JSON.stringify({ ...copy, sessionId: id, forkedFrom: { sessionId: of, messageUuid: copy.uuid } })
+    }),
+  )
+
+// Live, 1.1.7: after /branch the original chat opened as the branch.
+it('starts a separate chat after /branch, and the original stays openable', async () => {
+  const chat = await openChat()
+  const next = randomUUID()
+  fs.writeFileSync(path.join(chat.slug, `${next}.jsonl`), branchedJournal(next, chat.first, chat.history))
+  await chat.ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === next)
+  expect(chat.ws.frames.findLast((m) => m.type === 'session:conversation-id')).not.toHaveProperty('continues')
+  expect(chat.recordCompactLink).not.toHaveBeenCalled()
+  expect(sessionConversationIds(chat.session)).not.toContain(chat.first)
 })
+
+it.each(['/clear', '/branch'])(
+  'opens the chat left by %s although an older server linked it to the new one',
+  async (command) => {
+    const slug = path.join(projectsDir(), `links-${randomUUID()}`)
+    fs.mkdirSync(slug, { recursive: true })
+    cleanups.push(() => fs.rmSync(slug, { recursive: true, force: true }))
+    const [before, compacted, cleared] = [randomUUID(), randomUUID(), randomUUID()]
+    const question = row(randomUUID(), null, 'Fix the parser')
+    fs.writeFileSync(path.join(slug, `${before}.jsonl`), journal(question))
+    const goOn = row(randomUUID(), null, 'Go on')
+    fs.writeFileSync(path.join(slug, `${compacted}.jsonl`), journal(question, goOn))
+    const started =
+      command === '/clear' ? clearedJournal(cleared) : branchedJournal(cleared, compacted, [question, goOn])
+    fs.writeFileSync(path.join(slug, `${cleared}.jsonl`), started)
+    const file = path.join(slug, 'links.json')
+    fs.writeFileSync(file, JSON.stringify({ [before]: compacted, [compacted]: cleared }))
+    const store = createCompactLinkStore(file)
+    await store.load()
+    expect(store.follow(before)).toBe(cleared)
+    await store.loadFor(before)
+    expect(store.follow(before)).toBe(compacted)
+    await store.flush()
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ [before]: compacted })
+  },
+)

@@ -5,6 +5,7 @@
 // call rejects with "Document is not focused". The host bridge routes the
 // write through vscode.env.clipboard → the native KaminIDE clipboard, which has no
 // focus requirement (see memory: reference_kaminide_clipboard).
+import { copyText } from '@kamin/bridge-ui/copy-text'
 import { showToast } from '../signals/toasts'
 import { errorText, ownErrors } from './own-errors'
 
@@ -17,7 +18,7 @@ export async function copyToClipboard(bridge: ClipboardBridge, text: string): Pr
     await bridge.writeClipboard(text)
     return
   }
-  await navigator.clipboard.writeText(text)
+  await copyText(document, text)
 }
 
 /** Convenience for call sites that don't already hold the bridge (global click

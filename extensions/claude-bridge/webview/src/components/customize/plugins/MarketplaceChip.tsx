@@ -7,7 +7,7 @@ import { askToConfirm } from '../../../signals/confirm'
 import { MarketplaceChipMenu } from './MarketplaceChipMenu'
 import { SetTokenModal } from './SetTokenModal'
 import styles from './MarketplaceChip.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   name: string
@@ -63,11 +63,11 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
           message: result.error || 'Update failed',
         })
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast({
         type: 'error',
         title: name,
-        message: err?.message || String(err),
+        message: errorText(err),
       })
     } finally {
       setUpdating(false)
@@ -101,8 +101,8 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
     try {
       await ownErrors(bridge).removeMarketplace(name)
       onRefresh()
-    } catch (err: any) {
-      showToast({ type: 'error', title: name, message: err?.message || String(err) })
+    } catch (err) {
+      showToast({ type: 'error', title: name, message: errorText(err) })
     }
   }
 

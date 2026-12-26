@@ -85,7 +85,7 @@ Full embedders to read: `extension/src/index.ts` (KaminIDE) and
 | `attachments` | Attachment files and their names |
 | `hook-process` | Runs one hook command |
 | `process-tree` | Ends a process and everything it started |
-| `pty-sessions` | Terminals shared by both hosts |
+| `pty-sessions` | Terminals of a host |
 | `shells` | The shells of this machine |
 | `sync-namespace` | Folder and name of a user's synchronized settings |
 | `workspace-credentials` | Identity of a workspace, and hiding its token in text |

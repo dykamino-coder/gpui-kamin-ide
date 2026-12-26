@@ -27,6 +27,7 @@ interface MinimalHookCmd {
   type: string
   command?: string
   args?: string[]
+  shell?: 'bash' | 'powershell' | 'sh' | 'zsh'
   prompt?: string
   url?: string
   server?: string
@@ -233,7 +234,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
           hookId: '__test__',
           event: draft.event,
           command: handler.command, args: handler.args,
-          shell: (handler as any).shell,
+          shell: handler.shell,
           payload,
           timeoutMs: (handler.timeout ?? 60) * 1000,
         })

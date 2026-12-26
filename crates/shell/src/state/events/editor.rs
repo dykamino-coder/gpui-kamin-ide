@@ -57,7 +57,7 @@ impl RootView {
                 // RMB по строке проекта, контекст-меню сессии), и все живут в
                 // `ui/`, которому про `state/` знать нельзя (ARCHITECTURE.md) —
                 // пронести туда значение префа было бы нечем.
-                if self.cz.app_prefs.is_some_and(|(_, _, skip)| skip)
+                if self.cz.app_prefs.is_some_and(|(_, skip)| skip)
                     && matches!(
                         modal.action,
                         ModalAction::DeleteSession(_) | ModalAction::DeleteProject(_)

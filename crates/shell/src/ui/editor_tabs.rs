@@ -99,7 +99,7 @@ pub fn editor_tabs_bar(
     }
     for i in visible {
         strip = crate::ui::editor::tab_item::tab_item(
-            strip, i, tabs, active, widths, dragging, drag_over, p, tx,
+            strip, i, tabs, active, dragging, drag_over, p, tx,
         );
     }
     // `over === tabEls.length` (`FileViewerTabs.tsx:119-122`): индикатор ПОСЛЕ
@@ -122,9 +122,7 @@ pub fn editor_tabs_bar(
         strip,
         fit_all,
         tabs,
-        widths,
         active,
-        available_w,
         viewport_w,
         viewport_h,
         overflow_open,

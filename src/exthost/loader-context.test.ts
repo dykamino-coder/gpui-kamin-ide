@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ExtensionFacade } from "./api/types.js"
-import type { EnvHost, StorageHost } from "./host-services.js"
+import type { StorageHost } from "./host-services.js"
 import { makeContext } from "./loader-context.js"
 
 describe("profile storage context", () => {
@@ -13,7 +13,7 @@ describe("profile storage context", () => {
         onSecretChange: () => () => { /* no-op unsubscribe */ },
         ...(isDefault === undefined ? {} : { isDefaultProfile: () => isDefault }),
       } as unknown as StorageHost
-      const context = makeContext("/extension", [], {} as ExtensionFacade, storage, {} as EnvHost, "bridge")
+      const context = makeContext("/extension", [], {} as ExtensionFacade, storage, "bridge")
       expect(context.globalStorageUri.fsPath.replaceAll("\\", "/")).toContain("/profile-a/globalStorage/bridge")
       expect(context.kaminProfile.isDefault).toBe(isDefault ?? false)
     })

@@ -15,7 +15,7 @@ export type HostFileType = "file" | "dir" | "symlink" | "other"
  *  Disposable so the api layer can re-fire them as real vscode `Event<T>`. */
 export interface SessionsHost {
   /** Current projects + sessions + active id. */
-  list(): SessionsSnapshot
+  list(): SessionsSnapshot | null
   /** The active session, or null. */
   getActive(): KaminSession | null
   /** Fire on any session/project mutation (full snapshot). */
@@ -47,6 +47,7 @@ export interface HostFileStat {
 export interface HostFs {
   stat(absPath: string): Promise<HostFileStat>
   readFile(absPath: string): Promise<Uint8Array>
+  createExclusive?(absPath: string, data: Uint8Array): Promise<void>
   writeFile(absPath: string, data: Uint8Array): Promise<void>
   readDirectory(absPath: string): Promise<[string, HostFileType][]>
   createDirectory(absPath: string): Promise<void>
@@ -219,23 +220,6 @@ export interface EditorHost {
   insertSnippet(uri: string, snippet: string, location?: HostTextEdit["range"]): Promise<boolean>
   /** Move the editor's selection(s) — backs `editor.selection`/`selections` setters. */
   setSelections(uri: string, selections: readonly HostSelection[]): void
-}
-
-/** One variable mutation. `type` is vscode.EnvironmentVariableMutatorType
- *  (Replace 1 / Append 2 / Prepend 3). */
-export interface EnvVarMutationDto { type: number; value: string }
-/** An extension's whole `environmentVariableCollection` as the child holds it. */
-export interface EnvCollectionSnapshot { persistent: boolean; description?: string; vars: Record<string, EnvVarMutationDto> }
-
-/** Backs `vscode.ExtensionContext.environmentVariableCollection` (#11). The
- *  collection lives in the child (vscode's get/forEach are synchronous); the
- *  child pushes a full snapshot to the parent on every change, where it is
- *  applied to integrated-terminal spawns and the persistent part is saved. */
-export interface EnvHost {
-  sync(extId: string, snapshot: EnvCollectionSnapshot): void
-  /** Drop an extension's session contribution on disable/unload. Persistent
-   *  mutations survive on disk and reapply next boot (VS Code parity). */
-  drop(extId: string): void
 }
 
 /** Workspace-facing host surface backing `vscode.workspace`. */

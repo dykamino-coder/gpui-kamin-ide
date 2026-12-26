@@ -1,16 +1,11 @@
 //! Верх файловой колонки: дерево файлов.
 
 use crate::state::model::RootView;
-use gpui::{AnyElement, Context, Window};
+use gpui::AnyElement;
 use kamin_theme::Palette;
 
 impl RootView {
-    pub(crate) fn file_top_tree(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-        p: &'static Palette,
-    ) -> AnyElement {
+    pub(crate) fn file_top_tree(&mut self, p: &'static Palette) -> AnyElement {
         // Файл не выбран → `PanelPlaceholder label="File" slot="center"`
         // (`FilePanel.tsx:120-126`). Наш прежний `.empty` из
         // `FileViewer` (codicon-file 36 + «Ctrl+P») здесь недостижим и

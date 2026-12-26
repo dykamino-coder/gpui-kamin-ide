@@ -145,6 +145,8 @@ ENV ANTHROPIC_MODEL=claude-opus-5-6
 # threads, fs.createReadStream readers can starve and never emit. Must be
 # set BEFORE any native module loads, hence at process env level.
 ENV UV_THREADPOOL_SIZE=16
+# glibc gives each of those threads a heap of its own and never takes it back.
+ENV MALLOC_ARENA_MAX=2
 # Lifecycle diagnostics live on the persistent data volume, so they survive a
 # container re-creation even when only /app/data is mounted.
 ENV BRIDGE_LIFECYCLE_LOG_DIR=/app/data/logs/lifecycle
@@ -162,4 +164,4 @@ VOLUME ["/app/data", "/home/bridge/.claude", "/home/bridge/.codex", "/home/bridg
 # Reap orphaned CLI helpers even when the host omits --init.
 ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/app/docker-entrypoint.sh"]
 # One process: tini forwards SIGTERM to Bridge itself, so its shutdown handler can finish.
-CMD ["node", "--enable-source-maps", "dist/server/claude-bridge.mjs"]
+CMD ["node", "dist/server/claude-bridge.mjs"]

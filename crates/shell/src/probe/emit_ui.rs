@@ -10,10 +10,8 @@ pub(crate) fn emit_session(
     kind: &str,
     req: &Value,
     sid: String,
-    name_arg: String,
+    name: String,
 ) -> Option<ShellEvent> {
-    let name = name_arg;
-    let _ = (&sid, &name);
     Some(match kind {
         // {"cmd":"emit","kind":"activateSession","id":"<sessionId>"} —
         // переключение сессии как кликом по строке сайдбара (стенды свитча)

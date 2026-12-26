@@ -24,8 +24,8 @@ export const pickedEffortByTab = signal(new Map<string, string>())
 export function pickedEffortFor(tabId: string | null): string | undefined {
   return tabId ? pickedEffortByTab.value.get(tabId) : currentEffort.value
 }// Default model for fresh sessions (matches the server's DEFAULT_SESSION_MODEL).
-// Opus 5.6: 1M контекст нативно (как Fable 5) — [1m]-вариантов больше нет.
-// Старые сессии сохраняют свою доступную модель, даже если её нет в picker.
+// Opus 5.6 has a 1M context of its own (like Fable 5): no [1m] variants any more.
+// Old sessions keep the model they have, even when the picker does not list it.
 export { DEFAULT_MODEL_ID }
 export const currentModel = signal(DEFAULT_MODEL_ID)
 /** A turn-ending error's "Switch model" asks the model menu to open (TurnErrorNotice). */
@@ -54,12 +54,11 @@ export function setTabHibernation(tabId: string, state: 'asleep' | 'waking' | nu
   tabHibernation.value = next
 }
 
-/** УЗКИЙ срез tabActivity: только boolean «работает». Читатели, которым не
- *  нужен текст спиннера (InputBar/QueueWidget/SessionItem/TabsBar), раньше
- *  ререндерились на каждый косметический тик rawTitle (~1Гц на рабочую
- *  вкладку) — Map заменялась целиком (аудит #70 D7). Возвращаем ПРЕЖНЮЮ
- *  ссылку, пока ни один isWorking не флипнулся: signals сравнивают по `===`,
- *  и подписчики не будятся. */
+/** A NARROW part of tabActivity: only whether a tab works. Readers that do not need
+ *  the spinner's text (InputBar/QueueWidget/SessionItem/TabsBar) would render again
+ *  on each new rawTitle, about once a second for a tab at work. It returns the SAME
+ *  reference until some isWorking flips: signals compare with `===`, so the
+ *  subscribers are not woken. */
 let prevWorking: Map<string, boolean> = new Map()
 export const tabWorking = computed<Map<string, boolean>>(() => {
   const src = tabActivity.value

@@ -1,21 +1,15 @@
-// Filesystem watcher. Windows uses ONE native recursive `fs.watch` on the
-// workspace root; other platforms (and `KAMIN_WATCHER=chokidar`) keep the
-// chokidar wrapper.
+// Filesystem watcher: ONE native recursive `fs.watch` on the workspace root.
 //
-// WHY the split: chokidar (non-Darwin) plants an fs.watch handle on EVERY
-// file and directory it walks. On a real workspace that is thousands of
-// native watcher starts executed synchronously on the host's event loop —
-// a CPU profile showed 17.7s inside `FSWatcher.start` (chokidar handler.js
-// `_handleFile`), i.e. the 4-7s loop stalls that starved every webview RPC
-// at boot ("Restoring…" forever, empty palette). With endpoint protection,
-// each handle costs extra. One recursive watcher is what VS Code ships
-// on Windows; the historical "recursive drops events under load" concern is
-// covered by the tree reading on demand and the index rescanning on gaps.
+// A watch handle per file and directory is what a walking watcher plants: on a
+// real workspace a CPU profile showed 17.7 s of synchronous starts on the host's
+// event loop, and every webview RPC waited behind them. Events that the system
+// drops under load are covered by the tree reading on demand and by the index
+// rescanning on gaps.
 
 import * as nodeFs from "node:fs"
-import { join as joinPath, relative } from "node:path"
-import type { FSWatcher } from "chokidar"
+import { join as joinPath } from "node:path"
 import { isProfileSizedRoot } from "./profile-root.js"
+import { WatchBatch, WatchReads, type IndexEvent } from "./watch-batch.js"
 
 export interface FsEvent {
   kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
@@ -24,8 +18,6 @@ export interface FsEvent {
 }
 
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
-const STABILITY_MS = 100               // Only emit ADD after the file has stopped growing.
-const POLL_FALLBACK_INTERVAL_MS = 200  // Network drives only — chokidar handles local with native events.
 // Match from the chosen project down. An ancestor such as .codex or
 // OneDrive must not disable every notification for an explicitly opened repo.
 const SKIP = [
@@ -42,22 +34,24 @@ function ignored(name: string): boolean {
 }
 
 interface ActiveWatch {
-  watcher?: FSWatcher | nodeFs.FSWatcher
+  watcher?: nodeFs.FSWatcher
   timer?: NodeJS.Timeout
   root: string
+  reads: WatchReads
+  queue: Promise<void>
   retries: number
 }
 
-type SinkFn = (batch: FsEvent[]) => void
+type SinkFn = (batch: FsEvent[], index: IndexEvent[]) => void
 let active: ActiveWatch | null = null
 const WATCHER_RESTART_DELAY_MS = 5000
 const WATCHER_RESTART_MAX = 5
 
 function onWatchError(owner: ActiveWatch, err: unknown): void {
   if (active !== owner || owner.timer) return
+  console.warn("fs/watcher error:", err)
   const code = (err as NodeJS.ErrnoException | null)?.code
   if (owner.watcher && (code === "EPERM" || code === "EACCES" || code === "ENOENT")) return
-  console.warn("fs/watcher error:", err)
   if (owner.retries >= WATCHER_RESTART_MAX) {
     stopWorkspaceWatch()
     return
@@ -70,28 +64,12 @@ function onWatchError(owner: ActiveWatch, err: unknown): void {
   owner.timer.unref()
 }
 
-let pending: FsEvent[] = []
+let pending = new WatchBatch()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
-let rendererSink: SinkFn | null = null
-let indexSink: SinkFn | null = null
-// Fan-out sinks for vscode FileSystemWatchers (B1b). Unlike the two
-// fixed sinks above there can be many (one per extension watcher), so
-// they live in a Set with per-listener unsubscribe.
 const eventSinks = new Set<SinkFn>()
 
-/** Batches forwarded to the renderer (via the shell transport). */
-export function setRendererSink(fn: SinkFn | null): void {
-  rendererSink = fn
-}
-
-/** In-process consumer — the file-index updates its in-memory state in
- *  lock-step with the renderer's tree refresh (same tick, no RPC). */
-export function setIndexSink(fn: SinkFn | null): void {
-  indexSink = fn
-}
-
-/** Subscribe to fs-event batches (backs `vscode.workspace.createFile
- *  SystemWatcher`). Returns an unsubscribe. Many may be active at once. */
+/** Subscribe to fs-event batches: the file index and `vscode.workspace.
+ *  createFileSystemWatcher`. Returns an unsubscribe. */
 export function addEventSink(fn: SinkFn): () => void {
   eventSinks.add(fn)
   return () => { eventSinks.delete(fn) }
@@ -106,11 +84,12 @@ export function watchWorkspace(root: string, delayMs = 0): void {
 }
 
 function startWatch(root: string, delayMs: number, retries: number): void {
-  const owner: ActiveWatch = { root, retries }
+  const owner: ActiveWatch = { root, retries, reads: new WatchReads(), queue: Promise.resolve() }
   active = owner
   const start = (): void => {
     delete owner.timer
-    if (active === owner) void attach(owner).catch((err: unknown) => { onWatchError(owner, err) })
+    if (active !== owner) return
+    try { owner.watcher = watchRecursive(owner) } catch (err) { onWatchError(owner, err) }
   }
   if (delayMs === 0) start()
   else {
@@ -119,74 +98,38 @@ function startWatch(root: string, delayMs: number, retries: number): void {
   }
 }
 
-async function attach(owner: ActiveWatch): Promise<void> {
-  const { root } = owner
-  if (process.platform === "win32" && process.env.KAMIN_WATCHER !== "chokidar") {
-    owner.watcher = watchRecursiveWin(owner)
-    return
-  }
-  const { watch } = await import("chokidar")
-  if (active !== owner) return
-  const watcher = watch(root, {
-    ignoreInitial: true,
-    ignored: (file) => ignored(relative(root, file)),
-    awaitWriteFinish: { stabilityThreshold: STABILITY_MS, pollInterval: 50 },
-    interval: POLL_FALLBACK_INTERVAL_MS,
-    followSymlinks: false,
-  })
-  owner.watcher = watcher
-  for (const kind of ["add", "change", "unlink", "addDir", "unlinkDir"] as const) {
-    watcher.on(kind, (path: string) => {
-      if (active === owner) enqueue({ kind, path })
-    })
-  }
-  watcher.on("error", (err: unknown) => { onWatchError(owner, err) })
-}
-
 export function stopWorkspaceWatch(): void {
   const old = active
   if (!old) return
   active = null
   clearTimeout(old.timer)
-  void old.watcher?.close()
-  pending = []
+  old.watcher?.close()
+  pending = new WatchBatch()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
 }
 
-/** Один нативный рекурсивный вотчер на всё дерево (Windows). Тип события
- *  восстанавливаем stat'ом: rename+существует → add/addDir, rename+нет →
- *  unlink (+unlinkDir — из события не отличить, потребители дешёво терпят
- *  оба), change по файлу → change. Игноры — те же паттерны, вручную. */
-function watchRecursiveWin(owner: ActiveWatch): nodeFs.FSWatcher {
-  const { root } = owner
-  const w = nodeFs.watch(root, { recursive: true }, (eventType, filename) => {
+function watchRecursive(owner: ActiveWatch): nodeFs.FSWatcher {
+  const w = nodeFs.watch(owner.root, { recursive: true }, (kind, filename) => {
     if (!filename || active !== owner || ignored(filename)) return
-    const full = joinPath(root, filename)
-    let st: nodeFs.Stats | null = null
-    try { st = nodeFs.statSync(full) } catch { /* удалён */ }
-    if (eventType === "rename") {
-      if (st) enqueue({ kind: st.isDirectory() ? "addDir" : "add", path: full })
-      else {
-        enqueue({ kind: "unlink", path: full })
-        enqueue({ kind: "unlinkDir", path: full })
-      }
-      return
-    }
-    if (st && !st.isDirectory()) enqueue({ kind: "change", path: full })
+    pending.push({ kind, path: joinPath(owner.root, filename) }, owner.reads, () => active === owner)
+    flushTimer ??= setTimeout(() => { flush(owner) }, DEBOUNCE_MS)
   })
   w.on("error", (err: unknown) => { onWatchError(owner, err) })
   return w
 }
 
-function enqueue(ev: FsEvent): void {
-  pending.push(ev)
-  if (flushTimer) return
-  flushTimer = setTimeout(() => {
-    const batch = pending
-    pending = []
-    flushTimer = null
-    if (indexSink) indexSink(batch)
-    if (rendererSink) rendererSink(batch)
-    for (const sink of eventSinks) sink(batch)
-  }, DEBOUNCE_MS)
+function flush(owner: ActiveWatch): void {
+  const batch = pending
+  pending = new WatchBatch()
+  flushTimer = null
+  const current = () => active === owner
+  const ready = batch.resolve(owner.reads, current)
+  owner.queue = owner.queue.then(async () => {
+    const { events, index } = await ready
+    if (!current() || !events.length) return
+    for (const sink of eventSinks) {
+      try { sink(events, index) }
+      catch (err) { console.error("fs/watcher delivery failed", err) }
+    }
+  }).catch((err: unknown) => { console.error("fs/watcher batch failed", err) })
 }

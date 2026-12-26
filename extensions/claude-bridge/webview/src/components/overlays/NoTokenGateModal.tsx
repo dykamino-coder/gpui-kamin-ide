@@ -65,7 +65,7 @@ export function NoTokenGateModal(): JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    bridge.getConfig().then((cfg: any) => {
+    bridge.getConfig().then((cfg) => {
       if (cfg?.serverUrl) setServerUrl(cfg.serverUrl)
     }).catch(() => { /* first-launch */ })
     bridge.getMachineId().then(setMachineId).catch(() => setMachineId('this-machine'))
@@ -117,9 +117,9 @@ export function NoTokenGateModal(): JSX.Element | null {
   const overlayStyle = 'position:fixed;top:32px;left:0;right:0;bottom:0;background:var(--tint-overlay-heavy);backdrop-filter:blur(8px);z-index:9999;display:flex;align-items:center;justify-content:center;'
   const cardStyle = 'background:var(--bg-primary);border:1px solid var(--bg-overlay);border-radius:var(--radius-lg);padding:32px;width:480px;max-width:92vw;box-shadow:var(--shadow-modal);'
   const labelStyle = 'font-size:var(--fs-xs);color:var(--text-secondary);display:block;margin-bottom:6px;letter-spacing:0.3px;'
-  const inputStyle = 'width:100%;padding:12px 14px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box;'
+  const inputStyle = 'width:100%;padding:12px 14px;background:var(--bg-mantle);border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box;'
   const primaryBtn = 'padding:12px 18px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:600;'
-  const secondaryBtn = 'padding:12px 18px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);'
+  const secondaryBtn = 'padding:12px 18px;background:transparent;border:1px solid var(--control-border);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);'
   const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:var(--fs-sm);text-decoration:underline;'
 
   return (

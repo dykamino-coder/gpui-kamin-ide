@@ -165,6 +165,7 @@ export class BridgeHost extends PageHost {
     registerSourcesIPC(reloadPlugins, configStore.firstUse)
     this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window), registerExtensionsIPC({
       connectors, folder: getUserCwd, restartPlugins: this.plugins.restart, configStore, getProjectPaths,
+      engineOf: (tabId) => tabs.getConnection(tabId)?.getEngine(),
     }))
     registerSyncIPC({ configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!ownMachine })
     registerCoreIpc(context, configStore, tabs)

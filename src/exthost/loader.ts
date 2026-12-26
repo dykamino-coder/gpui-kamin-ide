@@ -203,7 +203,7 @@ export class ExtensionLoader {
       evictCommonJs(this.requireFromHere.cache, extPath)
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p), nextLoad()) as ExtModule
       entry.module = ext
-      const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
+      const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, id)
       if (typeof ext.activate === "function") exports = await Promise.resolve(ext.activate(context))
     } catch (err) {
       delete entry.module

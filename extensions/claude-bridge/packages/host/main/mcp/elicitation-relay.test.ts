@@ -169,7 +169,7 @@ it('a question the MCP server cancels while the link is down is cancelled on the
 })
 
 it.each([
-  ['the tool call ends', (tab: ReturnType<typeof fakeSocket>, end: () => void) => end()],
+  ['the tool call ends', (_tab: ReturnType<typeof fakeSocket>, end: () => void) => end()],
   ['the link is cut and the tool call ends', (tab: ReturnType<typeof fakeSocket>, end: () => void) => { cut(tab); end() }],
   ['the link to a server that does not keep questions is cut', (tab: ReturnType<typeof fakeSocket>) => { tab.serverSays({ type: 'session:created', sessionId: 'a', clientElicitation: 1 }); cut(tab) }],
   ['the chat gets a new session', (tab: ReturnType<typeof fakeSocket>) => tab.serverSays({ type: 'session:created', sessionId: 'b', clientElicitation: 1 })],

@@ -6,7 +6,7 @@ import { cloneMarketplace } from './clone'
 import { listMarketplaces } from './list'
 import { resolvePluginSource } from '../plugins/source'
 import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
-import { updatePluginSource } from '../plugins/sub-clone'
+import { updateInstalledSources } from '../plugins/sub-clone'
 
 const git = vi.hoisted(() => vi.fn())
 vi.mock('../lib/git-async', () => ({ runGit: git }))
@@ -44,8 +44,9 @@ it('redacts errors from clone, plugin fetch and pull including fallback messages
   fs.mkdirSync(path.join(home, '.claude-plugin'))
   fs.writeFileSync(path.join(home, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [source] }))
   git.mockRejectedValue(new Error(error))
-  const pull = await updatePluginSource(home, 'fixture', 'demo')
-  expect(pull.ok).toBe(false)
+  fs.writeFileSync(path.join(home, '.kbridge/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo@fixture': [{ version: '1' }] } }))
+  const pull = await updateInstalledSources(home, 'fixture')
+  expect(pull).toMatchObject([{ pluginName: 'demo', ok: false }])
   expect(JSON.stringify([failure, resolved, pull, vi.mocked(console.error).mock.calls])).not.toContain(auth.token)
 })
 

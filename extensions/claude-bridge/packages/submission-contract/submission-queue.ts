@@ -11,7 +11,7 @@ export {
 import type { SubmissionUpdate } from './submission-wire.js'
 export type { SubmissionContext, SubmissionUpdate } from './submission-wire.js'
 
-// РџРѕР·РґРЅРёР№ receipt РЅРµ РґРѕР»Р¶РµРЅ РІРѕР·РІСЂР°С‰Р°С‚СЊ РѕС‡РµСЂРµРґСЊ РїРѕСЃР»Рµ Escape РёР»Рё РїСЂРёРЅСЏС‚РѕРіРѕ JSONL.
+// A late receipt must not bring the queue back after Escape or an accepted journal entry.
 export function retainDeliveryProgress(previous: SubmissionUpdate | undefined, receipt: SubmissionUpdate): void {
   if (previous?.committed) receipt.committed = true
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue)

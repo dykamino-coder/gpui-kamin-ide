@@ -4,7 +4,7 @@
   gap: 8px;
   width: 100%;
   padding: 8px 12px;
-  border: 1px dashed var(--bg-overlay);
+  border: 1px dashed var(--control-border);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);

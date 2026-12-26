@@ -7,7 +7,7 @@ export interface SubmissionContext {
   original?: SubmissionDraft
 }
 
-// Отсутствующая версия означает формат 1 (включая выпуск 1.0.179).
+// No version means format 1 (release 1.0.179 included).
 interface SubmissionVersion {
   wireVersion?: SubmissionWireVersion
 }
@@ -26,7 +26,7 @@ export interface SubmissionActionRequest extends SubmissionVersion {
   dialogEpoch?: string
 }
 
-// Поля квитанции в сети; локальная очередь и представление описаны отдельно.
+// The receipt's fields on the wire; the local queue and what is shown are described apart.
 export interface SubmissionReceiptFields {
   id: string
   text?: string
