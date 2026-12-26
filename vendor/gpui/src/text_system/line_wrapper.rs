@@ -101,9 +101,8 @@ impl LineWrapper {
         longest
     }
 
-    /// Кусок меряется НАБОРОМ, а не суммой ширин знаков: перенос считает по
-    /// положениям глифов, и посимвольная сумма с ними расходится — слово
-    /// рвалось посередине (1.0.44).
+    /// The word is shaped, not summed by character: wrapping goes by the positions
+    /// of the glyphs, and a sum that differs from them broke words in the middle.
     fn word_width(&mut self, word: &str) -> Pixels {
         if let Some(width) = self.cached_word_widths.get(word) {
             return *width;
