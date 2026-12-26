@@ -2,7 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import { deleteConversationFiles } from '../conversation/delete-conversation'
+import { conversationFiles, deleteConversationFiles } from '../conversation/delete-conversation'
 import { slugDirOf } from '../conversation/native-paths'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetDigest } from '../engine/transcript-digest'
@@ -96,15 +96,31 @@ export async function deleteSessionByConversationId(
   // What an engine keeps of these native conversations outside the session
   // directories, while each directory still holds the driver's own record.
   const layout = layoutOf(target.settingsDir, conversationId)
-  const natives = [
-    { dir: target.settingsDir, id: conversationId },
-    ...(layout?.segments ?? []).flatMap((segment) =>
-      segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
-    ),
-  ].filter(({ dir }) => owned(dir))
+  const natives = layout ? conversationFiles(layout) : [{ dir: target.settingsDir, id: conversationId }]
+  if (layout && path.resolve(layout.dir) !== path.resolve(target.settingsDir)) refuse()
+  // До первого удаления проверяем весь список, включая прежние имена и отсутствующие после частичной очистки каталоги.
+  for (const { dir, id } of natives) {
+    if (!owned(dir) || !tokenRoots.includes(path.dirname(dir))) refuse()
+    const project = slugDirOf(dir)
+    if ((fs.existsSync(dir) && !isPlainDirectory(dir)) || (fs.existsSync(project) && !isPlainDirectory(project)))
+      refuse()
+    const archived = readArchiveMeta(id)
+    if (archived && !natives.some((other) => other.id === id && path.basename(slugDirOf(other.dir)) === archived.slug))
+      refuse()
+  }
   // From here until the files are gone no session may open this conversation
   // (createSession checks the mark), and one being opened stops the deletion.
   const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+  if (
+    [...sessions.values()].some(
+      (s) =>
+        s.tokenId === tokenId &&
+        ((s.cliConversationId && ids.has(s.cliConversationId)) ||
+          s.conversationAliases?.some((id) => ids.has(id)) ||
+          (s.conversation && ids.has(s.conversation.id))),
+    )
+  )
+    throw new ConversationDeletionError('active', 'A session of this conversation is still open.')
   const release = holdDeletion(tokenId, ids)
   if (!release)
     throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
@@ -131,7 +147,15 @@ export async function deleteSessionByConversationId(
     )
     for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
     // Segments, unified log and, last of them, the manifest.
-    if (layout) deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
+    if (layout)
+      deleteConversationFiles(
+        target.settingsDir,
+        (dir) =>
+          owned(dir) &&
+          tokenRoots.includes(path.dirname(path.resolve(dir))) &&
+          (!fs.existsSync(dir) || isPlainDirectory(dir)),
+        natives,
+      )
     // Do not follow a project-directory link even when an archive identified ownership.
     const projectDir = path.dirname(target.jsonlPath)
     if (isPlainDirectory(projectDir)) {

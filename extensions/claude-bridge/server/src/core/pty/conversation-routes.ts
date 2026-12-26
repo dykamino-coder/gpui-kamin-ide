@@ -30,8 +30,9 @@ export function createConversationRoutes(): Hono {
     const conversationId = c.req.param('conversationId')
     let parts: string[]
     try {
-      parts = (await conversationOf(resolved.tokenId, conversationId)).ids.filter((id) => id !== conversationId)
-      await deleteSessionByConversationId(conversationId, resolved.userName, resolved.tokenId)
+      const chat = await conversationOf(resolved.tokenId, conversationId)
+      parts = chat.ids.filter((id) => id !== conversationId)
+      await deleteSessionByConversationId(chat.id, resolved.userName, resolved.tokenId)
     } catch (error) {
       const failure = deletionFailure(error)
       warnLog('Failed to delete session data', { conversationId, code: failure.code, error: String(error) })

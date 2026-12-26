@@ -8,21 +8,46 @@ import { slugDirOf, transcriptIdOf, transcriptPathOf } from './native-paths'
 import { skippedLinesPath } from './skipped-lines'
 import { UnifiedLog } from './unified-log'
 
+type Layout = NonNullable<ReturnType<typeof manifestLayout>>
+type Native = { dir: string; id: string }
+
+/** Переход на новый файл меняет текущий идентификатор, но не владельца старых записей. */
+export function conversationFiles(layout: Layout): Native[] {
+  const files = new Map<string, Native>()
+  const add = (dir: string, id: string) => {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))
+      throw new Error('Invalid conversation id in manifest')
+    const resolved = path.resolve(dir)
+    files.set(resolved + '\0' + id, { dir: resolved, id })
+  }
+  add(layout.dir, layout.id)
+  for (const segment of layout.segments) {
+    if (segment.nativeId) add(segment.settingsDir, segment.nativeId)
+    if (segment.previousNativeIds !== undefined && !Array.isArray(segment.previousNativeIds))
+      throw new Error('Invalid conversation lineage')
+    for (const id of segment.previousNativeIds ?? []) add(segment.settingsDir, id)
+  }
+  return [...files.values()]
+}
+
 /** Explicit deletion: every segment's directory, native transcripts and
  *  archives go with the conversation. A directory where `/clear` started
  *  another chat stays for that chat. `owned` guards what may be removed. */
-export function deleteConversationFiles(dir: string, owned: (settingsDir: string) => boolean): void {
+export function deleteConversationFiles(
+  dir: string,
+  owned: (settingsDir: string) => boolean,
+  files?: readonly Native[],
+): void {
   const manifest = manifestLayout(dir)
   if (!manifest) return
-  for (const segment of manifest.segments)
-    for (const id of [segment.nativeId, ...(segment.previousNativeIds ?? [])]) {
-      if (!id) continue
-      dropArchivedTranscript(id)
-      const file = transcriptPathOf(segment.settingsDir, id)
-      fs.rmSync(file, { force: true })
-      forgetDigest(file)
-      fs.rmSync(path.join(slugDirOf(segment.settingsDir), id), { recursive: true, force: true })
-    }
+  for (const { dir: folder, id } of files ?? conversationFiles(manifest)) {
+    if (!owned(folder) || (id === manifest.id && folder === path.resolve(dir))) continue
+    dropArchivedTranscript(id)
+    const file = transcriptPathOf(folder, id)
+    fs.rmSync(file, { force: true })
+    forgetDigest(file)
+    fs.rmSync(path.join(slugDirOf(folder), id), { recursive: true, force: true })
+  }
   for (const { settingsDir } of manifest.segments)
     if (settingsDir !== dir && owned(settingsDir) && !holdsTranscript(settingsDir))
       fs.rmSync(settingsDir, { recursive: true, force: true })
