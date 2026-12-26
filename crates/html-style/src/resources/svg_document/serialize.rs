@@ -1,7 +1,5 @@
 //! Обратная сериализация поддерева `<svg>` в разметку для растеризатора.
 
-use crate::defaults::DEFAULT_REPLACED_SIZE_PX;
-use crate::style::values::value::Color;
 use crate::values::ValueCx;
 mod transform;
 pub(super) use transform::element_transform;
@@ -10,7 +8,6 @@ mod attributes;
 pub(super) use attributes::write_attributes;
 
 mod instances;
-use crate::style::values::svg_paint::SvgPaint;
 use instances::Instances;
 mod presentation;
 use presentation::export_presented;
@@ -28,33 +25,9 @@ use filters::untaint_filters;
 use super::clip::synth_clip;
 use crate::dom::resource_facts::view_box_ratio;
 use crate::resources::svg_document::size::size_of;
-/// Viewport, clip content model and color of this serialization traversal.
-#[derive(Clone, Copy)]
-pub(super) struct SerializeCx<'a> {
-    fill: Option<&'a SvgPaint>,
-    stroke: Option<&'a SvgPaint>,
-    new_id: Option<usize>,
-    copy: bool,
-    pub(super) view_box: (f32, f32),
-    pub(super) in_clip: bool,
-    /// `currentcolor` of the element written.
-    pub(super) color: Color,
-}
-
-impl Default for SerializeCx<'_> {
-    fn default() -> Self {
-        Self {
-            fill: None,
-            stroke: None,
-            new_id: None,
-            copy: false,
-            view_box: DEFAULT_REPLACED_SIZE_PX,
-            in_clip: false,
-            color: Color::BLACK,
-        }
-    }
-}
+mod context;
 use crate::dom::{Element, Node};
+pub(super) use context::SerializeCx;
 
 /// Обратная сериализация поддерева в разметку SVG.
 ///
@@ -82,19 +55,28 @@ pub fn write_element(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
 
 /// Writes `e` inside a document whose synthesized ids come from `ids`.
 pub fn write_in(e: &Element, out: &mut String, ids: &super::ClipIds, vcx: ValueCx<'_>) {
-    let mut doc = Instances::new(e);
+    let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)));
     write_with(e, out, ids, SerializeCx::default(), &mut doc, vcx);
     doc.finish(out, ids, vcx);
 }
 
 pub(super) fn write_children(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
     let ids = super::ClipIds::for_document(e);
-    let mut doc = Instances::new(e);
-    let cx = SerializeCx::default().descend(e);
+    let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)));
+    let cx = SerializeCx::root(e);
+    let presented = export_presented(e, cx);
+    if let Some(style) = &presented {
+        out.push_str("<g style=\"");
+        escape_attr(style, out);
+        out.push_str("\">");
+    }
     for child in &e.children {
         if let Node::Element(el) = child {
             write_with(el, out, &ids, cx, &mut doc, vcx);
         }
+    }
+    if presented.is_some() {
+        out.push_str("</g>");
     }
     doc.finish(out, &ids, vcx);
 }
@@ -107,7 +89,11 @@ fn write_with<'a>(
     doc: &mut Instances<'a>,
     vcx: ValueCx<'_>,
 ) {
-    let mut child_cx = cx.descend(e);
+    let mut child_cx = if !cx.copy && std::ptr::eq(doc.root, e) {
+        SerializeCx::root(e)
+    } else {
+        cx.descend(e)
+    };
     let href = doc.reference(e, child_cx, ids);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
@@ -234,6 +220,8 @@ pub(super) fn svg_box_style(c: &crate::style::computed::Computed) -> (Option<u8>
     )
 }
 
+#[cfg(test)]
+mod boundary_tests;
 #[cfg(test)]
 mod color_tests;
 #[cfg(test)]

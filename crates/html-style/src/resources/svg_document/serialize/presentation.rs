@@ -27,10 +27,13 @@ pub(in crate::resources::svg_document) fn export_presented(
         .iter()
         .filter_map(|p| {
             let value = (p.computed)(e, cx.color).or_else(|| {
+                if p.name == "color" && cx.boundary {
+                    return Some(crate::style::values::svg_paint::rgba(cx.color));
+                }
                 // Native inheritance already carries the resolved paint until
                 // a color declaration changes its used value.
                 let own = e.style.cascaded();
-                if own.inh.ui.color.is_none() && own.reset_cascade.color_function.is_none() {
+                if !own.declares_color() {
                     return None;
                 }
                 let paint = match p.name {

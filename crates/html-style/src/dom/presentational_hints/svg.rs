@@ -45,8 +45,7 @@ pub(crate) const PRESENTED: [Presented; 4] = [
         name: "color",
         computed: |e, current| {
             let own = e.style.cascaded();
-            (own.inh.ui.color.is_some() || own.reset_cascade.color_function.is_some())
-                .then(|| rgba(current))
+            own.declares_color().then(|| rgba(current))
         },
     },
     Presented {

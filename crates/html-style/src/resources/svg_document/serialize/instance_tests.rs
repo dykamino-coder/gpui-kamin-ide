@@ -5,17 +5,17 @@ use crate::dom::{Node, parse_current};
 use crate::style::values::svg_paint::SvgPaint;
 use crate::values::DocumentValues;
 
-fn paint(source: &str) -> String {
+pub(super) fn paint(source: &str) -> String {
     source.replace("MIX", "color-mix(in srgb,currentColor,blue)")
 }
 
-fn same(svg: &str, expected: &str) {
+pub(super) fn same(svg: &str, expected: &str) {
     let a = pixels(svg);
     let b = pixels(&exported(expected, ""));
     assert!(a == b, "{}", svg.chars().take(500).collect::<String>());
 }
 
-fn compare(source: &str, expected: &str) {
+pub(super) fn compare(source: &str, expected: &str) {
     same(&exported(&paint(source), ""), expected);
 }
 
@@ -89,7 +89,7 @@ fn no_partial_target_at_the_expansion_limit() {
     compare(&page, SQUARE);
 }
 
-fn svg(nodes: &[Node]) -> Option<&crate::dom::Element> {
+pub(super) fn svg(nodes: &[Node]) -> Option<&crate::dom::Element> {
     nodes.iter().find_map(|node| match node {
         Node::Element(e) if e.tag == "svg" => Some(e),
         Node::Element(e) => svg(&e.children),

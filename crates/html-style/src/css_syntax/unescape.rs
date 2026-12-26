@@ -1,6 +1,14 @@
 //! Раскрытие экранирования имён по CSS Syntax §4.3.7.
 
 pub fn unescape(name: &str) -> String {
+    decode(name, false)
+}
+
+pub fn decode_string(text: &str) -> String {
+    decode(text, true)
+}
+
+fn decode(name: &str, string: bool) -> String {
     if !name.contains('\\') {
         return name.to_string();
     }
@@ -22,17 +30,20 @@ pub fn unescape(name: &str) -> String {
             }
         }
         if hex.is_empty() {
-            // Экранирован обычный знак — он и остаётся, уже без особого
-            // значения. Перевод строки экранировать нельзя, но в имени его и
-            // не бывает.
-            if let Some(c) = it.next() {
-                out.push(c);
+            // A continuation ends any preceding hexadecimal escape. Never
+            // join its neighbors before tokenizing the string (CSS Syntax 4.3.5).
+            match it.next() {
+                Some('\r') if string => {
+                    it.next_if_eq(&'\n');
+                }
+                Some('\n' | '\u{c}') if string => {}
+                Some(c) => out.push(c),
+                None => {}
             }
             continue;
         }
-        // Один пробел после цифр — ограничитель кода, а не часть имени.
-        if it.peek().is_some_and(|c| c.is_whitespace()) {
-            it.next();
+        if it.next_if(|c| matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{c}')) == Some('\r') {
+            it.next_if_eq(&'\n');
         }
         match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
             // Нулевой знак и суррогаты заменяются знаком замены (§4.3.7).
@@ -41,34 +52,4 @@ pub fn unescape(name: &str) -> String {
         }
     }
     out
-}
-
-pub fn decode_string(text: &str) -> String {
-    if !text.contains('\\') {
-        return text.to_string();
-    }
-    // CSS Syntax 4.3.5 removes escaped newlines from strings before
-    // decoding the other escapes shared with identifiers.
-    let mut joined = String::with_capacity(text.len());
-    let mut it = text.chars().peekable();
-    while let Some(ch) = it.next() {
-        if ch != '\\' {
-            joined.push(ch);
-            continue;
-        }
-        match it.next() {
-            Some('\n') | Some('\u{c}') => {}
-            Some('\r') => {
-                if it.peek() == Some(&'\n') {
-                    it.next();
-                }
-            }
-            Some(c) => {
-                joined.push('\\');
-                joined.push(c);
-            }
-            None => {}
-        }
-    }
-    unescape(&joined)
 }

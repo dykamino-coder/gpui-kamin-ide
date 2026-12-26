@@ -1,9 +1,10 @@
 //! Specialize only targets whose color functions depend on the use tree.
 //! One queue and namespace cover the complete rasterizer input.
 
+use super::context::deferred;
 use super::{Element, Node, SerializeCx, ValueCx, write_with};
 use crate::resources::svg_document::ClipIds;
-use crate::style::values::{color_space::StyleColor, svg_paint::SvgPaint};
+use crate::style::values::svg_paint::SvgPaint;
 use std::collections::{HashMap, HashSet};
 
 #[derive(PartialEq, Eq, Hash)]
@@ -14,17 +15,10 @@ struct InstanceKey {
     stroke: Option<*const SvgPaint>,
 }
 
-fn deferred(paint: &SvgPaint) -> bool {
-    match paint {
-        SvgPaint::Server(server) => server.1.as_ref().is_some_and(deferred),
-        SvgPaint::Color(StyleColor::Mix(_) | StyleColor::Relative(_)) => paint.depends_on_current(),
-        _ => false,
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Target<'a> {
     root: &'a Element,
+    source: SerializeCx<'a>,
     size: usize,
     dynamic: bool,
     changes_color: bool,
@@ -51,7 +45,7 @@ fn link(e: &Element) -> Option<&str> {
 }
 
 impl<'a> Instances<'a> {
-    pub(super) fn new(root: &'a Element) -> Self {
+    pub(super) fn new(root: &'a Element, viewport: (f32, f32)) -> Self {
         let mut doc = Self {
             root,
             targets: HashMap::new(),
@@ -60,18 +54,23 @@ impl<'a> Instances<'a> {
             remaining: 100_000,
             dynamic: false,
         };
-        doc.dynamic = doc.index(root).dynamic;
+        if super::subtree_has(root, "use") {
+            let mut cx = SerializeCx::root(root);
+            cx.view_box = viewport;
+            doc.dynamic = doc.index(root, cx).dynamic;
+        }
         doc
     }
 
-    fn index(&mut self, e: &'a Element) -> Target<'a> {
+    fn index(&mut self, e: &'a Element, source: SerializeCx<'a>) -> Target<'a> {
         let own = e.style.cascaded();
         let group = &own.reset_svg_math;
         let mut t = Target {
             root: e,
+            source,
             size: 1,
             links: link(e).is_some(),
-            changes_color: own.inh.ui.color.is_some(),
+            changes_color: own.declares_color(),
             dynamic: own.reset_cascade.color_function.is_some()
                 || [&group.svg_fill, &group.svg_stroke]
                     .into_iter()
@@ -84,7 +83,11 @@ impl<'a> Instances<'a> {
         }
         for node in &e.children {
             if let Node::Element(child) = node {
-                let part = self.index(child);
+                let mut next = source.descend(child);
+                if e.tag == "svg" && !std::ptr::eq(e, self.root) {
+                    next.view_box = super::view_box_ratio(e).unwrap_or_else(|| super::size_of(e));
+                }
+                let part = self.index(child, next);
                 t.size += part.size;
                 t.links |= part.links;
                 t.changes_color |= part.changes_color;
@@ -131,33 +134,41 @@ impl<'a> Instances<'a> {
             return None;
         }
         let target = *self.targets.get(link(e)?)?;
-        if !(target.links || target.dynamic || target.changes_color) {
-            return None;
-        }
         if target.links && self.reaches(target.root, e) {
             return Some(String::new());
         }
-        let c = cx.color;
+        // Only a change of the effective inputs of a color function
+        // justifies a copy. Declarations on the target mask parent inputs.
+        let used = cx.descend(target.root);
+        let original = target.source;
+        let paint_changed = used.fill != original.fill || used.stroke != original.stroke;
+        let color_changed = used.color != original.color;
+        if !(paint_changed && (target.changes_color || target.links)
+            || color_changed && (target.dynamic || target.links))
+        {
+            return None;
+        }
+        let c = used.color;
         let key = InstanceKey {
             target: std::ptr::from_ref(target.root),
             color: [c.r, c.g, c.b, c.a].map(f32::to_bits),
-            fill: cx.fill.map(std::ptr::from_ref),
-            stroke: cx.stroke.map(std::ptr::from_ref),
+            fill: used.fill.map(std::ptr::from_ref),
+            stroke: used.stroke.map(std::ptr::from_ref),
         };
         let serial = if let Some(serial) = self.copies.get(&key) {
             *serial
         } else {
-            // Reserve a complete subtree before publishing a reference. As
-            // with a cyclic use, an inadmissible use has no instance.
-            let Some(left) = self.remaining.checked_sub(target.size) else {
-                return Some(String::new());
-            };
-            self.remaining = left;
+            // The copy budget cannot invalidate an authored link. If a
+            // complete specialization does not fit, retain native geometry.
+            self.remaining = self.remaining.checked_sub(target.size)?;
             let serial = self.copies.len() + 1;
             self.copies.insert(key, serial);
             self.pending.push((
                 target.root,
                 SerializeCx {
+                    // Geometry remains in the source viewport. Only
+                    // presentation inputs come from the use parent.
+                    view_box: original.view_box,
                     copy: true,
                     new_id: Some(serial),
                     ..cx
@@ -179,30 +190,5 @@ impl<'a> Instances<'a> {
             write_with(target, out, ids, cx, self, vcx);
         }
         out.push_str("</defs>");
-    }
-}
-
-impl<'a> SerializeCx<'a> {
-    // Resolve all inherited presentation inputs against this traversal's
-    // parent, even when the source tree already has materialized styles.
-    pub(super) fn descend(self, e: &'a Element) -> Self {
-        let own = e.style.cascaded();
-        let group = &own.reset_svg_math;
-        Self {
-            color: crate::style::cascade::compute::inherited_color(own, Some(self.color))
-                .unwrap_or(self.color),
-            fill: group
-                .svg_fill
-                .as_ref()
-                .or(self.fill)
-                .filter(|p| deferred(p)),
-            stroke: group
-                .svg_stroke
-                .as_ref()
-                .or(self.stroke)
-                .filter(|p| deferred(p)),
-            new_id: None,
-            ..self
-        }
     }
 }
