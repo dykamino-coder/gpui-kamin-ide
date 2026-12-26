@@ -99,10 +99,11 @@ async function replaceDirectory(src: string, dst: string): Promise<void> {
       // Do not replace a new occupant that arrived during publication.
       const vacant = await lstat(dst).then(() => false, (failure: unknown) =>
         (failure as NodeJS.ErrnoException).code === "ENOENT")
-      if (!vacant) throw new Error("destination occupied")
+      if (!vacant) throw new Error("destination occupied", { cause: err })
       await rename(saved, dst)
-    } catch {
-      throw Object.assign(new Error(`Rename failed. Recover the original from ${saved}`), { code: "ROLLBACK_FAILED" })
+    } catch (rollbackError) {
+      const failure = new Error(`Rename failed. Recover the original from ${saved}`, { cause: err })
+      throw Object.assign(failure, { code: "ROLLBACK_FAILED", rollbackError })
     }
     await rmdir(stage).catch(() => undefined)
     throw err
@@ -174,7 +175,10 @@ export async function readBytes(absPath: string): Promise<Uint8Array> {
 }
 
 // Windows scanners can briefly hold the destination without delete sharing.
-const PUBLISH_DELAYS_MS = [10, 30, 90]
+const FIRST_DELAY_MS = 10
+const SECOND_DELAY_MS = 30
+const LAST_DELAY_MS = 90
+const PUBLISH_DELAYS_MS = [FIRST_DELAY_MS, SECOND_DELAY_MS, LAST_DELAY_MS]
 async function publishFile(tmp: string, path: string): Promise<void> {
   for (const ms of PUBLISH_DELAYS_MS) {
     try { await rename(tmp, path); return }
