@@ -5164,7 +5164,7 @@ var init_engine_capabilities = __esm({
         caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
         proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
         loopbackNoProxy: true,
-        interception: false
+        interception: "shared"
       }
     };
     ANTIGRAVITY = {
@@ -20521,6 +20521,27 @@ var init_shell_background_tools = __esm({
   }
 });
 
+// ../packages/host/main/mcp/bridge-tool-name.ts
+function bareToolName(name) {
+  return name.slice(PREFIXES.find((prefix) => name.startsWith(prefix))?.length ?? 0);
+}
+function engineToolNames(tool2) {
+  return PREFIXES.map((prefix) => prefix + tool2);
+}
+var PREFIXES;
+var init_bridge_tool_name = __esm({
+  "../packages/host/main/mcp/bridge-tool-name.ts"() {
+    "use strict";
+    PREFIXES = [
+      "mcp__user-tools__",
+      "mcp__bridge__",
+      "mcp__bridge_more__",
+      "mcp__bridge_interactive__",
+      "mcp_bridge_"
+    ];
+  }
+});
+
 // ../packages/host/main/mcp/user-deny-settings.ts
 function readDenyRulesFromFile(file) {
   const cached3 = files2.get(file);
@@ -21406,9 +21427,6 @@ var init_user_deny_shell_files = __esm({
 });
 
 // ../packages/host/main/mcp/user-deny-rules.ts
-function normalizeToolName(name) {
-  return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name;
-}
 function anchorFor(file, cwd, homeDir) {
   const dir = import_node_path67.default.dirname(file);
   if (import_node_path67.default.resolve(file) === import_node_path67.default.resolve(bridgeHome(homeDir).settings)) return dir;
@@ -21416,9 +21434,9 @@ function anchorFor(file, cwd, homeDir) {
 }
 function parseRule(raw, anchorDir) {
   const open = raw.indexOf("(");
-  if (open === -1) return { raw, tool: normalizeToolName(raw), anchorDir };
+  if (open === -1) return { raw, tool: bareToolName(raw), anchorDir };
   if (!raw.endsWith(")")) return null;
-  return { raw, tool: normalizeToolName(raw.slice(0, open).trim()), specifier: raw.slice(open + 1, -1), anchorDir };
+  return { raw, tool: bareToolName(raw.slice(0, open).trim()), specifier: raw.slice(open + 1, -1), anchorDir };
 }
 function collectDenyRules(cwd, homeDir, options) {
   const project = cwd ? projectClaudeDir(cwd, homeDir) : null;
@@ -21478,7 +21496,7 @@ function toolNameMatches(ruleTool, tool2) {
   if (ruleTool === tool2) return true;
   if (!/[*?]/.test(ruleTool)) return false;
   const re = globRegex(ruleTool);
-  return re.test(tool2) || re.test(BRIDGE_PREFIX + tool2);
+  return re.test(tool2) || engineToolNames(tool2).some((name) => re.test(name));
 }
 function stringInput(input, key2) {
   const value2 = input[key2];
@@ -21555,7 +21573,7 @@ function findMatchingUserDenyRule(toolName, input, cwd, options) {
   const homeDir = options?.homeDir ?? import_node_os10.default.homedir();
   const rules = collectDenyRules(cwd, homeDir, options);
   if (rules.length === 0) return null;
-  const tool2 = normalizeToolName(toolName);
+  const tool2 = bareToolName(toolName);
   const ignoreCase = windowsHost(cwd) || ["file_path", "notebook_path", "path"].some((key2) => isWindowsPath(stringInput(input, key2)));
   const call = {
     tool: tool2,
@@ -21593,10 +21611,11 @@ function userReadDenyFilter(cwd, options) {
     return denied;
   };
 }
-var import_node_os10, import_node_path67, BRIDGE_PREFIX, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
+var import_node_os10, import_node_path67, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
 var init_user_deny_rules = __esm({
   "../packages/host/main/mcp/user-deny-rules.ts"() {
     "use strict";
+    init_bridge_tool_name();
     init_user_deny_settings();
     init_user_deny_settings();
     import_node_os10 = __toESM(require("node:os"), 1);
@@ -21605,7 +21624,6 @@ var init_user_deny_rules = __esm({
     init_user_deny_paths();
     init_user_deny_shell_commands();
     init_user_deny_shell_files();
-    BRIDGE_PREFIX = "mcp__bridge__";
     READ_TOOLS = /* @__PURE__ */ new Set(["Read", "Grep", "Glob", "LspDiagnostics", "LspHover", "LspDefinition", "LspReferences"]);
     EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
     SHELL_TOOLS = { Bash: "bash", PowerShell: "powershell" };
