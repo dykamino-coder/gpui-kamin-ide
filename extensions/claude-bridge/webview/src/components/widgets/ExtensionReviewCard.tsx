@@ -1,4 +1,4 @@
-import { useId, useState } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ExtensionAction, ExtensionReview, ExtensionRun } from '@kamin/bridge-contracts/extension-review'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -27,11 +27,17 @@ function holds({ holds: contents, runs }: ExtensionReview): string {
 function Runs({ review }: { review: ExtensionReview }) {
   const [open, setOpen] = useState(false)
   const id = useId()
+  const section = useRef<HTMLElement>(null)
+  // The body of a card scrolls: what was asked for comes to its top.
+  useLayoutEffect(() => {
+    const body = section.current?.closest('.widget-body')
+    if (body) body.scrollTop = open ? body.scrollTop + section.current!.getBoundingClientRect().top - body.getBoundingClientRect().top : 0
+  }, [open])
   const runs = [...review.runs.map(run => ({ ...run, of: '' })), ...(review.also ?? []).flatMap(({ id, runs }) => runs.map(run => ({ ...run, of: ` of ${id.replace('plugin/', '')}` })))]
   if (!runs.length) return null
   const shown = open ? runs : runs.slice(0, 1)
   return (
-    <section class={styles.runs}>
+    <section class={styles.runs} ref={section}>
       <div class={styles.runsHead}>
         <strong>{review.action === 'disable' || review.action === 'remove' ? 'It ran on your computer' : 'It runs on your computer'}: {runs.length}</strong>
         {runs.length > 1 && (
@@ -40,7 +46,7 @@ function Runs({ review }: { review: ExtensionReview }) {
           </button>
         )}
       </div>
-      <ul id={id} tabIndex={open ? 0 : undefined}>
+      <ul id={id}>
         {shown.map(({ kind, name, command, of }, at) => (
           <li key={at}><span>{RUN_KINDS[kind][0]} {name}{of}</span><code>{command}</code></li>
         ))}

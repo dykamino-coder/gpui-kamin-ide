@@ -33,9 +33,9 @@
 }
 
 .runs {
-  padding: 6px 8px;
-  background: var(--bg-mantle);
-  border-radius: var(--radius-sm);
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bg-surface);
 }
 
 .runsHead {
@@ -50,8 +50,6 @@
   margin: 4px 0 0;
   padding: 0;
   list-style: none;
-  max-height: min(34vh, 360px);
-  overflow: auto;
 }
 
 .runs li + li {
@@ -74,7 +72,7 @@
   background: transparent;
   border: none;
   padding: 2px 0;
-  color: var(--accent);
+  color: var(--accent-primary);
   font: inherit;
   cursor: pointer;
 }
