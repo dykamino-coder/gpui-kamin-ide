@@ -9,7 +9,7 @@ import fsp from 'fs/promises'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
 import { SESSIONS_BASE } from './session-paths'
-import { descendsFrom, lastAncestryRow } from './transcript-ancestry'
+import { branchedOff, descendsFrom, lastAncestryRow } from './transcript-ancestry'
 import { archiveBeforeResume, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
 import { convertDataUrlImages } from './claude-log-images'
 import { lastAssistantFieldFromJsonlTail } from './transcript-tail'
@@ -253,7 +253,9 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       if (candidate.id === conversationId || candidate.mtime < base.mtime) continue
       const candidatePath = path.join(dir, `${candidate.id}.jsonl`)
       if (!mayHaveSuccessors(candidatePath)) continue
-      if (await descendsFrom(candidatePath, baseTip.uuid)) return candidate.id
+      if (!(await descendsFrom(candidatePath, baseTip.uuid))) continue
+      // A branch repeats the whole chat too, but the chat it was made of stays its own.
+      if (!(await branchedOff(basePath, candidatePath))) return candidate.id
     }
     return null
   } catch (e) {
