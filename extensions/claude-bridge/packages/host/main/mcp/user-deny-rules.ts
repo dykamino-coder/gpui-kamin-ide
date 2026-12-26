@@ -47,7 +47,8 @@ interface FileAccess {
   kind: FileAccessKind
 }
 
-const BRIDGE_PREFIX = 'mcp__bridge__'
+/** How an engine names a Bridge tool: Claude, then ChatGPT by the server that serves it, then Antigravity. */
+const BRIDGE_NAME = /^(?:mcp__user-tools__|mcp__bridge(?:_interactive|_more)?__|mcp_bridge_)/
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LspDiagnostics', 'LspHover', 'LspDefinition', 'LspReferences'])
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 const SHELL_TOOLS: Readonly<Record<string, ShellDialect>> = { Bash: 'bash', PowerShell: 'powershell' }
@@ -57,9 +58,9 @@ const TOOL_FAMILIES: Readonly<Record<string, ReadonlySet<string>>> = { Read: REA
 const PRIMARY_FIELDS = new Set(['command', 'file_path', 'path', 'notebook_path', 'url'])
 const PARAMETER_RULE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([\s\S]*)$/
 
-/** Strip the Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
+/** A rule may name a Bridge tool the way any engine does: `Read`, `mcp__bridge__Read`. */
 function normalizeToolName(name: string): string {
-  return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name
+  return name.replace(BRIDGE_NAME, '')
 }
 
 /** `/path` anchor per Claude Code: user settings -> their folder, project settings -> cwd, other files -> their folder. */

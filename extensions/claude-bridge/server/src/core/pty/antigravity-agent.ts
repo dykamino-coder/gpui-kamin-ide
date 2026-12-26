@@ -14,10 +14,10 @@ const NOT_PASSED = 'Bridge does not pass it to an Antigravity subagent'
 
 /** Throws when the tool limit cannot be read, so such an agent is not offered. */
 export function antigravityAgentReport(meta: Record<string, unknown>): { limit?: ToolLimit; notCarried: string[] } {
-  const prefixes = ['mcp__user-tools__', engineDescriptor('antigravity').mcpToolPrefix]
-  const named = agentToolNames(meta.tools, 'tools', prefixes)
+  const namings = [engineDescriptor('claude').mcpTool, engineDescriptor('antigravity').mcpTool]
+  const named = agentToolNames(meta.tools, 'tools', namings)
   const allow = named?.includes('*') ? undefined : named
-  const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', prefixes) ?? []
+  const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', namings) ?? []
   return {
     ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),
     notCarried: [

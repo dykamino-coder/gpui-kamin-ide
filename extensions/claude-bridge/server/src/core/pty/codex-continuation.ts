@@ -36,6 +36,7 @@ import { contentText, portableTurns } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/log-read'
 import { BRIDGE_RECEIPT_PREFIX } from './codex-receipts'
 import { engineDescriptor } from '../engine/engines'
+import { BRIDGE_MCP_SERVERS, codexBridgeServer } from '../codex/bridge-servers'
 
 type Text = { type: 'input_text' | 'output_text'; text: string }
 type Image = { type: 'input_image'; image_url: string }
@@ -47,12 +48,12 @@ export type CodexItem = { id?: string } & (
   | { type: 'function_call_output'; call_id: string; output: string | OutputPart[] }
 )
 
+const OFF = 'http://127.0.0.1:1/mcp'
+
 /** Codex's name of a tool call: a gateway tool under its MCP namespace. */
 function callName(name: string): { namespace?: string; name: string } {
-  const prefix = engineDescriptor('codex').mcpToolPrefix
-  if (name.startsWith(prefix) && name.length > prefix.length)
-    return { namespace: prefix.replace(/_+$/, ''), name: name.slice(prefix.length) }
-  return { name }
+  const tool = engineDescriptor('codex').mcpTool.tool(name)
+  return tool ? { namespace: `mcp__${codexBridgeServer(tool)}`, name: tool } : { name }
 }
 
 /** An image block as codex takes it: inline bytes as a data URL. The
@@ -216,8 +217,9 @@ export const codexContinuation: ConversationContinuation = {
           mcp_servers: {
             // Codex validates the transport before checking enabled. Keep a
             // valid, credential-free transport even for these disabled entries.
-            bridge: { url: 'http://127.0.0.1:1/mcp', enabled: false, required: false },
-            bridge_interactive: { url: 'http://127.0.0.1:1/mcp', enabled: false, required: false },
+            ...Object.fromEntries(
+              BRIDGE_MCP_SERVERS.map((name) => [name, { url: OFF, enabled: false, required: false }]),
+            ),
           },
         },
       })

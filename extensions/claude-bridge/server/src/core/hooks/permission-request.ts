@@ -2,8 +2,7 @@ import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseRule, relayCondition } from './hook-condition'
 import { callHook } from './background-hooks'
 import { listSession, registeredBy } from './registry'
-import { BRIDGE_TOOL_PREFIX, matcherAccepts } from './tool-names'
-import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { matcherAccepts, toolNames } from './tool-names'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult, RegisteredHook } from './types'
@@ -12,17 +11,11 @@ const consumed = new WeakSet<RegisteredHook>()
 const runningOnce = new WeakSet<RegisteredHook>()
 function matches(session: PtySession, tool: string, input?: Record<string, unknown>) {
   if (!capabilitiesOf(session.engine)?.hookMark) return []
-  const prefix =
-    capabilitiesOf(session.engine)?.hookMark === 'antigravityHook'
-      ? 'mcp_bridge_'
-      : INTERACTIVE_TOOLS.has(tool)
-        ? 'mcp__bridge_interactive__'
-        : 'mcp__bridge__'
   const found: { hook: RegisteredHook; name: string }[] = []
   for (const hook of listSession(session.id)) {
     if (hook.event !== 'PermissionRequest' || !hook.bridgeHook || !registeredBy(session, hook) || consumed.has(hook))
       continue
-    const names = [tool, BRIDGE_TOOL_PREFIX + tool, prefix + tool]
+    const names = toolNames(tool)
     const name = names.find((value) => matcherAccepts(hook.matcher, value))
     if (!name) continue
     if (hook.handler.if !== undefined) {

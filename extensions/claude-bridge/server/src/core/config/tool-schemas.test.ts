@@ -36,18 +36,20 @@ describe('BRIDGE_TOOL_SCHEMAS', () => {
     expect(claudeToolSchemaEnv('eager')).toEqual({ ENABLE_TOOL_SEARCH: 'false' })
   })
 
-  it('Codex: the same tools in both modes; eager takes the bridge server out of the deferred set', () => {
+  it('Codex: the same tools in both modes; the core set is never deferred, eager takes the rest out of the deferred set', () => {
     const configs = MODES.map(
       (schemas) => bridgeMcpThreadConfig({ url: 'http://127.0.0.1:3456/mcp/e', token: 't', schemas }) as any,
     )
     for (const cfg of configs) {
-      expect(cfg.mcp_servers.bridge.disabled_tools).toEqual([...INTERACTIVE_TOOLS])
+      expect(cfg.mcp_servers.bridge.enabled_tools).toEqual([...CORE_TOOLS])
+      expect(cfg.mcp_servers.bridge_more.disabled_tools).toEqual([...INTERACTIVE_TOOLS, ...CORE_TOOLS])
       expect(cfg.mcp_servers.bridge_interactive.enabled_tools).toEqual([...INTERACTIVE_TOOLS])
-      // Questions and plan transitions are up front in both modes.
+      // The core set, questions and plan transitions are up front in both modes.
+      expect(cfg.mcp_servers.bridge.omit_tools_from).toEqual(['deferred'])
       expect(cfg.mcp_servers.bridge_interactive.omit_tools_from).toEqual(['deferred'])
     }
-    expect(configs[0].mcp_servers.bridge.omit_tools_from).toBeUndefined()
-    expect(configs[1].mcp_servers.bridge.omit_tools_from).toEqual(['deferred'])
+    expect(configs[0].mcp_servers.bridge_more.omit_tools_from).toBeUndefined()
+    expect(configs[1].mcp_servers.bridge_more.omit_tools_from).toEqual(['deferred'])
     expect(codexBridgeDeferral('lazy')).toEqual({})
   })
 

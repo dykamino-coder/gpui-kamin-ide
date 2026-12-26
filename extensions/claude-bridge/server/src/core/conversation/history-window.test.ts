@@ -49,7 +49,7 @@ function wholeHistoryAtOnce(
   const omittedSwitches: string[] = []
   let tracked: AgentIdentity | null = null
   const total = items.filter(({ entry }) => isTurnEntry(entry)).length
-  const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
+  const tool = engineDescriptor(source.target ?? source.engine).mcpTool.name
   for (let cut = 1; cut <= items.length; cut++) {
     cost -= costs[cut - 1]!
     const entry = items[cut - 1]!.entry
@@ -70,8 +70,8 @@ function wholeHistoryAtOnce(
     const earlier =
       `[Bridge history boundary: ${loaded} messages loaded verbatim; ${omitted} earlier messages ` +
       `(${first ?? 'date unavailable'} — ${last ?? 'date unavailable'}) are not loaded. They remain in conversation ${source.conversationId}. ` +
-      `Read them with ${prefix}project_session_read (session_id: "${source.conversationId}", from_index: 0); ` +
-      `use ${prefix}project_session_outline to locate other ranges.${switchesNote} This is a history boundary, not a user request.]`
+      `Read them with ${tool('project_session_read')} (session_id: "${source.conversationId}", from_index: 0); ` +
+      `use ${tool('project_session_outline')} to locate other ranges.${switchesNote} This is a history boundary, not a user request.]`
     if (cost + budget.estimate(earlier) <= capacity || cut === items.length) {
       return { items: items.slice(cut), earlier }
     }

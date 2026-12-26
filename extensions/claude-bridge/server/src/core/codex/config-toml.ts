@@ -21,7 +21,8 @@
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { MCP_TOOL_TIMEOUT_MS } from '../pty/mcp-call-timeout'
 import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
-import { codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
+import { CORE_TOOLS, codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
+import { BRIDGE_INTERACTIVE_MCP_SERVER, BRIDGE_MCP_SERVER, BRIDGE_MORE_MCP_SERVER } from './bridge-servers'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -58,9 +59,6 @@ export const CODEX_DISABLED_FEATURES = [
  *  (tool-list-change.codex.test.ts). */
 export const CODEX_ENABLED_FEATURES = ['image_generation', 'mcp_tool_list_changed'] as const
 
-/** MCP server names; codex exposes their tools as `mcp__<server>` namespaces. */
-export const BRIDGE_MCP_SERVER = 'bridge'
-export const BRIDGE_INTERACTIVE_MCP_SERVER = 'bridge_interactive'
 /**
  * Codex's MCP deadline (default 300 s) is per server, not per tool. Bridge
  * enforces its own per-tool deadlines (2 min, heavy tools 30 min, the user's
@@ -114,16 +112,18 @@ export interface BridgeMcpOptions {
   token: string
   toolTimeoutSec?: number
   interactiveTools?: Iterable<string>
-  /** Whether the `bridge` server's tools may be deferred (config/tool-schemas.ts). */
+  /** Whether the `bridge_more` server's tools may be deferred (config/tool-schemas.ts). */
   schemas?: ToolSchemaMode
 }
 
-/** `config` for thread/start|resume: the session's Bridge MCP endpoint. */
+/** `config` for thread/start|resume: the session's Bridge MCP endpoint, as the
+ *  servers of codex/bridge-servers.ts. */
 export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
   const interactive = [...(options.interactiveTools ?? INTERACTIVE_TOOLS)]
-  // Both servers reach the same endpoint; the second names itself so each
-  // keeps its own tools/list_changed stream (mcp-tool-notify.ts).
-  const interactiveUrl = `${options.url}${options.url.includes('?') ? '&' : '?'}client=interactive`
+  const core = [...CORE_TOOLS].filter((tool) => !interactive.includes(tool))
+  // Every server reaches the same endpoint; all but the first name themselves so
+  // each keeps its own tools/list_changed stream (mcp-tool-notify.ts).
+  const client = (name: string) => `${options.url}${options.url.includes('?') ? '&' : '?'}client=${name}`
   const server = (timeout: number, url = options.url): TomlTable => ({
     url,
     http_headers: { Authorization: `Bearer ${options.token}` },
@@ -135,13 +135,20 @@ export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
   })
   return {
     mcp_servers: {
+      // The core file and shell tools, up front in every mode.
       [BRIDGE_MCP_SERVER]: {
         ...server(options.toolTimeoutSec ?? BRIDGE_MCP_TOOL_TIMEOUT_SEC),
-        disabled_tools: interactive,
+        omit_tools_from: ['deferred'],
+        enabled_tools: core,
+      },
+      // Every other tool, the user's MCP tools included: found on demand in lazy mode.
+      [BRIDGE_MORE_MCP_SERVER]: {
+        ...server(options.toolTimeoutSec ?? BRIDGE_MCP_TOOL_TIMEOUT_SEC, client('more')),
+        disabled_tools: [...interactive, ...core],
         ...codexBridgeDeferral(options.schemas),
       },
       [BRIDGE_INTERACTIVE_MCP_SERVER]: {
-        ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, interactiveUrl),
+        ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, client('interactive')),
         // Questions and plan transitions must be immediately available. For
         // ordinary tools let Codex use tool_search or code mode's ALL_TOOLS.
         omit_tools_from: ['deferred'],

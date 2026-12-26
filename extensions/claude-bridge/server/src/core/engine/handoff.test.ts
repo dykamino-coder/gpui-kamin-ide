@@ -180,12 +180,12 @@ describe('history note at the end of the block', () => {
     expect(text.endsWith('</history-note>\n</bridge-context>')).toBe(true)
     expect(note).toContain(`Conversation id: ${source.conversationId}`)
     expect(note).toContain('Nothing is left out')
-    // Claude hands over to codex by default: codex names Bridge tools mcp__bridge__*.
-    for (const tool of HISTORY_TOOLS) expect(note).toContain(`mcp__bridge__${tool}`)
+    // Claude hands over to codex by default: codex names the history tools on its bridge_more server.
+    for (const tool of HISTORY_TOOLS) expect(note).toContain(`mcp__bridge_more__${tool}`)
     expect(note).toContain(`session_id "${source.conversationId}"`)
     const back = buildHandoff([user('a'), assistant('b')], { ...source, engine: 'codex', target: 'claude' })!.text
     expect(back).toContain('mcp__user-tools__project_session_search')
-    expect(back).not.toContain('mcp__bridge__')
+    expect(back).not.toMatch(/mcp__bridge(_more)?__/)
   })
 
   it('counts the turns and bytes left out and the period they span, within the budget', () => {

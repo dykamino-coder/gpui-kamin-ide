@@ -22,6 +22,8 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { agyAccountCommand } from './antigravity-admin-command'
 import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type { EngineAdminDriver } from './admin-driver'
+import { prefixNaming, type McpToolNaming } from './mcp-tool-naming'
+import { CODEX_TOOL_NAMING } from '../codex/bridge-servers'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '@kamin/bridge-contracts/engine-icons'
 import { ANTIGRAVITY_CHAT_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
@@ -71,10 +73,8 @@ export interface EngineDescriptor {
   }
   readonly driver: EngineAdminDriver
   readonly network: EngineNetworkDriver
-  /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
-   *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
-   *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
-  readonly mcpToolPrefix: string
+  /** How the engine's model names Bridge's MCP tools (codex: by server, codex/bridge-servers.ts). */
+  readonly mcpTool: McpToolNaming
   /** How Bridge's standing session rules name this engine's CLI and its
    *  server-side settings directory (pty/session-instructions.ts). */
   readonly runtimeText: EngineRuntimeText
@@ -196,7 +196,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     driver: claudeCardDriver,
     network: claudeNetwork,
-    mcpToolPrefix: 'mcp__user-tools__',
+    mcpTool: prefixNaming('mcp__user-tools__', 'user-tools'),
     runtimeText: CLAUDE_RUNTIME_TEXT,
     userComponents: 'native',
     chat: {
@@ -268,7 +268,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     driver: codexCardDriver,
     network: codexNetwork,
-    mcpToolPrefix: 'mcp__bridge__',
+    mcpTool: CODEX_TOOL_NAMING,
     runtimeText: CODEX_RUNTIME_TEXT,
     userComponents: 'bridge-text',
     chat: {
@@ -349,7 +349,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     network: antigravityNetwork,
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-workspace.ts):
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
-    mcpToolPrefix: 'mcp_bridge_',
+    mcpTool: prefixNaming('mcp_bridge_', 'bridge'),
     runtimeText: ANTIGRAVITY_RUNTIME_TEXT,
     userComponents: 'bridge-text',
     chat: {
@@ -414,9 +414,8 @@ export function engineDisplayName(engine: AgentEngineId): string {
  *  prefix differs); null when `name` is not a gateway tool. */
 export function gatewayToolFor(name: string, target: AgentEngineId): string | null {
   for (const engine of ADMIN_ENGINES) {
-    const prefix = engine.mcpToolPrefix
-    if (prefix && name.startsWith(prefix) && name.length > prefix.length)
-      return `${DESCRIPTORS[target].mcpToolPrefix}${name.slice(prefix.length)}`
+    const tool = engine.mcpTool.tool(name)
+    if (tool) return DESCRIPTORS[target].mcpTool.name(tool)
   }
   return null
 }
