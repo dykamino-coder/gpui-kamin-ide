@@ -172,7 +172,6 @@ impl Paragraph {
         // them a `nowrap` run reused the cached lines of an identical text
         // laid out under `normal` (`white-space-applies-to-text-001`).
         self.spans.hash(&mut h);
-        self.indent.px.to_bits().hash(&mut h);
         for side in [&self.flow.0, &self.flow.1] {
             side.len().hash(&mut h);
             for f in side {
@@ -182,9 +181,7 @@ impl Paragraph {
         if !self.flow.0.is_empty() || !self.flow.1.is_empty() {
             self.hash_line_geometry(&mut h);
         }
-        self.indent.pct.to_bits().hash(&mut h);
-        self.indent.each_line.hash(&mut h);
-        self.indent.hanging.hash(&mut h);
+        self.indent.hash(&mut h);
         let hg = &self.hanging;
         [hg.first, hg.last, hg.force_end, hg.allow_end].hash(&mut h);
         self.clamp.hash(&mut h);

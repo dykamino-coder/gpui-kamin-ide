@@ -4,7 +4,7 @@
 //! и пустой абзац-заглушка на время отрисовки в повёрнутой системе координат.
 
 use super::Paragraph;
-use super::{Align, Indent, Wrap};
+use super::{Align, Wrap};
 use crate::text::paragraph::tabs;
 use gpui::{Hsla, Pixels, SharedString, TextRun, point, px};
 
@@ -55,7 +55,7 @@ impl Paragraph {
             vertical_inline: None,
             ortho_limit: None,
             hanging: crate::style::computed::Hanging::default(),
-            indent: Indent::default(),
+            indent: Default::default(),
             spacers: Vec::new(),
             spacer_edges: Vec::new(),
             box_extents: Vec::new(),

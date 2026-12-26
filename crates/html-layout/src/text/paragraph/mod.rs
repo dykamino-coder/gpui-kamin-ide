@@ -156,47 +156,12 @@ mod tests {
         // вместе со своим текстом.
         assert_eq!(stops, vec![4]);
     }
-
-    /// Отступ первой строки: кому он достаётся при `each-line` и `hanging`.
-    #[test]
-    fn indent_goes_to_the_right_lines() {
-        let mut para = para("a", Wrap::default());
-        let of = |p: &Paragraph, head, first| f32::from(p.indent_of(head, first, None));
-        para.indent = Indent {
-            px: 40.,
-            ..Default::default()
-        };
-        assert_eq!(of(&para, true, true), 40., "первая строка блока");
-        assert_eq!(of(&para, true, false), 0., "первая строка ВТОРОГО куска");
-        assert_eq!(of(&para, false, true), 0., "перенесённая строка");
-        para.indent.each_line = true;
-        assert_eq!(of(&para, true, false), 40., "each-line: каждый кусок");
-        assert_eq!(of(&para, false, true), 0., "each-line: не перенос");
-        para.indent = Indent {
-            px: 40.,
-            hanging: true,
-            ..Default::default()
-        };
-        assert_eq!(of(&para, true, true), 0., "hanging: кроме первой");
-        assert_eq!(of(&para, false, true), 40.);
-        assert_eq!(of(&para, true, false), 40.);
-    }
-
-    /// Доля берётся от ширины строки, а при замере по содержимому её нет.
-    #[test]
-    fn indent_share_needs_a_limit() {
-        let mut para = para("a", Wrap::default());
-        para.indent = Indent {
-            pct: 0.1,
-            ..Default::default()
-        };
-        assert_eq!(f32::from(para.indent_of(true, true, Some(px(300.)))), 30.);
-        assert_eq!(f32::from(para.indent_of(true, true, None)), 0.);
-    }
 }
 pub use crate::text::paragraph::element::PointerTargets;
+pub use crate::text::paragraph::indent::Indent;
+pub(crate) use crate::text::paragraph::indent::KeptIndent;
 pub(crate) use crate::text::paragraph::line_types::Line;
-pub use crate::text::paragraph::line_types::{Align, Indent, Wrap};
+pub use crate::text::paragraph::line_types::{Align, Wrap};
 use crate::text::paragraph::line_types::{ELLIPSIS, SOFT_HYPHEN};
 pub use crate::text::paragraph::model::Paragraph;
 
@@ -210,6 +175,7 @@ mod controlled_shape;
 mod decor;
 mod emphasis;
 mod hyphen_shape;
+mod indent;
 mod overflow_marker;
 mod ruby_justification;
 mod ruby_overhang;
