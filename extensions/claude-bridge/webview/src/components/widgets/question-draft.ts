@@ -4,7 +4,7 @@ import { signal } from '@preact/signals'
 // pending card. A replacement question with the same ID starts empty.
 function drafts<T>(create: (count: number) => T) {
   const pending = new WeakMap<object, T>()
-  const draftOf = (card: object, count = 0): T => {
+  const inputOf = (card: object, count = 0): T => {
     let draft = pending.get(card)
     if (!draft) {
       draft = create(count)
@@ -12,7 +12,7 @@ function drafts<T>(create: (count: number) => T) {
     }
     return draft
   }
-  return Object.assign(draftOf, { peek: (card: object) => pending.get(card) })
+  return Object.assign(inputOf, { peek: (card: object) => pending.get(card) })
 }
 
 export const formDraft = drafts(() => ({
