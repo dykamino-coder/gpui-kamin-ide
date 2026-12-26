@@ -17,6 +17,7 @@ import type { SocketContext, SocketStartup } from './session-ws-context'
 import { ConfigMailbox } from './session-ws-opening'
 import { SocketSleep } from './session-ws-sleep'
 import { leaveToken, sessionSockets, tokenSockets } from './session-ws-sockets'
+import type { TranscriptSource } from './transcript-reader'
 
 /** Source bytes one segment response may carry. The reply is a single frame by
  *  protocol and must stay well under the 16 MiB per-connection send cap. */
@@ -38,6 +39,7 @@ export class ChatSocket implements SocketContext {
   // new nor the previous settings: messages that waited for it are refused
   // with this text, not with a fatal 'Not authenticated'.
   restartLost: string | null = null
+  openingTranscript: TranscriptSource | undefined
   readonly openingAgent = new OpeningAgentPreview()
   readonly configMailbox = new ConfigMailbox()
   readonly deliveries: PendingDelivery
@@ -94,8 +96,8 @@ export class ChatSocket implements SocketContext {
     this.deliveries.returnAll(warning)
   }
 
-  get sleepingTranscript(): SleepingChat['transcript'] | undefined {
-    return this.sleep.asleep?.session.transcript
+  get storedTranscript(): TranscriptSource | undefined {
+    return this.sleep.asleep?.session.transcript ?? this.openingTranscript
   }
   fallAsleep(session: SleepingChat, show: () => void): void {
     this.sleep.fallAsleep(session, show)
