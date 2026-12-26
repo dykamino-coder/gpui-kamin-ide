@@ -179,8 +179,8 @@ export class TerminalScreenRows {
       reads++
     }
     this.dirty.clear()
-    // Повторная печать подтверждает свежесть поверхности даже без изменения текста.
-    // Инвалидация кэша при resize и перемещение курсора таким доказательством не служат.
+    // Printing again proves that the screen is fresh even when the text is the same.
+    // A cache cleared on resize or a moved cursor proves nothing.
     for (const absolute of this.printed) {
       const row = absolute - this.origin
       if (row >= 0 && row < this.terminal.rows) painted?.add(row)

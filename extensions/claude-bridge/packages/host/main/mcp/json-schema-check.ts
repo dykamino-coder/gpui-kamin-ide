@@ -39,7 +39,7 @@ function equal(a: unknown, b: unknown): boolean {
 function pointer(root: unknown, ref: string): unknown {
   if (!ref.startsWith('#')) return undefined
   const parts = ref.slice(1).split('/').slice(1).map((part) => decodeURIComponent(part).replace(/~1/g, '/').replace(/~0/g, '~'))
-  return parts.reduce<unknown>((node, part) => (object(node) || Array.isArray(node) ? (node as any)[part] : undefined), root)
+  return parts.reduce<unknown>((node, part) => (object(node) || Array.isArray(node) ? (node as Node)[part] : undefined), root)
 }
 
 function matches(pattern: unknown, text: string): boolean {

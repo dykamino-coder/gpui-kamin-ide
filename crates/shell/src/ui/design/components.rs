@@ -20,7 +20,6 @@ use kamin_metrics as m;
 use kamin_theme::{Color, Palette};
 use smol::channel::Sender;
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn components_section(
     design: &DesignState,
     design_input: Option<&Entity<InputState>>,

@@ -2,10 +2,11 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { activeWidgets, beginQuestionSnapshot, endQuestionSnapshot, markAnswered, showQuestion, submitQuestion, reopenQuestion, settleQuestion } from '../../signals/widgets'
+import { activeWidgets, cardTab, beginQuestionSnapshot, endQuestionSnapshot, markAnswered, showQuestion, submitQuestion, reopenQuestion, settleQuestion } from '../../signals/widgets'
 import { activeTabId, tabs } from '../../signals/tabs'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { WidgetsPanel } from './WidgetsPanel'
+import { elicitationCard } from '../../signals/question-cards.test-support'
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({}) }))
 vi.mock('./QueueWidget', () => ({ QueueWidget: () => null }))
@@ -76,9 +77,7 @@ it('does not reuse a draft answer across sessions with the same request ID', () 
 
 it('retains a schema draft until the receipt and forgets it on ID reuse', () => {
   mount()
-  const show = () => showQuestion('a', 'elicitation', 'same', {
-    tabId: 'a', request: { requestId: 'same', requestedSchema: { properties: { label: { type: 'string' } } } },
-  })
+  const show = () => showQuestion('a', 'elicitation', 'same', elicitationCard('a', 'same', { requestedSchema: { properties: { label: { type: 'string' } } } }))
   act(show)
   const field = () => document.querySelector<HTMLInputElement>('input[placeholder="label"]')!
   act(() => {
@@ -106,16 +105,18 @@ it('reconciles interrupted replays without dropping focus, draft text or new arr
   const replay = (tabId: string) => showQuestion(tabId, 'askUser', 'same', {
     tabId, data: { requestId: 'same', question: tabId + '?' },
   })
+  const leaving = vi.fn()
   act(() => {
     beginQuestionSnapshot()
     replay('b')
     beginQuestionSnapshot()
     replay('a')
     showQuestion('c', 'askUser', 'same', { tabId: 'c', data: { requestId: 'same', question: 'new' } })
-    endQuestionSnapshot()
-    endQuestionSnapshot()
+    endQuestionSnapshot(leaving)
+    endQuestionSnapshot(leaving)
   })
-  expect(activeWidgets.value.map(w => w.data.tabId)).toEqual(['a', 'c'])
+  expect(activeWidgets.value.map(cardTab)).toEqual(['a', 'c'])
+  expect(leaving.mock.calls.map(([card]) => cardTab(card))).toEqual(['b'])
   expect(document.activeElement).toBe(field)
   expect(field.value).toBe('unfinished')
 })
@@ -136,7 +137,7 @@ it('handles immediate failure, retry and a duplicate click before render', () =>
 it('names the source engine on both types of question', () => {
   mount()
   act(() => {
-    showQuestion('b', 'elicitation', 'second', { tabId: 'b', request: { requestId: 'second', message: 'question' } })
+    showQuestion('b', 'elicitation', 'second', elicitationCard('b', 'second', { message: 'question' }))
     activeTabId.value = 'b'
   })
   expect(document.body.textContent?.match(/ChatGPT is asking/g)).toHaveLength(2)

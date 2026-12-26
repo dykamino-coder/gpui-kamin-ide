@@ -1,8 +1,8 @@
 // ============================================================================
 // Which GPT models Bridge offers: the current generation only.
 //
-// codex `model/list` also reports older models (owner, 2026-11-12: «старые
-// гпт не нужны»). The rule is general, not a list of names, so a new catalog
+// codex `model/list` also reports older models, which the owner does not want
+// (2026-11-12). The rule is general, not a list of names, so a new catalog
 // needs no Bridge change:
 //   1. `hidden` models are never offered;
 //   2. a model whose `upgrade` (or `upgradeInfo.model`) names another listed

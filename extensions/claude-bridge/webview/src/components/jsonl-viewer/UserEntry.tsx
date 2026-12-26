@@ -78,8 +78,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   const ctxFile = editorCtx?.openedFile
   const ctxRange = rangeLabel(editorCtx?.selectedRange)
 
-  // Результат проверки цели (`/goal`, Stop-хук) приходит одной строкой JSON —
-  // в пузыре это был сырой дамп на пол-экрана. Рисуем карточкой.
+  // The result of a goal check (`/goal`, Stop hook) is one line of JSON that would
+  // fill half of the screen. It is drawn as a card.
   const goal = parseGoalResult(displayText)
   if (goal) {
     return (

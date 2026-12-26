@@ -58,7 +58,6 @@ export class PtySessions {
     private readonly events: PtyEvents,
     private readonly loadPty: () => Promise<PtyModule>,
     private readonly environment: () => NodeJS.ProcessEnv = () => process.env,
-    private readonly useConptyDll: () => boolean = () => false,
   ) {}
 
   async createSession(opts: PtyCreateOpts): Promise<string> {
@@ -74,7 +73,6 @@ export class PtySessions {
       name: "xterm-color", cols: opts.cols ?? DEFAULT_COLS, rows: opts.rows ?? DEFAULT_ROWS,
       cwd: opts.cwd && existsSync(opts.cwd) ? opts.cwd : homedir(), env: this.environment(),
     }
-    if (process.platform === "win32") ptyOpts.useConptyDll = this.useConptyDll()
     const proc = pty.spawn(command, profile?.args ?? [], ptyOpts)
     this.handles.set(ptyId, proc)
     proc.onData(data => { this.events.onData(ptyId, data) })

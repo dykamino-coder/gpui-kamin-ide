@@ -205,7 +205,7 @@ pub fn render_modal(
                         // `.body { margin-bottom: space-4 }`, и добавочный
                         // mt давал 32 вместо 16
                         .when(modal.prompt.is_some(), |d| d.mt(px(m::SPACE_4)))
-                        .child(dialog_button("modal-cancel", cancel_label, false, p, {
+                        .child(dialog_button("modal-cancel", cancel_label, p, {
                             move |w, cx| on_cancel(w, cx)
                         }))
                         .child(dialog_button_bg(

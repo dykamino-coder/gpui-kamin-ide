@@ -58,3 +58,28 @@ fn absolute_list_item_shrink_to_fit_keeps_its_right_inset() {
         Some(gpui::rgb(0xff0000))
     );
 }
+
+#[test]
+fn an_absolute_child_of_a_list_item_is_placed_in_the_item() {
+    for marker in ["none outside", "disc outside", "disc inside"] {
+        for (pseudo, edges, from, to) in [
+            ("before", "left:4px;top:6px", (45., 7.), (53., 15.)),
+            ("after", "right:0;bottom:0", (191., 81.), (199., 89.)),
+        ] {
+            let html = format!(
+                "<style>html,body{{margin:0}}li{{position:relative;margin-left:40px;\
+                 padding:20px 30px;line-height:50px;list-style:{marker}}}\
+                 li::{pseudo}{{content:'';position:absolute;{edges};width:10px;\
+                 height:10px;background:red}}</style><li>x</li>"
+            );
+            let found = quads(&html, 200., 200.);
+            let at = |(x, y)| top(&found, x, y).map(|color| color.to_rgb());
+            let red = Some(gpui::rgb(0xff0000));
+            assert_eq!(
+                (at(from), at(to)),
+                (red, red),
+                "{marker} {pseudo}: {found:?}"
+            );
+        }
+    }
+}

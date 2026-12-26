@@ -4,14 +4,14 @@
 // straight to the service modules. The shared, parent-owned surfaces (raw fs,
 // the file index, sessions, the renderer link) cross the fork boundary as RPC.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
-import type { EnvCollectionSnapshot, EnvHost, SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../../exthost/host-services.js"
+import type { SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../../exthost/host-services.js"
 import * as config from "../services/config.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
-import { HOST_ENV, HOST_FS, HOST_LIST_FILES, HOST_SESSION } from "./protocol.js"
+import { HOST_FS, HOST_LIST_FILES, HOST_SESSION } from "./protocol.js"
 
 /** Capabilities the child orchestrator threads into the proxies. */
 export interface ChildDeps {
@@ -101,15 +101,6 @@ export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
     isDefaultProfile: () => storage.isDefaultProfile(),
     logDir: (extId) => storage.logDir(extId),
     storageDir: (extId) => storage.storageDir(extId),
-  }
-}
-
-/** environmentVariableCollection lives in the parent (pty.ts applies it to
- *  terminal spawns); the child pushes a full snapshot on every change. */
-export function buildEnvHost(deps: ChildDeps): EnvHost {
-  return {
-    sync: (extId, snapshot: EnvCollectionSnapshot) => { void deps.call(HOST_ENV, "sync", extId, snapshot) },
-    drop: (extId) => { void deps.call(HOST_ENV, "drop", extId) },
   }
 }
 

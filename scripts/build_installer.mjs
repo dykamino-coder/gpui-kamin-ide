@@ -7,7 +7,7 @@
 // Раскладка (Runtime-режим шелла — см. crates/shell/src/host/connect.rs):
 //   dist-installer/
 //     kaminide-gpui.exe        ← target/release
-//     libcef.dll + паки/локали ← CEF-набор из target/release или target/release/build
+//     libcef.dll + паки, locales/en-US* ← CEF-набор из target/release или target/release/build
 //     runtime/                 ← распакованный kamin-ide payload (kaminhost.exe
 //                                = переименованный node, kamin-host.mjs,
 //                                node_modules, builtin-extensions)
@@ -16,7 +16,7 @@
 // (npm run build:host && node scripts/build-runtime-payload.mjs).
 
 import {
-  cpSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  cpSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
@@ -195,9 +195,11 @@ function unzipEntries(buf, wanted) {
   for (const [name, target] of Object.entries(wanted)) if (!out[target]) fail(`нет ${name}`)
   return out
 }
-for (const d of ["locales", "Resources"]) {
-  const src = join(cef, d)
-  if (existsSync(src)) cpSync(src, join(dist, d), { recursive: true })
+// CEF takes the language of its own texts from its settings, which the shell
+// leaves at en-US: the other languages would be 48 MB nobody opens.
+mkdirSync(join(dist, "locales"))
+for (const name of readdirSync(join(cef, "locales"))) {
+  if (name.startsWith("en-US")) cpSync(join(cef, "locales", name), join(dist, "locales", name))
 }
 console.log(`[installer] shell+CEF: ${copied} файлов`)
 

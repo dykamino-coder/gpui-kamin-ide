@@ -1,5 +1,4 @@
-// Right-hand viewer column extracted from SyncedDataPanel.tsx (Sprint 5
-// / Stage E1). Renders an empty placeholder until a tree row is selected,
+// Right-hand viewer column of the synced data panel. Renders an empty placeholder until a tree row is selected,
 // then shows the file path/size header + markdown-or-pre body.
 
 import type { JSX } from 'preact'

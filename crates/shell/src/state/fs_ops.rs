@@ -216,13 +216,12 @@ mod tests {
         assert!(err.is_err(), "копия в потомка должна быть отклонена");
 
         // Обычная копия рядом работает.
-        let ok = super::fs_paste(
+        let copied = super::fs_paste(
             &dir.display().to_string(),
             &base.display().to_string(),
             false,
         );
-        // Важно только отсутствие паники: обе ветки результата допустимы.
-        let _ = ok;
+        assert!(copied.unwrap().join("inner").is_dir());
         let _ = std::fs::remove_dir_all(&base);
     }
 

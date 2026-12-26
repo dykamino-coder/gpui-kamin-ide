@@ -23,7 +23,7 @@ describe('session-scoped full subagent archive', () => {
     const first = JSON.stringify({ uuid: 'one', text: 'synthetic ü' }) + '\n'
     const second = JSON.stringify({ uuid: 'two' }) + '\n'
     fs.writeFileSync(f.file, first + second)
-    const watcher = new SubagentJsonlWatcher('worker', f.file, () => true) as any
+    const watcher = new SubagentJsonlWatcher(f.file, () => true) as any
     const all = await watcher.readEntries(0)
     expect(all.map((entry: any) => entry._pos)).toEqual([0, Buffer.byteLength(first)])
     const tail = await watcher.readEntries(Buffer.byteLength(first))

@@ -17,7 +17,7 @@ import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import { bridgeHome } from '../bridge-home'
 import { readOwn } from '../own-files'
-import { findPluginManifest } from '../plugins/manifest-file'
+import { connectorFiles } from '../plugins/connector-declarations'
 import { readMarketplace } from '../plugins/marketplace-file'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
@@ -138,7 +138,7 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
         config.env = out
       }
       if (typeof entry.workingDirectory === 'string' && entry.workingDirectory.trim()) {
-        ;(config as any).workingDirectory = resolveAll(entry.workingDirectory)
+        config.workingDirectory = resolveAll(entry.workingDirectory)
       }
     }
 
@@ -176,67 +176,14 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
   const descriptions = marketplaceDescriptions()
 
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
-    const sources: Array<{ path: string; raw: string }> = []
-
-    // 1. Standalone .mcp.json at the plugin root.
-    const mcpJson = path.join(installPath, '.mcp.json')
-    const mcpRaw = await fs.promises.readFile(mcpJson, 'utf-8').catch(() => null)
-    if (mcpRaw !== null) sources.push({ path: mcpJson, raw: mcpRaw })
-
-    // 2. `mcpServers` field inside the plugin manifest. Also grab the
-    //    manifest-level `description` so it beats the marketplace.json
-    //    fallback — plugin authors usually put a better blurb there.
-    const manifestJson = findPluginManifest(installPath)?.file ?? path.join(installPath, '.claude-plugin', 'plugin.json')
-    const effectiveManifest = await readEffectivePluginManifest(installPath, name, marketplace)
-    let manifestDescription: string | undefined
-    try {
-      if (typeof effectiveManifest.description === 'string' && effectiveManifest.description.trim()) {
-        manifestDescription = effectiveManifest.description.trim()
-      }
-      const spec = effectiveManifest.mcpServers
-      // CLI accepts four shapes:
-      //   1. string — path to a .mcp.json / .mcpb relative to the plugin
-      //   2. array — mixed strings (paths) + inline server objects
-      //   3. object — inline { name: config } record
-      //   4. missing — no MCP servers declared via manifest
-      const items: unknown[] = Array.isArray(spec) ? spec
-        : (typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))) ? [spec]
-        : []
-
-      for (const item of items) {
-        if (typeof item === 'string') {
-          if (item.toLowerCase().endsWith('.mcpb') || item.toLowerCase().endsWith('.dxt')) {
-            console.warn(`[MCP] ${name}: .mcpb bundles not supported (${item})`)
-            continue
-          }
-          const resolved = path.resolve(installPath, item)
-          const relative = path.relative(installPath, resolved)
-          if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
-            console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`)
-            continue
-          }
-          if (sources.some(one => one.path === resolved)) continue
-          const raw = await fs.promises.readFile(resolved, 'utf-8').catch(() => null)
-          if (raw !== null) sources.push({ path: resolved, raw })
-        } else if (item && typeof item === 'object' && !Array.isArray(item)) {
-          // Inline object — wrap in `mcpServers` so parseMcpJson reads it.
-          // Point the sourcePath at the manifest so `${CLAUDE_PLUGIN_ROOT}`
-          // resolves relative to the plugin root (parent of `.claude-plugin/`).
-          sources.push({ path: manifestJson, raw: JSON.stringify({ mcpServers: item }) })
-        }
-      }
-    } catch { /* ignore malformed effective manifest */ }
-
-    if (sources.length === 0) return []
-    const desc = manifestDescription || descriptions.get(`${name}@${marketplace}`)
+    const manifest = await readEffectivePluginManifest(installPath, name, marketplace)
+    // The plugin's own words come before the marketplace's.
+    const own = typeof manifest.description === 'string' ? manifest.description.trim() : ''
+    const desc = own || descriptions.get(`${name}@${marketplace}`)
     const pluginId = `${name}@${marketplace}`
-    // As the CLI: .mcp.json always counts, and a later server replaces one of its name.
     const servers = new Map<string, ExternalMcpServerConfig>()
-    for (const src of sources) {
-      let parsed: any
-      try { parsed = JSON.parse(src.raw) } catch { continue }
-      const configs = parseMcpJson(parsed, src.path, pluginId)
-      for (const config of configs) {
+    for (const file of await connectorFiles(installPath, name, manifest)) {
+      for (const config of parseMcpJson(file.value, file.path, pluginId)) {
         const pluginServerName = config.name
         config.name = `plugin:${name}@${marketplace}:${pluginServerName}`
         config.sourceType = 'plugin'

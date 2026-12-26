@@ -12,10 +12,10 @@ import { initStorage } from "../services/storage.js"
 import { loadViewState, saveViewState } from "../services/webview-state-store.js"
 import { testDirectories } from "../test-directories.js"
 import { buildInvokeTable } from "./child-invoke.js"
-import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { exthostMethods } from "./parent-methods.js"
 import type { ExtHostHandle } from "./parent.js"
-import { CHILD_INVOKE, HOST_ENV } from "./protocol.js"
+import { CHILD_INVOKE } from "./protocol.js"
 
 const tmp = testDirectories()
 
@@ -59,7 +59,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
   initStorage(root)
   const unused = <T>(): Promise<T> => Promise.reject(new Error("unused fixture host service"))
   const deps: ChildDeps = {
-    call: (method) => method === HOST_ENV ? Promise.resolve(undefined as never) : unused(),
+    call: unused,
     requestRenderer: unused, watchFiles: () => () => undefined,
     sessions: {
       snapshot: () => ({ projects: [], sessions: [], activeSessionId: null }), active: () => null,
@@ -73,7 +73,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     showMessage: () => Promise.resolve(undefined), closeMessages: () => undefined, showInputBox: () => Promise.resolve(undefined), showQuickPick: (items) => { choices.push(items); return Promise.resolve([0]) },
     showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false), revealPath: path => Promise.reject(new Error(`There is no such file or folder: ${path}`)),
     readClipboard: () => Promise.resolve(""), readClipboardFiles: () => Promise.resolve([]), emitOutputEvent: () => undefined,
-    workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
+    workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused),
     sessionsHost: buildSessionsHost(deps),
     webviewStore: { load: () => [{ ...(activation === "legacy" ? {} : { extensionId: "audit.restoration" }), viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
       loadViewState: key => loadViewState(root, key), saveViewState: (key, state) => { saveViewState(root, key, state) } },

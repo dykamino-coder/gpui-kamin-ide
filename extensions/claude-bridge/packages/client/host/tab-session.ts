@@ -81,7 +81,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     readonly window: TabView,
     readonly tabId: string,
     readonly ports: SessionTabPorts<S>,
-    readonly tabHooks: TabHooks<any>,
+    readonly tabHooks: TabHooks<never>,
     { conversationId, permission, selection }: TabOpening,
     /** The session is authenticated; the host hears of it with its own tab. */
     readonly authenticated: () => void,

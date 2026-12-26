@@ -22,44 +22,35 @@ export const stampClock = signal(Date.now(), {
   },
 })
 
-// Rows rendered together share formatter setup. Chat text is English, so
-// dates are too, whatever the machine's language; the time zone stays the
-// machine's, and the next batch picks up a change to it.
-let formatters: { full: Intl.DateTimeFormat; date?: Intl.DateTimeFormat } | undefined
-function stampFormatters() {
-  if (!formatters) {
-    formatters = { full: new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'medium' }) }
-    queueMicrotask(() => { formatters = undefined })
-  }
-  return formatters
+// Chat text is English, so dates are too, whatever the machine's language; the
+// time zone stays the machine's. Written here: the first Intl formatter of a
+// page loads the locale data, which took 12 ms of the task that opens a chat.
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** Saturday, October 31, 2026 at 11:30:00 PM. */
+function fullStamp(d: Date): string {
+  const two = (value: number): string => String(value).padStart(2, '0')
+  const time = `${d.getHours() % 12 || 12}:${two(d.getMinutes())}:${two(d.getSeconds())} ${d.getHours() < 12 ? 'AM' : 'PM'}`
+  return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} at ${time}`
 }
 
 /** Short relative label for a message time: "just now", "2m ago", "3h ago",
  *  "5d ago", then a short absolute date once an entry is older than a week
  *  (relative distances stop being useful past that point). */
 export function formatRelativeStamp(ts: string, now = Date.now()): { short: string; full: string } {
-  try {
-    const d = new Date(ts)
-    const t = d.getTime()
-    if (Number.isNaN(t)) return { short: '', full: '' }
-    const formats = stampFormatters()
-    const full = formats.full.format(d)
-    const diffMs = now - t
-    // Future or clock-skew: treat as "just now" rather than a negative age.
-    const secs = Math.max(0, Math.floor(diffMs / 1000))
-    let short: string
-    if (secs < 60) short = 'just now'
-    else if (secs < 3600) short = `${Math.floor(secs / 60)}m ago`
-    else if (secs < 86400) short = `${Math.floor(secs / 3600)}h ago`
-    else if (secs < 604800) short = `${Math.floor(secs / 86400)}d ago`
-    else {
-      formats.date ??= new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-      short = formats.date.format(d)
-    }
-    return { short, full }
-  } catch {
-    return { short: '', full: '' }
-  }
+  const d = new Date(ts)
+  const t = d.getTime()
+  if (Number.isNaN(t)) return { short: '', full: '' }
+  // Future or clock-skew: treat as "just now" rather than a negative age.
+  const secs = Math.max(0, Math.floor((now - t) / 1000))
+  let short: string
+  if (secs < 60) short = 'just now'
+  else if (secs < 3600) short = `${Math.floor(secs / 60)}m ago`
+  else if (secs < 86400) short = `${Math.floor(secs / 3600)}h ago`
+  else if (secs < 604800) short = `${Math.floor(secs / 86400)}d ago`
+  else short = `${MONTHS[d.getMonth()]!.slice(0, 3)} ${d.getDate()}, ${d.getFullYear()}`
+  return { short, full: fullStamp(d) }
 }
 
 export function JsonlTimestamp({ timestamp }: JsonlTimestampProps): JSX.Element {

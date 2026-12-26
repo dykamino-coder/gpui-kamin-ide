@@ -22,20 +22,13 @@
     "build:payload": "node scripts/build-runtime-payload.mjs"
   },
   "dependencies": {
-    "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0",
-    "chokidar": "^5.0.0",
     "jsonc-parser": "^3.3.1",
     "minimatch": "^10.2.6",
-    "tm-grammars": "^1.32.22",
-    "vscode-jsonrpc": "^9.0.3",
-    "vscode-oniguruma": "^2.0.1",
-    "vscode-textmate": "^9.3.2",
     "vscode-uri": "^3.2.0",
     "ws": "^8.23.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/cli": "^2.12.4",
     "@types/node": "^22.20.5",
     "@types/vscode": "^1.146.0",
     "@types/ws": "^8.18.2",

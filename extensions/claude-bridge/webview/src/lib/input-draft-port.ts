@@ -1,4 +1,4 @@
-// Браузер устанавливает порт хостового хранения до монтирования общего composer.
+// The browser sets the port to the host's storage before the shared composer is mounted.
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 export interface InputDraftPort {
   watch(tabId: string, apply: (value: WorkspaceDraft) => void): () => void

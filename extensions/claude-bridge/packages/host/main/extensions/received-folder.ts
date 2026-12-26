@@ -18,6 +18,8 @@ const STALE_MS = 24 * 60 * 60_000
 /** Beside the person's own files, so that a skill is put in its place in one step. */
 export class ReceivedFolders {
   private readonly base = path.join(bridgeHome().root, '.received')
+  /** Lent out: the person can take longer than a day to answer about one. */
+  private readonly lent = new Set<string>()
   private readonly receive = folderReceiver('', {
     base: this.base, limits: { maxFiles: EXTENSION_MAX_FILES, maxBytes: EXTENSION_MAX_BYTES }, scripts: true,
   })
@@ -44,9 +46,11 @@ export class ReceivedFolders {
     await this.dropStale()
     await fs.promises.mkdir(this.base, { recursive: true, mode: 0o700 })
     const folder = await fs.promises.mkdtemp(path.join(this.base, '.download-'))
+    this.lent.add(path.basename(folder))
     try {
       return await use(folder)
     } finally {
+      this.lent.delete(path.basename(folder))
       await fs.promises.rm(folder, { recursive: true, force: true })
     }
   }
@@ -54,6 +58,7 @@ export class ReceivedFolders {
   /** What a host that stopped in the middle left. */
   private async dropStale(): Promise<void> {
     for (const name of await fs.promises.readdir(this.base).catch(() => [])) {
+      if (this.lent.has(name)) continue
       const place = path.join(this.base, name)
       const stat = await fs.promises.lstat(place).catch(() => null)
       if (stat && Date.now() - stat.mtimeMs > STALE_MS) await fs.promises.rm(place, { recursive: true, force: true })

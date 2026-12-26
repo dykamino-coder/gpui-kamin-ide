@@ -31,6 +31,8 @@ export type ToolCategory =
   | 'notification'
   | 'todo'
   | 'lsp'
+  /** Asks the person itself, with what it is about to do, in every mode. */
+  | 'extension'
 
 export const DEFAULT_CALL_MS = 120_000
 export const LONG_CALL_MS = 30 * 60_000
@@ -71,6 +73,8 @@ export const CLIENT_TOOLS = {
   LspHover: tool('lsp', 'bridge', LONG_CALL_MS),
   LspDefinition: tool('lsp', 'bridge', LONG_CALL_MS),
   LspReferences: tool('lsp', 'bridge', LONG_CALL_MS),
+  BridgeExtensions: tool('read-only', 'bridge', LONG_CALL_MS),
+  ManageBridgeExtension: tool('extension', 'bridge', LONG_CALL_MS),
 }
 
 export type ClientToolName = keyof typeof CLIENT_TOOLS

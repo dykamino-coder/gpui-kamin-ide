@@ -1,4 +1,6 @@
-import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
+import type { SourceItem, SourceList } from '@kamin/bridge-contracts/extension-source'
+import { presentOr } from '../components/folders'
+import { explain } from './failure'
 import type { Taken } from './ledger'
 import type { SourcePaths } from './moved-paths'
 
@@ -23,6 +25,24 @@ export interface Context {
   /** Paths into the folders of the source. */
   paths: SourcePaths
 }
+
+/** Tells of one thing that cannot be read. Everything else is found all the same. */
+export type Failed = (file: string, error: unknown) => void
+
+export function failures(): { unreadable: SourceList['unreadable']; failed: Failed; read(file: string, how: (file: string) => Json): Json } {
+  const unreadable: SourceList['unreadable'] = []
+  const failed: Failed = (file, error) => { unreadable.push({ file, error: explain(error).error }) }
+  return {
+    unreadable, failed,
+    read(file, how) {
+      try { return how(file) } catch (error) { failed(file, error); return {} }
+    },
+  }
+}
+
+/** What a folder holds: nothing when there is no such folder. */
+export const held = <T>(read: Promise<T[]>, folder: string, failed: Failed): Promise<T[]> =>
+  presentOr(read, []).catch((error) => { failed(folder, error); return [] })
 
 export type Json = Record<string, unknown>
 export const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)

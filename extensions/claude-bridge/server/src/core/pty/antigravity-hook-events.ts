@@ -142,7 +142,7 @@ export class AntigravityHookEvents {
     chat.inTurn = false
     parts.lateSteer.turn(false)
     chat.control?.nativeStatus(failed ? 'error' : 'done')
-    // Завершённый ход — доказательство входа общего аккаунта.
+    // A finished turn proves that the shared account is signed in.
     if (!failed) observeAntigravitySignIn(true)
     parts.usage.publish(true)
     void this.checkDeclaredTools().catch(() => chat.diagnostic('declared tools unknown'))

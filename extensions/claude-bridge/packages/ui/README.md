@@ -9,6 +9,7 @@ a DOM and no framework.
 | `terminal-console/index` | Mouse, wheel, copy and paste of an xterm.js console |
 | `terminal-console/console.css` | The styles that go with it |
 | `voice-recording` | Turns a recording into the WAV that the server accepts |
+| `copy-text` | Copies a text, and rejects when the browser did not take it |
 | `base64` | Fast base64 of large byte arrays |
 
 ## Escape

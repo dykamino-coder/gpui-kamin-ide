@@ -8,7 +8,7 @@ import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { ConnectorsList } from './ConnectorsList'
 import { ConnectorDetail } from './ConnectorDetail'
-import { ConnectorDetailEmpty } from './ConnectorDetailEmpty'
+import { DetailEmpty } from '../shared/DetailEmpty'
 import { AddServerForm } from './AddServerForm'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
@@ -69,13 +69,13 @@ export function ConnectorsPanel(): JSX.Element {
     // After an edit, jump back to the (updated) detail view for that server;
     // after an add, return to the empty state.
     setView(view === 'edit' && selectedId ? 'detail' : 'empty')
-    bridge.getMcpServers().then((s) => setServers(s ?? [])).catch(() => {})
+    loadServers()
   }
 
   function handleRemoved(): void {
     setSelectedId(null)
     setView('empty')
-    bridge.getMcpServers().then((s) => setServers(s ?? [])).catch(() => {})
+    loadServers()
   }
 
   const selectedServer = selectedId === '__builtin'
@@ -107,7 +107,7 @@ export function ConnectorsPanel(): JSX.Element {
       </ThreeColumnList>
 
       <ThreeColumnDetail>
-        {view === 'empty' && <ConnectorDetailEmpty />}
+        {view === 'empty' && <DetailEmpty text="Select a connector to view details" />}
         {view === 'detail' && selectedServer && (
           <ConnectorDetail
             key={selectedServer === '__builtin' ? '__builtin' : selectedServer.id}

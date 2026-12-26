@@ -12,7 +12,6 @@ pub(crate) fn add_menus_session(
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     vh: f32,
-    _window: &mut gpui::Window,
 ) -> OverlayLayer {
     if let Some((nx, ny)) = r.new_session_menu {
         layer = layer.child(crate::ui::new_session_menu::new_session_menu(

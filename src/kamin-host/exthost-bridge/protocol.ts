@@ -57,13 +57,6 @@ export const HOST_FS = "host:fs"
 export const HOST_LIST_FILES = "host:listFiles"
 /** Sessions mutator the parent owns (renderer shares it): (op, ...args). */
 export const HOST_SESSION = "host:session"
-/** environmentVariableCollection sync — the parent applies it to terminal
- *  spawns (pty.ts lives there): (op, extId, snapshot?). */
-export const HOST_ENV = "host:env"
-
-/** ops for the multiplexed HOST_ENV channel. */
-export type HostEnvOp = "sync" | "drop"
-
 /** ops for the multiplexed HOST_FS channel (mirror of HostFs). */
 export type HostFsOp =
   | "stat" | "readFile" | "writeFile" | "readDirectory"

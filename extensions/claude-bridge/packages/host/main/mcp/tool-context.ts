@@ -1,3 +1,5 @@
+import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
+
 /** Trusted runtime metadata for a tool, separate from model-supplied input. */
 export interface ToolCallContext {
   /** Owned by one live connection session, never supplied by the model. */
@@ -21,4 +23,6 @@ export interface ToolCallContext {
   /** Actual tool activity; never pass input, file names or output to this callback. */
   onProgress?: () => void
   onOutput?: (chunk: string) => void
+  /** Shows the person what the tool is about to do, in every permission mode. */
+  askPerson?: (review: ExtensionReview) => Promise<{ allowed: true } | { allowed: false; reason: string }>
 }

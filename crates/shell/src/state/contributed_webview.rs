@@ -146,14 +146,9 @@ impl RootView {
                                 .justify_center()
                                 .bg(rgba(p.bg_surface))
                                 .opacity(opacity)
-                                .child(crate::ui::icon::spinner_ring(
+                                .child(crate::ui::icon::spinner(
                                     gpui::SharedString::from(format!("wvspin:{}", d.id)),
                                     22.0,
-                                    {
-                                        let mut c = rgba(p.text_primary);
-                                        c.a = 0.16;
-                                        c
-                                    },
                                     rgba(p.accent_action),
                                 )),
                         )

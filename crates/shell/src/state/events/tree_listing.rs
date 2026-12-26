@@ -17,7 +17,6 @@ const LOCATE_MAX_TRIES: u32 = 16;
 impl RootView {
     /// Дерево файлов: листинг каталогов, раскрытие и сворачивание узлов.
     pub(crate) fn apply_tree_listing(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::Ed(EdEvent::LocateSelectedFile) => {
                 // Оригинал (`FileTreeHeader.locateSelected`): цель —

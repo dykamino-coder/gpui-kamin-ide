@@ -1,4 +1,4 @@
-// Tiny shared helpers for the SyncedDataPanel split (Sprint 5 / Stage E1).
+// Tiny shared helpers of the synced data panel.
 
 export function formatSize(n?: number): string {
   if (n == null) return ''

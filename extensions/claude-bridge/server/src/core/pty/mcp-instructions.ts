@@ -1,8 +1,8 @@
 import { legacyShellGuidance, taskShellGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 import { hostHasTool, hostPlace, hostShells, type HostDeclaration } from './host-declaration'
 
-// Одинаковый текст для initialize и server/discover при одинаковых возможностях клиента.
-// Без декларации хоста (старые клиенты) текст прежний; с декларацией — только объявленное.
+// The same text for initialize and server/discover when the client can do the same.
+// Without the host's declaration (older clients) it is the former text; with it, only what is declared.
 export function mcpInstructions(tasks = false, host?: HostDeclaration): string {
   const shells = hostShells(host)
   const names = shells.join('/')

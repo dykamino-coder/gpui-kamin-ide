@@ -58,9 +58,8 @@ export function listenToHost({ bridge }: ListenerPage): () => void {
   // composer's "attach file" toggle (editor-context appended on send).
   const unsubEditorSel = bridge.onEditorSelection(applyEditorSelection)
 
-  // Клик в панели Tools (другой iframe) → чат раскрывает применения тула.
-  // toolusage-open теперь потребляет сама панель Tools (инлайн-просмотр);
-  // чату подписка не нужна.
+  // The Tools panel (another iframe) handles toolusage-open itself and shows the
+  // uses inside; the chat does not need to subscribe.
 
   return () => {
     disposed = true

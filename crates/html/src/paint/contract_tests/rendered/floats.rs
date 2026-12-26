@@ -65,3 +65,25 @@ fn nested_independent_context_keeps_its_own_lines_below_the_outer_float() {
     red.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
     assert_eq!(red, vec![(100., 0.), (100., 60.), (100., 120.), (120., 0.)]);
 }
+
+#[test]
+fn a_radius_without_paint_keeps_the_lines_beside_a_float() {
+    let boxes = |css: &str| -> Vec<(f32, f32)> {
+        let html = format!(
+            "<style>body,p{{margin:0}}.float{{float:right;width:100px;height:100px}}\
+             b{{display:inline-block;width:60px;height:20px;vertical-align:top;background:red}}\
+             p{{font-size:0;line-height:20px}}a{{{css}}}</style>\
+             <div class=float></div><p><b></b><a>x</a><b></b><b></b></p>"
+        );
+        let found = quads(&html, 200., 200.);
+        let red = found
+            .iter()
+            .filter(|(_, c)| c.to_rgb() == gpui::rgb(0xff0000));
+        red.map(|(b, _)| (f32::from(b.origin.x), f32::from(b.origin.y)))
+            .collect()
+    };
+    let beside = vec![(0., 0.), (0., 20.), (0., 40.)];
+    assert_eq!(boxes(""), beside);
+    assert_eq!(boxes("border-radius:2px"), beside);
+    assert_eq!(boxes("border-radius:50%"), beside);
+}

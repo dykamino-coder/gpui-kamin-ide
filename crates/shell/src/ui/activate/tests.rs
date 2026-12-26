@@ -41,7 +41,7 @@ impl Render for Buttons {
                         move |_, _| calls.set(calls.get() + 1),
                     )),
             )
-            .child(dialog_button("next-button", "Next", false, p, |_, _| {}))
+            .child(dialog_button("next-button", "Next", p, |_, _| {}))
     }
 }
 

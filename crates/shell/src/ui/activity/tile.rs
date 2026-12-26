@@ -120,7 +120,7 @@ pub fn tile(
             // плитки означает «перед ней», нижняя — «после» (`activity-dnd.ts`
             // сравнивает clientY с серединой бокса). Без этого вставка в конец
             // была недостижима.
-            .on_mouse_move(move |e: &gpui::MouseMoveEvent, window, _| {
+            .on_mouse_move(move |e: &gpui::MouseMoveEvent, _, _| {
                 if e.pressed_button != Some(gpui::MouseButton::Left) {
                     return;
                 }
@@ -132,7 +132,6 @@ pub fn tile(
                         f32::from(e.position.y) > mid
                     })
                     .unwrap_or(false);
-                let _ = window;
                 let idx = if after { index + 1 } else { index };
                 let _ = tx.try_send(ShellEvent::ToolDragOverTab(slot, idx));
             })

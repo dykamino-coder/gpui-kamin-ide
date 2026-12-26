@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runForegroundCommand } from '@kamin/bridge-host/main/mcp/tools/shell-foreground'
-import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
+import { REGISTER_CHILD, treeEnv } from '../../../../../packages/test-support/tree-kill'
 
 // The Windows tree killer is replaced by a double with its contract: its
 // speed depends on the host's WMI, not on this code.
 vi.mock('node:child_process', async (load) => {
   const real = await load<typeof import('node:child_process')>()
-  const { withTreeKillDouble } = await import('./tree-kill.test-double')
+  const { withTreeKillDouble } = await import('../../../../../packages/test-support/tree-kill')
   const spawn = withTreeKillDouble(real)
   return { ...real, default: { ...real, spawn }, spawn }
 })

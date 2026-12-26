@@ -33,6 +33,13 @@ pub trait Styled: Sized {
     gpui_macros::border_style_methods!();
     gpui_macros::box_shadow_style_methods!();
 
+    /// KaminIDE patch: the element is not the positioned ancestor of the absolute
+    /// elements below it (`Position::Static`).
+    fn not_positioned(mut self) -> Self {
+        self.style().position = Some(crate::Position::Static);
+        self
+    }
+
     /// Sets the display type of the element to `block`.
     /// [Docs](https://tailwindcss.com/docs/display)
     fn block(mut self) -> Self {

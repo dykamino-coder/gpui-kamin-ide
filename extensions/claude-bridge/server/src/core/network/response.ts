@@ -84,7 +84,7 @@ export function serviceAnswered(endpoint: NetworkEndpoint, response: ServiceResp
 }
 
 function htmlReason(body: string): string {
-  // Страницы отказа Squid содержат причину в title/абзацах; код и разметка не нужны в подсказке.
+  // Squid's error pages give the reason in the title and paragraphs; code and markup do not belong in the hint.
   const html = body.replace(/<!--[^]*?-->|<script\b[^]*?<\/script\s*>|<style\b[^]*?<\/style\s*>/gi, '')
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
   return [...html.matchAll(/<(title|p)\b[^>]*>([^]*?)<\/\1\s*>/gi)]

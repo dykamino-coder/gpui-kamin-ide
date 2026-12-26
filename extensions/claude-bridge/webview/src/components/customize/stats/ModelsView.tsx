@@ -101,7 +101,7 @@ export function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JS
                     fill={colorFor(mi)}
                     rx="1"
                     style="cursor:pointer"
-                    onMouseEnter={(e: any) => {
+                    onMouseEnter={(e) => {
                       const r = (e.currentTarget as SVGElement).getBoundingClientRect()
                       onHover({
                         x: r.left + r.width / 2,

@@ -1,5 +1,4 @@
-// Group/sort/filter helpers for the ActiveHooks list column.
-// Extracted from ActiveHooks.tsx (Sprint 5 / Stage E1).
+// Groups, sorts and filters the list of the Active tab.
 
 import type { JSX } from 'preact'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
@@ -77,8 +76,8 @@ export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
         border-radius:var(--radius-sm);
         transition:background var(--transition-fast);
       `}
-      onMouseEnter={(e: any) => { if (!selected) e.currentTarget.style.background = 'var(--tint-muted-soft)' }}
-      onMouseLeave={(e: any) => { if (!selected) e.currentTarget.style.background = 'transparent' }}
+      onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = 'var(--tint-muted-soft)' }}
+      onMouseLeave={(e) => { if (!selected) e.currentTarget.style.background = 'transparent' }}
     >
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <strong style="color:var(--text-primary);font-size:var(--fs-sm)">{eventDescription(fh.event)}</strong>

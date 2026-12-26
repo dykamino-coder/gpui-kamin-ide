@@ -102,26 +102,7 @@
   letter-spacing: 0.5px;
 }
 .input,
-.select {
-  padding: 8px 12px;
-  font-size: 14px;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  outline: none;
-  transition: var(--transition-fast);
-}
 .input:focus,
-.select:focus {
-  border-color: var(--accent-blue);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
-}
-.select {
-  cursor: pointer;
-  appearance: auto;
-}
-
 /* Modal footer buttons */
 .cancelBtn {
   padding: 8px 16px;
@@ -129,7 +110,7 @@
   font-weight: 500;
   color: var(--text-secondary);
   background: transparent;
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: var(--transition-fast);

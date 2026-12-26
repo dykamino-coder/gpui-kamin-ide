@@ -16,7 +16,9 @@ vi.mock('../lib/webview-api', () => ({
   onHostMessage: (receiver: (frame: unknown) => void) => { state.receivers.add(receiver); return () => state.receivers.delete(receiver) },
 } }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { activeWidgets, markAnswered } from '../signals/widgets'
+import { activeWidgets, cardTab, markAnswered } from '../signals/widgets'
+import { choiceDraft } from '../components/widgets/question-draft'
+import { draftOwner, draftValue, resetOwnedDraft } from '../lib/draft-owner'
 import { tabs } from '../signals/tabs'
 
 afterEach(() => {
@@ -35,7 +37,7 @@ function listen() {
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
   return handlers
 }
-const cards = () => activeWidgets.value.map(w => [w.data.tabId, w.type, w.requestId, w.resolved])
+const cards = () => activeWidgets.value.map(w => [cardTab(w), w.type, w.requestId, w.resolved])
 
 it('a second question keeps the first, and the same id in another tab is another card', () => {
   const on = listen()
@@ -47,7 +49,7 @@ it('a second question keeps the first, and the same id in another tab is another
   expect(cards()).toEqual([
     ['a', 'askUser', 'q1', false], ['a', 'elicitation', 'e1', false], ['a', 'askUser', 'q2', false], ['b', 'askUser', 'q1', false],
   ])
-  expect(activeWidgets.value[0]!.data.data.question).toBe('first, resent')
+  expect(activeWidgets.value[0]!.data).toMatchObject({ data: { question: 'first, resent' } })
 })
 
 it('an answered card stays until its own receipt, of its own tab and kind', () => {
@@ -115,4 +117,40 @@ it('a reconnect and re-offer without a resolution keeps the question live', () =
   expect(cards()).toEqual([['a', 'elicitation', 'q', false]])
   on.onElicitationResolved('a', { requestId: 'q' })
   expect(cards()).toEqual([])
+})
+
+const send = (channel: string, ...args: unknown[]) => {
+  for (const receiver of state.receivers) receiver({ kind: 'event', channel, args })
+}
+
+it.each([
+  ['the workspace host settles it before its own receipt', (on: ReturnType<typeof listen>) => {
+    send('workspace:question-resolved', 'q', 'a', 'ask-user-question')
+    on.onAskUserResolved('a', { requestId: 'q' })
+  }],
+  ['its own receipt settles it', (on: ReturnType<typeof listen>) => on.onAskUserResolved('a', { requestId: 'q' })],
+  ['the host no longer has it after a reconnect', () => {
+    send('workspace:snapshot-start')
+    send('workspace:snapshot-end')
+  }],
+])('words typed into a card go to the chat once when %s', (_, settle) => {
+  resetOwnedDraft('a')
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q', question: '?' })
+  choiceDraft(activeWidgets.value[0]!.data, 1).answers.value = [{ selected: null, picked: [], text: 'half an answer' }]
+  settle(on)
+  expect(cards()).toEqual([])
+  expect(draftValue(draftOwner('a')).text).toBe('half an answer')
+})
+
+it('an answer that was sent does not come back to the chat', () => {
+  resetOwnedDraft('a')
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q', question: '?' })
+  choiceDraft(activeWidgets.value[0]!.data, 1).answers.value = [{ selected: null, picked: [], text: 'the answer' }]
+  markAnswered('a', 'askUser', 'q')
+  send('workspace:question-resolved', 'q', 'a', 'ask-user-question')
+  on.onAskUserResolved('a', { requestId: 'q' })
+  expect(cards()).toEqual([])
+  expect(draftValue(draftOwner('a')).text).toBe('')
 })

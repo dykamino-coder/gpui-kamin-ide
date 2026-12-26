@@ -32,6 +32,8 @@ export interface ExtensionItem {
   contents?: PluginContentCounts
   /** How far a connector is; `on-demand`: its first call starts it. */
   state?: ExternalMcpServerInfo['status'] | 'on-demand'
+  /** The names of a connector's tools, once it has told them. */
+  tools?: string[]
   /** Where it runs. An engine that is not here was not checked: `unchecked` says why. */
   engines: Partial<Record<AgentEngineId, EngineSupport>>
   unchecked?: string
@@ -98,6 +100,9 @@ export interface ExtensionChange {
   server: ExtensionDelivery
   /** The version of the list with the change in it. */
   version: string
+  /** An update found nothing newer: the plugin is what its source holds. An older
+   *  host leaves it out. */
+  unchanged?: true
 }
 
 export interface ExtensionAsk {

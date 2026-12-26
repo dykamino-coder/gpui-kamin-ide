@@ -1,13 +1,9 @@
 // A connector's question that this client asks itself: the chat that called the
 // connector has no Bridge server to ask it, or no such chat is known.
-import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../hooks/useBridge'
 import { tabs } from '../../signals/tabs'
-import { settleQuestion } from '../../signals/widgets'
+import { settleQuestion, type McpElicitationData } from '../../signals/widgets'
 import { ConnectorForm } from './ConnectorForm'
-
-type Asked = Parameters<Parameters<KaminBridgeApi['onMcpElicitation']>[0]>[0]
-export type McpElicitationData = Partial<Asked> & Pick<Asked, 'requestId'>
 
 /** A form of no known chat stands in every chat: it says that this chat does
  *  not ask, and which chats may be waiting for the answer. */

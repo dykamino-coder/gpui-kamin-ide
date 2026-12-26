@@ -64,7 +64,7 @@ describe('event driven subagent lifetime', () => {
           yield { text: '{}', start: 0, end: 1, terminated: true }
         })
       }
-      watcher = new SubagentJsonlWatcher('agent', '/fixture/agent.jsonl', send, { tailOnly: point.startsWith('tail') })
+      watcher = new SubagentJsonlWatcher('/fixture/agent.jsonl', send, { tailOnly: point.startsWith('tail') })
       const starting = watcher.start()
       await entered.promise
       watcher.stop()
@@ -79,7 +79,7 @@ describe('event driven subagent lifetime', () => {
   )
   it('uses file events and one shared slow safety instead of one-second discovery', async () => {
     vi.mocked(fsp.access).mockRejectedValue(missing())
-    watcher = new SubagentJsonlWatcher('agent', '/fixture/agent.jsonl', vi.fn())
+    watcher = new SubagentJsonlWatcher('/fixture/agent.jsonl', vi.fn())
     await watcher.start()
     await flush()
     const probes = vi.mocked(fsp.access).mock.calls.length
@@ -95,7 +95,7 @@ describe('event driven subagent lifetime', () => {
   })
   it('serializes discovery and preserves an event received during access', async () => {
     vi.mocked(fsp.access).mockRejectedValue(missing())
-    watcher = new SubagentJsonlWatcher('agent', '/fixture/agent.jsonl', vi.fn())
+    watcher = new SubagentJsonlWatcher('/fixture/agent.jsonl', vi.fn())
     await watcher.start()
     await flush()
     const gate = deferred<void>()
@@ -114,7 +114,7 @@ describe('event driven subagent lifetime', () => {
   })
   it('gives up after its command deadline and releases the shared watcher', async () => {
     vi.mocked(fsp.access).mockRejectedValue(missing())
-    watcher = new SubagentJsonlWatcher('agent', '/fixture/agent.jsonl', vi.fn())
+    watcher = new SubagentJsonlWatcher('/fixture/agent.jsonl', vi.fn())
     await watcher.start()
     await flush()
     await vi.advanceTimersByTimeAsync(121_000)
@@ -123,7 +123,7 @@ describe('event driven subagent lifetime', () => {
       expect((result.value as fs.FSWatcher).close).toHaveBeenCalledOnce()
   })
   it('repeated start owns one reader; stop cancels a queued file debounce', async () => {
-    watcher = new SubagentJsonlWatcher('agent', '/fixture/agent.jsonl', vi.fn())
+    watcher = new SubagentJsonlWatcher('/fixture/agent.jsonl', vi.fn())
     await watcher.start()
     await flush()
     await watcher.start()

@@ -9,12 +9,12 @@ interface Props {
 export function ConnectorSourceTag({ server }: Props): JSX.Element | null {
   if (!server.autoDiscovered) return null
 
-  const st = (server as any).sourceType as string | undefined
+  const st = server.sourceType
   if (st === 'user') {
     return <span class={`${styles.tag} ${styles.config}`}>mcp.json</span>
   }
   if (st === 'plugin') {
-    const pn = (server as any).pluginName as string | undefined
+    const pn = server.pluginName
     const label = pn && server.name.endsWith(`:${pn}`) ? 'plugin' : pn || 'plugin'
     return <span class={`${styles.tag} ${styles.plugin}`}>{label}</span>
   }

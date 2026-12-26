@@ -1,5 +1,4 @@
-// Extracted from PluginCard.tsx (Sprint 5 / Stage E1) — yellow warning
-// chip listing dependencies that are either uninstalled or installed-but-
+// Yellow warning chip listing dependencies that are either uninstalled or installed-but-
 // disabled. Renders nothing when every dep is satisfied so the parent can
 // just always include it.
 

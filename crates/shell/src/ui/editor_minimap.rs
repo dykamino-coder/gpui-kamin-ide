@@ -41,11 +41,6 @@ pub fn minimap(
         c.a = 0.16;
         c
     };
-    let silhouette = {
-        let mut c = rgba(p.text_muted);
-        c.a = 0.45;
-        c
-    };
 
     // Zed: минимапа делит буфер с родителем, а её позиция считается из
     // процента прокрутки родителя. У нас зеркало — отдельный InputState,
@@ -92,23 +87,16 @@ pub fn minimap(
                 let bx = f32::from(bounds.origin.x);
                 let by = f32::from(bounds.origin.y);
                 let bw = f32::from(bounds.size.width);
-                let start = g.mm_top.floor().max(0.0) as usize;
-                let end = ((g.mm_top + g.vis_mm).ceil() as usize).min(g.total as usize);
                 // Содержимое рисует ЗЕРКАЛЬНЫЙ редактор (Zed: отдельный
                 // minimap-editor), поэтому здесь только геометрия thumb.
-                // Раньше на каждый кадр собирались тексты всех видимых
-                // строк и тут же выбрасывались — чистая мёртвая работа.
-                let _ = (start, end, silhouette);
-                let thumb_geom = (g.total, g.vis_ed, g.scroll_row, g.mm_top);
-                let (g_total, g_vis_ed, g_scroll_row, g_mm_top) = thumb_geom;
                 // Thumb = вьюпорт редактора в координатах минимапы
-                if g_total > g_vis_ed {
+                if g.total > g.vis_ed {
                     // Zed `for_minimap`: высота thumb = видимые строки
                     // редактора в масштабе минимапы, позиция — от mm_top.
                     // Клампим по треку: overscroll редактора иначе выносит
                     // палку за нижнюю границу панели.
-                    let th = (g_vis_ed * MM_LINE_H).max(MIN_THUMB).min(h);
-                    let ty = (by + (g_scroll_row - g_mm_top) * MM_LINE_H)
+                    let th = (g.vis_ed * MM_LINE_H).max(MIN_THUMB).min(h);
+                    let ty = (by + (g.scroll_row - g.mm_top) * MM_LINE_H)
                         .clamp(by, by + (h - th).max(0.0));
                     window.paint_quad(gpui::fill(
                         gpui::Bounds::new(gpui::point(px(bx), px(ty)), gpui::size(px(bw), px(th))),

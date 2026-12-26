@@ -88,7 +88,7 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
         })
         .on_scroll_wheel({
             let id = id.clone();
-            move |ev: &gpui::ScrollWheelEvent, window, _cx| {
+            move |ev: &gpui::ScrollWheelEvent, _, _| {
                 let id = id.as_str();
                 let (x, y) = local(ev.position, id);
                 let delta = ev.delta.pixel_delta(px(20.0));
@@ -100,7 +100,6 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                     f32::from(delta.y),
                     super::input::modifiers(&ev.modifiers, None),
                 );
-                let _ = window;
             }
         })
 }

@@ -130,12 +130,8 @@ pub fn has_own_box(c: &Computed, font_px: f32, vcx: crate::values::ValueCx<'_>) 
         // заводили коробку, строка рвалась по краю `<span>` — иероглифы
         // расходились по разным строкам, а коробки выходили разной ширины
         // (`word-space-transform-010`).
-        // Скругление подсветки рисует прогон вместе с её фоном.
-        || (c.reset_background.background.is_none()
-            && (set(&c.reset_border.radius.tl)
-                || set(&c.reset_border.radius.tr)
-                || set(&c.reset_border.radius.br)
-                || set(&c.reset_border.radius.bl)))
+        // A radius only shapes what the box paints (css-backgrounds-3 §5.3):
+        // alone it paints nothing, and the run rounds its own background.
         || !c.reset_effects.shadows.is_empty()
         || c.reset_effects.opacity.is_some()
         // Контур на раскладку не влияет ВООБЩЕ (css-ui §2): он рисуется за

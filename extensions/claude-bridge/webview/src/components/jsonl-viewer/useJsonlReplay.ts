@@ -6,7 +6,7 @@ import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
-import { completedReplays, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { completedReplays, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import { takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
@@ -14,12 +14,14 @@ export function useJsonlReplay(
   bridge: ReturnType<typeof useBridge>,
   currentTabId: string | null,
   setReplayingTab: (next: string | null | ((previous: string | null) => string | null)) => void,
+  /** Changes when the rows of the chat are wiped for a new transcript. */
+  generation = 0,
 ): ReadonlySet<string> {
   // Register before passive effects can request an empty replay. Completion is
   // sent once and may arrive synchronously, including immediately after reload.
   useLayoutEffect(
     () =>
-      bridge.onJsonlStatus((tabId: string, status: any) => {
+      bridge.onJsonlStatus((tabId, status) => {
         if (isClosedTab(tabId)) return
         if (status?.compacted || status?.replayComplete === false || status?.historyOffline) completedReplays.delete(tabId)
         markOpen(tabId, 'replay-status')
@@ -68,17 +70,28 @@ export function useJsonlReplay(
     [],
   )
 
-  useEffect(() => {
+  // Before the first frame of the chat: said after it, that frame showed an
+  // empty conversation whose history was still to come.
+  useLayoutEffect(() => {
     if (!currentTabId) return
     const empty = !getJsonlEntries(currentTabId).length
-    // A background completion already bound this empty chat during layout.
-    // Refresh it without putting a loading cover back over a usable composer.
-    setReplayingTab(empty && !completedReplays.has(currentTabId) ? currentTabId : null)
-    if (empty || tabNeedsRefill(currentTabId)) {
-      clearTabLoad(currentTabId)
-      // The host already sends it, right behind the page's start reply.
-      if (!takeStartReplay(currentTabId)) bridge.requestJsonlReplay(currentTabId)
-    }
+    if (empty || tabNeedsRefill(currentTabId)) clearTabLoad(currentTabId)
+    // A completion in the background says only that the replay ended: its rows need
+    // not have come to this page. They are asked for below, and until the answer
+    // the chat is not called empty.
+    setReplayingTab(empty ? currentTabId : null)
+  }, [currentTabId])
+
+  // The rows of an open chat were wiped and come again, as after a reconnection.
+  useLayoutEffect(() => {
+    if (!currentTabId || getJsonlEntries(currentTabId).length) return
+    if (!completedReplays.has(currentTabId) && !tabLoadFailures.peek().has(currentTabId)) setReplayingTab(currentTabId)
+  }, [generation])
+
+  useEffect(() => {
+    if (!currentTabId || (getJsonlEntries(currentTabId).length && !tabNeedsRefill(currentTabId))) return
+    // The host already sends it, right behind the page's start reply.
+    if (!takeStartReplay(currentTabId)) bridge.requestJsonlReplay(currentTabId)
   }, [currentTabId])
   return completedReplays
 }
