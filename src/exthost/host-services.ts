@@ -47,6 +47,7 @@ export interface HostFileStat {
 export interface HostFs {
   stat(absPath: string): Promise<HostFileStat>
   readFile(absPath: string): Promise<Uint8Array>
+  createExclusive?(absPath: string, data: Uint8Array): Promise<void>
   writeFile(absPath: string, data: Uint8Array): Promise<void>
   readDirectory(absPath: string): Promise<[string, HostFileType][]>
   createDirectory(absPath: string): Promise<void>

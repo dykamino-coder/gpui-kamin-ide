@@ -1,0 +1,78 @@
+//! Validate the sequential filesystem view before running any destructive steps.
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { URI } from "vscode-uri"
+import type { HostFs } from "../host-services.js"
+import type { WorkspaceFileOp } from "./classes-core.js"
+
+function pathOf(value: unknown): string {
+  const uri = value instanceof URI ? value : URI.parse(String(value), true)
+  if (uri.scheme !== "file" || !isAbsolute(uri.fsPath)) throw new Error("Expected an absolute file URI")
+  return resolve(uri.fsPath)
+}
+
+async function exists(fs: HostFs, path: string): Promise<boolean> {
+  try { await fs.stat(path); return true }
+  catch (err) {
+    // Older fork RPCs carry only the Node error message.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT" || (err instanceof Error && err.message.startsWith("ENOENT:"))) return false
+    throw err
+  }
+}
+
+interface Step { op: WorkspaceFileOp; path: string; from?: string | undefined }
+
+function within(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)
+}
+
+// Walk backwards through earlier renames, including renamed parent folders.
+// A delete hides its descendants and a create introduces exactly one file.
+async function planned(fs: HostFs, steps: Step[], path: string): Promise<boolean> {
+  for (const step of steps.toReversed()) {
+    if (within(step.path, path)) {
+      if (!step.from) return step.op.type === "create" && !relative(step.path, path)
+      path = join(step.from, relative(step.path, path))
+    } else if (step.from && within(step.from, path)) return false
+  }
+  return await exists(fs, path)
+}
+
+export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[]): Promise<boolean> {
+  const steps: Step[] = []
+  for (const op of ops) {
+    const opts = op.options ?? {}
+    const path = pathOf(op.type === "rename" ? op.to : op.uri)
+    const from = op.type === "rename" ? pathOf(op.from) : undefined
+    if (op.type === "delete") {
+      if (!(await planned(fs, steps, path))) {
+        if (opts.ignoreIfNotExists) continue
+        return false
+      }
+    } else {
+      if (!["create", "rename"].includes(op.type)) return false
+      if (!opts.overwrite && await planned(fs, steps, path)) {
+        if (opts.ignoreIfExists) continue
+        return false
+      }
+      if (from && !(await planned(fs, steps, from))) return false
+      if (!from && !opts.overwrite && !fs.createExclusive) return false
+    }
+    steps.push({ op, path, from })
+  }
+
+  for (const { op, path, from } of steps) {
+    const opts = op.options ?? {}
+    if (from) await fs.rename(from, path, opts.overwrite ?? false)
+    else if (op.type === "delete") await fs.delete(path, opts.recursive ?? false, false)
+    else {
+      const source = opts.contents
+      const bytes = source instanceof Uint8Array ? source : source ? await source.data() : new Uint8Array()
+      if (!(bytes instanceof Uint8Array)) return false
+      if (opts.overwrite) await fs.writeFile(path, bytes)
+      else if (fs.createExclusive) await fs.createExclusive(path, bytes)
+      else return false
+    }
+  }
+  return true
+}

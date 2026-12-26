@@ -8,6 +8,7 @@ import type { SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../..
 import * as config from "../services/config.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
+import { writeBytes } from "../services/file-io.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
@@ -38,6 +39,8 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
     fs: {
       stat: (p) => call(HOST_FS, "stat", p),
       readFile: (p) => call(HOST_FS, "readFile", p),
+      // Create-only publication must stay inside a single filesystem operation.
+      createExclusive: (p, data) => writeBytes(p, data, false),
       writeFile: (p, data) => call(HOST_FS, "writeFile", p, data),
       readDirectory: (p) => call(HOST_FS, "readDirectory", p),
       createDirectory: (p) => call(HOST_FS, "createDirectory", p),

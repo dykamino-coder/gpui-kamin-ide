@@ -2,8 +2,9 @@
 // is a process of its own and reaches these over RPC.
 
 import { execFile } from "node:child_process"
-import { readFile, writeFile, readdir, stat, lstat, mkdir, rm, rmdir, rename, cp } from "node:fs/promises"
-import { dirname, join, normalize } from "node:path"
+import { randomUUID } from "node:crypto"
+import { readFile, open, unlink, link, readdir, stat, lstat, mkdir, rm, rmdir, rename, cp } from "node:fs/promises"
+import { dirname, join, normalize, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -80,25 +81,28 @@ export async function trashPath(absPath: string): Promise<void> {
   })
 }
 
-/** Rename / move. Single atomic call when src and dst share the same
- *  device; node falls back to copy+delete otherwise.
- *
- *  `overwrite` (default true = прежнее поведение node-rename для файлов):
- *  false — семантика vscode `workspace.fs.rename`: существующая цель = EEXIST
- *  (раньше опция extension-моста тихо ТЕРЯЛАСЬ — ревью API-фиделити). true —
- *  цель сносится заранее: node-rename поверх существующей ПАПКИ падает сам. */
+/** Only the native rename can replace the target. In particular a nonempty
+ * directory or cross-device move must fail with the destination intact. */
 export async function movePath(srcAbs: string, dstAbs: string, overwrite = true): Promise<void> {
-  await mkdir(dirname(dstAbs), { recursive: true })
-  const existing = await lstat(dstAbs).catch(() => null)
-  if (existing) {
-    if (!overwrite) {
-      throw Object.assign(new Error(`EEXIST: target exists, rename '${srcAbs}' -> '${dstAbs}'`), {
-        code: "EEXIST",
-      })
-    }
-    await deletePath(dstAbs, true)
+  const src = resolve(srcAbs)
+  const dst = resolve(dstAbs)
+  const source = await lstat(src)
+  if (src === dst) return
+  const target = await lstat(dst).catch((err: unknown) => {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null
+    throw err
+  })
+  const same = target && source.ino !== 0 && source.dev === target.dev && source.ino === target.ino
+  if (target && !same && !overwrite) {
+    throw Object.assign(new Error(`EEXIST: target exists, rename '${src}' -> '${dst}'`), { code: "EEXIST" })
   }
-  await rename(srcAbs, dstAbs)
+  const key = (path: string) => process.platform === "win32" ? path.toLowerCase() : path
+  if (key(dst).startsWith(key(src) + sep) || key(src).startsWith(key(dst) + sep)) {
+    throw new Error("Cannot move a path into or over its own tree")
+  }
+  if (source.isSymbolicLink() && target && !same) throw new Error("Cannot replace an existing target with a symbolic link")
+  await mkdir(dirname(dst), { recursive: true })
+  await rename(src, dst)
 }
 
 interface FileStatInfo {
@@ -125,11 +129,27 @@ export async function readBytes(absPath: string): Promise<Uint8Array> {
 }
 
 /** Raw bytes write — atomic (tmp + rename). */
-export async function writeBytes(absPath: string, data: Uint8Array): Promise<void> {
+export async function writeBytes(absPath: string, data: Uint8Array, overwrite = true): Promise<void> {
   await mkdir(dirname(absPath), { recursive: true })
-  const tmp = `${absPath}.tmp`
-  await writeFile(tmp, data)
-  await rename(tmp, absPath)
+  const tmp = join(dirname(absPath), `.kamin-${randomUUID()}.tmp`)
+  const handle = await open(tmp, "wx")
+  try {
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    if (overwrite) await rename(tmp, absPath)
+    else {
+      // The kernel checks absence at publication, even after a slow data provider.
+      await link(tmp, absPath)
+      await unlink(tmp)
+    }
+  } catch (err) {
+    await unlink(tmp).catch(() => undefined)
+    throw err
+  }
 }
 
 /** Create a directory (recursive) — `workspace.fs.createDirectory`. */
