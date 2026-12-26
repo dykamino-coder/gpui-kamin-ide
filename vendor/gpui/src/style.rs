@@ -1797,6 +1797,9 @@ pub enum Position {
     /// Offsets do not affect the position of any other items; they are effectively a correction factor applied at the end.
     #[default]
     Relative,
+    /// KaminIDE patch: in flow like [`Position::Relative`], without an offset, and
+    /// not the positioned ancestor of the absolute items below it.
+    Static,
     /// The offset is computed relative to this item's closest positioned ancestor, if any.
     /// Otherwise, it is placed relative to the origin.
     /// No space is created for the item in the page layout, and its size will not be altered.
@@ -1884,6 +1887,7 @@ impl From<Position> for taffy::style::Position {
     fn from(value: Position) -> Self {
         match value {
             Position::Relative => Self::Relative,
+            Position::Static => Self::Static,
             Position::Absolute => Self::Absolute,
         }
     }

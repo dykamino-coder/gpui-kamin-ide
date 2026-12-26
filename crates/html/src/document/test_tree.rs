@@ -7,14 +7,16 @@ use super::Document;
 pub(super) fn tree(doc: &Document) -> String {
     let text = format!("{:?}\n{:?}", doc.nodes(), doc.root_style());
     let mut out = String::with_capacity(text.len());
-    let mut rest = text.as_str();
+    let mut at = 0;
     let mut keys = std::collections::HashMap::new();
     // Source text numbers (`TextId`, `"text"#n`) and the state identities of
     // synthetic boxes are identities as node ids are: a rebuilt subtree
     // numbers a text the build did not reach, and a new synthetic box, next.
     let mut texts = std::collections::HashMap::new();
     let mut synthetic = std::collections::HashMap::new();
-    while let Some((i, field)) = [
+    // Each field with its next place at or after `at`: the text is searched for
+    // every field once, not again from every place that is passed.
+    let mut next = [
         "owner: ",
         "node_id: ",
         "decor_box: ",
@@ -22,12 +24,14 @@ pub(super) fn tree(doc: &Document) -> String {
         "\"#",
         "state_id: OnceCell(\"",
     ]
-    .into_iter()
-    .filter_map(|field| rest.find(field).map(|i| (i, field)))
-    .min_by_key(|(i, _)| *i)
+    .map(|field| (text.find(field), field));
+    while let Some((i, field)) = next
+        .iter()
+        .filter_map(|&(i, field)| i.map(|i| (i, field)))
+        .min_by_key(|(i, _)| *i)
     {
-        out.push_str(&rest[..i + field.len()]);
-        rest = &rest[i + field.len()..];
+        out.push_str(&text[at..i + field.len()]);
+        let rest = &text[i + field.len()..];
         let end = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
@@ -58,8 +62,13 @@ pub(super) fn tree(doc: &Document) -> String {
             };
             out.push_str(&normalized.to_string());
         }
-        rest = &rest[end..];
+        at = i + field.len() + end;
+        for (place, field) in &mut next {
+            if place.is_some_and(|i| i < at) {
+                *place = text[at..].find(*field).map(|i| at + i);
+            }
+        }
     }
-    out.push_str(rest);
+    out.push_str(&text[at..]);
     out
 }
