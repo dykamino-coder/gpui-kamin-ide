@@ -1,6 +1,7 @@
 // Discovery finds a newer transcript in the session's folder; this decides what
 // it is before the session moves to it. A successor journal keeps the chat; a
-// chat started by `/clear` is another one, and the chat left stays its own.
+// chat started by `/clear` or `/branch` is another one, and the chat left stays
+// its own.
 import fs from 'node:fs'
 import path from 'node:path'
 import { transcriptIdOf } from '../conversation/native-paths'
