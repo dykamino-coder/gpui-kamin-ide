@@ -1,6 +1,5 @@
-import { port, storedRequests, hookSettings, success, upload, chat } from './session-antigravity-fixture.test-support'
+import { storedRequests, hookSettings, success, upload, chat } from './session-antigravity-fixture.test-support'
 import fs from 'node:fs'
-import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import WebSocket from 'ws'
@@ -105,14 +104,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
   }, 240_000)
 
   it('keeps chat available but blocks a tool with an unsupported protective condition', async () => {
-    const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
-    const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
-      method: 'POST',
-      headers: { authorization: 'Bearer tok-a', 'content-type': 'application/json' },
-      body: JSON.stringify({ settings: hookSettings('unsafe-condition', { if: 'invoke_subagent(secret)' }) }),
-    })
-    const body = await response.json()
-    expect(body.configurationErrors).toBeUndefined()
+    await upload('tok-a', 'user', { settings: hookSettings('unsafe-condition', { if: 'invoke_subagent(secret)' }) })
     const own = await chat('/work/unsupported-condition')
     try {
       await own.client.next(

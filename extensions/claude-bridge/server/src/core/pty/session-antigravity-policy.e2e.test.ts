@@ -22,8 +22,6 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         }),
       })
       expect(response.status).toBe(200)
-      const body = await response.json()
-      expect(body.configurationErrors).toBeUndefined()
       await own.client.next((f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('http handlers'))
       expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
       const { getUserSyncDir } = await import('../sync/storage')

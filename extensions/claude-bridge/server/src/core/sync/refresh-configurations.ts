@@ -8,7 +8,6 @@ import { getAllSessions } from '../pty/session-core'
 import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
 import { engineDriver } from '../pty/engine-drivers'
 import { sendToClient } from '../pty/session-io'
-import { getProjectSyncDir, getUserSyncDir } from './storage'
 import type { configurationTransaction } from './configuration-transaction'
 import type { SkillsReloadContext } from './skills-reload-telemetry'
 
@@ -29,22 +28,15 @@ export function refreshUserConfigurations(
   tokenHash: string,
   projectPath: string | undefined,
   telemetry: SkillsReloadContext | undefined,
-  { validation, revision }: Pick<Awaited<ReturnType<typeof configurationTransaction>>, 'validation' | 'revision'>,
+  { revision }: Pick<Awaited<ReturnType<typeof configurationTransaction>>, 'revision'>,
 ): void {
   for (const session of getAllSessions()) {
     if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
     const capability = engineDriver(session.engine ?? 'claude').userConfiguration
     if (!capability) continue
     try {
-      // prepare() builds a validated generation. Only repeat a rejected
-      // check, or run a missing check when there is no validated preparation.
-      const verdict = validation(session.engine ?? 'claude', session.cwd)
+      // An engine refuses content by throwing while it prepares or takes it.
       const idle = capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand
-      if (verdict === 'rejected' || (!verdict && !(idle && capability.prepare)))
-        capability.validate?.(tokenHash, session.cwd, {
-          user: getUserSyncDir(tokenHash),
-          project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
-        })
       if (idle) {
         const prepared = capability.prepare?.(session, revision(session.cwd))
         if (capability.prepare && !prepared) continue
