@@ -109,6 +109,9 @@ Connection semantics are those of the KaminIDE browser UI:
   the Bridge clients' shared backoff. The first retry comes after 250 ms,
   then 1 s doubling to 30 s, each delay jittered. The count resets after a
   connection stays up 10 s. States: `offline` → `connecting` → `connected`.
+  A visible page does not wait for the end of a long pause: while it is offline
+  it asks `GET /auth/session` every 1.5 to 3 s, and at once when it is shown again
+  or the browser is online again, and connects when the host answers again.
 - A host without a live session for the cookie (never signed in, signed out,
   or restarted with in-memory sessions) accepts the `/bridge` upgrade and
   closes it at once with 4001; it sends no frame and runs no command. A close

@@ -2,6 +2,7 @@ import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
 import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
 import { hostAddresses } from '@kamin/bridge-browser-client/address'
+import { watchReturn, type ReturnWatch } from '@kamin/bridge-browser-client/return-watch'
 import './browser.css'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
@@ -24,6 +25,7 @@ const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
 let transport: ReturnType<typeof createBrowserSocket> | undefined
+let returning: ReturnWatch | undefined
 let mounting = false
 let mounted = false
 let renderer: typeof import('./browser-renderer') | undefined
@@ -71,16 +73,21 @@ function connection(state: ConnectionState): void {
     locked('Workspace connection stopped. Reload to try again.')
   } else {
     locked(state === 'connecting' ? 'Connecting to workspace…' : 'Connection lost. Reconnecting; pending operations may already have run.')
-    // A failed upgrade has no readable status code. Check the HTTP session so
-    // expired credentials do not leave a perpetual reconnect screen.
-    if (state === 'offline') void session().then(valid => {
-      if (!valid && !online) {
-        transport?.dispose()
-        transport = undefined
-        locked('Sign in to the workspace.', true)
-      }
-    }).catch(() => { /* transient host outage: socket backoff continues */ })
   }
+}
+
+/** A failed upgrade has no readable status code, so the HTTP session says both
+ *  whether the host is back and whether the person is still signed in: expired
+ *  credentials do not leave a perpetual reconnect screen. */
+async function answers(): Promise<boolean> {
+  const valid = await session()
+  if (!valid && !online) {
+    returning?.dispose()
+    transport?.dispose()
+    transport = undefined
+    locked('Sign in to the workspace.', true)
+  }
+  return valid
 }
 
 let online = false
@@ -95,12 +102,14 @@ function start(): void {
   const url = hostAddresses().ws('/bridge')
   const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
+    returning?.state(state)
     connection(state)
   }, onWireRefused(refusal) {
     // This page and the workspace host do not speak one wire: say which to update.
     locked(refusal.message)
   } })
   transport = socket
+  returning = watchReturn({ answers, connect: socket.connect })
   installBrowserApi(socket)
   installBrowserEffects(socket)
   disposePreview = installPreviewPanel(socket)
@@ -136,6 +145,7 @@ function signOut(): void {
 // Only a page that is really unloading disposes.
 window.addEventListener('pagehide', event => {
   if (event.persisted) { transport?.suspend(); return }
+  returning?.dispose()
   disposePreview?.()
   transport?.dispose()
 })

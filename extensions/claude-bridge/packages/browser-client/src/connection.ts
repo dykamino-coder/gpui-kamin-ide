@@ -1,6 +1,7 @@
 // One connection to the workspace host at a time, and the subscriptions that
 // outlive it: they are attached again to the socket of the next one.
 import { deferred } from './deferred'
+import { watchReturn, type ReturnWatch } from './return-watch'
 import { createBrowserSocket, type BridgeSocket, type BridgeSocketOptions, type ConnectionState } from './socket'
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
 
@@ -19,12 +20,15 @@ interface ConnectionHost extends Omit<BridgeSocketOptions, 'onState'> {
   lost(): void
   /** The connection is over for good: what it told is out of date. */
   over(): void
+  /** One small request: whether the host would take a connection now. */
+  answers(): Promise<boolean>
 }
 
-export function hostConnection({ port, lost, over, ...socketOptions }: ConnectionHost) {
+export function hostConnection({ port, lost, over, answers, ...socketOptions }: ConnectionHost) {
   const stateListeners = new Set<(state: ConnectionState) => void>()
   let state: ConnectionState = 'closed'
   let socket: BridgeSocket | undefined
+  let returning: ReturnWatch | undefined
   let transport: BridgeTransport | undefined
   let opening: ReturnType<typeof deferred<void>> | undefined
   const subscriptions = new Set<{ channel: string; listener: Listener; dispose?: Dispose }>()
@@ -38,12 +42,15 @@ export function hostConnection({ port, lost, over, ...socketOptions }: Connectio
       entry.dispose?.()
       entry.dispose = undefined
     }
+    returning?.dispose()
+    returning = undefined
     current?.dispose()
   }
 
   function setState(next: ConnectionState): void {
     if (next !== 'connected') lost()
     state = next
+    returning?.state(next)
     const ended = next === 'authentication-required' || next === 'closed'
     // Terminal states: the next connect() opens a new socket (after sign-in).
     if (ended && socket) detach()
@@ -79,7 +86,9 @@ export function hostConnection({ port, lost, over, ...socketOptions }: Connectio
       opening = deferred<void>()
       const ready = opening.promise
       if (!socket) {
-        socket = createBrowserSocket({ ...socketOptions, onState: setState })
+        const opened = createBrowserSocket({ ...socketOptions, onState: setState })
+        socket = opened
+        returning = watchReturn({ answers, connect: opened.connect })
         transport = createBridgeTransport(port(socket))
         for (const entry of subscriptions) entry.dispose = transport.sub(entry.channel, entry.listener)
         socket.connect()
