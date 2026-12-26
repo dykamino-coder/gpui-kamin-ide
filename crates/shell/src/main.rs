@@ -129,7 +129,7 @@ fn main() {
     let (tx, rx) = smol::channel::unbounded::<host_link::ShellEvent>();
     host_link::start(tx.clone());
 
-    let ahead = startup::begin_ahead();
+    startup::begin_ahead();
     // CEF поднимаем в браузерном процессе; кадры и элементы — следующие фазы.
     // ⚠ Отложить init за первый кадр НЕЛЬЗЯ: пробовано (#76, холодный старт) —
     // окно рисуется ЧЁРНЫМ (init участвует в постановке D3D/подложки до окна);
@@ -143,7 +143,7 @@ fn main() {
         let _ = tx.try_send(host_link::ShellEvent::Ed(EdEvent::OpenFile(path)));
     }
 
-    startup::run(ahead, move |cx| {
+    startup::run(move |cx| {
         startup::configure(cx);
 
         // Насос CEF: очередь событий и перерисовка по приходу кадра.
