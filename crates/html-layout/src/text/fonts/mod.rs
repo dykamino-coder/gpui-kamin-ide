@@ -25,6 +25,7 @@ pub(crate) use matching::alias_for;
 pub(crate) mod metric_overrides;
 mod sfnt_metrics;
 mod sfnt_rename;
+mod sfnt_stat;
 pub(crate) mod size_adjust;
 mod stretch;
 pub mod style_font;
