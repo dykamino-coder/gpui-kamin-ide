@@ -32,7 +32,7 @@ pub use stage_memo::{OwnKey, StageMemo};
 use styled::styled;
 mod used;
 mod walk;
-pub use recompute::{recompute_onto, rematerialize};
+pub use recompute::{recompute_onto, recompute_rewritten, rematerialize};
 use walk::walk;
 
 /// Место материализованного стиля при каскадном стиле элемента (`dom::SharedStyle`): копия
@@ -149,6 +149,8 @@ pub fn box_style_unpainted(parent: &BoxStyle, own: &SharedStyle, vcx: ValueCx<'_
     styled(parent, own, false, vcx)
 }
 
+#[cfg(test)]
+mod border_scale_tests;
 #[cfg(test)]
 mod format_tests;
 #[cfg(test)]
