@@ -71011,7 +71011,15 @@ function registerSessionsIPC(ctx) {
         persisted = null;
       }
     }
-    return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null };
+    const active3 = tm()?.activeSwitch();
+    return {
+      config,
+      layout: ctx.configStore.getLayout(),
+      tabs: tm()?.listTabs() ?? [],
+      persisted,
+      activeTabId: active3?.tabId ?? null,
+      ...active3 ? { activeSwitch: { seq: active3.seq, generation: active3.generation } } : {}
+    };
   });
   ipcMain.on("connect", (_event, config) => {
     if (tabConfigProblem(config)) return;
