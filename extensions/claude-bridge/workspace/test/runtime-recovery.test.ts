@@ -44,7 +44,7 @@ test('a restored chat keeps the permissions its user chose, on every engine, acr
   // An old Antigravity chat: the automatic 'ask' written without an origin.
   const legacy = { id: 'legacy-antigravity', engine: 'antigravity', cwd: root, label: '#4',
     createdAt: '2026-12-04T00:00:00Z', workspacePermission: 'ask' }
-  new WorkspaceSessionState(storage, root, upstreamUrl, 'synthetic-workspace-token').save([...tabs, legacy], tabs[0].id)
+  await new WorkspaceSessionState(storage, root, upstreamUrl, 'synthetic-workspace-token').save([...tabs, legacy], tabs[0].id)
   for (let restart = 0; restart < 2; restart++) {
     const { child, exited, ready } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
     const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
@@ -109,11 +109,11 @@ test('every workspace document receives recovery counts from disk and runtime fa
   const conversationId = '00000000-0000-4000-8000-000000000011'
   tabs.push(Object.assign({ ...tabs[4], id: 'resume-me', label: '#6' }, { conversationId }))
   tabs.push({ ...tabs[4], id: 'close-me', label: '#7' })
-  store.save(tabs, tabs[0].id)
+  await store.save(tabs, tabs[0].id)
   const drafts = () => new WorkspaceDrafts(storage, root, upstreamUrl, 'synthetic-workspace-token')
   const original = { text: 'resume after remount', attachments: [] }
-  drafts().update(tabs[4].id, 0, original)
-  drafts().update('resume-me', 0, original)
+  await drafts().update(tabs[4].id, 0, original)
+  await drafts().update('resume-me', 0, original)
   const file = path.join(storage, 'workspace-sessions.json')
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
@@ -135,31 +135,73 @@ test('every workspace document receives recovery counts from disk and runtime fa
     assert.equal(snapshot.args[2].reasons['Unavailable session engine'], 1)
     assert.match(Object.keys(snapshot.args[2].reasons).join('\n'), /missing/i)
     if (document === 1) {
-      socket.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'tab:create', args: [{ cwd: root }] }))
-      const reply = await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 1)
+      let id = 0
+      const invoke = (channel: string, ...args: unknown[]) => {
+        const n = ++id
+        socket.send(JSON.stringify({ kind: 'invoke', id: n, generation: 'recovery', channel, args }))
+        return waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === n, channel)
+      }
+      const control = async (op: string, expected: string) => {
+        const reply = once(child, 'message')
+        child.send(op)
+        assert.equal((await reply)[0], expected)
+      }
+      const select = (tabId: string) => socket.send(JSON.stringify({ kind: 'send', channel: 'tab:switch', args: [tabId] }))
+      await control('hold-membership', 'membership-armed')
+      const held = once(child, 'message')
+      const creating = invoke('tab:create', { cwd: root, tabId: 'held-chat' })
+      assert.equal((await held)[0], 'membership-held')
+      select(tabs[1].id)
+      await waitFrame(frames, events, f => f.channel === 'tab:switched' && f.args[0] === tabs[1].id)
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((t: any) => t.id === 'held-chat'))
+      assert.equal((await invoke('tab:get-active')).result, tabs[1].id)
+      assert.equal((await invoke('tab:list')).result.length, 4)
+      assert.equal((await invoke('tab:list-snapshot')).result.tabs.length, 4)
+      assert.ok(!frames.some(f => f.kind === 'invoke-reply' && f.id === 1))
+      child.send('release-membership')
+      const reply = await creating
       assert.equal(reply.ok, true)
-      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result))
       for (const snapshotFile of [file, file + '.bak']) {
         const ids = JSON.parse(fs.readFileSync(snapshotFile, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
         assert.ok(ids.includes(reply.result))
         assert.ok(ids.includes(tabs[4].id), 'skipped chat retained')
       }
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result))
       assert.deepEqual(drafts().get(tabs[4].id).value, original)
+      const onDisk = async (done: () => boolean) => {
+        const watcher = fs.watch(storage)
+        try {
+          const signal = AbortSignal.timeout(10000)
+          while (!done()) await once(watcher, 'change', { signal })
+        } finally { watcher.close() }
+      }
       const savedIds = () => JSON.parse(fs.readFileSync(file, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
-      socket.send(JSON.stringify({ kind: 'invoke', id: 2, generation: 'recovery', channel: 'session:resume', args: [{ cwd: root, conversationId }] }))
-      const resumed = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 2)
+      const resumed = await invoke('session:resume', { cwd: root, conversationId })
       assert.equal(resumed.ok, true)
       assert.ok(!savedIds().includes('resume-me'))
       assert.deepEqual(drafts().get(resumed.result).value, original)
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [resumed.result] }))
-      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !savedIds().includes(resumed.result))
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !f.args[0].some((t: any) => t.id === resumed.result))
+      await onDisk(() => !savedIds().includes(resumed.result))
       assert.ok(!savedIds().includes('resume-me'))
       assert.ok(!savedIds().includes(tabs[3].id))
       assert.ok(!savedIds().includes('bad-shape'))
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: ['close-me'] }))
-      socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'recovery', channel: 'tab:list', args: [] }))
-      await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 3)
-      assert.ok(!savedIds().includes('close-me'))
+      await onDisk(() => !savedIds().includes('close-me'))
+
+      await control('fail-membership', 'membership-blocked')
+      const warned = once(child, 'message')
+      const request = { cwd: root, tabId: 'survives-failure' }
+      assert.equal((await invoke('tab:create', request)).result, request.tabId)
+      assert.equal((await warned)[0], 'storage-warning')
+      assert.equal((await invoke('tab:create', request)).result, request.tabId)
+      assert.equal((await invoke('tab:get-active')).result, request.tabId)
+      assert.equal((await invoke('tab:list-snapshot')).result.tabs.length, 5)
+      assert.equal((await invoke('tab:list')).result.filter((t: any) => t.id === request.tabId).length, 1)
+      assert.ok(!savedIds().includes(request.tabId))
+      await control('allow-membership', 'membership-allowed')
+      select(tabs[0].id)
+      await onDisk(() => savedIds().includes(request.tabId))
     }
     socket.terminate()
   }

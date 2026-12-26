@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { WorkspaceSessionState } from '../src/session-state.js'
 
-test('invalid scope envelopes recover the readable backup before allowing writes', t => {
+test('invalid scope envelopes recover the readable backup before allowing writes', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-state-'))
   t.after(() => {
     assert.equal(path.dirname(directory), fs.realpathSync(os.tmpdir()))
@@ -14,7 +14,7 @@ test('invalid scope envelopes recover the readable backup before allowing writes
   })
   const store = () => new WorkspaceSessionState(directory, '/workspace', 'ws://bridge', 'fixture-token')
   const tabs = [{ id: 'kept', cwd: '/workspace', label: '#1', engine: 'claude', createdAt: new Date().toISOString() }]
-  store().save(tabs, 'kept')
+  await store().save(tabs, 'kept')
   const file = path.join(directory, 'workspace-sessions.json')
   const valid = fs.readFileSync(file, 'utf8')
   for (const scope of [undefined, null, '', 42, 'broken']) {
@@ -28,7 +28,7 @@ test('invalid scope envelopes recover the readable backup before allowing writes
   }
 })
 
-test('restart disk state is atomic, credential-free, scoped and rejects corrupt input', t => {
+test('restart disk state is atomic, credential-free, scoped and rejects corrupt input', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-state-'))
   t.after(() => {
     assert.equal(path.dirname(directory), fs.realpathSync(os.tmpdir()))
@@ -38,7 +38,7 @@ test('restart disk state is atomic, credential-free, scoped and rejects corrupt 
   const store = (root = '/workspace', url = 'ws://bridge', token = 'synthetic-token') => new WorkspaceSessionState(directory, root, url, token)
   const tabs = [{ id: 'tab-id', cwd: '/workspace', label: '#8', sessionTitle: 'pwd в файл',
     engine: 'future-engine', model: 'model-id', effort: 'low', createdAt: new Date().toISOString() }]
-  store().save(tabs, 'tab-id')
+  await store().save(tabs, 'tab-id')
   assert.deepEqual(store().load(), { active: 'tab-id', tabs })
   const file = path.join(directory, 'workspace-sessions.json')
   const disk = fs.readFileSync(file, 'utf8')
@@ -59,36 +59,37 @@ test('restart disk state is atomic, credential-free, scoped and rejects corrupt 
     fs.writeFileSync(file, bad)
     assert.deepEqual(store().load(), empty)
   }
-  store().save([], null)
+  await store().save([], null)
   assert.deepEqual(store().load(), empty)
 })
 
-test('duplicate events skip both writes, but a missing or edited copy and partial saves are repaired', t => {
+test('duplicate events skip both writes, but a missing or edited copy and partial saves are repaired', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-state-'))
   t.after(() => fs.rmSync(dir, { recursive: true }))
   const state = new WorkspaceSessionState(dir, '/workspace', 'ws://fixture', 'synthetic')
   const tabs = [{ id: 'first', label: '#1', createdAt: new Date().toISOString(), cwd: '/workspace', connectionRevision: 1 }]
   const file = path.join(dir, 'workspace-sessions.json')
-  const writes = t.mock.method(fs, 'renameSync')
-  state.save(tabs, 'first')
+  const rename = fs.promises.rename
+  const writes = t.mock.method(fs.promises, 'rename')
+  await state.save(tabs, 'first')
   const original = fs.readFileSync(file, 'utf8')
   for (let i = 0; i < 10; i++) {
     tabs[0].connectionRevision++
-    state.save(tabs, 'first')
+    await state.save(tabs, 'first')
   }
   assert.equal(writes.mock.callCount(), 2)
   fs.unlinkSync(file + '.bak')
-  state.save(tabs, 'first')
+  await state.save(tabs, 'first')
   assert.equal(fs.readFileSync(file + '.bak', 'utf8'), original)
   fs.writeFileSync(file, original.replace('#1', '#2'))
-  state.save(tabs, 'first')
+  await state.save(tabs, 'first')
   assert.equal(fs.readFileSync(file, 'utf8'), original)
   assert.equal(writes.mock.callCount(), 6)
-  fs.mkdirSync(file + '.tmp')
-  assert.throws(() => state.save(tabs, null))
-  fs.rmdirSync(file + '.tmp')
-  state.save(tabs, 'first')
+  writes.mock.mockImplementationOnce(async () => { throw new Error('busy') }, 7)
+  await assert.rejects(state.save(tabs, null), /busy/)
+  writes.mock.mockImplementation(rename)
+  await state.save(tabs, 'first')
   assert.equal(fs.readFileSync(file + '.bak', 'utf8'), original)
-  state.save(tabs, null)
+  await state.save(tabs, null)
   assert.equal(state.load().active, null)
 })

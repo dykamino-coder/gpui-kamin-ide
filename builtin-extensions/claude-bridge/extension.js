@@ -71244,12 +71244,16 @@ function registerSessionsIPC(ctx) {
     const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine();
     return { ...config, ...cwd ? { cwd } : {}, engine };
   };
+  function opened2(id) {
+    return ctx.afterOpening ? ctx.afterOpening().then(() => id) : id;
+  }
   ipcMain.handle("tab:create", (_event, config) => {
     const problem = tabConfigProblem(config);
     if (problem) throw new Error(`tab:create: ${problem}`);
     const { tabId: requested, ...tabConfig } = config;
     const id = requestedTabId(requested);
-    return requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {});
+    const created = requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {});
+    return opened2(created);
   });
   ipcMain.on("tab:close", (_event, tabId) => {
     forgetDisplayedTab(tabId);
@@ -71335,7 +71339,8 @@ function registerSessionsIPC(ctx) {
       const cwd = config.cwd || ctx.getUserCwd();
       if (cwd) resumeConfig.cwd = cwd;
       const { label: label2, permission } = savedOpening(ctx.configStore, config.conversationId);
-      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label2 }, { ...id ? { id } : {}, toRead: true, ...permission });
+      const resumed = manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label2 }, { ...id ? { id } : {}, toRead: true, ...permission });
+      return opened2(resumed);
     }
   );
   ipcMain.handle("session:get-saved", () => {
@@ -79598,7 +79603,7 @@ var BridgeHost = class extends PageHost {
     this.notices?.update();
   }
   /** The handlers behind the pages' calls. */
-  registerPages(window10, context3, { ownMachine }) {
+  registerPages(window10, context3, { ownMachine, afterOpening }) {
     const { configStore, tabManager: tabs2, mcpManager: connectors } = this;
     const config = () => configStore.get();
     const getTabManager = () => tabs2;
@@ -79618,7 +79623,7 @@ var BridgeHost = class extends PageHost {
           this.broadcast("session:submission", tabId, { id, state: "cancelled", rejected: true, kept: null });
       }
     };
-    registerSessionsIPC(shared2);
+    registerSessionsIPC({ ...shared2, afterOpening });
     registerConfigIPC(shared2);
     registerTabsIPC({ configStore });
     registerSkillsAgentsIPC({ getTabManager, getUserCwd });
