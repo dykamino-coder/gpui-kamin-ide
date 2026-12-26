@@ -1,72 +1,51 @@
-//! Текстовые узлы при обходе: какие пробельные куски доживают до дерева.
+//! Text nodes during the walk: which white space reaches the box tree.
 //!
-//! Пустым по CSS считается узел из одних схлопываемых знаков (пробел, таб,
-//! CR, LF; идеографический U+3000 — не пустой). Под `white-space: pre*`
-//! ничего не выбрасывается. Пробельный узел между двумя строчными соседями
-//! становится одним пробелом (css-text-3 §4.1.1), а не отбивкой разметки.
-//! Соседние текстовые узлы склеиваются, чтобы схлопывание не давало двух
-//! пробелов вокруг комментария.
+//! A node is blank by CSS when it holds only collapsible characters (space, tab,
+//! CR, LF; an ideographic U+3000 is not one). Under `white-space: pre*` every node
+//! is kept. Otherwise a blank node is one space (css-text-3 §4.1.1), however it
+//! is written, and only a line that is certain to start there drops it.
+//! Adjacent text nodes are joined, so that a comment between them does not leave
+//! two spaces.
 
+use crate::dom::whitespace::blank_text;
 use crate::dom::*;
+use crate::style::computed::Display;
 use markup5ever_rcdom::{Handle, NodeData};
 
-pub(super) fn walk_text(
-    text: Text,
-    preserve: bool,
-    level: &[Handle],
-    level_pos: usize,
-    out: &mut super::kids::Kids,
-) {
-    // Пустой узел ПО CSS — только схлопываемые пробелы
-    // (`space`/`tab`/`CR`/`LF`). `str::trim` снимает весь юникодный
-    // пробел, и узел из идеографических U+3000 отбрасывался прямо на
-    // разборе: строка из них не доезжала до раскладки вовсе
-    // (`trailing-ideographic-space-017`).
-    let collapsible = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n');
-    // Под `white-space: pre*` схлопывания нет вовсе: узел из одного
-    // перевода строки — это жёсткий разрыв, и выбрасывать его нельзя
-    // (`word-space-transform-011`: `あ<wbr>い<wbr>\n<wbr>う` шло одной
-    // строкой, потому что перевод пропадал ещё на разборе).
-    // Пробельный узел без пробела (`</span>\n\t<span>`) между двумя
-    // строчными соседями — это тоже схлопываемый пробел строки
-    // (css-text-3 §4.1.1: перевод строки и табуляция превращаются в
-    // пробел), а не отбивка разметки между блоками. Выброшенный, он
-    // склеивал соседние слова: `multicol-basic-001…004` — «XXXX» двух
-    // span сливались в одно слово, колонки резались не там.
-    let between_inline = !preserve
-        && text.chars().all(collapsible)
-        && matches!(out.last(), Some(Node::Element(prev))
-            if prev.inline && prev.style.cascaded().reset_box_layout.display.is_none() && prev.tag != "br")
-        && level[level_pos + 1..]
-            .iter()
-            .find(|h| !matches!(h.data, NodeData::Comment { .. }))
-            .is_some_and(|h| match &h.data {
-                NodeData::Text { contents } => !contents.borrow().chars().all(collapsible),
-                NodeData::Element { name, .. } => {
-                    let tag = local_name(&name.local);
-                    tag != "br" && INLINE_TAGS.contains(&tag.as_str())
-                }
-                _ => false,
-            });
-    let text = if between_inline {
-        Text::from_source(" ".to_string(), text.source())
-    } else {
+pub(super) fn walk_text(text: Text, preserve: bool, out: &mut super::kids::Kids) {
+    let text = if preserve || !blank_text(&text) || text.contains(' ') {
         text
+    } else if out.last().is_some_and(ends_line) {
+        return;
+    } else {
+        Text::from_source(" ".to_string(), text.source())
     };
-    if preserve || !text.chars().all(collapsible) || text.contains(' ') {
-        // Комментарий разрезает пробельный кусок надвое, а схлопывание
-        // работает по одному узлу — выходило два пробела подряд.
-        // Соседние текстовые узлы склеиваются в один отрезок.
-        match out.last_mut() {
-            Some(Node::Text(prev)) if !preserve => prev.append(&text),
-            _ => out.push(Node::Text(text)),
-        }
+    match out.last_mut() {
+        Some(Node::Text(prev)) if !preserve => prev.append(&text),
+        _ => out.push(Node::Text(text)),
     }
 }
 
-/// Upper estimate of the children `walk` keeps for `handle` (0 when the box is
-/// hidden): elements and text nodes that are not pure markup line breaks or
-/// tabs (`walk_text` drops those outside `white-space: pre*`). Used as the box
+/// Whether the content after `node` starts a new line, where white space collapses
+/// away (css-text-3 §4.1.2): after a line break and after an in-flow block-level box.
+fn ends_line(node: &Node) -> bool {
+    let Node::Element(e) = node else { return false };
+    let style = e.style.cascaded();
+    let block = match style.reset_box_layout.display {
+        None => !e.inline,
+        Some(display) => {
+            matches!(
+                display,
+                Display::Block | Display::ListItem | Display::Table | Display::Flex | Display::Grid
+            ) && style.reset_context.inline_display != Some(true)
+        }
+    };
+    e.tag == "br" || block && !crate::style::flow::out_of_flow(style)
+}
+
+/// Estimate of the children `walk` keeps for `handle` (0 when the box is hidden):
+/// elements and text nodes that are not pure markup line breaks or tabs
+/// (`walk_text` drops those between blocks outside `white-space: pre*`). Used as the box
 /// children capacity: counting every DOM child over-reserves for the newline
 /// nodes between block siblings (one per element in pretty-printed markup).
 pub(super) fn kept_children_hint(handle: &Handle, hidden: bool) -> usize {
@@ -103,5 +82,44 @@ mod tests {
         // p, p, " " (a space between inline siblings survives), i
         assert_eq!(kept_children_hint(&body, false), 4);
         assert_eq!(kept_children_hint(&body, true), 0);
+    }
+
+    /// The tags and texts of the boxes, `_` for a space between them.
+    fn kept(body: &str) -> String {
+        let css = "b{display:inline-block}i{position:absolute}u{float:left}";
+        let parsed = crate::dom::fixture_parse::parse(body, css);
+        fn write(nodes: &[crate::dom::Node], out: &mut String) {
+            for node in nodes {
+                match node {
+                    crate::dom::Node::Text(t) if crate::dom::whitespace::blank_text(t) => {
+                        out.push('_')
+                    }
+                    crate::dom::Node::Text(t) => out.push_str(t),
+                    crate::dom::Node::Element(e) => {
+                        out.push_str(&e.tag);
+                        write(&e.children, out);
+                    }
+                }
+            }
+        }
+        let mut out = String::new();
+        write(&parsed.nodes, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_line_break_in_the_markup_is_a_space_wherever_a_line_goes_on() {
+        for (html, boxes) in [
+            ("<b></b>\n<b></b>", "b_b"),
+            ("<b></b>\n\t<!-- c -->\n<button></button>", "b_button"),
+            ("<span>a</span>\n<span>b</span>", "spana_spanb"),
+            ("a<span>\n<b></b></span>", "aspan_b"),
+            ("<b></b>\n<i></i>\n<b></b>", "b_i_b"),
+            ("<b></b><u></u>\n<b></b>", "bu_b"),
+            ("<p>a</p>\n<p>b</p>\n<b></b>", "papbb"),
+            ("a<br>\n<b></b>", "abrb"),
+        ] {
+            assert_eq!(kept(html), format!("htmlbody{boxes}"), "{html}");
+        }
     }
 }
