@@ -7,7 +7,7 @@ import { PROJECTS_DIR } from './transcript-discovery'
 import type { WatchedTranscript } from './watched-transcript'
 
 /** Why the watcher moved to another transcript: a successor journal of the same
- *  chat, another chat (`/clear`), or the CLI's report that it resumed one. */
+ *  chat, another chat (`/clear`, `/branch`), or the CLI's report that it resumed one. */
 export type TranscriptSwitchReason = 'continued' | 'separate' | 'resume'
 
 // A CLI conversation id is the transcript's basename; nothing else may name a path.

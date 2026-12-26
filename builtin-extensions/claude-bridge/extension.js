@@ -72336,6 +72336,57 @@ var import_node_crypto36 = require("node:crypto");
 // ../packages/host/draft-files.ts
 var import_node_fs71 = __toESM(require("node:fs"), 1);
 var import_node_path88 = __toESM(require("node:path"), 1);
+var MAX_STORE = 32 * 1024 * 1024;
+function isActive(draft2) {
+  return !!draft2.text || draft2.attachments.length > 0;
+}
+var DraftSizes = class extends Map {
+  check(next, to, from) {
+    let count = 0, bytes = 0, physical = 0, cleared = 0;
+    function add(size) {
+      if (!size.bytes) {
+        cleared += size.physical;
+        return;
+      }
+      count++;
+      bytes += size.bytes;
+      physical += size.physical;
+    }
+    for (const [id, size] of this) if (id !== to && id !== from) add(size);
+    if (next) add(next);
+    if (count > 128) throw new Error("Too many workspace drafts");
+    if (Math.max(bytes, physical, cleared) > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
+  }
+};
+var DraftMoves = class {
+  constructor(directory) {
+    this.directory = directory;
+  }
+  directory;
+  begin(from, to, revision3) {
+    import_node_fs71.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
+    replaceState(import_node_path88.default.join(this.directory, from + ".move"), JSON.stringify({ to, revision: revision3 }));
+  }
+  finish(from) {
+    import_node_fs71.default.rmSync(import_node_path88.default.join(this.directory, from + ".move"), { force: true });
+    syncDirectory2(this.directory);
+  }
+  recover(valid, revisionOf, move, drop) {
+    if (!import_node_fs71.default.existsSync(this.directory)) return;
+    for (const name of import_node_fs71.default.readdirSync(this.directory)) {
+      if (!name.endsWith(".move")) continue;
+      const from = name.slice(0, -5);
+      const { to, revision: revision3 } = JSON.parse(import_node_fs71.default.readFileSync(import_node_path88.default.join(this.directory, name), "utf8"));
+      if (!valid(from) || typeof to !== "string" || !valid(to) || to === from || !Number.isSafeInteger(revision3) || revision3 < 1)
+        throw new Error("Invalid draft transfer");
+      if (revisionOf(to) >= revision3) {
+        drop(from);
+        this.finish(from);
+      } else if (revisionOf(from)) move(from, to);
+      else throw new Error("Missing source of draft transfer");
+    }
+  }
+};
 var DAMAGED = ".damaged";
 var UNUSED_FOR_MS = 24 * 60 * 6e4;
 function setAside(file, error) {
@@ -72370,7 +72421,7 @@ function workspaceScope(root, serverUrl, token) {
 
 // ../packages/host/draft-state.ts
 var MAX_DRAFT = MAX_DRAFT_BYTES;
-var MAX_STORE = 32 * 1024 * 1024;
+var MAX_STORE2 = 32 * 1024 * 1024;
 var object3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
 function value(input) {
@@ -72394,13 +72445,16 @@ var WorkspaceDrafts = class {
   encoded = /* @__PURE__ */ new WeakMap();
   states = /* @__PURE__ */ Object.create(null);
   /** Logical size (text and manifest) and file size of each chat's draft. */
-  sizes = /* @__PURE__ */ new Map();
+  sizes = new DraftSizes();
+  moves;
+  pending = /* @__PURE__ */ new Map();
   persisted = /* @__PURE__ */ new Set();
   constructor(storage, root, server, token) {
     this.legacy = import_node_path89.default.join(storage, "workspace-drafts.json");
     this.scope = workspaceScope(root, server, token);
     this.manifests = import_node_path89.default.join(storage, "workspace-draft-manifests", this.scope);
     this.directory = import_node_path89.default.join(storage, "workspace-drafts", this.scope);
+    this.moves = new DraftMoves(this.directory);
     this.legacyPresent = import_node_fs72.default.existsSync(this.legacy);
     const loaded = /* @__PURE__ */ new Map();
     const readManifest = (hash) => {
@@ -72434,10 +72488,10 @@ var WorkspaceDrafts = class {
       const size = this.bytes(draft2);
       if (size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
       this.states[id] = { revision: state.revision, value: draft2, returned: ReturnMarker.read(state.returned) };
-      this.sizes.set(id, { bytes: size + 128, physical });
+      this.sizes.set(id, { bytes: isActive(draft2) ? size + 128 : 0, physical });
     };
     if (this.legacyPresent) {
-      if (import_node_fs72.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
+      if (import_node_fs72.default.statSync(this.legacy).size > MAX_STORE2) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs72.default.readFileSync(this.legacy, "utf8"));
       if (!object3(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
       this.legacyPresent = saved.scope === this.scope;
@@ -72454,7 +72508,7 @@ var WorkspaceDrafts = class {
       const file = import_node_path89.default.join(this.directory, name);
       try {
         const physical = import_node_fs72.default.statSync(file).size;
-        if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
+        if (physical > MAX_STORE2) throw new Error("Workspace draft store exceeds 32 MiB");
         const saved = JSON.parse(import_node_fs72.default.readFileSync(file, "utf8"));
         if (!object3(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
         accept(saved.id, saved, 3, physical);
@@ -72463,20 +72517,15 @@ var WorkspaceDrafts = class {
       }
     }
     removeUnusedManifests(this.manifests, this.directory, new Set(loaded.keys()));
-    if (Object.keys(this.states).length > 128) throw new Error("Invalid workspace draft sessions");
-    if (this.total("bytes") > MAX_STORE || this.total("physical") > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
+    this.moves.recover(idValid, (id) => this.states[id]?.revision ?? 0, (from, to) => this.move(from, to), (id) => this.drop(id));
+    this.sizes.check();
   }
   fileName(id) {
     return (0, import_node_crypto36.createHash)("sha256").update(id).digest("hex") + ".json";
   }
-  total(kind, except) {
-    let sum = 0;
-    for (const [id, size] of this.sizes) if (id !== except) sum += size[kind];
-    return sum;
-  }
   get(id) {
     if (!idValid(id)) throw new Error("Invalid draft session");
-    const state = this.states[id];
+    const state = this.states[this.pending.get(id) ?? id];
     return state ? {
       revision: state.revision,
       manifest: this.manifest(state.value.attachments).hash,
@@ -72484,10 +72533,11 @@ var WorkspaceDrafts = class {
     } : { revision: 0, value: emptyDraft(), manifest: this.manifest([]).hash };
   }
   returned(id) {
-    return this.states[id]?.returned;
+    return this.states[this.pending.get(id) ?? id]?.returned;
   }
   update(id, revision3, input, batch) {
     if (!idValid(id)) throw new Error("Invalid draft session");
+    id = this.pending.get(id) ?? id;
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision3) || revision3 < 0) throw new Error("Invalid draft revision");
     if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
@@ -72525,7 +72575,7 @@ var WorkspaceDrafts = class {
     };
   }
   prune(ids) {
-    const keep = new Set(ids);
+    const keep = /* @__PURE__ */ new Set([...ids, ...this.pending.values(), ...this.pending.keys()]);
     const gone = Object.keys(this.states).filter((id) => !keep.has(id));
     if (!gone.length) return;
     this.migrate();
@@ -72541,16 +72591,19 @@ var WorkspaceDrafts = class {
     const source = this.states[from];
     if (from === to || !source) return void 0;
     const target = this.states[to];
-    const typed = source.value.text !== "" || source.value.attachments.length > 0;
+    const typed = isActive(source.value);
     const state = target ? {
       revision: Math.max(source.revision, target.revision) + 1,
       value: typed ? source.value : target.value,
       returned: source.returned ?? target.returned
     } : source;
     if (!Number.isSafeInteger(state.revision)) throw new Error("Draft revision exhausted");
-    this.save(to, state);
+    this.pending.set(to, from);
+    this.moves.begin(from, to, state.revision);
+    this.save(to, state, from);
+    this.pending.delete(to);
     this.drop(from);
-    syncDirectory2(this.directory);
+    this.moves.finish(from);
     return target ? this.wire(state, true) : void 0;
   }
   drop(id) {
@@ -72559,14 +72612,11 @@ var WorkspaceDrafts = class {
     this.sizes.delete(id);
   }
   /** Writes one chat's draft; nothing else is rewritten. */
-  save(id, state) {
-    if (!(id in this.states) && Object.keys(this.states).length >= 128) throw new Error("Too many workspace drafts");
+  save(id, state, from) {
     const manifest = this.manifest(state.value.attachments);
     const data = this.record(id, state);
-    const size = { bytes: this.bytes(state.value) + 128, physical: Buffer.byteLength(data) };
-    if (this.total("bytes", id) + size.bytes > MAX_STORE || this.total("physical", id) + size.physical > MAX_STORE) {
-      throw new Error("Workspace draft store exceeds 32 MiB");
-    }
+    const size = { bytes: isActive(state.value) ? this.bytes(state.value) + 128 : 0, physical: Buffer.byteLength(data) };
+    this.sizes.check(size, id, from);
     this.writeManifest(state.value, manifest);
     this.migrate();
     import_node_fs72.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
@@ -72826,6 +72876,10 @@ function registerDraftsIPC(ctx) {
     }
   };
   return {
+    refile: (from, to) => {
+      const moved2 = drafts().move(from, to);
+      if (moved2) ctx.published(to, moved2);
+    },
     prune: () => guard("drop the drafts of closed chats", () => {
       const open = new Set(ctx.tabIds());
       for (const [id, sent] of inFlight2) if (!open.has(id) || sent.until <= Date.now()) inFlight2.delete(id);
@@ -72836,7 +72890,14 @@ function registerDraftsIPC(ctx) {
     },
     bound: (tabId) => {
       guard("file a draft under its chat", () => {
-        const moved2 = drafts().move(tabId, chats3.key(tabId));
+        const target = chats3.key(tabId);
+        let moved2;
+        try {
+          moved2 = drafts().move(tabId, target);
+        } catch (error) {
+          ctx.notice?.(tabId, "Could not transfer the saved draft. Keep this chat open and check storage.");
+          throw error;
+        }
         if (moved2) ctx.published(tabId, moved2);
       });
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
@@ -79384,11 +79445,13 @@ var ChatAdoption = class {
   disposed = false;
   /** The chat whose session is being created: KaminIDE may activate that
    *  session before createSession returns it. */
-  creating = null;
-  /** The chat a session unknown here belongs to while it is being created. */
-  creatingFor(sessionId) {
-    const tabId = this.creating;
-    return tabId && !this.pairs.tabs.has(sessionId) && this.host.getTabManager().getTab(tabId) ? tabId : null;
+  pending;
+  /** Activation and the create reply travel independently. Only the reply
+   * identifies the owner. Replay the latest selection after pairing. */
+  deferSelection(show) {
+    if (!this.pending) return false;
+    this.pending.selected = show;
+    return true;
   }
   /** Whoever opened the tab may still bind it in the same turn. */
   offer(tabId) {
@@ -79416,7 +79479,17 @@ var ChatAdoption = class {
       this.forget(previous);
     }
     if (!owner2) {
-      owner2 = await this.createSession(tabId, tab.config.cwd);
+      const pending6 = {};
+      this.pending = pending6;
+      try {
+        const cwd = tab.config.cwd;
+        const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
+        owner2 = await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
+        if (!this.disposed && tm.getTab(tabId) && !this.pairs.sessions.has(tabId)) this.bind(owner2.id, tabId);
+      } finally {
+        this.pending = void 0;
+        if (!this.disposed) pending6.selected?.();
+      }
       if (this.disposed || !tm.getTab(tabId)) return;
       await kaminide.sessions.updateSession(owner2.id, {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
@@ -79428,15 +79501,6 @@ var ChatAdoption = class {
     if (!this.pairs.sessions.has(tabId)) this.bind(owner2.id, tabId);
     if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner2.id)
       kaminide.sessions.setActiveSession(owner2.id);
-  }
-  async createSession(tabId, cwd) {
-    const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
-    this.creating = tabId;
-    try {
-      return await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
-    } finally {
-      this.creating = null;
-    }
   }
 };
 
@@ -79767,6 +79831,9 @@ var SessionPairs = class {
   /** The session of a tab. */
   sessions = /* @__PURE__ */ new Map();
   bind(sessionId, tabId) {
+    const previous = this.tabs.get(sessionId);
+    if (previous !== void 0) this.forget(previous);
+    this.forget(tabId);
     this.tabs.set(sessionId, tabId);
     this.sessions.set(tabId, sessionId);
   }
@@ -80120,16 +80187,12 @@ var SessionsBridge = class {
     return this.host.getDrafts?.();
   }
   onActive(s, userOpened = false) {
-    if (s) this.show(s, userOpened);
+    if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened);
   }
   show(s, userOpened) {
     const tm = this.host.getTabManager();
     if (userOpened) this.closedSessions.delete(s.id);
-    const created = this.adoption.creatingFor(s.id);
-    if (created) {
-      this.bind(s.id, created);
-      tm.switchTab(created);
-    } else if (!this.closedSessions.has(s.id)) {
+    if (!this.closedSessions.has(s.id)) {
       const existing = this.pairs.tabs.get(s.id);
       if (existing && tm.getTab(existing)) {
         if (userOpened) tm.attachDormant(existing, true);
