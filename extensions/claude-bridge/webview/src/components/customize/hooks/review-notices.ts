@@ -1,8 +1,7 @@
 // What the person is told after a saved hook review.
 import type { HookReviewUpload } from '@kamin/bridge-contracts/api-hooks'
 import { showToast } from '../../../signals/toasts'
-
-export const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
+import { errorText } from '../../../lib/own-errors'
 
 /** The answer is saved already: says when the chats have it, or why they do not. */
 export async function tellUploaded(upload: Promise<HookReviewUpload>, name: string, allowed: number): Promise<void> {

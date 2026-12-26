@@ -20,6 +20,8 @@ export interface StartOptions {
    *  (during its activate()) into a respawn. Only OUR pre-activation failures
    *  should respawn; an extension that throws is contained, not fatal. */
   onHostReady?: () => void
+  /** The extensions that start with the host are active, or failed. */
+  onStarted?: () => void
   /** Promise-returning UX hooks. Host implements them by routing
    *  through IPC into the renderer's overlay system. We require them
    *  rather than synthesising fallbacks so a missing wiring fails

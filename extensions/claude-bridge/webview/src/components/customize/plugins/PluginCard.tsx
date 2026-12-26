@@ -17,6 +17,7 @@ import { PluginCardSubPlugins } from './PluginCardSubPlugins'
 import { PluginCardBrokenActions } from './PluginCardBrokenActions'
 import { PluginCardDependencies } from './PluginCardDependencies'
 import styles from './PluginCard.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Counts = Partial<PluginContentCounts>
 
@@ -45,7 +46,6 @@ interface Props {
   /** True when marketplace.json declares the plugin source as a git URL —
    *  the Update button then downloads the declared commit before
    *  refreshing the installed cache. */
-  isRemoteSource?: boolean
   /** The files come from a repository and are not here yet: they are
    *  downloaded by Install, or by the preview. */
   isDownloaded?: boolean
@@ -58,7 +58,6 @@ interface Props {
   onOpenAsMarketplace?: (marketplaceName: string) => void
 }
 
-const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export function PluginCard({
   name,
@@ -74,7 +73,6 @@ export function PluginCard({
   pluginPath,
   counts,
   dependencies,
-  isRemoteSource = false,
   isDownloaded = true,
   cloneFailed = false,
   cloneError,
@@ -102,7 +100,7 @@ export function PluginCard({
   async function handleInstall(): Promise<void> {
     setInstalling(true)
     try {
-      await bridge.installPlugin(name, marketplace, pluginPath || '')
+      await ownErrors(bridge).installPlugin(name, marketplace, pluginPath || '')
       setInstallError(null)
       onRefresh()
     } catch (error) {
@@ -119,7 +117,7 @@ export function PluginCard({
     }
     setConfirmUninstall(false)
     setUninstalling(true)
-    bridge.uninstallPlugin(name, marketplace)
+    ownErrors(bridge).uninstallPlugin(name, marketplace)
       .then(() => { onRefresh() })
       // A plugin another enabled one needs is refused: say which.
       .catch((err) => showToast({ type: 'error', title: `${displayName} was not uninstalled`, message: errorText(err) }))
@@ -189,7 +187,6 @@ export function PluginCard({
           name={name}
           marketplace={marketplace}
           isCached={isCached}
-          isRemoteSource={isRemoteSource}
           enabled={enabled}
           onRefresh={onRefresh}
         />

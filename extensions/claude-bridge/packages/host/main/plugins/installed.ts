@@ -1,5 +1,6 @@
 // What is installed in Bridge, with its switches and options.
 import fs from 'node:fs'
+import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
 import { bridgeHome } from '../bridge-home'
 import { presentOr } from '../components/folders'
 import { readPluginJson } from './json-file'
@@ -13,6 +14,8 @@ export interface InstalledRow {
   installedAt?: string
   lastUpdated?: string
   sourceRevision?: string
+  /** Where a plugin of no marketplace is downloaded from. */
+  repository?: GitPlace
 }
 
 const fields = (value: unknown): Record<string, any> =>

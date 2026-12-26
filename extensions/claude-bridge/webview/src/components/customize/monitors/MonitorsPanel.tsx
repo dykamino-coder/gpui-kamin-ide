@@ -7,6 +7,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import styles from './MonitorsPanel.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Monitor = Awaited<ReturnType<KaminBridgeApi['listMonitors']>>[number]
 
@@ -23,7 +24,7 @@ export function MonitorsPanel(): JSX.Element {
   const [monitors, setMonitors] = useState<Monitor[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [failure, setFailure] = useState<MonitorError | null>(null)
   const retry = useRef<() => void>(() => {})
 
@@ -40,13 +41,13 @@ export function MonitorsPanel(): JSX.Element {
       do {
         queued = false
         try {
-          const list = (await bridge.listMonitors()) ?? []
+          const list = (await ownErrors(bridge).listMonitors()) ?? []
           if (disposed || queued) continue
           setMonitors(list)
           setSelectedId(id => list.some(item => item.id === id) ? id : list[0]?.id ?? null)
-          setLoadError(false)
-        } catch {
-          if (!disposed && !queued) setLoadError(true)
+          setLoadError(null)
+        } catch (error) {
+          if (!disposed && !queued) setLoadError(errorText(error))
         }
       } while (queued && !disposed)
       running = false
@@ -72,11 +73,10 @@ export function MonitorsPanel(): JSX.Element {
         <span>{failure.pluginId} · {failure.monitorName} — {failure.error}</span>
         <button type="button" aria-label="Dismiss monitor error" onClick={() => setFailure(null)}>×</button>
       </div>}
+      {loadError && <PanelError message={loadError} kept={monitors.length > 0} onRetry={() => { setLoading(true); retry.current() }} />}
       {loading && monitors.length === 0 ? (
         <ListSkeleton rows={4} />
-      ) : loadError && monitors.length === 0 ? (
-        <PanelError message="Could not load monitors." onRetry={() => { setLoading(true); retry.current() }} />
-      ) : monitors.length === 0 ? (
+      ) : loadError && monitors.length === 0 ? null : monitors.length === 0 ? (
         <div class={styles.empty}>No active monitors.</div>
       ) : (
         <>
@@ -120,7 +120,7 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
   const bridge = useBridge()
   const [ring] = useState(() => new MonitorLog())
   const [log, setLog] = useState<MonitorLine[]>([])
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
@@ -140,12 +140,12 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
       ring.add(payload.entry)
       render()
     })
-    void bridge.getMonitorLog(id).then(entries => {
+    void ownErrors(bridge).getMonitorLog(id).then(entries => {
       if (!active) return
       ring.prependHistory(entries ?? [])
-      setFailed(false)
+      setFailed(null)
       render()
-    }).catch(() => { if (active) setFailed(true) })
+    }).catch((error) => { if (active) setFailed(errorText(error)) })
     return () => {
       active = false
       off()
@@ -166,7 +166,7 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
   }
 
   return <>
-    {failed && <PanelError message="Could not load monitor history." onRetry={() => setAttempt(n => n + 1)} />}
+    {failed && <PanelError message={failed} kept onRetry={() => setAttempt(n => n + 1)} />}
     <div class={styles.log} ref={listRef} onScroll={handleScroll}>
       {log.length === 0 && <div class={styles.logEmpty}>No output yet.</div>}
       {log.map((e, i) => (

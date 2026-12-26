@@ -13,6 +13,7 @@ import { SkillActions } from '../skills/SkillActions'
 import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type AgentInfo = import('@kamin/bridge-contracts/agent-info').AgentInfo
 
@@ -97,17 +98,17 @@ export function AgentsPanel(): JSX.Element {
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [bodyCache, setBodyCache] = useState<Map<string, string | null>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   async function refresh(): Promise<void> {
-    setLoadError(false)
+    setLoadError(null)
     try {
-      const result = await bridge.listAgents()
+      const result = await ownErrors(bridge).listAgents()
       const list = result ?? []
       setAgents(list)
       writePanelCache('agents.list.v1', list)
-    } catch {
-      setLoadError(true)
+    } catch (error) {
+      setLoadError(errorText(error))
     } finally {
       setLoading(false)
     }
@@ -130,17 +131,9 @@ export function AgentsPanel(): JSX.Element {
     bridge.readSkill(selectedPath).then(raw => {
       if (cancelled) return
       const body = (raw ?? '').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim()
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, body || null)
-        return next
-      })
+      setBodyCache(prev => new Map(prev).set(selectedPath, body || null))
     }).catch(() => {
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, null)
-        return next
-      })
+      setBodyCache(prev => new Map(prev).set(selectedPath, null))
     })
     return () => { cancelled = true }
   }, [selectedPath, bridge])
@@ -176,11 +169,10 @@ export function AgentsPanel(): JSX.Element {
         onSearchChange={setFilter}
         searchPlaceholder="Search agents..."
       >
+        {loadError && <PanelError message={loadError} kept={agents.length > 0} onRetry={() => { setLoading(true); void refresh() }} />}
         {loading && agents.length === 0 ? (
           <ListSkeleton rows={7} />
-        ) : loadError && agents.length === 0 ? (
-          <PanelError message="Could not load agents." onRetry={() => { setLoading(true); void refresh() }} />
-        ) : filtered.length === 0 ? (
+        ) : loadError && agents.length === 0 ? null : filtered.length === 0 ? (
           <div style="padding:16px;color:var(--text-disabled);font-size:var(--fs-xs)">
             {q ? 'No agents match your search.' : 'No agents found.'}
             {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.kbridge/agents in this workspace container. Plugins can also provide agents.</p>}

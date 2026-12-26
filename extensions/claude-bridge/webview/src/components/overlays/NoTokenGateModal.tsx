@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
+import { ownErrors } from '../../lib/own-errors'
 
 /**
  * First-run gate. Default UX: the token name is auto-filled from the current
@@ -77,7 +78,7 @@ export function NoTokenGateModal(): JSX.Element | null {
 
   /** Keeps what else is configured, like the voice input. */
   async function connect(value: string): Promise<void> {
-    await bridge.setConfig({ ...await bridge.getConfig(), serverUrl: canonicalUrl, token: value })
+    await ownErrors(bridge).setConfig({ ...await ownErrors(bridge).getConfig(), serverUrl: canonicalUrl, token: value })
     sidebarMode.value = 'sessions'
     activeCustomizePanel.value = null
     hasToken.value = true
@@ -93,7 +94,7 @@ export function NoTokenGateModal(): JSX.Element | null {
       const name = machineId
       // Routed through the ext-host (Node) — the sandboxed webview can't fetch
       // the http server directly (CSP `connect-src 'self' https:`).
-      const data = await (bridge as unknown as {
+      const data = await (ownErrors(bridge) as unknown as {
         createToken: (httpBase: string, name: string) => Promise<{ token: string; name: string }>
       }).createToken(httpUrl, name)
       if (!data?.token) throw new Error('Server did not return a token')

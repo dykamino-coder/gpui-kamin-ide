@@ -1,5 +1,6 @@
 import { readJsonObject } from '../json-settings'
 import path from 'path'
+import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
 import { changePlugins } from './registry'
 import { ownedCache } from './cache-paths'
 import { findPluginManifest, marketplaceFiles } from './manifest-file'
@@ -11,15 +12,19 @@ export interface PluginInstall {
   name?: string
   version?: string
   preserveEnabled?: boolean
+  /** Refuses when a plugin with this id is installed. */
+  refuse?: (id: string) => void
   /** The commit the source is from, when it was downloaded. */
   revision?: string
+  /** Where to look for a newer one, for a plugin of no marketplace. */
+  repository?: GitPlace
   update?: { revision: string; manifest: Record<string, unknown> }
 }
 
 /** Resolve metadata once inside the registry transaction. Only a manual
  * folder selection derives its name from the manifest or directory. */
 export function publishPlugin(input: PluginInstall) {
-  const { source, marketplace, preserveEnabled, update } = input
+  const { source, marketplace, preserveEnabled, update, refuse } = input
   return changePlugins(async data => {
     const found = update ?? findPluginManifest(source)
     if (!found && marketplaceFiles(source).length) {
@@ -32,6 +37,7 @@ export function publishPlugin(input: PluginInstall) {
     const version = String(input.version || manifest.version ||
       (marketplace !== 'local' && data.catalog.entry(pluginName, marketplace)?.version) || '1.0.0')
     const key = pluginName + '@' + marketplace
+    if (data.plugins[key]) refuse?.(key)
     if (update) {
       const previous = data.plugins[key]?.[0]
       if (!previous) return null
@@ -42,7 +48,7 @@ export function publishPlugin(input: PluginInstall) {
     const activate = (preserveEnabled ? data.enabled[key] : undefined)
       ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
-    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision ?? input.revision)
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision: update?.revision ?? input.revision, repository: input.repository })
     data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }
   })

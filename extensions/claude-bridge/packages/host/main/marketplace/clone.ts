@@ -2,13 +2,15 @@ import fs from 'fs'
 import path from 'path'
 import { bridgeHome } from '../bridge-home'
 import { assertValidName, assertValidGitUrl } from '../validators'
-import { publishCheckout } from './checkout'
+import { publishCheckout, publishNamedCheckout } from './checkout'
 import { applyAuthToUrl, displaySource, redactUrlsInText } from './url-auth'
-import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
+import { updateOwnMarketplaces } from './known-store'
+import { newMarketplaceFolder, ownMarketplaceName, refuseMarketplaceName } from './marketplace-name'
 import { runGit } from '../lib/git-async'
 
 export interface CloneInput {
-  name: string
+  /** None: the one the marketplace gives itself. */
+  name?: string | null
   rawInput: string
   auth?: { username?: string; token?: string } | null
 }
@@ -21,9 +23,11 @@ export interface CloneResult {
   isAnthropicOfficial: boolean
 }
 
-export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Promise<CloneResult> {
-  assertValidName(name, 'marketplace name')
-  if (Object.hasOwn(knownMarketplaces(), name)) throw new Error('Marketplace already registered')
+export async function cloneMarketplace({ name: wanted, rawInput, auth }: CloneInput): Promise<CloneResult> {
+  if (wanted) {
+    assertValidName(wanted, 'marketplace name')
+    refuseMarketplaceName(wanted)
+  }
   if (typeof rawInput !== 'string') throw new Error('Invalid repository input')
   const input = rawInput.trim()
   if (!input) throw new Error('Repository is required')
@@ -48,10 +52,6 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
     cloneUrl = input
   }
 
-  const installLocation = sourceBlock.source === 'directory'
-    ? localPath!
-    : path.join(bridgeHome().marketplaces, name)
-
   // Token handling — only for HTTP(S) clone URLs. SSH / git:// / local
   // directories ignore it. When provided, we bake the token straight into
   // the URL stored in known_marketplaces.json (plaintext). The file is
@@ -70,10 +70,11 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
     sourceBlock = { source: 'git', url: authedUrl! }
   }
 
-  if (cloneUrl) await checkOut(authedUrl!, installLocation, hasToken)
+  const name = cloneUrl ? await checkOut(authedUrl!, wanted, hasToken) : wanted || ownMarketplaceName(localPath!, localPath!)
+  const installLocation = localPath ?? path.join(bridgeHome().marketplaces, name)
   const lastUpdated = new Date().toISOString()
   updateOwnMarketplaces(known => {
-    if (Object.hasOwn(known, name)) throw new Error('Marketplace already registered')
+    refuseMarketplaceName(name)
     known[name] = { source: sourceBlock, installLocation, lastUpdated }
   })
   return {
@@ -85,11 +86,23 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
   }
 }
 
-async function checkOut(url: string, target: string, hasToken: boolean): Promise<void> {
+/** Answers with the name it is kept under. */
+async function checkOut(url: string, wanted: string | null | undefined, hasToken: boolean): Promise<string> {
+  if (wanted) {
+    await publishCheckout(newMarketplaceFolder(wanted), temporary => clone(url, temporary, hasToken))
+    return wanted
+  }
+  return publishNamedCheckout(bridgeHome().marketplaces, async temporary => {
+    await clone(url, temporary, hasToken)
+    const name = ownMarketplaceName(temporary, url)
+    newMarketplaceFolder(name)
+    return name
+  })
+}
+
+async function clone(url: string, folder: string, hasToken: boolean): Promise<void> {
   try {
-    await publishCheckout(target, async temporary => {
-      await runGit(['clone', '--depth=1', '--', url, temporary], { timeoutMs: 60_000 })
-    })
+    await runGit(['clone', '--depth=1', '--', url, folder], { timeoutMs: 60_000 })
   } catch (err: any) {
     const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
     const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)

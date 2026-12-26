@@ -206,7 +206,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
         const diagnostic = frame as { kind?: unknown; channel?: unknown } | null
         if (diagnostic?.kind === 'invoke-diagnostic' || (diagnostic?.kind === 'send'
           && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return
-        throw new Error('Workspace disconnected; command was not sent')
+        throw new Error('KBridge is disconnected; the request was not sent')
       }
       const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
       let outgoing = frame

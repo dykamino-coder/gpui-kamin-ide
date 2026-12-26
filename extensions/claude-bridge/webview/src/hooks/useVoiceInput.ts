@@ -3,6 +3,7 @@ import { VOICE_DURATION_MS } from '@kamin/bridge-contracts/voice'
 import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
 import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'
+import { ownErrors } from '../lib/own-errors'
 
 type VoiceState = 'idle' | 'countdown' | 'recording' | 'processing'
 
@@ -145,7 +146,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
         }
         signal.throwIfAborted()
         if (controlsMicrophone()) updateState('processing')
-        const result = await bridge.whisperTranscribe(encoded, 'audio/wav')
+        const result = await ownErrors(bridge).whisperTranscribe(encoded, 'audio/wav')
         signal.throwIfAborted()
         if (result.error) throw new Error(result.error)
         recording = undefined; encoded = undefined

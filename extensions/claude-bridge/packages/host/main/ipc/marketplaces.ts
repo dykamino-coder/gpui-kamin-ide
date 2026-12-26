@@ -14,7 +14,7 @@ export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null
 
   ipcMain.handle('plugins:add-marketplace', (
     _event: IpcMainInvokeEvent,
-    name: string,
+    name: string | null,
     rawInput: string,
     auth?: { username?: string; token?: string } | null,
   ) => {

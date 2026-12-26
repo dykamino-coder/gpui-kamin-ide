@@ -2,6 +2,7 @@ import { useEffect, useCallback, useState } from 'preact/hooks'
 import type { KaminBridgeApi, SavedSession } from '@kamin/bridge-contracts/types'
 import { savedSessionsSignal } from '../signals/saved-sessions'
 import { showToast } from '../signals/toasts'
+import { ownErrors } from '../lib/own-errors'
 
 interface DeleteBridge extends Pick<KaminBridgeApi, 'removeSavedSession'> {
   /** An older host has no such call, or answers it with nothing. */
@@ -15,7 +16,7 @@ interface DeleteBridge extends Pick<KaminBridgeApi, 'removeSavedSession'> {
 export async function deleteConversation(bridge: DeleteBridge, conversationId: string, reload: () => Promise<void>): Promise<boolean> {
   let result: { ok: boolean; error?: string } | undefined
   try {
-    result = bridge.deleteSessionData ? await bridge.deleteSessionData(conversationId) : { ok: true }
+    result = bridge.deleteSessionData ? await ownErrors(bridge).deleteSessionData!(conversationId) : { ok: true }
   } catch (error) {
     result = { ok: false, error: error instanceof Error ? error.message : 'The conversation was not deleted.' }
   }
@@ -28,6 +29,9 @@ export async function deleteConversation(bridge: DeleteBridge, conversationId: s
   await bridge.removeSavedSession(conversationId)
   return true
 }
+
+/** Conversations the user is deleting: a list read meanwhile still has them. */
+const deleting = new Set<string>()
 
 interface UseSavedSessionsResult {
   savedSessions: SavedSession[]
@@ -53,12 +57,22 @@ export function useSavedSessions(): UseSavedSessionsResult {
     if (!bridge?.getSavedSessions) return
     try {
       const sessions = await bridge.getSavedSessions()
-      savedSessionsSignal.value = sessions
+      savedSessionsSignal.value = sessions.filter(s => !deleting.has(s.conversationId))
       setLoaded(true)
     } catch {
       // ignore
     }
   }, [])
+
+  const forget = useCallback(async (bridge: KaminBridgeApi, conversationId: string) => {
+    deleting.add(conversationId)
+    const shownAgain = () => { deleting.delete(conversationId); return load() }
+    try {
+      await deleteConversation(bridge, conversationId, shownAgain)
+    } finally {
+      deleting.delete(conversationId)
+    }
+  }, [load])
 
   const removeSaved = useCallback((conversationId: string) => {
     const bridge = window.kaminBridge
@@ -68,8 +82,8 @@ export function useSavedSessions(): UseSavedSessionsResult {
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
       s => s.conversationId !== conversationId,
     )
-    void deleteConversation(bridge, conversationId, load)
-  }, [load])
+    void forget(bridge, conversationId)
+  }, [forget])
 
   const removeSavedBatch = useCallback((conversationIds: string[]) => {
     const bridge = window.kaminBridge
@@ -78,14 +92,13 @@ export function useSavedSessions(): UseSavedSessionsResult {
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
       s => !set.has(s.conversationId),
     )
-    for (const id of conversationIds) void deleteConversation(bridge, id, load)
-  }, [load])
+    for (const id of conversationIds) void forget(bridge, id)
+  }, [forget])
 
   useEffect(() => { load() }, [load])
 
-  // Subscribe to the main-process broadcast so closing a tab (or any other
-  // savedSession mutation) refreshes the sidebar immediately, without
-  // waiting for the next mount.
+  // The host announces every change of the list: a new chat is in it before
+  // its tab closes, and a rename or a removal shows on every page.
   useEffect(() => {
     const bridge = window.kaminBridge
     const off = bridge?.onSavedSessionsChanged?.(() => { void load() })

@@ -5,7 +5,8 @@
 // the URL handed to the extension host over the `open-external` channel.
 import { activeTabId } from "../signals/tabs"
 import { showToast } from "../signals/toasts"
-import { inv } from "./bridge-transport.js"
+import { inv, invShown } from "./bridge-transport.js"
+import { errorText } from "./own-errors"
 import { INVOKE } from "@kamin/bridge-contracts/page-channels"
 
 let installed = false
@@ -20,9 +21,9 @@ export function installExternalLinkHandler(): void {
     const location = start?.closest?.("a[data-workspace-location]")?.getAttribute("data-workspace-location")
     if (location) {
       e.preventDefault()
-      void inv(INVOKE.openWorkspaceLocation, activeTabId.value, location).then(opened => {
+      void invShown(INVOKE.openWorkspaceLocation, activeTabId.value, location).then(opened => {
         if (!opened) showToast({ type: "error", title: "Could not open this file in the current project" })
-      }, () => showToast({ type: "error", title: "Could not reach the project editor" }))
+      }, (error) => showToast({ type: "error", title: "Could not reach the project editor", message: errorText(error) }))
       return
     }
     const a = start?.closest?.("a[data-ext-link]") as HTMLAnchorElement | null

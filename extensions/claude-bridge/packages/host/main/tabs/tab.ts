@@ -18,6 +18,8 @@ export interface Tab {
    *  not attach to a server session until the user acts. `syncing`: its start
    *  owns the first connect until the user and project sync settles. */
   waits?: 'dormant' | 'syncing'
+  /** A card of the chat waits for the person, who does not see it. */
+  asks?: boolean
 }
 
 /** What the views are told of a tab. */
@@ -47,6 +49,7 @@ export function tabInfo(tab: Tab): TabInfo {
     effort: tab.effort,
     model: tab.model,
     dormant: tab.waits === 'dormant' || undefined,
+    asks: tab.asks || undefined,
     engine: tab.connection.getEngine(),
     workspacePermission: tab.connection.getWorkspacePermission(),
     permissionSelection: tab.connection.getPermissionSelection(),

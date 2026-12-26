@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PluginCard } from './PluginCard'
 import { toasts } from '../../../signals/toasts'
 
-const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), syncPluginCache: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
+const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), updateExtension: vi.fn(), disableExtension: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
 const host = vi.hoisted(() => ({ browser: false }))
 vi.mock('../../../lib/webview-api', () => ({ isBrowserHost: () => host.browser }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
@@ -82,7 +82,7 @@ it('explains a plugin that cannot be installed and offers no install', () => {
 it('says why a plugin was not uninstalled or updated', async () => {
   bridge.getPluginOptionsSchema.mockResolvedValue(null)
   bridge.uninstallPlugin.mockRejectedValueOnce(new Error('required by enabled plugin(s): other@demo'))
-  bridge.syncPluginCache.mockRejectedValueOnce(new Error('disk is full'))
+  bridge.updateExtension.mockRejectedValueOnce(new Error('disk is full'))
   const refreshed = vi.fn()
   await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached onRefresh={refreshed} />, root))
   act(() => button('Uninstall').click())
@@ -91,6 +91,21 @@ it('says why a plugin was not uninstalled or updated', async () => {
   expect(toasts.value.map(t => t.message)).toEqual(['required by enabled plugin(s): other@demo', 'disk is full'])
   expect(button('Update').disabled).toBe(false)
   expect(refreshed).not.toHaveBeenCalled()
+})
+
+it('updates and turns off an installed plugin wherever it came from, and says when the server did not take it', async () => {
+  bridge.getPluginOptionsSchema.mockResolvedValue(null)
+  bridge.updateExtension.mockResolvedValueOnce({ item: null, server: { state: 'accepted' }, version: '1' })
+  bridge.disableExtension.mockResolvedValueOnce({ item: null, server: { state: 'failed', reason: 'User sync error: timed out' }, version: '2' })
+  const refreshed = vi.fn()
+  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled isCached onRefresh={refreshed} />, root))
+  await act(async () => button('Update').click())
+  expect(bridge.updateExtension).toHaveBeenCalledWith('plugin/sample@local')
+  expect(toasts.value).toEqual([])
+  await act(async () => button('Enabled').click())
+  expect(bridge.disableExtension).toHaveBeenCalledWith('plugin/sample@local')
+  expect(toasts.value.map(t => [t.title, t.message])).toEqual([['sample: the server did not take the change', 'User sync error: timed out']])
+  expect(refreshed).toHaveBeenCalledTimes(2)
 })
 
 it('shows the folder and the marketplace of an installed plugin: a click copies, the folder also opens', async () => {

@@ -7,6 +7,7 @@ import { compactSegmentsFor, segmentIndexFor } from '../../signals/compact-segme
 import { collectSessionDiag, getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { getRenderModel } from '../../signals/render-models'
 import { getChatWindowDiag } from '../jsonl-viewer/chat-window-diag'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 interface DiagnosticButtonProps {
   tabId: string
@@ -80,14 +81,14 @@ export function DiagnosticButton({ tabId }: DiagnosticButtonProps): JSX.Element 
       chatWindow: getChatWindowDiag(),
     }, null, 2)
     const name = `session-diag-${tabId}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
-    const res = await bridge.saveSessionDiag(name, json)
+    const res = await ownErrors(bridge).saveSessionDiag(name, json)
     if (!res.success) throw new Error(res.error || 'Diagnostic save failed')
     setSavedTab(tabId)
   }
   function failed(error: unknown) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorText(error)
     if (message === 'Cancelled' || message === 'Browser action cancelled') return
-    showToast({ type: 'error', title: 'Could not save session diagnostic' })
+    showToast({ type: 'error', title: 'Could not save session diagnostic', message })
   }
   return (
     <button

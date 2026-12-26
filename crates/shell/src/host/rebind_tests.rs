@@ -295,7 +295,7 @@ fn replaced_host_rebinds_live_chat_once() {
     reset.hosts.push(second.dead.clone());
     state.set(second.endpoint.clone());
     let _ = tx.try_send(ShellEvent::HostReady(second.endpoint.clone()));
-    super::super::connect::connect_ws(second.endpoint.clone(), tx.clone(), state.clone());
+    super::super::connect::connect_ws(second.endpoint.clone(), tx, state.clone());
 
     assert_eq!(
         second.wait_resolve(CHAT_VIEW_ID),
@@ -338,5 +338,5 @@ fn replaced_host_rebinds_live_chat_once() {
     }
     assert!(crate::host_link::client().is_none());
     // Release this test's trusted descriptor from the shared ownership registry.
-    super::super::webview_owner::inventory(Default::default(), &tx);
+    super::super::webview_owner::inventory(Default::default());
 }

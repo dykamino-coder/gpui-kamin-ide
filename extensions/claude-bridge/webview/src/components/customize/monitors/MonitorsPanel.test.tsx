@@ -78,7 +78,7 @@ it('merges live rows once, batches bursts and retries failed snapshots', async (
   await settle()
   expect(frames.size).toBe(0)
   expect(bridge.onMonitorOutput.mock.results[0].value).toHaveBeenCalledOnce()
-  expect(root.textContent).toContain('Could not load monitor history')
+  expect(root.textContent).toContain('Could not load: ')
   bridge.onMonitorOutput.mock.calls[1][0]({ id: 'two', entry: line(10000) })
   act(() => root.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
   await settle()

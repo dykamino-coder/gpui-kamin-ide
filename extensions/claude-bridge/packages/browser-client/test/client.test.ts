@@ -441,6 +441,14 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   await call(client.extensions.install(skill, { replace: true }), 'extensions:install', [skill, { replace: true }], change)
   for (const operation of ['update', 'enable', 'disable', 'remove'] as const)
     await call(client.extensions[operation]('skill/a'), `extensions:${operation}`, ['skill/a'], change)
+  const arrived: unknown[] = []
+  const repository = { git: 'https://git.example/a' }
+  const installing = client.extensions.install(repository, { onProgress: (progress) => arrived.push(progress) })
+  socket.push(event('extensions:progress', { of: 'plugin/other@local', percent: 1 }))
+  socket.push(event('extensions:progress', { of: repository.git, percent: 40 }))
+  await call(installing, 'extensions:install', [repository], change)
+  socket.push(event('extensions:progress', { of: repository.git, percent: 41 }))
+  assert.deepEqual(arrived, [{ done: 40, total: 100 }])
   const onOldHost = client.extensions.list()
   const { id, generation } = socket.sent.filter((sent) => sent.kind === 'invoke').at(-1)
   socket.push({ kind: 'invoke-reply', id, generation, ok: false, errorCode: 'UNSUPPORTED_CHANNEL', error: 'Unsupported workspace invoke: extensions:list' })

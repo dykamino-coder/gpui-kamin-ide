@@ -1,5 +1,5 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { tabActivity, tabWaiting } from '../../signals/ui'
+import { cliPanelHeld } from '../../lib/cli-panel'
 import { tabs } from '../../signals/tabs'
 import { hasPendingQuestion } from '../../signals/widgets'
 import styles from './LoopWarning.module.css'
@@ -11,7 +11,7 @@ import styles from './LoopWarning.module.css'
  *  the chat itself shows (a widget) explains the wait already. */
 export function CliPanelNotice({ bridge, tabId }: { bridge: KaminBridgeApi; tabId: string }) {
   const connected = tabs.value.find((t) => t.id === tabId)?.status === 'connected'
-  const held = tabWaiting.value.get(tabId) === true && tabActivity.value.get(tabId)?.isWorking !== true
+  const held = cliPanelHeld(tabId)
   const asked = hasPendingQuestion(tabId)
   if (!connected || !held || asked) return null
   return (

@@ -1,8 +1,10 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { ExtensionAsk, ExtensionInstallOptions, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
+import type { FolderRequest } from '@kamin/bridge-contracts/folder-transfer'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { onExtensionsTouched } from '../extensions/changes'
 import { ExtensionOperations } from '../extensions/operations'
+import { ReceivedFolders } from '../extensions/received-folder'
 import { Extensions } from '../extensions/service'
 import { livePages } from '../live-pages'
 import type { McpServerManager } from '../mcp/manager'
@@ -27,17 +29,20 @@ export function registerExtensionsIPC(context: ExtensionsContext): () => void {
   })
   ipcMain.handle('extensions:list', (_event: IpcMainInvokeEvent, ask?: ExtensionAsk) => extensions.list(ask))
   ipcMain.handle('extensions:check', (_event: IpcMainInvokeEvent, ask?: ExtensionAsk & { id?: string }) => extensions.check(ask))
+  const received = new ReceivedFolders()
+  ipcMain.handle('extensions:folder', (_event: IpcMainInvokeEvent, request: FolderRequest) => received.request(request))
   const operations = new ExtensionOperations({
-    extensions, folder, connectors, restartPlugins: context.restartPlugins,
+    extensions, received, folder, connectors, restartPlugins: context.restartPlugins,
     connected: () => {
       const { serverUrl, token } = context.configStore.get() ?? {}
       return !!serverUrl && !!token
     },
     sync: () => forceSync(context),
   })
-  ipcMain.handle('extensions:install', (_event: IpcMainInvokeEvent, source: ExtensionSource, options?: ExtensionInstallOptions) =>
-    operations.install(source, options))
-  ipcMain.handle('extensions:update', (_event: IpcMainInvokeEvent, id: string) => operations.update(id))
+  const arriving = ({ sender }: IpcMainInvokeEvent, of: string) => (percent: number) => emitPageEvent(sender, 'extensions:progress', { of, percent })
+  ipcMain.handle('extensions:install', (event: IpcMainInvokeEvent, source: ExtensionSource, options?: ExtensionInstallOptions) =>
+    operations.install(source, options, 'git' in source ? arriving(event, source.git) : undefined))
+  ipcMain.handle('extensions:update', (event: IpcMainInvokeEvent, id: string) => operations.update(id, arriving(event, id)))
   ipcMain.handle('extensions:enable', (_event: IpcMainInvokeEvent, id: string) => operations.enable(id))
   ipcMain.handle('extensions:disable', (_event: IpcMainInvokeEvent, id: string) => operations.disable(id))
   ipcMain.handle('extensions:remove', (_event: IpcMainInvokeEvent, id: string) => operations.remove(id))

@@ -9,11 +9,10 @@ import fs from "fs"
 import path from "path"
 import { tokenHash } from "../../sync-namespace"
 import { SettingsFile } from "../settings-file"
+import { SavedSessionList } from "./saved-session-list"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
-/** Older clients stored `messageCount: 0` in every entry; it never was a count. */
-const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCount?: unknown }): SavedSession => entry
 
 export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
@@ -55,6 +54,12 @@ export class ConfigStore {
   /** Nothing of an earlier use was found at this start: no connection of the person's own and no chat. */
   readonly firstUse: boolean
   private readonly listeners = new Set<(config: ConnectionConfig, previous: ConnectionConfig) => void>()
+  /** The chats the person can open again. */
+  readonly history = new SavedSessionList({
+    read: () => this.data,
+    write: (patch) => { this.data = { ...this.data, ...patch }; this.persist() },
+    token: () => this.currentKey(),
+  })
 
   constructor(storageDir: string, private readonly persistToken = true) {
     this.file = new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
@@ -126,6 +131,7 @@ export class ConfigStore {
     this.file.save(this.stored({ ...this.data, config }))
     this.data.config = config
     for (const listener of [...this.listeners]) listener(config, previous)
+    if (config.token !== previous.token) this.history.changed()
   }
 
   /** The connection this process was started with. It comes again with every
@@ -173,38 +179,9 @@ export class ConfigStore {
     this.persist()
   }
 
-  getSavedSessions(): SavedSession[] {
-    const map = this.data.savedSessionsByToken ?? {}
-    const key = this.currentKey()
-    if (map[key] && map[key].length > 0) return map[key].map(withoutCount)
-    const legacy = this.data.savedSessions ?? []
-    if (legacy.length > 0) {
-      this.data.savedSessionsByToken = { ...map, [key]: legacy }
-      this.data.savedSessions = []
-      this.persist()
-      return legacy.map(withoutCount)
-    }
-    return []
-  }
-
-  /** `continues`: the identity of the same chat this entry takes over. */
-  addSavedSession(session: SavedSession, continues?: string): void {
-    const map = this.data.savedSessionsByToken ?? {}
-    const key = this.currentKey()
-    const existing = map[key] ?? []
-    const filtered = existing.filter((s) => s.conversationId !== session.conversationId && s.conversationId !== continues)
-    filtered.unshift(session)
-    this.data.savedSessionsByToken = { ...map, [key]: filtered.slice(0, 50) }
-    this.persist()
-  }
-
-  removeSavedSession(conversationId: string): void {
-    const map = this.data.savedSessionsByToken ?? {}
-    const key = this.currentKey()
-    const existing = map[key] ?? []
-    this.data.savedSessionsByToken = { ...map, [key]: existing.filter((s) => s.conversationId !== conversationId) }
-    this.persist()
-  }
+  getSavedSessions(): SavedSession[] { return this.history.get() }
+  addSavedSession(session: SavedSession, continues?: string): void { this.history.add(session, continues) }
+  removeSavedSession(conversationId: string): void { this.history.remove(conversationId) }
 
   /** One-shot migration: pull the Electron Bridge's saved sessions into this
    *  store so a user upgrading from the Electron app keeps their project/session

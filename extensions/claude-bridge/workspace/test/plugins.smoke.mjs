@@ -1,5 +1,6 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -26,7 +27,8 @@ async function prepare({ root, home }) {
     hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo sample' }] }] },
   })
   await put(path.join(sample, 'commands/demo.md'), 'Sample command')
-  await put(path.join(sample, 'nested/node_modules/package/index.js'), 'excluded')
+  await put(path.join(sample, 'nested/node_modules/package/index.js'), 'dependency')
+  await put(path.join(sample, 'nested/__pycache__/x.pyc'), 'left out')
 }
 
 test('local marketplace installs dependencies and refreshes without replacing an active copy', { timeout: 30000 }, async t => {
@@ -59,7 +61,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     install: {
       ids: ['api:installPlugin', 'invoke:plugins:install', 'api:listInstalledPlugins', 'invoke:plugins:list-installed',
         'api:getPluginContents', 'invoke:plugins:get-contents', 'api:onPluginHooksAwaitingApproval', 'event:plugin-hooks:awaiting-approval'],
-      assertion: 'One installation resolves the required plugin, copies the command, skips vendor files and requests hook review',
+      assertion: 'One installation resolves the required plugin, copies the command with the dependencies of the plugin and without caches, and requests hook review',
     },
     options: {
       ids: ['api:getPluginOptionsSchema', 'invoke:plugins:get-options-schema', 'api:savePluginOptions', 'invoke:plugins:save-options'],
@@ -67,9 +69,10 @@ test('local marketplace installs dependencies and refreshes without replacing an
     },
     extensions: {
       ids: ['api:listExtensions', 'invoke:extensions:list', 'api:checkExtensions', 'invoke:extensions:check',
-        'api:onExtensionsChanged', 'event:extensions:changed',
+        'api:onExtensionsChanged', 'event:extensions:changed', 'api:sendExtensionFolder', 'invoke:extensions:folder',
+        'api:onExtensionProgress', 'event:extensions:progress',
         ...['install', 'update', 'enable', 'disable', 'remove'].flatMap(name => [`api:${name}Extension`, `invoke:extensions:${name}`])],
-      assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id',
+      assertion: 'The one list names the plugin with what it waits for and its command and tells of a change. A skill and a plugin go through install, switch, update and removal by id, and a skill sent as a folder keeps its files. A download from Git tells how far it is',
     },
     refresh: {
       ids: ['api:setPluginEnabled', 'invoke:plugins:set-enabled', 'api:syncPluginCache', 'invoke:plugins:sync-cache',
@@ -103,14 +106,15 @@ test('local marketplace installs dependencies and refreshes without replacing an
     await mkdir(local)
     const file = path.join(local, 'notes.txt')
     await writeFile(file, 'keep')
-    const added = await call('addMarketplace', 'local', local)
+    const added = await call('addMarketplace', 'mine', local)
     assert.equal(added.installLocation, local)
-    const update = await call('updateMarketplace', 'local')
+    await assert.rejects(call('addMarketplace', null, market), /already a marketplace "fixture"/)
+    const update = await call('updateMarketplace', 'mine')
     assert.ok(update.ok && update.lastUpdated && !update.changed)
     const result = await call('refreshAllMarketplaces')
-    assert.deepEqual(result.results, [{ name: 'local', ok: true, changed: false }])
-    await page.waitForFunction(() => window.updated.some(e => e.name === 'local' && e.ok))
-    await call('removeMarketplace', 'local')
+    assert.deepEqual(result.results, [{ name: 'mine', ok: true, changed: false }])
+    await page.waitForFunction(() => window.updated.some(e => e.name === 'mine' && e.ok))
+    await call('removeMarketplace', 'mine')
     assert.deepEqual(names(await call('listMarketplaces')), ['fixture'])
     assert.equal(await readFile(file, 'utf8'), 'keep')
   })
@@ -157,7 +161,8 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.deepEqual(names(plugins), ['base', 'sample'])
     previous = plugins.find(p => p.name === 'sample').installPath
     assert.equal(await text(previous), 'Sample command')
-    await assert.rejects(readFile(path.join(previous, 'nested/node_modules/package/index.js')), { code: 'ENOENT' })
+    assert.equal(await readFile(path.join(previous, 'nested/node_modules/package/index.js'), 'utf8'), 'dependency')
+    await assert.rejects(readFile(path.join(previous, 'nested/__pycache__/x.pyc')), { code: 'ENOENT' })
     assert.equal((await call('getPluginContents', previous)).commands.length, 1)
     await page.waitForFunction(id => window.reviews.some(r => r.pluginId === id && r.hooks.length === 1), id)
   })
@@ -194,6 +199,27 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.match(await readFile(file, 'utf8'), /Clean the folder/)
     assert.equal((await call('removeExtension', 'skill/tidy')).item, null)
     await assert.rejects(readFile(file), { code: 'ENOENT' })
+    const sent = await call('sendExtensionFolder', { op: 'begin', name: 'tidy' })
+    await call('sendExtensionFolder', { op: 'write', id: sent, items: [['SKILL.md'], ['notes', 'more.md']]
+      .map(path => ({ path, data: Buffer.from(path.at(-1)).toString('base64') })) })
+    assert.equal((await call('installExtension', { folder: sent })).item.id, 'skill/tidy')
+    assert.equal(await readFile(path.join(path.dirname(file), 'notes/more.md'), 'utf8'), 'more.md')
+    await assert.rejects(call('installExtension', { folder: sent }), /expired/)
+    await call('removeExtension', 'skill/tidy')
+    // Git takes the invented address for the repository of this test.
+    const repository = path.join(fixture.root, 'repository')
+    await mkdir(repository)
+    await writeFile(path.join(repository, 'SKILL.md'), 'From Git')
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', ...args], { cwd: repository })
+    git('init', '-q', '-b', 'main')
+    git('add', '.')
+    git('commit', '-qm', 'Fixture')
+    await writeFile(path.join(fixture.root, 'home/.gitconfig'),
+      `[url "file://${repository}"]\n\tinsteadOf = https://git.example.invalid/remote\n[protocol "file"]\n\tallow = always\n`)
+    await page.evaluate(() => { window.arrived = []; window.kaminBridge.onExtensionProgress(event => window.arrived.push(event)) })
+    assert.equal((await call('installExtension', { git: 'https://git.example.invalid/remote' })).item.id, 'skill/remote')
+    await page.waitForFunction(() => window.arrived.some(e => e.of === 'https://git.example.invalid/remote' && e.percent === 100))
+    await call('removeExtension', 'skill/remote')
     // The steps below know the copy that is installed now.
     previous = (await call('listInstalledPlugins')).find(p => p.name === 'sample').installPath
   })

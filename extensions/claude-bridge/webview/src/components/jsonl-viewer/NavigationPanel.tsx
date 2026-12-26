@@ -6,6 +6,7 @@ import { restoreOwnedDraft } from '../../lib/draft-owner'
 import { sendMessageToTab } from '../../lib/send-message'
 import { claimNavigationDraft } from '../../lib/navigation-grant'
 import { Button } from '../ui/Button'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 export function NavigationPanel({ panel }: { panel: Panel }) {
   const bridge = useBridge()
@@ -33,7 +34,7 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
     if (!tabId || activeTabId.peek() !== tabId || !offer || restoring) return
     setRestoring(true)
     try {
-      const grant = await claimNavigationDraft(bridge, tabId, offer.requestId)
+      const grant = await claimNavigationDraft(ownErrors(bridge), tabId, offer.requestId)
       if (!grant || grant.requestId !== offer.requestId) {
         setNotice('This restoration offer expired or belongs to another window.')
         setRestoring(false)
@@ -45,8 +46,8 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
         return
       }
       setNotice('The draft changed or is not empty. Keep it, or clear it before restoring the original.')
-    } catch {
-      setNotice('The draft could not be saved. Reconnect and try restoring it again.')
+    } catch (error) {
+      setNotice(`The original could not be restored: ${errorText(error)}`)
     }
     setRestoring(false)
   }

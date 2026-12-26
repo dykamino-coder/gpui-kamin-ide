@@ -113,7 +113,7 @@ test('a resumed document reconciles unanswered questions and SDK sync reads one 
       const b = window.kaminBridge
       const retired = async run => {
         try { await run(); return false }
-        catch (error) { return /Document retired/.test(error.message) }
+        catch (error) { return /page was closed/.test(error.message) }
       }
       return [await retired(() => b.listTabs()), await retired(() => b.switchTab(id))]
     }, id), [true, true])

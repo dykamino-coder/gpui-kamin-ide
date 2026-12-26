@@ -21,6 +21,7 @@ import { HookDetail } from './HookDetail'
 import type { FlatHook } from './HookDetail'
 import { ProjectHooksReview } from './ProjectHooksReview'
 import { hookKey, filterHooks, groupHooks, HookListRow } from './hooks-list-builder'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface HookHandler {
   type: string
@@ -50,7 +51,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   const [flatHooks, setFlatHooks] = useState<FlatHook[]>([])
   const [userHooks, setUserHooks] = useState<HooksByEvent>({})
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [editor, setEditor] = useState<{ event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } } | null>(null)
   const [showTest, setShowTest] = useState(false)
   const [filter, setFilter] = useState('')
@@ -61,23 +62,23 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   async function refresh(showSpinner = true): Promise<void> {
     const request = ++generation.current
     if (showSpinner) setLoading(true)
-    setLoadError(false)
+    setLoadError(null)
     try {
       const [settingsList, active] = await Promise.all([
-        bridge.hooksList(),
-        sessionId ? bridge.hooksActive(sessionId) : { hooks: [] },
+        ownErrors(bridge).hooksList(),
+        sessionId ? ownErrors(bridge).hooksActive(sessionId) : { hooks: [] },
       ])
       if (request !== generation.current) return
-      if (!Array.isArray(active?.hooks)) throw new Error("Missing active hooks")
+      if (!Array.isArray(active?.hooks)) throw new Error("The host sent no hooks.")
       const flat = (active?.hooks ?? []) as unknown as FlatHook[]
       const user = (settingsList?.hooks ?? {}) as unknown as HooksByEvent
       setFlatHooks(flat)
       setUserHooks(user)
       if (sessionId) writePanelCache('hooks.active.v2', { sessionId, flat, user })
-    } catch {
+    } catch (error) {
       // Surface the failure so a broken load reads as "couldn't load" (PanelError
       // + Retry) instead of silently falling through to the "No hooks" empty state.
-      if (request === generation.current) setLoadError(true)
+      if (request === generation.current) setLoadError(errorText(error))
     } finally {
       if (request === generation.current) setLoading(false)
     }
@@ -131,7 +132,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
         {folder && <ProjectHooksReview folder={folder} />}
         {loading && <div style="padding:var(--space-3);color:var(--text-muted);font-size:var(--fs-sm)">Loading…</div>}
         {!loading && loadError && (
-          <PanelError message="Could not load hooks." onRetry={() => { setLoading(true); void refresh() }} />
+          <PanelError message={loadError} kept={flatHooks.length > 0} onRetry={() => { setLoading(true); void refresh() }} />
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
@@ -176,11 +177,11 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
                 const ok = await askToConfirm({ title: 'Delete hook?', text: `Delete this ${selected.event} hook from your user settings? This cannot be undone.` })
                 if (!ok) return
                 try {
-                  const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
+                  const result = await ownErrors(bridge).hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
                   if (!result.ok) throw new Error(result.error ?? 'Hook not found')
                   setSelectedKey(current => current === selectedKey ? null : current)
                 } catch (error) {
-                  showToast({ type: 'error', title: 'Delete failed', message: String(error), duration: 5000 })
+                  showToast({ type: 'error', title: 'Delete failed', message: errorText(error), duration: 5000 })
                 }
                 refresh()
               }}

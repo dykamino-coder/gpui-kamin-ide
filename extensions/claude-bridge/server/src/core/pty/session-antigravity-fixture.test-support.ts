@@ -175,7 +175,7 @@ const success = (output = {}) => ({
   durationMs: 1,
   stdout: JSON.stringify(output),
 })
-const upload = async (token: string, kind: string, data: Record<string, unknown>, rejected = false) => {
+const upload = async (token: string, kind: string, data: Record<string, unknown>) => {
   const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)
   const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/${kind}`, {
     method: 'POST',
@@ -185,8 +185,7 @@ const upload = async (token: string, kind: string, data: Record<string, unknown>
   const body = await response.json()
   expect(response.status).toBe(200)
   expect(body).toMatchObject({ ok: true })
-  if (rejected) expect(body.configurationErrors).toContainEqual(expect.objectContaining({ engine: 'antigravity' }))
-  return { ...body, details: body.configurationErrors?.map((entry: { error: string }) => entry.error).join('\n') }
+  return body
 }
 const chat = async (cwd: string, token = 'tok-a') => {
   const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)

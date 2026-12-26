@@ -6,8 +6,10 @@ import { isBrowserHost } from './webview-api'
 import { resizeImage } from '../utils/resize-image'
 import type { TransferFile } from './transfer-files'
 import { captureDraftOwner, startDraftOperation } from './draft-owner'
+import { ownErrors } from './own-errors'
 
-// Register the entire batch before reading bytes; failures do not stop siblings.
+// Register the entire batch before reading bytes; failures do not stop siblings
+// and stay on their items in the input.
 export function attachFiles(bridge: KaminBridgeApi, files: TransferFile[], owner = captureDraftOwner()): void {
   if (!owner) return
   let previous = Promise.resolve()
@@ -37,7 +39,7 @@ export function attachFiles(bridge: KaminBridgeApi, files: TransferFile[], owner
       signal.throwIfAborted()
       const { base64, mime } = payload
       const physicalName = imageFileName(source.name || 'attachment', mime)
-      const path = await bridge.saveDroppedFile(base64, physicalName, id)
+      const path = await ownErrors(bridge).saveDroppedFile(base64, physicalName, id)
       signal.throwIfAborted()
       if (!path) throw new Error('The host did not save the attachment.')
       const name = source.name || path.split(/[/\\]/).pop() || 'attachment'

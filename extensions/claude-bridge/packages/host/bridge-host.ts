@@ -6,7 +6,7 @@ import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
 import type { LeftQuestions } from '@kamin/bridge-client/host'
 import { chatNotices } from './chat-notices'
-import { keepChatQuestions } from './chat-questions'
+import { keepChatQuestions, questionChats } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
 import { installIncidentDiagnostics } from './incident-diagnostics'
 import { initBridgeState } from './main/bridge-state'
@@ -28,7 +28,7 @@ import { registerSyncIPC } from './main/ipc/sync'
 import { registerTabsIPC } from './main/ipc/tabs'
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
 import type { McpServerManager } from './main/mcp/manager'
-import { randomUUID } from 'crypto'
+
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
@@ -99,17 +99,16 @@ export class BridgeHost extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
-    this.notices = chatNotices(tabs, () => this.chatVisible())
+    this.releases.push(config.history.onDidChange(() => this.broadcast('saved-sessions:changed')))
+    const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
+    submissions.onQuestions(() => notices.update())
 
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
     setupUiTools(window, () => tabs.getActiveTabId(),
       tabId => planApprovalFor(() => tabs.getConnection(tabId)),
-      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, {
-        conversation: tabId => tabs.getConnection(tabId)?.getConversationId() ?? undefined,
-        send: (tabId, text) => tabs.acts.submitText(tabId, text, randomUUID()),
-      })
+      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, questionChats(tabs))
     this.releases.push(() => disposeUiTools(window))
   }
 
@@ -118,12 +117,18 @@ export class BridgeHost extends PageHost {
   override broadcast(channel: string, ...args: unknown[]): void {
     this.leftQuestions?.observe(channel, args)
     super.broadcast(channel, ...args)
-    if (channel === 'tab:switched') this.notices?.seen()
+    if (channel === 'tab:switched') this.notices?.update()
   }
 
   override setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
     super.setWebviewVisible(webview, visible)
-    this.notices?.seen()
+    this.notices?.update()
+  }
+
+  /** Whether the person can see the chat in a page that is shown and gets its events. */
+  setChatVisible(webview: vscode.Webview, visible: boolean): void {
+    this.views.coverChat(webview, !visible)
+    this.notices?.update()
   }
 
   /** The handlers behind the pages' calls. */

@@ -5,21 +5,16 @@ import { HookSummaryLine } from './HookSummaryLine'
 import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
-import { errorText, tellUploaded } from './review-notices'
+import { tellUploaded } from './review-notices'
 import { withSaveTimeout } from './save-timeout'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { showToast } from '../../../signals/toasts'
 import {
-  approvalSelectionKey,
-  eventHint,
-  formatHookDeclaration,
-  formatReviewText,
-  handlerTimeout,
-  initiallySelectedHookHashes,
-  isReviewableHandler,
-  looksDangerous,
+  approvalSelectionKey, eventHint, formatHookDeclaration, formatReviewText,
+  handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface SelectionState {
   approvalKey: string
@@ -76,9 +71,9 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     const saved = () => setSavingId(id => (id === pluginId ? null : id))
     setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
+      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
-      void tellUploaded(bridge.hooksPluginApprovalUpload(pluginId), owner.name, hashes.length)
+      void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), owner.name, hashes.length)
       setQueue(current => current.filter(item => item.pluginId !== pluginId))
       saved()
     } catch (err) {

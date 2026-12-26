@@ -32,6 +32,7 @@ import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeTabId } from '../signals/tabs'
 import { turnBusy } from '../lib/turn-busy'
+import { cliPanelHeld } from '../lib/cli-panel'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
@@ -40,6 +41,7 @@ import { wholeDraft } from '@kamin/bridge-client/composer'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
+import { errorText, ownErrors } from '../lib/own-errors'
 
 export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
   useEffect(() => {
@@ -62,6 +64,7 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // the engine still reports as working, and a reloaded page that has not
       // heard readiness yet still stops the running turn.
       const isBusy = turnBusy(tabId)
+      const panel = cliPanelHeld(tabId)
       const shouldCancel = isBusy || queued.length > 0 || held
       if (!shouldCancel) return false
 
@@ -77,7 +80,9 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // path (handleCancel priority 2 / Esc-driven popAllCommandsFromQueue
       // when the runner already finalized). Ctrl+U is Ink TextInput's
       // standard "clear-line" binding and is a safe no-op on empty input.
-      setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
+      // A panel closes on Escape alone: the CLI reads Escape and Ctrl+U this
+      // close together as one key, Alt+Ctrl+U, and the panel stays open.
+      if (!panel) setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
 
       if (!queued.length || hostRestore) return true
 
@@ -86,11 +91,14 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // through the same draft operation a refusal of that id would use.
       // A reloaded view holds only a preview of a long message: the whole comes
       // from the host, in queue order; a part never replaces it.
-      void Promise.all(queued.map(item => wholeDraft(bridge, tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
+      let why = ''
+      const host = { submissionDraft: (tab: string, id: string) => ownErrors(bridge).submissionDraft(tab, id)
+        .catch((error: unknown) => { why = `: ${errorText(error)}`; throw error }) }
+      void Promise.all(queued.map(item => wholeDraft(host, tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
         .then(drafts => drafts.forEach((draft, i) => {
           if (draft) returnToDraft(tabId, `submission:${queued[i]!.id}:restore`, draft)
           else showToast({ type: 'error', title: 'Queue restored',
-            message: 'A long queued message could not be taken back whole from the host, so it was not put into the input.' })
+            message: `A long queued message could not be taken back whole from the host and is not in the input${why}` })
         }))
       clearLocalQueue(tabId)
       return true

@@ -29,6 +29,8 @@ type Question = { frame: QuestionFrame; kind: string; tabId: string | null; requ
  *  sessions can repeat. A card is kept until its recipient's receipt. */
 export class QuestionLedger {
   private questions = new Map<string, Question>()
+  /** Which cards wait for an answer (`open`) may have changed. */
+  onChange: () => void = () => {}
 
   /** `resolved`: a card left the ledger (its receipt, its tab closed). */
   constructor(private resolved: (requestId: string, tabId: string | null, kind: string) => void = () => {}) {}
@@ -36,12 +38,15 @@ export class QuestionLedger {
   /** Every host→page event passes here. */
   observe(channel: string, args: readonly unknown[]): void {
     if (QUESTIONS.has(channel)) {
-      const global = channel === 'mcp-elicitation-request'
-      const request = (global ? args[0] : args[1]) as { requestId?: unknown } | undefined
-      const tabId = global ? null : typeof args[0] === 'string' ? args[0] : null
+      // A connector's form names its chat itself, when one called the connector.
+      const form = channel === 'mcp-elicitation-request'
+      const request = (form ? args[0] : args[1]) as { requestId?: unknown; tabId?: unknown } | undefined
+      const owner = form ? request?.tabId : args[0]
+      const tabId = typeof owner === 'string' ? owner : null
       if (request && typeof request.requestId === 'string')
         this.questions.set(questionKey(channel, tabId, request.requestId),
           { frame: { kind: 'event', channel, args: [...args] }, kind: channel, tabId, requestId: request.requestId, answered: false })
+      this.onChange()
     }
     const data = args[1] as { requestId?: unknown; kind?: unknown; status?: unknown } | undefined
     const tab = typeof args[0] === 'string' ? args[0] : null
@@ -50,12 +55,14 @@ export class QuestionLedger {
     if (reopens && typeof data?.requestId === 'string') {
       const question = this.questions.get(questionKey(reopens, tab, data.requestId))
       if (question) question.answered = false
+      this.onChange()
     }
     if (channel === 'mcp-activity' && typeof data?.requestId === 'string' && data.status !== 'pending'
         && (data.status === 'completed' || data.status === 'denied'))
       this.resolve(questionKey('permission-request', args[0], data.requestId))
     if (channel === 'tab:closed') this.forgetTab(args[0])
-    if (channel === 'mcp-elicitation-resolved' && typeof args[0] === 'string') this.resolve(questionKey('mcp-elicitation-request', null, args[0]))
+    if (channel === 'mcp-elicitation-resolved')
+      for (const [key, question] of this.questions) if (question.kind === 'mcp-elicitation-request' && question.requestId === args[0]) this.resolve(key)
   }
 
   /** A page answered. The first answer to a pending question goes to its
@@ -69,7 +76,7 @@ export class QuestionLedger {
       return this.mark(question, typeof args[tabArg] === 'string' ? args[tabArg] as string : undefined, args[0])
     }
     if (channel.startsWith('mcp-elicitation-response:'))
-      return this.mark('mcp-elicitation-request', null, channel.slice('mcp-elicitation-response:'.length))
+      return this.mark('mcp-elicitation-request', undefined, channel.slice('mcp-elicitation-response:'.length))
     return true
   }
 
@@ -87,7 +94,7 @@ export class QuestionLedger {
     for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
   }
 
-  // Disconnecting chats leaves global prompts owned by live MCP servers.
+  // Disconnecting chats leaves the forms of live MCP servers that no chat called.
   forgetSessions(): void {
     for (const [key, question] of this.questions) if (question.tabId !== null) this.resolve(key)
   }
@@ -98,6 +105,7 @@ export class QuestionLedger {
       : uniqueQuestionOwner(this.questions.values(), q => q.kind === kind && q.requestId === requestId)
     if (!question || question.answered) return false
     question.answered = true
+    this.onChange()
     return true
   }
 
@@ -106,6 +114,7 @@ export class QuestionLedger {
     if (!question) return
     this.questions.delete(key)
     this.resolved(question.requestId, question.tabId, question.kind)
+    this.onChange()
   }
 }
 

@@ -8,6 +8,7 @@ import { pluginSkillRefs } from '../../plugins/effective-manifest'
 import { hasPluginManifest, marketplaceFiles } from '../../plugins/manifest-file'
 import { readMarketplace } from '../../plugins/marketplace-file'
 import { readPluginJson } from '../../plugins/json-file'
+import { skipComponentDirectory } from '../../sync/component-resources'
 import { manifestPathRefs, safeResolve } from '../../sync/plugin-files'
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.
@@ -89,7 +90,7 @@ async function filesOf(root: string, refs: string[], accept: (name: string) => b
   const walk = async (dir: string): Promise<void> => {
     const below: Promise<void>[] = []
     for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) { if (deep) below.push(walk(path.join(dir, entry.name))) }
+      if (entry.isDirectory()) { if (deep && !skipComponentDirectory(entry.name)) below.push(walk(path.join(dir, entry.name))) }
       else if (entry.isFile() && accept(entry.name)) files.add(path.join(dir, entry.name))
     }
     await Promise.all(below)

@@ -2,6 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { setImmediate as nextTurn } from 'timers/promises'
+import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
 import type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
 import { knownMarketplaces } from '../marketplace/known-store'
 import { marketplaceAddress } from '../marketplace/url-auth'
@@ -24,6 +25,8 @@ export interface InstalledPluginInfo {
   /** Its files are on this computer. */
   isCached: boolean
   counts: PluginContentCounts
+  /** A plugin of no marketplace that was downloaded. */
+  repository?: GitPlace & { commit: string }
   dependencies: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }>
 }
 
@@ -88,6 +91,7 @@ export async function installedPlugins(): Promise<InstalledPluginInfo[]> {
       isCached,
       counts: await countPluginContents(contentDir, { declared }),
       dependencies: dependencies(requestedNames(needs), marketplace),
+      ...(entry?.repository ? { repository: { ...entry.repository, commit: entry.sourceRevision ?? '' } } : {}),
     })
   }
   return rows

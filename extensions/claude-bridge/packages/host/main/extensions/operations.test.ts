@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ExternalMcpServerConfig, ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { scanAgents } from '../components/agents'
@@ -8,6 +10,7 @@ import * as homeSync from '../sync/home-sync'
 import { readEntrypointMd } from '../sync/sync-client'
 import { switchedOff } from '../components/switched-off'
 import { ExtensionOperations } from './operations'
+import { ReceivedFolders } from './received-folder'
 import { Extensions } from './service'
 
 vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
@@ -35,6 +38,7 @@ const connectors = {
   removeServer: (id: string) => { servers = servers.filter((one) => one.id !== id) },
   toggleServer: async (id: string, enabled: boolean) => { servers.find((one) => one.id === id)!.enabled = enabled },
 }
+let received: ReceivedFolders
 let operations: ExtensionOperations
 
 beforeEach(() => {
@@ -43,7 +47,8 @@ beforeEach(() => {
   for (const mock of [sync, restartPlugins, connectors.testServer]) mock.mockClear()
   const folder = () => home.at('site')
   const extensions = new Extensions({ folder, connectors, report: async () => ({ report: null, error: null }), announce: () => {} })
-  operations = new ExtensionOperations({ extensions, folder, connectors, restartPlugins, connected: () => connected, sync })
+  received = new ReceivedFolders()
+  operations = new ExtensionOperations({ extensions, received, folder, connectors, restartPlugins, connected: () => connected, sync })
 })
 
 /** A marketplace of one folder with these plugins. */
@@ -67,6 +72,24 @@ it('installs a plugin, updates it with its switch and removes it', async () => {
   expect((await operations.install({ marketplace: 'shop', name: 'lint' })).item).toMatchObject({ enabled: false })
   expect((await operations.enable('plugin/lint@shop')).item).toMatchObject({ enabled: true })
   expect((await operations.remove('plugin/lint@shop')).item).toBeNull()
+})
+
+it('updates a plugin also when the source of another one of its marketplace fails', async () => {
+  market({ lint: {} })
+  await operations.install({ marketplace: 'shop', name: 'lint' })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' })
+  const listed = home.json('market/.claude-plugin/marketplace.json')
+  home.put('market/.claude-plugin/marketplace.json', { ...listed, plugins: [...listed.plugins, { name: 'gone', source: { source: 'url', url: 'https://127.0.0.1:1/gone.git' } }] })
+  const registry = home.json('.kbridge/plugins/installed_plugins.json')
+  home.put('.kbridge/plugins/installed_plugins.json', { ...registry, plugins: { ...registry.plugins, 'gone@shop': registry.plugins['lint@shop'] } })
+  home.put('market/plugins/lint/.claude-plugin/plugin.json', { name: 'lint', version: '2.0.0' })
+  git('init', '-q', home.at('market'))
+  git('-C', home.at('market'), 'add', '.')
+  git('-C', home.at('market'), 'commit', '-qm', 'one')
+  git('clone', '-q', home.at('market'), home.at('clone'))
+  home.put('.kbridge/plugins/known_marketplaces.json', { shop: { installLocation: home.at('clone'), source: { source: 'git', url: 'https://127.0.0.1:1/shop.git' } } })
+  expect((await operations.update('plugin/lint@shop')).item).toMatchObject({ version: '2.0.0' })
+  await expect(operations.update('plugin/gone@shop')).rejects.toThrow()
 })
 
 it('keeps both of two installs at once', async () => {
@@ -112,10 +135,10 @@ it('writes a skill, an agent and a command', async () => {
 
 it('leaves the files of a failed replacement as they were', async () => {
   await operations.install({ skill: { name: 'tidy', text: 'First' } })
-  const rename = fs.renameSync
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+  const rename = fs.promises.rename
+  vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
     if (String(to).endsWith('tidy') && !String(from).endsWith('-old')) throw new Error('EBUSY')
-    rename(from, to)
+    await rename(from, to)
   })
   await expect(operations.install({ skill: { name: 'tidy', text: 'Second' } }, { replace: true })).rejects.toThrow('EBUSY')
   expect(home.text('.kbridge/skills/tidy/SKILL.md')).toContain('First')
@@ -149,6 +172,99 @@ it('takes what is off out of the upload and the list of a person, and gives it b
   await operations.disable('skill/tidy')
   expect((await operations.remove('skill/tidy')).item).toBeNull()
   expect((await operations.install({ skill: { name: 'tidy', text: 'New' } })).item).toMatchObject({ enabled: true })
+})
+
+/** What a client sends: these files under a folder of this name. */
+async function send(name: string, files: Record<string, string>) {
+  const id = await received.request({ op: 'begin', name })
+  await received.request({ op: 'write', id, items: Object.entries(files).map(([file, text]) => ({ path: file.split('/'), data: Buffer.from(text).toString('base64') })) })
+  return { folder: id }
+}
+const left = () => fs.readdirSync(home.at('.kbridge/.received'))
+
+it('installs a skill with everything in its folder, named by itself', async () => {
+  const files = { 'tidy-main/SKILL.md': '---\nname: Tidy\ndescription: Cleans\n---\n', 'tidy-main/scripts/run.sh': '#!/bin/sh\n', 'tidy-main/notes.md': 'n' }
+  const change = await operations.install(await send('tidy-main', files))
+  expect(change).toMatchObject({ item: { id: 'skill/tidy', enabled: true, description: 'Cleans' }, server: { state: 'accepted' } })
+  expect(fs.readdirSync(home.at('.kbridge/skills/tidy')).sort()).toEqual(['SKILL.md', 'notes.md', 'scripts'])
+  if (process.platform !== 'win32') expect(fs.statSync(home.at('.kbridge/skills/tidy/scripts/run.sh')).mode & 0o777).toBe(0o700)
+
+  home.put('.kbridge/skills/tidy/mine.md', 'mine')
+  await expect(operations.install(await send('tidy', { 'SKILL.md': 'Other' }))).rejects.toMatchObject({ code: 'EXTENSION_EXISTS' })
+  expect(home.text('.kbridge/skills/tidy/mine.md')).toBe('mine')
+  await operations.install(await send('tidy', { 'SKILL.md': 'Other' }), { replace: true })
+  expect(fs.readdirSync(home.at('.kbridge/skills/tidy'))).toEqual(['SKILL.md'])
+  expect(left()).toEqual([])
+})
+
+it('installs a plugin of a folder as one of no marketplace, and replaces it with its switch', async () => {
+  const plugin = (version: string) => send('lint', { '.claude-plugin/plugin.json': JSON.stringify({ name: 'lint', version }), 'skills/check/SKILL.md': 'Checks' })
+  expect((await operations.install(await plugin('1.0.0'))).item).toMatchObject({ id: 'plugin/lint@local', enabled: true, version: '1.0.0', contents: { skills: 1 } })
+  await operations.disable('plugin/lint@local')
+  await expect(operations.install(await plugin('2.0.0'))).rejects.toMatchObject({ code: 'EXTENSION_EXISTS' })
+  expect((await operations.install(await plugin('2.0.0'), { replace: true })).item).toMatchObject({ enabled: false, version: '2.0.0' })
+  // One without a manifest is known by its folder.
+  expect((await operations.install(await send('helpers', { 'commands/hi.md': 'Hi' }))).item).toMatchObject({ id: 'plugin/helpers@local', contents: { commands: 1 } })
+  expect(left()).toEqual([])
+})
+
+it('runs a script of a sent plugin with the dependencies that came with it', async () => {
+  await operations.install(await send('lint', {
+    '.claude-plugin/plugin.json': '{"name":"lint"}', 'hooks/run.js': 'process.stdout.write(require("dep"))', 'node_modules/dep/index.js': 'module.exports = "found"',
+  }))
+  const { installPath } = home.json('.kbridge/plugins/installed_plugins.json').plugins['lint@local'][0]
+  expect(execFileSync(process.execPath, [path.join(installPath, 'hooks/run.js')], { encoding: 'utf8' })).toBe('found')
+})
+
+it('refuses a folder that is nothing to install, and keeps none of it', async () => {
+  const refused: Array<[Record<string, string>, string]> = [
+    [{ 'readme.md': 'x' }, 'no plugin and no SKILL.md'],
+    [{ '.claude-plugin/marketplace.json': '{"name":"shop","plugins":[]}' }, 'is a marketplace'],
+    [{ 'SKILL.md': 'x'.repeat(100_001) }, '100 KB at most'],
+    [{ 'SKILL.md': 'x', ...Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`text${i}.md`, 'x'.repeat(1024 * 1024 - 200_000)])) }, 'MB of text at most'],
+    [{ '.claude-plugin/plugin.json': '{' }, ''],
+  ]
+  for (const [files, why] of refused) {
+    const id = await received.request({ op: 'begin', name: 'given' })
+    for (const [file, text] of Object.entries(files)) await received.request({ op: 'write', id, items: [{ path: file.split('/'), data: Buffer.from(text).toString('base64') }] })
+    await expect(operations.install({ folder: id })).rejects.toThrow(why)
+  }
+  await expect(send('given', { '../out/SKILL.md': 'x' })).rejects.toThrow('Invalid folder attachment name')
+  await expect(operations.install({ folder: 'none' })).rejects.toThrow('expired')
+  await expect(received.request({ op: 'finish', id: 'none' })).rejects.toThrow('Install the folder by its id')
+  expect(left()).toEqual([])
+  expect(fs.existsSync(home.at('.kbridge/skills'))).toBe(false)
+  expect((await operations.install({ skill: { name: 'after', text: 'Fine' } })).item).toMatchObject({ enabled: true })
+})
+
+it('keeps an upload that waits for a longer change, also for one that fails', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    for (const [name, ends] of [['first', () => ({ ok: true })], ['second', () => { throw new Error('gone') }]] as const) {
+      let end = () => {}
+      sync.mockImplementationOnce(() => new Promise<void>((resolve) => { end = resolve }).then(ends))
+      const longer = operations.install({ command: { name: `slow-${name}`, text: 'Wait' } }).catch((error: Error) => error.message)
+      await vi.waitFor(() => expect(sync).toHaveBeenCalled())
+      const waiting = operations.install(await send(name, { 'SKILL.md': 'Do' }))
+      vi.advanceTimersByTime(600_000)
+      await new Promise(setImmediate)
+      end()
+      expect((await waiting).item).toMatchObject({ id: `skill/${name}`, enabled: true })
+      if (name === 'second') expect(await longer).toBe('gone')
+      sync.mockClear()
+    }
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(left()).toEqual([])
+})
+
+it('removes what a host that stopped left, once it is a day old', async () => {
+  for (const name of ['old', 'new']) home.put(`.kbridge/.received/${name}/SKILL.md`, 'x')
+  fs.utimesSync(home.at('.kbridge/.received/old'), 0, 0)
+  const id = await received.request({ op: 'begin', name: 'tidy' })
+  await received.request({ op: 'abort', id })
+  expect(left()).toEqual(['new'])
 })
 
 it('answers with why a connector did not start, and replaces it as a whole', async () => {

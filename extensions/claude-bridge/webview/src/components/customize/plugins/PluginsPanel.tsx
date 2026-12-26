@@ -14,10 +14,11 @@ import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
 import { installedInOrder, pluginMatchesSearch } from './plugin-search'
 import styles from './PluginsPanel.module.css'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Tab = 'installed' | 'anthropic' | 'personal'
 
-const errorText = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
 export function PluginsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -66,8 +67,8 @@ export function PluginsPanel(): JSX.Element {
             await loadInstalled(true) // Disk may have partial successes.
           } while (queued && !cancelled && !disposed.current && currentTab.current === 'installed')
         } finally { running = false }
-      })().catch(() => {
-        if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable' })
+      })().catch((error) => {
+        if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable', message: errorText(error) })
       })
     })
     return () => { cancelled = true; off() }
@@ -91,7 +92,7 @@ export function PluginsPanel(): JSX.Element {
       return
     }
     try {
-      const all = await bridge.listMarketplaces()
+      const all = await ownErrors(bridge).listMarketplaces()
       if (!isCurrent(generation)) return
       const filtered = all.filter((m) =>
         activeTab === 'anthropic' ? m.isAnthropicOfficial : !m.isAnthropicOfficial
@@ -122,13 +123,13 @@ export function PluginsPanel(): JSX.Element {
       setLoading(true)
     }
     try {
-      const result = await bridge.listInstalledPlugins()
+      const result = await ownErrors(bridge).listInstalledPlugins()
       if (!isCurrent(generation) || currentTab.current !== 'installed') return
       setInstalledPlugins(result ?? [])
       writePluginsCache('installed', result ?? [])
-    } catch {
+    } catch (error) {
       if (!isCurrent(generation)) return
-      showToast({ type: 'error', title: 'Plugin list unavailable', message: 'Could not refresh the installed plugin list.' })
+      showToast({ type: 'error', title: 'Plugin list unavailable', message: errorText(error) })
     }
     if (!isCurrent(generation)) return
     setLoading(false); setBgRefreshing(false); setLoadProgress(null)
@@ -149,7 +150,7 @@ export function PluginsPanel(): JSX.Element {
       setLoading(true)
     }
     try {
-      const result = await bridge.browseMarketplace(name)
+      const result = await ownErrors(bridge).browseMarketplace(name)
       if (!isCurrent(generation)) return
       setPlugins(result ?? [])
       writePluginsCache(cacheKey, result ?? [])
@@ -208,7 +209,7 @@ export function PluginsPanel(): JSX.Element {
 
   async function handleLocalPlugin(): Promise<void> {
     try {
-      const result = await bridge.installLocalPlugin()
+      const result = await ownErrors(bridge).installLocalPlugin()
       if (result) {
         if (isBrowserHost()) {
           setSearch('')
@@ -265,7 +266,6 @@ export function PluginsPanel(): JSX.Element {
               installPath={p.installPath}
               counts={(p as any).counts}
               dependencies={(p as any).dependencies}
-              isRemoteSource={(p as any).isRemoteSource}
               onRefresh={loadInstalled}
               onOpenAsMarketplace={handleOpenAsMarketplace}
             />
@@ -274,10 +274,7 @@ export function PluginsPanel(): JSX.Element {
       )
     }
   } else if (loadError) {
-    content = <div class={styles.placeholder} role="alert">
-      <p>The marketplace could not be loaded: {loadError}</p>
-      <Button onClick={() => void handleRefresh()}>Retry</Button>
-    </div>
+    content = <PanelError message={loadError} onRetry={() => void handleRefresh()} />
   } else {
     const filtered = plugins.filter((p) => pluginMatchesSearch(p, search))
     if (filtered.length === 0) {
@@ -306,7 +303,6 @@ export function PluginsPanel(): JSX.Element {
               installPath={(p as any).installPath}
               pluginPath={p.pluginPath}
               counts={(p as any).counts}
-              isRemoteSource={(p as any).isRemoteSource}
               isDownloaded={(p as any).isDownloaded}
               cloneFailed={(p as any).cloneFailed}
               cloneError={(p as any).cloneError}

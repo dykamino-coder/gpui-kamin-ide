@@ -56,6 +56,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         requestId, toolName, message,
         requestedSchema: msg.requestedSchema,
         ...(msg.permission ? { permission: msg.permission } : {}),
+        ...(msg.connector ? { connector: msg.connector } : {}),
         ...(typeof msg.askedAt === 'number' ? { askedAt: msg.askedAt } : {}),
       })
       break

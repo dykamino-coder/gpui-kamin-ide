@@ -1,12 +1,10 @@
-//! До активации HTML читается только для установленных и включённых поставщиков.
-use crate::events::ShellEvent;
+//! До активации известны владельцы вью: установленные и включённые поставщики.
 use kamin_sidecar::HostMode;
 use serde_json::Value;
-use smol::channel::Sender;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-pub(super) fn start(mode: &HostMode, data_dir: &Path, cache_dir: &Path, tx: Sender<ShellEvent>) {
+pub(super) fn start(mode: &HostMode, data_dir: &Path, cache_dir: &Path) {
     let builtin = match mode {
         HostMode::Runtime { runtime_dir } => runtime_dir.join("builtin-extensions"),
         HostMode::DevRepo { repo_root } => repo_root.join("builtin-extensions"),
@@ -14,12 +12,10 @@ pub(super) fn start(mode: &HostMode, data_dir: &Path, cache_dir: &Path, tx: Send
     let data_dir = data_dir.to_owned();
     let cache_dir = cache_dir.to_owned();
     std::thread::spawn(move || {
-        let (active, legacy) = owners(&[builtin, data_dir.join("extensions")], &data_dir);
-        if let Some(legacy) = legacy {
-            super::webview_html::claim_legacy_views(&data_dir, &cache_dir, legacy);
-        }
+        let active = owners(&[builtin, data_dir.join("extensions")], &data_dir);
         super::webview_owner::window_views(window_scoped(&active));
-        super::webview_owner::inventory(active, &tx);
+        super::webview_owner::inventory(active);
+        super::webview_html::drop_stored_pages(&data_dir, &cache_dir);
     });
 }
 
@@ -57,11 +53,7 @@ fn window_scoped(active: &Owners) -> HashSet<String> {
     }
     window
 }
-/// Webview ids of a manifest; `None` when its shape is wrong anywhere on the
-/// way, so the inventory stays incomplete and the next start reads it again.
-/// A manifest that is not an object, or a view whose `type` is not a string,
-/// used to look like "no webviews" and pinned the legacy inventory without
-/// them (panel privacy recheck 7, Б4).
+/// Webview ids of a manifest; `None` when its shape is wrong anywhere on the way.
 fn view_ids(manifest: &Value) -> Option<Vec<&str>> {
     let manifest = manifest.as_object()?;
     let Some(contributes) = manifest.get("contributes") else {
@@ -86,19 +78,19 @@ fn view_ids(manifest: &Value) -> Option<Vec<&str>> {
     }
     Some(ids)
 }
-fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
+fn owners(roots: &[PathBuf], data_dir: &Path) -> Owners {
     let stored = match json(&data_dir.join("global-state.json")) {
         Ok(Some(value)) if value.is_object() => value,
         Ok(None) => serde_json::json!({}),
         Err(error) => {
             crate::web::startup_log(format!(
-                "[wv:inventory-untrusted] {error}; cold HTML skipped"
+                "[wv:inventory-untrusted] {error}; views wait for the host"
             ));
             return Default::default();
         }
         _ => {
             crate::web::startup_log(
-                "[wv:inventory-untrusted] invalid state object; cold HTML skipped".to_owned(),
+                "[wv:inventory-untrusted] invalid state object; views wait for the host".to_owned(),
             );
             return Default::default();
         }
@@ -111,7 +103,7 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
     .any(|value| value.is_some_and(|v| !v.is_object()))
     {
         crate::web::startup_log(
-            "[wv:inventory-untrusted] invalid state namespace; cold HTML skipped".to_owned(),
+            "[wv:inventory-untrusted] invalid state namespace; views wait for the host".to_owned(),
         );
         return Default::default();
     }
@@ -126,22 +118,19 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
         }
         _ => {
             crate::web::startup_log(
-                "[wv:inventory-untrusted] invalid disabledExtensions; cold HTML skipped".to_owned(),
+                "[wv:inventory-untrusted] invalid disabledExtensions; views wait for the host"
+                    .to_owned(),
             );
             return Default::default();
         }
     };
     let mut owners = HashMap::new();
     let mut ambiguous = HashSet::new();
-    let mut legacy = HashMap::new();
-    let mut legacy_ambiguous = HashSet::new();
-    let mut complete = true;
     for root in roots {
         let entries = match std::fs::read_dir(root) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
-                complete = false;
                 crate::web::startup_log(format!(
                     "[wv:inventory-read-failed] {}: {e}",
                     root.display()
@@ -153,7 +142,6 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(e) => {
-                    complete = false;
                     crate::web::startup_log(format!("[wv:inventory-read-failed] {e}"));
                     continue;
                 }
@@ -163,7 +151,6 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
                 Ok(Some(manifest)) => manifest,
                 Ok(None) => continue,
                 Err(e) => {
-                    complete = false;
                     crate::web::startup_log(format!("[wv:inventory-read-failed] {e}"));
                     continue;
                 }
@@ -174,7 +161,6 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
                 manifest["name"].as_str().unwrap_or("unnamed")
             );
             let Some(ids) = view_ids(&manifest) else {
-                complete = false;
                 crate::web::startup_log(format!(
                     "[wv:inventory-untrusted] {}: invalid contributes.views",
                     path.display()
@@ -182,19 +168,10 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
                 continue;
             };
             for id in ids {
-                if legacy
-                    .insert(
-                        id.to_owned(),
-                        (extension.clone(), path.to_string_lossy().into_owned()),
-                    )
-                    .is_some()
-                {
-                    legacy_ambiguous.insert(id.to_owned());
-                }
                 if disabled.contains(extension.as_str()) {
                     continue;
                 }
-                // Два установленных поставщика одного id запрещают холодное чтение.
+                // Два установленных поставщика одного id не дают угадать владельца.
                 if owners
                     .insert(
                         id.to_owned(),
@@ -208,8 +185,7 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
         }
     }
     owners.retain(|id, _| !ambiguous.contains(id));
-    legacy.retain(|id, _| !legacy_ambiguous.contains(id));
-    (owners, complete.then_some(legacy))
+    owners
 }
 
 #[cfg(test)]

@@ -45,6 +45,75 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('a turn the person stopped', () => {
+  it('is told as interrupted, whatever the console still shows of it; the next turn is told as finished', () => {
+    const ends: string[] = []
+    const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+    idle.track('', true, true)
+    idle.stopped()
+    idle.track('', false, true) // the server's idle after Ctrl+C
+    idle.track('spinner', true, false) // the console prints on for a moment
+    idle.track('', false, false)
+    confirmOscIdle()
+    expect(ends).toEqual(['interrupted'])
+    idle.track('', true, true)
+    idle.track('', false, true)
+    settleIdle()
+    expect(ends).toEqual(['interrupted', 'completed'])
+  })
+
+  it('a message sent right after the stop is a turn of its own', () => {
+    const ends: string[] = []
+    const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+    idle.track('', true, true)
+    idle.stopped()
+    idle.track('', false, false)
+    idle.track('', true, true) // UserPromptSubmit of the next message
+    idle.track('', false, true)
+    settleIdle()
+    expect(ends).toEqual(['completed'])
+  })
+
+  it('a message that waited for the stop begins its turn with no idle between', () => {
+    for (const rows of [[{ stopped: true, started: true }], [{ stopped: true, started: false }, { stopped: false, started: true }]]) {
+      const ends: string[] = []
+      const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+      idle.track('', true, true)
+      idle.stopped()
+      idle.track('', true, true) // UserPromptSubmit of the message that waited
+      rows.forEach((row) => idle.read(row))
+      idle.track('', false, true)
+      settleIdle()
+      expect(ends).toEqual(['completed'])
+    }
+  })
+
+  it('the tail of the stopped turn is not a new one: its tools end, its own message is written late', () => {
+    const ends: string[] = []
+    const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+    idle.track('', true, true)
+    idle.stopped()
+    idle.read({ stopped: false, started: true }) // the message of this very turn
+    idle.track('', true, true) // PostToolUse
+    idle.read({ stopped: false, started: false }) // the tool's result
+    idle.read({ stopped: true, started: false })
+    idle.track('', true, true) // PostToolUse of another tool
+    idle.track('', false, true)
+    settleIdle()
+    expect(ends).toEqual(['interrupted'])
+  })
+
+  it('a stop with nothing running is not kept for the next turn', () => {
+    const ends: string[] = []
+    const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+    idle.stopped()
+    idle.track('', true, true)
+    idle.track('', false, true)
+    settleIdle()
+    expect(ends).toEqual(['completed'])
+  })
+})
+
 describe('BR-23: одно уведомление о завершении на виток', () => {
   it('мигания OSC внутри витка не дают лишних уведомлений', () => {
     const t = tracker()

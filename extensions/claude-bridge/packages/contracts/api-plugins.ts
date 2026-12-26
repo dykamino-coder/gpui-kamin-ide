@@ -56,8 +56,10 @@ export interface PluginsApi {
     pluginId: string,
     enabled: boolean,
   ): Promise<{ ok: boolean; restartRequired?: boolean; error?: string }>
+  /** `name`: null for the one it gives itself. When that is taken or cannot be a part
+   *  of an id, it rejects with the code `MARKETPLACE_EXISTS` or `MARKETPLACE_NAME`. */
   addMarketplace(
-    name: string,
+    name: string | null,
     gitUrl: string,
     auth?: { username?: string; token?: string } | null,
   ): Promise<MarketplaceInfo>

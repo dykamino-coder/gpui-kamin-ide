@@ -56,6 +56,7 @@
   {"id":"send:theme:set","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"send:toolusage:open","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/bridge-host.ts":1}},
   {"id":"send:vscode:open","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"packages/host/core-ipc.ts","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
+  {"id":"send:workspace:chat-visible","status":"supported-in-browser-host","provider":"presentation","sources":{"webview/src/browser/shell/useChatInView.ts":1,"workspace/src/runtime.ts":1}},
   {"id":"send:workspace:effect-result","status":"supported-in-browser-host","provider":"environment","sources":{"webview/src/browser/browser-effects.ts":2,"workspace/src/browser-environment.ts":1}},
   {"id":"send:workspace:effect-state","status":"supported-in-browser-host","provider":"environment","sources":{"webview/src/browser/browser-effects.ts":1,"workspace/src/browser-environment.ts":1}},
   {"id":"send:workspace:file-panel","status":"supported-in-browser-host","provider":"file-panel-control","sources":{"webview/src/signals/workspace-file-panel.ts":1,"workspace/src/files.ts":1}},

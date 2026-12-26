@@ -72,6 +72,7 @@ export const EVENT = {
   onPluginsBrowseProgress: 'plugins:browse-progress',
   onSourceProgress: 'sources:progress',
   onExtensionsChanged: 'extensions:changed',
+  onExtensionProgress: 'extensions:progress',
   onMarketplaceUpdated: 'marketplaces:updated',
   onMonitorError: 'monitor:error',
   onMonitorOutput: 'monitor:output',

@@ -123,6 +123,7 @@ const TRANSCRIPT = [
   'TODO_STATUSES',
   'TodoItem',
   'TodoStatus',
+  'asked', 'Asked', 'lateAnswerKind', 'planAnswerMessage', 'questionAnswerMessage',
   'QUESTION_CHANNELS',
   'QuestionLedger',
 
@@ -335,7 +336,7 @@ const CHAT_VIEW = [
   'TurnSteps', 'TurnStepsEntry', 'rowBlocks', 'isPromptRow', 'members',
   'stepLabel', 'toolUses', 'workedText', 'contentWithThinkingDuration', 'separateThinkingRows',
   'isCaveatOnlyEntry', 'isSyntheticUserText', 'isToolOnlyAssistantEntry', 'isToolResultEntry', 'isVisibleAttachment',
-  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'assistantHasVisibleContent',
+  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'askedQuestions', 'AskedQuestion', 'assistantHasVisibleContent',
   'compactSummaryText', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
   'TurnEndNotice', 'turnRetry', 'TurnRetry', 'mergeRows', 'MergedRows',
   'RepeatedRow', 'SeenRows', 'answerOf', 'joinAnswer', 'joinAnswers',

@@ -147,8 +147,8 @@ describe('adding a marketplace never clears the place it wants', { timeout: 0 },
 
 it('only an explicit removal deletes a checkout, and never the folder a user registered', async () => {
   await cloned()
-  await cloneMarketplace({ name: 'local', rawInput: at('one') })
-  removeMarketplace('local')
+  await cloneMarketplace({ name: 'folder', rawInput: at('one') })
+  removeMarketplace('folder')
   expect(files(at('one'))['listing.txt']).toBe('first')
   expectKept('first')
   removeMarketplace('sample')

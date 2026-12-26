@@ -3,6 +3,7 @@ import type { PluginContents } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginContentsPreview.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 /** The parent keys this lazy preview by directory so late responses stay with their original card.
  *  With no directory the plugin's files are downloaded first. */
@@ -21,11 +22,11 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
     try {
       let source: string | null = dir
       if (!source) {
-        const download = await bridge.retryPluginSource(name, marketplace)
+        const download = await ownErrors(bridge).retryPluginSource(name, marketplace)
         if (!download.ok) throw new Error(download.error)
-        source = await bridge.getPluginSourcePath(name, marketplace)
+        source = await ownErrors(bridge).getPluginSourcePath(name, marketplace)
       }
-      const result = source ? await bridge.getPluginContents(source) : null
+      const result = source ? await ownErrors(bridge).getPluginContents(source) : null
       if (result) setContents(result)
       else setError('The contents could not be read.')
     } catch (err) {

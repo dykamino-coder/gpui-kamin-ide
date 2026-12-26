@@ -8,6 +8,7 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginCard.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   installPath?: string
@@ -37,7 +38,7 @@ export function PluginCardSubPlugins({
       setSubLoading(true)
       setSubFailure('')
       try {
-        const list = await bridge.browseNestedMarketplace?.(installPath || pluginPath || '')
+        const list = await ownErrors(bridge).browseNestedMarketplace?.(installPath || pluginPath || '')
         setSubPlugins(Array.isArray(list) ? list : [])
       } catch (error) { setSubFailure(error instanceof Error ? error.message : String(error)) }
       setSubLoading(false)
@@ -92,7 +93,6 @@ export function PluginCardSubPlugins({
               installPath={sp.installPath}
               pluginPath={sp.pluginPath}
               counts={sp.counts}
-              isRemoteSource={sp.isRemoteSource}
               onRefresh={handleChildRefresh}
             />
           ))}

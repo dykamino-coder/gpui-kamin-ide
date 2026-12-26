@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'node:crypto'
+import { EXTENSION_LEFT_OUT } from '@kamin/bridge-contracts/component-limits'
+import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { readOwn, writeOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
@@ -8,7 +10,7 @@ import { cacheParent, ownedCache } from './cache-paths'
 import { pluginSwitches, type InstalledRow } from './installed'
 import { pluginStateChanged } from './plugin-state'
 
-const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
+const skip = new Set(EXTENSION_LEFT_OUT)
 
 // Limit in-flight copies and wait for every open file before rollback.
 // Copy linked files as regular files, never descend into linked directories.
@@ -29,7 +31,8 @@ async function copyTree(source: string, destination: string): Promise<void> {
       const from = path.join(dir.source, entry.name)
       const to = path.join(dir.destination, entry.name)
       if (entry.isDirectory()) pending.push({ source: from, destination: to })
-      else if (entry.isFile() || (entry.isSymbolicLink() && (await fs.promises.stat(from)).isFile())) {
+      // Package managers leave links that lead nowhere.
+      else if (entry.isFile() || (entry.isSymbolicLink() && (await fs.promises.stat(from).catch(() => null))?.isFile())) {
         batch.push({ from, to })
         if (batch.length === 16) await flush()
       }
@@ -75,7 +78,7 @@ export class PluginRegistry {
     this.enabled = Object.fromEntries(pluginSwitches())
   }
 
-  async stage(name: string, marketplace: string, version: string, source: string, sourceRevision?: string): Promise<string> {
+  async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository }: Pick<InstalledRow, 'repository'> & { revision?: string } = {}): Promise<string> {
     const parent = cacheParent(name, marketplace)
     const from = await fs.promises.realpath(source)
     if (!(await fs.promises.stat(from)).isDirectory()) throw new Error('Expected a plugin directory')
@@ -88,7 +91,7 @@ export class PluginRegistry {
     const slot = this.pending.push(staging) - 1
     await copyTree(from, staging)
     const dir = path.join(parent, 'cache-' + randomUUID())
-    fs.renameSync(staging, dir)
+    await moveFolder(staging, dir)
     this.pending[slot] = dir
     const now = new Date().toISOString()
     const key = name + '@' + marketplace
@@ -97,6 +100,7 @@ export class PluginRegistry {
       scope: previous?.scope ?? 'user', installPath: dir, version,
       ...(previous?.projectPath ? { projectPath: previous.projectPath } : {}),
       ...(sourceRevision ? { sourceRevision } : {}),
+      ...(repository ? { repository } : {}),
       installedAt: previous?.installedAt || now, lastUpdated: now,
     }]
     this.staged.add(key)

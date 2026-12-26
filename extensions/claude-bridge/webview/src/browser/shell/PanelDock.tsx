@@ -1,12 +1,16 @@
 import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
-import type { Panel, Slot } from '@kamin/bridge-contracts/workspace-shell'
+import type { Panel, ShellState, Slot } from '@kamin/bridge-contracts/workspace-shell'
 import { shellState, updateShell } from './state'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 const titles: Record<Panel, string> = { chat: 'KBridge', console: 'KBridge Console', agents: 'AGENTS' }
 const icons: Record<Panel, string> = { chat: 'fa-comment', console: 'fa-terminal', agents: 'fa-users' }
 const slots: Slot[] = ['main', 'bottom', 'right']
+
+/** Whether the dock covers a panel with another one. `single`: the only panel of a narrow window. */
+export const panelCovered = (state: ShellState, panel: Panel, single?: Panel): boolean =>
+  single ? single !== panel : !slots.some(slot => state.active[slot] === panel)
 
 /** One mounted instance per tool: moving panels never remounts the chat listeners. */
 export function PanelDock({ children, single }: { single?: Panel; children: Record<Panel, ComponentChildren> }) {
@@ -49,7 +53,7 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
     </div>)}
     {(['chat', 'console', 'agents'] as Panel[]).map(panel => {
       const slot = panelSlot(panel)
-      return <section key={panel} aria-label={titles[panel]} class={'ws-panel-content ws-content-' + slot} hidden={single ? single !== panel : state.active[slot] !== panel}>{children[panel]}</section>
+      return <section key={panel} aria-label={titles[panel]} class={'ws-panel-content ws-content-' + slot} hidden={panelCovered(state, panel, single)}>{children[panel]}</section>
     })}
     {hasBottom && <div class="ws-dock-split ws-bottom-split" role="separator" aria-label="Resize console area" aria-orientation="horizontal" tabIndex={0}
       onPointerDown={e => resize(e, 'bottom')} onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); updateShell({ type: 'resize', mainRatio: Math.max(.2, Math.min(.85, state.mainRatio + (e.key === 'ArrowDown' ? .02 : -.02))) }) } }} />}

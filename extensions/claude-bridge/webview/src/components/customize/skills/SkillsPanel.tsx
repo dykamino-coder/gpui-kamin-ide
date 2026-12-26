@@ -12,6 +12,7 @@ import { SkillsList } from './SkillsList'
 import { SkillDetail } from './SkillDetail'
 import { SkillDetailEmpty } from './SkillDetailEmpty'
 import { AddSkillForm } from './AddSkillForm'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type DetailView = { kind: 'add' } | { kind: 'detail'; path: string } | null
 
@@ -24,18 +25,18 @@ export function SkillsPanel(): JSX.Element {
   // `loading` distinguishes the cold-open fetch from a genuinely empty install
   // (the list would otherwise show "No skills found" while still loading).
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const generation = useRef(0)
   async function refresh(): Promise<void> {
     const request = ++generation.current
-    setLoadError(false)
+    setLoadError(null)
     try {
-      const list = await bridge.listSkills()
+      const list = await ownErrors(bridge).listSkills()
       if (request !== generation.current) return
       setSkills(list)
-    } catch {
-      if (request === generation.current) setLoadError(true)
+    } catch (error) {
+      if (request === generation.current) setLoadError(errorText(error))
     } finally {
       if (request === generation.current) setLoading(false)
     }
@@ -66,11 +67,10 @@ export function SkillsPanel(): JSX.Element {
           <ThreeColumnListFooter label="New skill" onClick={() => setView({ kind: 'add' })} />
         }
       >
+        {loadError && <PanelError message={loadError} kept={skills.length > 0} onRetry={() => { setLoading(true); void refresh() }} />}
         {loading && skills.length === 0 ? (
           <ListSkeleton rows={7} />
-        ) : loadError && skills.length === 0 ? (
-          <PanelError message="Could not load skills." onRetry={() => { setLoading(true); void refresh() }} />
-        ) : (
+        ) : (!loadError || skills.length > 0) && (
           <SkillsList
             skills={skills}
             filter={filter}

@@ -3,7 +3,10 @@ import * as kaminide from 'kaminide'
 interface Indicators {
   bridgeStatus?: string
   bridgeWorking?: boolean
+  /** A card of the chat waits for the person, who does not see it. */
+  bridgeAsks?: boolean
 }
+const KEYS = ['bridgeStatus', 'bridgeWorking', 'bridgeAsks'] as const
 
 interface Row {
   owner: string
@@ -44,6 +47,11 @@ export class SessionIndicators {
       this.patch(tabId, row).bridgeWorking = working
   }
 
+  asking(tabId: string, asks: boolean): void {
+    const row = this.row(tabId)
+    if (row && (row.pending?.bridgeAsks ?? row.last.bridgeAsks ?? false) !== asks) this.patch(tabId, row).bridgeAsks = asks
+  }
+
   private patch(tabId: string, row: Row): Indicators {
     if (row.pending) return row.pending
     const patch: Indicators = {}
@@ -51,14 +59,12 @@ export class SessionIndicators {
     queueMicrotask(() => {
       if (this.rows.get(tabId) !== row || this.owners.get(tabId) !== row.owner) return
       row.pending = undefined
-      if (patch.bridgeStatus === row.last.bridgeStatus) delete patch.bridgeStatus
-      if (patch.bridgeWorking === row.last.bridgeWorking) delete patch.bridgeWorking
+      for (const key of KEYS) if (patch[key] === row.last[key]) delete patch[key]
       if (!Object.keys(patch).length) return
       Object.assign(row.last, patch)
       void kaminide.sessions.updateSession(row.owner, { metadata: { ...patch } }).catch(error => {
         // Permit a repeated event to retry a failed write.
-        if (row.last.bridgeStatus === patch.bridgeStatus) delete row.last.bridgeStatus
-        if (row.last.bridgeWorking === patch.bridgeWorking) delete row.last.bridgeWorking
+        for (const key of KEYS) if (row.last[key] === patch[key]) delete row.last[key]
         console.warn('[sessions] Could not update session indicators', error)
       })
     })
@@ -70,10 +76,10 @@ export class SessionIndicators {
     this.rows.delete(tabId)
     // onTabClosing runs before disconnect, so the final status event will
     // have no owner. A conversation reassigned to another tab stays live.
-    if (!closed || !row || (row.last.bridgeStatus === 'disconnected' && !row.last.bridgeWorking)) return
+    if (!closed || !row || (row.last.bridgeStatus === 'disconnected' && !row.last.bridgeWorking && !row.last.bridgeAsks)) return
     if (!kaminide.sessions.all.some(session => session.id === row.owner)) return
     void kaminide.sessions.updateSession(row.owner, {
-      metadata: { bridgeStatus: 'disconnected', bridgeWorking: false },
+      metadata: { bridgeStatus: 'disconnected', bridgeWorking: false, ...(row.last.bridgeAsks ? { bridgeAsks: false } : {}) },
     }).catch(error => console.warn('[sessions] Could not reset closed session indicators', error))
   }
 

@@ -393,6 +393,9 @@ function agentCards(records: readonly JsonlEntry[]) {
 page draws exactly these. The records of one message become one row, calls in a row one burst,
 rows only the model reads are left out, and the steps of each turn fold into one row that knows
 how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
+A call that ended without a result says why in words for the person (`ToolResult.unfinished`).
+A question or a plan answered after its call had ended is `answeredLater`: its answer is a later message,
+so draw no result for it.
 
 ```ts
 import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'
@@ -506,7 +509,10 @@ The `transcript` entry provides `lineEngine` and `historyModel` for model labels
 to restore unanswered cards when a tab reconnects. `LeftQuestions` of the `host`
 entry keeps, in a store of yours, the questions and plans of chats whose tab closed: `leave` them
 with the tab, show those of `of(chat)` in its next tab, and pass every page event
-to `observe`, which drops the answered ones.
+to `observe`, which drops the answered ones. A card shown without its call goes on
+`tab.leftCards.hold(requestId, asked(kind, input), withdraw)` (`asked` is of this entry): when the
+person writes something else to the chat, here or in the history that arrives, `withdraw` ends it.
+A `SessionTab` does this for its plans, and sends their approval or refusal as a message.
 
 A transcript reader can pass the stored records and its own `PendingSubmission[]`
 to `pendingSubmissionRows(records, sends)` from the same entry. It returns

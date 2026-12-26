@@ -191,7 +191,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
       <div class={isSpecialized ? 'tool-body tool-body-rich' : 'tool-body'} style={isSpecialized ? 'white-space:normal;padding:0 10px 6px' : undefined}>
         {renderToolBody(shortName, input)}
       </div>
-      {result && (
+      {result && !result.answeredLater && (
         <div class={`tool-result-inline ${resultExpanded ? 'expanded' : ''}`}>
           <div
             class="result-header"

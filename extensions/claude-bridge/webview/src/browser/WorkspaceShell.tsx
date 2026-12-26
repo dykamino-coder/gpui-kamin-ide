@@ -14,7 +14,8 @@ import { sidebarMode, activeCustomizePanel } from '../signals/ui'
 import { resolvedTheme, setTheme } from '../theme/apply-theme'
 import { SessionSidebar } from './shell/SessionSidebar'
 import { SessionTabs } from './shell/SessionTabs'
-import { PanelDock } from './shell/PanelDock'
+import { PanelDock, panelCovered } from './shell/PanelDock'
+import { useChatInView } from './shell/useChatInView'
 import { connectShell, shellError, shellState, updateShell } from './shell/state'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
 import { DraftNotice } from './drafts'
@@ -37,6 +38,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   const setPanel = (next: Panel) => setPanels(all => Object.fromEntries([...tabs.peek().filter(tab => tab.id in all).map(tab => [tab.id, all[tab.id]!] as const), [activeTabId.peek() ?? '', next]]))
   const [section, setSection] = useState<AgentSection>('agents')
   const [drawer, setDrawer] = useState(false)
+  useChatInView(!settings && !(compact && drawer) && !panelCovered(state, 'chat', compact ? panel : undefined))
   const settingsPanels = useSettingsPanels(settings, compact ? drawer : state.sidebarVisible, () => setDrawer(false))
   useEffect(() => {
     const resize = () => { setCompact(screen.matches); setDrawer(false); setMore(false) }

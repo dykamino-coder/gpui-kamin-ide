@@ -11,6 +11,7 @@ import { WidgetActions } from './WidgetActions'
 import { PlanText } from './PlanText'
 import { WidgetButton } from './WidgetButton'
 import { ElicitationPermission } from './ElicitationPermission'
+import { ConnectorForm } from './ConnectorForm'
 import styles from './ElicitationWidget.module.css'
 
 interface ElicitationWidgetProps {
@@ -21,16 +22,40 @@ interface ElicitationWidgetProps {
 }
 
 /** A card the server asks the chat to answer: an engine's permission request,
- *  or a question (AskUserQuestion, a plan review, an MCP elicitation). */
+ *  or a question (AskUserQuestion, a plan review, a connector's form). */
 export function ElicitationWidget({ tabId, request, answered, card }: ElicitationWidgetProps) {
   const permission = request.permission
-  return permission
-    ? <ElicitationPermission tabId={tabId} request={{ ...request, permission }} answered={answered} />
-    : <ElicitationQuestion card={card} tabId={tabId} request={request} answered={answered} />
+  if (permission) return <ElicitationPermission tabId={tabId} request={{ ...request, permission }} answered={answered} />
+  // An older server says with the tool's name alone that a connector asks.
+  if (request.connector || request.toolName === 'elicitation')
+    return <ConnectorQuestion card={card} tabId={tabId} request={request} answered={answered} />
+  return <ElicitationQuestion card={card} tabId={tabId} request={request} answered={answered} />
 }
 
-function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidgetProps) {
+type Answer = (action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>) => void
+
+/** Sent once; the card stays, disabled, until the tab's host confirms it
+ *  (elicitation-resolved). */
+function useAnswer({ tabId, request, answered }: ElicitationWidgetProps): Answer {
   const bridge = useBridge()
+  return (action, content) => {
+    if (answered) return
+    submitQuestion(tabId, 'elicitation', request.requestId, () =>
+      bridge.respondElicitation(request.requestId, action, content, tabId))
+  }
+}
+
+function ConnectorQuestion(props: ElicitationWidgetProps) {
+  const { card, request, answered } = props
+  const answer = useAnswer(props)
+  return <ConnectorForm card={card ?? request} name={request.connector?.name} message={request.connector?.message ?? request.message}
+    schema={request.requestedSchema} answered={answered}
+    onSubmit={content => answer('accept', content)} onCancel={() => answer('dismiss')} />
+}
+
+function ElicitationQuestion(props: ElicitationWidgetProps) {
+  const { tabId, request, answered, card } = props
+  const answer = useAnswer(props)
 
   const isAskUser = request.toolName === 'AskUserQuestion' || !request.toolName
   const isPlan = request.toolName === 'ExitPlanMode'
@@ -43,13 +68,6 @@ function ElicitationQuestion({ tabId, request, answered, card }: ElicitationWidg
   const hasFields = Object.keys(properties ?? {}).length > 0
   const draft = formDraft(card ?? request)
 
-  // Sent once; the card stays, disabled, until the tab's host confirms it
-  // (elicitation-resolved).
-  function answer(action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>) {
-    if (answered) return
-    submitQuestion(tabId, 'elicitation', request.requestId, () =>
-      bridge.respondElicitation(request.requestId, action, content, tabId))
-  }
 
   function handleAccept() {
     const content = schemaAnswer(properties, draft.fieldValues.value)

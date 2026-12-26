@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
-import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
+import { setTurnStepsMode } from '../../signals/turn-steps'
 import { foldTurnSteps, groupChatSegment, joinAnswers, separateThinkingRows } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from './JsonlEntry'
 
@@ -11,7 +11,7 @@ const root = document.createElement('div')
 beforeEach(() => setTurnStepsMode('folded'))
 afterEach(() => {
   act(() => render(null, root))
-  resetTurnStepsState()
+  setTurnStepsMode('folded')
 })
 const text = (value: string): ContentBlock => ({ type: 'text', text: value })
 const tool = (id: string): ContentBlock => ({ type: 'tool_use', id, name: 'Read', input: { file_path: `${id}.ts` } })

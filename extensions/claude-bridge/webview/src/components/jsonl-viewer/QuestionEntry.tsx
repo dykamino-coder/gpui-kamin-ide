@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { ToolResultMap } from '@kamin/bridge-client/chat-view'
+import { askedQuestions, type ToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { AskUserQuestionRender } from './tool-renderers/AskUserQuestionRender'
@@ -14,14 +14,6 @@ export function questionOf(entries: readonly JsonlEntryData[]): ContentBlock | u
   return calls.length === 1 && stripMcpPrefix(calls[0]!.name ?? '') === 'AskUserQuestion' ? calls[0] : undefined
 }
 
-interface Question { question?: unknown }
-
-function questionsOf(input: unknown): Question[] {
-  let questions = (input as { questions?: unknown } | undefined)?.questions
-  // Some CLI calls encode the entire list as JSON.
-  if (typeof questions === 'string') try { questions = JSON.parse(questions) } catch { questions = undefined }
-  return (Array.isArray(questions) ? questions as Question[] : [input as Question]).filter(Boolean)
-}
 function answerText(content: string | ContentBlock[] | undefined): string {
   const text = typeof content === 'string' ? content : (content ?? []).map(block => block.text ?? '').join('\n')
   return text.replace(/^The user answered:\s*/, '').trim()
@@ -38,7 +30,7 @@ export function QuestionEntry({ block, rowKey, timestamp, toolResults }: {
   const [open, setOpen] = useStepExpansion(rowKey)
   const result = block.id ? toolResults?.get(block.id) : undefined
   const answer = answerText(result?.content)
-  const questions = questionsOf(block.input)
+  const questions = askedQuestions(block.input)
   const text = questions.map(item => item.question).filter(item => typeof item === 'string' && item.trim()).join(' · ')
   return (
     <div class={`jsonl-entry jsonl-entry-assistant ${styles.row}`}>
@@ -46,7 +38,7 @@ export function QuestionEntry({ block, rowKey, timestamp, toolResults }: {
         <i class={`fas fa-circle-question ${styles.mark}`} aria-hidden="true" />
         <span class={styles.text}>
           <span class={styles.question}>{text || 'Question'}</span>
-          {result && <span class={result.isError ? styles.unanswered : styles.answer}>{answer || 'No answer'}</span>}
+          {result && !result.answeredLater && <span class={result.isError ? styles.unanswered : styles.answer}>{answer || 'No answer'}</span>}
         </span>
         {timestamp && <JsonlTimestamp timestamp={timestamp} />}
         <i class={`fas fa-chevron-right ${styles.arrow}`} aria-hidden="true" />

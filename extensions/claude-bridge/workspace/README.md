@@ -153,7 +153,7 @@ text. Closing a session removes its draft. Limits are 256 KiB text, 32 attachmen
 visible and preserve the last accepted revision.
 
 The browser shell retains session/project navigation, tabs and pins, and a
-resizable dock for KBridge, Bridge Console and Agents. Dock placement,
+resizable dock for KBridge, KBridge Console and Agents. Dock placement,
 active panels, project expansion and sidebar dimensions live in the host and
 synchronize across pages; validated layout operations persist across restart.
 The owner removed FilePanel and the project explorer from browser scope. The

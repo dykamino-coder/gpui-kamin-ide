@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bridgeStatePath, initBridgeState } from '../bridge-state'
 import { removeMarketplace } from './remove'
 
 const fixture = vi.hoisted(() => ({ home: '' }))
@@ -18,6 +19,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'marketplace-remove-'))
   fixture.home = root
   fs.mkdirSync(own(), { recursive: true })
+  initBridgeState(root)
 })
 afterEach(() => {
   const resolved = path.resolve(root)
@@ -34,10 +36,12 @@ describe('removeMarketplace', () => {
     fs.mkdirSync(installPath, { recursive: true })
     fs.writeFileSync(own('known_marketplaces.json'), JSON.stringify({ local: { source: { source: 'directory', path: folder }, installLocation: folder } }))
     fs.writeFileSync(own('installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo@local': [{ installPath }], 'other@else': [{ installPath: root }] } }))
+    fs.writeFileSync(bridgeStatePath('plugin-hook-approvals.json'), JSON.stringify({ 'demo@local': ['seen'], 'other@else': ['seen'] }))
 
     removeMarketplace('local')
 
     expect(known()).toEqual({})
+    expect(JSON.parse(fs.readFileSync(bridgeStatePath('plugin-hook-approvals.json'), 'utf8'))).toEqual({ 'other@else': ['seen'] })
     expect(fs.existsSync(path.join(folder, '.claude-plugin', 'marketplace.json'))).toBe(true)
     expect(fs.existsSync(installPath)).toBe(false)
     expect(Object.keys(JSON.parse(fs.readFileSync(own('installed_plugins.json'), 'utf8')).plugins)).toEqual(['other@else'])

@@ -4,6 +4,7 @@ import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './ConnectorConsent.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 /** What a server from the project's files would run, and the one way to start it. */
 export function ConnectorConsent({ server }: { server: ExternalMcpServerInfo }): JSX.Element {
@@ -15,7 +16,7 @@ export function ConnectorConsent({ server }: { server: ExternalMcpServerInfo }):
   async function allow(): Promise<void> {
     setStarting(true)
     try {
-      await bridge.toggleMcpServer(server.id, true)
+      await ownErrors(bridge).toggleMcpServer(server.id, true)
     } catch (err) {
       showToast({ type: 'error', title: server.name, message: err instanceof Error ? err.message : String(err) })
     } finally {

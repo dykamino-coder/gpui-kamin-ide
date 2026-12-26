@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 const transport = vi.hoisted(() => ({
-  snd: vi.fn(), inv: vi.fn().mockResolvedValue(''), sub: vi.fn(),
+  snd: vi.fn(), inv: vi.fn().mockResolvedValue(''), invShown: vi.fn().mockResolvedValue(''), sub: vi.fn(),
 }))
 vi.mock('../lib/bridge-transport.js', () => transport)
 vi.mock('./connection.js', () => ({ reconnectNonce: { value: 0 } }))

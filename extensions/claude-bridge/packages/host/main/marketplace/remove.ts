@@ -5,6 +5,7 @@ import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { ownedCache } from '../plugins/cache-paths'
 import { readOwn, writeOwn } from '../own-files'
 import { assertValidName } from '../validators'
+import { forgetApprovals } from '../sync/plugin-hooks'
 
 /** Forgets a marketplace and uninstalls the plugins Bridge installed from it. */
 export function removeMarketplace(name: string): boolean {
@@ -54,6 +55,7 @@ export function removeMarketplace(name: string): boolean {
     if (changed) writeOwn('installedPlugins', data)
     throw error
   }
+  forgetApprovals(Object.keys(rows).filter(id => !(id in keep)))
   for (const dir of candidates) {
     if (!retained.has(identity(path.resolve(dir)))) fs.rmSync(dir, { recursive: true, force: true })
   }

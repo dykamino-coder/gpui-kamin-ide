@@ -11,6 +11,8 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
+  /** The chat waits for the person (a question, a plan, a permission), who does not see it. */
+  asks?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
   /** Saved unified choice: its engine half is what a refused change retries. */

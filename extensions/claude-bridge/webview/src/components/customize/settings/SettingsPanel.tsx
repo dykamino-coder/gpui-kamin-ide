@@ -15,6 +15,8 @@ import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { serverFetch } from '../../../lib/server-fetch'
 import { isBrowserHost } from '../../../lib/webview-api'
 import styles from './SettingsPanel.module.css'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 export function SettingsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -34,14 +36,14 @@ export function SettingsPanel(): JSX.Element {
   const [configuredToken, setConfiguredToken] = useState<string | null>(null)
   // Don't auto-save while the initial getConfig is still populating the form.
   const hydrated = useRef(false)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     let active = true
     hydrated.current = false
-    setLoadFailed(false)
-    bridge.getConfig().then((config) => {
+    setLoadFailed(null)
+    ownErrors(bridge).getConfig().then((config) => {
       if (!active) return
       setServerUrl(config.serverUrl || 'ws://localhost:3456')
       setToken(config.token || '')
@@ -50,7 +52,7 @@ export function SettingsPanel(): JSX.Element {
       setWhisperModel(config.whisperModel || '')
       setWhisperToken(config.whisperToken || '')
       hydrated.current = true
-    }).catch(() => { if (active) setLoadFailed(true) })
+    }).catch((error) => { if (active) setLoadFailed(errorText(error)) })
     return () => { active = false }
   }, [bridge, retry])
 
@@ -69,10 +71,10 @@ export function SettingsPanel(): JSX.Element {
         whisperUrl: whisperUrl || undefined,
         whisperModel: whisperModel || undefined,
         whisperToken: whisperToken || undefined,
-      }).then(() => setConfiguredToken(tok)).catch(() => {
+      }).then(() => setConfiguredToken(tok)).catch((error) => {
         // A delayed save can finish its config read after browser disconnect.
         // Do not replay the mutation; make its unconfirmed outcome visible.
-        showToast({ type: 'error', title: 'Settings', message: 'Settings could not be confirmed. Check the connection and try again.' })
+        showToast({ type: 'error', title: 'Settings', message: `Settings could not be confirmed: ${errorText(error)}` })
       })
       if (!tok) hasToken.value = false
     }, 600)
@@ -83,10 +85,9 @@ export function SettingsPanel(): JSX.Element {
   // sees that the saved token belongs to a known account.
   // RETRY, don't fire-and-forget. This runs on mount, so it can race the
   // ext-host that actually performs the fetch (serverFetch → `bridge:server-fetch`
-  // invoke). A lost/early invoke NEVER settles — `inv()` has no timeout — so the
-  // old single-shot `.catch(() => {})` left `tokenIdResolved` null FOREVER (the
-  // deps below never change again), which silently hides the whole streaming
-  // section behind its "connect with a valid token" placeholder. Meanwhile "Test
+  // invoke). A lost/early invoke settles only at its deadline, minutes later, so a
+  // single try left `tokenIdResolved` null (the deps below never change again) and
+  // hid the streaming section behind its "connect with a valid token" placeholder. Meanwhile "Test
   // Connect" resolves the SAME endpoint fine because it runs on a click, long
   // after everything is up — the exact "badge says Connected but the checkboxes
   // are gone" report. So: bound each attempt with a timeout and retry a few times.
@@ -103,7 +104,7 @@ export function SettingsPanel(): JSX.Element {
           serverFetch(bridge, httpUrl, '/api/dashboard/tokens/resolve', {
             method: 'POST', body: JSON.stringify({ token }),
           }).catch(() => null),
-          sleep(4000).then(() => null), // the invoke may never settle — bound it
+          sleep(4000).then(() => null),
         ])
         if (cancelled) return
         if (res?.ok) {
@@ -153,23 +154,18 @@ export function SettingsPanel(): JSX.Element {
     const httpUrl = serverUrl.replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
     setStreamingSaveBusy(true)
     try {
-      const response = await serverFetch(bridge, httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`, {
+      const response = await serverFetch(ownErrors(bridge), httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`, {
         method: 'PUT',
         body: JSON.stringify(next),
       })
       if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`)
-    } catch {
+    } catch (error) {
       revert()
-      showToast({ type: 'error', title: 'Setting not saved', message: 'Could not reach the server — reverted.' })
+      showToast({ type: 'error', title: 'Setting not saved', message: `It is back as it was: ${errorText(error)}` })
     } finally { setStreamingSaveBusy(false) }
   }
 
-  if (loadFailed) return (
-    <div class={styles.panel} role="alert">
-      Could not load connection settings.
-      <button onClick={() => setRetry(n => n + 1)}>Retry</button>
-    </div>
-  )
+  if (loadFailed) return <div class={styles.panel}><PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} /></div>
   if (configuredToken === null) return <div class={styles.panel} role="status">Loading settings…</div>
   return (
     <div class={styles.panel}>

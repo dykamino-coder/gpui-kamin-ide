@@ -36,6 +36,10 @@ export interface McpServersApi {
       serverName: string
       message?: string
       requestedSchema?: unknown
+      /** The chat whose tool call the connector is answering. */
+      tabId?: string
+      /** Without `tabId`: the chats that call the connector now; any of them may be the one that asks. */
+      calledFrom?: string[]
     }) => void,
   ): () => void
   respondMcpElicitation(requestId: string, payload: unknown): void

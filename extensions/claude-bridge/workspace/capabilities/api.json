@@ -1887,9 +1887,8 @@
   },
   {
     "id": "api:onSavedSessionsChanged",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
+    "status": "supported-in-browser-host",
+    "provider": "shared-host",
     "routes": [
       "event:saved-sessions:changed"
     ],
@@ -3026,6 +3025,17 @@
     }
   },
   {
+    "id": "api:onExtensionProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:extensions:progress"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
     "id": "api:onExtensionsChanged",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -3086,6 +3096,17 @@
     "provider": "routes",
     "routes": [
       "invoke:extensions:remove"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:sendExtensionFolder",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:folder"
     ],
     "sources": {
       "packages/contracts/api-extensions.ts": 1

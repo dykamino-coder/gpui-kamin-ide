@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { neededBy, type SourceFilter } from './source-choice'
+import { ownErrors } from '../../../lib/own-errors'
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -32,7 +33,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     const run = ++runs.current
     setLoading(true)
     try {
-      const next = await bridge.listSource(source)
+      const next = await ownErrors(bridge).listSource(source)
       if (run !== runs.current) return
       const there = new Set(next.items.map(({ key }) => key))
       setList(next)
@@ -51,7 +52,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     setResult(undefined)
     setRefused(undefined)
     try {
-      const done = await bridge.takeFromSource(source, keys)
+      const done = await ownErrors(bridge).takeFromSource(source, keys)
       setResult(done)
       setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
       await load()
@@ -66,7 +67,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
 
   async function leave(key: string): Promise<void> {
     setRefused(undefined)
-    try { await bridge.leaveInSource(source, [key]) } catch (failure) {
+    try { await ownErrors(bridge).leaveInSource(source, [key]) } catch (failure) {
       return setRefused({ key, error: text(failure) })
     }
     setResult(current => current && { ...current, failed: current.failed.filter(one => one.key !== key) })
