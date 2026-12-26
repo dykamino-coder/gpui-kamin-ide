@@ -80,6 +80,22 @@ test('a question survives reload and leaves both pages on answer or cancellation
     await check(request.message, 'hidden')
   })
 
+  // As in the console: Escape cancels the form of a connector, and the turn goes on.
+  for (const place of ['the form', 'the input']) {
+    const message = `Key for ${place}?`, requestId = `escape-${place}`, start = fixture.receivedFrames().length
+    send({ type: 'elicitation:request', requestId, message, toolName: 'elicitation', connector: { name: 'zel', message }, requestedSchema })
+    await check(message)
+    await a.getByPlaceholder('label', { exact: true }).fill('for the connector')
+    if (place === 'the input') await a.locator('#prompt-input').focus()
+    await a.keyboard.press('Escape')
+    const answer = await fixture.wait(frame => frame.type === 'elicitation:response' && frame.requestId === requestId)
+    assert.equal(answer.action, 'dismiss')
+    assert.equal(await a.locator('#prompt-input').inputValue(), '')
+    assert.deepEqual(fixture.receivedFrames().slice(start).map(frame => frame.type).filter(type => /escape|cancel|abort|interrupt|^input$/.test(type)), [])
+    send({ type: 'elicitation:resolved', requestId })
+    await check(message, 'hidden')
+  }
+
   await evidence.prove('retry', async () => {
     const request = { type: 'elicitation:request', requestId: 'retry', message: 'Keep my answer', toolName: 'Fixture', requestedSchema }
     send(request)
@@ -175,7 +191,7 @@ test('a question survives reload and leaves both pages on answer or cancellation
     await fixture.waitForPeer(tabs[0].conversationId)
   })
   assert.deepEqual(fixture.receivedFrames().filter(frame => frame.type === 'elicitation:response').map(f => f.requestId),
-    ['first', 'retry'])
+    ['first', 'escape-the form', 'escape-the input', 'retry'])
   await writeFixture(t, browser, 'elicitation', { kind: 'partial-elicitation', checks: evidence.finish() })
 })
 
