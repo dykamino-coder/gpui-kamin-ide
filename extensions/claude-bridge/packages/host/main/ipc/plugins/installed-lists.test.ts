@@ -83,7 +83,9 @@ describe.each([
 ])('with a registry that is %s', (_, value) => {
   it('lists nothing as installed', async () => {
     if (value) registry(value)
-    expect(await call('plugins:list-installed')).toEqual([])
+    // A file that cannot be read is no empty list: the page says why.
+    if (_ === 'malformed') await expect(call('plugins:list-installed')).rejects.toThrow('installed_plugins.json could not be read')
+    else expect(await call('plugins:list-installed')).toEqual([])
     const expected = [['lint', false, false], ['other', false, false]]
     expect(state(await call('plugins:browse-marketplace', 'shop'))).toEqual(expected)
     expect(state(await call('plugins:browse-nested-marketplace', market))).toEqual(expected)

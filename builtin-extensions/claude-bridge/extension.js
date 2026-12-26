@@ -2035,7 +2035,7 @@ async function resolvePluginSource(entry, marketplaceName, baseDir) {
     return { dir: null, error, url, ref: source.sha ?? source.ref };
   }
 }
-var import_path8, import_fs5, FETCH_TIMEOUT_MS, text, validName, checkoutDir, head, running;
+var import_path8, import_fs5, FETCH_TIMEOUT_MS, text, shownText, validName, checkoutDir, head, running;
 var init_source = __esm({
   "../packages/host/main/plugins/source.ts"() {
     "use strict";
@@ -2048,6 +2048,7 @@ var init_source = __esm({
     init_git_async();
     FETCH_TIMEOUT_MS = 12e4;
     text = (value2) => typeof value2 === "string" ? value2.trim() : "";
+    shownText = (value2) => typeof value2 === "string" ? value2 : typeof value2 === "number" ? String(value2) : "";
     validName = (name) => typeof name === "string" && !!name && !/[\\/:]/.test(name) && !/^[. ]+$/.test(name);
     checkoutDir = (marketplace, name) => import_path8.default.join(bridgeHome().pluginSources, marketplace, name);
     head = async (dir) => (await runGit(["rev-parse", "HEAD"], { cwd: dir, timeoutMs: 1e4 })).stdout.trim();
@@ -3596,8 +3597,8 @@ function parseMcpTaskNotification(text7) {
 }
 function decode(text7) {
   return text7.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (entity, name) => {
-    const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-    if (name[0] !== "#") return named[name.toLowerCase()] ?? entity;
+    const named2 = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+    if (name[0] !== "#") return named2[name.toLowerCase()] ?? entity;
     const hex = name[1].toLowerCase() === "x";
     const point = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
     return point > 0 && point <= 1114111 && !(point >= 55296 && point <= 57343) ? String.fromCodePoint(point) : entity;
@@ -28518,8 +28519,8 @@ function globQuery(rawPattern, base, platform = process.platform) {
     base = import_node_path70.default.resolve(base, prefix);
     pattern = "/" + segments2.slice(i).join("/");
   }
-  const named = `${base}/${pattern}`.replace(/\\/g, "/");
-  const segments = named.split("/");
+  const named2 = `${base}/${pattern}`.replace(/\\/g, "/");
+  const segments = named2.split("/");
   const skipped = SKIPPED_DIRECTORIES.filter((d) => !segments.includes(d));
   return { base, pattern, skipped };
 }
@@ -66334,7 +66335,6 @@ function parseMcpJson(parsed2, sourcePath, pluginId) {
         config.env = out;
       }
       if (typeof entry.workingDirectory === "string" && entry.workingDirectory.trim()) {
-        ;
         config.workingDirectory = resolveAll(entry.workingDirectory);
       }
     }
@@ -68583,11 +68583,11 @@ function present2(row) {
 // ../packages/host/main/components/agents.ts
 init_frontmatter();
 init_folders();
-function parseAgent(file, source, content, named) {
+function parseAgent(file, source, content, named2) {
   const fields4 = frontmatterFields(content);
   const fileName = import_node_path54.default.basename(file);
   return present2({
-    name: named ?? fields4.text("name") ?? fileName.replace(/\.md$/i, ""),
+    name: named2 ?? fields4.text("name") ?? fileName.replace(/\.md$/i, ""),
     fileName,
     description: fields4.text("description") || fields4.text("when-to-use", "when_to_use") || firstBodyLine(content, ""),
     model: fields4.text("model") ?? null,
@@ -68706,7 +68706,7 @@ async function pluginCommands(root, field2, source) {
     const found = folder ? await commandFiles(at2) : [{ name: import_node_path55.default.basename(at2, ".md"), path: at2 }];
     for (const file of found) if (!files3.has(file.path)) files3.set(file.path, file.name);
   }
-  const named = await rowsOf2(declaredEntries(root, items2), async (entry) => {
+  const named2 = await rowsOf2(declaredEntries(root, items2), async (entry) => {
     const content = await entryText(entry);
     if (content === null) return null;
     const file = entry.source ?? import_node_path55.default.join(root, `${entry.name}.md`);
@@ -68714,7 +68714,7 @@ async function pluginCommands(root, field2, source) {
     const said2 = { description: "description", argumentHint: "argument-hint", shell: "shell", version: "version" };
     return { ...row, item: { ...row.item, ...stated(entry.meta, said2) } };
   });
-  return [...await readCommands([...files3].map(([file, name]) => ({ name, path: file })), source), ...named];
+  return [...await readCommands([...files3].map(([file, name]) => ({ name, path: file })), source), ...named2];
 }
 async function pluginSkills({ name, marketplace, installPath: root }) {
   const manifest = await readEffectivePluginManifest(root, name, marketplace);
@@ -68892,6 +68892,7 @@ function countPluginLspServers(entry, pluginDir, spec) {
 init_installed();
 init_manifest_file();
 init_marketplace_file();
+init_source();
 var requestedNames = (dependencies) => (Array.isArray(dependencies) ? dependencies : []).map((one) => typeof one === "string" ? one : one?.name).filter((name) => typeof name === "string" && name !== "");
 async function installedPlugins() {
   const switches = pluginSwitches();
@@ -68921,10 +68922,10 @@ async function installedPlugins() {
     const entry = entries3[0];
     const installPath = entry?.installPath || "";
     const manifest = installPath ? findPluginManifest(installPath)?.manifest : void 0;
-    let description = manifest?.description || "";
+    let description = shownText(manifest?.description);
     let needs = manifest?.dependencies;
     if (installPath && !description && declared4) {
-      description = declared4.description || "";
+      description = shownText(declared4.description);
       needs ||= declared4.dependencies;
     }
     const isCached = !!installPath && import_fs30.default.existsSync(installPath);
@@ -69386,13 +69387,7 @@ function registerSkillsAgentsIPC(ctx) {
   });
   ipcMain.handle("skills:open", (_event, filePath) => shell.openPath(filePath));
   ipcMain.handle("skills:show-in-folder", (_event, filePath) => shell.showItemInFolder(filePath));
-  ipcMain.handle("skills:read", async (_event, filePath) => {
-    try {
-      return await readCatalogText(filePath);
-    } catch {
-      return null;
-    }
-  });
+  ipcMain.handle("skills:read", (_event, filePath) => readCatalogText(filePath));
 }
 
 // ../packages/host/main/ipc/extensions.ts
@@ -69441,6 +69436,7 @@ function registerExtensionsIPC(context3) {
 
 // ../packages/host/main/ipc/plugins/handlers-content.ts
 init_host_compat();
+init_installed();
 
 // ../packages/host/main/ipc/plugins/content-list.ts
 var import_node_fs50 = __toESM(require("node:fs"), 1);
@@ -69460,11 +69456,11 @@ async function listPluginContents(pluginDir) {
   const { manifest, servers, hooks } = pluginMetadata(pluginDir);
   const files3 = await pluginMarkdown(pluginDir, manifest);
   const [skills2, agents2, commands8] = await Promise.all([items(files3.skills), items(files3.agents), items(files3.commands)]);
-  const named = namedEntries(manifest?.commands).map(([name, entry]) => ({ name, description: oneLine(entry?.description) }));
+  const named2 = namedEntries(manifest?.commands).map(([name, entry]) => ({ name, description: oneLine(entry?.description) }));
   return {
     skills: skills2,
     agents: agents2,
-    commands: [...commands8, ...named].sort(byName),
+    commands: [...commands8, ...named2].sort(byName),
     mcpServers: servers,
     hooks: [...hookGroups(hooks)].flatMap(({ event, matcher, handlers }) => handlers.map((handler2) => ({ event, matcher, ...hookSummary(handler2) })))
   };
@@ -69476,7 +69472,7 @@ function registerContentHandlers() {
     if (typeof pluginDir !== "string" || !pluginDir) return null;
     return listPluginContents(pluginDir);
   });
-  ipcMain.handle("plugins:list-installed", () => installedPlugins().catch(() => []));
+  ipcMain.handle("plugins:list-installed", () => requirePluginList().then(installedPlugins));
 }
 
 // ../packages/host/main/ipc/plugins/handlers-options.ts
@@ -69520,7 +69516,7 @@ function registerOptionsHandlers(reloadRuntime) {
     const schema2 = manifest?.userConfig && typeof manifest.userConfig === "object" ? manifest.userConfig : {};
     const sensitiveKeys = [];
     for (const [k, s] of Object.entries(schema2)) {
-      if (s && typeof s === "object" && s.sensitive === true && !sensitiveKeys.includes(k)) {
+      if (s && typeof s === "object" && "sensitive" in s && s.sensitive === true && !sensitiveKeys.includes(k)) {
         sensitiveKeys.push(k);
       }
     }
@@ -69610,18 +69606,18 @@ init_page_events();
 init_installed();
 init_manifest_file();
 init_marketplace_file();
+var named = (author) => shownText(author && typeof author === "object" && "name" in author ? author.name : author);
 async function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
   const key2 = `${p.name}@${marketplace}`;
   const installPath = installed3[key2]?.[0]?.installPath;
   const isCached = !!installPath && import_fs31.default.existsSync(installPath);
   const source = pluginSource(p, baseDir);
   const pluginDir = presentPluginDir(p, marketplace, baseDir) ?? (isCached ? installPath : "");
-  const named = (author) => author?.name || (typeof author === "string" ? author : "");
   const row = {
     name: p.name,
     marketplace,
-    version: p.version || "",
-    description: p.description || "",
+    version: shownText(p.version),
+    description: shownText(p.description),
     pluginPath: pluginDir,
     isInstalled: !!installed3[key2],
     ...isCached ? { installPath } : {},
@@ -69631,7 +69627,7 @@ async function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
   if (source.kind === "unavailable") {
     return {
       ...row,
-      author: named(p.author) || owner2 || "",
+      author: named(p.author) || owner2,
       keywords: [],
       hasCommands: false,
       counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },
@@ -69652,7 +69648,7 @@ async function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
     ...row,
     keywords,
     counts,
-    author: named(manifest?.author) || named(p.author) || owner2 || "",
+    author: named(manifest?.author) || named(p.author) || owner2,
     hasCommands: !!pluginDir && import_fs31.default.existsSync(import_path34.default.join(pluginDir, "commands")),
     ...pluginDir ? {} : { isDownloaded: false }
   };
@@ -69676,7 +69672,7 @@ function registerBrowseHandlers() {
             for (const [index, p] of plugins.entries()) {
               if (index % 16 === 0) progress(index, p.name);
               await (0, import_promises17.setImmediate)();
-              results.push(await declaredPluginRow(p, marketplaceName, baseDir, mktData.owner?.name, installedPluginsMap));
+              results.push(await declaredPluginRow(p, marketplaceName, baseDir, named(mktData.owner), installedPluginsMap));
             }
             progress(total2, null);
             return results;
@@ -69703,10 +69699,10 @@ function registerBrowseHandlers() {
         let author = "";
         let keywords = [];
         if (manifest) {
-          name = manifest.name || pluginDirName;
-          version2 = manifest.version || "";
-          description = manifest.description || "";
-          author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
+          name = shownText(manifest.name) || pluginDirName;
+          version2 = shownText(manifest.version);
+          description = shownText(manifest.description);
+          author = named(manifest.author);
           keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
         }
         const key2 = `${name}@${marketplaceName}`;
@@ -69780,9 +69776,9 @@ function registerBrowseHandlers() {
         }
         results.push({
           name,
-          version: p.version || "",
-          description: p.description || "",
-          author: p.author?.name || (typeof p.author === "string" ? p.author : "") || mktData.owner?.name || "",
+          version: shownText(p.version),
+          description: shownText(p.description),
+          author: named(p.author) || named(mktData.owner),
           marketplace: nestedName,
           keywords: Array.isArray(p.keywords) ? p.keywords : [],
           pluginPath: childDir || "",
@@ -74839,10 +74835,10 @@ function inCache(file) {
   const at2 = all2.lastIndexOf(CACHE);
   return at2 < 0 ? [] : [all2.slice(at2 + CACHE.length)];
 }
-async function settle(copy, named) {
+async function settle(copy, named2) {
   const mark = import_node_path86.default.join(copy, MARK);
   const since = import_node_fs70.default.statSync(mark, { throwIfNoEntry: false })?.mtimeMs;
-  if (named) await import_node_fs70.default.promises.rm(mark, { force: true });
+  if (named2) await import_node_fs70.default.promises.rm(mark, { force: true });
   else if (since === void 0) await import_node_fs70.default.promises.writeFile(mark, "");
   else if (Date.now() - since > KEPT_MS) await import_node_fs70.default.promises.rm(copy, { recursive: true, force: true });
 }
@@ -74851,11 +74847,11 @@ async function removeUnusedCopies() {
   if (!import_node_fs70.default.existsSync(pluginCache)) return;
   if ((readJsonObject(installedPlugins2).version ?? 2) !== 2) return;
   const used = Object.values(installedPluginRows()).flat().flatMap(({ installPath }) => inCache(installPath ?? ""));
-  const named = (copy) => inCache(copy).some((here2) => used.some((file) => file.startsWith(here2) || here2.startsWith(file)));
+  const named2 = (copy) => inCache(copy).some((here2) => used.some((file) => file.startsWith(here2) || here2.startsWith(file)));
   for (const marketplace of await foldersIn2(pluginCache))
     for (const plugin of await foldersIn2(marketplace))
       for (const copy of await foldersIn2(plugin))
-        await settle(copy, named(copy)).catch((error) => console.warn(`[plugins] ${copy} could not be removed`, String(error)));
+        await settle(copy, named2(copy)).catch((error) => console.warn(`[plugins] ${copy} could not be removed`, String(error)));
 }
 
 // ../packages/host/plugin-runtime.ts
@@ -75877,10 +75873,7 @@ async function httpFetch(url, headers, body2, signal, dispatcher) {
     if (cause?.port) parts.push(`port=${cause.port}`);
     if (cause instanceof Error && cause.message && cause.message !== err?.message) parts.push(`cause="${cause.message}"`);
     const detailed = parts.join(" \xB7 ");
-    const wrapped = new Error(`POST ${url} \u2192 ${detailed}`);
-    wrapped.cause = cause ?? err;
-    wrapped.hint = suggestFetchHint(cause, host);
-    throw wrapped;
+    throw Object.assign(new Error(`POST ${url} \u2192 ${detailed}`), { cause: cause ?? err, hint: suggestFetchHint(cause, host) });
   }
 }
 function suggestFetchHint(cause, host) {
@@ -76396,7 +76389,7 @@ async function tryDiscoverOAuthFrom401(ctx, id, res) {
     }
     if (parsed2.protocol !== "http:" && parsed2.protocol !== "https:") return null;
     const asUrl = parsed2.toString().replace(/\/$/, "");
-    const scopes = Array.isArray(prm.scopes_supported) ? prm.scopes_supported : void 0;
+    const scopes = Array.isArray(prm?.scopes_supported) ? prm.scopes_supported : void 0;
     ctx.setDiscoveredOAuthMetadata(id, asUrl, scopes);
     return asUrl;
   } catch {
