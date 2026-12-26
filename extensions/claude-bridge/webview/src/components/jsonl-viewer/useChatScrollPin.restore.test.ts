@@ -129,6 +129,22 @@ it('a chat opened at its end stays there while its rows take their real heights'
   expect(host.scrollTop).toBe(1130)
 })
 
+// The rows at the end are not drawn yet when a click takes the reader there.
+// With them the list gets shorter, and the view moves up right after the wheel
+// that had scrolled up: the page stayed on the empty place above the new rows.
+it('a click that goes to the end is not undone by the wheel before it', () => {
+  const { host, on, render, scrolled } = openChat({ scrollTop: 900 }, 26_000)
+  render([1, 2, 3])
+  on.wheel!({ deltaY: -900 })
+  scrolled(0)
+  window.__scrollChatToBottom!()
+  expect(host.scrollTop).toBe(25_500)
+  host.scrollHeight = 25_600
+  scrolled(host.scrollTop)
+  expect(chatAtBottom.value).toBe(true)
+  expect(host.scrollTop).toBe(25_100)
+})
+
 // Live 1.1.0 and before: the browser keeps the reader's row in place when an
 // older page arrives, so scrollTop grows by the page. Close to the end that
 // counted as the reader's return to it, and the first wheel step was undone.

@@ -224,13 +224,13 @@ export function useChatScrollPin(
     const jumpToEnd = (opts?: { onlyIfPinned?: boolean }) => {
       const el = host()
       if (!el) return
-      if (opts?.onlyIfPinned && !stickRef.current) return
+      if (!opts?.onlyIfPinned) upIntentAt = -Infinity // the click came after the wheel
+      else if (!stickRef.current) return
       motion.cancel()
       el.scrollTop = el.scrollHeight
       pin(true, el)
       prevTopRef.current = el.scrollTop
-      const id = tabRef.current
-      if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
+      if (tabRef.current) rememberScroll(tabRef.current, { scrollTop: el.scrollTop, atBottom: true })
     }
     window.__scrollChatToBottom = jumpToEnd
     return () => {
