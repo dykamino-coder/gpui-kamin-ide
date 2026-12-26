@@ -5,7 +5,7 @@ export const CHATS = Array.from({ length: 10 }, (_, i) => `chat-${i}`)
 export const ROWS = 4000
 
 /** A host with ten long chats. The page makes their rows, so nothing but the page holds them. */
-function hostOfLongChats({ tabs, config, count, answer }) {
+function hostOfLongChats({ tabs, config, count, answer, browser }) {
   const answerOf = answer && new Function(`return (${answer})`)()
   // Four rows a turn: a question, a call, its result, an answer. The first
   // guess of their heights is far from the real ones, which is what moves the view.
@@ -30,7 +30,23 @@ function hostOfLongChats({ tabs, config, count, answer }) {
   window.__again = (tab, wait) => { event('jsonl-status', tab, { status: 'watching', compacted: true, replayComplete: false }); setTimeout(replay, wait, tab) }
   /** The end of a replay in the background: its rows did not come to this page. */
   window.__ended = tab => event('jsonl-status', tab, { status: 'watching', replayComplete: true })
-  window.acquireVsCodeApi = () => ({ getState: () => null, setState() {}, postMessage({ kind, id, generation, channel, args }) {
+  /** The connection of the shown chat came back: the page asks for a snapshot. */
+  window.__reconnected = () => event('bridge:reconnected')
+  let shown = tabs[0].id
+  const snapshot = () => {
+    event('workspace:snapshot-start', tabs, shown)
+    event('jsonl-status', shown, { status: 'watching', replayComplete: false })
+    replay(shown)
+    event('workspace:snapshot-end')
+  }
+  const port = browser ? { onHostMessage(receive) {
+    const heard = message => receive(message.data)
+    addEventListener('message', heard)
+    return () => removeEventListener('message', heard)
+  } } : {}
+  window.acquireVsCodeApi = () => ({ ...port, getState: () => null, setState() {}, postMessage({ kind, id, generation, channel, args }) {
+    if (channel === 'tab:switch') shown = args[0]
+    if (channel === 'workspace:sync') setTimeout(snapshot, 20)
     if (kind === 'invoke') queueMicrotask(() => window.postMessage({ kind: 'invoke-reply', id, generation, ok: true, result: replies[channel] ?? null }, '*'))
     if (channel === 'tab:switch') setTimeout(event, 0, 'tab:switched', args[0])
     if (channel === 'jsonl:request-replay') setTimeout(replay, 20, args[0])
@@ -58,8 +74,8 @@ export function watchFrames() {
   requestAnimationFrame(frame)
 }
 
-/** `answer`: the text of the answer of a turn. */
-export async function openChats(t, { answer } = {}, ...scripts) {
+/** `answer`: the text of the answer of a turn. `browser`: the page of the browser host, which asks for snapshots. */
+export async function openChats(t, { answer, browser: browserHost } = {}, ...scripts) {
   const server = await serveShippedPage()
   t.after(() => new Promise(done => server.close(done)))
   const browser = await chromium.launch()
@@ -68,7 +84,7 @@ export async function openChats(t, { answer } = {}, ...scripts) {
   page.setDefaultTimeout(8000)
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const tabs = CHATS.map(id => ({ id, status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: id, conversationId: `conversation-${id}` }))
-  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString() })
+  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost })
   for (const script of scripts) await page.addInitScript(script)
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const last = id => page.locator(`.chat-panel [data-row-key="${id}-${ROWS - 1}"]`)

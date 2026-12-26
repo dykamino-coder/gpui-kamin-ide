@@ -14,6 +14,8 @@ type Prepare = (tabId: string, rows: Rows, done: () => void) => void
 /** Shows `rows` in place of the held ones. `ended`: these are all of them. */
 type Swap = (rows: Rows, ended: boolean) => void
 interface Replacement {
+  /** The host said something of the new transcript. */
+  answered: boolean
   readonly rows: Rows
   readonly swap: Swap
   readonly timer: ReturnType<typeof setTimeout>
@@ -41,7 +43,7 @@ export function startReplacement(tabId: string, swap: Swap): void {
     replacement.late = true
     showWhatCame(tabId, replacement)
   }, WHOLE_MS)
-  const replacement: Replacement = { rows: [], swap, timer, late: false, ended: false, preparing: false }
+  const replacement: Replacement = { answered: false, rows: [], swap, timer, late: false, ended: false, preparing: false }
   replacements.set(tabId, replacement)
 }
 
@@ -55,11 +57,23 @@ export function heldForReplacement(tabId: string, rows: readonly JsonlEntryData[
 }
 
 /** The replay ended: the next transcript is whole, also when it has no row. */
-export function endReplacement(tabId: string): void {
+function endReplacement(tabId: string): void {
   const replacement = replacements.get(tabId)
   if (!replacement) return
   replacement.ended = true
   show(tabId, replacement)
+}
+
+/** What the host says of the transcript that comes. */
+export function noteReplacementStatus(tabId: string, complete: boolean): void {
+  const replacement = replacements.get(tabId)
+  if (replacement) replacement.answered = true
+  if (complete) endReplacement(tabId)
+}
+
+/** A snapshot is over. One that said nothing of the tab's transcript has none for it. */
+export function endUnanswered(tabId: string): void {
+  if (replacements.get(tabId)?.answered === false) endReplacement(tabId)
 }
 
 export function forgetReplacement(tabId: string): void {

@@ -61,19 +61,23 @@ export function clearJsonlEntries(tabId: string, anew = false): void {
 }
 
 /** Another transcript follows in place of the held one: `show` gets its rows, in
- *  one step with the end of the old ones. A tab without rows has nothing to keep. */
-export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) => void): void {
+ *  one step with the end of the old ones. A tab without rows has nothing to keep.
+ *  `again`: it is the same conversation, whose answer may go on streaming. */
+export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) => void, again = false): void {
   const old = heldRows(tabId)
   if (!old.length) {
     clearJsonlEntries(tabId)
     return show([])
   }
   const answering = new Set(old.flatMap((row) => (isStub(row) ? [row.message?.id] : [])))
+  const from = Date.now()
   oweRefill(tabId)
   startReplacement(tabId, (rows, ended) =>
     batch(() => {
-      // An answer that began meanwhile belongs to the new transcript.
-      const begun = heldRows(tabId).filter((row) => isStub(row) && !answering.has(row.message?.id))
+      // An answer that began meanwhile belongs to the new transcript, and in the
+      // same conversation one that was written meanwhile.
+      const begun = heldRows(tabId).filter((row) => isStub(row) &&
+        (!answering.has(row.message?.id) || (again && (row.__streamStartedAt ?? 0) >= from)))
       clearJsonlEntries(tabId, ended)
       show(rows)
       for (const answer of begun) showStream(tabId, answer)

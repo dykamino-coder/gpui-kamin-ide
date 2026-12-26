@@ -16,7 +16,7 @@ import {
 } from '../../signals/jsonl'
 import { setSegmentIndex, dropSegmentIndex, segmentIndexByTab, type SegmentIndex } from '../../signals/all-segments'
 import { setReplayProgress } from '../../signals/replay-progress'
-import { endReplacement, heldForReplacement } from '../../signals/transcript-replacement'
+import { heldForReplacement, noteReplacementStatus } from '../../signals/transcript-replacement'
 import { touchTab } from '../../signals/jsonl-eviction'
 import { settleSegmentNav } from '../../signals/segment-nav'
 import { projectTabTasks } from '../../signals/jsonl-project'
@@ -60,22 +60,24 @@ export function createReplays() {
 }
 export type Replays = ReturnType<typeof createReplays>
 
+/** Takes rows of a chat into the page's store. */
+export function storeRows(role: ListenerPage['role'], tabId: string, entries: JsonlEntryData[]): void {
+  const rows = role === 'tools' ? projectTabTasks(tabId, entries) : entries
+  appendJsonlEntries(tabId, rows)
+  noteSubmissionRows(tabId, rows)
+}
+
 /** Transcript rows, their replays and segments, and subagents' transcripts. */
 export function listenToTranscript(
   { bridge, role, panel, agentData, lists, history }: ListenerPage,
   { replayCompletions, replayGeneration, dropReplay }: Replays,
 ): () => void {
   let disposed = false
-  const store = (tabId: string, entries: JsonlEntryData[]): void => {
-    const rows = role === 'tools' ? projectTabTasks(tabId, entries) : entries
-    appendJsonlEntries(tabId, rows)
-    noteSubmissionRows(tabId, rows)
-  }
   // Chat renders the transcript. Plan, Todos and Agents observe its projected rows.
   const unsubJsonlEntries = !history ? (() => {}) : bridge.onJsonlEntries((tabId, entries) => timed('chat:ingest', () => {
     if (isClosedTab(tabId)) return
     replayCompletions.get(tabId)?.()
-    if (panel !== 'toolsUsage' && !heldForReplacement(tabId, entries)) store(tabId, entries)
+    if (panel !== 'toolsUsage' && !heldForReplacement(tabId, entries)) storeRows(role, tabId, entries)
     noteCompactionRows(tabId, entries)
     // Счётчики панели Tools: из ПОЛНОГО батча (не среза), записей не хранит —
     // только имя→count с дедупом по id tool_use.
@@ -146,7 +148,7 @@ export function listenToTranscript(
       const index = segmentIndexByTab.peek().get(tabId)
       const show = (rows: JsonlEntryData[]): void => {
         if (segmentIndexByTab.peek().get(tabId) === index) dropSegmentIndex(tabId)
-        if (rows.length) store(tabId, rows)
+        if (rows.length) storeRows(role, tabId, rows)
       }
       if (status.status === 'searching') {
         clearJsonlEntries(tabId, true)
@@ -154,7 +156,7 @@ export function listenToTranscript(
       } else replaceTranscript(tabId, show)
       if (tabId === activeTabId.value) askUntilRefilled(bridge, tabId, () => disposed)
     }
-    if (status.replayComplete) endReplacement(tabId)
+    noteReplacementStatus(tabId, status.replayComplete === true)
   })
 
   // Compact index for the chat strip; agents and lists older than the page's rows.
