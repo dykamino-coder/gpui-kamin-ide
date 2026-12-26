@@ -23,11 +23,13 @@ pub mod vertical_flow_margins;
 /// (`paint::apply` `layout_display`). An anonymous box inherits the flow of
 /// the box it continues (CSS 2.1 §9.2.1.1): `flow` is that box's block flow
 /// (`flow_axes`), given to layout like every element box's, so the block
-/// axis of a vertical flow is known there too.
+/// axis of a vertical flow is known there too. It is never the containing
+/// block of an absolutely positioned box: an element is (section 10.1).
 pub(crate) fn anonymous_block(mut d: gpui::Div, flow: [bool; 3]) -> gpui::Div {
     let style = gpui::Styled::style(&mut d);
     style.block_container = Some(true);
     style.block_flow = Some(flow);
+    style.position = Some(gpui::Position::Static);
     d
 }
 
