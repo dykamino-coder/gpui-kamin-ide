@@ -86,7 +86,7 @@ function StreamingSwitches({ serverUrl, tokenId }: { serverUrl: string; tokenId:
         disabled={disabled}
         onChange={(enabled) => void save({ enabled })}
         label="Stream responses word-by-word"
-        description={browserHost ? 'Show assistant text as it arrives from the agent in the workspace container.' : 'Show assistant text as it arrives from Anthropic, like in CLI REPL. Bridge runs a per-session local TLS proxy to capture API responses.'}
+        description={browserHost ? 'Show assistant text as it arrives from the agent in the workspace container.' : 'Show the answer as it is written, like in the console.'}
       />
       {streaming.enabled && (
         <div style="margin-left:38px;margin-top:6px">

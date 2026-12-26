@@ -25,7 +25,7 @@ export function OfficialCatalog({ onAdded }: { onAdded: (name: string) => void }
   return (
     <div class={styles.placeholder}>
       The catalogue of Anthropic is not on this computer yet.
-      <p style="color:var(--text-secondary);line-height:1.5">It is downloaded from github.com/{ADDRESS}. Nothing is installed until you choose a plugin.</p>
+      <p style="color:var(--text-secondary);line-height:1.5;margin:var(--space-2) 0 var(--space-4)">It is downloaded from github.com/{ADDRESS}. Nothing is installed until you choose a plugin.</p>
       <Button variant="primary" onClick={() => void add()} disabled={busy}>{busy ? 'Downloading…' : 'Add the catalogue'}</Button>
       {error && <p role="alert" style="color:var(--accent-red);overflow-wrap:anywhere">The catalogue was not added: {error}</p>}
     </div>
