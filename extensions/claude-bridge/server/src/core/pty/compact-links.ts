@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { ownConversationId, projectsDir } from '../conversation/native-paths'
 import { warnLog } from '../logging'
 import { runtimeCounter } from '../utils/runtime-counters'
-import { startedByClear, transcriptFolder } from './transcript-ancestry'
+import { branchedOff, startedByClear, transcriptFolder } from './transcript-ancestry'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
@@ -97,9 +97,10 @@ export function createCompactLinkStore(file: string) {
     }
     return id
   }
-  /** Up to 1.0.197 a chat started by `/clear` was recorded as the successor of
-   *  the chat it left, which then opened as the new one. Such links of this
-   *  chat's chain are dropped before the chain is followed. */
+  /** Up to 1.0.197 a chat started by `/clear`, and up to 1.1.7 one made by
+   *  `/branch`, was recorded as the successor of the chat it left, which then
+   *  opened as the new one. Such links of this chat's chain are dropped before
+   *  the chain is followed. */
   async function loadFor(conversationId: string): Promise<void> {
     await load()
     let id = ownConversationId(conversationId)
@@ -108,7 +109,10 @@ export function createCompactLinkStore(file: string) {
     if (!dir) return
     const fileOf = (name: string) => path.join(dir, `${name}.jsonl`)
     for (let hop = 0, next = links.get(id); hop < 10 && next; hop++, id = next, next = links.get(id)) {
-      if (!(await startedByClear(fileOf(id), fileOf(next)).catch(() => false))) continue
+      const [previous, following] = [fileOf(id), fileOf(next)]
+      const separate = async () =>
+        (await startedByClear(previous, following)) || (await branchedOff(previous, following))
+      if (!(await separate().catch(() => false))) continue
       links.delete(id)
       dirty = true
       void flush()

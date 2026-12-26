@@ -16,9 +16,28 @@ export interface ViewSnapshot {
   boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
 }
 
+/** What the host itself knows of a history it holds no row and no state of. Only
+ *  a chat without a conversation is empty; the history of any other is on the
+ *  server, and its end is the server's to say. Undefined: it is on its way. */
+function unreadHistory(store: ChatHistoryStore, streams: number): JsonlStatus | undefined {
+  const { status } = store.state
+  if (!store.conversationId)
+    return status !== 'authenticated' || store.emptyBeforeFirstTurn(streams) ? { status: 'watching', replayComplete: true } : undefined
+  // This tab is offline on purpose (a restored chat connects when the user acts).
+  // Nothing will arrive by itself, so say so: the viewer shows that state with the
+  // act that loads it, instead of timing out into a Retry that cannot work.
+  // Not a completion: the real replay still comes when the tab connects,
+  // and a completion here would let its history read as live.
+  return status === 'disconnected' ? { status: 'offline', historyOffline: true } : undefined
+}
+
 export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewSnapshot {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
   const streams = this.streams.snapshot()
+  // Rows without a state are of a connection that is gone: they are shown in full.
+  const unsaid = this.cachedJsonlEntries.length
+    ? { status: 'watching' as const, replayComplete: this.state.status !== 'authenticated' }
+    : unreadHistory(this, streams.length) ?? { status: 'watching' as const, replayComplete: false }
   return {
     entries: this.getChatEntries(count),
     streams,
@@ -28,10 +47,7 @@ export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewS
       entries: slot.entries.slice(-count),
     })),
     boundaries: this.lastSegmentIndex,
-    status: this.cachedJsonlStatus ?? {
-      status: 'watching',
-      replayComplete: this.state.status !== 'authenticated' || this.emptyBeforeFirstTurn(streams.length),
-    },
+    status: this.cachedJsonlStatus ?? unsaid,
   }
 }
 
@@ -50,18 +66,8 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
   }
 
   if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-    if (!this.conversationId && (this.state.status !== 'authenticated' ||
-      this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
-      send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
-    } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
-      // The history exists, but only on the server, and this tab is offline
-      // on purpose (a restored chat connects when the user acts). Nothing will
-      // arrive by itself, so say so: the viewer shows that state with the act
-      // that loads it, instead of timing out into a Retry that cannot work.
-      // Not a completion: the real replay still comes when the tab connects,
-      // and a completion here would let its history read as live.
-      send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
-    }
+    const known = unreadHistory(this, this.streams.snapshot().length)
+    if (known && !(known.historyOffline && opts.mirrorPainted)) send('jsonl-status', this.tabId, known)
     // A first turn can stream before any history. Keep Agents intact by
     // replaying only live frames, without a synthetic completion.
     if (this.state.status === 'authenticated') replayStreams()

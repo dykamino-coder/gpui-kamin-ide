@@ -217,9 +217,10 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     partsOf(w).at.filePath = resumed
     const branch = (id: string) => {
       const file = join(dir, `${id}.jsonl`)
+      const copied = JSON.parse(user('0000001b-0000-4000-8000-000000000001', 'history of the resumed chat')) as object
       writeFileSync(
         file,
-        user('0000001b-0000-4000-8000-000000000001', 'history of the resumed chat') +
+        rec({ ...copied, forkedFrom: { sessionId: RESUMED, messageUuid: '0000001b-0000-4000-8000-000000000001' } }) +
           user('0000001b-0000-4000-8000-000000000002', 'said after the branch'),
       )
       return file
@@ -232,9 +233,24 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     await settled()
     expect(ids).toEqual([])
     w.poke({ session_id: own, source: 'fork' })
-    await expect.poll(() => ids, { timeout: 5000 }).toEqual([[own, 'continued']])
+    await expect.poll(() => ids, { timeout: 5000 }).toEqual([[own, 'separate']])
     partsOf(w).succession.discovered(resumed)
     await settled()
-    expect(ids).toEqual([[own, 'continued']])
+    expect(ids).toEqual([[own, 'separate']])
+  })
+
+  // Live, 1.1.7: opening the chat a branch was made of turned into the branch
+  // 57 ms later, before its CLI reported anything.
+  it('stays on the chat a branch was made of when that chat is opened again', async () => {
+    const { dir, resumed, ids, w } = setup()
+    partsOf(w).at.filePath = resumed
+    const branch = join(dir, 'dddddddd-8888-4777-8666-555555555555.jsonl')
+    const uuid = '0000001b-0000-4000-8000-000000000001'
+    const row = { type: 'user', uuid, message: { role: 'user', content: 'history of the resumed chat' } }
+    writeFileSync(branch, rec({ ...row, forkedFrom: { sessionId: RESUMED, messageUuid: uuid } }))
+    w.processStartedAt = () => Date.now() + 60_000
+    partsOf(w).succession.discovered(branch)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(ids).toEqual([])
   })
 })

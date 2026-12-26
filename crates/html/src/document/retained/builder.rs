@@ -70,7 +70,7 @@ impl Builder {
         // The frame's first build lays the whole tree out under the new input.
         if let Some(&(source, ref detail)) = self.relaid.as_ref().filter(|_| !again) {
             let _source = kamin_style::journal::source(source);
-            let n = self.tree;
+            let n = crate::document::count_nodes(&self.nodes) as u64;
             kamin_style::journal::rebuild(
                 kamin_style::journal::Work::Layout,
                 0,

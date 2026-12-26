@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BridgeHost } from './bridge-host'
-
 // The KaminIDE session strip is the one list of chats: a chat opened from the
 // chat view itself (createTab, a resumed saved conversation) gets its session
 // there, and becomes the active one when it is the chat on screen.
-
 const k = vi.hoisted(() => ({
   sessions: [] as any[],
   active: undefined as any,
@@ -14,12 +12,8 @@ const k = vi.hoisted(() => ({
 }))
 vi.mock('kaminide', () => {
   const sessions = {
-    get active() {
-      return k.active
-    },
-    get all() {
-      return k.sessions
-    },
+    get active() { return k.active },
+    get all() { return k.sessions },
     projects: [
       { id: 'none', folderPath: null },
       { id: 'work', folderPath: '/work' },
@@ -71,7 +65,6 @@ import { ipcMain } from '@kaminide/host-compat'
 import { activateSessionForTab } from '@kamin/bridge-host/session-activation'
 import { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
-
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 let bridge: SessionsBridge
 let current: TabManager
@@ -89,7 +82,6 @@ function host() {
 const settle = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
 }
-
 beforeEach(() => {
   k.sessions = [{ id: 'native-a', name: 'A', projectId: 'none', open: true, lastOpened: 1, createdAt: 0, metadata: {} }]
   k.active = k.sessions[0]
@@ -98,7 +90,6 @@ beforeEach(() => {
   vi.mocked(kaminide.sessions.setActiveSession).mockClear()
 })
 afterEach(() => bridge.dispose())
-
 it('coalesces native status broadcasts and gives hooks precedence over spinner noise', async () => {
   const id = host().getActiveTabId()!
   const update = vi.mocked(kaminide.sessions.updateSession)
@@ -115,7 +106,6 @@ it('coalesces native status broadcasts and gives hooks precedence over spinner n
   await settle()
   expect(update).toHaveBeenCalledTimes(1)
 })
-
 it('forgets closed tab indicators, ignores late hooks and publishes to a new owner', async () => {
   const id = host().getActiveTabId()!
   bridgeHooks().onStatus!(id, 'connected')
@@ -133,7 +123,6 @@ it('forgets closed tab indicators, ignores late hooks and publishes to a new own
     metadata: { bridgeWorking: true, bridgeStatus: 'connected' },
   })
 })
-
 it('detaches native listeners and drops queued adoptions on disposal', async () => {
   const previous = bridgeHooks().onSessionTitle
   const tm = host()
@@ -149,7 +138,6 @@ it('detaches native listeners and drops queued adoptions on disposal', async () 
   expect(tm.onTabCreated).toBeNull()
   expect(tm.onTabClosing).toBeNull()
 })
-
 it('clears working state on close even if a pending idle update never ran', async () => {
   const id = host().getActiveTabId()!
   bridgeHooks().onStatus!(id, 'connected')
@@ -161,7 +149,6 @@ it('clears working state on close even if a pending idle update never ran', asyn
   await settle()
   expect(k.active.metadata).toMatchObject({ bridgeWorking: false, bridgeStatus: 'disconnected' })
 })
-
 it('retries an unchanged indicator after a rejected native update', async () => {
   const id = host().getActiveTabId()!
   const update = vi.mocked(kaminide.sessions.updateSession)
@@ -175,7 +162,6 @@ it('retries an unchanged indicator after a rejected native update', async () => 
     expect(k.active.metadata.bridgeStatus).toBe('connected')
   } finally { warn.mockRestore() }
 })
-
 it('a chat created in the chat view gets its KaminIDE session and becomes the active one', async () => {
   const tm = host()
   const a = tm.getActiveTabId()!
@@ -191,17 +177,30 @@ it('a chat created in the chat view gets its KaminIDE session and becomes the ac
   expect(tm.getActiveTabId()).toBe(a)
   expect(tm.size).toBe(2)
 })
-
-it('a session the host activates while it is being created is bound to that chat, not given another', async () => {
+it.each([false, true])('binds only the created session with a crossing selection: %s', async (crossing) => {
   const tm = host()
+  if (crossing) k.sessions.push({ id: 'native-b', name: 'B', projectId: 'none', open: true, lastOpened: 0, createdAt: 0,
+    metadata: { bridge: { conversationId: 'conversation-b' } } })
   k.activateOnCreate = true
+  const create = vi.mocked(kaminide.sessions.createSession)
+  const original = create.getMockImplementation()!
+  create.mockImplementationOnce((opts) => {
+    if (crossing) kaminide.sessions.setActiveSession('native-b')
+    return original(opts)
+  })
   const created = tm.createTab({ ...cfg })
   await settle()
-  expect(tm.size).toBe(2)
   expect(tm.getActiveTabId()).toBe(created)
-  expect(k.sessions).toHaveLength(2)
+  expect(tm.size).toBe(2)
+  if (!crossing) return expect(k.sessions).toHaveLength(2)
+  kaminide.sessions.setActiveSession('native-b')
+  expect(tm.getActiveTabId()).not.toBe(created)
+  expect(tm.getTab(tm.getActiveTabId()!)?.conversationId).toBe('conversation-b')
+  kaminide.sessions.setActiveSession('native-1')
+  expect(tm.size).toBe(3)
+  expect(k.sessions).toHaveLength(3)
+  expect(tm.getActiveTabId()).toBe(created)
 })
-
 it('a resumed conversation that a session already shows is bound to that session', async () => {
   k.sessions.push({ id: 'native-b', name: 'B', projectId: 'none', open: true, lastOpened: 0, createdAt: 0,
     metadata: { bridge: { conversationId: 'conversation-b' } } })

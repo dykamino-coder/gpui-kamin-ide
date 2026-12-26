@@ -11,6 +11,7 @@ import type { NsHooks } from "./ns-builders.js"
 import { buildConfiguration } from "./ns-config.js"
 import type { DocumentsApi } from "./ns-documents.js"
 import { Disposable, EventEmitter, noopEvent } from "./shared.js"
+import { applyResources, editFailure } from "./workspace-resources.js"
 
 /** Map the host's string file type to VS Code's `FileType` value (number;
  *  `FileType` is a const-object enum, not a TS type). */
@@ -139,10 +140,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
     },
     saveAll: () => Promise.resolve(true),
     // vscode.workspace.applyEdit(WorkspaceEdit) — really apply each bucket's text
-    // edits (was a silent `true` no-op that dropped every refactor/quick-fix).
-    // File create/delete/rename run first, then per-uri text edits go through the
-    // renderer's Monaco (opening the model if needed — applyEdits no-ops on an
-    // unopened doc). Resolves false if any sub-edit failed, like vscode.
+    // edits in order. Resource and text buckets have no common transaction boundary.
     applyEdit: async (edit: unknown) => {
       const we = edit as {
         entries?: () => [unknown, { range: unknown; newText: string }[]][]
@@ -158,49 +156,21 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
         const e = g?.end ?? s
         return { startLine: s?.line ?? 0, startChar: s?.character ?? 0, endLine: e?.line ?? 0, endChar: e?.character ?? 0 }
       }
-      let ok = true
-      // Опции vscode-семантики (раньше терялись: create обнулял существующий
-      // файл, delete был всегда recursive, rename никогда не overwrite).
-      const o = (op: { options?: NonNullable<typeof we.fileOps>[number]["options"] }) => op.options ?? {}
-      const existsAt = (p: string) => h.workspaceHost.fs.stat(p).then(() => true, () => false)
-      for (const op of we.fileOps ?? []) {
-        const opts = o(op)
-        try {
-          if (op.type === "create") {
-            const p = fsp(op.uri)
-            if (!opts.overwrite && await existsAt(p)) {
-              if (!opts.ignoreIfExists) ok = false
-              continue
-            }
-            const c = opts.contents
-            const data = c instanceof Uint8Array ? c
-              : typeof c?.data === "function" ? await c.data()
-              : new Uint8Array()
-            await h.workspaceHost.fs.writeFile(p, data)
-          } else if (op.type === "delete") {
-            const p = fsp(op.uri)
-            if (!(await existsAt(p))) {
-              if (!opts.ignoreIfNotExists) ok = false
-              continue
-            }
-            await h.workspaceHost.fs.delete(p, opts.recursive ?? false, false)
-          } else if (op.type === "rename") {
-            const to = fsp(op.to)
-            if (!opts.overwrite && await existsAt(to)) {
-              if (!opts.ignoreIfExists) ok = false
-              continue
-            }
-            await h.workspaceHost.fs.rename(fsp(op.from), to, opts.overwrite ?? false)
-          }
-        } catch { ok = false }
-      }
-      for (const [uri, edits] of we.entries()) {
-        const p = fsp(uri)
-        await ed.showDocument(p).catch(() => { /* best-effort open */ })
-        const ops = (edits ?? []).map((e) => ({ range: toRange(e.range), text: e.newText }))
-        if (ops.length > 0 && !(await ed.applyEdits(p, ops))) ok = false
-      }
-      return ok
+      try {
+        const entries = we.entries()
+        if (we.fileOps?.length) {
+          if (entries.length) return false
+          return await applyResources(fsHost, we.fileOps)
+        }
+        for (const [uri, edits] of entries) {
+          if (!edits.length) continue
+          const p = fsp(uri)
+          const ops = edits.map(e => ({ range: toRange(e.range), text: e.newText }))
+          await ed.showDocument(p)
+          if (!(await ed.applyEdits(p, ops))) return false
+        }
+        return true
+      } catch (err) { return editFailure("text", err) }
     },
     openTextDocument: docs.openTextDocument,
     openNotebookDocument: () => Promise.resolve({ uri: undefined }),

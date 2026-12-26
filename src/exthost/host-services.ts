@@ -15,7 +15,7 @@ export type HostFileType = "file" | "dir" | "symlink" | "other"
  *  Disposable so the api layer can re-fire them as real vscode `Event<T>`. */
 export interface SessionsHost {
   /** Current projects + sessions + active id. */
-  list(): SessionsSnapshot
+  list(): SessionsSnapshot | null
   /** The active session, or null. */
   getActive(): KaminSession | null
   /** Fire on any session/project mutation (full snapshot). */
@@ -47,6 +47,7 @@ export interface HostFileStat {
 export interface HostFs {
   stat(absPath: string): Promise<HostFileStat>
   readFile(absPath: string): Promise<Uint8Array>
+  createExclusive?(absPath: string, data: Uint8Array): Promise<void>
   writeFile(absPath: string, data: Uint8Array): Promise<void>
   readDirectory(absPath: string): Promise<[string, HostFileType][]>
   createDirectory(absPath: string): Promise<void>

@@ -14,10 +14,10 @@ import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { claudeImageContext } from './claude-image-context'
 import { portableTurns } from '../conversation/portable-turns'
-import { cutTornTail, type LogItem } from '../conversation/log-read'
+import type { LogItem } from '../conversation/log-read'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { claudeContent } from './claude-content'
-import { checkpointJournal, readJournalCursor } from './claude-journal-cursor'
+import { appendJournal, checkpointJournal, readJournalCursor } from './claude-journal-cursor'
 import { heldNoticesPath, readHeldNotices, splitHeldNotices, writeHeldNotices } from './claude-held-notices'
 
 const ENGINE = 'claude' as const
@@ -166,14 +166,6 @@ function factsIn(items: readonly LogItem[]): Facts {
   return facts
 }
 
-function append(file: string, lines: readonly JsonlEntry[]): void {
-  if (lines.length === 0) return
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  // A write cut by a crash leaves a line without its newline: never glue onto it.
-  cutTornTail(file)
-  fs.appendFileSync(file, lines.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 })
-}
-
 export const claudeContinuation: ConversationContinuation = {
   openWrite: 'restart',
   budget: CLAUDE_DELIVERY_BUDGET,
@@ -201,7 +193,7 @@ export const claudeContinuation: ConversationContinuation = {
       parent: state.parent,
       context: state.context,
     })
-    append(file, lines)
+    await appendJournal(file, lines, state)
     checkpointJournal(file, state, lines)
     writeHeldNotices(file, held)
     return { kind: 'delivered' }
@@ -223,7 +215,7 @@ export const claudeContinuation: ConversationContinuation = {
     })
     if (lines.length === 0) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no turns to write' }
     const file = nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!
-    append(file, lines)
+    await appendJournal(file, lines)
     if (written.length) writeHeldNotices(file, held)
     return { kind: 'seeded', nativeId }
   },

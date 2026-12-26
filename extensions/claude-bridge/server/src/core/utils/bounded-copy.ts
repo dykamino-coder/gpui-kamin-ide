@@ -9,6 +9,15 @@ import fsp from 'node:fs/promises'
 
 const CHUNK = 1024 * 1024
 
+/** A short write advances both offsets. No progress would loop forever. */
+export async function writeFully(to: fsp.FileHandle, bytes: Buffer, at: number): Promise<void> {
+  for (let done = 0; done < bytes.length;) {
+    const { bytesWritten } = await to.write(bytes, done, bytes.length - done, at + done)
+    if (!bytesWritten) throw new Error('File write made no progress')
+    done += bytesWritten
+  }
+}
+
 /** A regular file's copy limit; anything else fails as copyFile would. */
 function sourceLimit(source: string, stat: fs.Stats, limit?: number): number {
   if (!stat.isFile())
@@ -36,10 +45,7 @@ export async function copyBounded(
       while (pos < limit) {
         const { bytesRead } = await from.read(buf, 0, Math.min(buf.length, limit - pos), pos)
         if (bytesRead === 0) break
-        for (let done = 0; done < bytesRead;) {
-          const { bytesWritten } = await to.write(buf, done, bytesRead - done, pos + done)
-          done += bytesWritten
-        }
+        await writeFully(to, buf.subarray(0, bytesRead), pos)
         options.onChunk?.(buf.subarray(0, bytesRead))
         pos += bytesRead
       }
