@@ -11,7 +11,7 @@ import type { NsHooks } from "./ns-builders.js"
 import { buildConfiguration } from "./ns-config.js"
 import type { DocumentsApi } from "./ns-documents.js"
 import { Disposable, EventEmitter, noopEvent } from "./shared.js"
-import { applyResources } from "./workspace-resources.js"
+import { applyResources, editFailure } from "./workspace-resources.js"
 
 /** Map the host's string file type to VS Code's `FileType` value (number;
  *  `FileType` is a const-object enum, not a TS type). */
@@ -170,7 +170,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
           if (!(await ed.applyEdits(p, ops))) return false
         }
         return true
-      } catch { return false }
+      } catch (err) { return editFailure("text", err) }
     },
     openTextDocument: docs.openTextDocument,
     openNotebookDocument: () => Promise.resolve({ uri: undefined }),

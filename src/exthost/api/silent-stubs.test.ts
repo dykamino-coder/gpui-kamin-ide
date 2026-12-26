@@ -93,6 +93,19 @@ describe("workspace.applyEdit (was silent no-op)", () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  it("logs the failed step and error code without the message", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const failure = Object.assign(new Error("private contents"), { code: "EIO" })
+    const fs = { stat: vi.fn().mockRejectedValue(failure) }
+    const hooks = { workspaceHost: wsHost({ fs }) } as unknown as NsHooks
+    const edit = new WorkspaceEdit()
+    edit.deleteFile("file:///example")
+    try {
+      expect(await buildWorkspace(hooks, buildDocuments(hooks)).applyEdit(edit)).toBe(false)
+      expect(log).toHaveBeenCalledWith("WorkspaceEdit delete failed (EIO)")
+    } finally { log.mockRestore() }
+  })
+
   it("resolves false when a sub-edit fails", async () => {
     const hooks = { workspaceHost: wsHost({ editors: { applyEdits: () => Promise.resolve(false), showDocument: () => Promise.resolve() } }) } as unknown as NsHooks
     const ws = buildWorkspace(hooks, buildDocuments(hooks))

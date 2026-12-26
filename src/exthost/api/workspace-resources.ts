@@ -38,30 +38,47 @@ async function planned(fs: HostFs, steps: Step[], path: string): Promise<boolean
   return await exists(fs, path)
 }
 
+export function editFailure(step: string, err: unknown): false {
+  const raw: unknown = (err as NodeJS.ErrnoException | null)?.code
+  const code = typeof raw === "string" ? raw : err instanceof Error ? /^(E[A-Z0-9_]+):/.exec(err.message)?.[1] : undefined
+  const safe = code && /^(E[A-Z0-9_]{2,24}|ROLLBACK_FAILED)$/.test(code) ? code : "FAILED"
+  console.warn(`WorkspaceEdit ${step} failed (${safe})`)
+  return false
+}
+
 export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[]): Promise<boolean> {
+  let step = "preflight"
+  try {
+    return await execute(fs, ops, type => { step = type })
+  } catch (err) { return editFailure(step, err) }
+}
+
+async function execute(fs: HostFs, ops: readonly WorkspaceFileOp[], enter: (type: string) => void): Promise<boolean> {
   const steps: Step[] = []
   for (const op of ops) {
+    enter(["create", "rename", "delete"].includes(op.type) ? op.type : "unsupported")
     const opts = op.options ?? {}
     const path = pathOf(op.type === "rename" ? op.to : op.uri)
     const from = op.type === "rename" ? pathOf(op.from) : undefined
     if (op.type === "delete") {
       if (!(await planned(fs, steps, path))) {
         if (opts.ignoreIfNotExists) continue
-        return false
+        return editFailure("delete", { code: "ENOENT" })
       }
     } else {
       if (!["create", "rename"].includes(op.type)) return false
       if (!opts.overwrite && await planned(fs, steps, path)) {
         if (opts.ignoreIfExists) continue
-        return false
+        return editFailure(op.type, { code: "EEXIST" })
       }
-      if (from && !(await planned(fs, steps, from))) return false
+      if (from && !(await planned(fs, steps, from))) return editFailure("rename", { code: "ENOENT" })
       if (!from && !opts.overwrite && !fs.createExclusive) return false
     }
     steps.push({ op, path, from })
   }
 
   for (const { op, path, from } of steps) {
+    enter(["create", "rename", "delete"].includes(op.type) ? op.type : "unsupported")
     const opts = op.options ?? {}
     if (from) await fs.rename(from, path, opts.overwrite ?? false)
     else if (op.type === "delete") await fs.delete(path, opts.recursive ?? false, false)
