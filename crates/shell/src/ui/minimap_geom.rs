@@ -1,6 +1,4 @@
 //! Геометрия миникарты: метрики строк и прыжок по клику.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use gpui::px;
 use gpui_component::input::EditorState as CodeEditorState;

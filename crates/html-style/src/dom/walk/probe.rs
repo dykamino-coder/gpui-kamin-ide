@@ -47,7 +47,6 @@ pub struct ProbedRest {
     /// kept probe compares them without holding every target's map, which
     /// a page declaring custom properties on every element makes large.
     pub vars: (usize, u64),
-    pub hover: Option<Box<Computed>>,
     pub first_letter: Option<Box<Computed>>,
     pub first_line: Option<Box<Computed>>,
     pub list_item: Option<i64>,
@@ -64,7 +63,6 @@ impl Probed {
             style: p.style.clone(),
             rest: ProbedRest {
                 vars: vars_print(&p.vars),
-                hover: p.hover.clone(),
                 first_letter: p.first_letter.clone(),
                 first_line: p.first_line.clone(),
                 list_item: p.list_item,

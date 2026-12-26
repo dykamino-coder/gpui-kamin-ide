@@ -1,9 +1,11 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { setConfigAndHandleTokenChange } from '../../../lib/tabs-persist'
+import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
+import { showToast } from '../../../signals/toasts'
 import { serverFetch } from '../../../lib/server-fetch'
 import styles from './ConnectButton.module.css'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   serverUrl: string
@@ -36,6 +38,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
   function saveConfig(tok?: string): void {
     const effective = tok || token
     void setConfigAndHandleTokenChange(bridge, { serverUrl, token: effective, whisperUrl: whisperUrl || undefined, whisperModel: whisperModel || undefined, whisperToken: whisperToken || undefined })
+      .catch((error: unknown) => showToast({ type: 'error', title: 'Settings not saved', message: error instanceof Error ? error.message : String(error) }))
   }
 
   async function handleTestConnect(): Promise<void> {
@@ -45,7 +48,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     try {
       // Resolve the token we hold → its {name, createdAt} without listing every
       // user's raw token (the server no longer returns raw values to non-admins).
-      const res = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens/resolve', {
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens/resolve', {
         method: 'POST', body: JSON.stringify({ token }),
       })
       if (res.ok) {
@@ -67,7 +70,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     setCreating(true)
     try {
       // Check for duplicate name
-      const listRes = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens')
+      const listRes = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens')
       if (listRes.ok) {
         const existing = listRes.data as Array<{ name: string }>
         if (existing.some(t => t.name === newTokenName.trim())) {
@@ -75,7 +78,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
           setCreating(false); return
         }
       }
-      const res = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens', {
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens', {
         method: 'POST', body: JSON.stringify({ name: newTokenName.trim() }),
       })
       if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`)
@@ -93,8 +96,8 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     if (!serverUrl || !token) return
     try {
       saveConfig()
-      const cwd = await bridge.getCwd()
-      await bridge.createTab({ serverUrl, token, cwd: cwd || undefined })
+      const cwd = await ownErrors(bridge).getCwd()
+      await ownErrors(bridge).createTab({ serverUrl, token, cwd: cwd || undefined })
       // Keep this settings page open after creating the chat session.
       setTestResult({ ok: true, tokenName: 'Session created — open the Claude chat panel' })
     } catch (err) {
@@ -134,15 +137,15 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
       </div>
 
       {testResult && (
-        <div style={`margin-top:8px;padding:8px 12px;border-radius:var(--radius-sm);font-size:12px;border:1px solid ${testResult.ok ? 'var(--accent-green)' : 'var(--accent-red)'};background:${testResult.ok ? 'var(--bg-tint-green)' : 'var(--bg-tint-orange)'}`}>
+        <div style={`margin-top:8px;padding:8px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);border:1px solid ${testResult.ok ? 'var(--accent-green)' : 'var(--accent-red)'};background:${testResult.ok ? 'var(--bg-tint-green)' : 'var(--bg-tint-orange)'}`}>
           {testResult.ok ? (
             <div style="display:flex;align-items:center;gap:8px">
               <i class="fas fa-circle-check" style="color:var(--accent-green)" />
               <div>
                 <div style="color:var(--accent-green);font-weight:600">Connected</div>
-                <div style="color:var(--text-muted);font-size:11px;margin-top:2px">
+                <div style="color:var(--text-muted);font-size:var(--fs-xs);margin-top:2px">
                   Token: <span style="color:var(--text-primary)">{testResult.tokenName}</span>
-                  {testResult.createdAt && <> · Created: <span style="color:var(--text-primary)">{new Date(testResult.createdAt).toLocaleDateString()}</span></>}
+                  {testResult.createdAt && <> · Created: <span style="color:var(--text-primary)">{new Date(testResult.createdAt).toLocaleDateString('en-US')}</span></>}
                 </div>
               </div>
             </div>
@@ -161,7 +164,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
             <div style="font-size:16px;font-weight:600;color:var(--text-primary);margin-bottom:16px;display:flex;align-items:center;gap:10px">
               <i class="fas fa-key" style="color:var(--accent-green)" /> Create API Token
             </div>
-            <label style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">Token Name</label>
+            <label style="font-size:var(--fs-xs);color:var(--text-muted);display:block;margin-bottom:4px">Token Name</label>
             <input
               type="text"
               value={newTokenName}
@@ -172,8 +175,8 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
               style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
             />
             <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:12px">Cancel</button>
-              <button onClick={handleCreateToken} disabled={creating || !newTokenName.trim()} style="padding:8px 16px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-size:12px;font-weight:600">
+              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm)">Cancel</button>
+              <button onClick={handleCreateToken} disabled={creating || !newTokenName.trim()} style="padding:8px 16px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);font-weight:600">
                 {creating ? 'Creating...' : 'Create'}
               </button>
             </div>

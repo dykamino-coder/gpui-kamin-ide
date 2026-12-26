@@ -93,6 +93,13 @@ mod tests {
         compare_samples("linear-gradient(red, orange)");
     }
 
+    #[test]
+    fn element_filter_reaches_svg_url_samples() {
+        compare_samples(
+            "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%222%22 height=%223%22%3E%3Cpath d=%22M0 0h2v3H0z%22/%3E%3C/svg%3E')",
+        );
+    }
+
     fn compare_samples(raw: &str) {
         let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
         let vcx = doc.values();

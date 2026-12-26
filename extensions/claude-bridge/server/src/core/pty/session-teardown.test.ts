@@ -73,6 +73,50 @@ describe('session teardown window', () => {
     }
   })
 
+  function restarting() {
+    const session = fakeSession('restart')
+    session.isRestarting = true
+    let fire!: (event: { exitCode: number }) => void
+    Object.assign(session.pty, {
+      onExit(handler: typeof fire) {
+        fire = handler
+        return { dispose: vi.fn() }
+      },
+    })
+    return { session, exit: () => fire({ exitCode: 0 }) }
+  }
+
+  it.each(['model_restart', 'effort_restart'] as const)(
+    'finishes %s on actual exit without closing the chat',
+    (reason) => {
+      const { session, exit } = restarting()
+      destroySession(session.id, reason)
+      vi.advanceTimersByTime(445)
+      expect(destroyed).toEqual([])
+      exit()
+      expect(session.state).toBe('exited')
+      expect(destroyed).toEqual([session.id])
+      expect(session.ws?.send).not.toHaveBeenCalled()
+      const replacement = fakeSession(session.id)
+      exit()
+      vi.advanceTimersByTime(5001)
+      expect(sessions.get(session.id)).toBe(replacement)
+      expect(destroyed).toEqual([session.id])
+    },
+  )
+
+  it('does not mistake a stop deadline for a real restart exit', () => {
+    const { session, exit } = restarting()
+    destroySession(session.id, 'effort_restart')
+    vi.advanceTimersByTime(4999)
+    expect(destroyed).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(destroyed).toEqual([session.id])
+    const replacement = fakeSession(session.id)
+    exit()
+    expect(sessions.get(session.id)).toBe(replacement)
+  })
+
   it('keeps the exiting session resolvable for its own SessionEnd relay', () => {
     fakeSession('teardown-open')
     destroySession('teardown-open')
@@ -85,11 +129,13 @@ describe('session teardown window', () => {
     expect(destroyed).toEqual([])
   })
 
-  it('closes the window on the first SessionEnd and ignores a duplicate callback', () => {
+  it('waits for CLI exit after a SessionEnd callback and ignores a duplicate callback', () => {
     fakeSession('teardown-once')
     destroySession('teardown-once')
 
     finalizeSessionTeardown('teardown-once', 'session-end', -1)
+    expect(sessions.has('teardown-once')).toBe(true)
+    finalizeSessionTeardown('teardown-once', 'pty-exit', 0)
     expect(sessions.has('teardown-once')).toBe(false)
     expect(listSession('teardown-once')).toHaveLength(0)
     expect(destroyed).toEqual(['teardown-once'])
@@ -126,7 +172,7 @@ describe('session teardown window', () => {
   it('never lets a predecessor timer tear down a reused session id', () => {
     fakeSession('reused-id')
     destroySession('reused-id')
-    finalizeSessionTeardown('reused-id', 'session-end', -1)
+    finalizeSessionTeardown('reused-id', 'pty-exit', 0)
     destroyed.length = 0
 
     // Same id, new session instance — the old teardown timer is still armed.
@@ -150,7 +196,7 @@ describe('session teardown window', () => {
     expect(isSessionTearingDown('detach-grace')).toBe(true)
     expect(listSession('detach-grace')).toHaveLength(1)
 
-    finalizeSessionTeardown('detach-grace', 'session-end', -1)
+    finalizeSessionTeardown('detach-grace', 'pty-exit', 0)
     expect(sessions.has('detach-grace')).toBe(false)
     expect(destroyed).toEqual(['detach-grace'])
   })

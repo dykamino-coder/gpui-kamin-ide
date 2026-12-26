@@ -427,7 +427,8 @@ struct GradientDescriptor {
 struct GradientStop {
     float4 color;
     float offset;
-    uint3 pad;
+    uint style;
+    uint2 pad;
 };
 StructuredBuffer<GradientDescriptor> analytic_gradients : register(t5);
 StructuredBuffer<GradientStop> analytic_stops : register(t6);
@@ -645,6 +646,30 @@ float quarter_ellipse_sdf(float2 pt, float2 radii) {
 **
 */
 
+// KaminIDE patch: the rounded clip of the `overflow` boxes a primitive lies in,
+// in device pixels (`CornerClip` in scene/corner_clip.rs, same field order);
+// an empty rectangle clips nothing. Radii: top left, top right, bottom right,
+// bottom left. A primitive names it by its node's id in the thread's curve
+// table (`CurveId`, 0: none), which the renderer uploads once per version
+// (`gpui::with_corner_clips`), as a clip node is shared, not copied per draw.
+struct CornerClip {
+    Bounds bounds;
+    float4 radii_x;
+    float4 radii_y;
+};
+
+StructuredBuffer<CornerClip> corner_clips: register(t8);
+
+// KaminIDE patch: vertical corner radii (`CornerEllipse` in scene.rs).
+struct CornerEllipse {
+    float4 radii_y;
+    uint on;
+    uint style;
+    uint sides;
+    uint pad;
+    Hsla side_colors[4];
+};
+
 struct Quad {
     uint order;
     uint border_style;
@@ -654,6 +679,8 @@ struct Quad {
     Hsla border_color;
     Corners corner_radii;
     Edges border_widths;
+    CornerEllipse ellipse;
+    uint corner_clip;
     // KaminIDE patch: преобразование квада. Поле обязано идти последним и
     // совпадать с `Quad` в scene.rs — раскладка структуры не проверяется
     // сборкой, расхождение видно только мусором на экране.
@@ -757,8 +784,178 @@ float2 untransform(float2 position, TransformationMatrix t) {
     return mul(p, inv);
 }
 
+// KaminIDE patch: signed distance (negative inside) of a box to the edge of
+// the corner `r` (horizontal, vertical radius) nearest to the point, the
+// point mirrored into the bottom right quadrant (`corner_to_point` =
+// |center_to_point| - half size). In the corner it is the first-order
+// distance f/|grad f| of the ellipse's implicit function, the formula of the
+// coverage mask these quads replace (`contour_dist` in kamin-html), exact
+// for a circle; elsewhere the distance to the nearer straight side.
+float ellipse_box_sdf(float2 corner_to_point, float2 r) {
+    // `precise`: one rounding per operation in this order on every adapter
+    // (no fused multiply-adds), so GPU and WARP reach the same coverage.
+    precise float2 v = -corner_to_point;
+    if (r.x > 0.0 && r.y > 0.0 && v.x >= 0.0 && v.y >= 0.0 && v.x < r.x && v.y < r.y) {
+        precise float2 u = v / r;
+        precise float2 e = 1.0 - u;
+        precise float dd = sqrt(e.x * e.x + e.y * e.y);
+        precise float2 g = e / r;
+        precise float grad = sqrt(g.x * g.x + g.y * g.y) / max(dd, 1e-6);
+        // Rationalize |e|-1 before dividing by the gradient: subtracting
+        // nearly equal square roots magnifies adapter rounding at the edge.
+        precise float small = min(u.x, u.y);
+        precise float other = 1.0 - max(u.x, u.y);
+        precise float numerator = small * (small - 2.0) + other * other;
+        precise float norm_minus_one = numerator / (dd + 1.0);
+        precise float d = norm_minus_one / max(grad, 1e-6);
+        return d;
+    }
+    return max(corner_to_point.x, corner_to_point.y);
+}
+
+// CSS limits sums of adjacent radii, not each radius to half the box.
+// A large corner's domain can cross both midlines.
+float4 ellipse_corner(float2 p, float2 half_size, float4 rx, float4 ry, out float distance) {
+    float2 sign = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    uint at = p.y < 0.0 ? (p.x < 0.0 ? 0u : 1u) : (p.x < 0.0 ? 3u : 2u);
+    float4 corner = float4(sign, rx[at], ry[at]);
+    distance = max(abs(p.x) - half_size.x, abs(p.y) - half_size.y);
+    [unroll] for (uint i = 0u; i < 4u; ++i) {
+        float2 s = float2(i == 0u || i == 3u ? -1.0 : 1.0, i < 2u ? -1.0 : 1.0);
+        precise float2 v = half_size - p * s;
+        if (all(v >= 0.0) && v.x < rx[i] && v.y < ry[i]) {
+            precise float d = ellipse_box_sdf(p * s - half_size, float2(rx[i], ry[i]));
+            // Opposite corner domains may overlap; the shape is inside all
+            // their curves as well as the straight sides of the box.
+            if (d > distance) {
+                distance = d;
+                corner = float4(s, rx[i], ry[i]);
+            }
+        }
+    }
+    return corner;
+}
+
+float ellipse_rect_sdf(float2 p, float2 half_size, float4 rx, float4 ry) {
+    precise float distance;
+    ellipse_corner(p, half_size, rx, ry, distance);
+    return distance;
+}
+
+// KaminIDE patch: the antialiased coverage of the rounded clip at a device
+// pixel centre, the half-pixel edge every quad has (css-overflow-3
+// §corner-clipping; Blink draws an antialiased `ClipRRectOp`, WebRender
+// evaluates the rounded rect per pixel). 1 without a clip.
+float corner_clip_coverage(uint id, float2 device_position) {
+    if (id == 0u) {
+        return 1.0;
+    }
+    CornerClip clip = corner_clips[id];
+    if (clip.bounds.size.x <= 0.0 || clip.bounds.size.y <= 0.0) {
+        return 1.0;
+    }
+    float2 half_size = clip.bounds.size * 0.5;
+    float2 p = device_position - (clip.bounds.origin + half_size);
+    return saturate(0.5 - ellipse_rect_sdf(p, half_size, clip.radii_x, clip.radii_y));
+}
+
+// KaminIDE patch: the premultiplied source an elliptical quad hands the
+// blender: `colour * alpha` and alpha in 8-bit steps, times the coverage in
+// 8-bit steps, the product rounded to a step in integers. Left as a float
+// product of steps, its fractions of 1/65025 of a code reach a blend that may
+// round a hair apart on two adapters; with steps every sum stays at least
+// 1/255 of a code from a tie (255 is odd), so every adapter writes the same
+// byte.
+float4 blend_source(float4 color, float coverage) {
+    uint4 p = uint4(round(saturate(float4(color.rgb * color.a, color.a)) * 255.0));
+    uint m = uint(round(saturate(coverage) * 255.0));
+    uint4 steps = (p * m + 127u) / 255u;
+    return float4(steps) / 255.0;
+}
+
+// KaminIDE patch: distance to the edge of the quad's box inset by `inset`
+// (left, top, right, bottom), each corner's radii `r` shrunk by the insets of
+// its two sides (css-backgrounds-3 §5.4); far outside when nothing is left.
+float inset_ellipse_sdf(float2 center_to_point, float2 half_size, float4 inset, float4 rx, float4 ry) {
+    precise float2 inner_min = inset.xy - half_size;
+    precise float2 inner_max = half_size - inset.zw;
+    precise float2 inner_half = (inner_max - inner_min) / 2.;
+    if (inner_half.x <= 0.0 || inner_half.y <= 0.0) {
+        return 1.0e6;
+    }
+    precise float2 inner_point = center_to_point - (inner_min + inner_max) / 2.;
+    precise float4 inner_rx = max(rx - inset.xzzx, 0.0);
+    precise float4 inner_ry = max(ry - inset.yyww, 0.0);
+    precise float d = ellipse_rect_sdf(inner_point, inner_half, inner_rx, inner_ry);
+    return d;
+}
+
+// KaminIDE patch: a quad with quarter-ellipse corners (css-backgrounds-3
+// §5.1): `corner_radii` the horizontal radii, `ellipse.radii_y` the vertical
+// ones. The border's inner edge is the box inset by the four border widths
+// with each corner's radii shrunk by the widths of its two sides (§5.4); a
+// solid border lies over the background between the two edges. A double one
+// (`ellipse.style` 1, §4.2) is two such rings: the outer line a third of each
+// width (rounded, as `apply::double_border` does), the inner line as wide.
+float4 quad_fragment_ellipse(Quad quad, float2 local_position, float4 background_color,
+                             float4 border_color) {
+    precise float2 half_size = quad.bounds.size / 2.;
+    precise float2 center_to_point = local_position - quad.bounds.origin - half_size;
+    float4 rx = float4(quad.corner_radii.top_left, quad.corner_radii.top_right,
+                      quad.corner_radii.bottom_right, quad.corner_radii.bottom_left);
+    float4 ry = quad.ellipse.radii_y;
+    precise float outer_sdf;
+    float4 corner = ellipse_corner(center_to_point, half_size, rx, ry, outer_sdf);
+    bool left = corner.x < 0.0;
+    bool top = corner.y < 0.0;
+    float4 color = background_color;
+    float4 edges = float4(quad.border_widths.left, quad.border_widths.top,
+                          quad.border_widths.right, quad.border_widths.bottom);
+    // The border's share of the pixel's coverage: the coverage between its
+    // edges over the box's (Skia draws the ring as the outer shape minus the
+    // inner one). Where a side has no width the edges meet, and the
+    // antialiased pixel there takes no border colour.
+    precise float covered = saturate(0.5 - outer_sdf);
+    if (any(edges != 0.0) && covered > 0.0) {
+        precise float inner = saturate(0.5 - inset_ellipse_sdf(center_to_point, half_size, edges, rx, ry));
+        precise float ring = covered - inner;
+        if (quad.ellipse.style == 1u) {
+            float4 line_width = round(edges / 3.0);
+            precise float outer_line = covered - saturate(0.5 - inset_ellipse_sdf(center_to_point, half_size, line_width, rx, ry));
+            precise float inner_line = saturate(0.5 - inset_ellipse_sdf(center_to_point, half_size, edges - line_width, rx, ry)) - inner;
+            ring = max(outer_line, 0.0) + max(inner_line, 0.0);
+        }
+        if (quad.ellipse.sides != 0u) {
+            // The quadrant's horizontal and vertical sides meet on the line
+            // from the box's corner to the inner edge's corner (Blink
+            // `BoxBorderPainter` clips each side to that miter): the signed
+            // distance to it weighs the two colours.
+            precise float2 from_edge = half_size - center_to_point * corner.xy;
+            // `precise` throughout (the colour conversion included): one
+            // rounding per operation, so GPU and WARP pick the same bytes.
+            float2 width = float2(left ? edges.x : edges.z, top ? edges.y : edges.w);
+            precise float miter = (from_edge.x * width.y - from_edge.y * width.x) / max(sqrt(width.x * width.x + width.y * width.y), 1e-6);
+            precise float4 horizontal = hsla_to_rgba(quad.ellipse.side_colors[top ? 0 : 2]);
+            precise float4 vertical = hsla_to_rgba(quad.ellipse.side_colors[left ? 3 : 1]);
+            precise float4 mixed = lerp(vertical, horizontal, saturate(0.5 + miter));
+            border_color = mixed;
+        }
+        precise float4 blended_border = over(background_color, border_color);
+        precise float4 ringed = lerp(background_color, blended_border, saturate(ring / covered));
+        color = ringed;
+    }
+    // Premultiplied output, drawn with the premultiplied blender
+    // (`draw_quads`): the values the masked group it replaces hands the
+    // blender. Its buffer stores `colour * alpha` and alpha in 8-bit steps,
+    // its mask the coverage in 8-bit steps, and its composite multiplies the
+    // two (`group_source_with`), its product rounded to a step.
+    return blend_source(color, covered);
+}
 float4 quad_fragment_impl(Quad quad, float2 local_position, float4 background_color,
                           float4 input_border_color) {
+    if (quad.ellipse.on != 0) {
+        return quad_fragment_ellipse(quad, local_position, background_color, input_border_color);
+    }
 
     bool unrounded = quad.corner_radii.top_left == 0.0 &&
         quad.corner_radii.top_right == 0.0 &&
@@ -1084,6 +1281,7 @@ struct Shadow {
     Corners element_corner_radii;
     uint inset;
     uint pad; // align to 8 bytes
+    uint corner_clip;
 };
 
 struct ShadowVertexOutput {
@@ -1183,6 +1381,7 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
                              shadow.element_corner_radii);
         alpha *= saturate(own + 0.5);
     }
+    alpha *= corner_clip_coverage(shadow.corner_clip, input.position.xy);
     return input.color * float4(1., 1., 1., alpha);
 }
 
@@ -1199,6 +1398,7 @@ struct PathRasterizationSprite {
     Bounds bounds;
     Bounds color_bounds;
     TransformationMatrix color_transform;
+    uint corner_clip;
 };
 
 StructuredBuffer<PathRasterizationSprite> path_rasterization_sprites: register(t1);
@@ -1245,6 +1445,7 @@ float4 path_rasterization_fragment(PathFragmentInput input): SV_Target {
         float distance = f / length(gradient);
         alpha = saturate(0.5 - distance);
     }
+    alpha *= corner_clip_coverage(sprite.corner_clip, input.position.xy);
 
     GradientColor gradient = prepare_gradient_color(
         background.tag, background.color_space, background.solid, background.colors);
@@ -1268,30 +1469,33 @@ struct PathSprite {
 
 struct PathSpriteVertexOutput {
     float4 position: SV_Position;
-    float2 texture_coords: TEXCOORD0;
 };
 
 StructuredBuffer<PathSprite> path_sprites: register(t1);
+// KaminIDE patch: the batch's 4x multisampled paths, read sample by sample
+// (`path_pass.rs`); no resolved copy of the intermediate exists.
+Texture2DMS<float4, 4> t_path_samples: register(t7);
 
 PathSpriteVertexOutput path_sprite_vertex(uint vertex_id: SV_VertexID, uint sprite_id: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     PathSprite sprite = path_sprites[sprite_id];
 
     // Don't apply content mask because it was already accounted for when rasterizing the path
-    float4 device_position = to_device_position(unit_vertex, sprite.bounds);
-
-    float2 screen_position = sprite.bounds.origin + unit_vertex * sprite.bounds.size;
-    float2 texture_coords = screen_position / global_viewport_size;
-
     PathSpriteVertexOutput output;
-    output.position = device_position;
-    output.texture_coords = texture_coords;
+    output.position = to_device_position(unit_vertex, sprite.bounds);
     return output;
 }
 
+// KaminIDE patch: the resolve of the pixel's samples, in integers: each
+// 8-bit sample once, their sum rounded half up. The same bytes on every
+// adapter and in every frame, whatever part of the intermediate a batch used.
 float4 path_sprite_fragment(PathSpriteVertexOutput input): SV_Target {
-    input.position.xy += global_origin;
-    return t_sprite.Sample(s_sprite, input.texture_coords);
+    int2 texel = int2(input.position.xy);
+    uint4 sum = uint4(0, 0, 0, 0);
+    [unroll] for (int i = 0; i < 4; i++) {
+        sum += uint4(round(t_path_samples.Load(texel, i) * 255.0));
+    }
+    return float4((sum + 2u) / 4u) / 255.0;
 }
 
 /*
@@ -1308,6 +1512,7 @@ struct Underline {
     Hsla color;
     float thickness;
     uint wavy;
+    uint corner_clip;
 };
 
 struct UnderlineVertexOutput {
@@ -1348,6 +1553,7 @@ float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
     const float WAVE_HEIGHT_RATIO = 0.8;
 
     Underline underline = underlines[input.underline_id];
+    float clip = corner_clip_coverage(underline.corner_clip, input.position.xy);
     if (underline.wavy) {
         float half_thickness = underline.thickness * 0.5;
         float2 origin = underline.bounds.origin;
@@ -1371,9 +1577,9 @@ float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
         float distance_from_bottom_border = distance_in_pixels + half_thickness;
         float alpha = saturate(
             0.5 - max(-distance_from_bottom_border, distance_from_top_border));
-        return input.color * float4(1., 1., 1., alpha);
+        return input.color * float4(1., 1., 1., alpha * clip);
     } else {
-        return input.color;
+        return input.color * float4(1., 1., 1., clip);
     }
 }
 
@@ -1390,6 +1596,7 @@ struct MonochromeSprite {
     Bounds content_mask;
     Hsla color;
     AtlasTile tile;
+    uint corner_clip;
     TransformationMatrix transformation;
 };
 
@@ -1440,7 +1647,8 @@ float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Targe
     input.position.xy += global_origin;
     float sample = sprite_texel(input).r;
     float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
-    return float4(input.color.rgb, input.color.a * alpha_corrected);
+    float clip = corner_clip_coverage(mono_sprites[input.sprite_id].corner_clip, input.position.xy);
+    return float4(input.color.rgb, input.color.a * alpha_corrected * clip);
 }
 
 MonochromeSpriteVertexOutput subpixel_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
@@ -1457,7 +1665,8 @@ SubpixelSpriteFragmentOutput subpixel_sprite_fragment(MonochromeSpriteFragmentIn
 
     SubpixelSpriteFragmentOutput output;
     output.foreground = float4(input.color.rgb, 1.0f);
-    output.alpha = float4(input.color.a * alpha_corrected, 1.0f);
+    float clip = corner_clip_coverage(mono_sprites[input.sprite_id].corner_clip, input.position.xy);
+    output.alpha = float4(input.color.a * alpha_corrected * clip, 1.0f);
     return output;
 }
 
@@ -1476,6 +1685,9 @@ struct PolychromeSprite {
     Bounds content_mask;
     Corners corner_radii;
     AtlasTile tile;
+    // KaminIDE patch: cell size of a repeated image (`PolychromeSprite::pattern`); zero: none.
+    float2 pattern;
+    uint corner_clip;
     // KaminIDE patch: см. `Quad::transformation`.
     TransformationMatrix transformation;
 };
@@ -1520,16 +1732,28 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
     // KaminIDE patch: координаты самого спрайта.
     float2 local_position = untransform(input.position.xy, sprite.transformation);
+    // KaminIDE patch: a repeated image reads the cell under the pixel as the
+    // cell's own sprite would (`PolychromeSprite::pattern`). Cells are whole
+    // device pixels laid from the sprite's origin, so their edges are exact.
+    Bounds cell = sprite.bounds;
+    if (sprite.pattern.x > 0.0 && sprite.pattern.y > 0.0) {
+        float2 k = clamp(
+            floor((local_position - sprite.bounds.origin) / sprite.pattern),
+            float2(0.0, 0.0),
+            max(round(sprite.bounds.size / sprite.pattern) - 1.0, float2(0.0, 0.0)));
+        cell.origin = sprite.bounds.origin + k * sprite.pattern;
+        cell.size = sprite.pattern;
+    }
     // KaminIDE patch: the image is read in its tile's own texels (`tile_texel`).
     float4 sample;
     if ((sprite.pad & 1u) != 0u) {
         int2 tile_last = int2(sprite.tile.bounds.size) - 1;
-        float2 source_position = (local_position - sprite.bounds.origin)
-            / sprite.bounds.size * float2(sprite.tile.bounds.size);
+        float2 source_position = (local_position - cell.origin)
+            / cell.size * float2(sprite.tile.bounds.size);
         int2 source_texel = clamp(int2(floor(source_position)), int2(0, 0), tile_last);
         sample = t_sprite.Load(int3(int2(sprite.tile.bounds.origin) + source_texel, 0));
     } else {
-        sample = tile_texel(local_position, sprite.bounds, sprite.tile);
+        sample = tile_texel(local_position, cell, sprite.tile);
     }
     float distance = quad_sdf(local_position, sprite.bounds, sprite.corner_radii);
 
@@ -1538,7 +1762,8 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
         float3 grayscale = dot(color.rgb, GRAYSCALE_FACTORS);
         color = float4(grayscale, sample.a);
     }
-    color.a *= sprite.opacity * saturate(0.5 - distance);
+    color.a *= sprite.opacity * saturate(0.5 - distance)
+        * corner_clip_coverage(sprite.corner_clip, input.position.xy);
     return color;
 }
 
@@ -1783,8 +2008,24 @@ float4 group_source_with(BlurQuad q, float2 p, bool in_loop) {
         src = (h.z > 1e-6 && all(ruv >= 0.0) && all(ruv < 1.0))
             ? group_texel(q, rp)
             : float4(0.0, 0.0, 0.0, 0.0);
+        // KaminIDE patch: a live group (proj[1].w) moves its whole buffer
+        // by a transform that is no texel grid; as a compositor layer it is
+        // filtered: the four texels around rp, weighted (premultiplied).
+        if (q.proj[1].w > 0.5 && h.z > 1e-6) {
+            float2 c = rp - 0.5;
+            float2 w = frac(c);
+            float2 b = floor(c) + 0.5;
+            float4 top = lerp(group_texel(q, b), group_texel(q, b + float2(1.0, 0.0)), w.x);
+            float4 bottom = lerp(group_texel(q, b + float2(0.0, 1.0)), group_texel(q, b + float2(1.0, 1.0)), w.x);
+            src = lerp(top, bottom, w.y);
+        }
     } else {
         src = group_texel(q, p);
+    }
+    // A transparent texel stays transparent under every coverage below. Only
+    // in the loop (no gradient sampling follows a per-pixel branch there).
+    if (in_loop && !any(src)) {
+        return src;
     }
     float distance = quad_sdf(p, q.bounds, q.corner_radii);
     float corner = saturate(0.5 - distance);
@@ -2026,7 +2267,8 @@ float4 clear_fragment(ClearVertexOutput input): SV_Target {
 // KaminIDE patch: a run of group composites in one pass (`group_tiles`).
 //
 // blur_quads[0] is the cover: bounds = the run's rectangle, src_origin = the
-// tile grid's corner, poly_count = tiles per row. Composites are
+// tile grid's corner, poly_count = tiles per row, blend_mode = where the
+// drawn spans start in tile_lists. Composites are
 // blur_quads[1..]. tile_lists holds the first entry of every tile (one more
 // than the tiles, the last is the end), then composite indices, each tile's in
 // document order. Every pixel starts from the backdrop copy and applies the
@@ -2047,10 +2289,17 @@ bool composite_covers(BlurQuad q, float2 c) {
     return all(c >= lo) && all(c < hi) && all(c >= mlo) && all(c <= mhi);
 }
 
-BlurVertexOutput group_tiles_vertex(uint vertex_id: SV_VertexID) {
+// Instance i draws span i of the pass (`group_tiles::bins::spans`): a row of
+// tiles that list a composite, its x, y, width and height at
+// tile_lists[cover.blend_mode + 4i]. Tiles listing nothing are not drawn.
+BlurVertexOutput group_tiles_vertex(uint vertex_id: SV_VertexID, uint span: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    uint at = blur_quads[0].blend_mode + 4u * span;
+    Bounds rect = blur_quads[0].bounds;
+    rect.origin = float2(float(tile_lists[at]), float(tile_lists[at + 1u]));
+    rect.size = float2(float(tile_lists[at + 2u]), float(tile_lists[at + 3u]));
     BlurVertexOutput output;
-    output.position = to_device_position(unit_vertex, blur_quads[0].bounds);
+    output.position = to_device_position(unit_vertex, rect);
     output.uv = unit_vertex;
     output.quad_id = 0u;
     output.clip_distance = float4(1.0, 1.0, 1.0, 1.0);
@@ -2077,6 +2326,17 @@ float4 group_tiles_fragment(BlurFragmentInput input): SV_Target {
     return dst;
 }
 
+// KaminIDE patch: the quad's colour through its rounded clip. Elliptical quads
+// hand the blender premultiplied colour (`blend_source`), the others straight
+// alpha; a quad without a clip keeps its exact bytes.
+float4 quad_clipped(Quad quad, float4 color, float2 device_position) {
+    if (quad.corner_clip == 0u) {
+        return color;
+    }
+    float clip = corner_clip_coverage(quad.corner_clip, device_position);
+    return quad.ellipse.on != 0u ? color * clip : float4(color.rgb, color.a * clip);
+}
+
 // KaminIDE patch: two programs over one quad instance buffer. Plain quads never
 // carry the analytic stop loop or the t5/t6 gradient buffers; the renderer
 // draws runs of analytic-gradient quads with quad_gradient_fragment only.
@@ -2087,7 +2347,8 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     float2 local_position = untransform(input.position.xy, quad.transformation);
     float4 background_color = gradient_color(quad.background, local_position, quad.bounds,
     input.background_solid, input.background_color0, input.background_color1);
-    return quad_fragment_impl(quad, local_position, background_color, input.border_color);
+    return quad_clipped(quad, quad_fragment_impl(quad, local_position, background_color, input.border_color),
+        input.position.xy);
 }
 QuadVertexOutput quad_gradient_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     return quad_vertex(vertex_id, instance_id);
@@ -2098,5 +2359,6 @@ float4 quad_gradient_fragment(QuadFragmentInput input): SV_Target {
     float2 local_position = untransform(input.position.xy, quad.transformation);
     float4 background_color = analytic_gradient(quad.background.stop_count, local_position, quad.bounds);
     background_color.a *= quad.background.solid.a;
-    return quad_fragment_impl(quad, local_position, background_color, input.border_color);
+    return quad_clipped(quad, quad_fragment_impl(quad, local_position, background_color, input.border_color),
+        input.position.xy);
 }

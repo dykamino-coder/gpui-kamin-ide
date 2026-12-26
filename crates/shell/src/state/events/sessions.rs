@@ -4,7 +4,7 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
 use kamin_model::SessionsSnapshot;
@@ -32,7 +32,11 @@ impl RootView {
             }
             ShellEvent::Sessions(value) => {
                 match serde_json::from_value::<SessionsSnapshot>(value) {
-                    Ok(snap) => {
+                    Ok(mut snap) => {
+                        // Снапшот прежнего клика не возвращает к нему, пока
+                        // хост не подтвердил последний (`session_select`).
+                        snap.active_session_id =
+                            self.session_select.reconcile(snap.active_session_id.take());
                         // Сессия поднялась → гасим switching-спиннер чипа
                         if let Some(id) = self.switching_to.as_deref()
                             && snap.sessions.iter().any(|s| s.id == id && s.open)
@@ -55,16 +59,16 @@ impl RootView {
                         // расширение публикует bridgeShowing на активной сессии.
                         // false = свитч принят (гейт открыт); true ПОСЛЕ false =
                         // чат реально показывает новую сессию → шторка гаснет.
-                        // Свежий true отличаем от залежавшегося (сессия могла
-                        // остаться с true с прошлого показа) флагом expect_fresh.
+                        // Свежий true отличаем от залежавшегося флагом expect_fresh.
                         let showing = snap
                             .active_session_id
                             .as_deref()
                             .and_then(|id| snap.sessions.iter().find(|s| s.id == id))
                             .and_then(|s| s.metadata.as_ref())
                             .and_then(|m| m.get("bridgeShowing"))
-                            .and_then(serde_json::Value::as_bool);
-                        match showing {
+                            .and_then(serde_json::Value::as_bool)
+                            .and_then(crate::state::chat_switch_retry::switch_signal);
+                        match showing.filter(|_| snap.active_session_id == self.cover_target) {
                             Some(false) => self.cover_expect_fresh = false,
                             Some(true) if !self.cover_expect_fresh => {
                                 if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
@@ -90,7 +94,6 @@ impl RootView {
                                 session_layout,
                                 Some(self.layout.clone()),
                             );
-                            self.sidebar_visible = self.layout.sidebar_visible;
                             sync_boot_layout = snap.active_session_id.is_some();
                             cx.notify();
                         }
@@ -141,19 +144,8 @@ impl RootView {
                 // срабатывает — активная сессия живёт глобальным layout.json
                 // («как оставил»), поэтому её снапшот не может его откатить.
                 if let Some(prev_id) = prev.filter(|p| *p != id) {
-                    if let Ok(mut snap_v) = serde_json::to_value(&self.layout) {
-                        snap_v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
-                        std::thread::spawn(move || {
-                            if let Some(c) = host_link::client() {
-                                let _ = c.request(
-                                    "kamin:sessions:setState",
-                                    vec![
-                                        serde_json::json!(prev_id),
-                                        serde_json::json!({ "layout": snap_v }),
-                                    ],
-                                );
-                            }
-                        });
+                    if let Ok(snap_v) = serde_json::to_value(&self.layout) {
+                        self.queue_session_layout(prev_id, snap_v);
                     }
                     if let Some(snap) = self
                         .sessions
@@ -161,7 +153,6 @@ impl RootView {
                         .and_then(|s| s.sessions.iter().find(|x| x.id == id))
                         .and_then(|s| s.layout.clone())
                     {
-                        self.sidebar_visible = snap.sidebar_visible;
                         self.layout = snap;
                     } else {
                         // НОВАЯ сессия (снапшота нет): default-пресет, иначе
@@ -172,14 +163,12 @@ impl RootView {
                             .and_then(|p| serde_json::from_value(p.snapshot).ok())
                             .unwrap_or_default();
                         self.layout = fresh;
-                        self.sidebar_visible = self.layout.sidebar_visible;
                     }
                     // Зеркалим ПОЛНЫЙ снапшот в layout.json: частичные патчи
                     // (ширины end_drag, одиночные флаги) поверх лейаута другой
                     // сессии собирали на диске химеру, и перезагрузка
                     // восстанавливала «случайный момент» (дыры №1/№2 аудита).
-                    if let Ok(mut v) = serde_json::to_value(&self.layout) {
-                        v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
+                    if let Ok(v) = serde_json::to_value(&self.layout) {
                         crate::layout_store::save_patch(v);
                     }
                 }
@@ -196,37 +185,48 @@ impl RootView {
                     crate::host_link::t0().elapsed().as_secs_f32()
                 );
                 self.cover_expect_fresh = true;
+                self.reset_cover_retry();
+                self.cover_target = Some(id.clone());
                 self.pending_view_resolve = true;
-                // Пульс кадров на жизнь шторки: грейс/фейд/таймаут считаются в
-                // рендере, а без событий кадров нет (точные заказы) — шторка
-                // зависала навсегда, если подтверждение не пришло.
-                if let Some(tx) = crate::host_link::event_tx() {
-                    std::thread::spawn(move || {
-                        for _ in 0..30 {
-                            std::thread::sleep(std::time::Duration::from_millis(120));
-                            if tx.try_send(ShellEvent::CoverTick).is_err() {
-                                break;
-                            }
-                        }
-                    });
-                }
-                crate::ui::sessions_list::activate_session(id);
+                // Один тик принадлежит окну; видимый лоадер перевзводит его
+                // при отрисовке. Быстрые переключения не создают работников.
+                self.schedule_loader_tick(cx);
+                let generation = self.session_select.begin(&id);
+                crate::host::session_select::select(generation, id, false);
             }
-            // Пульс шторки: состояние не меняет, кадр заказывает сам факт
-            // события (needs_frame=true) — рендер пересчитает грейс/фейд/таймаут.
-            ShellEvent::CoverTick => {}
+            // Хост ответил на последний выбор и не стоит на выбранной сессии
+            // (отказ, либо её уже нет): вернуть его сессию и снять шторку,
+            // ждать подтверждения больше нечего.
+            ShellEvent::SessionSelectSettled(generation, answer) => {
+                if let Err(error) = &answer {
+                    eprintln!("setActive failed: {error}");
+                }
+                if let Some(active) = self.session_select.settled(generation, answer.ok()) {
+                    if let Some(snap) = self.sessions.as_mut() {
+                        snap.active_session_id = active;
+                    }
+                    self.switching_to = None;
+                    self.chat_cover = None;
+                    self.cover_target = None;
+                    self.pending_view_resolve = false;
+                }
+            }
+            // Повтор из ошибки шторки: заново вызвать подтверждение, а не
+            // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
+            ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),
             // Чат нарисовал свой активный таб — шторку можно снимать сразу.
-            // Отчёт свежий по построению: bound ставится только на ТЕКУЩИЙ
-            // активный таб вебвью, так что залежаться он не может дольше
-            // времени доставки (десятки мс); таймаут остаётся страховкой.
-            ShellEvent::ChatBound => {
+            // IPC может задержаться за следующим выбором: чужой tab не
+            // подтверждает текущий переход даже при том же владельце webview.
+            ShellEvent::ChatBound(tab) => {
+                if self.cover_target.as_deref() != Some(tab.as_str()) {
+                    return;
+                }
                 self.cover_expect_fresh = false;
                 if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
                     *cleared = Some(std::time::Instant::now());
                 }
             }
             ShellEvent::OpenSessionMenu(data, x, y) => {
-                self.close_popovers_except("session");
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });
             }
             ShellEvent::CloseSessionMenu => self.session_menu = None,
@@ -245,20 +245,12 @@ impl RootView {
                 });
             }
             ShellEvent::ToggleNewSessionMenu(x, y) => {
-                self.close_popovers_except("newsession");
-                self.new_session_menu = if self.new_session_menu.is_some() {
-                    None
-                } else {
-                    Some((x, y))
-                };
+                let open = self.toggles_open("new_session_menu");
+                self.new_session_menu = open.then_some((x, y));
             }
             ShellEvent::NewEmptySession => {
                 self.new_session_menu = None;
-                std::thread::spawn(|| {
-                    if let Some(c) = host_link::client() {
-                        let _ = c.request("kamin:sessions:newNoFolderSession", vec![]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:sessions:newNoFolderSession", vec![]);
             }
             ShellEvent::NewSessionInFolderPrompt => {
                 self.new_session_menu = None;
@@ -273,14 +265,10 @@ impl RootView {
                         && let Some(path) = paths.first()
                     {
                         let path = path.to_string_lossy().to_string();
-                        std::thread::spawn(move || {
-                            if let Some(c) = host_link::client() {
-                                let _ = c.request(
-                                    "kamin:sessions:newSessionInFolder",
-                                    vec![serde_json::json!(path)],
-                                );
-                            }
-                        });
+                        crate::host::rpc::fire(
+                            "kamin:sessions:newSessionInFolder",
+                            vec![serde_json::json!(path)],
+                        );
                     }
                 })
                 .detach();
@@ -291,14 +279,10 @@ impl RootView {
                     let name = input.read(cx).value().trim().to_string();
                     if !name.is_empty() {
                         let id = id.clone();
-                        std::thread::spawn(move || {
-                            if let Some(client) = host_link::client() {
-                                let _ = client.request(
-                                    "kamin:sessions:rename",
-                                    vec![serde_json::json!(id), serde_json::json!(name)],
-                                );
-                            }
-                        });
+                        crate::host::rpc::fire(
+                            "kamin:sessions:rename",
+                            vec![serde_json::json!(id), serde_json::json!(name)],
+                        );
                     }
                 }
                 self.renaming_session = None;
@@ -335,8 +319,8 @@ impl RootView {
                 hovered,
             } => {
                 // Драг ручки: пилюля не всплывает (мерцала под мышью).
-                // Строка в inline rename: enter игнорируется (BR-29).
-                if hovered && crate::state::drag_flag::active()
+                // Строка в inline rename: enter игнорируется.
+                if hovered && crate::drag_flag::active()
                     || !crate::state::rename_transition::hover_allowed(
                         self.renaming_session.as_deref(),
                         &id,

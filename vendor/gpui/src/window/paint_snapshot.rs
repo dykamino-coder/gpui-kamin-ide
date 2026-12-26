@@ -36,6 +36,14 @@ pub struct PaintCtx {
     /// While replayed: where the replay began painting, and in which scene.
     scroll_reentry: Option<(usize, crate::scene::scroll_marks::SceneSpace)>,
     scroll_swapped: bool,
+    /// KaminIDE patch: the key space and clip the boxes painting at capture
+    /// record their hit entries under: deferred paint records them under the
+    /// same (`Window::record_hit`), as it paints under the same clips.
+    hit_space: u64,
+    hit_clip: Option<Rc<crate::scene::HitClip>>,
+    /// KaminIDE patch: the rounded overflow clip of the boxes painting at
+    /// capture (`Window::corner_clip`): deferred paint is clipped by it too.
+    corner_clip: Option<crate::scene::Curve>,
 }
 
 /// KaminIDE patch: the release-scope bit of `PaintCtx::ink_scope`.
@@ -81,6 +89,9 @@ impl PaintCtx {
         mem::swap(&mut window.content_mask_stack, &mut self.content_mask_stack);
         mem::swap(&mut window.image_cache_stack, &mut self.image_cache_stack);
         mem::swap(&mut window.next_frame.scene.ink, &mut self.ink);
+        mem::swap(&mut window.hit_space, &mut self.hit_space);
+        mem::swap(&mut window.hit_clip, &mut self.hit_clip);
+        mem::swap(&mut window.corner_clip, &mut self.corner_clip);
         let mut released = self.ink_scope & LAYOUTS_RELEASED != 0;
         crate::text_system::swap_layouts_released(&mut released);
         let mut scope = self.ink_scope & !LAYOUTS_RELEASED;
@@ -113,6 +124,9 @@ impl Window {
             scroll_node: self.next_frame.scroll_paint.open.last().copied(),
             scroll_reentry: None,
             scroll_swapped: false,
+            hit_space: self.hit_space,
+            hit_clip: self.hit_clip.clone(),
+            corner_clip: self.corner_clip.clone(),
         }
     }
 

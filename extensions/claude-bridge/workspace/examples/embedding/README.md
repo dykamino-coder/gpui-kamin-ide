@@ -3,7 +3,7 @@
 A minimal application that runs the Kamin Bridge workspace engine without the
 KaminIDE UI: its own HTTP server, its own sign-in and its own page, on top of
 [`@kaminide/bridge-workspace-host`](../../HEADLESS.md) and
-[`@kaminide/bridge-browser-client`](../../../browser-client/README.md).
+[`@kaminide/bridge-browser-client`](../../../packages/browser-client/README.md).
 
 ```
 browser ──► server.mjs :8080  (PUBLIC_ORIGIN)

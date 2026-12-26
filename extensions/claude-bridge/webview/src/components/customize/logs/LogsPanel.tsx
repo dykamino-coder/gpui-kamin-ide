@@ -1,16 +1,10 @@
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 import styles from './LogsPanel.module.css'
 
-interface LogEntry {
-  ts: number
-  level: 'error' | 'warn' | 'info'
-  source: string
-  message: string
-  stack?: string
-}
+import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
 
 type LevelFilter = 'all' | 'error' | 'warn' | 'info'
 
@@ -27,30 +21,28 @@ export function LogsPanel(): JSX.Element {
   const [entries, setEntries] = useState<LogEntry[]>([])
   const [filter, setFilter] = useState<LevelFilter>('all')
   const [search, setSearch] = useState('')
-  const [expanded, setExpanded] = useState<number | null>(null)
+  const [expanded, setExpanded] = useState<LogEntry | null>(null)
   const [stickBottom, setStickBottom] = useState(true)
   const listRef = useRef<HTMLDivElement>(null)
 
-  // Load initial snapshot.
+  // Subscribe before taking the snapshot. A clear supersedes an in-flight read.
   useEffect(() => {
-    let cancelled = false
-    bridge?.listLogs?.().then((list: LogEntry[]) => {
-      if (!cancelled) setEntries(list || [])
-    }).catch(() => {})
-    return () => { cancelled = true }
-  }, [])
-
-  // Live append new entries as they happen.
-  useEffect(() => {
-    if (!bridge?.onLogEntry) return
-    return bridge.onLogEntry((entry: LogEntry) => {
-      setEntries(prev => {
-        const next = [...prev, entry]
-        if (next.length > 500) next.shift()
-        return next
-      })
+    let acceptSnapshot = true
+    const offEntry = bridge?.onLogEntry?.(entry => {
+      setEntries(prev => [...prev.slice(1 - LOG_CAPACITY), entry])
     })
-  }, [])
+    const offClear = bridge?.onLogsCleared?.(through => {
+      acceptSnapshot = false
+      setEntries(prev => prev.filter(entry => (entry.seq ?? 0) > through))
+      setExpanded(null)
+    })
+    bridge?.listLogs?.().then(list => {
+      if (!acceptSnapshot || !list?.length) return
+      const last = list.at(-1)?.seq ?? 0
+      setEntries(live => [...list, ...live.filter(e => (e.seq ?? Infinity) > last)].slice(-LOG_CAPACITY))
+    }).catch(() => {})
+    return () => { acceptSnapshot = false; offEntry?.(); offClear?.() }
+  }, [bridge])
 
   // Auto-scroll stick logic.
   useEffect(() => {
@@ -76,7 +68,8 @@ export function LogsPanel(): JSX.Element {
 
   async function handleClear(): Promise<void> {
     await bridge?.clearLogs?.()
-    setEntries([])
+    // Older hosts do not emit a clear boundary.
+    setEntries(prev => prev.filter(e => e.seq !== undefined))
     setExpanded(null)
   }
 
@@ -85,7 +78,7 @@ export function LogsPanel(): JSX.Element {
       const head = `[${fmtTime(e.ts)}] [${e.level.toUpperCase()}] [${e.source}] ${e.message}`
       return e.stack ? `${head}\n${e.stack}` : head
     }).join('\n')
-    await copyWithToast(text, 'Logs copied')
+    await copyWithFeedback(text, 'Logs copied')
   }
 
   const counts = useMemo(() => ({
@@ -119,11 +112,11 @@ export function LogsPanel(): JSX.Element {
         {filtered.length === 0 ? (
           <div class={styles.empty}>
             {entries.length === 0
-              ? 'No events captured yet. Errors and warnings surface here as they happen.'
+              ? 'No events captured yet.'
               : 'No entries match the current filter.'}
           </div>
         ) : filtered.map((e, i) => (
-          <LogRow key={`${e.ts}-${i}`} entry={e} expanded={expanded === i} onToggle={() => setExpanded(expanded === i ? null : i)} />
+          <LogRow key={e.seq ?? `${e.ts}-${i}`} entry={e} expanded={expanded === e} onToggle={() => setExpanded(expanded === e ? null : e)} />
         ))}
       </div>
     </div>

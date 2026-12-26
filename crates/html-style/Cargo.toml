@@ -31,6 +31,8 @@ roxmltree = "0.21.1"
 xml-rs = "0.8.29"
 # SVG fragment parameters use the same grammar as the rasterizer.
 svgtypes = "0.16.1"
+# Inline SVG declarations use the rasterizer's CSS tokenizer.
+simplecss = "0.2.2"
 gpui.workspace = true
 # KaminIDE patch: своя копия — добавлены инструкции обработки (`<?…>`),
 # которых в разборе не было (см. vendor/html5ever).

@@ -1,11 +1,12 @@
-//! Слои стиля элемента при обходе: `:hover`, `::first-letter`, `::first-line`,
-//! `::marker`.
-//! Слой наведения и слои первой буквы/строки собираются копией базового стиля
-//! с наложенными правилами (а не с нуля — иначе переход на середине пути
-//! показывал бы голый стиль); «свои» варианты без базы — в
-//! `first_letter_own`/`first_line_own`. `::marker` — только собственные
-//! объявления поверх умолчаний маркера (css-lists-3 §3.1.1), без копии стиля
-//! `<li>`; его `content` сворачивает `walk` уже после снятия номера пункта.
+//! Pseudo-element layers of an element at the walk: `::first-letter`,
+//! `::first-line`, `::marker`. Dynamic states (`:hover`, …) are no layer:
+//! they are matched in the base cascade from the document's element states
+//! and change through a restyle (`values::element_states`).
+//! The first-letter and first-line layers are a copy of the base style with
+//! their rules applied; the variants without a base are
+//! `first_letter_own`/`first_line_own`. `::marker` takes only its own
+//! declarations over the marker defaults (css-lists-3 §3.1.1), no copy of the
+//! `<li>` style; `walk` folds its `content` after the item number is taken.
 
 use super::initial_pseudos;
 use crate::style::cascade::vars::CascadeCx;
@@ -16,7 +17,6 @@ use crate::style::select::{Ancestor, Sibs};
 use crate::values::ValueCx;
 
 pub(super) type PseudoLayers = (
-    Option<Box<Computed>>,
     Option<Box<Computed>>,
     Option<Box<Computed>>,
     Option<Box<Computed>>,
@@ -35,23 +35,6 @@ pub(super) fn pseudo_styles(
     vcx: ValueCx<'_>,
 ) -> PseudoLayers {
     let rules: Vec<&Rule> = indices.iter().map(|&i| &scope.rules[i]).collect();
-    let hovered: Vec<&Rule> = rules
-        .iter()
-        .copied()
-        .filter(|r| r.sel.pseudo.as_deref() == Some("hover"))
-        .filter(|r| matches_ignoring_pseudo(&r.sel, &me, path, sibs))
-        .collect();
-    // Слой наведения собирается ПОВЕРХ базового стиля, а не с нуля:
-    // правило `:hover` меняет два-три свойства, а не весь стиль. Со
-    // сборкой «с нуля» плавный переход на середине пути показывал
-    // голый огрызок — без отступов, размеров и шрифта.
-    let hover = (!hovered.is_empty()).then(|| {
-        let mut merged = style.clone();
-        merged.cascade_onto(&hovered, &DeclBlock::new(), vars, CascadeCx::NONE, vcx);
-        // The layer shares every group its rules leave as the base style has it.
-        merged.share_unchanged(style);
-        Box::new(merged)
-    });
     // Псевдоэлементы первой буквы и первой строки — тем же слоем
     // поверх базового стиля: они меняют начертание куска, а не блок.
     let layer =
@@ -106,5 +89,5 @@ pub(super) fn pseudo_styles(
         })
     };
 
-    (hover, first_letter, first_line, marker_layer)
+    (first_letter, first_line, marker_layer)
 }

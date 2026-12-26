@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
+import { selection, switchSelection } from './engine.mjs'
 import { command } from './resources.mjs'
 
 const { values } = parseArgs({ options: {
@@ -12,10 +13,14 @@ const { values } = parseArgs({ options: {
   image: { type: 'string', default: 'localhost/bridgeweb-acc-workspace:local' },
   'runner-image': { type: 'string', default: 'localhost/bridgeweb-acc-playwright:local' },
   'podman-socket': { type: 'string', default: '/run/podman/podman.sock' },
+  engine: { type: 'string' }, model: { type: 'string' },
+  'switch-engine': { type: 'string' }, 'switch-model': { type: 'string' },
   strict: { type: 'boolean', default: false },
 } })
 if (!values['report-dir'] || !['live', 'fixture', 'credentials'].includes(values.mode)) throw new Error('Specify --report-dir outside the checkout and --mode live|fixture|credentials')
 if (!/^\/run\/(user\/\d+\/)?podman\/podman\.sock$/.test(values['podman-socket'])) throw new Error('Expected Podman VM socket path')
+const target = selection(values.engine, values.model, values.mode)
+const secondary = switchSelection(target, values['switch-engine'], values['switch-model'], values.mode)
 const repo = await realpath(fileURLToPath(new URL('../../../../', import.meta.url)))
 await mkdir(path.resolve(values['report-dir']), { recursive: true })
 const reports = await realpath(path.resolve(values['report-dir']))
@@ -31,6 +36,8 @@ const args = ['run', '--name', name, '--network', 'host', '--add-host', 'host.co
   '-e', 'BRIDGEWEB_ACC_CONTAINER=1', '-e', `BRIDGEWEB_ACC_SOURCE=${source}`, '-e', `BRIDGEWEB_ACC_SOURCE_DIRTY=${dirty ? '1' : '0'}`]
 if (values.mode !== 'fixture') args.push('--mount', `type=bind,source=${values['podman-socket']},destination=/run/bridgeweb-acc-podman.sock`,
   '-e', 'CONTAINER_HOST=unix:///run/bridgeweb-acc-podman.sock')
+if (secondary) args.push('-e', `BRIDGEWEB_ACC_SWITCH_ENGINE=${secondary.engine}`, '-e', `BRIDGEWEB_ACC_SWITCH_MODEL=${secondary.model}`)
+if (target) args.push('-e', `BRIDGEWEB_ACC_ENGINE=${target.engine}`, '-e', `BRIDGEWEB_ACC_MODEL=${target.model}`)
 args.push(values['runner-image'], values.mode)
 if (values.mode !== 'fixture') args.push('--image', values.image, ...(values.strict ? ['--strict'] : []))
 let started = false

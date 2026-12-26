@@ -1,15 +1,9 @@
 import type { JSX } from 'preact'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { PluginBadge } from './PluginBadge'
 import styles from './PluginBadges.module.css'
 
-interface Counts {
-  commands?: number
-  agents?: number
-  skills?: number
-  lspServers?: number
-  mcpServers?: number
-  hooks?: number
-}
+type Counts = Partial<PluginContentCounts>
 
 interface Props {
   counts: Counts | undefined

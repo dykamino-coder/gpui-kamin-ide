@@ -20,12 +20,10 @@ export async function emitBridgeEvent(
   event: BridgeHookEvent,
   payload: Record<string, unknown> & { sessionId?: string },
 ): Promise<void> {
-  const targetSessions = payload.sessionId
-    ? [payload.sessionId]
-    : Array.from(sessions.keys())
+  const targetSessions = payload.sessionId ? [payload.sessionId] : Array.from(sessions.keys())
 
   for (const sessionId of targetSessions) {
-    const sessionHooks = listSession(sessionId).filter(h => h.event === event)
+    const sessionHooks = listSession(sessionId).filter((h) => h.event === event)
     if (sessionHooks.length === 0) continue
 
     const hookPayload: HookInputPayload = {
@@ -35,12 +33,12 @@ export async function emitBridgeEvent(
     }
 
     const session = sessions.get(sessionId)
-    const ws = session?.ws ?? null
+    const ws = () => session?.ws ?? null
 
     for (const reg of sessionHooks) {
       // Optional: filter by matcher if hook has one (e.g. specific connector
       // name in ConnectorStatusChanged). Naive substring match for now.
-      if (reg.matcher) {
+      if (reg.matcher && reg.matcher !== '*') {
         const targetField = (payload as Record<string, unknown>)[reg.matcher]
         if (targetField === undefined) continue
       }

@@ -1,7 +1,8 @@
-import fs from 'node:fs'
+import { inventoryFiles, inventoryReader, literal, sessionListeners, walk } from './capability-sources.js'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { apiMembers } from './capability-api.js'
 
 export interface CapabilitySource { file: string; line: number; shared?: boolean }
 export interface CapabilityItem {
@@ -10,21 +11,14 @@ export interface CapabilityItem {
 }
 
 /** Independent source inventory. Never derives support decisions from registration presence. */
-export function capabilityInventory(base = fileURLToPath(new URL('../../', import.meta.url))) {
-  const sources = new Map<string, ts.SourceFile>()
+export function capabilityInventory(base = fileURLToPath(new URL('../../', import.meta.url)), read = inventoryReader()) {
   const items = new Map<string, CapabilityItem>()
+  const sources = new Map<string, ts.SourceFile>()
   const source = (file: string) => {
-    if (!sources.has(file)) sources.set(file, ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true))
+    if (!sources.has(file)) sources.set(file, read(file))
     return sources.get(file)!
   }
-  const walk = (node: ts.Node, visit: (node: ts.Node) => void) => { visit(node); node.forEachChild(child => walk(child, visit)) }
   const name = (node: ts.Node | undefined) => node && (ts.isIdentifier(node) || ts.isStringLiteral(node)) ? node.text : undefined
-  const literal = (node: ts.Node | undefined): string | undefined => {
-    if (!node) return undefined
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text
-    if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map(span => '*' + span.literal.text).join('')
-    return undefined
-  }
   function add(kind: string, channel: string, file: string, node: ts.Node, shared?: boolean) {
     const id = `${kind}:${channel}`
     if (!items.has(id)) items.set(id, { id, kind, name: channel, sources: [] })
@@ -33,19 +27,13 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
       line: source(file).getLineAndCharacterOfPosition(node.getStart()).line + 1, ...(shared === undefined ? {} : { shared }) })
     return item
   }
-  for (const apiPath of ['webview/shared/types.ts', 'extension/src/shared/types.ts']) {
-    const apiFile = path.join(base, apiPath)
-    const api = source(apiFile).statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'KaminBridgeApi') as ts.InterfaceDeclaration
-    if (!api) throw new Error(`Missing KaminBridgeApi in ${apiPath}`)
-    if (api.heritageClauses?.length) throw new Error(`Unclassified inherited API members in ${apiPath}`)
-    const names = new Set<string>()
-    for (const member of api.members) {
-      const memberName = name(member.name)
-      if (!memberName) throw new Error('Unclassified API member shape')
-      if (names.has(memberName)) throw new Error(`Duplicate API member ${memberName}`)
-      names.add(memberName)
-      add('api', memberName, apiFile, member)
-    }
+  const names = new Set<string>()
+  for (const { file, member } of apiMembers(base, source)) {
+    const memberName = name(member.name)
+    if (!memberName) throw new Error('Unclassified API member shape')
+    if (names.has(memberName)) throw new Error(`Duplicate API member ${memberName}`)
+    names.add(memberName)
+    add('api', memberName, file, member)
   }
   const methodRoutes = new Map<string, string[]>()
   function route(method: string, kind: string, channel: string, file: string, node: ts.Node) {
@@ -53,21 +41,24 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
     const item = add(kind, channel, file, node)
     methodRoutes.set(method, [...(methodRoutes.get(method) ?? []), item.id])
   }
-  const tables = path.join(base, 'webview/src/lib/bridge-channels.ts')
   const foundTables = new Set<string>()
-  walk(source(tables), node => {
+  const tableChannels = new Map<string, string>()
+  for (const tables of ['page-channels.ts', 'page-events.ts'].map(file => path.join(base, 'packages/contracts', file))) walk(source(tables), node => {
     if (!ts.isVariableDeclaration(node) || !['INVOKE', 'SEND', 'EVENT'].includes(name(node.name) ?? '')) return
     const kind = name(node.name)!.toLowerCase()
     foundTables.add(kind)
-    if (!node.initializer || !ts.isObjectLiteralExpression(node.initializer)) throw new Error('Unclassified channel table')
-    for (const prop of node.initializer.properties) {
+    let table = node.initializer
+    while (table && (ts.isSatisfiesExpression(table) || ts.isAsExpression(table))) table = table.expression
+    if (!table || !ts.isObjectLiteralExpression(table)) throw new Error('Unclassified channel table')
+    for (const prop of table.properties) {
       if (!ts.isPropertyAssignment(prop) || !name(prop.name) || !literal(prop.initializer)) throw new Error('Unclassified channel table member')
       route(name(prop.name)!, kind, literal(prop.initializer)!, tables, prop)
+      tableChannels.set(`${kind.toUpperCase()}.${name(prop.name)}`, literal(prop.initializer)!)
     }
   })
   if (foundTables.size !== 3) throw new Error('Missing channel tables')
   const shim = path.join(base, 'webview/src/bridge-shim.ts')
-  const primitives: Record<string, string> = { inv: 'invoke', snd: 'send', sub: 'event' }
+  const primitives: Record<string, string> = { inv: 'invoke', invShown: 'invoke', snd: 'send', sub: 'event' }
   walk(source(shim), node => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isPropertyAccessExpression(node.left) && node.left.expression.getText() === 'bridge') {
@@ -92,39 +83,11 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
     if (!item) throw new Error(`Channel method missing from interface/shim: ${method}`)
     item.routes = [...new Set(routes)].sort()
   }
-  function resolve(from: string, specifier: string) {
-    const stem = specifier === '@kaminide/host-compat' ? path.join(base, 'extension/src/shim/host-compat')
-      : specifier.startsWith('.') ? path.resolve(path.dirname(from), specifier).replace(/\.(js|mjs)$/, '') : undefined
-    return stem && [stem, `${stem}.ts`, `${stem}.tsx`, path.join(stem, 'index.ts')].find(file => fs.existsSync(file) && fs.statSync(file).isFile())
-  }
-  function graph(entry: string) {
-    const files = new Set<string>()
-    function visit(file: string) {
-      if (files.has(file)) return
-      files.add(file)
-      walk(source(file), node => {
-        let specifier: string | undefined
-        if ((ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) || ts.isExportDeclaration(node)) specifier = literal(node.moduleSpecifier)
-        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) specifier = literal(node.arguments[0])
-        if (specifier) { const next = resolve(file, specifier); if (next) visit(next) }
-      })
-    }
-    visit(entry)
-    return files
-  }
-  const shared = graph(path.join(base, 'extension/src/bridge-host.ts'))
-  const desktop = graph(path.join(base, 'extension/src/index.ts'))
-  function files(directory: string): string[] {
-    return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-      const file = path.join(directory, entry.name)
-      return entry.isDirectory() ? files(file) : /\.tsx?$/.test(file) && !/\.(test|spec)\./.test(file) ? [file] : []
-    })
-  }
-  const all = new Set([...shared, ...desktop, ...files(path.join(base, 'extension/src')),
-    ...files(path.join(base, 'workspace/src')), ...files(path.join(base, 'webview/src')),
-    ...files(path.join(base, 'browser-client/src'))])
+  const { shared, all } = inventoryFiles(base, source)
   function channel(file: string, node: ts.Node | undefined): string | undefined {
     const value = literal(node)
+    // A page calls a declared channel by its table entry: INVOKE.getHomeSync.
+    if (!value && node && ts.isPropertyAccessExpression(node)) return tableChannels.get(node.getText())
     if (value || !node || !ts.isIdentifier(node)) return value
     let result: string | undefined
     walk(source(file), declaration => {
@@ -138,6 +101,9 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
     else add('forward', `${path.relative(base, file).replaceAll('\\', '/')}#${value?.getText() ?? '?'}`, file, node, shared.has(file))
   }
   for (const file of all) {
+    const relative = path.relative(base, file).replaceAll('\\', '/')
+    const adapter = relative.startsWith('workspace/src/') || relative.startsWith('packages/host/')
+    const tool = relative.includes('/mcp/tools/')
     walk(source(file), node => {
       if (ts.isSwitchStatement(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'channel') {
         for (const clause of node.caseBlock.clauses) {
@@ -148,7 +114,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
         }
       }
       // Container adapters declare their dispatch sets outside ipcMain.
-      if (file.includes(path.join('workspace', 'src')) && ts.isVariableDeclaration(node) && /(?:^|_)(INVOKES|SENDS|EVENTS)$/.test(name(node.name) ?? '')) {
+      if (adapter && ts.isVariableDeclaration(node) && /(?:^|_)(INVOKES|SENDS|EVENTS)$/.test(name(node.name) ?? '')) {
         const kind = name(node.name)!.match(/(?:^|_)(INVOKES|SENDS|EVENTS)$/)![1].slice(0, -1).toLowerCase()
         let count = 0
         if (node.initializer) walk(node.initializer, child => {
@@ -176,10 +142,18 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
         if (ts.isPropertyAccessExpression(node.expression) &&
           ((node.expression.name.text === 'send' && /(?:\.webContents|\.sender)$/.test(node.expression.expression.getText())) ||
            ['broadcast', 'publish'].includes(node.expression.name.text)) ||
-          expression === 'broadcast' || file.replaceAll('\\', '/').endsWith('workspace/src/runtime.ts') && expression === 'send') {
+          expression === 'broadcast' ||
+          // The library composes a view's catch-up through local `send` and `event`.
+          relative === 'packages/host/catch-up.ts' && ['send', 'event'].includes(expression)) {
           outbound('event', file, node.arguments[0], node)
         }
-        if (['inv', 'snd', 'sub'].includes(expression) && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)
+        // The host's one typed sender of page events: emitPageEvent(target, channel, ...args).
+        if (expression === 'emitPageEvent') outbound('event', file, node.arguments[1], node)
+        // A browser page's sends outside the page API: sendToWorkspaceHost(api, channel, ...args).
+        if (expression === 'sendToWorkspaceHost') outbound('send', file, node.arguments[1], node)
+        if (relative.startsWith('packages/client/composer/') && (expression === 'port.invoke' || expression === 'port.on'))
+          outbound(expression === 'port.invoke' ? 'invoke' : 'event', file, node.arguments[0], node)
+        if (expression in primitives && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)
       }
       // Explicit wire frames include private workspace channels absent from the public API.
       if (ts.isObjectLiteralExpression(node)) {
@@ -192,7 +166,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
           }
         }
       }
-      if (file.includes(`${path.sep}mcp${path.sep}tools${path.sep}`)) {
+      if (tool) {
         if (ts.isFunctionDeclaration(node) && node.name && node.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword) &&
             (node.type?.getText() === 'Promise<McpResult>' || node.parameters.some(p => p.type?.getText() === 'Record<string, unknown>'))) {
           add('handler', node.name.text, file, node, shared.has(file))
@@ -213,6 +187,12 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
       if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || node.expression.expression.getText() !== 'ipcMain') return
       const operation = node.expression.name.text
       if (!['handle', 'handleOnce', 'on', 'once'].includes(operation)) return
+      if (relative === 'extension/src/sessions-bridge.ts' && operation === 'on' && ts.isIdentifier(node.arguments[0])) {
+        const listeners = sessionListeners(node)
+        if (!listeners.length) throw new Error('Unclassified dynamic IPC registration: SessionsBridge')
+        for (const call of listeners) add('send', literal(call.arguments[0])!, file, call, shared.has(file))
+        return
+      }
       let registered = literal(node.arguments[0])
       if (!registered && ts.isIdentifier(node.arguments[0])) {
         const symbol = node.arguments[0].text
@@ -224,7 +204,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
       add(['handle', 'handleOnce'].includes(operation) ? 'invoke' : 'send', registered, file, node, shared.has(file))
     })
   }
-  const registry = path.join(base, 'extension/src/main/mcp/tool-registry.ts')
+  const registry = path.join(base, 'packages/host/main/mcp/tool-registry.ts')
   let foundRegistry = false
   walk(source(registry), node => {
     if (!ts.isVariableDeclaration(node) || name(node.name) !== 'toolRegistry') return

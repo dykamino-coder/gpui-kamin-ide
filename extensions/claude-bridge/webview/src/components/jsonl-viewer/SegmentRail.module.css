@@ -1,0 +1,117 @@
+.rail {
+  position: absolute;
+  inset: 12px auto auto 0;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 5;
+  /* An edge fades while there are more marks behind it. A rail that does not
+     scroll has no scroll timeline, so both lengths stay 0 and nothing fades. */
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--rail-above),
+    #000 calc(100% - var(--rail-below)),
+    transparent
+  );
+  animation: rail-edges linear;
+  animation-timeline: scroll(self);
+}
+@property --rail-above {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --rail-below {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes rail-edges {
+  0% {
+    --rail-above: 0px;
+    --rail-below: 24px;
+  }
+  10%,
+  90% {
+    --rail-above: 24px;
+    --rail-below: 24px;
+  }
+  100% {
+    --rail-above: 24px;
+    --rail-below: 0px;
+  }
+}.rail button {
+  display: flex;
+  align-items: center;
+  width: 25px;
+  height: 8px;
+  background: transparent;
+  padding: 0 0 0 5px;
+  border: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.rail span {
+  width: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.5;
+}
+.rail button:is(:hover, :focus-visible) span {
+  opacity: 0.85;
+}
+.rail button[aria-current='true'] span {
+  width: 20px;
+  color: #fff;
+  opacity: 1;
+}
+:global([data-theme='light']) .rail button[aria-current='true'] span {
+  color: var(--text-primary);
+}
+/* Ten older parts behind one mark: a thick bar, hollow while its parts show. */
+.rail .head {
+  height: 12px;
+}
+.rail .head span {
+  box-sizing: border-box;
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+}
+.rail .head[aria-expanded='true'] span {
+  border: 1px solid currentColor;
+  background: transparent;
+}
+.parts {
+  margin-left: 2px;
+  border-left: 1px solid var(--tint-muted-medium);
+  animation: parts-in var(--transition-fast);
+}
+.parts button {
+  padding-left: 4px;
+}
+@keyframes parts-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .parts {
+    animation: none;
+  }
+}
+.rail + :global(.chat-panel) {
+  padding-left: 24px;
+}
+.failure {
+  position: absolute;
+  inset: 0 12px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bg-primary);
+  z-index: 6;
+}

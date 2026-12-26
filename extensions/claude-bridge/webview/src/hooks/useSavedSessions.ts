@@ -1,22 +1,37 @@
 import { useEffect, useCallback, useState } from 'preact/hooks'
-import type { SavedSession } from '../../shared/types'
+import type { KaminBridgeApi, SavedSession } from '@kamin/bridge-contracts/types'
 import { savedSessionsSignal } from '../signals/saved-sessions'
-import { serverFetch } from '../lib/server-fetch'
+import { showToast } from '../signals/toasts'
+import { ownErrors } from '../lib/own-errors'
 
-/** Mirror a sidebar session removal to the server: soft-delete the
- *  session_tokens row + unlink the JSONL on disk so the bridge dashboard
- *  Stats grid drops it from every aggregate (matches client sidebar). Routed
- *  through the ext-host (Node) — the webview CSP blocks direct http. */
-async function softDeleteServerSession(bridge: any, conversationId: string): Promise<void> {
-  try {
-    const cfg = await bridge.getConfig?.()
-    if (!cfg?.serverUrl) return
-    const httpUrl = String(cfg.serverUrl).replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
-    await serverFetch(bridge, httpUrl, `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`, {
-      method: 'DELETE',
-    })
-  } catch { /* ignore — server is best-effort here */ }
+interface DeleteBridge extends Pick<KaminBridgeApi, 'removeSavedSession'> {
+  /** An older host has no such call, or answers it with nothing. */
+  deleteSessionData?(conversationId: string): Promise<{ ok: boolean; error?: string } | undefined>
 }
+
+/** Deletes a conversation on the server first; the saved entry goes only once
+ *  the server confirms (the host's library deletion also drops the server's
+ *  statistics of it). A failed deletion (an engine could not drop its own
+ *  copy) keeps the conversation: the entry comes back and the user is told. */
+export async function deleteConversation(bridge: DeleteBridge, conversationId: string, reload: () => Promise<void>): Promise<boolean> {
+  let result: { ok: boolean; error?: string } | undefined
+  try {
+    result = bridge.deleteSessionData ? await ownErrors(bridge).deleteSessionData!(conversationId) : { ok: true }
+  } catch (error) {
+    result = { ok: false, error: error instanceof Error ? error.message : 'The conversation was not deleted.' }
+  }
+  // A host that predates the reply resolves with nothing: as before, local removal.
+  if (result && !result.ok) {
+    showToast({ type: 'error', title: 'Conversation not deleted', message: result.error ?? 'The conversation was not deleted.' })
+    await reload()
+    return false
+  }
+  await bridge.removeSavedSession(conversationId)
+  return true
+}
+
+/** Conversations the user is deleting: a list read meanwhile still has them. */
+const deleting = new Set<string>()
 
 interface UseSavedSessionsResult {
   savedSessions: SavedSession[]
@@ -38,54 +53,54 @@ export function useSavedSessions(): UseSavedSessionsResult {
   const savedSessions = savedSessionsSignal.value
 
   const load = useCallback(async () => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (!bridge?.getSavedSessions) return
     try {
       const sessions = await bridge.getSavedSessions()
-      savedSessionsSignal.value = sessions
+      savedSessionsSignal.value = sessions.filter(s => !deleting.has(s.conversationId))
       setLoaded(true)
     } catch {
       // ignore
     }
   }, [])
 
+  const forget = useCallback(async (bridge: KaminBridgeApi, conversationId: string) => {
+    deleting.add(conversationId)
+    const shownAgain = () => { deleting.delete(conversationId); return load() }
+    try {
+      await deleteConversation(bridge, conversationId, shownAgain)
+    } finally {
+      deleting.delete(conversationId)
+    }
+  }, [load])
+
   const removeSaved = useCallback((conversationId: string) => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (!bridge) return
     // Optimistic update — drop from the signal immediately so the UI
-    // reacts before the IPC round-trip completes.
+    // reacts before the server answers.
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
       s => s.conversationId !== conversationId,
     )
-    bridge.removeSavedSession(conversationId)
-    bridge.deleteSessionData?.(conversationId)
-    // Mirror the deletion to the server's session_tokens (soft-delete +
-    // unlink the JSONL file) so its Stats grid, Sessions counter, and
-    // per-token sessions list stay in lockstep with the client sidebar.
-    void softDeleteServerSession(bridge, conversationId)
-  }, [])
+    void forget(bridge, conversationId)
+  }, [forget])
 
   const removeSavedBatch = useCallback((conversationIds: string[]) => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (!bridge) return
     const set = new Set(conversationIds)
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
       s => !set.has(s.conversationId),
     )
-    for (const id of conversationIds) {
-      bridge.removeSavedSession(id)
-      bridge.deleteSessionData?.(id)
-      void softDeleteServerSession(bridge, id)
-    }
-  }, [])
+    for (const id of conversationIds) void forget(bridge, id)
+  }, [forget])
 
   useEffect(() => { load() }, [load])
 
-  // Subscribe to the main-process broadcast so closing a tab (or any other
-  // savedSession mutation) refreshes the sidebar immediately, without
-  // waiting for the next mount.
+  // The host announces every change of the list: a new chat is in it before
+  // its tab closes, and a rename or a removal shows on every page.
   useEffect(() => {
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     const off = bridge?.onSavedSessionsChanged?.(() => { void load() })
     return () => { if (typeof off === 'function') off() }
   }, [load])

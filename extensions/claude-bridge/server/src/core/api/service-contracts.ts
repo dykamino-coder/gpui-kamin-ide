@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { operation as op, type Contract } from './contract'
 import * as s from './schemas'
+import { conversationContracts } from './conversation-contracts'
 
 const health = z.object({
   status: s.str,
@@ -9,7 +10,20 @@ const health = z.object({
   mode: s.str,
   sessions: s.sessionCounts,
   statsWrite: z.object({ depth: s.num, oldestWaitMs: s.num, headRunningMs: s.num }),
+  taskDelivery: z.object({ failingTasks: s.num, scanFailures: s.num }),
+  codexNetwork: z
+    .object({
+      checkedAt: s.num,
+      viaProxy: s.bool,
+      customCa: s.bool,
+      hosts: z.array(z.object({ host: s.str, kind: s.str, status: s.num.nullable(), detail: s.str })),
+      problem: z.object({ kind: s.str, message: s.str, detail: s.str }).nullable(),
+    })
+    .optional(),
 })
+const healthQuery = z.object({ probe: z.enum(['codex']).optional() })
+const healthDescription =
+  "`probe=codex` adds `codexNetwork`: codex's hosts probed through the codex proxy and CA, naming a refusing proxy, an untrusted certificate or OpenAI's region refusal."
 const publicRoute = { security: [] }
 const sync = { tag: 'File sync', security: ['apiBearer'] }
 const hooks = { tag: 'Hooks', security: ['apiBearer'] }
@@ -19,8 +33,8 @@ const test = {
   description: 'Registered only when NODE_ENV is not production. Intended for synthetic client-host integration tests.',
 }
 const binary = { ...publicRoute, tag: 'Distribution', responseMedia: 'application/octet-stream' }
-// These protocols carry user-defined JSON (hook input, OTLP attributes, MCP tool
-// schemas). JSON-valued extension fields are intentional, not missing contracts.
+const resumable = { ...binary, statuses: [200, 206] }
+// User-defined JSON (hook input, OTLP attributes, MCP tool schemas): untyped values are intentional.
 const fileMap = z.record(s.str, s.str)
 const syncBody = z.looseObject({
   skills: fileMap.optional(),
@@ -33,8 +47,14 @@ const syncBody = z.looseObject({
 })
 
 export const serviceContracts: Contract[] = [
+  ...conversationContracts,
   op('GET', '/', 'Bridge health', health, { ...publicRoute, tag: 'Health' }),
-  op('GET', '/health', 'Bridge health', health, { ...publicRoute, tag: 'Health' }),
+  op('GET', '/health', 'Bridge health', health, {
+    ...publicRoute,
+    tag: 'Health',
+    query: healthQuery,
+    description: healthDescription,
+  }),
   ...['GET', 'POST', 'DELETE'].map((method) =>
     op(method, '/mcp/:sessionId', 'MCP Streamable HTTP transport', method === 'GET' ? undefined : s.json, {
       tag: 'MCP transport',
@@ -45,16 +65,6 @@ export const serviceContracts: Contract[] = [
         'MCP JSON-RPC 2.0 session transport. POST carries request/notification or batch; GET opens SSE; DELETE closes transport. Session ownership and protocol validation remain in the MCP handler.',
     }),
   ),
-  op('POST', '/otel/v1/metrics', 'Receive OTLP JSON metrics', z.object({}), {
-    tag: 'Telemetry',
-    security: [],
-    body: z.object({ resourceMetrics: z.array(s.object) }),
-  }),
-  op('POST', '/otel/v1/logs', 'Receive OTLP JSON logs', z.object({}), {
-    tag: 'Telemetry',
-    security: [],
-    body: z.object({ resourceLogs: z.array(s.object) }),
-  }),
   op(
     'GET',
     '/api/sync/:tokenId/reload-diagnostics',
@@ -69,7 +79,17 @@ export const serviceContracts: Contract[] = [
   }),
   op('POST', '/api/sync/:tokenId/project', 'Upload project customization files', s.ok, {
     ...sync,
-    body: syncBody.extend({ projectPath: s.str.min(1), rules: fileMap.optional() }),
+    body: syncBody.extend({
+      projectPath: s.str.min(1),
+      rules: fileMap.optional(),
+      userPlugins: z.literal(true).optional(),
+    }),
+    description: 'With `userPlugins` the project has the plugins of the user upload and sends none.',
+  }),
+  op('POST', '/api/sync/:tokenId/published', 'Ask whether an upload is published already', z.object({ ok: s.bool }), {
+    ...sync,
+    body: z.object({ digest: s.str, projectPath: s.str.min(1).optional() }),
+    description: 'The SHA-256 of the upload text; `ok: false` means that its content has to be uploaded.',
   }),
   op(
     'GET',
@@ -78,7 +98,22 @@ export const serviceContracts: Contract[] = [
     z.object({ user: s.object.nullable(), projects: z.array(s.object) }),
     sync,
   ),
+  op('DELETE', '/api/sync/:tokenId', 'Remove synced snapshots', z.object({ ok: s.bool, removed: s.num }), sync),
+  op(
+    'GET',
+    '/api/sync/:tokenId/download-mirrors',
+    'GitHub release mirror for connector installation',
+    z.object({ githubReleasesMirror: s.nullableString }),
+    sync,
+  ),
   op('GET', '/api/sync/:tokenId/tree', 'Synced file tree', z.looseObject({ projects: z.array(s.object) }), sync),
+  op(
+    'GET',
+    '/api/sync/:tokenId/compatibility',
+    'What each synced plugin gives each engine',
+    z.looseObject({ plugins: z.array(s.object), versions: s.object }),
+    { ...sync, query: z.object({ cwd: s.str.optional() }) },
+  ),
   op(
     'GET',
     '/api/sync/:tokenId/file',
@@ -195,11 +230,11 @@ export const serviceContracts: Contract[] = [
     'GET',
     '/updates/kaminide/:target/:arch/:current',
     'Native update manifest',
-    z.object({ version: s.str, pub_date: s.str, url: s.str, notes: s.str }),
+    z.object({ version: s.str, pub_date: s.str, url: s.str, sha256: s.str, size: z.number(), notes: s.str }),
     { ...publicRoute, tag: 'Distribution', statuses: [200, 204] },
   ),
-  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, binary),
-  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, binary),
+  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, resumable),
+  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, resumable),
   op(
     'GET',
     '/api/openapi.json',

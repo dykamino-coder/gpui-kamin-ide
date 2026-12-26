@@ -11,8 +11,9 @@
 // effective input per local day, favorite = model with most in+out tokens.
 
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { engineRollupStats, rangeStart, type Range, type EngineRollupStats } from './stats-queries'
-import { derivedSource, rollupReady, rollupSource } from './rollup'
+import { engineRollupStats, type EngineRollupStats } from './stats-queries'
+import { rangeStart, cardZone, type Range } from './stats-window'
+import { derivedSource, rollupReady, rollupSource } from './rollup-source'
 import type { EngineFilter } from '../engine-filter'
 
 export interface CardData {
@@ -31,6 +32,7 @@ export interface CardData {
 }
 
 export interface CardsRequest {
+  now?: number
   engine?: EngineFilter
   range: Range
   /** IANA zone (preferred) — DST-exact local days. */
@@ -60,11 +62,6 @@ const emptyCard = (): CardData => ({
   days: [],
 })
 
-/** Valid IANA-looking zone name or null (the value is bound, never spliced). */
-export function safeZone(tz: string | null | undefined): string | null {
-  return tz && /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(tz) ? tz : null
-}
-
 /** True when the zone has a non-whole-hour UTC offset anywhere in the data span. */
 async function zoneHasPartialHours(db: DuckDBConnection, zone: string): Promise<boolean> {
   const row = (
@@ -78,17 +75,17 @@ async function zoneHasPartialHours(db: DuckDBConnection, zone: string): Promise<
   return Boolean(row?.odd)
 }
 
-/** Cards keyed by user name, '*' = all users. One statement per request. */
 export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Promise<Record<string, CardData>> {
-  const zone = safeZone(q.tz)
-  const lp: unknown = zone ?? Math.max(-840, Math.min(840, Math.trunc(q.tzOffsetMin ?? 0)))
+  const lp = cardZone(q)
+  const zone = typeof lp === 'string' ? lp : null
   const local = (col: string) =>
     zone ? `timezone(?, timezone('UTC', ${col}))` : `(${col} - to_minutes(CAST(? AS BIGINT)))`
+  const instant = `TIMESTAMPTZ '${new Date(q.now ?? Date.now()).toISOString()}'`
   const today = zone
-    ? `CAST(timezone(?, now()) AS DATE)`
-    : `CAST(timezone('UTC', now()) - to_minutes(CAST(? AS BIGINT)) AS DATE)`
+    ? `CAST(timezone(?, ${instant}) AS DATE)`
+    : `CAST(timezone('UTC', ${instant}) - to_minutes(CAST(? AS BIGINT)) AS DATE)`
   const winStart = `${today} - ${WINDOW_WEEKS[q.range] * 7 + 7}`
-  const since = rangeStart(q.range)
+  const since = rangeStart(q.range, q.now)
   // A generated ISO literal, never user input.
   const window = (col: string) => (since ? `(${col} >= TIMESTAMP '${since}')` : 'TRUE')
 
@@ -105,25 +102,21 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
         : keys
           ? `GROUP BY ${keys}`
           : ''
-  // Every branch returns the same columns: k, g, u, model, d, h, ss, um, am, t, o, w, mm.
   // Plain DOUBLE / VARCHAR values: no BigInt or date objects to convert per row.
-  const cols = (c: Partial<Record<'model' | 'd' | 'h' | 'ss' | 'um' | 'am' | 't' | 'o' | 'w' | 'mm', string>>) =>
+  const cols = (c: Partial<Record<'model' | 'd' | 'h' | 'ss' | 'um' | 'am' | 't' | 'w' | 'mm', string>>) =>
     `${sel}, ${c.model ?? 'NULL::TEXT'} AS model,
      ${c.d ? `strftime(${c.d}, '%Y-%m-%d')` : 'NULL::VARCHAR'} AS d, CAST(${c.h ?? 'NULL'} AS DOUBLE) AS h,
      CAST(${c.ss ?? 'NULL'} AS DOUBLE) AS ss, CAST(${c.um ?? 'NULL'} AS DOUBLE) AS um,
      CAST(${c.am ?? 'NULL'} AS DOUBLE) AS am, CAST(${c.t ?? 'NULL'} AS DOUBLE) AS t,
-     CAST(${c.o ?? 'NULL'} AS DOUBLE) AS o, CAST(${c.w ?? 'NULL'} AS BOOLEAN) AS w,
+     CAST(${c.w ?? 'NULL'} AS BOOLEAN) AS w,
      ${c.mm ?? 'NULL::VARCHAR'} AS mm`
   const valid = `model IS NOT NULL AND model != ''`
   const subjects = (k: number) => (mode === 'user' ? Array<unknown>(k).fill(q.subject) : [])
   const live = derivedSource('stats_session_live', q.engine)
 
-  // Shared tail: the per-hour (or per-bucket) rows `r` → model, day, day×model
-  // and hour-of-day branches.
+  // Model rankings come from engineRollupStats. Only group day splits here.
   const tail = `
     UNION ALL SELECT 'x', ${cols({ t: 'SUM(ctx)' })} FROM sl ${by('')}
-    UNION ALL SELECT 'm', ${cols({ model: 'model', t: 'SUM(tk)', o: 'SUM(ot)' })}
-      FROM r WHERE ${valid} ${by('model')} HAVING SUM(assistant_msgs) > 0
     UNION ALL SELECT 'dm', ${cols({ model: 'model', d: 'd', t: 'SUM(tk)' })}
       FROM r WHERE ${valid} AND in_win ${by('d, model')} HAVING SUM(tk) > 0
     UNION ALL SELECT 'h', ${cols({ h: 'h', um: 'SUM(user_msgs)' })} FROM r ${by('h')}`
@@ -150,7 +143,7 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
         FROM tzl
       ),
       r AS (
-        SELECT x.u, x.model, t.d, t.h, t.in_win, x.user_msgs, x.assistant_msgs, x.tk, x.ot
+        SELECT x.u, x.model, t.d, t.h, t.in_win, x.user_msgs, x.assistant_msgs, x.tk
         FROM stats_user_hour x JOIN tzm t ON t.hour = x.hour WHERE ${window('x.hour')} ${own('x.u')}
       ),
       ss AS (
@@ -163,10 +156,10 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
       -- (user, local day, model) and per (user, local hour).
       agg AS MATERIALIZED (
         SELECT GROUPING(d, h) AS gs, u, d, model, h, bool_or(in_win) AS w, SUM(user_msgs) AS um,
-          SUM(assistant_msgs) AS am, SUM(tk) AS tk, SUM(ot) AS ot
+          SUM(assistant_msgs) AS am, SUM(tk) AS tk
         FROM r GROUP BY GROUPING SETS ((u, d, model), (u, h))
       ),
-      rd AS (SELECT u, d, model, w, um, am, tk, ot FROM agg WHERE gs = 1),
+      rd AS (SELECT u, d, model, w, um, am, tk FROM agg WHERE gs = 1),
       rh AS (SELECT u, h, um FROM agg WHERE gs = 2)
       SELECT 'c' AS k, ${cols({ um: 'SUM(um)', am: 'SUM(am)' })} FROM rd ${by('')}
       UNION ALL SELECT 'cs', ${cols({ ss: `COUNT(*) FILTER (WHERE ${window('last_hour')})` })} FROM sl ${by('')}
@@ -187,13 +180,11 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
         mode === 'user'
           ? ''
           : `UNION ALL SELECT 'dma', 1 AS g, NULL::TEXT AS u, NULL::TEXT, strftime(d, '%Y-%m-%d'), NULL::DOUBLE, NULL::DOUBLE,
-          NULL::DOUBLE, NULL::DOUBLE, NULL::DOUBLE, NULL::DOUBLE, NULL::BOOLEAN, CAST(to_json(map_from_entries(list({'k': model, 'v': tk}))) AS VARCHAR)
+          NULL::DOUBLE, NULL::DOUBLE, NULL::DOUBLE, NULL::BOOLEAN, CAST(to_json(map_from_entries(list({'k': model, 'v': tk}))) AS VARCHAR)
         FROM (SELECT d, model, SUM(tk) AS tk FROM rd WHERE w AND ${valid} AND tk > 0 GROUP BY d, model) GROUP BY d`
       }
       UNION ALL SELECT 'ds', ${cols({ d: 'd', ss: 'SUM(n)' })} FROM ss ${by('d')}
       UNION ALL SELECT 'x', ${cols({ t: 'SUM(ctx)' })} FROM sl ${by('')}
-      UNION ALL SELECT 'm', ${cols({ model: 'model', t: 'SUM(tk)', o: 'SUM(ot)' })}
-        FROM rd WHERE ${valid} ${by('model')} HAVING SUM(am) > 0
       UNION ALL SELECT 'h', ${cols({ h: 'h', um: 'SUM(um)' })} FROM rh ${by('h')}`
     params = [lp, lp, ...subjects(3)]
   } else {
@@ -204,7 +195,7 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
         FROM (SELECT b, ${local('b')} AS lt FROM (SELECT DISTINCT bucket AS b FROM ${rollupSource(q.engine)} WHERE ${window('bucket')}))
       ),
       r AS MATERIALIZED (
-        SELECT x.u, x.sid, x.model, t.d, t.h, t.in_win, x.user_msgs, x.assistant_msgs, ${TOKEN_SUM} AS tk, x.output_tokens AS ot
+        SELECT x.u, x.sid, x.live, x.model, t.d, t.h, t.in_win, x.user_msgs, x.assistant_msgs, ${TOKEN_SUM} AS tk
         FROM ${rollupSource(q.engine)} x JOIN tzm t ON t.bucket = x.bucket
         WHERE x.u IS NOT NULL AND ${window('x.bucket')} ${own('x.u')}
       ),
@@ -212,13 +203,13 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
       -- every distinct-session count into COUNT(*) and the all-users count into
       -- the sum over users: no DISTINCT inside the grouping sets.
       ud AS MATERIALIZED (
-        SELECT u, sid, d, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am, SUM(tk) AS t, bool_or(in_win) AS w
+        SELECT u, sid, d, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am, SUM(tk) AS t, bool_or(in_win) AS w, bool_or(live) AS live
         FROM r GROUP BY u, sid, d
       ),
-      us AS (SELECT u, sid, SUM(um) AS um, SUM(am) AS am FROM ud GROUP BY u, sid),
+      us AS (SELECT u, sid, SUM(um) AS um, SUM(am) AS am, bool_or(live) AS live FROM ud GROUP BY u, sid),
       sl AS (SELECT u, ctx FROM ${live} WHERE TRUE ${own('u')})
-      SELECT 'c' AS k, ${cols({ ss: 'COUNT(*)', um: 'SUM(um)', am: 'SUM(am)' })} FROM us ${by('')}
-      UNION ALL SELECT 'd', ${cols({ d: 'd', um: 'SUM(um)', am: 'SUM(am)', t: 'SUM(t)', ss: 'COUNT(*)', w: 'bool_or(w)' })}
+      SELECT 'c' AS k, ${cols({ ss: 'COUNT(*) FILTER (WHERE live)', um: 'SUM(um)', am: 'SUM(am)' })} FROM us ${by('')}
+      UNION ALL SELECT 'd', ${cols({ d: 'd', um: 'SUM(um)', am: 'SUM(am)', t: 'SUM(t)', ss: 'COUNT(*) FILTER (WHERE live)', w: 'bool_or(w)' })}
         FROM ud ${by('d')}
       ${tail}`
     params = [lp, lp, ...subjects(2)]
@@ -257,9 +248,6 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
       case 'x':
         // Session tokens keep their historical meaning: all-time, not windowed.
         c.totalTokens = n(r.t)
-        break
-      case 'm':
-        c.models.push({ name: String(r.model), in: n(r.t), out: n(r.o), pct: 0 })
         break
       case 'd': {
         const d = day(r.d)
@@ -318,14 +306,10 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
     if (slot) slot[String(r.model)] = n(r.t)
   }
 
-  const out: Record<string, CardData> = {}
+  const out: Record<string, CardData> = Object.create(null)
   const splits = await engineRollupStats(db, q)
   for (const [k, c] of cards) {
     if (k === '') continue // sessions without an owner only count in "all"
-    c.models.sort((a, b) => b.in + b.out - (a.in + a.out) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    const total = c.models.reduce((s, m) => s + m.in + m.out, 0)
-    for (const m of c.models) m.pct = total > 0 ? ((m.in + m.out) / total) * 100 : 0
-    c.favoriteModel = c.models[0]?.name ?? null
     c.engines = splits[k]?.engines ?? {}
     c.models = splits[k]?.models ?? []
     c.favoriteModel = c.models[0]?.name ?? null

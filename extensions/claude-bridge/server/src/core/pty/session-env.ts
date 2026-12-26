@@ -5,19 +5,21 @@
 // ============================================================================
 
 import os from 'node:os'
+import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
+import { engineNetworkEnvironment } from '../network/environment'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
-import { config, DEFAULT_SESSION_MODEL } from '../config'
-import type { SessionConfig } from './types'
-import { MCP_TOOL_NAMES } from './mcp-http-handler'
-import { BRIDGE_ONLY_MCP_TOOLS } from './mcp-tools-defs'
+import { DEFAULT_SESSION_MODEL } from '../config'
+import type { SessionConfig } from '../types/pty'
+import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { buildSystemPrompt } from './system-prompt'
+import { claudeOutputGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 
 export { buildSystemPrompt }
 
 // ---------------------------------------------------------------------------
 // Built-in tools blocked at the CLI flag level. Three layers:
-//   1. `MCP_TOOL_NAMES` — every tool the bridge re-implements via MCP.
+//   1. `NATIVE_REPLACED_TOOL_NAMES` — native tools replaced by Bridge.
 //   2. `EXTRA_NATIVE_DENY` — CLI internal tools we DON'T support remotely
 //      (background tasks, cron, monitor).
 //   3. `LEGACY_DENY` — vestigial names kept for safety.
@@ -42,29 +44,12 @@ export const EXTRA_NATIVE_DENY = ['Monitor', 'CronCreate', 'CronDelete', 'CronLi
 export const LEGACY_DENY: string[] = []
 export { BRIDGE_ONLY_MCP_TOOLS }
 
-/** Lazily-resolved (avoids import-time circular evaluation with
- *  mcp-http-handler.ts: that module triggers session-manager, which re-exports
- *  this file → spreading MCP_TOOL_NAMES at module load throws "not iterable"
- *  during the initialisation half-order). At runtime when buildClaudeArgs is
- *  invoked, the constant is fully populated. */
 export function getDisallowedBuiltinTools(): string[] {
-  return [...MCP_TOOL_NAMES.filter((name) => !BRIDGE_ONLY_MCP_TOOLS.has(name)), ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
+  return [...NATIVE_REPLACED_TOOL_NAMES, ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
 }
-/** @deprecated kept for tests — prefer `getDisallowedBuiltinTools()` to get a
- *  freshly-evaluated list that's safe under cyclic imports. */
-export const DISALLOWED_BUILTIN_TOOLS = new Proxy([] as string[], {
-  get(_t, prop) {
-    const arr = getDisallowedBuiltinTools()
-    return (arr as any)[prop]
-  },
-})
 
-/**
- * Compute the env block handed to the CLI process. Heavy on hard-coded
- * Anthropic / Claude-Code feature flags — see inline comments for why
- * each one is set / unset.
- */
-export function buildSessionEnv(sessionId: string, userName: string): Record<string, string> {
+/** Общая среда интерактивных CLI: настройки сетевого прокси, без флагов движка. */
+export function buildInteractiveEnv(): Record<string, string> {
   const env = { ...process.env } as Record<string, string>
 
   // Remove Claude Code session markers (avoid nesting)
@@ -73,6 +58,13 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
 
   // Inject proxy settings
   injectProxyEnv(env)
+  return env
+}
+
+/** Флаги Claude остаются в его фабрике окружения. */
+export function buildSessionEnv(): Record<string, string> {
+  const env = buildInteractiveEnv()
+  engineNetworkEnvironment('claude', env)
 
   env[BASH_HOME_ENV] = os.homedir()
 
@@ -106,9 +98,8 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   //
   // NONESSENTIAL_TRAFFIC → "essential-traffic" mode: kills the per-session
   //   version-check, MCP-registry/directory fetch, Grove settings, Claude
-  //   Projects, DesignSync, asset fetch and error-reporting (Sentry). It sits on
-  //   a SEPARATE branch from telemetry and does NOT touch OTEL export,
-  //   streaming, resume, MCP tool routing, or the terminal title.
+  //   Projects, DesignSync, asset fetch and error-reporting (Sentry). It does
+  //   NOT touch streaming, resume, MCP tool routing, or the terminal title.
   //   2.1.312–2.1.318 needed the account feature flags for MCP Tasks, so the
   //   trim was dropped; since 2.1.319 terminal MCP Tasks work without fetching
   //   flags, so it is back.
@@ -119,6 +110,9 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   // Bridge's tasks back into blocking calls.
   delete env.CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND
   delete env.CLAUDE_CODE_DISABLE_MCP_TASKS
+  // Usage and cost come from the transcripts, so no CLI exports telemetry. An
+  // inherited switch must not send a chat's tool details to another collector.
+  delete env.CLAUDE_CODE_ENABLE_TELEMETRY
   // Memory subsystem: we already run with auto-memory off, so kill its two
   // background costs too — the 60-min periodic resync timer and the startup
   // multi-store bulk inflate.
@@ -161,13 +155,9 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   // broken setup.
   env.MCP_TIMEOUT = '60000'
 
-  // BASH_DEFAULT_TIMEOUT_MS / BASH_MAX_TIMEOUT_MS apply to CLI's built-in
-  // Bash tool, which we disable via --disallowedTools. They do NOT propagate
-  // to MCP-routed tools (verified in CLI source `tools/BashTool/prompt.ts`).
-  // Still set defensively in case a future CLI version starts honouring
-  // them for MCP — costs nothing if they're a no-op.
-  env.BASH_DEFAULT_TIMEOUT_MS = '1500000' // 25 min default
-  env.BASH_MAX_TIMEOUT_MS = '1800000' // 30 min ceiling
+  // Keep native CLI defaults aligned. MCP commands enforce these limits on the client.
+  env.BASH_DEFAULT_TIMEOUT_MS = String(SHELL_DEFAULT_MS)
+  env.BASH_MAX_TIMEOUT_MS = String(SHELL_MAX_MS)
 
   // Anthropic API request timeout. CLI 2.1.101 fixed a hardcoded 5min cap
   // that was ignoring this var — extended thinking and slow gateways
@@ -185,21 +175,6 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   // directly. 200k keeps us under MAX_GREP_BYTES (10 MB) which is our own
   // hard ceiling, while letting realistic grep results pass through cleanly.
   env.MAX_MCP_OUTPUT_TOKENS = '200000'
-
-  // OpenTelemetry — send metrics to our OTLP receiver
-  env.CLAUDE_CODE_ENABLE_TELEMETRY = '1'
-  env.OTEL_METRICS_EXPORTER = 'otlp'
-  env.OTEL_LOGS_EXPORTER = 'otlp'
-  env.OTEL_EXPORTER_OTLP_PROTOCOL = 'http/json'
-  env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${config.port}/otel`
-  // Export every 30s (was 10s/5s). At N concurrent sessions each CLI POSTs OTLP
-  // metrics+logs to /otel on this cadence and the server parses + writes them to
-  // DuckDB; 30s cuts that per-session CPU/net/DB load ~3-6× — dashboard stats
-  // just refresh a bit less often (correctness unchanged).
-  env.OTEL_METRIC_EXPORT_INTERVAL = '30000'
-  env.OTEL_LOGS_EXPORT_INTERVAL = '30000'
-  env.OTEL_LOG_TOOL_DETAILS = '1'
-  env.OTEL_RESOURCE_ATTRIBUTES = `user.name=${userName},session.custom_id=${sessionId}`
 
   return env
 }
@@ -225,13 +200,12 @@ export function thinkingDisplayArgs(sessionConfig: SessionConfig): string[] {
 }
 
 /** Claude Code tells the model its exact id but not the `--effort` it runs
- *  with; this line does. A live `/effort` later in the chat changes the level
- *  without a respawn; the next user message then names the new level in a
- *  hidden block (effort-note.ts). */
+ *  with; this line does. A pick in the chat restarts the CLI with a new line;
+ *  only `/effort` typed in the Console changes the level under it. */
 export function claudeEffortLine(effort: string): string {
   return [
     '## Reasoning effort',
-    `This chat was started with reasoning effort \`${effort}\`. A later \`/effort\` command, or a Bridge note in a user message that names a new reasoning effort, sets the current level.`,
+    `This chat was started with reasoning effort \`${effort}\`. A later \`/effort\` command sets the current level.`,
     'When asked about your reasoning effort, answer with that exact level.',
   ].join('\n')
 }
@@ -240,7 +214,13 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
   const args: string[] = [
     '--disallowedTools',
     getDisallowedBuiltinTools().join(','),
-    '--dangerously-skip-permissions',
+    // A saved mode is the active one; --allow-dangerously-skip-permissions only
+    // puts Bypass in the CLI's cycle (Claude Code 2.1.336 --help: "as an option,
+    // without it being enabled by default"), so every mode, Bypass included,
+    // changes in place without a restart (claude-mode-switch.ts).
+    ...(sessionConfig.claudePermissionMode
+      ? ['--permission-mode', sessionConfig.claudePermissionMode, '--allow-dangerously-skip-permissions']
+      : ['--dangerously-skip-permissions']),
     '--effort',
     sessionConfig.effort || 'high',
   ]
@@ -258,20 +238,31 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
   // Resume a previous conversation
   if (sessionConfig.resumeConversationId) {
     args.push('--resume', sessionConfig.resumeConversationId)
+  } else if (sessionConfig.pristineClaudeId && sessionConfig.claudePermissionMode) {
+    args.push('--session-id', sessionConfig.pristineClaudeId)
   }
 
-  // Inject system prompt with working directory info and MCP instructions
   const systemPrompt = buildSystemPrompt(
     sessionConfig.cwd,
     sessionConfig.basePrompt,
     sessionConfig.transcriptMirrorDir,
     sessionConfig.host,
   )
-  args.push('--append-system-prompt', `${systemPrompt}\n\n${claudeEffortLine(sessionConfig.effort || 'high')}`)
+  args.push(
+    '--append-system-prompt',
+    `${systemPrompt}\n\n${claudeOutputGuidance(sessionConfig.host?.tools)}\n\n${claudeEffortLine(sessionConfig.effort || 'high')}`,
+  )
 
   for (const pluginDir of pluginDirs) args.push('--plugin-dir', pluginDir)
 
   if (sessionConfig.extraArgs) {
+    if (
+      sessionConfig.claudePermissionMode &&
+      sessionConfig.extraArgs.some((arg) =>
+        /^--(permission-mode|dangerously-skip-permissions|allow-dangerously-skip-permissions)(=|$)/.test(arg),
+      )
+    )
+      throw new Error('Conflicting launch flags for the explicitly selected Claude permission mode.')
     args.push(...sessionConfig.extraArgs)
   }
 

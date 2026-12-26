@@ -23,9 +23,18 @@ fn texts_map_to_the_kind_matching_evaluates() {
         ("empty", PseudoKind::Empty),
         ("target-current", PseudoKind::TargetCurrent),
         ("lang(de)", PseudoKind::Lang),
-        ("hover", PseudoKind::UserAction),
-        ("active", PseudoKind::UserAction),
-        ("focus", PseudoKind::Other),
+        ("hover", PseudoKind::State(ElementState::HOVER)),
+        ("active", PseudoKind::State(ElementState::ACTIVE)),
+        (
+            "focus-within",
+            PseudoKind::State(ElementState::FOCUS_WITHIN),
+        ),
+        ("any-link", PseudoKind::AnyLink),
+        ("scope", PseudoKind::Scope),
+        ("defined", PseudoKind::Defined),
+        ("before", PseudoKind::Element),
+        ("slotted(.a)", PseudoKind::Element),
+        ("nth-col(1)", PseudoKind::Unsupported),
         (
             "first-child",
             PseudoKind::Structural(Position::First, false),
@@ -41,8 +50,8 @@ fn texts_map_to_the_kind_matching_evaluates() {
             PseudoKind::Structural(Position::NthLast, false),
         ),
         // A functional name without its closing parenthesis is not that pseudo-class.
-        ("not(.a", PseudoKind::Other),
-        ("is(.a", PseudoKind::Other),
+        ("not(.a", PseudoKind::Unsupported),
+        ("is(.a", PseudoKind::Unsupported),
     ] {
         assert_eq!(PseudoKind::of(raw, false), kind, "{raw}");
     }

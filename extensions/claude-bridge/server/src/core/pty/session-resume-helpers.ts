@@ -7,14 +7,24 @@
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import os from 'os'
 import { debugLog, warnLog } from '../logging'
-import { SESSIONS_BASE } from './session-settings'
-import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
+import { SESSIONS_BASE } from './session-paths'
+import { descendsFrom, lastAncestryRow } from './transcript-ancestry'
+import { archiveBeforeResume, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
+import { convertDataUrlImages } from './claude-log-images'
+import { lastAssistantFieldFromJsonlTail } from './transcript-tail'
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
-import { MANIFEST_FILE } from '../conversation/manifest'
-import { readJsonlLines, readRange } from './jsonl-lines'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import { projectOwner, type ProjectOwner } from '../conversation/project-owner'
+import { isConversationDir } from '../conversation/manifest'
+import {
+  computeProjectSlug,
+  projectsDir as cliProjectsDir,
+  slugDirOf,
+  transcriptIdOf,
+  transcriptPathOf,
+} from '../conversation/native-paths'
 
 export type { JsonlRepairStats } from './jsonl-repair'
 
@@ -28,8 +38,8 @@ export function xbasename(p: string): string {
 /**
  * Find or recreate the settingsDir for a previous conversation.
  *
- * The slug in ~/.claude/projects/ is computed from settingsDir via
- * path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-').
+ * The slug in ~/.claude/projects/ is the CLI's project folder name of
+ * settingsDir (`computeProjectSlug`: cut and hashed past 200 characters).
  *
  * Strategy:
  * 1. Find slug dir containing <conversationId>.jsonl
@@ -38,52 +48,46 @@ export function xbasename(p: string): string {
  *    compute the settingsDir path from the slug and recreate the dir.
  */
 export async function findOrRecreateSettingsDir(conversationId: string, tokenId: string): Promise<string | null> {
-  const projectsDir = path.join(os.homedir(), '.claude', 'projects')
-  const found = await locateSettingsDir(projectsDir, conversationId, tokenId)
+  const projectsDir = cliProjectsDir()
+  const owner = await projectOwner(SESSIONS_BASE, tokenId)
+  const found = await locateSettingsDir(projectsDir, conversationId, tokenId, owner)
   if (found) return found
   // Never restore another token's transcript just because its id was named.
   const archived = readArchiveMeta(conversationId)
-  if (!archived || !slugOwnedBy(archived.slug, tokenId)) return null
+  if (!archived || !owner.owns(archived.slug)) return null
 
   // Nothing under projects/ holds this conversation. Claude Code sweeps that
   // tree by `cleanupPeriodDays`, so an idle conversation Bridge still lists can
   // simply have expired. Put our durable copy back and look once more — without
   // it the only outcome is a fresh session and a lost history (INC-2026-0054).
   if ((await restoreArchivedTranscript(projectsDir, conversationId)) === null) return null
-  return locateSettingsDir(projectsDir, conversationId, tokenId)
+  return locateSettingsDir(projectsDir, conversationId, tokenId, owner)
 }
 
-/**
- * A projects/ slug directory belongs to the token iff the settings dir it was
- * built from sits in that token's own directory: the slug then holds
- * `-<tokenId>-` (token ids are UUIDs, so no other token can match). The same
- * rule the transcript export uses; legacy underscored token dirs slug the same.
- */
-export function slugOwnedBy(slug: string, tokenId: string): boolean {
-  const tokenSlug = tokenId.replace(/[^a-zA-Z0-9]/g, '-')
-  return tokenSlug.replace(/-/g, '').length > 0 && slug.includes(`-${tokenSlug}-`)
-}
-
-async function locateSettingsDir(projectsDir: string, conversationId: string, tokenId: string): Promise<string | null> {
+async function locateSettingsDir(
+  projectsDir: string,
+  conversationId: string,
+  tokenId: string,
+  owner: ProjectOwner,
+): Promise<string | null> {
   const jsonlFilename = `${conversationId}.jsonl`
 
   try {
-    if (!fs.existsSync(projectsDir)) return null
-    const slugDirs = fs.readdirSync(projectsDir, { withFileTypes: true })
+    const slugDirs = await fsp.readdir(projectsDir, { withFileTypes: true })
     for (const slugDir of slugDirs) {
       if (!slugDir.isDirectory()) continue
       // Resume by id is the caller's own conversations only: another token's
       // transcript with this id is treated exactly like a missing one.
-      if (!slugOwnedBy(slugDir.name, tokenId)) continue
+      if (!owner.owns(slugDir.name)) continue
       const jsonlPath = path.join(projectsDir, slugDir.name, jsonlFilename)
       if (!fs.existsSync(jsonlPath)) continue
 
       const slug = slugDir.name
-      const existing = scanForSettingsDirBySlug(slug)
+      const existing = await owner.settingsDir(slug)
       // A multi-engine conversation's log is Bridge's own (conversation/
       // unified-log.ts): no CLI resumes it, and the Claude repair would read
       // its codex segments as broken entries and cut them.
-      const unified = existing !== null && fs.existsSync(path.join(existing, MANIFEST_FILE))
+      const unified = isConversationDir(existing ?? slug, conversationId)
       // Repair before CLI reads it — without this CLI will pick a
       // synthetic <synthetic> UUID as previous_message_id → 400 forever,
       // or choke on a torn line / broken parentUuid chain left by a
@@ -96,7 +100,7 @@ async function locateSettingsDir(projectsDir: string, conversationId: string, to
         }
       }
       // Archive AFTER the repair, so the durable copy is the resumable one.
-      await archiveTranscript(jsonlPath, conversationId)
+      await archiveBeforeResume(jsonlPath, conversationId)
       if (existing) return existing
 
       // Not found — reverse the slug back to a path and recreate.
@@ -115,35 +119,11 @@ async function locateSettingsDir(projectsDir: string, conversationId: string, to
   return null
 }
 
-/** Scan SESSIONS_BASE for a directory matching the given slug. */
-export function scanForSettingsDirBySlug(slug: string): string | null {
-  try {
-    if (!fs.existsSync(SESSIONS_BASE)) return null
-    const tokenDirs = fs.readdirSync(SESSIONS_BASE, { withFileTypes: true })
-    for (const tokenDir of tokenDirs) {
-      if (!tokenDir.isDirectory()) continue
-      const tokenPath = path.join(SESSIONS_BASE, tokenDir.name)
-      const sessionDirs = fs.readdirSync(tokenPath, { withFileTypes: true })
-      for (const sessionDir of sessionDirs) {
-        if (!sessionDir.isDirectory()) continue
-        const candidate = path.join(tokenPath, sessionDir.name)
-        const candidateSlug = path.resolve(candidate).replace(/[^a-zA-Z0-9]/g, '-')
-        if (candidateSlug === slug) return candidate
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return null
-}
-
-const slugOf = (p: string): string => path.resolve(p).replace(/[^a-zA-Z0-9]/g, '-')
-
 /** An existing token directory under SESSIONS_BASE whose slug is `slug`. */
 function findTokenDirBySlug(slug: string): string | null {
   try {
     for (const entry of fs.readdirSync(SESSIONS_BASE, { withFileTypes: true })) {
-      if (entry.isDirectory() && slugOf(path.join(SESSIONS_BASE, entry.name)) === slug) return entry.name
+      if (entry.isDirectory() && computeProjectSlug(path.join(SESSIONS_BASE, entry.name)) === slug) return entry.name
     }
   } catch {
     /* no base yet */
@@ -152,9 +132,9 @@ function findTokenDirBySlug(slug: string): string | null {
 }
 
 /**
- * Reverse a slug back to a filesystem path. Slug is generated by
- * path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-') so we can't perfectly
- * reverse, but we know the prefix is SESSIONS_BASE and the trailing
+ * Reverse a slug back to a filesystem path. The slug is the CLI's project
+ * folder name (`computeProjectSlug`) so we can't perfectly reverse, but we
+ * know the prefix is SESSIONS_BASE and the trailing
  * 36-char block is a UUID (preserved literally — its hyphens survive the
  * slugify pass since they were already hyphens).
  *
@@ -170,10 +150,20 @@ function findTokenDirBySlug(slug: string): string | null {
  *    (its hyphens are real), the cwd remainder with -→_ because
  *    sanitizeDirName produces underscores;
  * 3. legacy: the whole token segment with -→_.
+ *
+ * A candidate whose own project folder name is not `slug` is refused: the CLI
+ * would look for the transcript elsewhere and the resume would fail in a new,
+ * wrongly named directory. A name the CLI cut and hashed (past 200 characters)
+ * has lost the session id, so it cannot be rebuilt at all.
  */
 export function reverseSlugToPath(slug: string, tokenId?: string): string | null {
+  const rebuilt = reverseSlugCandidate(slug, tokenId)
+  return rebuilt !== null && computeProjectSlug(rebuilt) === slug ? rebuilt : null
+}
+
+function reverseSlugCandidate(slug: string, tokenId?: string): string | null {
   const basePath = path.resolve(SESSIONS_BASE)
-  const baseSlug = basePath.replace(/[^a-zA-Z0-9]/g, '-')
+  const baseSlug = computeProjectSlug(basePath)
   if (!slug.startsWith(baseSlug + '-')) return null
 
   const remainder = slug.slice(baseSlug.length + 1)
@@ -200,17 +190,23 @@ export function reverseSlugToPath(slug: string, tokenId?: string): string | null
 // JSONL repair on resume
 // ---------------------------------------------------------------------------
 
-/**
- * Repair a Claude CLI conversation JSONL before --resume. Bounded to the
- * transcript tail and fully asynchronous — see `jsonl-repair.ts` for the
- * corruption model and why the whole file is never read here.
- */
+/** Repair a Claude CLI conversation JSONL before --resume: its tail
+ *  (`jsonl-repair.ts`) and pictures Claude's API refuses (`claude-log-images.ts`). */
 export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> {
-  // A codex chat's transcript is Bridge's own projection: its assistant ids are
-  // codex item ids and it has no stop_reason, which the Claude repair would read
-  // as synthetic/broken entries and cut. codex resumes from its rollout anyway.
-  if (transcriptEngine(jsonlPath) === 'codex') return NO_REPAIR
-  return repairJsonlTail(jsonlPath)
+  // Only a Claude CLI transcript is repaired. Any other is Bridge's own
+  // projection (codex: its assistant ids are codex item ids and it has no
+  // stop_reason, which the Claude repair would read as synthetic/broken entries
+  // and cut); that engine resumes from its own store anyway.
+  if (capabilitiesOf(transcriptEngine(jsonlPath))?.transcript !== 'native') return NO_REPAIR
+  const converted = await convertDataUrlImages(jsonlPath)
+  const stats = await repairJsonlTail(jsonlPath)
+  return converted ? { ...stats, repaired: true } : stats
+}
+
+/** Only an engine known not to chain its transcripts is excluded; an unverified
+ *  or unknown one keeps the descent probe below. */
+function mayHaveSuccessors(file: string): boolean {
+  return capabilitiesOf(transcriptEngine(file))?.transcriptSuccessors !== false
 }
 
 /**
@@ -220,15 +216,14 @@ export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> 
  * точки и хвост «пропадает» в осиротевшем файле. Watcher всё равно тейлит
  * самый свежий файл каталога — резюмим его же.
  *
- * Проба «кандидат — потомок X»: форк копирует историю, значит либо есть
- * пересечение uuid с X, либо кандидат начинается не позже X. Чужая беседа в
- * том же каталоге стартует позже и uuid не разделяет. Не уверены — null
+ * Проба «кандидат — потомок X»: его активная родительская цепочка доходит
+ * до tip X, в том числе через logicalParentUuid границ compact. Общий
+ * предок двух ветвей и UUID вне активной цепочки не доказывают продолжение.
  * (fail-safe: резюмим что просили).
  */
 export async function resolveNewestInChain(settingsDir: string, conversationId: string): Promise<string | null> {
   try {
-    const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-    const dir = path.join(os.homedir(), '.claude', 'projects', slug)
+    const dir = slugDirOf(settingsDir)
     let names: string[]
     try {
       names = await fsp.readdir(dir)
@@ -236,58 +231,31 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       return null
     }
     const files: { id: string; mtime: number; size: number }[] = []
-    for (const f of names) {
-      if (!f.endsWith('.jsonl')) continue
+    for (const id of names.flatMap((name) => transcriptIdOf(name) ?? [])) {
       try {
-        const st = await fsp.stat(path.join(dir, f))
-        if (st.size > 0) files.push({ id: f.slice(0, -'.jsonl'.length), mtime: st.mtimeMs, size: st.size })
+        const st = await fsp.stat(path.join(dir, `${id}.jsonl`))
+        if (st.size > 0) files.push({ id, mtime: st.mtimeMs, size: st.size })
       } catch {
         /* vanished */
       }
     }
     files.sort((a, b) => b.mtime - a.mtime)
-    const newest = files[0]
-    if (!newest) return null
-    if (newest.id === conversationId) return null // уже tip
+    const base = files.find((f) => f.id === conversationId)
+    if (!base || files[0]?.id === conversationId) return null
     const basePath = path.join(dir, `${conversationId}.jsonl`)
     if (!fs.existsSync(basePath)) return null // базы нет — не с чем сверять
-    // Первые `max` uuid — потоково, без чтения всего файла: проба нужна только
-    // голове, а целый 100+ МБ кандидат раньше читался синхронно на каждом резюме.
-    const uuidsOf = async (p: string, max: number): Promise<Set<string>> => {
-      const out = new Set<string>()
-      const ac = new AbortController()
-      try {
-        for await (const line of readJsonlLines(p, { signal: ac.signal })) {
-          const m = line.text.match(/"uuid":"([0-9a-f-]{36})"/)
-          if (m?.[1]) out.add(m[1])
-          if (out.size >= max) break
-        }
-      } catch {
-        /* unreadable — what we have is the answer */
-      }
-      return out
+    // Antigravity /clear creates independent chats in the same settings dir.
+    // Touching an older projection on resume must never make it a successor.
+    if (!mayHaveSuccessors(basePath)) return null
+    const baseTip = await lastAncestryRow(basePath)
+    if (!baseTip) return null
+    for (const candidate of files) {
+      if (candidate.id === conversationId || candidate.mtime < base.mtime) continue
+      const candidatePath = path.join(dir, `${candidate.id}.jsonl`)
+      if (!mayHaveSuccessors(candidatePath)) continue
+      if (await descendsFrom(candidatePath, baseTip.uuid)) return candidate.id
     }
-    const firstTs = async (p: string): Promise<string | null> => {
-      const head = (await readRange(p, 0, 64 * 1024)).toString('utf8')
-      const m = head.match(/"timestamp":"([^"]+)"/)
-      return m?.[1] ?? null
-    }
-    const candPath = path.join(dir, `${newest.id}.jsonl`)
-    const baseUuids = await uuidsOf(basePath, 200)
-    const candUuids = await uuidsOf(candPath, 200)
-    let related = false
-    for (const u of candUuids) {
-      if (baseUuids.has(u)) {
-        related = true
-        break
-      }
-    }
-    if (!related) {
-      const bt = await firstTs(basePath)
-      const ct = await firstTs(candPath)
-      related = bt !== null && ct !== null && ct <= bt
-    }
-    return related ? newest.id : null
+    return null
   } catch (e) {
     warnLog('resolveNewestInChain failed', { conversationId, error: String(e) })
     return null
@@ -303,12 +271,11 @@ export async function repairTranscriptForResume(
   settingsDir: string,
   conversationId: string,
 ): Promise<JsonlRepairStats> {
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-  const jsonlPath = path.join(os.homedir(), '.claude', 'projects', slug, `${conversationId}.jsonl`)
+  const jsonlPath = transcriptPathOf(settingsDir, conversationId)
   if (!fs.existsSync(jsonlPath)) return NO_REPAIR
   try {
     const stats = await repairJsonl(jsonlPath)
-    await archiveTranscript(jsonlPath, conversationId)
+    await archiveBeforeResume(jsonlPath, conversationId)
     return stats
   } catch (e) {
     warnLog('repairTranscriptForResume failed', { jsonlPath, error: String(e) })
@@ -325,8 +292,13 @@ export function lastModelFromJsonlTail(jsonlPath: string): string | null {
 
 /** Как `lastModelFromJsonlTail`, но с меткой времени записи: выбор модели,
  *  сделанный ПОЗЖЕ последнего ответа, обязан пережить респаун (INC-2026-0053). */
-export function lastModelEntryFromJsonlTail(jsonlPath: string): { model: string; timestamp: string } | null {
-  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, (entry) => {
+export function lastModelEntryFromJsonlTail(
+  jsonlPath: string,
+  /** Only answers of this engine: a projection can also hold turns imported from another one. */
+  engine?: string,
+): { model: string; timestamp: string } | null {
+  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, 'model', (entry) => {
+    if (engine && entry.engine !== engine) return null
     const model = entry.message?.model ?? entry.model
     return typeof model === 'string' && model && model !== '<synthetic>' ? model : null
   })
@@ -336,7 +308,7 @@ export function lastModelEntryFromJsonlTail(jsonlPath: string): { model: string;
 /** Effort level of the latest assistant row: Claude Code records the level a
  *  turn ran with as `effort` on each row (INC-2026-0099). */
 export function lastEffortEntryFromJsonlTail(jsonlPath: string): { effort: string; timestamp: string } | null {
-  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, (entry) =>
+  const hit = lastAssistantFieldFromJsonlTail(jsonlPath, 'effort', (entry) =>
     typeof entry.effort === 'string' && entry.effort ? entry.effort : null,
   )
   return hit ? { effort: hit.value, timestamp: hit.timestamp } : null
@@ -346,55 +318,7 @@ export function lastEffortEntryForResume(
   settingsDir: string,
   conversationId: string,
 ): { effort: string; timestamp: string } | null {
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-  return lastEffortEntryFromJsonlTail(path.join(os.homedir(), '.claude', 'projects', slug, `${conversationId}.jsonl`))
-}
-
-interface TailEntry {
-  type?: string
-  model?: unknown
-  effort?: unknown
-  timestamp?: unknown
-  message?: { model?: unknown }
-}
-
-/** Latest assistant row (bounded 8 MiB tail) for which `pick` yields a value. */
-function lastAssistantFieldFromJsonlTail(
-  jsonlPath: string,
-  pick: (entry: TailEntry) => string | null,
-): { value: string; timestamp: string } | null {
-  let fd: number | undefined
-  try {
-    fd = fs.openSync(jsonlPath, 'r')
-    const size = fs.fstatSync(fd).size
-    const maxBytes = 8 * 1024 * 1024
-    const start = Math.max(0, size - maxBytes)
-    const buffer = Buffer.alloc(size - start)
-    let read = 0
-    while (read < buffer.length) {
-      const count = fs.readSync(fd, buffer, read, buffer.length - read, start + read)
-      if (count === 0) break
-      read += count
-    }
-    const text = buffer.subarray(0, read).toString('utf8')
-    const lines = text.slice(start === 0 ? 0 : text.indexOf('\n') + 1).split('\n')
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let entry: TailEntry
-      try {
-        entry = JSON.parse(lines[i]!)
-      } catch {
-        continue
-      }
-      if (entry.type !== 'assistant') continue
-      const value = pick(entry)
-      if (value) return { value, timestamp: typeof entry.timestamp === 'string' ? entry.timestamp : '' }
-    }
-  } catch {
-    /* missing or unreadable transcript: let Claude Code restore it */
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd)
-  }
-  return null
+  return lastEffortEntryFromJsonlTail(transcriptPathOf(settingsDir, conversationId))
 }
 
 export function lastModelForResume(settingsDir: string, conversationId: string): string | null {
@@ -405,6 +329,5 @@ export function lastModelEntryForResume(
   settingsDir: string,
   conversationId: string,
 ): { model: string; timestamp: string } | null {
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-  return lastModelEntryFromJsonlTail(path.join(os.homedir(), '.claude', 'projects', slug, `${conversationId}.jsonl`))
+  return lastModelEntryFromJsonlTail(transcriptPathOf(settingsDir, conversationId))
 }

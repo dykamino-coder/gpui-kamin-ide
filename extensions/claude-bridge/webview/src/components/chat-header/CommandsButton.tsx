@@ -1,12 +1,14 @@
 import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
-import type { RunningCommand } from '../../../shared/commands'
+import { onPageShown } from '../../lib/page-shown'
+import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
-export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
+export function CommandsButton({ tabId, visible = true }: { tabId: string; visible?: boolean }): JSX.Element {
   const bridge = useBridge()
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
@@ -27,7 +29,10 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
     setOpen(false)
     root.current?.querySelector('button')?.focus()
   }
-  useEffect(() => {
+  useEffect(() => { if (!visible) setOpen(false) }, [visible])
+  useEscapeLayer(open, escapePriority.dialog, close, () => popover.current)
+  // It ends with the button: a passive effect would hear the page for some time after.
+  useLayoutEffect(() => {
     setCommands([])
     setOpen(false)
     setExpanded(false)
@@ -39,30 +44,31 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
       setCommands(snapshot.commands)
       setServerAvailable(snapshot.serverAvailable !== false)
     })
-    const read = () => {
-      // The host publishes a snapshot only when it changed; a hidden page
-      // shows no badge or timer, so it asks nothing.
-      if (document.hidden) return
-      bridge.commandAction(tabId, 'list')
-      setNow(Date.now())
-    }
-    // A fresh mount has no snapshot yet, and the host drops sends to a hidden
-    // view: ask for the current one even if nothing changed.
+    // The host publishes every change of the snapshot itself (client-commands).
+    // A fresh mount has none yet, and the host drops sends to a hidden view:
+    // ask for the current one on mount and whenever the view shows again.
     const refresh = () => {
       if (document.hidden) return
       bridge.commandAction(tabId, 'list', 'refresh')
       setNow(Date.now())
     }
     refresh()
-    document.addEventListener('visibilitychange', refresh)
-    // Poll the local registry even with older servers and a closed popover (badge).
-    const timer = setInterval(read, 1000)
+    const unshown = onPageShown(refresh)
     return () => {
       off()
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
+      unshown()
     }
   }, [bridge, tabId])
+  // Running tasks show how long they have run: a local clock, no host request.
+  const ticking = visible && open && commands.some(isCommandActive)
+  useEffect(() => {
+    if (!ticking) return
+    setNow(Date.now())
+    const timer = setInterval(() => {
+      if (!document.hidden) setNow(Date.now())
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
   useEffect(() => {
     if (!open) return
     const place = () => {
@@ -90,27 +96,19 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
       if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node))
         setOpen(false)
     }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        close()
-      }
-    }
     document.addEventListener('mousedown', outside)
-    document.addEventListener('keydown', escape)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', place)
       document.removeEventListener('mousedown', outside)
-      document.removeEventListener('keydown', escape)
     }
   }, [open, expanded])
   useEffect(() => {
     if (open) popover.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   }, [open])
   const running = commands.filter(isCommandActive)
-  const completed = commands.filter((command) => !isCommandActive(command))
+  const unresolved = commands.filter(command => command.status === 'indeterminate')
+  const completed = commands.filter(command => !isCommandActive(command) && command.status !== 'indeterminate')
   return (
     <div class="commands-control" ref={root}>
       <button
@@ -122,7 +120,7 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
         aria-haspopup="dialog"
         onClick={() => setOpen(!open)}
       >
-        <i class="fas fa-terminal" aria-hidden="true" />
+        <i class="fas fa-terminal" aria-hidden="true" />Background tasks
         {running.length > 0 && <span class="commands-badge">{running.length}</span>}
       </button>
       {open &&
@@ -194,6 +192,12 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
                     <p class="commands-empty">No running tasks</p>
                   ))}
               </section>
+              {unresolved.length > 0 && (
+                <section class="commands-section" aria-label="Unresolved tasks">
+                  <p class="commands-note">The executor lost track of these tasks. Check their output before retrying.</p>
+                  {unresolved.map(command => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)}
+                </section>
+              )}
               <section class="commands-section" aria-label="Completed tasks">
                 <button
                   type="button"

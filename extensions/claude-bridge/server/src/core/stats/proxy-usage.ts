@@ -1,9 +1,9 @@
 // Только числовой usage: ни prompts, ни tool inputs в ledger не записываются.
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { getDb } from './database/lifecycle'
-import { withStatsWrite } from './database/write-lock'
+import { writeTransaction } from './database/transaction'
 import { scheduleRollupDrain } from './database/rollup'
-import { warnLog } from '../logging'
+import { markProxyDirtySql } from './database/rollup-window'
 
 type UsageEntry = Pick<SynthAssistantEntry, 'timestamp' | 'isSidechain'> & {
   message: Pick<SynthAssistantEntry['message'], 'id' | 'model' | 'usage'>
@@ -37,6 +37,7 @@ export function createProxyUsageRecorder(
             cache_read_input_tokens: usage.cache_read_input_tokens,
             cache_creation_input_tokens: usage.cache_creation_input_tokens,
             cache_creation: usage.cache_creation ? { ...usage.cache_creation } : undefined,
+            ...(usage.speed ? { speed: usage.speed } : {}),
           },
         },
       }
@@ -61,24 +62,13 @@ export async function recordProxyUsage(
   const count = (n: number | undefined): number => (Number.isSafeInteger(n) && n! > 0 ? n! : 0)
   const written = count(usage.cache_creation_input_tokens)
   const db = await getDb()
-  await withStatsWrite(async () => {
-    await db.run('BEGIN')
-    try {
-      await upsert()
-      // The row feeds the rollup of its own session and of the JSONL twin
-      // that shares the message id (LEFT JOIN in the accounting view).
-      await db.run(
-        `INSERT INTO stats_rollup_dirty (session_id)
-        SELECT session_id FROM proxy_usage WHERE message_id = $1
-        UNION SELECT session_id FROM jsonl_events WHERE message_id = $1
-        ON CONFLICT DO NOTHING`,
-        [entry.message.id],
-      )
-      await db.run('COMMIT')
-    } catch (err) {
-      await db.run('ROLLBACK').catch((error) => warnLog('proxy usage rollback failed', { error: String(error) }))
-      throw err
-    }
+  await writeTransaction(db, 'proxy usage', async () => {
+    await upsert()
+    // The row feeds the rollup of its own session and of the JSONL twin
+    // that shares the message id (LEFT JOIN in the accounting view), each
+    // from the earliest row of that message on.
+    const dirty = markProxyDirtySql(entry.message.id)
+    await db.run(dirty.sql, dirty.params)
   })
   scheduleRollupDrain()
 
@@ -86,14 +76,15 @@ export async function recordProxyUsage(
     await db.run(
       `INSERT INTO proxy_usage
     (message_id, session_id, timestamp, model, input_tokens, output_tokens,
-      cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, token_id, user_name, is_subagent)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, token_id, user_name, is_subagent, fast)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (message_id) DO UPDATE SET
       input_tokens = GREATEST(proxy_usage.input_tokens, excluded.input_tokens),
       output_tokens = GREATEST(proxy_usage.output_tokens, excluded.output_tokens),
       cache_read_tokens = GREATEST(proxy_usage.cache_read_tokens, excluded.cache_read_tokens),
       cache_write_tokens = GREATEST(proxy_usage.cache_write_tokens, excluded.cache_write_tokens),
-      cache_write_1h_tokens = GREATEST(proxy_usage.cache_write_1h_tokens, excluded.cache_write_1h_tokens)`,
+      cache_write_1h_tokens = GREATEST(proxy_usage.cache_write_1h_tokens, excluded.cache_write_1h_tokens),
+      fast = COALESCE(proxy_usage.fast, excluded.fast)`,
       [
         entry.message.id,
         owner.sessionId,
@@ -107,6 +98,7 @@ export async function recordProxyUsage(
         owner.tokenId,
         owner.userName,
         entry.isSidechain ? 1 : 0,
+        usage.speed === 'fast' || null,
       ],
     )
   }

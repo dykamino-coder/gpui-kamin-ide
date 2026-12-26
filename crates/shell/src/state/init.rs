@@ -1,6 +1,4 @@
 //! Сборка RootView при старте: восстановление раскладки и подписки.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::request_extensions;
@@ -20,7 +18,7 @@ impl RootView {
         let profiles_tx = tx.clone();
         crate::term::profiles::start_discovery(move || {
             let _ = profiles_tx.try_send(ShellEvent::Term(
-                crate::host::events::TermEvent::TermProfilesChanged,
+                crate::events::TermEvent::TermProfilesChanged,
             ));
         });
         crate::updater::check_in_background(tx);
@@ -33,7 +31,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> Self {
         // Активный тул сайдбара — из ТОЙ ЖЕ восстановленной модели, что ниже
-        // уходит в поле `activity` (иначе два источника истины, ревью ц.8).
+        // уходит в поле `activity` (иначе два источника истины).
         let restored_sidebar_tool: &'static str = {
             let model = match crate::layout_store::load_raw_key("activityModel") {
                 Some(v) => crate::activity::ActivityModel::from_json(&v),
@@ -108,9 +106,8 @@ impl RootView {
             file_tree_panels: std::collections::HashMap::new(),
             // Источник истины один: активный тул слота Sidebar из layout.json
             // (хардкод «projects» расходился с восстановленным состоянием —
-            // подсветка плитки и тело сайдбара уезжали друг от друга, ц.8)
+            // подсветка плитки и тело сайдбара уезжали друг от друга)
             sidebar_activity: restored_sidebar_tool,
-            sidebar_visible: layout.sidebar_visible,
             tabs_overflow_open: None,
             layout,
             right_split: m::RIGHT_SPLIT_DEFAULT,
@@ -142,6 +139,8 @@ impl RootView {
                 }
             },
             tool_picker: None,
+            file_panel_menu: None,
+            popovers: Default::default(),
             layout_popover: false,
             appearance_popover: false,
             tool_drag: None,
@@ -161,18 +160,25 @@ impl RootView {
             explorer_menu: Vec::new(),
             contrib_themes: Vec::new(),
             contrib_theme_id: cached_contrib_id,
+            contrib_theme_asked: None,
             quick_pick: None,
             pending_focus_step: None,
+            pending_keyboard_view: None,
+            saving_for_quit: None,
             pending_quit: false,
             layout_booted: false,
             update_progress: None,
             qp_input: None,
             qp_sub: None,
-            contrib_keys: std::collections::HashMap::new(),
+            contrib_keys: Default::default(),
             update_available: None,
             main_viewport: (1400.0, 900.0),
             pending_view_resolve: false,
             cover_expect_fresh: false,
+            cover_skip_grace: false,
+            cover_retries: 0,
+            cover_target: None,
+            session_select: Default::default(),
             output: crate::output_log::OutputChannels::default(),
             renaming_session: None,
             rename_input: None,
@@ -187,11 +193,7 @@ impl RootView {
                 logs_scroll: gpui::ScrollHandle::new(),
                 ..Default::default()
             },
-            ed: crate::state::model_editor::EditorState {
-                // usize::MAX — «кэш пуст»: 0 совпал бы с первой видимой строкой
-                sticky_cache: (String::new(), usize::MAX, Vec::new()),
-                ..Default::default()
-            },
+            ed: Default::default(),
             term: crate::state::model_term::TerminalState {
                 // Persist-дефолтный шелл («звёздочка» в пикере)
                 term_default_shell: crate::layout_store::load_raw_key("defaultShellId")
@@ -206,19 +208,20 @@ impl RootView {
             status_counts: crate::ui::status_bar::StatusCounts::default(),
             toasts: Vec::new(),
             answered_toasts: std::collections::HashSet::new(),
+            toast_owners: Default::default(),
             toast_timers: std::collections::HashMap::new(),
             web_menu: None,
             hover_pill: None,
             hover_pill_anchor: None,
             hover_pill_panel: None,
             hover_pill_gen: 0,
-            // ::before welcome: 220×220, accent 26% → transparent (ревью ц.1)
+            // ::before welcome: 220×220, accent 26% → transparent
             welcome_glow: crate::ui::radial_bg::bake_glow_edge(
                 220,
                 theme.palette().accent_primary,
                 0.26,
                 // `.logoWrap::before`: `transparent 68%` — свечение гаснет на
-                // 68 % радиуса, а не у самого края (ревью ц.15)
+                // 68 % радиуса, а не у самого края
                 0.68,
             ),
 
@@ -231,6 +234,7 @@ impl RootView {
             problems_file_cap: 100,
             browser_input: None,
             browser_addr_selected: false,
+            page_address: Default::default(),
             design: crate::ui::design_samples::DesignState::default(),
             trees: std::collections::HashMap::new(),
             tree_all_collapsed: false,

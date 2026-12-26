@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": ["bin/*.ts", "src/core/project-sessions/regex-worker.ts", "src/cli-mod/hooks/*.js", "src/ui/src/main.tsx"],
+  "project": [
+    "src/**/*.{ts,tsx,mts,js,mjs}",
+    "bin/**/*.ts",
+    "!**/*.{test,test-support}.{ts,tsx,mts}",
+    "!src/cli-mod/tests/**"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "include": ["files", "exports", "types", "duplicates"],
+  "vitest": false
+}

@@ -5,7 +5,7 @@
 //! иконки — крошечные плоские SVG, которые дешевле разово растеризовать самим
 //! и рисовать как готовую текстуру (`ImageSource::Render`).
 
-use std::collections::HashMap;
+use crate::bounded_cache::BoundedCache;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gpui::RenderImage;
@@ -13,8 +13,13 @@ use gpui::RenderImage;
 /// Сторона растра: иконки дерева 16 лог.px, максимум hidpi ×2.
 const SIZE: u32 = 32;
 
-static CACHE: LazyLock<Mutex<HashMap<String, Option<Arc<RenderImage>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static CACHE: LazyLock<Mutex<BoundedCache<Option<Arc<RenderImage>>>>> = LazyLock::new(|| {
+    // Оба варианта builtin-набора и ограниченный запас для тем расширений.
+    Mutex::new(BoundedCache::new(
+        crate::ui::icons::CAT_ICONS.len() * 2 + 256,
+        4096,
+    ))
+});
 
 /// Растровая иконка по ключу; `load` зовётся только при промахе кэша.
 /// `None` кэшируется тоже — битый SVG не перечитывается на каждый кадр.
@@ -31,8 +36,24 @@ pub fn raster_svg(
         return hit.clone();
     }
     let out = load().and_then(|bytes| rasterize(&bytes, light));
-    CACHE.lock().unwrap().insert(key.to_string(), out.clone());
+    CACHE.lock().unwrap().insert(key, out.clone());
     out
+}
+
+/// Оба варианта всех builtin-иконок: ключ, светлый ли, исходник.
+fn builtin() -> impl Iterator<Item = (String, bool, &'static [u8])> {
+    crate::ui::icons::CAT_ICONS
+        .iter()
+        .flat_map(|(asset, bytes)| {
+            [false, true].map(|light| (format!("{asset}#{}", u8::from(light)), light, *bytes))
+        })
+}
+
+/// Растеризовать builtin-иконки до первого кадра, на потоке запуска.
+pub fn prepare() {
+    for (key, light, bytes) in builtin() {
+        let _ = raster_svg(&key, light, || Some(bytes.to_vec()));
+    }
 }
 
 /// Прогрев атласа: растеризовать и НАРИСОВАТЬ (1px, под фоновым слоем) оба
@@ -46,22 +67,19 @@ pub fn warm_all(window: &mut gpui::Window) {
     if FRAMES.fetch_add(1, Ordering::Relaxed) >= 3 {
         return;
     }
-    for (asset, bytes) in crate::ui::icons::CAT_ICONS.iter() {
-        for light in [false, true] {
-            let key = format!("{asset}#{}", u8::from(light));
-            if let Some(im) = raster_svg(&key, light, || Some(bytes.to_vec())) {
-                let _ = window.paint_image_with_sampling(
-                    gpui::Bounds {
-                        origin: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                        size: gpui::size(gpui::px(1.0), gpui::px(1.0)),
-                    },
-                    gpui::Corners::default(),
-                    im,
-                    0,
-                    false,
-                    gpui::ImageSampling::Linear,
-                );
-            }
+    for (key, light, bytes) in builtin() {
+        if let Some(im) = raster_svg(&key, light, || Some(bytes.to_vec())) {
+            let _ = window.paint_image_with_sampling(
+                gpui::Bounds {
+                    origin: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                    size: gpui::size(gpui::px(1.0), gpui::px(1.0)),
+                },
+                gpui::Corners::default(),
+                im,
+                0,
+                false,
+                gpui::ImageSampling::Linear,
+            );
         }
     }
 }

@@ -1,0 +1,96 @@
+// What the user does in a chat: input, settings, the message queue. An act in a
+// dormant tab attaches it first.
+import type { SubmissionAction } from '@kamin/bridge-submissions'
+import type { AgentEngine } from '../../shared/types'
+import type { ConnectionManager } from '../ws/kaminide-tab'
+import { wakeTab } from './attach'
+import type { OpenTabs } from './open-tabs'
+
+export class TabActs {
+  constructor(private readonly open: OpenTabs) {}
+
+  private connection(tabId: string): ConnectionManager | undefined {
+    return this.open.byId.get(tabId)?.connection
+  }
+
+  /** The connection of a tab the user acts in. */
+  private awake(tabId: string): ConnectionManager | undefined {
+    wakeTab(this.open, tabId)
+    return this.connection(tabId)
+  }
+
+  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  markAsking(tabId: string, asks: boolean): void {
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    tab.asks = asks
+    this.open.tellListChanged()
+  }
+
+  /** The user typed in the chat: a dormant tab attaches now, a live one asks
+   *  the server to wake a hibernated CLI. */
+  warmSession(tabId: string): void {
+    if (!wakeTab(this.open, tabId)) this.connection(tabId)?.warmSession()
+  }
+
+  /** False when the tab is gone or its session could not take the input now. */
+  sendInput(tabId: string, data: string): boolean {
+    return this.awake(tabId)?.sendInput(data) ?? false
+  }
+
+  /** Submit a user message via the server-side quiet-window Enter gate. */
+  submitText(tabId: string, text: string, submissionId?: string, original?: unknown): boolean {
+    return this.awake(tabId)?.submitText(text, submissionId, original) ?? false
+  }
+
+  interruptSession(tabId: string): void {
+    this.connection(tabId)?.interruptSession()
+  }
+
+  escapeSession(tabId: string): void {
+    this.connection(tabId)?.escapeSession()
+  }
+
+  submissionAction(tabId: string, id: string, action: SubmissionAction, dialogEpoch?: string): void {
+    this.connection(tabId)?.submissionAction(id, action, dialogEpoch)
+  }
+
+  /** Refused drafts of this tab (all, or these ids), each handed out once. */
+  claimRestores(tabId: string, ids?: readonly string[]): ReturnType<ConnectionManager['claimRestores']> {
+    return this.connection(tabId)?.claimRestores(ids) ?? []
+  }
+
+  keepRestore(tabId: string, id: string, draft: Parameters<ConnectionManager['keepRestore']>[1]): void {
+    this.connection(tabId)?.keepRestore(id, draft)
+  }
+
+  changeEffort(tabId: string, effort: string): boolean {
+    return this.awake(tabId)?.changeEffort(effort) ?? false
+  }
+
+  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
+    this.awake(tabId)?.changeModel(model, engine, shownTurn)
+  }
+
+  /** An engine's model list belongs to the account, not to a chat: a chat
+   *  without a socket (dormant) asks over another open chat. With none open,
+   *  opening its menu is an act in it: it attaches and asks once it is back. */
+  requestEngineModels(tabId: string, engine: AgentEngine, preferences: boolean): void {
+    const own = this.connection(tabId)
+    if (!own) return
+    if (own.requestEngineModels(engine, preferences)) return
+    for (const { connection } of this.open.byId.values())
+      if (connection !== own && connection.requestEngineModels(engine, preferences)) return
+    own.requestEngineModels(engine, preferences, true)
+    wakeTab(this.open, tabId)
+  }
+
+  resize(tabId: string, cols: number, rows: number): void {
+    this.connection(tabId)?.resize(cols, rows)
+  }
+
+  /** `view` draws no console any more (gone, hidden or refusing delivery). */
+  forgetTerminalView(view: unknown): void {
+    for (const { connection } of this.open.byId.values()) connection.terminalDrawn(view, null)
+  }
+}

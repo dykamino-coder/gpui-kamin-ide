@@ -15,7 +15,13 @@ use tracing::{
 
 #[path = "timer.rs"]
 mod timer;
-pub use timer::{Timer, time};
+pub use timer::{SelfTimer, Timer, time, time_self};
+#[path = "inputs.rs"]
+mod inputs;
+pub use inputs::{Carry, Repeat, repeat};
+#[path = "sites.rs"]
+mod sites;
+pub use sites::{clone_site, running, style_copy_costs};
 
 macro_rules! vocabulary {
     ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
@@ -56,7 +62,13 @@ struct Totals {
     observer: Option<Arc<dyn Fn(Phase) + Send + Sync>>,
     /// Наносекунды внутри observer ([observed]).
     observed_ns: AtomicU64,
+    /// Time of the self-timed intervals nested in the open one, ns (`timer::SelfTimer`).
+    nested_ns: AtomicU64,
     allocations: Option<fn() -> (u64, u64)>,
+    /// Layout units seen by [inputs::repeat].
+    inputs: std::sync::Mutex<inputs::Inputs>,
+    /// Detached style groups by write location ([sites::clone_site]).
+    sites: std::sync::Mutex<sites::Sites>,
 }
 struct Collector(Arc<Totals>);
 // Dispatch С…СЂР°РЅРёС‚ РѕР±Р»Р°СЃС‚СЊ РЅР°Р±Р»СЋРґРµРЅРёСЏ Рё РІРѕСЃСЃС‚Р°РЅР°РІР»РёРІР°РµС‚ РїСЂРµРґС‹РґСѓС‰РµРіРѕ РїРѕРґРїРёСЃС‡РёРєР°.
@@ -101,7 +113,10 @@ impl Session {
             counts: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             observer,
             observed_ns: AtomicU64::new(0),
+            nested_ns: AtomicU64::new(0),
             allocations,
+            inputs: Default::default(),
+            sites: Default::default(),
         });
         let dispatch = Dispatch::new(Collector(totals.clone()));
         Self {

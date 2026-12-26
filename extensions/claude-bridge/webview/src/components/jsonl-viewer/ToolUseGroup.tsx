@@ -1,14 +1,14 @@
+import { type ToolResultMap, prettyToolName } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
 import type { ContentBlock } from '../../types/jsonl'
 import { JsonlToolUse } from './JsonlToolUse'
-import { ToolGroupSummary } from './ToolGroupSummary'
-import { prettyToolName } from './utils'
+import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
 
 interface ToolUseGroupProps {
   /** Precondition (owned by the caller in ContentBlocks): a run of ≥2 blocks. */
   blocks: ContentBlock[]
-  toolResults?: Map<string, { content: string; isError: boolean }>
+  toolResults?: ToolResultMap
 }
 
 /** A run of consecutive tool_use blocks WITHIN one assistant message, collapsed
@@ -19,7 +19,7 @@ interface ToolUseGroupProps {
  *  same event from the user's side, so the same look. No `turns` here — these
  *  blocks are one message by definition, and "· 1 turns" says nothing. */
 export function ToolUseGroup({ blocks, toolResults }: ToolUseGroupProps): JSX.Element {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useStepExpansion(`tools-${blocks.map(block => block.id).join(',')}`)
   const counts = new Map<string, number>()
   for (const b of blocks) {
     const pretty = prettyToolName(b.name || 'unknown')
@@ -32,6 +32,7 @@ export function ToolUseGroup({ blocks, toolResults }: ToolUseGroupProps): JSX.El
       <ToolGroupSummary
         ranked={ranked}
         totalCalls={blocks.length}
+        failed={failedCalls(blocks.map(b => b.id || ''), toolResults)}
         expanded={expanded}
         onToggle={() => { setExpanded(!expanded) }}
       />

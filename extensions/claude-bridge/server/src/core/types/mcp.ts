@@ -2,33 +2,21 @@
 // MCP tool call flow (server ↔ client host)
 // ============================================================================
 
-export interface McpToolRequest {
-  requestId: string
-  sessionId: string
-  toolName: string
-  input: Record<string, unknown>
-}
-
-export interface McpToolResponse {
-  requestId: string
-  result: unknown
-  durationMs: number
-}
-
-export interface McpToolDenied {
-  requestId: string
-  reason: string
-}
-
 // ---------------------------------------------------------------------------
 // MCP pending call tracking
 // ---------------------------------------------------------------------------
 
+import type { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
+
 export interface PendingMcpCall {
+  taskCompletionHook?: boolean
+  taskCreationHook?: boolean
   resolve: (result: unknown) => void
   reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout> | null
-  retryTimer?: ReturnType<typeof setInterval>
+  /** Machine time left for the call; null for a tool that itself waits for the person. */
+  deadline: InvokeDeadline | null
+  retryWait?: () => void
+  onProgress?: (step: number) => void
   toolName: string
   createdAt: number
   /** Session that owns this call — lets the reaper skip sessions with
@@ -47,4 +35,10 @@ export interface PendingMcpCall {
    *  socket is redelivered when the currently bound client reports that it
    *  does not hold it (INC-2026-0093). */
   deliveredTo?: unknown
+  /** The client's last word: the call's permission card was open, so it had not started. */
+  asked?: boolean
+  /** When that card was first reported open (ms). */
+  askedAt?: number
+  /** A read-only call lost with its client process was already sent once to the next one. */
+  rerunLost?: boolean
 }

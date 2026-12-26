@@ -5,12 +5,9 @@ import { ConnectionStatusBadge } from './ConnectionStatusBadge'
 import { activePlan } from '../../signals/plan'
 import { PlanProgress } from './PlanProgress'
 import { DisconnectButton } from './DisconnectButton'
-import { CommandsButton } from './CommandsButton'
-import { DiagnosticButton } from './DiagnosticButton'
-import { MemoryInfoButton } from './MemoryInfoButton'
+import { SessionMenu } from './SessionMenu'
+import { shortFailureLabel } from '@kamin/bridge-contracts/transport-failure'
 import { ReconnectButton } from './ReconnectButton'
-import { RegenerateTitleButton } from './RegenerateTitleButton'
-import { DownloadJsonlButton } from './DownloadJsonlButton'
 
 // Slim telemetry strip above the chat — KaminIDE owns the session tab (title),
 // but the per-session context/cost + connection status + connect controls used
@@ -24,6 +21,9 @@ export function ChatHeaderStrip(): JSX.Element | null {
   const activeTab = tabs.value.find((t) => t.id === tabId) ?? null
   const status = (activeTab?.status ?? 'disconnected') as 'connected' | 'connecting' | 'disconnected' | 'error'
   const connected = status === 'connected' || status === 'connecting'
+  const retryReason = status !== 'connecting' ? undefined
+    : activeTab?.refusal === 'session-limit' ? 'Session limit'
+    : activeTab?.transportFailure ? shortFailureLabel(activeTab.transportFailure) : undefined
   // `sessionTitle` is the CLI's auto-generated topic ("Fix auth bug") and only
   // shows up a turn or two in; until then name the session by its folder.
   const sessionName = activeTab?.sessionTitle || activeTab?.folderName || activeTab?.label || ''
@@ -46,35 +46,16 @@ export function ChatHeaderStrip(): JSX.Element | null {
           nextRetryAt={activeTab?.nextRetryAt}
           retryAttempt={activeTab?.retryAttempt}
           refusal={activeTab?.refusal}
+          transportFailure={activeTab?.transportFailure}
+          syncFailed={activeTab?.workspaceSyncFailed}
         />
-        {/* Session name next to the status dot. Falls back to the folder (then
-            the "#1" label) until the CLI has generated a topic. Ellipsises so a
-            long topic can never push the control buttons out of the row. */}
-        <span
-          data-tooltip={sessionName}
-          style={`font-size:12px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(${activeTab?.sessionTitle ? '--text-secondary' : '--text-muted'})`}
-        >
-          {sessionName}
-        </span>
+        <SessionMenu key={tabId} tabId={tabId} title={sessionName || 'Session'} connected={connected}
+          conversationId={activeTab?.conversationId} />
         <div class="header-btn-group" style="margin-left:auto;flex:none">
-          {/* #78 diagnostic — always available (diagnose AFTER a drop, even once
-              disconnected): copies chat-store + drop-log to the clipboard. */}
-          <CommandsButton tabId={tabId} />
-          <DiagnosticButton tabId={tabId} />
-          {/* Live memory readout (renderer heap + retained entries/tabs) — the
-              same figures an OOM report leads with, next to the diagnostic dump. */}
-          <MemoryInfoButton />
-          {/* Download the session JSONL transcript — always available (the file
-              exists on the server even after the CLI disconnects). Lost in the
-              ChatHeader→ChatHeaderStrip decomposition; restored here. */}
-          <DownloadJsonlButton onDownload={() => bridge.downloadJsonl(tabId)} />
-          {/* Regenerate the AI title from chat — only while connected (needs a
-              live CLI to receive `/rename`). */}
-          {connected && <RegenerateTitleButton onClick={() => bridge.regenerateTitle(tabId)} />}
           {/* Reconnect is always available (re-opens the WS → server --resume's the
               same conversation). Disconnect only makes sense while connected — it
               drops the WS, which makes the server kill the Claude CLI process. */}
-          <ReconnectButton onClick={() => bridge.reconnectTab(tabId)} />
+          <ReconnectButton reason={retryReason} onClick={() => bridge.reconnectTab(tabId)} />
           {connected && <DisconnectButton onClick={() => bridge.disconnectTab(tabId)} />}
         </div>
       </div>

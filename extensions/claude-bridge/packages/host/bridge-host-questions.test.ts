@@ -1,0 +1,103 @@
+import { expect, it, vi } from 'vitest'
+const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {}, hasHandler: (_channel: string) => true,
+  invokeHandler: async (..._args: unknown[]): Promise<unknown> => ({}) }))
+vi.mock('vscode', () => ({}))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
+
+import { pageHostOf, settle, submissionsFor } from './bridge-host.test-support'
+
+async function chatHost() {
+  const { host, attach, file } = pageHostOf({
+    tabs: { getConnection: (id: string) => (id === 'tab' ? { replayJsonlToRenderer() {} } : undefined) },
+  })
+  const { view, seen, say } = attach()
+  file({ submissions: await submissionsFor((channel, ...args) => host.broadcast(channel, ...args)) })
+  const questions = () => seen.filter(frame => frame.channel === 'ask-user-question' || frame.channel === 'permission-request')
+    .map(frame => (frame.args[1] as { requestId: string }).requestId)
+  const reload = async () => {
+    seen.length = 0
+    await say({ kind: 'send', channel: 'jsonl:request-replay', args: [] })
+    await settle()
+  }
+  return { host, view: view as never, seen, say, questions, reload }
+}
+
+it('a reloaded chat gets back every question still waiting for its answer', async () => {
+  const f = await chatHost()
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'color', question: 'Pick a color', options: ['Red', 'Blue'] })
+  f.host.broadcast('permission-request', 'tab', { requestId: 'bash', toolName: 'Bash', input: {} })
+  await f.reload()
+  expect(f.questions()).toEqual(['color', 'bash'])
+  expect(f.seen.find(frame => frame.channel === 'ask-user-question')!.args)
+    .toEqual(['tab', { requestId: 'color', question: 'Pick a color', options: ['Red', 'Blue'] }])
+
+  f.host.broadcast('ask-user-resolved', 'tab', { requestId: 'color' })
+  await f.reload()
+  expect(f.questions(), 'a settled question does not come back').toEqual(['bash'])
+
+  f.host.broadcast('tab:closed', 'tab')
+  await f.reload()
+  expect(f.questions(), 'a closed tab has no questions left').toEqual([])
+})
+
+it('an answer on its way keeps the card away, and an undelivered answer brings it back', async () => {
+  const f = await chatHost()
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'q', question: '?' })
+  await f.say({ kind: 'send', channel: 'ask-user-response', args: ['q', 'Red', 'tab'] })
+  await f.reload()
+  expect(f.questions()).toEqual([])
+  f.host.broadcast('question-undelivered', 'tab', { requestId: 'q', kind: 'askUser', reason: 'busy' })
+  await f.reload()
+  expect(f.questions()).toEqual(['q'])
+})
+
+it('a question sent while the chat was hidden is caught up when it is shown', async () => {
+  const f = await chatHost()
+  const resync = vi.fn()
+  f.host.setResyncHandler(resync)
+  // Shown once before: what it missed until it was attached is behind it.
+  f.host.setWebviewVisible(f.view, true)
+  f.host.setWebviewVisible(f.view, false)
+  resync.mockClear()
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'q', question: '?' })
+  expect(f.seen).toEqual([])
+  expect(f.host.openQuestions().map(frame => frame.channel)).toEqual(['ask-user-question'])
+  f.host.setWebviewVisible(f.view, true)
+  expect(resync, 'the missed card makes the page stale').toHaveBeenCalledExactlyOnceWith([f.view])
+})
+
+it('a replay of one tab (tab switch) does not resend the questions', async () => {
+  const f = await chatHost()
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'q', question: '?' })
+  f.seen.length = 0
+  await f.say({ kind: 'send', channel: 'jsonl:request-replay', args: ['tab'] })
+  await new Promise(resolve => setImmediate(resolve))
+  expect(f.questions()).toEqual([])
+})
+
+it('a page that starts gets back the questions right behind its start reply', async () => {
+  const f = await chatHost()
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'q', question: '?' })
+  f.seen.length = 0
+  const emitted: unknown[][] = []
+  const emit = ipc.emit
+  ipc.invokeHandler = async () => ({ config: {}, tabs: [], persisted: [], activeTabId: 'tab' })
+  ipc.emit = (...args: unknown[]) => { emitted.push(args) }
+  try {
+    await f.say({ kind: 'invoke', id: 1, generation: 'doc', channel: 'view:start', args: [] })
+    await settle()
+  } finally {
+    ipc.emit = emit
+  }
+  const reply = f.seen[0] as unknown as { kind: string; result: { replayingTabId?: string } }
+  expect(reply.kind).toBe('invoke-reply')
+  // The chat is told its tab's history is on its way, and the host sends it.
+  expect(reply.result.replayingTabId).toBe('tab')
+  expect(emitted.map(([channel, , tabId]) => [channel, tabId])).toEqual([['jsonl:request-replay', 'tab']])
+  // The receipts and questions wait until its local copy is painted…
+  expect(f.questions()).toEqual([])
+  ;(emitted[0]![1] as { replay: (tabId: string, painted: boolean) => void }).replay('tab', true)
+  await settle()
+  // …and then come, once.
+  expect(f.questions()).toEqual(['q'])
+})

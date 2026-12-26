@@ -56,6 +56,23 @@ pub(super) fn sheet_rules(
             // (css-cascade-5 §6.4.2): имена регистрируются по месту.
             Piece::Statement { head } => {
                 let h = head.trim();
+                let name = prologue::at_name(h);
+                let namespace = name == "@namespace";
+                if frame.top {
+                    let kept = if namespace {
+                        let admitted = cx.prologue.admits_namespace();
+                        (admitted && super::declare_namespace(h, &mut cx.selectors))
+                            .then_some(prologue::Kept::Namespace)
+                    } else {
+                        prologue::statement(&name)
+                    };
+                    if let Some(kept) = kept {
+                        cx.prologue = cx.prologue.after(kept);
+                    }
+                }
+                if namespace {
+                    continue;
+                }
                 // `get`, а не срез: шестой байт бывает внутри многобайтового
                 // знака (`@chars…` в чужой кодировке, `at-charset-029`), и
                 // срез ронял весь стенд паникой.
@@ -84,6 +101,9 @@ pub(super) fn sheet_rules(
             // Имя at-правила регистронезависимо (§3.3): `@MeDIa` — то же
             // самое, что `@media` (`case-sensitive-001`).
             let name = head.to_ascii_lowercase();
+            if let Some(kept) = prologue::block(&prologue::at_name(head)).filter(|_| frame.top) {
+                cx.prologue = cx.prologue.after(kept);
+            }
             let inner = at_rule_inner(&name, head, body, &media, cx);
             // Блок `@layer имя { … }`: правила внутри — в своём слое.
             let layer_block = name.starts_with("@layer");
@@ -123,6 +143,10 @@ pub(super) fn sheet_rules(
         let parse = |one: &String| Selector::parse_in(one, &cx.selectors);
         let sels: Option<Vec<Selector>> = parts.iter().map(parse).collect();
         let Some(sels) = sels else { continue };
+        (sels.iter()).for_each(|s| cx.doc.element_states.note_read(s.states()));
+        if frame.top {
+            cx.prologue = cx.prologue.after(prologue::Kept::Other);
+        }
         let start = out.len();
         if super::nesting::rule(&parts, body, &media, cx, &mut out, &mut frame.order)? {
             for rule in &mut out[start..] {

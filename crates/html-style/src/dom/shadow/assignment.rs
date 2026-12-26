@@ -11,7 +11,7 @@ use super::{Scope, SlotInfo, Slotted, attr_of, is_slot};
 use crate::dom::tree_index::{HandleKey, TreeIndex};
 use crate::dom::*;
 use crate::style::css::{LayerRegistry, Media, Rule, parse_document_sheet};
-use crate::style::select::has::{HasArg, parse_has_arg, retain_valid_rules};
+use crate::style::select::has::{HasArg, retain_valid_rules};
 use crate::style::select::{Ancestor, census_of};
 use crate::values::ValueCx;
 use markup5ever_rcdom::{Handle, NodeData};
@@ -80,9 +80,8 @@ pub(super) fn shadow_scope(
         }
         frames.extend(crate::style::css::parse_keyframes_in(css, Some(media), vcx));
     }
-    let mut raw: Vec<String> = vec![];
-    retain_valid_rules(&admission, &mut rules, &mut raw)?;
-    let args = raw.iter().filter_map(|a| parse_has_arg(a)).collect();
+    let mut args = vec![];
+    retain_valid_rules(&admission, &mut rules, &mut args)?;
     Ok((
         Rc::new(Scope {
             index: crate::style::select::rule_index::RuleIndex::new(&rules, &admission)?,

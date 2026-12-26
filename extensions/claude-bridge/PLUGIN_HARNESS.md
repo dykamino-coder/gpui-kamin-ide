@@ -31,7 +31,9 @@ remain on the client host and use an authenticated relay where needed.
 | Dependencies | Marketplace plus local manifest declarations | Missing configured-marketplace dependencies install recursively; cycles and semver are validated |
 
 The effective declaration combines component fields from the marketplace entry
-and `.claude-plugin/plugin.json`. The marketplace identity is the canonical
+and the manifest for Claude. From a manifest for Codex beside it come the MCP
+servers the first one lacks, the skills when there are none for Claude, and,
+for ChatGPT chats, the hooks of events the first one does not declare at all. The marketplace identity is the canonical
 plugin namespace, and its `defaultEnabled` value wins as required by the plugin
 contract.
 
@@ -41,7 +43,8 @@ Plugin hooks are inert until the user reviews their hashes. Approval is
 invalidated when a hook changes, while an explicit Reject All decision is
 remembered for the reviewed version. Hook requests carry the real session cwd,
 plugin id, and arguments. The client expands `CLAUDE_PLUGIN_ROOT`,
-`CLAUDE_PLUGIN_DATA`, and `CLAUDE_PROJECT_DIR`; exec-form arguments may use
+`CLAUDE_PLUGIN_DATA`, and `CLAUDE_PROJECT_DIR`, and for a hook of a
+manifest for Codex `PLUGIN_ROOT` and `PLUGIN_DATA`; exec-form arguments may use
 `user_config`, while shell-form hook commands and monitors reject it to avoid
 injecting option text into a shell program.
 
@@ -60,3 +63,20 @@ still required for the CLI-side proxy snapshot and hook registry to change.
 - Channels are not exposed by this bridge. They are a research-preview,
   session-scoped stdio MCP notification surface and require a dedicated direct
   CLI transport rather than the current external-tool proxy.
+
+## Text skills in Codex
+
+On a client declaring both `ListWorkspaceSkills` and `Read`, a Codex thread
+receives instructions to discover matching skills. The catalog resolves the
+owning connection's project, its user's skills, and enabled installed plugins
+on that host. Each query reflects the current installation and settings. An
+eligible entry names its source and client-side file. The model retrieves that
+file and any references through the ordinary permission-checked client tools.
+The app-server's shared home stores no client skill files.
+
+Project entries shadow same-directory-name user entries. Project-scoped
+plugin installations are available only in the matching project. Entries
+marked for user-only invocation, or requiring Claude-specific hooks, tool
+restrictions, model selection, dynamic shell expansion or forked execution
+stay with the native Claude skill runtime. Reading and applying plain text in a
+real model turn requires separate deployment acceptance.

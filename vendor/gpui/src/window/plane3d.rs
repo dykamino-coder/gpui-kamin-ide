@@ -11,6 +11,10 @@
 
 mod coverage;
 mod group;
+mod replay;
+pub use replay::PlaneBuild;
+#[cfg(test)]
+mod tests;
 
 use super::*;
 use crate::plane_bsp::{PlanePoly, back_to_front};
@@ -29,6 +33,7 @@ struct PlaneRecord {
     scene: Scene,
     projection: Option<[f32; 9]>,
     corners: [[f32; 4]; 4],
+    build: Option<(std::rc::Rc<dyn PlaneBuild>, f32)>,
 }
 
 /// How a plane is painted and composited (all in device pixels of the
@@ -49,6 +54,8 @@ pub struct PlaneSpec {
     pub rect: (f32, f32, f32, f32),
     /// Child masks follow the raster transform (`with_transformation_masked`).
     pub masked: bool,
+    /// Source inputs for retained scrolling, paired with the device scale.
+    pub build: Option<(std::rc::Rc<dyn PlaneBuild>, f32)>,
 }
 
 /// Corners of `rect` mapped by `full` and the outer affine: (x, y, z, w).
@@ -76,7 +83,7 @@ fn plane_corners(
 /// by their own transformation and back through the raster map. A plane's
 /// content may overflow its box (an empty `div` holding an absolutely
 /// positioned child); like a compositor layer, the plane covers its ink.
-fn ink_bounds(scene: &Scene, raster: TransformationMatrix) -> Option<(f32, f32, f32, f32)> {
+pub(super) fn ink_bounds(scene: &Scene, raster: TransformationMatrix) -> Option<(f32, f32, f32, f32)> {
     let [[a, b], [c, d]] = raster.rotation_scale;
     let det = a * d - b * c;
     if det.abs() < 1e-9 {
@@ -230,9 +237,32 @@ impl Window {
             |window| window.with_paint_scope(|window| f(window)),
         );
         let Some(ctx) = ctx else { return result };
-        let records: Vec<PlaneRecord> = ctx.pending.into_iter().flatten().collect();
+        let mut records: Vec<PlaneRecord> = ctx.pending.into_iter().flatten().collect();
+        // KaminIDE patch: the entries of every plane, inked or not, land at
+        // the context's place in the order with the plane's depth: there the
+        // plane nearest at the point is the target (css-transforms-2, Blink
+        // `PaintLayer::HitTestLayer`), whatever the paint order. A plane
+        // seen edge-on, or wholly behind the eye, covers no point.
+        let landing = self.next_frame.scene.paint_operations.len();
+        let seq = self.next_frame.scene.hits.next_seq();
+        for (order, rec) in records.iter_mut().enumerate() {
+            let list = rec.scene.hits.take();
+            let depth = near_clip(&rec.corners).and_then(|(pts, _)| crate::scene::hits::Depth::through(&pts));
+            if let Some(mut depth) = depth.filter(|_| !list.chunks.is_empty()) {
+                depth.order = order as u32;
+                let map = rec.projection.map(crate::scene::hits::PlaneMap);
+                self.next_frame.scene.adopt_plane_hits(&list, landing, map, Some(depth), seq);
+            }
+        }
         let mut polys = Vec::new();
         for (i, rec) in records.iter().enumerate() {
+            // A plane that paints nothing draws no pixel: like an edge-on
+            // plane it takes no place in the order and splits no other (viz
+            // sorts the quads its layers draw, and a layer without content
+            // draws none). Its buffer would be the whole window, transparent.
+            if !rec.scene.paints() {
+                continue;
+            }
             if let Some((pts, _)) = near_clip(&rec.corners) {
                 let poly = PlanePoly::new(pts, i);
                 // Edge-on planes are invisible and must not split others.
@@ -249,7 +279,7 @@ impl Window {
         let mut ids = vec![None; records.len()];
         let mut inline: Vec<Option<Scene>> = (0..records.len()).map(|_| None).collect();
         let mut first = vec![0u32; records.len()];
-        for (i, rec) in records.into_iter().enumerate() {
+        for (i, mut rec) in records.into_iter().enumerate() {
             if pieces[i] == 0 {
                 continue;
             }
@@ -274,7 +304,7 @@ impl Window {
             } else {
                 Vec::new()
             };
-            ids[i] = Some(self.push_plane_group(rec.scene, rec.projection, polygon, fragments));
+            ids[i] = Some(self.push_plane_group(rec.scene, rec.projection, polygon, fragments, rec.build));
         }
         for p in &ordered {
             if let Some(scene) = inline[p.owner].take() {
@@ -313,6 +343,7 @@ impl Window {
                 mem::replace(&mut window.transformation_stack, vec![spec.raster]),
                 mem::replace(&mut window.mask_map, map),
                 mem::take(&mut window.content_mask_stack),
+                mem::replace(&mut window.transform_pivot, spec.build.as_ref().map(|(build, scale)| std::rc::Rc::new(crate::TransformPivot::built_by(std::rc::Rc::new(replay::Raster(build.clone())), *scale, None)))),
             );
             window
                 .with_restore(
@@ -321,6 +352,7 @@ impl Window {
                         mem::swap(&mut window.transformation_stack, &mut state.0);
                         mem::swap(&mut window.mask_map, &mut state.1);
                         mem::swap(&mut window.content_mask_stack, &mut state.2);
+                        mem::swap(&mut window.transform_pivot, &mut state.3);
                     },
                     f,
                 )
@@ -340,6 +372,10 @@ impl Window {
             scene,
             projection: spec.projection,
             corners: plane_corners(&spec.full, spec.outer, rect),
+            build: spec.build.map(|(build, scale)| {
+                let edges = [rect.0 - spec.rect.0, rect.1 - spec.rect.1, rect.2 - spec.rect.2, rect.3 - spec.rect.3];
+                (std::rc::Rc::new(replay::Ink { build, edges }) as std::rc::Rc<dyn PlaneBuild>, scale)
+            }),
         };
         match slot {
             Some(i) if self.plane_contexts.len() == depth => {
@@ -351,10 +387,17 @@ impl Window {
                 let Some((pts, clipped)) = near_clip(&record.corners) else {
                     return result;
                 };
-                let polygon = if clipped { to_points(&pts) } else { Vec::new() };
-                let id =
-                    self.push_plane_group(record.scene, record.projection, polygon, Vec::new());
-                self.insert_plane_mark(id, 0, content_mask);
+                let mut record = record;
+                // KaminIDE patch: a plane without ink is still a target.
+                let hits = (record.scene.hits.take(), record.projection.map(crate::scene::hits::PlaneMap));
+                let at = self.next_frame.scene.paint_operations.len();
+                if record.scene.paints() {
+                    let polygon = if clipped { to_points(&pts) } else { Vec::new() };
+                    let id =
+                        self.push_plane_group(record.scene, record.projection, polygon, Vec::new(), record.build);
+                    self.insert_plane_mark(id, 0, content_mask);
+                }
+                self.next_frame.scene.adopt_hits(&hits.0, at, hits.1);
             }
         }
         result

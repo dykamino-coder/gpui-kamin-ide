@@ -1,7 +1,4 @@
 //! Тело редактора файла: sticky-scroll, breadcrumb, минимапа и скроллбар.
-//!
-//! Вынесено из `file_editor.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::state::model::RootView;
@@ -18,6 +15,8 @@ impl RootView {
         &mut self,
         input: &Entity<CodeEditorState>,
         apath: String,
+        readonly: bool,
+        source: (gpui::EntityId, u64),
         cx: &mut Context<Self>,
         p: &'static Palette,
     ) -> gpui::Div {
@@ -27,17 +26,11 @@ impl RootView {
         let first_visible = ((-off_y) / crate::ui::sticky_scroll::EDITOR_LINE_H)
             .floor()
             .max(0.0) as usize;
-        if self.ed.sticky_cache.0 != apath || self.ed.sticky_cache.1 != first_visible {
-            let text = input.read(cx).value().to_string();
-            let lines: Vec<&str> = text.lines().collect();
-            let rows = crate::ui::sticky_scroll::compute(&lines, first_visible)
-                .into_iter()
-                .map(|i| (i, lines[i].to_string()))
-                .collect();
-            self.ed.sticky_cache = (apath.clone(), first_visible, rows);
-        }
-        let sticky =
-            crate::ui::sticky_scroll::sticky_overlay(&self.ed.sticky_cache.2, &apath, p, &self.tx);
+        let rows = self
+            .ed
+            .sticky_cache
+            .rows(source, input.read(cx).text(), first_visible);
+        let sticky = crate::ui::sticky_scroll::sticky_overlay(rows, &apath, p, &self.tx);
         // Breadcrumb Zed-стиля ВНУТРИ рамки редактора +
         // единственный (встроенный) скроллбар; самопальный
         // минимап-полосы удалён (юзер: «изобрёл своё гавно»)
@@ -54,6 +47,7 @@ impl RootView {
         // (`MonacoEditor.tsx:345-347`): flex 1, центр, padding
         // space-5, accent-red, моно, fs-sm
         let read_error = self.ed.editor_errors.get(&apath).cloned();
+        let preview = readonly && read_error.is_none();
         div()
             .flex()
             .flex_col()
@@ -61,7 +55,6 @@ impl RootView {
             .min_h(px(0.))
             // `.body { background: editor-bg; border-radius:
             // radius-md; overflow: hidden; padding: 8px 0 10px }`
-            // — инсеты карты живут на `.viewer` выше
             .pt(px(8.0))
             .pb(px(10.0))
             .relative()
@@ -83,21 +76,7 @@ impl RootView {
                         .child(gpui::SharedString::from(format!("Failed to open: {err}"))),
                 )
             })
-            .bg(
-                if false
-                /* KAMIN_VWV_PAINTDBG законстанчен OFF (диагностика plan/97) */
-                {
-                    // ДИАГ: жёлтый = рамка редактора file-режима
-                    gpui::Rgba {
-                        r: 1.0,
-                        g: 1.0,
-                        b: 0.0,
-                        a: 1.0,
-                    }
-                } else {
-                    rgba(p.editor_bg)
-                },
-            )
+            .bg(rgba(p.editor_bg))
             .child(
                 div()
                     .flex_shrink_0()
@@ -109,6 +88,14 @@ impl RootView {
                     .text_size(px(m::FS_XS))
                     .font_family("JetBrains Mono")
                     .text_color(rgba(p.text_muted))
+                    .when(preview, |row| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(rgba(p.accent_orange))
+                                .child("Read-only preview"),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -130,7 +117,7 @@ impl RootView {
                             let tx = self.tx.clone();
                             move || {
                                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                                    crate::host::events::EdEvent::EditorFind,
+                                    crate::events::EdEvent::EditorFind,
                                 ));
                             }
                         },
@@ -145,7 +132,7 @@ impl RootView {
                             let tx = self.tx.clone();
                             move || {
                                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                                    crate::host::events::EdEvent::LocateSelectedFile,
+                                    crate::events::EdEvent::LocateSelectedFile,
                                 ));
                             }
                         },
@@ -184,6 +171,7 @@ impl RootView {
                                 // семейство и прежнюю строку `Input`
                                 // (1.25rem) задаём ему самому.
                                 gpui_component::input::Editor::new(input)
+                                    .readonly(readonly)
                                     .h_full()
                                     .appearance(false)
                                     .font_family("JetBrains Mono")

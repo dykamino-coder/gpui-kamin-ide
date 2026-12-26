@@ -22,6 +22,8 @@ impl Document {
         ops.at("text/paragraph-measures", |ops| {
             self.state.paragraph.paragraphs.heap_size(ops)
         });
+        // Paths of their own (`layout/paragraph-records`, `text/decor-*`).
+        self.reuse.paragraph_heap_report(ops);
         ops.at("document/other", |ops| self.theme_css.heap_size(ops));
     }
 }

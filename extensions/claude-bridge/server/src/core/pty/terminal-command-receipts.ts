@@ -1,86 +1,243 @@
+import type { InputSurface } from './terminal-input-screen'
 // Completion receipts for slash commands the terminal delivers on purpose.
-// `/resume`, `/clear` and `/compact` leave no row in the transcript the client
-// watches (a resume writes nothing at all, a clear and a compact start another
-// file), so a queue item for them can never be matched by text. The CLI's
-// SessionStart hook is the correlated signal: its source names what ran and
-// its session_id names the conversation it now runs.
-import type { PtySession } from './types'
-import { sendToClient } from './session-io'
+// `/resume`, `/clear` and `/compact` produce no matching transcript row.
+// The CLI's SessionStart hook correlates their source and conversation ID.
+import type { PtySession } from '../types/pty'
+import { beginCompaction, endCompaction } from './compaction-progress'
+import type { SubmissionReceipt } from '@kamin/bridge-submissions'
+import { publishSubmission } from './submission-receipts'
+import { parseTerminalCommand } from '../../shared/terminal-command'
+import { engineDriver } from './engine-drivers'
+import type { PendingCommand, SessionStartSource, TerminalCommandOutcome } from './terminal-command-types'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { commandObserver, forgetCommandObserver } from './terminal-command-observers'
+import { inputActivity } from './input-activity'
+export { driverNavigation, driverSettles, terminalTextDelivered } from './terminal-command-observers'
 
-type SessionStartSource = 'resume' | 'clear' | 'compact'
+export type { PendingCommand, SessionStartSource, TerminalCommandOutcome } from './terminal-command-types'
 
-interface PendingCommand {
-  id: string
-  text: string
-  source: SessionStartSource
-  /** Conversation the command asked for; undefined accepts any (picker, search). */
-  target?: string
-  createdAt: number
-}
-
-const COMMANDS: Record<string, SessionStartSource> = {
-  resume: 'resume',
-  continue: 'resume',
-  clear: 'clear',
-  reset: 'clear',
-  new: 'clear',
-  compact: 'compact',
-}
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PENDING = 32
 const MAX_SETTLED = 32
 
 const pending = new WeakMap<PtySession, PendingCommand[]>()
-const settled = new WeakMap<PtySession, Record<string, unknown>[]>()
+const settled = new WeakMap<PtySession, SubmissionReceipt[]>()
+
+export function terminalCommandAdmission(session: PtySession, text: string): string | undefined {
+  const command = sessionStartCommand(text, session)
+  return command && commandObserver(session)?.admission?.(command.source)
+}
+
+export function terminalCommandProgress(session: PtySession, id: string, warning: string, allowText = false): void {
+  const item = pending.get(session)?.find((item) => item.id === id)
+  if (!item) return
+  item.awaitingHistory = allowText
+  item.onProgress?.(warning)
+  queueMicrotask(() => inputActivity(session))
+}
 
 /** Which SessionStart source completes this command text, if any. */
-export function sessionStartCommand(text: string): { source: SessionStartSource; target?: string } | undefined {
-  const match = /^\s*\/([A-Za-z][\w-]*)(?:\s+([\s\S]*))?$/.exec(text)
-  const source = match && COMMANDS[match[1]!.toLowerCase()]
-  if (!source) return undefined
+export function sessionStartCommand(
+  text: string,
+  session?: PtySession,
+): { source: SessionStartSource; target?: string } | undefined {
+  const match = parseTerminalCommand(text)
+  const name = match?.name ?? ''
+  const driver = engineDriver(session?.engine ?? 'claude')
+  const commands = driver.terminalCommands
+  const source = match && commands && Object.hasOwn(commands, name) ? commands[name] : undefined
+  if (!match || !source) return undefined
   // The CLI reads the command line only; a context block may follow it.
-  const arg = match[2]?.split('\n')[0]?.trim() ?? ''
+  const arg = match.argument
+  if (!arg && driver.terminalCommandRequiresArgument?.includes(name)) return undefined
   // A resume by title or search term cannot be checked against the id.
   return source === 'resume' && CONVERSATION_ID.test(arg) ? { source, target: arg.toLowerCase() } : { source }
 }
 
 /** Remember a terminal-delivered command whose completion SessionStart reports. */
-export function trackTerminalCommand(session: PtySession, id: string, text: string, createdAt: number): void {
-  const command = sessionStartCommand(text)
+export function trackTerminalCommand(
+  session: PtySession,
+  id: string,
+  text: string,
+  createdAt: number,
+  onSettled?: (outcome: TerminalCommandOutcome) => void,
+  onProgress?: (warning: string) => void,
+  inputBoundary?: InputSurface,
+): void {
+  const command = sessionStartCommand(text, session)
   if (!command) return
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
-  list.push({ id, text, createdAt, ...command })
-  if (list.length > MAX_PENDING) list.shift()
+  const item = { id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, inputBoundary, ...command }
+  list.push(item)
+  if (list.length > MAX_PENDING) {
+    const expired = list.shift()!
+    endCompaction(session, expired)
+    expired.onEnd?.()
+  }
   pending.set(session, list)
+  if (command.source === 'compact') beginCompaction(session, item)
+  commandObserver(session)?.delivered?.(item)
+  // The chat's /compact reached the CLI: PreCompact (manual), before the CLI
+  // compacts. A CLI with its own PreCompact runs it itself (no Bridge hook).
+  if (command.source === 'compact') void runObservedLifecycle(session, { event: 'PreCompact', trigger: 'manual' })
 }
 
-/** SessionStart from this session's CLI: settle the oldest command it completes. */
-export function settleTerminalCommand(session: PtySession, source: unknown, conversationId: unknown): void {
+/** The command never reached the CLI (its delivery was dropped). */
+export function untrackTerminalCommand(session: PtySession, id: string): void {
   const list = pending.get(session)
-  if (!list?.length || typeof source !== 'string') return
+  const index = list?.findIndex((item) => item.id === id) ?? -1
+  if (!list || index < 0) return
+  const item = list.splice(index, 1)[0]!
+  endCompaction(session, item)
+  item.onEnd?.()
+  queueMicrotask(() => inputActivity(session))
+}
+
+/** Only one command may own the driver's completion/refusal observer. */
+export function hasPendingTerminalCommand(session: PtySession): boolean {
+  return !!commandObserver(session)?.settles && !!pending.get(session)?.some((item) => !item.awaitingHistory)
+}
+
+/** A native selection may fill the prompt without changing history yet. */
+export function awaitTerminalCommandHistory(
+  session: PtySession,
+  source: SessionStartSource,
+  conversationId?: string,
+  commandId?: string,
+): void {
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && !item.awaitingHistory && (!commandId || item.id === commandId))
+  if (!item) return
+  if (conversationId) item.target = conversationId.toLowerCase()
+  item.awaitingHistory = true
+  queueMicrotask(() => inputActivity(session))
+}
+
+/** Only the selected conversation's history completes a history selection.
+ * Drivers observe unchanged native picker outcomes separately. */
+export function settleTerminalCommandHistory(
+  session: PtySession,
+  source: SessionStartSource,
+  conversationId: string,
+): boolean {
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && item.awaitingHistory && item.target === conversationId.toLowerCase())
+  if (!item) return false
+  finish(session, item, { committed: true })
+  return true
+}
+
+/** SessionStart from this session's CLI: settle the newest preceding matching delivery.
+ *  True when one was settled. */
+export function settleTerminalCommand(
+  session: PtySession,
+  source: unknown,
+  conversationId: unknown,
+  eventAt = Date.now(),
+  commandId?: string,
+): boolean {
+  const list = pending.get(session)
+  if (!list?.length || typeof source !== 'string') return false
   const id = typeof conversationId === 'string' ? conversationId.toLowerCase() : ''
-  const index = list.findIndex((item) => item.source === source && (item.target === undefined || item.target === id))
-  if (index < 0) return
-  const [item] = list.splice(index, 1)
-  const receipt = {
-    type: 'session:submission',
-    sessionId: session.id,
-    id: item!.id,
-    text: item!.text,
-    state: 'fallback',
-    cancelable: false,
-    committed: true,
-    createdAt: item!.createdAt,
+  const itemToSettle = [...list]
+    .reverse()
+    .find(
+      (item) =>
+        item.deliveredAt <= eventAt &&
+        item.source === source &&
+        (!commandId || item.id === commandId) &&
+        (item.target === undefined || item.target === id),
+    )
+  const index = itemToSettle ? list.indexOf(itemToSettle) : -1
+  if (index < 0) return false
+  finish(session, list[index]!, { committed: true })
+  return true
+}
+
+/** The CLI declined the newest pending command of this kind (agy: "Nothing to
+ *  compact yet"): its receipt closes with the reason, and a later completion
+ *  of the same kind is not taken for it. True when one was pending. */
+export function refuseTerminalCommand(
+  session: PtySession,
+  source: SessionStartSource,
+  reason: string,
+  commandId?: string,
+): boolean {
+  const list = pending.get(session)
+  const item = [...(list ?? [])]
+    .reverse()
+    .find((item) => item.source === source && (commandId === undefined || item.id === commandId))
+  const index = item ? list!.indexOf(item) : -1
+  if (index < 0) return false
+  finish(session, list![index]!, { rejected: true, warning: reason })
+  return true
+}
+
+/** Dismissing a native picker is final, but neither a commit nor a refusal. */
+export function cancelTerminalCommand(session: PtySession, source: SessionStartSource, commandId?: string): boolean {
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && (!commandId || item.id === commandId))
+  if (!item) return false
+  finish(session, item, { cancelled: true })
+  return true
+}
+
+/** Retain ownership if durable publication fails, so the driver can retry. */
+export function latchTerminalCommandOutcome(session: PtySession, id: string, outcome: TerminalCommandOutcome): void {
+  const item = pending.get(session)?.find((item) => item.id === id)
+  if (item) item.outcome ??= outcome
+}
+
+function finish(session: PtySession, item: PendingCommand, outcome: TerminalCommandOutcome): void {
+  outcome = item.outcome ??= outcome
+  // Close both ownership records before exposing the final receipt. A failed
+  // publication retains this request and its latched outcome for a retry.
+  untrackTerminalCommand(session, item.id)
+  try {
+    if (item.onSettled) item.onSettled(outcome)
+    else
+      remember(session, {
+        type: 'session:submission',
+        sessionId: session.id,
+        id: item.id,
+        text: item.text,
+        state: 'committed' in outcome ? 'fallback' : 'cancelled',
+        cancelable: false,
+        ...outcome,
+        createdAt: item.createdAt,
+      })
+  } catch (error) {
+    const list = pending.get(session) ?? []
+    if (!list.some((command) => command.id === item.id)) list.push(item)
+    pending.set(session, list)
+    throw error
   }
+}
+
+function remember(session: PtySession, receipt: SubmissionReceipt): void {
   const done = settled.get(session) ?? []
-  done.push(receipt)
+  if (!done.some((item) => item.id === receipt.id)) done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
-  sendToClient(session.ws, receipt)
+  publishSubmission(session, receipt)
+}
+
+export function pendingTerminalCommands(session: PtySession): readonly PendingCommand[] {
+  return [...(pending.get(session) ?? [])]
+}
+
+export function closeTerminalCommands(session: PtySession): void {
+  for (const item of [...(pending.get(session) ?? [])])
+    finish(session, item, { state: 'uncertain', warning: 'Session ended before this command completed.' })
+  forgetCommandObserver(session)
 }
 
 /** Reattach: a client that missed a completion still learns it. */
 export function replayTerminalCommandReceipts(session: PtySession): void {
-  for (const receipt of settled.get(session) ?? []) sendToClient(session.ws, { ...receipt, sessionId: session.id })
+  for (const receipt of settled.get(session) ?? [])
+    publishSubmission(session, { ...receipt, sessionId: session.id, snapshot: true })
 }

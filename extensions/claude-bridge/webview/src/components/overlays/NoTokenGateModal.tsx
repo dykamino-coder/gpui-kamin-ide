@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
+import { ownErrors } from '../../lib/own-errors'
 
 /**
  * First-run gate. Default UX: the token name is auto-filled from the current
@@ -75,6 +76,14 @@ export function NoTokenGateModal(): JSX.Element | null {
   const canonicalUrl = normalizeServerUrl(serverUrl)
   const httpUrl = httpBaseFromServerUrl(serverUrl)
 
+  /** Keeps what else is configured, like the voice input. */
+  async function connect(value: string): Promise<void> {
+    await ownErrors(bridge).setConfig({ ...await ownErrors(bridge).getConfig(), serverUrl: canonicalUrl, token: value })
+    sidebarMode.value = 'sessions'
+    activeCustomizePanel.value = null
+    hasToken.value = true
+  }
+
   async function handleCreate(): Promise<void> {
     if (!machineId) { setError('Machine id unavailable'); return }
     setBusy(true); setError(null)
@@ -85,21 +94,11 @@ export function NoTokenGateModal(): JSX.Element | null {
       const name = machineId
       // Routed through the ext-host (Node) — the sandboxed webview can't fetch
       // the http server directly (CSP `connect-src 'self' https:`).
-      const data = await (bridge as unknown as {
+      const data = await (ownErrors(bridge) as unknown as {
         createToken: (httpBase: string, name: string) => Promise<{ token: string; name: string }>
       }).createToken(httpUrl, name)
       if (!data?.token) throw new Error('Server did not return a token')
-      // setConfig is fire-and-forget (ipcRenderer.send). Re-read to make sure
-      // the main process actually persisted it before we drop the gate.
-      await bridge.setConfig({ serverUrl: canonicalUrl, token: data.token })
-      for (let i = 0; i < 10; i++) {
-        const saved = await bridge.getConfig()
-        if (saved?.token === data.token) break
-        await new Promise(r => setTimeout(r, 50))
-      }
-      sidebarMode.value = 'sessions'
-      activeCustomizePanel.value = null
-      hasToken.value = true
+      await connect(data.token)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally { setBusy(false) }
@@ -109,15 +108,7 @@ export function NoTokenGateModal(): JSX.Element | null {
     if (!token.trim()) { setError('Token is required'); return }
     setBusy(true); setError(null)
     try {
-      await bridge.setConfig({ serverUrl: canonicalUrl, token: token.trim() })
-      for (let i = 0; i < 10; i++) {
-        const saved = await bridge.getConfig()
-        if (saved?.token === token.trim()) break
-        await new Promise(r => setTimeout(r, 50))
-      }
-      sidebarMode.value = 'sessions'
-      activeCustomizePanel.value = null
-      hasToken.value = true
+      await connect(token.trim())
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally { setBusy(false) }
@@ -125,11 +116,11 @@ export function NoTokenGateModal(): JSX.Element | null {
 
   const overlayStyle = 'position:fixed;top:32px;left:0;right:0;bottom:0;background:var(--tint-overlay-heavy);backdrop-filter:blur(8px);z-index:9999;display:flex;align-items:center;justify-content:center;'
   const cardStyle = 'background:var(--bg-primary);border:1px solid var(--bg-overlay);border-radius:var(--radius-lg);padding:32px;width:480px;max-width:92vw;box-shadow:var(--shadow-modal);'
-  const labelStyle = 'font-size:12px;color:var(--text-secondary);display:block;margin-bottom:6px;letter-spacing:0.3px;'
+  const labelStyle = 'font-size:var(--fs-xs);color:var(--text-secondary);display:block;margin-bottom:6px;letter-spacing:0.3px;'
   const inputStyle = 'width:100%;padding:12px 14px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box;'
-  const primaryBtn = 'padding:12px 18px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-md);cursor:pointer;font-size:13px;font-weight:600;'
-  const secondaryBtn = 'padding:12px 18px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:13px;'
-  const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:11px;text-decoration:underline;'
+  const primaryBtn = 'padding:12px 18px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:600;'
+  const secondaryBtn = 'padding:12px 18px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);'
+  const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:var(--fs-sm);text-decoration:underline;'
 
   return (
     <div style={overlayStyle}>
@@ -138,7 +129,7 @@ export function NoTokenGateModal(): JSX.Element | null {
           <i class="fas fa-shield-halved" style="color:var(--accent-green);font-size:22px" />
           <div style="font-size: var(--fs-lg);font-weight:700;color:var(--text-primary)">Set up your bridge token</div>
         </div>
-        <div style="color:var(--text-muted);font-size:13px;margin-bottom:20px;line-height:1.5">
+        <div style="color:var(--text-muted);font-size:var(--fs-sm);margin-bottom:20px;line-height:1.5">
           A token will be created on the server with your machine name. No manual input needed.
         </div>
 
@@ -152,7 +143,7 @@ export function NoTokenGateModal(): JSX.Element | null {
             style={inputStyle}
           />
           {canonicalUrl && canonicalUrl !== serverUrl && (
-            <div style="font-size:11px;color:var(--text-muted);margin-top:4px;font-family:ui-monospace,Consolas,monospace">
+            <div style="font-size:var(--fs-code);color:var(--text-muted);margin-top:4px;font-family:ui-monospace,Consolas,monospace">
               → {canonicalUrl}
             </div>
           )}
@@ -204,7 +195,7 @@ export function NoTokenGateModal(): JSX.Element | null {
         )}
 
         {error && (
-          <div style="margin-top:14px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--accent-red);background:var(--bg-tint-red);color:var(--accent-red);font-size:12px;display:flex;align-items:center;gap:8px">
+          <div style="margin-top:14px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--accent-red);background:var(--bg-tint-red);color:var(--accent-red);font-size:var(--fs-sm);display:flex;align-items:center;gap:8px">
             <i class="fas fa-circle-xmark" />
             <span>{error}</span>
           </div>

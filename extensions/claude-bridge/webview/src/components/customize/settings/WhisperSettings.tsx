@@ -1,11 +1,13 @@
 import type { JSX } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
+import { useMicTest } from './useMicTest'
 import styles from './WhisperSettings.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   url: string
@@ -23,8 +25,8 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
   async function handleSave(): Promise<void> {
     setSaveLabel('Saving…')
     try {
-      const cfg = await bridge.getConfig()
-      await bridge.setConfig({
+      const cfg = await ownErrors(bridge).getConfig()
+      await ownErrors(bridge).setConfig({
         ...cfg,
         whisperUrl: url || undefined,
         whisperModel: model || undefined,
@@ -32,97 +34,41 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
       })
       setSaveLabel('Saved!')
       setTimeout(() => setSaveLabel('Save'), 1500)
-    } catch {
+    } catch (error) {
       setSaveLabel('Save')
-      showToast({ type: 'error', title: 'Voice settings not saved', message: 'Check the connection and try again.' })
+      showToast({ type: 'error', title: 'Voice settings not saved', message: errorText(error) })
     }
   }
 
-  const [micStatus, setMicStatus] = useState<'idle' | 'waiting' | 'transcribing'>('idle')
+  const [transcribing, setTranscribing] = useState(false)
   const [audioDataUri, setAudioDataUri] = useState<string | null>(null)
-  const [micBars, setMicBars] = useState<number[]>([])
   const [transcription, setTranscription] = useState<string | null>(null)
-  const recRef = useRef<MediaRecorder | null>(null)
-  const rafRef = useRef<number>(0)
 
-  function transcribe(base64: string, mimeType: string): void {
-    bridge.getConfig().then((cfg: any) => {
-      if (cfg.whisperUrl) {
-        setMicStatus('transcribing')
-        bridge.whisperTranscribe(base64, mimeType).then((result: any) => {
-          if (result.text) {
-            setTranscription(result.text)
-            showToast({ type: 'success', title: 'Transcription', message: result.text.slice(0, 80) })
-          } else {
-            showToast({ type: 'error', title: 'Whisper', message: result.error || 'No text' })
-          }
-          setMicStatus('idle')
-        }).catch((err: unknown) => {
-          setMicStatus('idle')
-          showToast({ type: 'error', title: 'Error', message: err instanceof Error ? err.message : 'Transcription failed' })
-        })
-      } else {
-        setMicStatus('idle')
-        showToast({ type: 'success', title: 'Recording complete', message: `${Math.round(base64.length / 1024)}KB` })
-      }
-    }).catch(() => {
-      setMicStatus('idle')
-    })
+  async function transcribe(base64: string, mimeType: string): Promise<void> {
+    try {
+      if (!(await ownErrors(bridge).getConfig()).whisperUrl) return
+      setTranscribing(true)
+      const result = await ownErrors(bridge).whisperTranscribe(base64, mimeType)
+      if (!result.text) throw new Error(result.error || 'No text')
+      setTranscription(result.text)
+    } catch (error) {
+      showToast({ type: 'error', title: 'Whisper', message: error instanceof Error ? error.message : 'Transcription failed' })
+    } finally { setTranscribing(false) }
   }
 
-  // Test Mic uses the same getUserMedia + MediaRecorder path as chat voice
-  // input, with WebAudio AnalyserNode for the level bars.
-  async function handleTestMic(): Promise<void> {
-    if (micStatus === 'waiting') {
-      recRef.current?.stop()
-      return
+  const mic = useMicTest((audio) => {
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      const dataUri = String(reader.result ?? '')
+      setAudioDataUri(dataUri)
+      void transcribe(dataUri.split(',')[1] ?? '', audio.type)
     }
-    let stream: MediaStream
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access requires a secure browser connection (HTTPS or localhost).')
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch (err) {
-      const message = err instanceof Error && err.name === 'NotFoundError'
-        ? 'No microphone is available to this browser. Connect a microphone and try again.'
-        : err instanceof Error && err.name === 'NotAllowedError'
-          ? 'Allow microphone access in your browser site permissions, then try again.'
-          : err instanceof Error ? err.message : 'Microphone unavailable'
-      showToast({ type: 'error', title: 'Mic', message })
-      return
-    }
-    setMicStatus('waiting')
-    setAudioDataUri(null)
-    setTranscription(null)
-    const ac = new AudioContext()
-    const analyser = ac.createAnalyser()
-    analyser.fftSize = 64
-    ac.createMediaStreamSource(stream).connect(analyser)
-    const freq = new Uint8Array(analyser.frequencyBinCount)
-    const tick = (): void => {
-      analyser.getByteFrequencyData(freq)
-      setMicBars(Array.from(freq, (v) => 3 + (v / 255) * 17))
-      rafRef.current = requestAnimationFrame(tick)
-    }
-    rafRef.current = requestAnimationFrame(tick)
-    const chunks: Blob[] = []
-    const mr = new MediaRecorder(stream)
-    recRef.current = mr
-    mr.ondataavailable = (e) => chunks.push(e.data)
-    mr.onstop = () => {
-      cancelAnimationFrame(rafRef.current)
-      void ac.close().catch(() => {})
-      stream.getTracks().forEach((t) => t.stop())
-      setMicBars([])
-      const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' })
-      const reader = new FileReader()
-      reader.onloadend = () => {
-        const dataUri = String(reader.result ?? '')
-        setAudioDataUri(dataUri)
-        transcribe(dataUri.split(',')[1] ?? '', blob.type)
-      }
-      reader.readAsDataURL(blob)
-    }
-    mr.start()
+    reader.readAsDataURL(audio)
+  }, message => showToast({ type: 'error', title: 'Mic', message }))
+
+  function handleTestMic(): void {
+    if (!mic.recording) { setAudioDataUri(null); setTranscription(null) }
+    mic.toggle()
   }
 
   return (
@@ -133,36 +79,37 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
       <div style="display:flex;gap:8px;margin-top:4px">
         <button class={styles.saveBtn} onClick={handleSave} disabled={saveLabel === 'Saving…'} style="flex:1">{saveLabel}</button>
         <button
+          disabled={transcribing}
           onClick={handleTestMic}
-          style={`flex:1;padding:8px;border-radius:var(--radius-sm);cursor:pointer;font-size:12px;border:none;color:var(--bg-primary);font-weight:500;background:${micStatus === 'waiting' ? 'var(--accent-red)' : 'var(--accent-purple)'}`}
+          style={`flex:1;padding:8px;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);border:none;color:var(--bg-primary);font-weight:500;background:${mic.recording ? 'var(--accent-red)' : 'var(--accent-purple)'}`}
         >
-          <i class={`fas ${micStatus === 'waiting' ? 'fa-stop' : 'fa-microphone'}`} style="margin-right:6px" />
-          {micStatus === 'waiting' ? 'Stop' : 'Test Mic'}
+          <i class={`fas ${mic.recording ? 'fa-stop' : 'fa-microphone'}`} style="margin-right:6px" />
+          {mic.recording ? 'Stop' : 'Test Mic'}
         </button>
       </div>
-      {micStatus === 'waiting' && (
+      {mic.recording && (
         <div style="margin-top:6px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);display:flex;align-items:center;gap:10px">
           <div style="width:8px;height:8px;border-radius:50%;background:var(--accent-red);animation:pulse-dot 1s infinite;flex-shrink:0" />
           <div style="flex:1;display:flex;align-items:center;gap:1px;height:20px">
-            {(micBars.length > 0 ? micBars : Array(32).fill(3)).map((h, i) => (
+            {(mic.bars.length > 0 ? mic.bars : Array(32).fill(3)).map((h, i) => (
               <div key={i} style={`width:3px;border-radius:999px;background:var(--accent-red);min-height:3px;height:${h}px`} />
             ))}
           </div>
-          <span style="font-size:11px;color:var(--accent-red);flex-shrink:0">REC</span>
+          <span style="font-size:var(--fs-sm);color:var(--accent-red);flex-shrink:0">REC</span>
         </div>
       )}
-      {micStatus === 'transcribing' && (
+      {transcribing && (
         <div style="margin-top:6px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);display:flex;align-items:center;gap:8px">
           <i class="fas fa-spinner fa-spin" style="color:var(--accent-yellow);font-size:12px" />
-          <span style="font-size:12px;color:var(--accent-yellow)">Transcribing...</span>
+          <span style="font-size:var(--fs-sm);color:var(--accent-yellow)">Transcribing...</span>
         </div>
       )}
-      {audioDataUri && micStatus === 'idle' && (
+      {audioDataUri && !mic.recording && !transcribing && (
         <div style="margin-top:6px;padding:6px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)">
-          <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
+          <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
           <audio controls src={audioDataUri} style="width:100%;height:32px" />
           {transcription && (
-            <div style="margin-top:6px;padding:6px 8px;border-left:2px solid var(--accent-green);font-size:12px;color:var(--accent-green)">
+            <div role="status" style="overflow-wrap:anywhere;margin-top:6px;padding:6px 8px;background:var(--tint-green-soft);border-radius:var(--radius-xs);font-size:var(--fs-sm);color:var(--accent-green)">
               {transcription}
             </div>
           )}

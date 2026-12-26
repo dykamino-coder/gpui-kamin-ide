@@ -1,0 +1,213 @@
+//! Replaced content retains its CSS box even when empty: default iframe
+//! dimensions (CSS 2.1 sections 10.3.2 and 10.6.2), quirks percentages and
+//! size containment. An SVG's styled box owns its CSS background and border
+//! independently of its raster content (CSS 2.2 Appendix E.2).
+
+use crate::defaults::{DEFAULT_REPLACED_HEIGHT_PX, DEFAULT_REPLACED_WIDTH_PX};
+use crate::dom::Element;
+use crate::style::computed::BoxStyle;
+use crate::style::values::value::{Len, px_lossy_zero};
+use crate::values::ValueCx;
+use gpui::{AnyElement, IntoElement, ParentElement, Styled, px};
+
+/// CSS 2.1 sections 10.3.2 and 10.6.2: an empty browsing context is still
+/// replaced content; its auto dimensions use the default object size.
+pub fn empty_iframe_size(
+    e: &Element,
+    inherited: &BoxStyle,
+    viewport: (f32, f32),
+    vcx: ValueCx<'_>,
+) -> Element {
+    let mut copy = crate::layout::replaced::image::pct_height_to_px(e, inherited);
+    // Quirks percentage heights can skip auto-height ancestors (Quirks section 3.5).
+    // Resolve that inherited basis before treating an indefinite percentage as auto.
+    let merged = crate::style::cascade::materialize::box_style(inherited, &copy.style, vcx);
+    copy.style.used_mut().reset_box_layout.height = merged.reset_box_layout.height;
+    copy.style.used_mut().reset_context.cb_height_def_hint = merged.cb_height_def;
+    if copy.style.used().has_viewport_lengths(vcx) {
+        copy.style.used_mut().resolve_viewport(viewport, vcx);
+    }
+    if vcx.doc.quirks()
+        && !matches!(
+            copy.style.used().reset_positioned.position,
+            Some(
+                crate::style::computed::Position::Absolute
+                    | crate::style::computed::Position::Fixed
+            )
+        )
+        && let Some(Len::Pct(k)) = copy.style.used().reset_box_layout.height
+    {
+        copy.style.used_mut().reset_box_layout.height =
+            Some(Len::Px(k * inherited.quirk_pct_base.unwrap_or(viewport.1)));
+    }
+    // Containment suppresses natural dimensions (CSS Containment 2 §3.1),
+    // while retaining authored dimensions, ratios and intrinsic overrides.
+    if copy.style.used().reset_context.contain_size == Some(true) {
+        return copy;
+    }
+    let ratio = copy
+        .style
+        .used()
+        .reset_shapes
+        .aspect_ratio
+        .is_some_and(|r| r.is_finite() && r > 0.0);
+    let auto_width = matches!(
+        copy.style.used().reset_box_layout.width,
+        None | Some(Len::Auto)
+    );
+    let auto_height = matches!(
+        copy.style.used().reset_box_layout.height,
+        None | Some(Len::Auto)
+    ) || (matches!(copy.style.used().reset_box_layout.height, Some(Len::Pct(_)))
+        && !inherited.cb_height_def
+        && !matches!(
+            copy.style.used().reset_positioned.position,
+            Some(
+                crate::style::computed::Position::Absolute
+                    | crate::style::computed::Position::Fixed
+            )
+        ));
+    if auto_width && (!ratio || auto_height) {
+        let width = if copy.style.used().contains_width() {
+            copy.style
+                .used()
+                .reset_context
+                .contain_intrinsic
+                .0
+                .unwrap_or(0.0)
+        } else {
+            DEFAULT_REPLACED_WIDTH_PX
+        };
+        copy.style.used_mut().reset_box_layout.width = Some(Len::Px(width));
+    }
+    if auto_height {
+        copy.style.used_mut().reset_box_layout.height = if ratio {
+            None
+        } else {
+            let height = if copy.style.used().contains_height() {
+                copy.style
+                    .used()
+                    .reset_context
+                    .contain_intrinsic
+                    .1
+                    .unwrap_or(0.0)
+            } else {
+                DEFAULT_REPLACED_HEIGHT_PX
+            };
+            Some(Len::Px(height))
+        };
+    }
+    if ratio
+        && auto_height
+        && let (Some(Len::Px(w)), Some(r)) = (
+            copy.style.used().reset_box_layout.width,
+            copy.style.used().reset_shapes.aspect_ratio,
+        )
+    {
+        copy.style.used_mut().reset_box_layout.height = Some(Len::Px(w / r));
+    }
+    copy
+}
+
+pub fn empty_iframe(
+    e: &Element,
+    inherited: &BoxStyle,
+    opts: &crate::layout::options::RenderOpts,
+) -> AnyElement {
+    let vcx = opts.cx.vcx();
+    let mut copy = empty_iframe_size(e, inherited, opts.viewport, vcx);
+    if copy.style.used().reset_context.contain_size == Some(true) {
+        copy.attrs.retain(|(name, _)| name != "src");
+        return opts.cx.contracts.build.replaced(&copy, None, &opts.cx);
+    }
+    opts.cx
+        .contracts
+        .build
+        .styled_box(&copy, &BoxStyle::shared(copy.style.used()), &opts.cx)
+        .flex_shrink_0()
+        .into_any_element()
+}
+
+pub fn default_iframe(e: &Element) -> bool {
+    e.tag == "iframe"
+        && e.attr("src").is_none_or(|src| src.trim().is_empty())
+        && e.style.used().reset_context.contain_size != Some(true)
+}
+
+/// CSS 2.2 Appendix E.2: the replaced box paints its background and border
+/// before its atomic content. Keep that box even when both are transparent:
+/// its layer run owns paint that a later restyle can introduce without
+/// rebuilding the replaced content or its layout.
+pub fn svg_replaced(
+    e: &Element,
+    sized: &Element,
+    merged: &BoxStyle,
+    opts: &crate::layout::options::RenderOpts,
+) -> Option<AnyElement> {
+    let content = crate::layout::build_contracts::SvgContent::replaced(sized);
+    let raster = opts.cx.contracts.build.svg(content, opts);
+    let px_of = px_lossy_zero;
+    let (w, h) = crate::layout::replaced::svg_size::size_of(sized);
+    // Empty replaced content still has its CSS padding, border and background.
+    if raster.is_none() && w > 0.0 && h > 0.0 {
+        return None;
+    }
+    let b = merged.borders();
+    let bw = w
+        + px_of(b.left)
+        + px_of(b.right)
+        + px_of(merged.reset_box_layout.padding.left)
+        + px_of(merged.reset_box_layout.padding.right);
+    let bh = h
+        + px_of(b.top)
+        + px_of(b.bottom)
+        + px_of(merged.reset_box_layout.padding.top)
+        + px_of(merged.reset_box_layout.padding.bottom);
+    Some(
+        opts.cx
+            .contracts
+            .build
+            .styled_box(e, merged, &opts.cx)
+            .w(px(bw))
+            .h(px(bh))
+            .flex_shrink_0()
+            .children(raster)
+            .into_any_element(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::computed::Computed;
+    #[test]
+    fn empty_floated_iframe_keeps_replaced_dimensions() {
+        let doc = crate::document::state::DocState::new(Default::default());
+        let mut frame =
+            Element::synthetic("iframe", Computed::default(), Default::default(), vec![]);
+        frame.style.used_mut().reset_context.floated_box = true;
+        frame.style.used_mut().reset_context.flow_root = Some(true);
+        for (height, expected) in [(None, 150.0), (Some(Len::Pct(0.5)), 96.0)] {
+            frame.style.used_mut().reset_box_layout.height = height;
+            let mut parent = BoxStyle::from(Computed {
+                reset_box_layout: crate::style::computed::StyleGroup::new(
+                    crate::style::computed::ResetBoxLayout {
+                        height: Some(Len::Px(192.0)),
+                        ..Default::default()
+                    },
+                ),
+                ..Default::default()
+            });
+            parent.cb_height_def = true;
+            let sized = empty_iframe_size(&frame, &parent, (800.0, 600.0), doc.values());
+            assert_eq!(
+                sized.style.used().reset_box_layout.width,
+                Some(Len::Px(300.0))
+            );
+            assert_eq!(
+                sized.style.used().reset_box_layout.height,
+                Some(Len::Px(expected))
+            );
+        }
+    }
+}

@@ -1,5 +1,213 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.5 / Bridge 6.3.282 delivery — 2026-12-26
+
+Release commit `48b3ea5d2`, published in [kaminide-v1.1.5](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.5). It ships [#2284](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2284), [#2288](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2288) and [#2289](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2289). The candidate started eight times of eight with its chat loaded and its panels drawn.
+
+- Done: [INC-2026-0223](runtime-issues/INC-2026-0223.md), [INC-2026-0224](runtime-issues/INC-2026-0224.md), [INC-2026-0225](runtime-issues/INC-2026-0225.md), [INC-2026-0226](runtime-issues/INC-2026-0226.md), [INC-2026-0227](runtime-issues/INC-2026-0227.md), [INC-2026-0228](runtime-issues/INC-2026-0228.md), [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- Found in the live round, for 1.1.6: Escape does not close a panel of the CLI, and a question of another chat gives no notice ([#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292)).
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, a second client on the same chats, and streaming by default on a new profile.
+
+## KaminIDE 1.1.4 / Bridge 6.3.281 delivery — 2026-12-26
+
+Release commit `751e0df2d`, published in [kaminide-v1.1.4](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.4). It ships [#2233](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2233). The candidate started eight times of eight with its chat loaded.
+
+- Done: [INC-2026-0177](runtime-issues/INC-2026-0177.md), [INC-2026-0202](runtime-issues/INC-2026-0202.md), [INC-2026-0208](runtime-issues/INC-2026-0208.md), [INC-2026-0209](runtime-issues/INC-2026-0209.md), [INC-2026-0210](runtime-issues/INC-2026-0210.md), [INC-2026-0211](runtime-issues/INC-2026-0211.md), [INC-2026-0212](runtime-issues/INC-2026-0212.md), [INC-2026-0215](runtime-issues/INC-2026-0215.md), [INC-2026-0217](runtime-issues/INC-2026-0217.md), [INC-2026-0218](runtime-issues/INC-2026-0218.md), [INC-2026-0219](runtime-issues/INC-2026-0219.md), [INC-2026-0220](runtime-issues/INC-2026-0220.md), [INC-2026-0221](runtime-issues/INC-2026-0221.md).
+- Delivered and checked on the published 1.1.4: [INC-2026-0216](runtime-issues/INC-2026-0216.md).
+- Delivered, in verify: [INC-2026-0222](runtime-issues/INC-2026-0222.md), and still [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
+- Found in the live round, for 1.1.5: questions and plans after an ordinary restart ([#2279](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2279)) and rules for certain files on Claude.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, and Antigravity, which has no sign-in on the test server.
+
+## KaminIDE 1.1.3 / Bridge 6.3.280 delivery — 2026-12-25
+
+Release commit `9b50fe87d`, published in [kaminide-v1.1.3](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.3). It ships [#2247](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2247). The installed release started eight times of eight with its chat loaded.
+
+- Delivered, in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
+- Done after live runs on 6.3.280: [INC-2026-0042](runtime-issues/INC-2026-0042.md), [INC-2026-0087](runtime-issues/INC-2026-0087.md).
+- Not checked live: the repair of a stuck chat on ChatGPT and on Antigravity.
+
+## KaminIDE 1.1.2 / Bridge 6.3.279 delivery — 2026-12-25
+
+Release commit `d91605df4`, published in [kaminide-v1.1.2](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.2). It ships [#2205](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2205), [#2206](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2206), [#2207](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2207), [#2211](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2211), [#2212](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2212), [#2213](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2213), [#2214](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2214), [#2215](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2215), [#2216](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2216), [#2217](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2217).
+
+- Done: [INC-2026-0205](runtime-issues/INC-2026-0205.md), [INC-2026-0206](runtime-issues/INC-2026-0206.md), [INC-2026-0207](runtime-issues/INC-2026-0207.md).
+- Goes out with 1.1.4: [INC-2026-0208](runtime-issues/INC-2026-0208.md), [INC-2026-0209](runtime-issues/INC-2026-0209.md), [INC-2026-0210](runtime-issues/INC-2026-0210.md).
+- Not checked live: answers from ChatGPT and anything on a real Antigravity CLI.
+
+## KaminIDE 1.1.1 / Bridge 6.3.278 delivery — 2026-12-25
+
+Release commit `58a597dce`, published in [kaminide-v1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). It ships [#2182](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2182), [#2191](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2191), [#2195](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2195), [#2196](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2196), [#2198](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2198), [#2200](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2200), [#2201](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2201).
+
+- Done: BR-16, BR-23, [INC-2026-0047](runtime-issues/INC-2026-0047.md), [INC-2026-0201](runtime-issues/INC-2026-0201.md), [INC-2026-0203](runtime-issues/INC-2026-0203.md), [INC-2026-0204](runtime-issues/INC-2026-0204.md).
+- Done after a second live round on 1.1.2: [INC-2026-0042](runtime-issues/INC-2026-0042.md), [INC-2026-0087](runtime-issues/INC-2026-0087.md).
+- Passed in part and still open: BR-25, [INC-2026-0177](runtime-issues/INC-2026-0177.md). Each card names what is missing.
+- Not checked live: ChatGPT and Antigravity chats. The Antigravity part of the queue change ran with a stand-in CLI only.
+
+## Bridge connectors and Windows setup — 2026-12-22
+
+[KaminIDE 1.0.193 / Bridge 6.3.270](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.193) (`889d6a6b8`, [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006)) includes [#1999](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1999) and the Windows package fix [#2005](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2005). [INC-2026-0191](runtime-issues/INC-2026-0191.md) is done. Clean installation and in-app upgrade passed on Windows. See the [acceptance runs](RUNTIME_EXECUTION.md#bridge-1222-connectors-console). The operator will check the live GitHub sign-in and first tool call after deployment with access to the release download.
+
+## Bridge connectors and Customize — 2026-12-21
+
+Snapshot `1266cd5fa`. [INC-2026-0187](runtime-issues/INC-2026-0187.md) (#1943) and [INC-2026-0188](runtime-issues/INC-2026-0188.md) (#1944) passed automated acceptance. Both shipped in [KaminIDE 1.0.189 / Bridge 6.3.266](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.189) (`bef8b619f`). After deployment the reporting operator will check the live GitHub setup and switch back to hidden Customize pages. See [execution details](RUNTIME_EXECUTION.md).
+
+## KaminIDE 1.0.188 / Bridge 6.3.265 delivery — 2026-12-20
+
+Source snapshot: release commit `21efc0c30`. Published in
+[kaminide-v1.0.188](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.188).
+It ships [#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922), [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929), [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934), [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935).
+
+The live gate ran on a candidate image of the release content (main `b0625fd41`),
+on Claude. The published image has not had its own post-release check yet; the
+details are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10188--сверка-после-релиза-2026-12-20).
+
+- [INC-0186](runtime-issues/INC-2026-0186.md): the remaining paths are
+  delivered by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) and [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932). The live gate passed for an app that is
+  killed and relaunched; the app that does not come back passed in the previous
+  round. The card is done.
+- [INC-0176](runtime-issues/INC-2026-0176.md): in verify. A queued row with an
+  attachment showed the file's local path in this round; a real folder drop is
+  still not run.
+## KaminIDE 1.0.187 / Bridge 6.3.264 delivery — 2026-12-19
+
+Source snapshot: release commit `42fd5c989`. Published in
+[kaminide-v1.0.187](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.187).
+It ships [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911), [#1912](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1912), [#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915), [#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917), [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918), [#1920](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1920) and [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921).
+The published image passed a post-release check on the stand, on Claude. The
+details are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10187--сверка-после-релиза-2026-12-19).
+
+- [INC-0186](runtime-issues/INC-2026-0186.md): its implementation [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911) is
+  delivered, and the live gate passed on the candidate. The card's status is
+  updated by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924).
+- Found during the round, not yet registered: an app restart while children run
+  leaves them RUNNING without a result. It is the same on 6.3.263, so it is not
+  a regression of this release.
+## KaminIDE 1.0.186 / Bridge 6.3.263 delivery — 2026-12-19
+
+Source snapshot: release commit `659067cec`. Published in
+[kaminide-v1.0.186](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.186).
+The published image passed a post-release check on the stand, on Claude. The
+per-card table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10186--сверка-после-релиза-2026-12-19).
+
+- New, open: [INC-0186](runtime-issues/INC-2026-0186.md) (child agents
+  stall after a link cut aborts their tool call; present since at least
+  1.0.185). Fix [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911)
+  is in review. Gate: live Reconnect with children, and a real network cut.
+- No open card was delivered in this release.
+- Still open: INC-0174, 0175 (gate "Antigravity signed in"), 0176, 0177,
+  0180 and 0185.
+## KaminIDE 1.0.185 / Bridge 6.3.262 delivery — 2026-12-19
+
+Source snapshot: release commit `2a4329bb1`. Published in
+[kaminide-v1.0.185](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.185).
+The published image passed a post-release check on the stand, on Claude. The
+per-card table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10185--сверка-после-релиза-2026-12-19).
+
+- Accepted live and `done` (lead, 2026-12-19): [INC-0183](runtime-issues/INC-2026-0183.md)
+  (a CLI panel holds the chat) and [INC-0184](runtime-issues/INC-2026-0184.md)
+  (a left engine's agents stay running after a switch).
+- Delivered, `verify`, gate "Antigravity signed in":
+  [INC-0175](runtime-issues/INC-2026-0175.md) (#1850).
+- Registered, no fix yet: [INC-0185](runtime-issues/INC-2026-0185.md).
+- Still open from earlier batches: INC-0174, 0176, 0177 and 0180.
+## KaminIDE 1.0.184 / Bridge 6.3.261 delivery — 2026-12-19
+
+Source snapshot: release commit `1003b9eb8`. Published in
+[kaminide-v1.0.184](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.184).
+The published image passed a post-release check on the stand. The per-card
+table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10184--сверка-после-релиза-2026-12-19).
+
+- Accepted live and `done`: [INC-0181](runtime-issues/INC-2026-0181.md) and
+  [INC-0182](runtime-issues/INC-2026-0182.md).
+- New, `confirmed`, fix merged after the tag:
+  [INC-0183](runtime-issues/INC-2026-0183.md) (a CLI panel holds the chat;
+  ships in 1.0.185).
+- Still open from 1.0.182: INC-0174, 0175, 0176, 0177 and 0180.
+
+## Shell PROJECTS and keyboard audit awaiting acceptance — 2026-12-18
+
+[INC-2026-0166](runtime-issues/INC-2026-0166.md) and
+[INC-2026-0173](runtime-issues/INC-2026-0173.md) are prepared in
+[PR #1824](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1824), merged with
+main 0e040dbc4 and including the focus-test isolation fix in #1836. PROJECTS
+layout/pointer regressions and hidden synthetic captures pass; earlier GitHub
+checks passed for keyboard and disabled states. The refreshed head requires
+GitHub CI under the lead's low-disk instruction. Lead owns merge and deployment
+observation.
+
+## KaminIDE 1.0.182 / Bridge 6.3.259 delivery — 2026-12-18
+
+Source snapshot: release commit `9d7fafc33`. Published in
+[kaminide-v1.0.182](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.182);
+each card's `Published fix` record is checked against the tag. The per-card
+table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10182--сверка-после-релиза-2026-12-18).
+
+- Accepted live and `done`: [INC-0160](runtime-issues/INC-2026-0160.md),
+  [INC-0168](runtime-issues/INC-2026-0168.md) (held-message remainder in
+  [INC-0174](runtime-issues/INC-2026-0174.md)) and
+  [INC-0169](runtime-issues/INC-2026-0169.md).
+- Delivered, `verify`: INC-0157, 0158, 0159, 0161 (Antigravity remainder in
+  [INC-0175](runtime-issues/INC-2026-0175.md)), 0163, 0164, 0165 and 0167.
+- New after the release: INC-0174, INC-0175,
+  [INC-0176](runtime-issues/INC-2026-0176.md) and
+  [INC-0177](runtime-issues/INC-2026-0177.md).
+
+## Bridge CPU implementation awaiting acceptance — 2026-12-16
+
+Published in 1.0.182 on 2026-12-18; the remaining gate is in the 1.0.182
+section above.
+
+[INC-2026-0158](runtime-issues/INC-2026-0158.md): shared incremental terminal
+screen, command-scoped refusal observation, event-driven journals and bounded
+asynchronous recovery, attributed timers and health diagnostics. Isolated
+operation-count regressions pass; exact-commit CI mirror and lead-owned live
+stand acceptance remain gates. Private evidence is in the worker's
+`split-2026-10-06/agents/cxcpu/REPORT.md`; no deployed CPU or memory claim.
+
+## Integration batch source acceptance, 2026-11-26
+
+The following fixes shipped in [kaminide-v1.0.130](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.130). The automated merge gates passed. The deployment owner will check the last column after publication.
+
+| Incident | Merged fix | Verified scenario | Deployment observation |
+| --- | --- | --- | --- |
+| [INC-0133](runtime-issues/INC-2026-0133.md) | [#1223](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1223) | both switch directions and original answers | switch in both directions in one disposable chat |
+| [INC-0134](runtime-issues/INC-2026-0134.md) | [#1222](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1222) | resumed RPC and real 0.170.0 CLI with a mock HTTP provider | compare new and resumed turns at different selected levels |
+| [INC-0135](runtime-issues/INC-2026-0135.md) | [#1221](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1221) | first tools/list on create, resume and switch | find a test tool on the first turn |
+| [INC-0136](runtime-issues/INC-2026-0136.md) | [#1224](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1224) | real child handshake and repeated connection error control | connect a permitted peer and list its tools |
+| [INC-0137](runtime-issues/INC-2026-0137.md) | [#1225](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1225) | filtered catalog, native and legacy Max, rejected change and next turn | compare the picker with model/list and restore the selected effort |
+| [INC-0138](runtime-issues/INC-2026-0138.md) | [#1226](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1226) | panel mount, late connection, tab switch and delayed reply | open Customize before connecting and switch between chats |
+| [INC-0139](runtime-issues/INC-2026-0139.md) | [#1227](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1227) | local status receipt without a model turn and ordinary text pass-through | send /status in a disposable Codex chat |
+
+## Acceptance on the published server 6.3.206 — 2026-11-26
+
+Acceptance by the release executor `rel129` on the published
+`dykamino/open-claude-bridge:6.3.206` image (own container, no network, empty
+Codex home, no account or model). The details are in each card's dated
+section.
+
+| Card | Result | Remaining |
+| --- | --- | --- |
+| [INC-0129](runtime-issues/INC-2026-0129.md) | passed: Codex Interactive and Resume start in the browser terminal (`--no-daemon`); they exited with code 1 on 6.3.205 | deployment owner observation |
+| [INC-0130](runtime-issues/INC-2026-0130.md) | passed: output written before the PTY exit reaches the client before the exit frame | deployment owner observation |
+| [INC-0132](runtime-issues/INC-2026-0132.md) | passed: a Codex virtual PTY (PID 0) reports no metrics instead of the container tree | deployment owner observation |
+| [INC-0131](runtime-issues/INC-2026-0131.md) | not applicable: investigation, no fix | fresh capture of one synthetic first turn |
+
+## Acceptance on the published KaminIDE 1.0.127 — 2026-11-26
+
+Acceptance by the release executor `rel128` on the payload of the
+`kaminide-v1.0.127` release installer (own hidden copy, empty profile, in-app
+probe only). The details are in the card's dated section.
+
+| Card | Result | Remaining |
+| --- | --- | --- |
+| [INC-0128](runtime-issues/INC-2026-0128.md) | passed: 30 rounds of new session, two files, delete: 272.4 → 273.6 MB from round 10 to 30, 0.04 MB per round | done (accepted 2026-11-26) |
+
 ## Acceptance on the published KaminIDE 1.0.121 — 2026-11-20
 
 Acceptance by the executor `kacc26` on a private copy of the installed
@@ -440,7 +648,9 @@ slices — исторические варианты исследования, �
   Наблюдение об улучшении после обрезки не доказывает историческую причину.
 - [INC-0078](runtime-issues/INC-2026-0078.md): #495/#499/#500 уже merged и доставлены
   в 1.0.81 / 6.3.158. Следующий шаг — сопоставить их evidence исходной приёмке,
-  затем выполнять только остаток. Не предлагать заново уже доставленный streaming/DB fix.
+  затем выполнять только остаток. Исправление DuckDB maintenance из [#1571](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1571)
+  доставлено в 1.0.168 / 6.3.245. После обновления оператор сверяет результат
+  дедупликации, число снимков и запас места на рабочем томе.
 
 Новый full-system rewrite не утверждён. Maintainer фиксирует связанный snapshot
 через coordination PR, начинает с независимого P1, затем выбирает bounded
@@ -597,40 +807,40 @@ GPUI/gpui-component и DirectX recovery. Native layout/editor/GPU сценари
 
 | ID | Маршрут | Что уже есть | Что делать / чего не хватает для закрытия |
 | --- | --- | --- | --- |
-| [INC-0001](runtime-issues/INC-2026-0001.md#maintainer-handoff) | `observation` | Private CPU captures; #187 (1.0.65), #261 (1.0.72) and follow-ups in 1.0.74 published; controlled Windows gates recorded. | Сравнить простой и активный Claude на одной актуальной RDP/WARP сборке с опубликованными #187/#261 и follow-ups 1.0.74; #261 gate уже принят, partial redraw отдельно INC-0064. **Граница:** Полевой A/B с одинаковой нагрузкой и renderer attribution; историческая единственная причина не доказана. **Owner:** field owner @ToToshka45. |
+| [INC-0001](runtime-issues/INC-2026-0001.md#maintainer-handoff) | `planned` | a task of the HTML engine and its renderer; it starts after the open KaminIDE and Bridge tasks. The fixes [#187](https://github.com/dykamino-coder/gpui-kamin-ide/pull/187), [#261](https://github.com/dykamino-coder/gpui-kamin-ide/pull/261) passed their Windows gates; the residual CPU cost on a software adapter is not measured again. | The lead starts it with the engine queue; owner: lead |
 | [INC-0002](runtime-issues/INC-2026-0002.md#maintainer-handoff) | `verify` | Private reveal baseline; BR-31/#147 merged. | R6: reveal Agents без pointer/forced repaint; строки и invoke reply ≤ 1 с, затем BR-25 completion. **Граница:** Windows CEF R6 artifact на актуальном кандидате. **Owner:** maintainer/test operator. |
-| [INC-0015](runtime-issues/INC-2026-0015.md#maintainer-handoff) | `verify` | Private source finding; #170 merged, deferred-response tests. | Изолированный dashboard: смена диапазона, старый ответ после нового, error/loading и unmount. **Граница:** Runtime outcome текущего dashboard; не повторять request-ownership fix. **Owner:** maintainer. |
-| [INC-0016](runtime-issues/INC-2026-0016.md#maintainer-handoff) | `verify` | Private API finding; #169 merged with isolated DuckDB/API tests. | Сверить #169 с каждым пунктом acceptance: GET/DELETE identity, pages/filters, errors, nonmatching events/metrics и auth. **Граница:** Документированный acceptance outcome; повторить только непокрытые isolated cases. BR-21 decision отдельно. **Owner:** maintainer. |
-| [INC-0019](runtime-issues/INC-2026-0019.md#maintainer-handoff) | `verify` | Private source finding; #171 merged, slow-socket tests. | Disposable Linux WS: slow consumer, cancellation/reconnect и lossless export; Windows save/progress. **Граница:** Linux WS/client outcome и Windows save/progress artifact. **Owner:** maintainer/test operator. |
-| [INC-0020](runtime-issues/INC-2026-0020.md#maintainer-handoff) | `research` | Private crash/diag/incident/state bundle; renderer termination established. | На текущем CEF/GPUI построить карту OOM/device-loss/recovery, измерить isolated long-session и sleep/RDP сценарии. **Граница:** Для причины старого crash нет WER/dump и exact binary provenance; новый controlled failure может обосновать только свой bounded fix. **Owner:** maintainer; field owner only for historic attribution. |
-| [INC-0023](runtime-issues/INC-2026-0023.md#maintainer-handoff) | `verify` | #216 merged; private controlled device-removal/effects recovery passed on 22fb1ad. | Проверить sleep/RDP с populated blur/effects и освобождение старых live COM objects. **Граница:** Оставшиеся Windows effects recovery cases; старые логи не нужны для controlled gate. **Owner:** maintainer with Windows runtime. |
-| [INC-0025](runtime-issues/INC-2026-0025.md#maintainer-handoff) | `verify` | #216 merged; private repeated recovery with same/changed dimensions passed. | Проверить allocation failure/failed recovery, sleep/RDP и DPI transitions. **Граница:** Windows failure-injection/recovery artifact; успешный RemoveDevice не покрывает эти ветки. **Owner:** maintainer with Windows runtime. |
-| [INC-0028](runtime-issues/INC-2026-0028.md#maintainer-handoff) | `research` | Private reports, logs, screenshot and state; current session-error handlers. | Fault injection startup/auth/admission/not-found; локализовать retry и проверить независимую соседнюю вкладку. **Граница:** Классифицированный terminal error/contract и воспроизводимый regression case до fix. **Owner:** maintainer. |
-| [INC-0029](runtime-issues/INC-2026-0029.md#maintainer-handoff) | `research` | Private screenshots; native Projects layout; BR-28 bounded non-reproduction. | Измерить inter-group gaps на synthetic Projects разных размеров/viewport и текущем GPUI. **Граница:** Geometry before/after и owner layout path; BR-28 hover outcome не закрывает этот симптом. **Owner:** maintainer. |
-| [INC-0031](runtime-issues/INC-2026-0031.md#maintainer-handoff) | `research` | Private screenshot; current queue/submit/JSONL mapping. | Synthetic queued item: submission → CLI consumption → pending removal, включая replay/late ack. **Граница:** Trace одного item и first divergent boundary; старый consumed-message payload отсутствует. **Owner:** maintainer. |
-| [INC-0032](runtime-issues/INC-2026-0032.md#maintainer-handoff) | `research` | Private screenshot; native Projects overlay/scroll code. | Воспроизвести action-overlay open/close, wheel/hover и сохранение scroll position на synthetic tree. **Граница:** Windows geometry/input artifact при подтверждённом дефекте; rename fix не является доказательством. **Owner:** maintainer. |
-| [INC-0033](runtime-issues/INC-2026-0033.md#maintainer-handoff) | `research` | Private screenshot only; collection plan #204; Markdown/normalization source. | Проверить valid synthetic prose/fences/backticks/table при streaming/final и разных pane widths. **Граница:** Нет исходных Markdown bytes для старого screenshot: его причину не классифицировать. Synthetic result отдельно; capture только при новом естественном случае. **Owner:** maintainer; reporter for a future bounded capture. |
-| [INC-0034](runtime-issues/INC-2026-0034.md#maintainer-handoff) | `research` | Private screenshots; rename/title propagation source. | Synthetic CLI rename → server event → native Projects label; проверить ack, reconnect и две сессии. **Граница:** Versioned authoritative title contract и trace до первого расхождения. **Owner:** maintainer. |
-| [INC-0037](runtime-issues/INC-2026-0037.md#maintainer-handoff) | `research` | Private screenshot + recovered related hook attachments/full redacted stderr; collection plan #205; hook source/relay/executor code. | Составить provenance map shipped/synced/user hooks и проверить generated compact-hook contracts на synthetic settings. **Граница:** Нет effective declaration/script owner и exact linkage старого screenshot; related exceptions восстановлены. Не исправлять неизвестный сторонний hook; bounded capture только при новом случае. **Owner:** maintainer; hook owner for declaration/exception. |
-| [INC-0038](runtime-issues/INC-2026-0038.md#maintainer-handoff) | `research` | Private screenshot; native Projects scroll/layout source. | Synthetic sparse/dense Projects: content bounds, viewport, collapse/expand и пустой scroll tail. **Граница:** Measured geometry и current reproduction; не объявлять duplicate BR-28 без совпадения механизма. **Owner:** maintainer. |
-| [INC-0039](runtime-issues/INC-2026-0039.md#maintainer-handoff) | `research` | Private server report, screenshot and JSON state; AgentTeams/report code. | Разделить delivered report, idle и next-action; synthetic lifecycle плюс current real-CLI trace в isolated account. **Граница:** Versioned report/idle contract; #197 status fix не доказывает управление/доставку отчётов. **Owner:** maintainer/test operator. |
-| [INC-0040](runtime-issues/INC-2026-0040.md#maintainer-handoff) | `research` | Two private server research documents; public marketplace/tool source audit. | Inventory destructive entry points; disposable fake marker checkout для pull/auth/add/remove/no-.git/concurrency. **Граница:** Нет deletion command/ancestry, old bundle provenance и pre-loss inventory. Исторический инициатор unknown; не выбирать backup/re-clone fix по догадке. **Owner:** maintainer; reporter only for a future operation trace. |
-| [INC-0041](runtime-issues/INC-2026-0041.md#maintainer-handoff) | `observation` | #158 published in 1.0.61; Windows runtime acceptance recorded; private package exists. | Owner сообщает redacted outcome background/manual refresh в действующей remote integration после обычной доставки. **Граница:** Deployment-only observation; не повторять accepted result/error propagation fix и не запрашивать credentials. **Owner:** deployment owner. |
-| [INC-0042](runtime-issues/INC-2026-0042.md#maintainer-handoff) | `verify` | (a) #302 merged (`f6f6281`, first in 1.0.78; Windows gate passed on `37decd3`); #304 AGENTS.md split published in 1.0.68. (b) cache-only catalog changes: #823 merged (`a1c4e297`), published; on the published 1.0.97 removing sleeping connectors updated the same conversation (priv #185). | (a), (b) deployment owner confirms catalog refresh without reconnect; marketplace background-update rediscovery remains open. **Owner:** deployment owner; rediscovery: maintainer. |
-| [INC-0043](runtime-issues/INC-2026-0043.md#maintainer-handoff) | `research` | Private screenshot, host/incident logs and session/layout JSON from manual restart. | Synthetic active CLI while client restarts: mirror → replay → Chat projection; найти first divergence, сохранить server activity. **Граница:** Correlated current replay/projection artifact; старый серверный trace/provenance неполон, truncation fix не предрешён. **Owner:** maintainer. |
-| [INC-0044](runtime-issues/INC-2026-0044.md#maintainer-handoff) | `observation` | #198 merged, private exact-head Windows pointer-free startup acceptance passed. | После доставки owner подтверждает startup cache/installed/UI convergence в действующей remote integration. **Граница:** Deployment-only outcome; historical attribution unknown. Manual Update/no-pointer остаётся BR-06/31. **Owner:** deployment owner. |
-| [INC-0046](runtime-issues/INC-2026-0046.md#maintainer-handoff) | `research` | Historical sanitized note and submit/queue source; original packet absent. | Synthetic new-session/agent startup с immediate follow-up; trace ready/submit/queued/CLI accepted ordering. **Граница:** Текущая reproduction; поздний fix требует automated ordering + real CLI/Windows. Старый transcript не prerequisite. **Owner:** maintainer. |
-| [INC-0047](runtime-issues/INC-2026-0047.md#maintainer-handoff) | `research` | #702 merged (`379788d86784223bb1acf53e4f06947e06d2b423`): same-segment abandoned-prompt-branch filter; existing D4/root/repeated/paged/non-prompt-fork regressions. Historical sanitized note remains. | Сверить существующий fix с pinned CLI rewind mode/selected leaf; выделить остаточный mismatch до новой реализации. **Граница:** Across-compaction case не покрыт #702; исходный exact Windows Chat/Console gate и историческая acceptance открыты. **Owner:** maintainer / replay executor. |
-| [INC-0048](runtime-issues/INC-2026-0048.md#maintainer-handoff) | `research` | Historical sanitized note; #158/#198 contracts and startup/marketplace source. | Fake Git provider: delay/auth/network/failure, session startup и независимые вкладки с auto-update on/off. **Граница:** Trace causal startup blocker или bounded non-reproduction; remote integration только owner observation. **Owner:** maintainer. |
-| [INC-0049](runtime-issues/INC-2026-0049.md#maintainer-handoff) | `decision` | Historical sanitized note; identity source map and clarification plan #206. | Описать поддержанные consumers: conversation resume, live PTY attach, server directory; проверить reachable UI/API. **Граница:** Reporter выбирает intended receiving operation до UX fix. Не нужны реальные ID/папки/токены. **Owner:** maintainer for map; reporter for consumer decision. |
-| [INC-0050](runtime-issues/INC-2026-0050.md#maintainer-handoff) | `research` | Historical sanitized note; CEF key/focus routing, DOM and native focus source. | Synthetic embedded controls/modal: Tab/Shift+Tab, host focus и DOM traversal; сверить already fixed transport. **Граница:** Точный affected element/current failure; заявленный fix требует Windows focus/keyboard gate. **Owner:** maintainer. |
-| [INC-0051](runtime-issues/INC-2026-0051.md#maintainer-handoff) | `verify` | #172 merged, Markdown/link regression tests; private screenshot. | Valid synthetic emphasis/autolink/punctuation cases → DOM href → actual Windows link activation. **Граница:** Exact Windows GPUI/CEF activation artifact; no old private URL needed. **Owner:** maintainer with Windows runtime. |
-| [INC-0053](runtime-issues/INC-2026-0053.md#maintainer-handoff) | `verify` | #160 published in 1.0.61; #303 live model/effort follow-up in 1.0.68 (isolated CLI 2.1.296, no Windows CEF acceptance); private screenshots and tests. | Current pinned CLI: accept/reject/pending, idle/stream, Console hidden, reconnect/respawn before next response и token isolation. **Граница:** Real CLI + Windows artifact. Pending prompt in Chat и isolation исследовать bounded, не переключать старые сессии насильно. **Owner:** maintainer/test operator with isolated test account. |
-| [INC-0054](runtime-issues/INC-2026-0054.md#maintainer-handoff) | `observation` | #159 published in 1.0.61; private Windows resume/expiry acceptance recorded. | Read-only effective cleanupPeriodDays, mounts/storage и file metadata на deployment. **Граница:** Field deletion attribution/retention observation; accepted resume behavior отдельно, не считать DB indexing причиной. **Owner:** deployment owner. |
-| [INC-0055](runtime-issues/INC-2026-0055.md#maintainer-handoff) | `verify` | #168 merged; private diagnostic ZIP and IPC/queue tests. | Controlled Windows IPC send failure во время stream/subagents: process lifetime, queue depth, outcomes/recovery/disconnection. **Граница:** Windows acceptance no false delivery/unresolved posts; old write UNKNOWN root cause remains unknown. Recovery policy отдельный bounded child. **Owner:** maintainer with Windows runtime. |
-| [INC-0062](runtime-issues/INC-2026-0062.md#maintainer-handoff) | `verify` | #233 merged; PR records unit/CI and Podman TLS matrix, no Windows GUI gate. | Сверить accepted policy и #233 evidence с baseline 502, default success, verified reject/root success и CLI CA bundle. **Граница:** Оформить remaining acceptance/closure decision по существующему evidence, повторять только uncovered cases; deployment observation отдельно. **Owner:** maintainer; deployment owner for production observation. |
+| [INC-0015](runtime-issues/INC-2026-0015.md#maintainer-handoff) | `done` | [#170](https://github.com/dykamino-coder/gpui-kamin-ide/pull/170), published in [KaminIDE 1.0.64](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.64). Late, failed and repeated answers of the usage chart no longer replace the newest one. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0016](runtime-issues/INC-2026-0016.md#maintainer-handoff) | `done` | [#169](https://github.com/dykamino-coder/gpui-kamin-ide/pull/169), published in [KaminIDE 1.0.64](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.64). List, count and delete name the same rows through the real routes, authentication and database. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0019](runtime-issues/INC-2026-0019.md#maintainer-handoff) | `done` | [#171](https://github.com/dykamino-coder/gpui-kamin-ide/pull/171), published in [KaminIDE 1.0.64](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.64). A 48 MiB transcript over a real WebSocket with a slow reader arrives byte for byte, and a lost connection keeps the old file. Live on the published [KaminIDE 1.0.197](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.197) and server 6.3.274: 151 MB through the Windows save dialog with progress and an equal SHA-256; Cancel leaves no file. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0020](runtime-issues/INC-2026-0020.md#maintainer-handoff) | `waiting` | the cause of the renderer end after sleep or RDP is unknown. | Needs a disposable Windows machine: the only one here is the owner's, and its sleep and RDP are not to be touched |
+| [INC-0023](runtime-issues/INC-2026-0023.md#maintainer-handoff) | `waiting` | the fix [#216](https://github.com/dykamino-coder/gpui-kamin-ide/pull/216) is published in [KaminIDE 1.0.65](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.65); its sleep/RDP gate has not run. | Needs a disposable Windows machine: the only one here is the owner's, and its sleep and RDP are not to be touched |
+| [INC-0025](runtime-issues/INC-2026-0025.md#maintainer-handoff) | `waiting` | the fix [#216](https://github.com/dykamino-coder/gpui-kamin-ide/pull/216) is published in [KaminIDE 1.0.65](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.65); its sleep/RDP gate has not run. | Needs a disposable Windows machine: the only one here is the owner's, and its sleep and RDP are not to be touched |
+| [INC-0028](runtime-issues/INC-2026-0028.md#maintainer-handoff) | `done` | not reproducible on the current code. With one chat whose start always fails, the other chat keeps sending and never reconnects; retries back off and stop when the chat is closed. The first server error of the field case was not captured. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0029](runtime-issues/INC-2026-0029.md#maintainer-handoff) | `done` | not reproducible. The current list was captured in a wide and a narrow sidebar, with small and large groups collapsed and expanded: every row and heading keeps the same step, with no blank interval between groups. | — |
+| [INC-0031](runtime-issues/INC-2026-0031.md#maintainer-handoff) | `done` | not reproducible. Live on the published [KaminIDE 1.0.197](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.197) and server 6.3.274, two equal messages and one of several lines sent during a turn were each taken once; the queue ended empty and nothing stayed pending. A replay after a lost connection was not repeated. | — |
+| [INC-0032](runtime-issues/INC-2026-0032.md#maintainer-handoff) | `done` | [#1824](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1824), published in [KaminIDE 1.0.198](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.198): the buttons of a hovered row appear with the first hover, 10 of 10; the list and the buttons keep their place while the wheel scrolls. | — |
+| [INC-0033](runtime-issues/INC-2026-0033.md#maintainer-handoff) | `done` | not reproducible on the current code. Prose, nested fences, tables and long paths render right, whole and after every streamed line. A three-backtick fence inside another ends the block early, as Markdown defines. The original message is not available. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0034](runtime-issues/INC-2026-0034.md#maintainer-handoff) | `done` | live on the published [KaminIDE 1.0.197](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.197) and server 6.3.274, /rename in the consoles of two chats at once: both tabs and both rows of Projects had the new names after 2 s. A restart of the IDE was not checked. | — |
+| [INC-0037](runtime-issues/INC-2026-0037.md#maintainer-handoff) | `done` | the missing script belongs to a third-party hook. A missing SessionStart script is reported on all three engines, the first prompt is accepted in under 3 s, and other chats are untouched. | — |
+| [INC-0038](runtime-issues/INC-2026-0038.md#maintainer-handoff) | `done` | not reproducible. Scrolled to its end, collapsed and expanded, the list stops at the last row with no empty tail. | — |
+| [INC-0039](runtime-issues/INC-2026-0039.md#maintainer-handoff) | `done` | not reproducible. Live on the published [KaminIDE 1.0.197](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.197) and server 6.3.274, two reports of one helper in a row each caused exactly one answer of the parent, and no extra turn followed within 30 s. Two parents, an inactive tab and a lost connection were not repeated. | — |
+| [INC-0040](runtime-issues/INC-2026-0040.md#maintainer-handoff) | `done` | not reproducible on the current code. Untracked, ignored and installed files survive successful and failed updates; only an explicit removal deletes a checkout. The command that deleted the files was not captured. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0041](runtime-issues/INC-2026-0041.md#maintainer-handoff) | `done` | [#158](https://github.com/dykamino-coder/gpui-kamin-ide/pull/158), published in [KaminIDE 1.0.61](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.61); the Windows runtime acceptance passed on 2026-10-11. | — |
+| [INC-0042](runtime-issues/INC-2026-0042.md#maintainer-handoff) | `done` | boundaries (a) and (b) are delivered, see [#302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/302). A plugin update asked for through the client and one that started by itself changed the tool in the same chat (live 2026-12-25). | None |
+| [INC-0043](runtime-issues/INC-2026-0043.md#maintainer-handoff) | `done` | not reproducible on the current code. A client killed with messages waiting reads every record once and in order after it returns, on all three engines. The child exit 0xC0000409 stays unattributed: there is no dump. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0044](runtime-issues/INC-2026-0044.md#maintainer-handoff) | `done` | [#198](https://github.com/dykamino-coder/gpui-kamin-ide/pull/198), published in [KaminIDE 1.0.65](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.65); the Windows runtime acceptance passed on the exact head `aef7fdc`. | — |
+| [INC-0046](runtime-issues/INC-2026-0046.md#maintainer-handoff) | `done` | not reproducible on the current code. Messages sent before the engine has started are read once and in order on all three engines. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0047](runtime-issues/INC-2026-0047.md#maintainer-handoff) | `done` | [#702](https://github.com/dykamino-coder/gpui-kamin-ide/pull/702) and [#2196](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2196), published in [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1); live pass on Claude, see the card. | — |
+| [INC-0048](runtime-issues/INC-2026-0048.md#maintainer-handoff) | `done` | not reproducible on the current code. With the start-up plugin update stuck or failed, chats start and answer. The old start error was not captured. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
+| [INC-0049](runtime-issues/INC-2026-0049.md#maintainer-handoff) | `done` | lead decision: the reference is the conversation ID. [#2154](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2154), published in [KaminIDE 1.0.199](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.199), adds "Copy conversation ID" to the menu of a chat; checked live in a hidden window. | — |
+| [INC-0050](runtime-issues/INC-2026-0050.md#maintainer-handoff) | `done` | not reproducible. In the built client Tab goes from the chat composer through Send, mode, model, the header menu and buttons and back, twice around; the shell never takes it. In a terminal Tab belongs to its program. | — |
+| [INC-0051](runtime-issues/INC-2026-0051.md#maintainer-handoff) | `done` | [#172](https://github.com/dykamino-coder/gpui-kamin-ide/pull/172), published in [KaminIDE 1.0.64](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.64). Emphasis, autolink and punctuation cases produce the right address. Activation of a rendered link in the exact Windows client was shown on a file link in the run of INC-2026-0148; an external address was not clicked, because it opens the browser of the machine. | — |
+| [INC-0053](runtime-issues/INC-2026-0053.md#maintainer-handoff) | `done` | live on the published [KaminIDE 1.0.197](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.197) and server 6.3.274: the model was switched between turns and during a turn, the Console was never empty (14 captures), and the chosen model was still in use after a server restart. | — |
+| [INC-0054](runtime-issues/INC-2026-0054.md#maintainer-handoff) | `done` | [#159](https://github.com/dykamino-coder/gpui-kamin-ide/pull/159), published in [KaminIDE 1.0.61](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.61); the Windows runtime acceptance passed on 2026-10-11. What deleted the files on the deployment is not established. | — |
+| [INC-0055](runtime-issues/INC-2026-0055.md#maintainer-handoff) | `done` | [#168](https://github.com/dykamino-coder/gpui-kamin-ide/pull/168), published in [KaminIDE 1.0.64](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.64), keeps the host alive when its channel closes; [#2153](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2153), published in [KaminIDE 1.0.199](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.199), returns a refused write to the call that sent it, so a page no longer waits for it. Why Windows refused the writes is not established. | — |
+| [INC-0062](runtime-issues/INC-2026-0062.md#maintainer-handoff) | `done` | [#233](https://github.com/dykamino-coder/gpui-kamin-ide/pull/233), published in [KaminIDE 1.0.65](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.65); its Podman run covers all four TLS cases: the baseline 502, the default 200, a verified refusal and a verified success with the operator CA. | — |
 | [INC-0063](runtime-issues/INC-2026-0063.md#accepted-delivery--2026-10-19-reconciliation) | `observation` | #331 accepted and published in 1.0.73; render-model replay and rebuilt chat bundle. | Owner compares narration between tool groups in Chat/Console on a deployed build containing #331. No missing raw transcript blocks another implementation: the implementation is already accepted. **Owner:** @dykamino-coder. |
-| [INC-0064](runtime-issues/INC-2026-0064.md) | `research` | Source-confirmed full-window painting; #261/1.0.74 cost reductions do not implement partial redraw. | Design damage tracking before implementation. Implementation waits for the owner's WPT prerequisite; research does not close the incident. **Gate:** Windows WARP/GPU painted-area and visual acceptance. **Owner:** maintainer, scheduling decision by owner. |
+| [INC-0064](runtime-issues/INC-2026-0064.md) | `planned` | a task of the HTML engine and its renderer; it starts after the open KaminIDE and Bridge tasks. Partial redraw is delivered in [#954](https://github.com/dykamino-coder/gpui-kamin-ide/pull/954), [#958](https://github.com/dykamino-coder/gpui-kamin-ide/pull/958), [#1043](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1043); the painted area per frame is not measured. | The lead starts it with the engine queue; owner: lead |
 
 ## Открытые BR: зависимости и следующий результат
 
@@ -640,32 +850,32 @@ INC-0002 и completion BR-25; outcome каждого acceptance записать
 
 | ID | Маршрут | Следующий результат | Условие закрытия/продолжения |
 | --- | --- | --- | --- |
-| [BR-02](RUNTIME_RELIABILITY.md#br-02--calibrate-the-long-session-memory-envelope) | `research` | Source + private long-session facts; repeated synthetic memory envelope. | Нет current Windows envelope/decision; BR-03 ждёт решение, не выдумывать лимит. |
-| [BR-03](RUNTIME_RELIABILITY.md#br-03--long-session-mitigation) | `waiting` | Mitigation только после BR-02. | Envelope decision и bounded выбранный механизм. |
-| [BR-04](RUNTIME_RELIABILITY.md#br-04--recover-webviews-after-extension-host-respawn) | `verify` | #148/#152/#832 merged; 2026-11-13 Windows gate #832 passed for Chat binding and Agents replay after respawn. Documents not yet checked. Published in 1.0.95. | Respawn on the installed 1.0.95; active editor/selection/LSP только отдельный child после contract decision. |
+| [BR-02](RUNTIME_RELIABILITY.md#br-02--calibrate-the-long-session-memory-envelope) | `done` | Envelope measured: page heap 6 MB cold, 23 MB while a long history is read; frames of a very long scroll were up to 489 ms before [#2156](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2156). The remaining work is INC-2026-0177. | — |
+| [BR-03](RUNTIME_RELIABILITY.md#br-03--long-session-mitigation) | `verify` | [#2156](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2156) (1.0.199) draws old pages over several frames; [#2177](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2177), published in [KaminIDE 1.1.0](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.0), lets go of the history the reader has scrolled through: 56 MB at the top, 15 MB back at the end. | One traversal of about 63 000 records in the published client (INC-2026-0177). Owner: stand operator. |
+| [BR-04](RUNTIME_RELIABILITY.md#br-04--recover-webviews-after-extension-host-respawn) | `done` | Respawn on the published 1.0.198 passed for chats, Agents and documents; the page returns by itself. | — |
 | [BR-05](RUNTIME_RELIABILITY.md#br-05--rehydrate-authoritative-connection-state) | `done` | #14, #879 merged; on the published 1.0.97 max-sessions and session-not-found passed (priv #182). | — |
 | [BR-05B](RUNTIME_RELIABILITY.md#br-05b--tell-the-user-why-the-bridge-server-refused-a-tab) | `done` | #898 merged (`60357f3e`): a tab refused at the session limit says why through every retry. Live check passed (priv #187). Published in 1.0.98. | — |
 | [BR-05A](RUNTIME_RELIABILITY.md#br-05a--do-not-grow-the-warm-pool-on-an-extension-host-respawn) | `done` | #885 merged: the warm pool runs only on a cold start, not after a respawn. Published in 1.0.97. | — |
 | [BR-06](RUNTIME_RELIABILITY.md#br-06--webview-update-stalls-until-pointer-activity) | `done` | Verification closed 2026-11-14: successful plugin Update, rapid repeats and MCP add/Test/remove on the published 1.0.98 (priv #191), both Chat no-pointer cases on the 1.0.99 candidate (priv #192). No symptom remains; no separate fix. | — |
-| [BR-07](RUNTIME_RELIABILITY.md#br-07--surface-native-claude-attention-in-chat) | `waiting` | Tab-scoped Console banner после blocker inventory BR-11. | Versioned native attention contract. |
-| [BR-08](RUNTIME_RELIABILITY.md#br-08--explain-unexpected-automatic-reload-skills) | `observation` | #200 telemetry accepted; owner reports diagnostic window after deployment. | Real reload event/source; maintainer не имеет deployment access. |
+| [BR-07](RUNTIME_RELIABILITY.md#br-07--surface-native-claude-attention-in-chat) | `done` | The states BR-11 found reach the chat as cards; no separate banner is needed. | — |
+| [BR-08](RUNTIME_RELIABILITY.md#br-08--explain-unexpected-automatic-reload-skills) | `done` | #200 telemetry is shipped; no unexpected reload was reported since. A recurrence is a new card. | — |
 | [BR-09](RUNTIME_RELIABILITY.md#br-09--make-agent-teams-report-delivery-explicit) | `done` | #15 merged; 2026-11-13 both cases passed on the authenticated stand (CLI 2.1.322): 3/3 reports with tab switch and reconnects, one recovery for a lost report. | None. Closed by lead decision 2026-11-13 (server prompt contract unchanged since `584b5616`; client checked on a `main` build). |
-| [BR-10](RUNTIME_RELIABILITY.md#br-10--show-the-effective-hook-in-approval-ui) | `verify` | #842 merged (`84f9f198`); 2026-11-13 Windows gate on `0d2863d6` passed: requests reach Chat, focus on show, focus restored after a queue. Published in 1.0.95. | Check on the installed 1.0.95, then close. |
-| [BR-11](RUNTIME_RELIABILITY.md#br-11--inventory-native-cli-only-blocking-states) | `research` | Current pinned CLI-only blockers inventory (включая model confirmation). | Versioned trigger/output/actions; старые production transcripts не prerequisite. |
+| [BR-10](RUNTIME_RELIABILITY.md#br-10--show-the-effective-hook-in-approval-ui) | `done` | [#2171](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2171), published in [KaminIDE 1.1.0](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.0). Live on Windows: the window takes the focus at the start of the application, Escape works at once, Tab and Shift+Tab stay inside, Enter activates a button, the focus returns to the message box. | — |
+| [BR-11](RUNTIME_RELIABILITY.md#br-11--inventory-native-cli-only-blocking-states) | `done` | A hook that asks reaches the person in every mode: [#2164](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2164) (1.0.199). [#2171](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2171), published in [KaminIDE 1.1.0](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.0): a hook allowed or withdrawn takes effect in the Claude chats already open; checked live. | — |
 | [BR-12](RUNTIME_RELIABILITY.md#br-12--establish-the-server-and-builtin-skills-baseline) | `observation` | Owner inventory roots/mounts/ownership действующего deployment, без contents. | Deployment-owner report; нельзя подменить local synthetic inventory. |
 | [BR-13](RUNTIME_RELIABILITY.md#br-13--retire-the-legacy-bridge-sync-mount-safely) | `observation` | Owner confirms every deployment migrated before legacy cleanup. | Migration proof; до него destructive cleanup запрещён. |
 | [BR-15](RUNTIME_RELIABILITY.md#br-15--evaluate-automatic-agent-teams-selection) | `waiting` | Orchestration eval после BR-09 и BR-25 completion. | Live report gate + delivery completion; BR-26/27 уже done. |
-| [BR-16](RUNTIME_RELIABILITY.md#br-16--stabilize-upward-history-scroll-anchoring) | `waiting` | Upward lazy-load anchor + streaming user-scroll follow policy после BR-22 classification. | Classified history path; keyed displacement Windows CEF gate, не WPT scrollbar result. |
-| [BR-17](RUNTIME_RELIABILITY.md#br-17--persist-privacy-safe-bridge-server-logs) | `observation` | #203 durable lifecycle logging merged; owner rollout/read-only confirmation. | Effective log volume/lifecycle fields на deployment. |
+| [BR-16](RUNTIME_RELIABILITY.md#br-16--stabilize-upward-history-scroll-anchoring) | `done` | Follow policy [#1066](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1066); the row being read keeps its place, [#2182](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2182), published in [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). Live: 150 wheel steps up with 227 arrivals of older records and 120 steps during an answer, none off by more than 2 px. | Not checked: touchpad, other window sizes. |
+| [BR-17](RUNTIME_RELIABILITY.md#br-17--persist-privacy-safe-bridge-server-logs) | `done` | #203 is shipped; the lifecycle log is written on the server of the stand and was used to time the opening of chats. | — |
 | [BR-18A](RUNTIME_RELIABILITY.md#br-18a--classify-local-sessionend-execution-on-explicit-end) | `done` | #900 merged (`d8667701`): a local SessionEnd hook runs when a chat is closed. Marker check on the candidate passed 2/2 (priv #189). Published in 1.0.98. Its shutdown regression (host exit delayed up to 5 s) is fixed by #909 (`9b508696`), published in 1.0.99. | — |
 | [BR-18B](RUNTIME_RELIABILITY.md#br-18b--collect-a-local-hooks-output-before-reporting-its-result) | `done` | #908 merged (`71ef1196`): a hook's result is built on `close`, on the client and the server; automated acceptance. Published in 1.0.99. | — |
 | [BR-19](RUNTIME_RELIABILITY.md#br-19--treat-shell-disconnect-as-lifecycle-cancellation-not-extension-crash) | `done` | #146, #830 merged; reconnect without false crash, the pick dismissed at disconnect and the error after reconnect passed on 1.0.97 (priv #183). | — |
 | [BR-19A](RUNTIME_RELIABILITY.md#br-19a--close-host-dialogs-of-a-dropped-connection-and-answer-only-their-own-request) | `done` | #896 merged (`098a7493`): host replies go only to their own connection; Windows gate on the candidate passed (priv #184). Published in 1.0.98. | — |
-| [BR-21](RUNTIME_RELIABILITY.md#br-21--define-and-reconcile-dashboard-analytics-semantics) | `verify` | Contract #810; #818 (includes #822) merged `a839d5a5`: Codex usage accounting, engine filters, live PTY counters and user grouping. Signed-out card and stats endpoints checked in a temporary container. Published in 1.0.95 / server 6.3.172. | Live check on the 6.3.172 stand with a real GPT reply and live sessions; remaining BR-21 children per the contract. |
-| [BR-22](RUNTIME_RELIABILITY.md#br-22--keep-live-chat-render-window-populated-by-drawable-rows) | `research` | Private screenshots + current predicate/window/projection source; synthetic long history/question/stream matrix. | Нет paired historic drawable dumps. Сначала классифицировать current failing boundary; BR-16/change gate сохраняется. |
-| [BR-23](RUNTIME_RELIABILITY.md#br-23--make-session-complete-notifications-transient-and-turn-scoped) | `verify` | #834 merged (`5d95419f`); 2026-11-13 Windows gate on `94ebd71c` passed for countdown, auto-close, hover pause/resume and Open; a real background completion also shows the transient notice ([INC-2026-0113](runtime-issues/INC-2026-0113.md) closed as a measurement error). Published in 1.0.95. | Live Agent Teams one-per-turn on the installed 1.0.95. |
-| [BR-24](RUNTIME_RELIABILITY.md#br-24--bound-and-reconcile-lost-webview-invoke-replies) | `waiting` | Behavioral fix ждёт classified production observation + BR-31 R6; #201 diagnostics merged. | Source/synthetic timeout/late-ack countercheck доступен сейчас отдельно; он не снимает prerequisites fix. |
-| [BR-25](RUNTIME_RELIABILITY.md#br-25--verify-agents-view-delivery-and-rehydration-after-reveal) | `waiting` | Baseline done, #147 merged; completion без repaint workaround после BR-31 R6. | Windows Agents delivery/reveal completion artifact. |
+| [BR-21](RUNTIME_RELIABILITY.md#br-21--define-and-reconcile-dashboard-analytics-semantics) | `waiting` | Contract #810; #818, [#2155](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2155) and [#2159](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2159) are merged; the last two ship in [KaminIDE 1.0.199](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.199). | One real ChatGPT reply counted in the dashboard, after 2026-12-26, when its limit returns. Owner: lead. |
+| [BR-22](RUNTIME_RELIABILITY.md#br-22--keep-live-chat-render-window-populated-by-drawable-rows) | `done` | On 1.0.198 / 6.3.275 a question in a chat of 115-124 rows is shown once with the earlier messages, survives leaving the chat and a killed extension process, and does not appear in the neighbour chat. | — |
+| [BR-23](RUNTIME_RELIABILITY.md#br-23--make-session-complete-notifications-transient-and-turn-scoped) | `done` | [#834](https://github.com/dykamino-coder/gpui-kamin-ide/pull/834), published in 1.0.95. Live Agent Teams pass on the pages of [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1): two background teammates gave one notice for each turn of the main chat; a notice closed by itself after about 8 s, stayed under the mouse, and Open led to the right chat. | — |
+| [BR-24](RUNTIME_RELIABILITY.md#br-24--bound-and-reconcile-lost-webview-invoke-replies) | `done` | [#2153](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2153), published in [KaminIDE 1.0.199](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.199): a refused write ends the call that sent it. | — |
+| [BR-25](RUNTIME_RELIABILITY.md#br-25--verify-agents-view-delivery-and-rehydration-after-reveal) | `verify` | [#147](https://github.com/dykamino-coder/gpui-kamin-ide/pull/147); live on the pages of [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1): two teammates started with the panel hidden were both there when it was shown, 2 of 2, without a repaint workaround. | The limit of 1 s, the panel after its page was discarded, a restart of the application, the counts of replay records. Owner: stand operator. |
 | [BR-29](RUNTIME_RELIABILITY.md#br-29--make-hover-to-rename-transition-atomic) | `done` | #37, #839 merged; on the published 1.0.97 scroll and session change during the transition and the BR-28 bounds passed (priv #186). | — |
 | [BR-29A](RUNTIME_RELIABILITY.md#br-29a--keep-the-keyboard-focus-ring-visible-inside-clipped-containers) | `done` | Registered 2026-11-13 (kmaint2): keyboard focus ring clipped on session rows and tab chips. Fix PR #853 merged (`93dddd3b`); Windows gate on `95ebe50f` passed. Published in 1.0.96; 2026-11-13 the check on the installed 1.0.96 passed. | None. |
 | [BR-29B](RUNTIME_RELIABILITY.md#br-29b--scroll-the-session-list-to-the-keyboard-focused-row) | `done` | Registered 2026-11-13 (kmaint2): Tab focus on a session row outside the visible part of the list does not scroll the list. Fix PR #875 merged (`abf6885c`) with the automated acceptance of the card; published in 1.0.97. | None. |

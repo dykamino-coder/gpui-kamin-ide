@@ -3,11 +3,12 @@
 
 import type { JSX } from 'preact'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
-import { EventChip, TypeChip } from './HookChips'
+import { TypeChip } from './HookChips'
+import { commandSummary, eventDescription, matchDescription } from './hook-display'
 import type { FlatHook } from './HookDetail'
 
 export function hookKey(fh: FlatHook, idx: number): string {
-  return `${fh.event}:${fh.matcher ?? ''}:${idx}`
+  return fh.id ?? `${fh.event}:${fh.matcher ?? ''}:${idx}`
 }
 
 export function filterHooks(flat: FlatHook[], filter: string): FlatHook[] {
@@ -18,6 +19,10 @@ export function filterHooks(flat: FlatHook[], filter: string): FlatHook[] {
     return fh.event.toLowerCase().includes(q)
       || (fh.matcher ?? '').toLowerCase().includes(q)
       || fh.source.kind.toLowerCase().includes(q)
+      || fh.source.pluginId?.toLowerCase().includes(q)
+      || fh.handler.args?.some(arg => arg.toLowerCase().includes(q))
+      || eventDescription(fh.event).toLowerCase().includes(q)
+      || matchDescription(fh.event, fh.matcher).toLowerCase().includes(q)
       || summary.includes(q)
   })
 }
@@ -59,29 +64,32 @@ interface RowProps {
 }
 
 export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
-  const summary = fh.handler.command || fh.handler.prompt || fh.handler.url || '(no body)'
+  const summary = commandSummary(fh.handler)
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onSelect}
       style={`
         width:100%;text-align:left;display:flex;flex-direction:column;gap:4px;
         padding:8px 12px;border:none;cursor:pointer;
         background:${selected ? 'var(--bg-surface)' : 'transparent'};
-        border-left:3px solid ${selected ? 'var(--accent-primary)' : 'transparent'};
+        border-radius:var(--radius-sm);
         transition:background var(--transition-fast);
       `}
       onMouseEnter={(e: any) => { if (!selected) e.currentTarget.style.background = 'var(--tint-muted-soft)' }}
       onMouseLeave={(e: any) => { if (!selected) e.currentTarget.style.background = 'transparent' }}
     >
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <EventChip event={fh.event} />
+        <strong style="color:var(--text-primary);font-size:var(--fs-sm)">{eventDescription(fh.event)}</strong>
         <TypeChip type={fh.handler.type} />
       </div>
-      <div style="font-size:var(--fs-sm);color:var(--text-primary);font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%">
-        {fh.matcher && <span style="color:var(--accent-yellow);margin-right:6px">{fh.matcher}</span>}
-        {summary.length > 70 ? summary.slice(0, 68) + '…' : summary}
-      </div>
+      <span style="font-size:var(--fs-xs);color:var(--text-secondary);overflow-wrap:anywhere">
+        {matchDescription(fh.event, fh.matcher)}
+      </span>
+      <code style="display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;width:100%;font-size:var(--fs-xs);color:var(--text-secondary)">
+        {summary}
+      </code>
     </button>
   )
 }

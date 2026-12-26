@@ -1,8 +1,6 @@
 //! Инъекции probe: события файлов, вида и раскладки.
-//!
-//! Ветки перенесены как есть (`plan/100-refactor-250.md`).
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use serde_json::Value;
 

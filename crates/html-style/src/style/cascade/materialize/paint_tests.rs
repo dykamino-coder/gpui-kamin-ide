@@ -112,7 +112,7 @@ fn transported_paint_is_applied_once_and_unpainted_input_keeps_its_context() {
             };
             for input in [
                 crate::style::box_input::BoxStyleInput::from(&source),
-                source.clone().into(),
+                source.into(),
             ] {
                 let synthetic = crate::dom::SharedStyle::layout_made(input);
                 let rebuilt = box_style(&BoxStyle::default(), &synthetic, vcx);

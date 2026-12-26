@@ -1,17 +1,14 @@
 //! Оверлеи поиска: палитра, QuickOpen, Find in Files, символы.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
-use gpui::prelude::*;
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_search(
-    mut layer: Div,
+    mut layer: OverlayLayer,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
@@ -19,14 +16,23 @@ pub(crate) fn add_search(
     vh: f32,
     _window: &mut gpui::Window,
     cx: &gpui::App,
-) -> Div {
+) -> OverlayLayer {
     if r.palette_open
         && let Some(input) = r.palette_input.clone()
     {
         let q = input.read(cx).value().to_string();
-        let filtered = crate::ui::command_palette::filter_gated(&r.commands, &q, &r.palette_gate());
+        let filtered = r.palette_items(cx);
+        let active = crate::list_cursor::ListCursor::index(r.sov.palette_active, filtered.len());
         layer = layer.child(crate::ui::command_palette::command_palette(
-            &filtered, &q, &input, vw, vh, tx, p,
+            &filtered,
+            active,
+            &r.sov.reveal,
+            &q,
+            &input,
+            vw,
+            vh,
+            tx,
+            p,
         ));
     }
     if r.sov.quickopen_open
@@ -37,6 +43,7 @@ pub(crate) fn add_search(
             r.qo_active_idx(),
             r.theme == kamin_theme::ThemeKind::Light,
             input.read(cx).value().as_ref(),
+            &r.sov.reveal,
             &input,
             vw,
             vh,
@@ -52,6 +59,7 @@ pub(crate) fn add_search(
             r.fif_active_idx(),
             r.sov.fif_query_len,
             r.sov.fif_busy,
+            &r.sov.reveal,
             &input,
             vw,
             vh,
@@ -67,6 +75,7 @@ pub(crate) fn add_search(
             r.ws_active_idx(),
             r.theme == kamin_theme::ThemeKind::Light,
             r.sov.ws_query_len,
+            &r.sov.reveal,
             &input,
             vw,
             vh,

@@ -4,45 +4,62 @@
 // ESM resolver and would fail with ERR_MODULE_NOT_FOUND. registerHooks (Node
 // 22.15+, synchronous + in-thread, so the load hook can read our keys directly)
 // resolves "vscode" to a virtual module that re-exports the live API from a
-// global the host sets. The vscode *namespace* is identical for every
-// extension (per-extension state arrives via activate(context), not via
-// `import "vscode"`), so a single global API is faithful here.
+// global map keyed by the importing extension API identity.
 import { registerHooks } from "node:module"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 import type { VscodeApi } from "./api.js"
+import { esmMainUrl, urlForLoad } from "./module-generation.js"
 
-const VIRTUAL_URL = "kaminvscode:vscode"
-const GLOBAL_KEY = "__KAMIN_VSCODE_API__"
+const VIRTUAL_URL = "kaminvscode:"
+const GLOBAL_KEY = "__KAMIN_VSCODE_APIS__"
+let resolver: (parent: string) => VscodeApi
 let installed = false
+const apis = new Map<string, VscodeApi>()
 
-/** Point the ESM virtual `vscode` module at `api` (idempotent install of the
- *  resolver). The api object is the global namespace shim — its keys become the
- *  named exports ESM extensions destructure. */
-export function installEsmVscodeHook(api: VscodeApi): void {
-  ;(globalThis as Record<string, unknown>)[GLOBAL_KEY] = api
+/** Each importing extension receives its own API, just like the CJS hook. */
+export function installEsmVscodeHook(resolveApi: (parent: string) => VscodeApi): void {
+  resolver = resolveApi
+  ;(globalThis as Record<string, unknown>)[GLOBAL_KEY] = apis
   if (installed) return
   installed = true
-  // Only valid JS identifiers can be `export const`-named; the rest stay
-  // reachable via the default export.
-  const keys = Object.keys(api as Record<string, unknown>).filter((k) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k))
-  const named = keys.map((k) => `export const ${k} = __a[${JSON.stringify(k)}];`).join("\n")
-  const source = `const __a = globalThis[${JSON.stringify(GLOBAL_KEY)}];\nexport default __a;\n${named}`
   registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (specifier === "vscode") return { url: VIRTUAL_URL, shortCircuit: true }
-      return nextResolve(specifier, context)
+      if (specifier !== "vscode") {
+        // A file imported from a load's graph belongs to that load (H29).
+        const resolved = nextResolve(specifier, context)
+        const url = urlForLoad(resolved.url, context.parentURL)
+        return url === resolved.url ? resolved : { ...resolved, url }
+      }
+      const parent = context.parentURL?.startsWith("file:") ? fileURLToPath(context.parentURL) : ""
+      const api = resolver(parent)
+      let key = [...apis].find(([, value]) => value === api)?.[0]
+      if (key === undefined) { key = String(apis.size); apis.set(key, api) }
+      return { url: VIRTUAL_URL + key, shortCircuit: true }
     },
     load(url, context, nextLoad) {
-      if (url === VIRTUAL_URL) return { format: "module", source, shortCircuit: true }
-      return nextLoad(url, context)
+      if (!url.startsWith(VIRTUAL_URL)) return nextLoad(url, context)
+      const key = url.slice(VIRTUAL_URL.length)
+      const api = apis.get(key)
+      if (!api) throw new Error(`Unknown virtual vscode API: ${key}`)
+      const named = Object.keys(api).filter(k => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k))
+        .map(k => `export const ${k} = __a[${JSON.stringify(k)}];`).join("\n")
+      const source = `const __a = globalThis[${JSON.stringify(GLOBAL_KEY)}].get(${JSON.stringify(key)});\nexport default __a;\n${named}`
+      return { format: "module", source, shortCircuit: true }
     },
   })
 }
 
-/** Load an extension's main module: ESM (`type:module` manifest or `.mjs` main)
- *  via dynamic import (its `import "vscode"` hits the hook above); everything
- *  else via the CJS `require` path. */
-export function loadExtensionModule(mainPath: string, manifest: Record<string, unknown>, requireFrom: (p: string) => unknown): unknown {
+/** The `vscode` API of an unloaded extension: its virtual module has already
+ *  read it, so the entry only keeps the old API alive. */
+export function forgetEsmApi(api: VscodeApi | undefined): void {
+  if (!api) return
+  for (const [key, value] of apis) if (value === api) apis.delete(key)
+}
+
+/** Load an extension's main module for `load`: ESM (`type:module` manifest or
+ *  `.mjs` main) via dynamic import under the load's URL (its `import "vscode"`
+ *  hits the hook above); everything else via the CJS `require` path. */
+export function loadExtensionModule(mainPath: string, manifest: Record<string, unknown>, requireFrom: (p: string) => unknown, load: number): unknown {
   const isEsm = manifest.type === "module" || mainPath.toLowerCase().endsWith(".mjs")
-  return isEsm ? import(/* @vite-ignore */ pathToFileURL(mainPath).href) : requireFrom(mainPath)
+  return isEsm ? import(/* @vite-ignore */ esmMainUrl(mainPath, load)) : requireFrom(mainPath)
 }

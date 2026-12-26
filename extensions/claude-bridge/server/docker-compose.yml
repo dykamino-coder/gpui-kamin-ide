@@ -1,5 +1,5 @@
 # =============================================================================
-# Open Claude Bridge — Docker Compose
+# KBridge — Docker Compose
 # =============================================================================
 # Сервис: bridge — прокси-сервер (PTY → Claude CLI)
 #
@@ -20,6 +20,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # Shared Bridge packages, see the Dockerfile header.
+      additional_contexts:
+        bridge-packages: ../packages
     container_name: claude-bridge
     ports:
       - '${BRIDGE_PORT:-3456}:3456'
@@ -33,6 +36,8 @@ services:
       - claude-auth:/home/bridge/.claude
       # ChatGPT account of the server (codex-home.ts), its own volume.
       - codex-auth:/home/bridge/.codex
+      # Google account of the server (antigravity-home.ts), its own volume.
+      - antigravity-auth:/home/bridge/.antigravity
       # Legacy sync volume retained for one-time migration into
       # /app/data/bridge-sync. New snapshots live on bridge-data so every server
       # deployment gets persistence without requiring an extra mount.
@@ -76,6 +81,8 @@ volumes:
   claude-auth:
     driver: local
   codex-auth:
+    driver: local
+  antigravity-auth:
     driver: local
   bridge-sync:
     driver: local

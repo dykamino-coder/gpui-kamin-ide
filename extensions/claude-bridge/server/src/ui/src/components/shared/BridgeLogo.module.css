@@ -1,0 +1,17 @@
+/* One pixel of a drawing is three pixels of the page. */
+.logo,
+.word {
+  display: block;
+  flex-shrink: 0;
+  background: currentColor;
+}
+.logo {
+  width: 39px;
+  height: 45px;
+  mask: url('../../assets/kbridge.svg') center / contain no-repeat;
+}
+.word {
+  width: 153px;
+  height: 24px;
+  mask: url('../../assets/kbridge-word.svg') center / contain no-repeat;
+}

@@ -6,9 +6,10 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import { partsOf } from './jsonl-watcher.test-support'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const watchers: JsonlWatcher[] = []
 const dirs: string[] = []
@@ -41,7 +42,7 @@ const turns = (from: number, to: number) => {
   return s
 }
 
-async function setup(initial: string, opts: { writable?: () => boolean } = {}) {
+async function setup(initial: string, opts: { writable?: () => boolean; full?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'live-counters-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
@@ -59,14 +60,14 @@ async function setup(initial: string, opts: { writable?: () => boolean } = {}) {
     () => resetJsonlStats(session),
     (e: JsonlEntry) => accumulateJsonlStats(session, e),
     opts.writable,
-    { mode: 'paged' },
+    opts.full ? undefined : { mode: 'paged' },
   )
   watchers.push(w)
-  Object.assign(w, { filePath: file })
+  Object.assign(partsOf(w).at, { filePath: file })
   return { w, file, session }
 }
 
-const tail = (w: JsonlWatcher) => (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+const tail = (w: JsonlWatcher) => partsOf(w).tail.check()
 
 it('counts a long paged session once across its tail and repeated reattaches', async () => {
   // Larger than one history page: the counters must cover the whole file.
@@ -110,4 +111,25 @@ it('fills the counters while no client is attached', async () => {
   void tail(w)
   await expect.poll(() => session.userMessages, { timeout: 5_000 }).toBe(27)
   expect(session.assistantMessages).toBe(27)
+})
+
+it.each(['paged', 'full'] as const)(
+  'signals the end of the %s counter pass only after the last record',
+  async (mode) => {
+    const { w, file, session } = await setup(turns(0, 37), { full: mode === 'full' })
+    const counts: number[] = []
+    w.onStatsReady = (path) => {
+      if (path === file) counts.push(session.userMessages!)
+    }
+    w.replayAll()
+    await expect.poll(() => counts).toEqual([37])
+  },
+)
+
+it('signals zero counters for an empty journal', async () => {
+  const { w, file } = await setup('')
+  const files: string[] = []
+  w.onStatsReady = (path) => files.push(path)
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => files).toEqual([file])
 })

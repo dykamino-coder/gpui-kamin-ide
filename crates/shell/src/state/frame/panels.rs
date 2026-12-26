@@ -1,6 +1,4 @@
 //! Панели кадра: терминал по требованию и вебвью браузера.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::state::model::RootView;
 use gpui::prelude::*;
@@ -25,7 +23,7 @@ impl RootView {
                 self.term.spawn_pending = self
                     .tx
                     .try_send(crate::host_link::ShellEvent::Term(
-                        crate::host::events::TermEvent::TermEnsureShell,
+                        crate::events::TermEvent::TermEnsureShell,
                     ))
                     .is_ok();
             }
@@ -33,12 +31,15 @@ impl RootView {
         // Браузер Web-режима: строка адреса. Сама страница живёт в CEF и
         // заводится при отрисовке панели (`state/columns/file_web.rs`).
         if self.layout.file_panel_mode == "web" && self.browser_input.is_none() {
+            let url = self.page_address.page.clone();
+            let url = url.unwrap_or_else(|| crate::web::DEMO_URL.to_string());
             self.browser_input = Some(cx.new(|cx| {
                 InputState::new(window, cx)
-                    .default_value(crate::web::DEMO_URL)
+                    .default_value(url)
                     .placeholder("Search or enter address")
             }));
         }
+        self.show_page_address(window, cx);
     }
 }
 

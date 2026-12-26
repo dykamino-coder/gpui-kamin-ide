@@ -32,13 +32,14 @@ export function initSessions(dataDir: string, bc: (channel: string, payload: unk
   broadcast = bc
   store = new JsonStore<Persisted>(dataDir, "sessions", { projects: [], sessions: [], activeSessionId: null })
   state = { ...store.get() }
-  // Invariant the sidebar + file panel depend on: the ACTIVE session is `open`.
-  // On a restart the persisted state can restore `activeSessionId` pointing at a
-  // session left `open:false` — then the Bridge resumes it (onActive shows the
-  // chat) while the tree renders it under "N inactive" and the file panel says
-  // "No active session with a folder": the app looks all-inactive with a live
-  // chat on screen. Reconcile on load — keep the active session open, or drop a
-  // dangling active id — so "active ⟹ open" holds from the first paint.
+  // Dormant chats get no live events until selected. Drop the old process's
+  // indicators before the first snapshot. Reattached tabs report fresh state.
+  for (const { metadata } of state.sessions) {
+    delete metadata?.bridgeWorking
+    delete metadata?.bridgeStatus
+    delete metadata?.bridgeAsks
+  }
+  // Keep the active session open in both the sidebar and the file panel.
   if (state.activeSessionId) {
     const act = state.sessions.find((s) => s.id === state.activeSessionId)
     if (!act) state.activeSessionId = null
@@ -246,14 +247,15 @@ export function setSessionColor(id: string, color: string | null): SessionsSnaps
 export function setSessionPinned(id: string, pinned: boolean): SessionsSnapshot {
   patchSession(id, { pinned }); emit(false); return snapshot()
 }
-/** Shallow-merge `name`/`metadata` (the Phase-3 Bridge-VSIX control path). */
-export function updateSession(id: string, patch: { name?: string; metadata?: Record<string, unknown> }): KaminSession | null {
+/** Update pin state and shallow-merge `name`/`metadata` (the Phase-3 Bridge-VSIX control path). */
+export function updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): KaminSession | null {
   const cur = state.sessions.find((s) => s.id === id)
   if (!cur) return null
   const merged: Partial<KaminSession> = {}
   // Merge metadata FIRST so a same-call flag change (e.g. clearing nameSetByUser
   // alongside a name) is visible to the name guard below. Always an object.
   const nextMeta: Record<string, unknown> = { ...cur.metadata, ...patch.metadata }
+  if (typeof patch.pinned === 'boolean') merged.pinned = patch.pinned
   if (patch.metadata !== undefined) merged.metadata = nextMeta
   // Auto-title (the Bridge's only caller with `name`) must not clobber a name
   // the user set by hand — unless that stickiness has been explicitly cleared.
@@ -303,15 +305,18 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
   return snapshot()
 }
 
-export function setActiveSession(id: string | null): SessionsSnapshot {
-  if (id !== null && !state.sessions.some((s) => s.id === id)) return snapshot()
-  const alreadyOpen = id ? state.sessions.find((s) => s.id === id)?.open === true : true
-  if (state.activeSessionId === id && alreadyOpen) return snapshot()
-  state.activeSessionId = id
-  // Selecting a session also activates it (loads into memory / makes it a tab).
-  if (id) patchSession(id, { lastOpened: Date.now(), open: true })
-  emit(true)
-  return snapshot()
+// The shell receives the full list through sessions:changed and needs only the selection in the reply.
+// `again` (Retry of a switch the chat never confirmed) re-announces the active session to its owner.
+export function setActiveSession(id: string | null): SessionsSnapshot
+export function setActiveSession(id: string | null, reply: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId">
+export function setActiveSession(id: string | null, reply?: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
+  const session = id === null ? null : state.sessions.find((s) => s.id === id)
+  if (session !== undefined && (state.activeSessionId !== id || (session && !session.open) || again === "again")) {
+    state.activeSessionId = id
+    if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
+    emit(true)
+  }
+  return reply === "active-only" ? { activeSessionId: state.activeSessionId } : snapshot()
 }
 
 /** Deactivate a session: free it from memory (no longer a tab) but keep it

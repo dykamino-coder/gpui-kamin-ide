@@ -1,0 +1,145 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VNode } from 'preact'
+
+const f = vi.hoisted(() => ({
+  state: [] as unknown[],
+  cursor: 0,
+  bridge: {
+    changeModel: vi.fn(),
+    requestEngineModels: vi.fn(),
+    requestCodexModels: vi.fn(),
+    setDefaultEngine: vi.fn(),
+    newAgentSession: vi.fn(),
+    getConfig: vi.fn(),
+    openExternal: vi.fn(),
+  },
+}))
+vi.mock('preact/hooks', () => ({
+  useState: (initial: unknown) => {
+    const i = f.cursor++
+    if (!(i in f.state)) f.state[i] = initial
+    return [f.state[i], (value: unknown) => { f.state[i] = value }]
+  },
+  useEffect: (effect: () => void) => { effect() },
+  useLayoutEffect: () => {},
+  useRef: () => ({ current: null }),
+}))
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
+
+import { ModelDropdown } from './ModelDropdown'
+import { DropdownOption } from './DropdownOption'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { catalogsLoading, engineCatalogs, engines, receiveEngineModels } from '../../signals/agent'
+import { engineSwitchByTab, engineSwitchSettledBy, endEngineSwitch, installEngineSwitch, SWITCH_NO_ANSWER_MS } from '../../signals/engine-switch'
+import { toasts } from '../../signals/toasts'
+import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
+
+function render(): VNode<any> {
+  f.cursor = 0
+  return ModelDropdown() as VNode<any>
+}
+function walk(node: unknown, visit: (v: VNode<any>) => void): void {
+  if (Array.isArray(node)) return node.forEach(n => walk(n, visit))
+  if (!node || typeof node !== 'object') return
+  const v = node as VNode<any>
+  visit(v)
+  walk(v.props?.children, visit)
+}
+const options = (node: unknown) => {
+  const found: Array<{ name: string; disabled?: boolean; onClick: () => void }> = []
+  walk(node, v => { if (v.type === DropdownOption) found.push(v.props) })
+  return found
+}
+const trigger = (node: VNode<any>) => node.props.trigger.props as { label: string; owner: string | null; secondaryLabel: string | null; icon: VNode<any> }
+const status = (node: VNode<any>): string | undefined => {
+  let found: string | undefined
+  walk(node.props.children, v => { if (v.props?.role === 'status') found = [v.props.children].flat().join('') })
+  return found
+}
+
+const gpt = { id: 'gpt-5.5', model: 'gpt-5.5', displayName: 'GPT-5.5', description: 'Frontier', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }
+
+/** A bridge whose events the test fires. */
+function events() {
+  const listeners = new Map<string, (...args: any[]) => void>()
+  const on = (name: string) => (cb: (...args: any[]) => void) => { listeners.set(name, cb); return () => listeners.delete(name) }
+  return {
+    bridge: { onEngineSwitchProgress: on('progress') } as any,
+    // session-restarted reaches the switch through the page's one listener of it (useBridgeListeners).
+    fire: (name: string, ...args: any[]) =>
+      name === 'restarted' ? engineSwitchSettledBy(args[1]) && endEngineSwitch(args[0]) : listeners.get(name)!(...args),
+  }
+}
+
+describe('engine switch feedback in the model selector', () => {
+  let uninstall = () => {}
+  beforeEach(() => {
+    f.state = []
+    for (const fn of Object.values(f.bridge)) fn.mockReset()
+    engines.value = KNOWN_ENGINES
+    engineCatalogs.value = {}
+    catalogsLoading.value = new Set()
+    receiveEngineModels({ engine: 'codex', models: [gpt] })
+    tabs.value = [{ id: 't1', engine: 'claude', model: 'claude-opus-5-6' } as unknown as TabInfo]
+    activeTabId.value = 't1'
+    toasts.value = []
+  })
+  afterEach(() => {
+    uninstall()
+    endEngineSwitch('t1')
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const pickGpt = () => options(render()).find(o => o.name === 'GPT-5.5')!.onClick()
+
+  it('shows the pick at once with its step, sends it once and blocks a second pick', () => {
+    const { bridge, fire } = events()
+    uninstall = installEngineSwitch(bridge)
+    pickGpt()
+    expect(f.bridge.changeModel).toHaveBeenCalledOnce()
+    let node = render()
+    expect(trigger(node)).toMatchObject({ label: 'GPT-5.5', owner: 'ChatGPT', secondaryLabel: 'Starting ChatGPT…' })
+    expect(status(node)).toContain('The chat stays on Claude until then.')
+    const models = (n: VNode<any>) => options(n).filter(o => o.name === 'GPT-5.5' || o.name.startsWith('Opus'))
+    expect(models(node).length).toBeGreaterThan(1)
+    expect(models(node).every(o => o.disabled)).toBe(true)
+    // A second click (the option is disabled, but a stale one may still fire).
+    options(node).find(o => o.name === 'GPT-5.5')!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledOnce()
+
+    fire('progress', 't1', { step: 'stopping' })
+    expect(trigger(render()).secondaryLabel).toBe('Stopping Claude…')
+    fire('restarted', 't1', { sessionId: 's2', engine: 'codex', model: 'gpt-5.5', engineSwitch: { prepareMs: 1, startMs: 2 } })
+    expect(engineSwitchByTab.value.has('t1')).toBe(false)
+  })
+
+  it('ends on a refusal: the chat keeps its engine and picks work again', () => {
+    const { bridge, fire } = events()
+    uninstall = installEngineSwitch(bridge)
+    pickGpt()
+    fire('restarted', 't1', { inPlace: true, engineNotice: 'Could not switch the agent: ChatGPT is not signed in.' })
+    const node = render()
+    expect(trigger(node)).toMatchObject({ owner: 'Claude', label: 'Opus 5.6' })
+    expect(options(node).find(o => o.name === 'GPT-5.5')!.disabled).toBe(false)
+    pickGpt()
+    expect(f.bridge.changeModel).toHaveBeenCalledTimes(2)
+  })
+
+  it('ends once the tab runs the picked engine another way', () => {
+    const { bridge } = events()
+    uninstall = installEngineSwitch(bridge)
+    pickGpt()
+    tabs.value = [{ id: 't1', engine: 'codex', model: 'gpt-5.5' } as unknown as TabInfo]
+    expect(engineSwitchByTab.value.has('t1')).toBe(false)
+  })
+
+  it('says so when the server never answers', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', {})
+    pickGpt()
+    vi.advanceTimersByTime(SWITCH_NO_ANSWER_MS)
+    expect(engineSwitchByTab.value.has('t1')).toBe(false)
+    expect(toasts.value.at(-1)).toMatchObject({ type: 'error', message: 'The switch to ChatGPT got no answer from the server.' })
+  })
+})

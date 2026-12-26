@@ -1,0 +1,17 @@
+{
+  // The packed package: ESM with declarations in dist/ (run by
+  // ../client/scripts/pack.mjs).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM"],
+    "types": [],
+    "strict": true,
+    "declaration": true,
+    "skipLibCheck": true,
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "files": ["index.ts"]
+}

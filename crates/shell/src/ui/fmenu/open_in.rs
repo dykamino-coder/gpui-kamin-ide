@@ -1,12 +1,11 @@
 //! Каскад «Open In ▸»: отдельный бокс справа от меню (влево при нехватке).
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::EdEvent;
-use crate::host::events::ShellEvent;
-use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, MARGIN, SUB_W, item};
+use crate::events::EdEvent;
+use crate::events::ShellEvent;
+use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, SUB_W, item};
 use crate::ui::fmenu::model::FileMenu;
+use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::{div, px};
 use kamin_metrics as m;
@@ -29,10 +28,10 @@ pub(crate) fn open_in(
     let mut layer = layer;
     if menu.open_in {
         // Якорь каскада — правый край ИЗМЕРЕННОГО меню, а не минимальной
-        // ширины 180 (ревью ц.15)
+        // ширины 180
         // Якорь — ИЗМЕРЕННЫЙ rect строки «Open In» (`FileContextMenu.tsx:76`
         // берёт `e.currentTarget.getBoundingClientRect()`), а не вывод из
-        // коробки меню: вывод промахивался на единицы px (ревью ц.23).
+        // коробки меню: вывод промахивался на единицы px.
         // Строка живёт кадром раньше каскада, так что замер всегда есть;
         // оценка — только на самый первый кадр меню.
         let [row_x, row_y, row_w, row_h] =
@@ -42,24 +41,14 @@ pub(crate) fn open_in(
                 menu_w - 8.0,
                 31.6,
             ]);
-        // `side: "right", offset: 2` (`clamp-popup.ts:103-106`)
-        let sub_right = row_x + row_w + 2.0;
-        // Флип — ТОЛЬКО если слева реально влезает (`clamp-popup.ts:92-94`);
-        // главную ось оригинал не клампит, каскад свисает.
-        let sub_left = row_x - 2.0 - SUB_W;
-        let sub_x = if sub_right + SUB_W > viewport_w - MARGIN && sub_left >= MARGIN {
-            sub_left
-        } else {
-            sub_right
-        };
-        // `side: "right"` центрирует каскад по строке-якорю:
-        // `top = row.top + row.height/2 − sub.height/2` (`clamp-popup.ts:103`)
-        let sub_h = crate::probe::registry::bounds_of("file-submenu")
-            .map(|[_, _, _, h]| h + 2.0)
-            .unwrap_or(120.0);
-        let sub_y = (row_y + row_h / 2.0 - sub_h / 2.0)
-            .min(viewport_h - sub_h - MARGIN)
-            .max(MARGIN);
+        let sub_h = 120.0;
+        let frame = fit(
+            [row_x, row_y, row_w, row_h],
+            [SUB_W, sub_h],
+            [viewport_w, viewport_h],
+            Side::Right,
+            2.0,
+        );
         let term_dir = if is_dir {
             menu.path.clone()
         } else {
@@ -71,17 +60,11 @@ pub(crate) fn open_in(
         let mut sub = div()
             .id("file-menu-sub")
             .occlude()
-            .absolute()
-            .left(px(sub_x))
-            .top(px(sub_y))
-            // Замер собственной коробки для якоря следующего кадра (ц.21)
+            .map(|d| frame.apply(d, [0.0; 2]))
+            // Коробка каскада для диагностики размещения.
             .child(crate::probe::registry::probe_area("file-submenu"))
-            .min_w(px(SUB_W))
             // `.menu { max-width: calc(100vw − 16px); overflow-y: auto }` —
-            // длинный каскад скроллится, а не режется (ревью ц.21)
-            .max_w(px((viewport_w - 16.0).max(SUB_W)))
-            .max_h(px((viewport_h - 16.0).max(80.0)))
-            .overflow_y_scroll()
+            // длинный каскад скроллится, а не режется
             .flex()
             .flex_col()
             .gap(px(1.0))
@@ -90,7 +73,7 @@ pub(crate) fn open_in(
             .bg(rgba(p.bg_surface))
             .border_1()
             .border_color(tint(rgba(p.text_primary), 0.06))
-            .shadow(crate::overlay::dropdown_shadow());
+            .shadow(crate::ui::shadows::dropdown());
         sub = sub.child(item(
             "fm-oi-reveal",
             FA_FOLDER_OPEN,
@@ -101,14 +84,7 @@ pub(crate) fn open_in(
                 let tx = tx.clone();
                 let path = menu.path.clone();
                 move || {
-                    let win_path = path.replace('/', "\\");
-                    let mut cmd = std::process::Command::new("explorer.exe");
-                    if is_dir {
-                        cmd.arg(&win_path);
-                    } else {
-                        cmd.arg(format!("/select,{win_path}"));
-                    }
-                    let _ = cmd.spawn();
+                    crate::os_open::reveal_from(path.clone(), &tx);
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 }
             },
@@ -140,10 +116,8 @@ pub(crate) fn open_in(
                     let tx = tx.clone();
                     let path = menu.path.clone();
                     move || {
-                        let win_path = path.replace('/', "\\");
-                        let _ = std::process::Command::new("cmd")
-                            .args(["/c", "start", "", &win_path])
-                            .spawn();
+                        // Без `cmd`: он принимал `&` в пути за новую команду.
+                        let _ = open::that_detached(path.replace('/', "\\"));
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                     }
                 },

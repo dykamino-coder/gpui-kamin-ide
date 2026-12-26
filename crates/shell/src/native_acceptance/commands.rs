@@ -31,6 +31,30 @@ pub(crate) fn handle(cmd: &str, req: &Value) -> Option<Value> {
             }
             return Some(json!({"ok": ok, "wait": super::faults::status()}));
         }
+        Some("editorLocation") => {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let action =
+                crate::host_link::ShellEvent::NativeAcceptance(Action::InspectEditor(sender));
+            if crate::host_link::event_tx().is_none_or(|tx| tx.try_send(action).is_err()) {
+                return Some(json!({"ok": false, "err": "event channel not ready"}));
+            }
+            return Some(
+                receiver
+                    .recv_timeout(std::time::Duration::from_secs(2))
+                    .unwrap_or_else(|_| json!({"ok": false, "err": "editor did not respond"})),
+            );
+        }
+        Some("projects") => {
+            let width = req["width"].as_f64().unwrap_or(240.);
+            let snapshot = serde_json::from_value(req["snapshot"].clone());
+            let Ok(snapshot) = snapshot else {
+                return Some(json!({"ok": false, "err": "invalid sessions snapshot"}));
+            };
+            if !(120. ..=800.).contains(&width) {
+                return Some(json!({"ok": false, "err": "invalid sidebar width"}));
+            }
+            Action::Projects { width, snapshot }
+        }
         Some("loaders") => Action::Loaders,
         Some("waiting") => Action::Waiting,
         Some("ready") => Action::Ready,

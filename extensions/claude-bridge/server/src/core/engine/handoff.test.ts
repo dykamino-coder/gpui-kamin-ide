@@ -1,23 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import type { JsonlEntry } from '../../shared/jsonl-types'
-import {
-  buildHandoff,
-  HANDOFF_BUDGET_BYTES,
-  HISTORY_TOOLS,
-  readHandoff,
-  HANDOFF_TOOL_PREVIEW_CHARS,
-  transcriptTurns,
-  withContextBlock,
-  withoutContextBlocks,
-} from './handoff'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { withContextBlock, withoutContextBlocks } from './context-block'
+import { buildHandoff, HANDOFF_BUDGET_BYTES, readHandoff } from './handoff'
+import { HISTORY_TOOLS } from './history-note'
+import { HANDOFF_TOOL_PREVIEW_CHARS } from './transcript-pieces'
+import { TurnDigest } from './turn-digest'
 
 const user = (content: unknown) => ({ type: 'user', message: { role: 'user', content } }) as unknown as JsonlEntry
 const assistant = (content: unknown) =>
   ({ type: 'assistant', message: { role: 'assistant', content } }) as unknown as JsonlEntry
 
-const source = { conversationId: '11111111-1111-4111-8111-111111111111', engine: 'claude' as const, model: 'sonnet' }
+const source = {
+  conversationId: '11111111-1111-4111-8111-111111111111',
+  engine: 'claude' as const,
+  model: 'sonnet',
+  target: 'codex' as const,
+}
 
-describe('transcriptTurns', () => {
+/** The turns the digest makes of these entries. */
+function transcriptTurns(entries: readonly JsonlEntry[]) {
+  const digest = new TurnDigest(HANDOFF_BUDGET_BYTES)
+  for (const entry of entries) digest.add(entry)
+  return digest.finish().kept.map(({ role, text, author }) => ({ role, text, ...(author ? { author } : {}) }))
+}
+
+describe('the turns of a transcript', () => {
   it('keeps user and assistant text, tool calls and short results in order', () => {
     const turns = transcriptTurns([
       user('My cat is called Barsik.'),
@@ -55,7 +62,7 @@ describe('transcriptTurns', () => {
     expect(withoutContextBlocks(sent)).toBe('what was the fact?')
     expect(transcriptTurns([user(sent), assistant('old fact')])).toEqual([
       { role: 'user', text: 'what was the fact?' },
-      { role: 'assistant', text: 'old fact' },
+      { role: 'assistant', text: 'old fact', author: 'Claude' },
     ])
     // Codex input items and Claude content blocks alike.
     expect(transcriptTurns([user([{ type: 'text', text: sent }])])).toEqual([
@@ -88,8 +95,8 @@ describe('buildHandoff', () => {
     expect(handoff!.text.startsWith('<bridge-context>')).toBe(true)
     expect(handoff!.text.endsWith('</bridge-context>')).toBe(true)
     expect(handoff!.text).toContain('not written by the user')
-    expect(handoff!.text).toContain('with\nClaude and ChatGPT; until now Claude (sonnet) answered')
-    expect(handoff!.text).toContain('User: Remember 4217.\n\nAssistant: Remembered.')
+    expect(handoff!.text).toContain('with\nClaude and ChatGPT. Engine previously selected: Claude (sonnet).')
+    expect(handoff!.text).toContain('User: Remember 4217.\n\nAssistant [Claude]: Remembered.')
   })
 
   it('keeps the newest turns verbatim and lists the earlier requests when over budget', () => {
@@ -146,7 +153,9 @@ describe('buildHandoff', () => {
       source,
     )!
     expect(Buffer.byteLength(handoff.text)).toBeLessThanOrEqual(HANDOFF_BUDGET_BYTES)
-    expect(handoff.text).toContain('FINAL LINE codename MARBLE-FOX-17\n\nAssistant: ok\n\nUser: what is the codename?')
+    expect(handoff.text).toContain(
+      'FINAL LINE codename MARBLE-FOX-17\n\nAssistant [Claude]: ok\n\nUser: what is the codename?',
+    )
     expect(handoff.text).toMatch(/User: \[… first \d+ bytes cut …\]/)
     expect(handoff.text).toContain('the user asked:\n- my fish is Nemo')
   })

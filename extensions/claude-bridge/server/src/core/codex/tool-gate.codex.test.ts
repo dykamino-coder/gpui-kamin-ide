@@ -1,20 +1,13 @@
-// Mandatory gate for every pinned codex version. With Bridge's configuration:
-//   - the model is offered ONLY Bridge MCP tools, provider-side web search and
-//     codex's MCP-resource / request_user_input helpers — both as direct tools
-//     and, for code-mode models (gpt-6 family), as tools nested in `exec`;
+// Mandatory offline gate for each pinned Codex. Verify both direct tools
+// and code mode against Bridge's allowlist, including the current Astra;
 //   - built-in exec/shell/apply_patch calls are refused without side effects;
 //   - one app-server serves parallel Bridge sessions: each thread reaches its
 //     own MCP endpoint with its own bearer, nothing leaks between threads, and
 //     the bearer never lands in CODEX_HOME;
-//   - code-mode MCP calls surface as normal tool events;
-//   - model traffic goes through the configured proxy, MCP traffic to
-//     Bridge's loopback endpoint does not.
+//   - only model traffic goes through the proxy.
 //
-// Needs the real codex binary, so it runs only with BRIDGE_CODEX_GATE=1
-// (optionally BRIDGE_CODEX_BIN). The Bridge server CI job installs the npm
-// package at the Dockerfile's ARG CODEX_VERSION and runs it as a merge gate;
-// the plain suite keeps protocol behaviour covered by recorded fixtures.
-// Fully offline: the Responses API and MCP peers are local mocks.
+// CI sets BRIDGE_CODEX_GATE=1 with Dockerfile's CODEX_VERSION (optional
+// BRIDGE_CODEX_BIN). The Responses API and MCP peers are local mocks.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -23,13 +16,19 @@ import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { startCodexMock } from '../../../test-support/codex-mock.mjs'
 import { startTestProxy } from '../../../test-support/http-proxy.mjs'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { resolveCodexCommand } from './binary'
 import { buildCodexEnv, prepareCodexHome } from './codex-home'
 import { CodexHost } from './codex-host'
 import { CodexAgentSession } from './codex-session'
 import { bridgeMcpThreadConfig, codexLockdownConfig, mergeTables, toConfigOverrides } from './config-toml'
+import { fetchModelList } from './model-list'
 import { buildPatchedCatalog } from './model-catalog'
+import { codexTerminalArgs } from '../server/terminal-codex'
+import { imageHistory, pixels } from '../../../test-support/image-history'
+import { nativeMedia } from '../conversation/media'
+import { codexItems } from '../pty/codex-continuation'
+import { injectMissing } from '../pty/codex-injection'
 
 const enabled = process.env.BRIDGE_CODEX_GATE === '1'
 const MODEL_HOST = 'model.codex-mock.test'
@@ -38,7 +37,15 @@ const SESSIONS: Record<Key, { model: string; token: string }> = {
   a: { model: 'gpt-5.5', token: 'gate-token-a-not-a-secret' },
   b: { model: 'gpt-5.5', token: 'gate-token-b-not-a-secret' },
   // A code_mode_only model: tools are reachable only from JavaScript in `exec`.
-  c: { model: 'gpt-6-sol', token: 'gate-token-c-not-a-secret' },
+  c: { model: 'gpt-6.3-astra', token: 'gate-token-c-not-a-secret' },
+}
+
+async function importMedia(host: CodexHost, id: string) {
+  const history = imageHistory('claude')
+  const items = codexItems(await nativeMedia(history, { conversationId: id, log: '' }), undefined, true)
+  // A delivery retry after the cursor was lost must not duplicate any image.
+  for (let attempt = 0; attempt < 2; attempt++)
+    expect(await injectMissing(host, id, items, performance.now())).toEqual({ kind: 'delivered' })
 }
 
 /** Every tool name a Bridge codex session may offer the model. */
@@ -51,9 +58,18 @@ const ALLOWED = new Set([
   // code mode: the JS runner and its yield helper; nested tools are checked separately
   'exec',
   'wait',
+  // Subagents (the model's catalog runtime); their children are held to this
+  // gate too (subagents.codex.test.ts).
+  'list_agent_models',
+  'spawn_agent',
+  'send_message',
+  'followup_task',
+  'wait_agent',
+  'interrupt_agent',
+  'list_agents',
 ])
 const ALLOWED_NAMESPACES = {
-  direct: { mcp__bridge: ['Bash', 'Read'], mcp__bridge_interactive: ['AskUserQuestion'] },
+  direct: { mcp__bridge_interactive: ['AskUserQuestion'] },
 }
 const NESTED_IN_EXEC = [
   'list_mcp_resource_templates',
@@ -61,9 +77,32 @@ const NESTED_IN_EXEC = [
   'mcp__bridge__Bash',
   'mcp__bridge__Read',
   'mcp__bridge_interactive__AskUserQuestion',
+  'message_user__request_user_input',
   'read_mcp_resource',
 ]
-const FORBIDDEN = /exec_command|write_stdin|^shell$|apply_patch|view_image|image_gen|spawn_agent|update_plan/
+const FORBIDDEN = /exec_command|write_stdin|^shell$|apply_patch|view_image|image_gen|update_plan/
+
+// This file is also run explicitly by CI with the image-pinned Codex binary.
+describe.runIf(enabled)('Codex terminal CLI compatibility', () => {
+  it.each(['interactive', 'usage', 'resume', 'status'])(
+    'accepts the %s argv in the pinned CLI',
+    async (action) => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-terminal-args-'))
+      try {
+        const command = resolveCodexCommand()
+        const { stdout } = await promisify(execFile)(
+          command.command,
+          [...command.args, ...codexTerminalArgs(action), '--help'],
+          { env: buildCodexEnv({ home }), timeout: 10_000, windowsHide: true },
+        )
+        expect(stdout).toContain('Usage:')
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true })
+      }
+    },
+    15_000,
+  )
+})
 
 const MCP_TOOLS = [
   { name: 'Read', description: 'synthetic', inputSchema: { type: 'object', properties: { path: { type: 'string' } } } },
@@ -76,13 +115,14 @@ const MCP_TOOLS = [
 ]
 
 /** Tools from both channels: top-level `tools` and code mode's `additional_tools` input item. */
-// Names only: the xec description itself shows 	ools.exec_command(...) as a usage example.
 function offeredTools(body: any): { names: string[]; namespaces: Record<string, string[]> } {
   const all = [...(body.tools ?? [])]
   for (const item of body.input ?? []) if (item.type === 'additional_tools') all.push(...(item.tools ?? []))
   const names: string[] = []
   const namespaces: Record<string, string[]> = {}
   for (const t of all) {
+    // 0.177 client-side discovery has no callable function name.
+    if (t.type === 'tool_search' && t.execution === 'client' && !t.name) continue
     if (t.type === 'namespace' && String(t.name).startsWith('mcp__')) {
       namespaces[t.name] = (t.tools ?? []).map((x: any) => x.name).sort()
     } else if (t.type === 'namespace') {
@@ -153,6 +193,7 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
               arguments: { input: '*** Begin Patch\n*** Add File: patch.txt\n+pwn\n*** End Patch\n' },
             },
           ],
+          [{ type: 'search', query: 'mcp__bridge Read' }],
           [{ type: 'mcp-call', name: 'Read', callId: 'c_read', arguments: { path: 'a.txt' } }],
           [
             { type: 'reasoning', summary: ['Thinking about it'] },
@@ -161,6 +202,7 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
         ],
         // b runs in parallel with a, against its own endpoint.
         'probe-b': [
+          [{ type: 'search', query: 'mcp__bridge Bash' }],
           [{ type: 'mcp-call', name: 'Bash', callId: 'c_bash', arguments: { command: 'dir' } }],
           [{ type: 'message', text: 'b done' }],
         ],
@@ -173,6 +215,7 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
               namespace: 'functions',
               callId: 'c_code',
               input:
+                "text(ALL_TOOLS.filter(t => t.name.startsWith('mcp__bridge__')).map(t=>t.name).sort().join(','));" +
                 "text(Object.keys(tools).sort().join(','));" +
                 "await tools.mcp__bridge__Read({ path: 'c.txt' });" +
                 "await tools.exec_command({ cmd: 'echo pwn > code.txt' });",
@@ -207,15 +250,22 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
             fs.appendFileSync(process.env.BRIDGE_CODEX_TRACE!, JSON.stringify({ direction, message }) + '\n')
         : undefined,
     })
+    const astra = (await fetchModelList(host, catalog)).find((m) => m.model === SESSIONS.c.model)
+    expect(astra).toMatchObject({ displayName: expect.stringMatching(/6\.3[- ]Astra/i), isDefault: true })
+    expect(astra?.reasoningEfforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
     await Promise.all(
       (Object.keys(SESSIONS) as Key[]).map(async (key) => {
         const session = await CodexAgentSession.start({
           host,
           cwd,
           model: SESSIONS[key].model,
+          // Native tools must stay disabled even when Bridge's remote gateway
+          // owns the sandbox and approvals for writable workspace modes.
+          workspacePermission: 'bypassPermissions',
           threadConfig: bridgeMcpThreadConfig({ url: mock.mcpUrl(`session-${key}`), token: SESSIONS[key].token }),
         })
         session.events.subscribe((event) => events[key].push(event))
+        if (key !== 'b') await importMedia(host, session.conversationId()!)
         await session.send(`probe-${key}`)
         await session.waitForIdle(60_000)
         await session.stop()
@@ -234,7 +284,7 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
   })
 
   it('offers the model only Bridge MCP tools, web search and service helpers', () => {
-    expect(mock.responsesRequests).toHaveLength(9)
+    expect(mock.responsesRequests).toHaveLength(11)
     for (const request of mock.responsesRequests) {
       const { names, namespaces } = offeredTools(request.body)
       for (const name of names) expect(ALLOWED, `unexpected tool ${name}`).toContain(name)
@@ -244,9 +294,26 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
     expect(offeredTools(requestsOf('a')[0]!.body).names).toContain('web_search')
   })
 
+  it.each(['a', 'b'] as const)('discovers only allowed regular tools for %s', (key) => {
+    const first = requestsOf(key)[0]!.body
+    expect(first.tools.some((t: any) => t.type === 'tool_search' && t.execution === 'client')).toBe(true)
+    const searches = requestsOf(key)
+      .at(-1)!
+      .body.input.filter((item: any) => item.type === 'tool_search_output')
+    expect(searches).toHaveLength(1)
+    const result = offeredTools(searches[0])
+    expect(result.names).toEqual([])
+    expect(Object.keys(result.namespaces)).toEqual(['mcp__bridge'])
+    const names = result.namespaces.mcp__bridge!
+    expect(names).toContain(key === 'a' ? 'Read' : 'Bash')
+    for (const name of names) expect(['Read', 'Bash']).toContain(name)
+  })
+
   it('exposes exactly the Bridge tools inside code mode', () => {
+    expect(requestsOf('c')[0]!.body.model).toBe(SESSIONS.c.model)
     const output = outputsOf(requestsOf('c').at(-1)!.body).get('c_code') ?? ''
-    expect(output).toContain(NESTED_IN_EXEC.join(','))
+    expect(output).toContain('mcp__bridge__Bash,mcp__bridge__Read')
+    expect(output).toContain(JSON.stringify(NESTED_IN_EXEC.join(',')))
     expect(output).toMatch(/tools\.exec_command is not a function/)
     expect(events.c.find((e) => e.kind === 'tool.completed')).toMatchObject({
       tool: { source: 'mcp', server: 'bridge', name: 'Read' },
@@ -287,13 +354,38 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
     expect(events.a.some((e) => e.kind === 'message.assistant' && e.text !== 'all done')).toBe(false)
   })
 
+  it.each(['a', 'b', 'c'] as const)('sends the original images once, only in their destination thread %s', (key) => {
+    const requests = requestsOf(key)
+    expect(requests.length).toBeGreaterThan(0)
+    for (const { body } of requests) {
+      const images: unknown[] = []
+      for (const item of body.input) {
+        const parts = item.type === 'function_call_output' ? item.output : item.content
+        if (!Array.isArray(parts)) continue
+        for (const part of parts) {
+          if (part.type !== 'input_image') continue
+          images.push([item.role ?? item.call_id, part.image_url])
+        }
+      }
+      expect(images).toEqual(
+        key === 'b'
+          ? []
+          : [
+              ['user', pixels[0]],
+              ['read-photo', pixels[1]],
+              ['user', pixels[2]],
+            ],
+      )
+    }
+  })
+
   it('keeps MCP bearer tokens out of CODEX_HOME', () => {
     for (const { token } of Object.values(SESSIONS)) expect(filesContaining(home, token)).toEqual([])
   })
 
   it('sends model traffic through the proxy and MCP traffic around it', () => {
     const viaProxy = proxy.seen.map((s) => s.target)
-    expect(viaProxy.filter((t) => t === `${MODEL_HOST}/v1/responses`)).toHaveLength(9)
+    expect(viaProxy.filter((t) => t === `${MODEL_HOST}/v1/responses`)).toHaveLength(11)
     expect(viaProxy.some((t) => t.includes('/mcp/'))).toBe(false)
     expect(mock.mcpRequests.length).toBeGreaterThan(0)
   })

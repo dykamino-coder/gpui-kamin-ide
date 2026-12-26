@@ -7,12 +7,11 @@ struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "kamin-diag-{}-{}",
-            std::process::id(),
+        let path = crate::test_temp::dir(&format!(
+            "kamin-diag-{}",
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&path).unwrap();
+        fs::create_dir_all(&path).unwrap();
         Self(path)
     }
     fn log(&self, limit: u64) -> Log {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { WorkspaceAuth, readSessionCookie, serverTokenResolver } from '../src/auth.js'
+import { AuthUnavailable, WorkspaceAuth, readSessionCookie, serverTokenResolver } from '../src/auth.js'
 
 test('token login pins identity, rejects other tokens, expires and fails closed on revocation', async () => {
   let now = 0
@@ -51,10 +51,38 @@ test('upstream resolver exceptions fail closed without exposing error details', 
   const cookie = await auth.login('test-token')
   assert.ok(cookie)
   fail = true
-  assert.equal(await auth.login('test-token'), null)
-  assert.equal(await auth.validate(cookie), false)
+  for (const checked of [auth.login('test-token'), auth.validate(cookie)]) {
+    await assert.rejects(checked, (error) => error instanceof AuthUnavailable && !error.message.includes('Private'))
+  }
 })
 
+test('an upstream that cannot answer fails closed without ending the session; a revocation ends it', async () => {
+  let state: 'ok' | 'down' | 'revoked' = 'ok'
+  const auth = new WorkspaceAuth('test-token', async () => {
+    if (state === 'down') throw new Error('upstream unavailable')
+    return state === 'ok' ? { id: 'a' } : null
+  })
+  const cookie = await auth.login('test-token')
+  assert.ok(cookie)
+  state = 'down'
+  await assert.rejects(auth.validate(cookie), AuthUnavailable)
+  state = 'ok'
+  assert.equal(await auth.validate(cookie), true, 'an outage must not sign the browser out')
+  state = 'revoked'
+  assert.equal(await auth.validate(cookie), false)
+  state = 'ok'
+  assert.equal(await auth.validate(cookie), false, 'a revoked session stays ended')
+})
+
+test('the real resolver tells a refused token from an upstream that cannot answer', async t => {
+  let status = 401
+  const upstream = createServer((_request, response) => { response.writeHead(status); response.end('{}') })
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>(resolve => upstream.close(() => resolve())))
+  const resolve = serverTokenResolver(`http://127.0.0.1:${(upstream.address() as AddressInfo).port}`)
+  for (status of [401, 403, 404]) assert.equal(await resolve('fixture-token'), null)
+  for (status of [500, 502, 503]) await assert.rejects(resolve('fixture-token'))
+})
 test('bounded sessions and strict duplicate-cookie handling', async () => {
   const auth = new WorkspaceAuth('test-token', async () => ({ id: 'a' }))
   const cookie = await auth.login('test-token')

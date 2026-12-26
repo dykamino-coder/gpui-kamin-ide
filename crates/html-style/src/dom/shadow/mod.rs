@@ -1,6 +1,7 @@
 //! Теневое дерево: декларативный shadow root, слоты, развёртка.
 
 mod assignment;
+pub mod flat;
 mod flatten;
 mod prepare;
 pub mod slotted;
@@ -127,3 +128,6 @@ pub(super) fn has_declarative_shadow(
 
 mod walk;
 pub(super) use walk::scan_shadows;
+mod facts;
+pub use facts::ShadowFacts;
+pub(super) use facts::shadow_facts;

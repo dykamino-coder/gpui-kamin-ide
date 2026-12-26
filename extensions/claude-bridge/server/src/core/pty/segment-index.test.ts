@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildSegmentIndex, isVisibleEntry } from './segment-index'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import { SegmentIndexBuilder } from './segment-index-builder'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 const ts = (i: number): string => `2026-07-${String(10 + i).padStart(2, '0')}T00:00:00.000Z`
 const user = (i: number, text = 'hi'): JsonlEntry =>
@@ -32,6 +33,14 @@ describe('isVisibleEntry', () => {
       'file-history-snapshot',
       'ai-title',
       'summary',
+      'api-request',
+      'api-request-shape',
+      'api-request-blob',
+      'api-request-resumed',
+      'api-request-route',
+      'cost-state',
+      'atis-latch',
+      'tools-used',
     ])
       expect(isVisibleEntry(noise(t, 0))).toBe(false)
   })
@@ -108,7 +117,10 @@ describe('buildSegmentIndex', () => {
     ]
     const bounds = [3, 6] // indices of the boundary rows
     const idx = buildSegmentIndex(all, bounds)
-    expect(idx.boundaries).toEqual([{ ts: ts(2) }, { ts: ts(5) }])
+    expect(idx.boundaries).toEqual([
+      { ts: ts(2), turnStart: ts(1) },
+      { ts: ts(5), turnStart: ts(1) },
+    ])
     expect(idx.counts).toEqual([2, 2, 1])
   })
 
@@ -137,8 +149,53 @@ describe('buildSegmentIndex', () => {
     const noTs = { ...boundary(4), timestamp: undefined } as JsonlEntry
     const all: JsonlEntry[] = [user(0), user(1), boundary(2), user(3), noTs, user(5)]
     const idx = buildSegmentIndex(all, [2, 4])
-    expect(idx.boundaries).toEqual([{ ts: ts(2) }]) // only the ts-bearing one
+    expect(idx.boundaries).toEqual([{ ts: ts(2), turnStart: ts(1) }]) // only the ts-bearing one
     expect(idx.counts).toEqual([2, 2]) // [u0,u1] | [u3 + folded u5]
     expect(idx.counts.length).toBe(idx.boundaries.length + 1) // the invariant holds
+  })
+})
+
+describe('turn start of a boundary', () => {
+  const summary = (i: number): JsonlEntry =>
+    ({ ...user(i, 'This session is being continued…'), isCompactSummary: true }) as JsonlEntry
+  const result = (i: number): JsonlEntry =>
+    ({
+      type: 'user',
+      uuid: `r${i}`,
+      timestamp: ts(i),
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'x' }] },
+    }) as JsonlEntry
+  const meta = (i: number): JsonlEntry => ({ ...user(i, 'context'), isMeta: true }) as JsonlEntry
+
+  it('names the prompt of the turn a compaction cut, not a summary, tool result or meta row', () => {
+    // u1 asks; its turn runs on (a2, r3, m4), is compacted at b5 and goes on (s6, a7, r8);
+    // a second compaction b9 cuts the same turn again.
+    const all = [
+      user(0),
+      assistant(0),
+      user(1),
+      assistant(2),
+      result(3),
+      meta(4),
+      boundary(5),
+      summary(6),
+      assistant(7),
+      result(8),
+      boundary(9),
+    ]
+    const idx = buildSegmentIndex(all, [6, 10])
+    expect(idx.boundaries).toEqual([
+      { ts: ts(5), turnStart: ts(1) },
+      { ts: ts(9), turnStart: ts(1) },
+    ])
+    const builder = new SegmentIndexBuilder()
+    for (const e of all) builder.add(e)
+    const lists = { rows: [], end: 0 }
+    expect(builder.build()).toEqual({ ...idx, lists })
+    expect(builder.clone().build()).toEqual({ ...idx, lists })
+  })
+
+  it('has no turn start before the first prompt', () => {
+    expect(buildSegmentIndex([assistant(0), boundary(1), user(2)], [1]).boundaries).toEqual([{ ts: ts(1) }])
   })
 })

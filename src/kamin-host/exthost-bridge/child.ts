@@ -7,23 +7,28 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { reviveCommandArg } from "../mcp-uri.js"
-import { SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
+import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
+import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
 import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
   CHILD_INVOKE, CHILD_READY,
   type ExtHostSeed,
-  HOST_BROADCAST, HOST_REQUEST_RENDERER, HOST_SEED,
+  HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 
+const MAX_EARLY_REJECTIONS = 512
+
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
+  keepCompiledCode(process.env.KAMIN_CACHE_DIR)
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
   const requestRenderer = <T,>(method: string, ...params: unknown[]): Promise<T> =>
     call<T>(HOST_REQUEST_RENDERER, method, params)
@@ -32,7 +37,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   // на настоящем транспорте, а не только через живого ребёнка (BR-19).
   const requestDismissible = <T,>(dismissed: T, method: string, ...params: unknown[]): Promise<T> =>
     dismissOnPeerDisconnect(requestRenderer<T>(method, ...params), dismissed)
-  const broadcast = (channel: string, payload: unknown): void => { endpoint.emit(HOST_BROADCAST, { channel, payload }) }
+  const broadcast = childBroadcast(endpoint)
 
   const markBooted = installChildCrashContainment(broadcast)
 
@@ -42,13 +47,18 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   storage.initStorage(seed.dataDir)
 
   // ── Mirror state fed by the parent's MIRROR_* pushes ──
+  const rejections: { handle?: (payload: unknown) => void } = {}
+  const earlyRejections: unknown[] = []
   const watchSinks = new Set<(events: readonly WatchEvent[]) => void>()
   let sessionsSnap = seed.sessions.snapshot
   let sessionsActive = seed.sessions.active
   const sessionChange = new Set<(s: SessionsSnapshot) => void>()
   const sessionActiveChange = new Set<(s: KaminSession | null) => void>()
   endpoint.onEvent((channel, payload) => {
-    if (channel === MIRROR_WORKSPACE) setWorkspaceFolderMirror(payload as string | null)
+    if (channel === HOST_WEBVIEW_REJECTED) {
+      if (rejections.handle) rejections.handle(payload)
+      else if (earlyRejections.length < MAX_EARLY_REJECTIONS) earlyRejections.push(payload)
+    } else if (channel === MIRROR_WORKSPACE) setWorkspaceFolderMirror(payload as string | null)
     else if (channel === MIRROR_WATCH) { for (const fn of watchSinks) fn(payload as WatchEvent[]) }
     else if (channel === MIRROR_SESSIONS) { sessionsSnap = payload as SessionsSnapshot; for (const fn of sessionChange) fn(sessionsSnap) }
     else if (channel === MIRROR_SESSIONS_ACTIVE) { sessionsActive = payload as KaminSession | null; for (const fn of sessionActiveChange) fn(sessionsActive) }
@@ -68,24 +78,10 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
 
   // Диагностика бюджета старта: сколько занимает подъём exthost до момента,
   // когда становится доступна таблица CHILD_INVOKE (до этого ВСЕ RPC ждут).
-  // Монитор блокировок цикла событий: тик каждые 50 мс, лог при задержке
-  // больше 400 мс. RPC у ребёнка отвечали через 10-25 с при том, что таблица
-  // жива за 8 мс — значит кто-то ДЕРЖИТ поток синхронной работой.
-  {
-    let last = Date.now()
-    const LAG_MS = 400
-    const TICK_MS = 50
-    const t = setInterval(() => {
-      const now = Date.now()
-      const lag = now - last - TICK_MS
-      if (lag > LAG_MS) console.error(`[loop блок] ${lag}ms`)
-      last = now
-    }, TICK_MS)
-    t.unref()
-  }
   const tStart = Date.now()
   const host = await startExtHost({
     onHostReady: markBooted, // contain extension async errors during activation
+    onStarted: flushCompiledCode,
     builtinDir: seed.builtinDir,
     userExtDir: seed.userExtDir,
     broadcast,
@@ -94,19 +90,42 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     showMessage: (severity, message, items, options) => options
       ? requestDismissible(undefined, SHELL_SHOW_MESSAGE, severity, message, items, options)
       : requestDismissible(undefined, SHELL_SHOW_MESSAGE, severity, message, items),
+    // An older shell does not know the method; its toasts just keep their old
+    // lifetime, so the refusal is not an error for the extension.
+    closeMessages: (owner) => { void requestRenderer(SHELL_CLOSE_MESSAGES, owner).catch(() => undefined) },
     showInputBox: (opts) => requestDismissible(undefined, SHELL_SHOW_INPUT_BOX, opts),
     showQuickPick: (items, options) => requestDismissible(null, SHELL_SHOW_QUICK_PICK, items, options),
     showOpenDialog: (options) => requestDismissible(null, SHELL_SHOW_OPEN_DIALOG, options),
     showSaveDialog: (options) => requestDismissible(null, SHELL_SHOW_SAVE_DIALOG, options),
     openExternal: (target) => requestRenderer(SHELL_OPEN_EXTERNAL, target),
+    revealPath: async (path) => {
+      const refusal = await requestRenderer<string | null>(SHELL_REVEAL_PATH, path)
+      if (refusal) throw new Error(refusal)
+    },
     readClipboard: () => requestRenderer(SHELL_READ_CLIPBOARD),
+    readClipboardFiles: () => requestRenderer(SHELL_READ_CLIPBOARD_FILES),
     emitOutputEvent: (event) => { broadcast("kamin:output:event", event) },
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
     env: buildEnvHost(deps),
-    webviewStore: { load: () => storage.loadWebviewPanels(), save: (panels) => { storage.saveWebviewPanels(panels) } },
+    webviewStore: {
+      load: (root) => storage.loadWebviewPanels(root),
+      save: (panels, root) => { storage.saveWebviewPanels(panels, root) },
+      loadViewState: storage.loadWebviewState,
+      saveViewState: storage.saveWebviewState,
+      forgetViewStates: storage.forgetWebviewStates,
+    },
     sessionsHost: buildSessionsHost(deps),
   })
+
+  const rejectPosts = (payload: unknown): void => {
+    const frame = payload as { batch?: { targets?: Record<string, { owner: string; document: string; sequence: number }> }[] }
+    for (const group of frame.batch ?? []) for (const [id, target] of Object.entries(group.targets ?? {})) {
+      host.webviewMessage(id, { __kaminAck: true, ...target, accepted: false }, target.owner)
+    }
+  }
+  rejections.handle = rejectPosts
+  for (const payload of earlyRejections.splice(0)) rejectPosts(payload)
 
   // Renderer-facing calls the parent routes here: ExtHost methods + Monaco
   // doc/editor sync. reviveCommandArg turns marshalled Uris into real ones.

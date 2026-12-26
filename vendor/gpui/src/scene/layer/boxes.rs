@@ -14,6 +14,8 @@ use super::super::{PaintOperation, Primitive, ScaledPixels, Scene, placed_bounds
 use crate::{Bounds, ContentMask, Pixels, TransformationMatrix};
 use std::ops::Range;
 
+mod nested;
+
 /// Painter responsible for a recorded owner's output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerPainter {
@@ -25,7 +27,13 @@ pub enum LayerPainter {
     DecoratedBox,
     /// Other painters contribute to this owner's output.
     External,
+    /// The host paints the runs itself from its key (`Window::with_host_run`).
+    Host,
 }
+
+/// The host's key of a run it paints, and records again, itself
+/// (`Window::with_host_run`): what the host needs besides the run's bounds.
+pub type HostRun = [u32; 6];
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum BoxContents {
@@ -38,6 +46,7 @@ pub(crate) enum BoxContents {
 pub(crate) enum RunPainter {
     Box(BoxContents),
     Band(Option<crate::text_system::band_piece::BandEdges>),
+    Host(HostRun),
 }
 
 impl RunPainter {
@@ -47,13 +56,14 @@ impl RunPainter {
             Self::Box(BoxContents::DecoratedBox(_)) => LayerPainter::DecoratedBox,
             Self::Box(BoxContents::External) => LayerPainter::External,
             Self::Band(_) => LayerPainter::Band,
+            Self::Host(_) => LayerPainter::Host,
         }
     }
 }
 
 /// The paint state a box's own paint ran in: what its later recording
 /// restores.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct BoxEnv {
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) mask: ContentMask<Pixels>,
@@ -74,6 +84,15 @@ pub(crate) struct BoxEnv {
     /// and whether the run was painted hovered: a later recording paints the
     /// style the box shows now (`Window::layer_box_hover`).
     pub(crate) hover: Option<(crate::HitboxId, bool)>,
+    /// The scroll node the run's commands landed under in the layer, with
+    /// its real clip chain there: painted under it (`Scene::mark_scrolled`)
+    /// or copied there by the record they were painted in (`mark_copied`).
+    /// A later recording lands the new commands the same way: own mask,
+    /// drawn with own ∩ chain, marked under the node.
+    pub(crate) node: Option<(crate::ScrollNodeId, Bounds<ScaledPixels>)>,
+    /// The curve node of the rounded boxes the run was painted under
+    /// (`Window::corner_clip`): a later recording paints under it again.
+    pub(crate) curve: crate::scene::Curve,
 }
 
 /// A box's own paint in a layer: its owner, its placed area and ink, its run
@@ -104,6 +123,9 @@ impl BoxRange {
             && match (self.env.painter, painter) {
                 (RunPainter::Box(BoxContents::Own), LayerPainter::Box) => self.env.layer.is_none(),
                 (RunPainter::Band(Some(_)), LayerPainter::Band) => true,
+                // A host run keeps the order of the stacking layer of its
+                // line, as a band piece does (`SceneLayer::plan_layer_run`).
+                (RunPainter::Host(_), LayerPainter::Host) => true,
                 _ => false,
             }
     }
@@ -194,18 +216,18 @@ impl Scene {
         let open = self.book.open_box.take()?;
         let ops = open.ops..self.paint_operations.len();
         let mut ink = None;
-        let mut plain = true;
+        let plain = super::run_commands::plain_run(
+            &self.paint_operations[ops.clone()],
+            matches!(open.env.painter, RunPainter::Host(_)) && open.env.layer.is_none(),
+        );
         for operation in &self.paint_operations[ops.clone()] {
             match operation {
                 PaintOperation::Primitive(p) => {
-                    // Sprites sort by tile within an order: not in paint order.
-                    plain &= matches!(
-                        p,
-                        Primitive::Shadow(_) | Primitive::Quad(_) | Primitive::Gradient(_) | Primitive::Underline(_)
-                    );
+                    // Scene::finish preserves paint order within an order,
+                    // including glyphs with different atlas tiles.
                     ink = union(ink, ink_of(p));
                 }
-                _ => plain = false,
+                _ => {},
             }
         }
         Some(BoxRange {

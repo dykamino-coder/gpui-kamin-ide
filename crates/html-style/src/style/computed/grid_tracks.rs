@@ -8,7 +8,8 @@ mod line_names;
 mod track_list;
 pub(super) use auto_fill::{
     auto_fill_body, auto_fill_body_tracks, auto_fill_fit_px, auto_fill_intrinsic, auto_fill_max,
-    auto_fill_min, auto_fill_pct, auto_fill_tracks, auto_repeat_outside_intrinsic,
+    auto_fill_min, auto_fill_pct, auto_fill_tracks, auto_repeat_needs_basis,
+    auto_repeat_outside_intrinsic,
 };
 use line_names::line_name_tokens;
 pub(super) use line_names::{parse_line_names, parse_named_placement, parse_placement};
@@ -25,6 +26,10 @@ pub enum Track {
     /// Длина в единицах ШРИФТА (`2ch`, `1em`, `8rem`): кегль и метрики на
     /// разборе ещё неизвестны, величина считается вместе с прочими `em`.
     Font(Len),
+    /// A `<length-percentage>` with a `calc()` sum or a math function
+    /// (`min(100%, 25ch)`): a fraction of the grid's size with a length,
+    /// resolved by layout (css-grid-2 §7.2.1, css-values-4 §10.10).
+    Len(Len),
     Auto,
     MinContent,
     MaxContent,
@@ -39,8 +44,20 @@ impl Track {
     /// Перевести отложенную длину в точки: единицы шрифта известны только
     /// после разрешения кегля узла.
     pub fn resolve_font_one(&mut self, font: super::FontCx<'_>, vcx: crate::values::ValueCx<'_>) {
-        if let Track::Font(l) = *self {
-            *self = Track::Px(l.to_px(None, font, vcx).unwrap_or(0.0));
+        match *self {
+            Track::Font(l) => *self = Track::Px(l.to_px(None, font, vcx).unwrap_or(0.0)),
+            Track::Len(l) => {
+                // A sum or a tree: its font terms fold with the node's font
+                // (`calc(100% - 2em)` keeps both terms); a fixed result past
+                // the `[0,∞]` range of a track breadth is clamped (css-values-4
+                // §10.12, css-grid-2 §7.2.1).
+                *self = match l.fold_font_len(font, vcx) {
+                    Len::Px(v) => Track::Px(v.max(0.0)),
+                    Len::Pct(p) => Track::Pct(p),
+                    other => Track::Len(other),
+                }
+            }
+            _ => {}
         }
     }
 }

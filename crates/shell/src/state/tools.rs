@@ -1,12 +1,11 @@
 //! Тело активного тула слота: сессии, дерево файлов, терминал, браузер,
 //! проблемы, расширения, contributed-вью и заглушка для неизвестного тула.
-//!
-//! Вынесено из `root.rs` без изменения поведения.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Window, div, px};
 use kamin_theme::Palette;
 
+use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::ui::sessions_list::sessions_sidebar;
 
@@ -30,7 +29,7 @@ impl RootView {
 
     /// `.logoWrap::before` резолвит `var(--accent-primary)` живьём, поэтому
     /// при смене темы свечение welcome надо перепечь — иначе остаётся акцент
-    /// старой палитры (ревью ц.23).
+    /// старой палитры.
     pub(crate) fn rebake_welcome_glow(&mut self) {
         self.welcome_glow = crate::ui::radial_bg::bake_glow_edge(
             220,
@@ -43,10 +42,33 @@ impl RootView {
         self.radial_bg = crate::ui::radial_bg::RadialBg::bake(self.theme.palette());
     }
 
+    /// Показать тул слота, как клик по его плитке.
+    pub(crate) fn show_tool(&mut self, slot: crate::activity::PanelSlot, id: &str) {
+        // У сайдбара тело читает `sidebar_activity`, и выход из Customize
+        // делает `ActivityClicked` — одного `set_active` мало (плитка
+        // переставала переключать сайдбар).
+        if slot == crate::activity::PanelSlot::Sidebar {
+            let id = crate::activity::static_id(id);
+            let _ = self.tx.try_send(ShellEvent::ActivityClicked(id));
+        } else {
+            // A rail stays on screen while its panel is hidden; choosing a
+            // tool there shows the panel with it.
+            let patch = crate::layout_visibility::activate_from_rail(
+                &mut self.activity,
+                &mut self.layout,
+                slot,
+                id,
+            );
+            self.persist_layout_patch(patch);
+        }
+        self.save_activity();
+    }
+
     pub(crate) fn tool_body(
         &mut self,
         slot: crate::activity::PanelSlot,
         p: &'static Palette,
+        window: &gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let active = self.activity.state(slot).active.clone()?;
@@ -89,7 +111,10 @@ impl RootView {
                     .as_deref()
                     .zip(self.rename_input.as_ref()),
                 self.hover_pill.as_deref(),
-                &self.sessions_scroll,
+                crate::ui::sessions_list::ListView {
+                    scroll: &self.sessions_scroll,
+                    height: window.viewport_size().height.into(),
+                },
                 &self.tx,
                 p,
             ),

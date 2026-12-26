@@ -66,6 +66,18 @@ pub fn underline_y_offset(line_height: Pixels, ascent: Pixels, descent: Pixels) 
     padding_top + ascent + descent * UNDERLINE_DESCENT_OFFSET_FACTOR
 }
 
+/// KaminIDE patch: a Unicode default-ignorable code point. It shapes its
+/// neighbours (joiners, direction controls) but has no glyph and no advance
+/// of its own; every platform shaper drops it (as HarfBuzz does), so a line's
+/// width and ink never include it.
+pub fn is_default_ignorable(ch: char) -> bool {
+    matches!(ch as u32,
+        0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5
+            | 0x180B..=0x180F | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F
+            | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFF8
+            | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
+}
+
 const MAX_REPORTED_MISSING_GLYPHS: usize = 1024;
 
 /// The spacing behavior required of a fallback font.
@@ -301,6 +313,8 @@ impl TextSystem {
     pub fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.platform_text_system.add_fonts(fonts)?;
         self.font_ids_by_font.write().clear();
+        // KaminIDE patch: a new font can be the fallback of a measured character.
+        self.wrapper_pool.lock().clear();
         self.missing_glyph_reporter.reset();
         self.font_generation.fetch_add(1, Ordering::Release);
         Ok(())
@@ -667,8 +681,12 @@ impl WindowTextSystem {
         self.line_layout_cache.cached_layouts()
     }
 
-    pub(crate) fn reuse_layouts(&self, index: Range<LineLayoutIndex>) {
+    pub(crate) fn reuse_layouts(&self, index: Range<LineLayoutIndex>) -> bool {
         self.line_layout_cache.reuse_layouts(index)
+    }
+
+    pub(crate) fn preserves_layout_prefix(&self, end: &LineLayoutIndex) -> bool {
+        self.line_layout_cache.preserves_layout_prefix(end)
     }
 
     pub(crate) fn truncate_layouts(&self, index: LineLayoutIndex) {

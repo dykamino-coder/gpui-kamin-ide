@@ -24,15 +24,19 @@
 //! Событие идёт по кругу: клик в `ui` → канал → `state/events/dispatch.rs` →
 //! обработчик правит `RootView` → следующий кадр собирается заново.
 //!
-//! Глобальный mimalloc настраивает `kamin-alloc`.
-
 mod actions;
 mod activity;
 mod assets;
+mod atomic_file;
+mod bounded_cache;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;
+mod dead_key;
+mod drag_flag;
+mod editor_file;
 mod editor_lsp;
+mod events;
 mod file_names;
 mod fs_watch;
 mod host;
@@ -42,28 +46,39 @@ mod icon_raster;
 mod icon_theme;
 mod job;
 mod layout_store;
+mod layout_visibility;
 mod legacy_bridge;
+mod list_cursor;
 #[cfg(any(debug_assertions, test))]
 mod native_acceptance;
 mod os_clipboard;
+mod os_open;
 mod output_log;
 mod overlay;
 mod probe;
 mod root;
+mod shutdown;
+mod slot_toggle;
 mod startup;
 mod state;
 mod term;
+#[cfg(test)]
+mod test_temp;
+mod text_filter;
 mod theme;
 mod theme_sync;
 mod toast;
 mod ui;
+mod update_check;
+mod update_download;
 mod updater;
 mod web;
 mod when;
 mod win_integration;
+mod window_place;
 
-use crate::host::events::EdEvent;
-use gpui::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use crate::events::EdEvent;
+use gpui::{AppContext as _, TitlebarOptions, WindowOptions, px, size};
 use gpui_component::Root;
 use kamin_metrics as m;
 
@@ -104,20 +119,23 @@ fn main() {
     #[cfg(feature = "probe")]
     probe::host::start();
 
+    // Подтяжка данных прод-KaminIDE (host-сессии + bridge-конфиг/чаты) — ДО
+    // старта host: он читает сторы один раз при подъёме.
+    host::migrate_prod::run();
+
+    // Сайдкар kamin-host + WS: события в GPUI через smol-канал.
+    // Процесс поднимается, пока главный поток занят CEF.
+    let _ = host_link::t0();
+    let (tx, rx) = smol::channel::unbounded::<host_link::ShellEvent>();
+    host_link::start(tx.clone());
+
+    startup::begin_ahead();
     // CEF поднимаем в браузерном процессе; кадры и элементы — следующие фазы.
     // ⚠ Отложить init за первый кадр НЕЛЬЗЯ: пробовано (#76, холодный старт) —
     // окно рисуется ЧЁРНЫМ (init участвует в постановке D3D/подложки до окна);
     // откатано сразу по скрину.
     web::init();
 
-    // Подтяжка данных прод-KaminIDE (host-сессии + bridge-конфиг/чаты) — ДО
-    // старта host: он читает сторы один раз при подъёме.
-    host::migrate_prod::run();
-
-    // Сайдкар kamin-host + WS: события в GPUI через smol-канал
-    let _ = host_link::t0();
-    let (tx, rx) = smol::channel::unbounded::<host_link::ShellEvent>();
-    host_link::start(tx.clone());
     #[cfg(debug_assertions)]
     native_acceptance::startup();
     // Восстановить открытые файлы прошлой сессии (персист layout.json)
@@ -132,41 +150,10 @@ fn main() {
         web::start_pump(cx);
 
         cx.spawn(async move |cx| {
-            let bounds = cx.update(|cx| {
-                Bounds::centered(
-                    None,
-                    size(px(m::WINDOW_DEFAULT_WIDTH), px(m::WINDOW_DEFAULT_HEIGHT)),
-                    cx,
-                )
-            });
-            // Рестор габаритов прошлого запуска (metrics.rs персистит на
-            // устоявшийся ресайз): бут в ДРУГОМ размере прогонял ширины
-            // колонок через фактор-масштаб и записывал урезанные — краш до
-            // максимизации фиксировал их навсегда («лейаут сбросился»).
-            let saved = crate::layout_store::load_raw_key("windowBounds");
-            let window_bounds = saved
-                .as_ref()
-                .and_then(|v| {
-                    let f = |k: &str| v.get(k)?.as_f64();
-                    let (x, y, w, h) = (f("x")?, f("y")?, f("w")?, f("h")?);
-                    if w < f64::from(m::WINDOW_MIN_WIDTH) || h < f64::from(m::WINDOW_MIN_HEIGHT) {
-                        return None;
-                    }
-                    let b = Bounds {
-                        origin: gpui::point(px(x as f32), px(y as f32)),
-                        size: size(px(w as f32), px(h as f32)),
-                    };
-                    Some(
-                        if v.get("maximized").and_then(|m| m.as_bool()) == Some(true) {
-                            WindowBounds::Maximized(b)
-                        } else {
-                            WindowBounds::Windowed(b)
-                        },
-                    )
-                })
-                .unwrap_or(WindowBounds::Windowed(bounds));
+            let (window_bounds, display_id) = cx.update(|cx| window_place::restore(cx));
             let options = WindowOptions {
                 window_bounds: Some(window_bounds),
+                display_id,
                 focus: startup::focus(),
                 // Нативный хедер убит: frameless, титлбар рисуем сами
                 // (ui/titlebar). Заголовок всё равно задаём — им подписаны
@@ -186,9 +173,20 @@ fn main() {
                 probe::keyboard::start(window.window_handle(), cx);
                 #[cfg(feature = "probe")]
                 probe::file_drop::start(window.window_handle(), cx);
+                // Отдельного overlay-окна нет — весь стек оверлеев рисует слой
+                // главного окна (`state/overlay_stack.rs`). Его HWND ждут
+                // подложка web и тосты.
+                overlay::set_main_hwnd(toast::raw_hwnd(window));
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
+                RootView::guard_window_close(&view, window, cx);
+                view.update(cx, |_, cx| {
+                    cx.observe_window_bounds(window, |_, window, cx| {
+                        window_place::remember(window, cx);
+                    })
+                    .detach();
+                });
                 let fh = view.read(cx).focus_handle.clone();
-                window.focus(&fh, cx);
+                state::frame::focus::own_keys(&fh, window, cx);
                 view_slot = Some(view.clone());
                 // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
                 // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
@@ -200,18 +198,6 @@ fn main() {
                     gpui::Styled::bg(Root::new(view, window, cx), gpui::transparent_black())
                 })
             })?;
-
-            // Ф6: отдельного overlay-окна больше нет — весь стек оверлеев
-            // рисует слой главного окна (`state/overlay_stack.rs`). HWND
-            // главного всё же публикуем: его ждут подложка web и тосты.
-            if view_slot.is_some() {
-                smol::Timer::after(std::time::Duration::from_millis(300)).await;
-                #[cfg(windows)]
-                {
-                    let main_hwnd = cx.update(|_cx| overlay::main_hwnd_isize());
-                    overlay::set_main_hwnd(main_hwnd);
-                }
-            }
 
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
@@ -244,9 +230,5 @@ fn main() {
         .detach();
     });
 
-    // Окно закрыто — доносим отложенный layout-патч (дебаунс терял хвост
-    // изменений: «лейаут открылся не таким, каким оставил») и гасим CEF:
-    // иначе дочерние процессы переживут выход.
-    crate::layout_store::flush_now();
-    web::shutdown();
+    shutdown::run();
 }

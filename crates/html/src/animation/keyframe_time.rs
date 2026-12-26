@@ -15,6 +15,11 @@ pub(super) struct LocalTime {
 
 impl LocalTime {
     pub(super) fn sample(&mut self, spec: &AnimSpec, frame: AnimationFrame) -> f64 {
+        // A transition starts at a time of the document timeline.
+        if spec.timeline {
+            self.last = frame.elapsed.as_secs_f64();
+            return self.last;
+        }
         if self.source.is_none() || self.name != spec.name {
             self.name.clone_from(&spec.name);
             self.source = Some(frame.source);
@@ -64,6 +69,7 @@ mod tests {
             fill: 0,
             iterations: 1.0,
             reverse: false,
+            timeline: false,
         }
     }
 

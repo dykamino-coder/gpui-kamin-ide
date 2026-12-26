@@ -81,7 +81,7 @@ export function createSpecification(app: Hono) {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Bridge API',
+      title: 'KBridge API',
       version: VERSION,
       description:
         'Dashboard and Bridge service API. Basic uses the configured dashboard username/password; adminBearer uses the session issued by /api/dashboard/auth/login. apiBearer is a scoped user token. Interactive PTYs use the WebSocket protocols described in x-websockets. Existing token visibility is preserved: dashboard token list/rename return full values for administrator session Bearer and masked values otherwise.',
@@ -117,11 +117,11 @@ export function createSpecification(app: Hono) {
     'x-websockets': {
       '/ws/dashboard': {
         description:
-          'Live dashboard events: receive {type:"init",data,timestamp} then {type,data,timestamp} events. The transport has no authentication handshake. Command control uses {type:"commands:subscribe",token}, {type:"commands:output",sessionId,id,token}, {type:"commands:stop",sessionId,id,token}; token must be an administrator session when dashboard authentication is enabled. Responses include commands:snapshots and commands:output.',
+          'Live dashboard events: receive {type:"init",seq,data,timestamp} then {type,seq,data,timestamp} events; seq numbers every event and init carries the seq its snapshot reflects. After a gap in seq, send {type:"dashboard:resync"} to get a new init. The transport has no authentication handshake. Command control uses {type:"commands:subscribe",token}, {type:"commands:output",sessionId,id,token}, {type:"commands:stop",sessionId,id,token}; token must be an administrator session when dashboard authentication is enabled. Responses include commands:snapshots, commands:output (with error when it could not be read) and commands:stop-result {sessionId,id,ok,outcome?,error?}.',
       },
       '/ws/terminal': {
         description:
-          'Interactive PTY. Query: engine=claude|codex, command=interactive|resume|status|usage (Codex). Claude opens the server shell; send the toolbar command via input. Client JSON: {type:"input",data}, {type:"resize",cols,rows}, {type:"refresh"}. Server JSON: {type:"output",data}, {type:"exit",code}, {type:"error",data}. Claude /login and /logout are interactive CLI flows. Transport retains its existing access behavior.',
+          'Interactive PTY. Query: engine=<registered engine id>&command=<launch id from that engine console.commands>. The server resolves the pair using the engine registry and launches its driver. Unknown or incomplete pairs return an error and close without starting a shell. With neither parameter, legacy clients may open the server shell. Account actions use /api/engines/{id}/account/{status|login|logout|cancel|limits}; the engine account driver selects their implementation. Client JSON: {type:"input",data}, {type:"resize",cols,rows}, {type:"refresh"}. Server JSON: {type:"output",data}, {type:"exit",code}, {type:"error",data}. Transport retains its existing access behavior.',
       },
       '/ws/session': {
         description:

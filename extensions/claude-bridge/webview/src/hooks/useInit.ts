@@ -1,19 +1,36 @@
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
 
-// Signals
+import { tabJsonlLive } from '../signals/agents'
+import { tabNeedsRefill } from '../signals/jsonl'
+import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
-import { sidebarMode, activeCustomizePanel, installedSkills, hasToken, filePanelVisible, filePanelBottomVisible, filePanelSplit, initializing } from '../signals/ui'
-import { applyRestoredState } from '../lib/tabs-persist'
-import type { WebviewRole } from './useBridgeListeners'
+import {
+  sidebarMode,
+  activeCustomizePanel,
+  hasToken,
+  filePanelVisible,
+  filePanelBottomVisible,
+  filePanelSplit,
+  initializing,
+  initFailure,
+} from '../signals/ui'
+import { hydrateTurnSteps } from '../signals/turn-steps'
+import { keepModelNames } from '../signals/agent'
+import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
+import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { snd } from '../lib/bridge-transport'
-import { readWithRetry } from '../lib/read-with-retry'
+import { SEND } from '@kamin/bridge-contracts/page-channels'
+import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
+import { noteStartReplay, takeStartState } from '../lib/start-state'
+import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
 import { subagentTileState } from '../signals/agents'
+import { ownErrors } from '../lib/own-errors'
 
 const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
 
@@ -21,10 +38,10 @@ const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
  * Runs the one-time initialization logic on mount:
  * - Fetches existing tabs from the bridge
  * - Sets the active tab
- * - Requests tree update and JSONL replay
+ * - Requests history only in panels rendering transcript data
  * - Falls back to customize/settings only if no config exists (first launch)
  */
-export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): void {
+export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', section?: ToolsSection): void {
   useEffect(() => {
     // Name what THIS panel retains in freeze/OOM reports. The shared heap number
     // is identical from every panel (one same-origin renderer), so counts are the
@@ -39,13 +56,16 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
 
   useEffect(() => {
     const report = (): void => {
-      snd('diag:renderer-sample', buildRendererIncidentSample(
-        role,
-        jsonlEntriesByTab.value,
-        activeTabId.value,
-        undefined,
-        countAgentRetention(subagentTileState.value, new Set(tabs.value.map((t) => t.id))),
-      ))
+      snd(
+        SEND.reportRendererSample,
+        buildRendererIncidentSample(
+          role,
+          jsonlEntriesByTab.value,
+          activeTabId.value,
+          undefined,
+          countAgentRetention(subagentTileState.value, new Set(tabs.value.map((t) => t.id))),
+        ),
+      )
     }
     report()
     const timer = window.setInterval(report, INCIDENT_SAMPLE_INTERVAL_MS)
@@ -53,99 +73,89 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
   }, [role])
 
   useEffect(() => {
-    // Load installed skills so the slash-command autocomplete can surface them.
-    // CLI's `findCommand` (src/commands.ts) accepts either the canonical
-    // `<pluginName>:<cmdSlug>` form (its `cmd.name`) or `userFacingName()`
-    // which is `frontmatter.name ?? cmd.name`. We mirror the CLI's own
-    // typeahead: when the plugin author supplied `name:` in frontmatter, use
-    // that short form (matches what the CLI prints); otherwise use the
-    // canonical `<pluginName>:<slug>` form. No `/plugin:` prefix — CLI has
-    // no such prefix and would reject it.
-    //
-    // Collision handling — mirrors CLI semantics (formatDescriptionWithSource
-    // in src/commands.ts:728): when two plugins both ship a command with the
-    // same frontmatter `name`, both rows stay in the list (CLI intentionally
-    // does not deduplicate — see commentary in commandSuggestions.ts:476) and
-    // the description is prefixed with `(pluginName)` to disambiguate. On top
-    // of that we do one thing CLI can't: for the SECOND+ colliding row we
-    // switch the inserted slash text to the canonical `<plugin>:<slug>` form,
-    // which `findCommand` also accepts — so picking the "right" row routes to
-    // the right plugin instead of silently hitting whichever one CLI loaded
-    // first.
-    bridge.listSkills().then(list => {
-      interface Raw { name: string; source: string; description: string; displayName?: string; argumentHint?: string }
-      const raws: Raw[] = list.map((s: any) => ({
-        name: String(s.name),
-        source: typeof s.source === 'string' ? s.source : 'user',
-        description: s.description || '',
-        displayName: typeof s.displayName === 'string' ? s.displayName : undefined,
-        argumentHint: typeof s.argumentHint === 'string' ? s.argumentHint : undefined,
-      }))
-
-      function canonicalName(r: Raw): string | null {
-        if (!r.source.startsWith('plugin:')) return null
-        const pluginName = r.source.slice('plugin:'.length)
-        const slug = r.name.replace(/\//g, ':')
-        return `${pluginName}:${slug}`
-      }
-      function shortName(r: Raw): string | null {
-        if (!r.source.startsWith('plugin:')) return r.displayName ?? r.name
-        return r.displayName ?? null
-      }
-
-      // Tally displayName collisions among plugin rows so we can fall back to
-      // the canonical form for the duplicates.
-      const shortCount = new Map<string, number>()
-      for (const r of raws) {
-        const sh = shortName(r)
-        if (sh) shortCount.set(sh, (shortCount.get(sh) ?? 0) + 1)
-      }
-
-      installedSkills.value = raws.map(r => {
-        const isPlugin = r.source.startsWith('plugin:')
-        const pluginName = isPlugin ? r.source.slice('plugin:'.length) : ''
-        const sh = shortName(r)
-        const canon = canonicalName(r)
-        let slashName: string
-        if (isPlugin) {
-          // Collision → use canonical `/<plugin>:<slug>` for unambiguous
-          // routing. Otherwise prefer the short frontmatter name, falling
-          // back to canonical if the plugin didn't supply one.
-          slashName = sh && (shortCount.get(sh) ?? 0) > 1
-            ? `/${canon}`
-            : `/${sh ?? canon}`
-        } else {
-          slashName = `/${sh}`
-        }
-        let description = isPlugin
-          ? `(${pluginName}) ${r.description || 'Plugin skill'}`
-          : (r.description || 'User skill')
-        if (r.argumentHint) description += ` (${r.argumentHint})`
-        return { name: slashName, description }
-      })
-    }).catch(() => { /* skills dir may not exist yet */ })
-
-    // Hydrate persisted file-panel visibility + split. The width itself
-    // is hydrated inside FilePanel.tsx so it can compute the intended
-    // ratio against the live viewport at the same moment, instead of
-    // racing the panel's own mount.
-    bridge.getLayout().then((l) => {
+    // Restore names before publishing the first tab. Older hosts still
+    // deliver the layout separately, without delaying the rest of startup.
+    function hydrateLayout(l?: LayoutState): void {
       if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
       if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
-      if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1) filePanelSplit.value = l.filePanelSplit
-    }).catch(() => { /* first run: defaults stand */ })
+      if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
+        filePanelSplit.value = l.filePanelSplit
+      hydrateTurnSteps(l?.turnSteps)
+      keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
+    }
+
+    // What start-up already read survives a retry; `stage` names the step that
+    // failed. A failure is shown as such (initFailure), never as "no sessions".
+    let config: Awaited<ReturnType<KaminBridgeApi['getConfig']>> | undefined
+    let existingTabs: TabInfo[] | undefined
+    // From the one start reply, used once; undefined = read it on its own.
+    let persisted: PersistedTabState[] | null | undefined
+    let startActive: string | null | undefined
+    let startedOnce = false
+    let stopHistory: (() => void) | undefined
+    let disposed = false
+    let ticket = 0
+    function showHistory(id: string | null): void {
+      const current = ++ticket
+      if (!id) return
+      // A burst of switches only needs the final tab. Eviction can remove
+      // task rows while the stream is still live.
+      queueMicrotask(() => {
+        if (disposed || current !== ticket || activeTabId.peek() !== id || isClosedTab(id)) return
+        if (tabJsonlLive.peek().has(id) && !tabNeedsRefill(id)) return
+        try { bridge.requestJsonlReplay(id) } catch (error) {
+          console.warn('[bridge] tool history request failed', error)
+        }
+      })
+    }
+    let layoutRequested = false
+    let stage = 'get-config'
+
+    // The reads below in one reply (lib/start-state.ts). A host without it
+    // (an older one) answers with an error: then each is read on its own.
+    async function readStart(): Promise<void> {
+      if (config && existingTabs) return
+      const asked = takeStartState()
+      if (!asked && !bridge.getStartState) return
+      stage = 'view:start'
+      let first = !!asked
+      try {
+        const start = await readWithRetry('view:start', () => {
+          if (first) {
+            first = false
+            return asked!
+          }
+          return ownErrors(bridge).getStartState!()
+        })
+        if (start.layout) {
+          hydrateLayout(start.layout)
+          layoutRequested = true
+        }
+        config = start.config
+        existingTabs = start.tabs
+        persisted = start.persisted
+        startActive = start.activeTabId
+        noteStartReplay(start.replayingTabId)
+      } catch (error) {
+        if (error instanceof ReadTimeoutError) throw error
+      }
+    }
 
     async function init(): Promise<void> {
+      await readStart()
+      if (!layoutRequested) {
+        layoutRequested = true
+        void bridge.getLayout().then(hydrateLayout, () => hydrateLayout())
+      }
       // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
       // reply used to keep `initializing` true — the loader — forever.
-      // Seed the gate signal first so NoTokenGateModal can decide to render
-      // before any tab/jsonl work. If there's no token, the gate appears
-      // immediately on top of everything; the rest of init still runs so
-      // saved tabs are ready to display once the user unblocks.
-      const config = await readWithRetry('get-config', () => bridge.getConfig())
+      // Resolve the token gate before loading tabs and history.
+      stage = 'get-config'
+      config ??= await readWithRetry('get-config', () => ownErrors(bridge).getConfig())
       hasToken.value = !!(config.serverUrl && config.token)
 
-      const existingTabs = await readWithRetry('tab:list', () => bridge.listTabs())
+      stage = 'tab:list'
+      existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
       const initialTabs = mergeInitialTabSnapshot(tabs.value, existingTabs)
       if (existingTabs.length > 0) {
         tabs.value = initialTabs
@@ -155,30 +165,73 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       // pinned chips (as ghosts) so they can click to revive sessions.
       // Token mismatch returns [] which naturally resets pinned state.
       try {
-        const persisted = await readWithRetry('tabs:restore-state', () => bridge.restoreTabsState())
-        if (Array.isArray(persisted) && persisted.length > 0) {
-          applyRestoredState(persisted, initialTabs)
+        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState())
+        persisted = undefined
+        if (saved === null) throw new Error('the saved tabs could not be read')
+        if (Array.isArray(saved) && saved.length > 0) {
+          applyRestoredState(saved)
         }
-      } catch { /* restore is best-effort */ }
+      } catch (error) {
+        // The sessions still open; what could not be read is the saved pins and
+        // order — said so, not passed off as "nothing was pinned".
+        failTabsRestore(error instanceof Error ? error.message : String(error))
+      }
       if (existingTabs.length > 0) {
-        const activeId = await readWithRetry('tab:get-active', () => bridge.getActiveTab())
+        stage = 'tab:get-active'
+        const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => ownErrors(bridge).getActiveTab())
+        startActive = undefined
         // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
         // await'ами init мог прилететь tab:switched, и прямая запись затирала
         // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
-        applyTabSwitch(activeId || existingTabs[0].id, 0)
-        bridge.requestTreeUpdate()
-        // The customize sections render none of the conversation and the host
-        // withholds jsonl from them — a replay they can't receive is a full
-        // server-side transcript re-read per section (×10) thrown away. Only the
-        // panels that consume the stream ask for it.
-        if (role !== 'customize') {
-          try { bridge.requestJsonlReplay() } catch { /* preload not yet rebuilt */ }
-        }
+        const shownId = activeId || existingTabs[0].id
+        applyTabSwitch(shownId, 0)
+        // The chat viewer handles cold start. Refresh its visible tab on folder changes.
+        const active = activeTabId.peek()
+        if (role === 'chat' && startedOnce && active) bridge.requestJsonlReplay(active)
+        startedOnce = true
       }
+      if (!disposed && role === 'tools' && section !== 'console') {
+        stopHistory?.()
+        stopHistory = activeTabId.subscribe(showHistory)
+      }
+      // No chat to draw: nothing the page asks waits for one.
+      if (existingTabs.length === 0) firstScreenShown()
       // First launch with no token: the NoTokenGateModal covers the whole UI,
       // so we leave navigation on the default sessions view — after the user
       // creates a token the gate drops and they land in the chat immediately.
     }
-    init().catch(console.error).finally(() => { initializing.value = false })
+    // `shown`: the page already shows sessions, so a re-read keeps them on screen
+    // instead of the start-up loader.
+    const run = (shown = false): void => {
+      initFailure.value = null
+      if (!shown) initializing.value = true
+      init()
+        .catch((error: unknown) => {
+          console.error(error)
+          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: () => run() }
+        })
+        .finally(() => {
+          initializing.value = false
+        })
+    }
+    run()
+
+    // The page is kept across a switch of the open folder (window-scoped view).
+    // What came from the previous folder is dropped and read again by the same
+    // reads a cold start makes; tab content follows the switch to the new chat.
+    const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
+      stopHistory?.()
+      ticket++
+      config = undefined
+      existingTabs = undefined
+      persisted = undefined
+      startActive = undefined
+      run(true)
+    })
+    return () => {
+      disposed = true
+      stopHistory?.()
+      unsubFolder?.()
+    }
   }, [])
 }

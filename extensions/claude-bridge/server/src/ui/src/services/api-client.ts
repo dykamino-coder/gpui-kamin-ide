@@ -1,204 +1,141 @@
-import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry } from '../types'
-import { getSessionToken, isAuthenticated } from '../signals/auth'
-import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
-import type { McpUsageReport } from '../../../shared/mcp-report'
-import {
-  toCodexError,
-  type CodexAccountStatus,
-  type CodexDeviceLogin,
-  type CodexErrorInfo,
-} from '../components/dashboard/codex-account-model'
+import type { ServerConfig, UserTimeSeriesEntry } from '../types'
+import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
+import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
+import type { NetworkCustomSnapshot, NetworkSnapshot } from '../../../shared/network-check'
+import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
+import type { RouteArgs } from '@kamin/bridge-client/http'
+import type { SessionRow } from './session-rows'
+import { callJson, callRoute, http, noteStatus } from './http'
+import { toCodexError } from '../components/dashboard/codex-account-model'
 
-function authHeaders(): Record<string, string> {
-  const token = getSessionToken()
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
-
-/** Handle 401 responses — clear auth state */
-function handle401(res: Response): void {
-  if (res.status === 401) {
-    isAuthenticated.value = false
-    localStorage.removeItem('dashboard_session_token')
-  }
-}
-
-async function fetchJson<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: authHeaders() })
-  handle401(res)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
-}
-
-async function postJson<T>(path: string): Promise<T> {
-  const res = await fetch(path, { method: 'POST', headers: authHeaders() })
-  handle401(res)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
-}
-
-/** Thrown by codex account calls; carries the server's plain-language `{ error }`. */
-export class CodexApiError extends Error {
-  constructor(public readonly info: CodexErrorInfo) {
+/** Carries the selected account driver's plain-language error. */
+export class EngineAccountApiError extends Error {
+  constructor(public readonly info: EngineAccountError) {
     super(info.message)
   }
 }
 
-async function codexPost<T>(path: string): Promise<T> {
-  const res = await fetch(path, { method: 'POST', headers: authHeaders() })
-  handle401(res)
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    throw new CodexApiError(toCodexError(body, `HTTP ${res.status}`))
-  }
-  return res.json()
+async function accountPost<N extends HttpRouteName>(name: N, ...args: RouteArgs<N>): Promise<unknown> {
+  const answer = await callRoute(name, ...args)
+  if (!answer.ok) throw new EngineAccountApiError(toCodexError(answer.data, `HTTP ${answer.status}`))
+  return answer.data
 }
 
-async function deleteJson<T>(path: string): Promise<T> {
-  const res = await fetch(path, { method: 'DELETE', headers: authHeaders() })
-  handle401(res)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
-}
+const forced = (force: boolean) => ({ query: { force: force || undefined } })
+const engine = (id: string) => ({ params: { id } })
+type RequestFilter = { endpoint?: string; userName?: string; status?: string }
+const engineQuery = (name: string) => (name === 'all' ? undefined : name)
 
 export const api = {
-  getMcpReport: () => fetchJson<McpUsageReport>('/api/dashboard/mcp-report'),
+  getNetworkCheck: () => callJson('dashboard.network.read') as Promise<NetworkSnapshot>,
+  startNetworkCheck: () => callJson('dashboard.network.run') as Promise<NetworkSnapshot>,
+  getCustomNetworkCheck: () => callJson('dashboard.network.custom.read') as Promise<NetworkCustomSnapshot>,
+  /** `ok: false` carries the server's refusal (400: the address is not valid). */
+  startCustomNetworkCheck: async (address: string) => {
+    const answer = await callRoute('dashboard.network.custom.run', { json: { address } })
+    return answer.ok
+      ? { ok: true as const, snapshot: answer.data as NetworkCustomSnapshot }
+      : { ok: false as const, status: answer.status, data: answer.data }
+  },
+  getEngineAccount: (id: string, force = false) =>
+    callJson('engine.account', { ...engine(id), ...forced(force) }) as Promise<EngineAccountStatus>,
+  startEngineLogin: (id: string) => accountPost('engine.login', engine(id)) as Promise<EngineDeviceLogin>,
+  cancelEngineLogin: (id: string) => accountPost('engine.login.cancel', engine(id)) as Promise<{ ok: true }>,
+  logoutEngine: (id: string) => accountPost('engine.logout', engine(id)) as Promise<{ ok: true }>,
+  getEngines: (force = false, engineId?: string) => {
+    const now = new Date()
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+    const query = {
+      todayStart: start.toISOString(),
+      todayEnd: end.toISOString(),
+      force: force || undefined,
+      engine: engineId,
+    }
+    return callJson('dashboard.engines', { query }) as Promise<{ engines: DashboardEngine[] }>
+  },
+  setEngineEnabled: async (id: DashboardEngineId, enabled: boolean) => {
+    const answer = await callRoute('dashboard.engine.set', { ...engine(id), json: { enabled } })
+    if (!answer.ok) {
+      const said = (answer.data as { error?: unknown } | null)?.error
+      throw new Error(typeof said === 'string' ? said : `Could not save engine state (HTTP ${answer.status})`)
+    }
+    return answer.data as { id: DashboardEngineId; enabled: boolean; observedAt: string }
+  },
+  getMcpReport: () => callJson('dashboard.mcp-report') as Promise<McpUsageReport>,
   getSessions: () =>
-    fetchJson<{
-      sessions: Array<{
-        id: string
-        userName: string
-        cwd: string
-        state: string
-        createdAt: string
-        lastActivityAt: string
-        mcpCallCount: number
-        durationSec: number
-        idleSec: number
-      }>
-    }>('/api/dashboard/sessions'),
+    callJson('dashboard.sessions') as Promise<{
+      sessions: Array<SessionRow & { durationSec: number; idleSec: number }>
+      /** Dashboard event seq the list reflects; absent from older servers. */
+      revision?: number
+    }>,
   killSession: (id: string) =>
-    postJson<{ ok: boolean; id: string }>(`/api/dashboard/sessions/${encodeURIComponent(id)}/kill`),
-  getStatus: () => fetchJson<Record<string, unknown>>('/api/dashboard/status'),
-  getStats: () => fetchJson<ExtendedStats>('/api/dashboard/stats'),
-  getRequests: (limit = 50, offset = 0) =>
-    fetchJson<RequestLogEntry[]>(`/api/dashboard/requests?limit=${limit}&offset=${offset}`),
-  getFilteredRequests: (filter: { endpoint?: string; userName?: string; status?: string }, limit = 50, offset = 0) => {
-    const params = new URLSearchParams()
-    params.set('limit', String(limit))
-    params.set('offset', String(offset))
-    if (filter.endpoint) params.set('endpoint', filter.endpoint)
-    if (filter.userName) params.set('userName', filter.userName)
-    if (filter.status) params.set('status', filter.status)
-    return fetchJson<RequestLogEntry[]>(`/api/dashboard/requests?${params.toString()}`)
-  },
-  getUserChat: (userName: string) =>
-    fetchJson<RequestLogEntry[]>(`/api/dashboard/user-chat/${encodeURIComponent(userName)}`),
-  getRequest: (id: string) => fetchJson<RequestLogEntry>(`/api/dashboard/requests/${id}`),
-  getConfig: () => fetchJson<ServerConfig>('/api/dashboard/config'),
-  refreshHealth: (prompt?: string, force = false) => {
-    const params = new URLSearchParams()
-    if (prompt) params.set('prompt', prompt)
-    if (force) params.set('force', 'true')
-    const qs = params.toString()
-    return postJson<Record<string, unknown>>(`/api/dashboard/health/refresh${qs ? `?${qs}` : ''}`)
-  },
-  getAccount: (force = false) => fetchJson<AccountInfo>(`/api/dashboard/account${force ? '?force=true' : ''}`),
-  getUsage: (force = false) => fetchJson<UsageData>(`/api/dashboard/usage${force ? '?force=1' : ''}`),
-  getAuthStatus: (force = false) =>
-    fetchJson<{ loggedIn: boolean; authMethod?: string; apiProvider?: string; error?: string }>(
-      `/api/dashboard/auth-status${force ? '?force=true' : ''}`,
-    ),
-  // Shared ChatGPT (codex) account of this Bridge server.
-  getCodexLimits: (force = false) =>
-    fetchJson<{ limits: CodexRateLimits | null }>(`/api/dashboard/codex/limits${force ? '?force=true' : ''}`),
-  getCodexAccount: (force = false) =>
-    fetchJson<CodexAccountStatus>(`/api/dashboard/codex/account${force ? '?force=true' : ''}`),
-  startCodexLogin: () => codexPost<CodexDeviceLogin>('/api/dashboard/codex/login'),
-  cancelCodexLogin: () => codexPost<{ ok: true }>('/api/dashboard/codex/login/cancel'),
-  logoutCodex: () => codexPost<{ ok: true }>('/api/dashboard/codex/logout'),
-  clearHistory: () => deleteJson<{ ok: boolean }>('/api/dashboard/requests'),
-  deleteByFilter: (filter: { endpoint?: string; userName?: string; status?: string }) => {
-    const params = new URLSearchParams()
-    if (filter.endpoint) params.set('endpoint', filter.endpoint)
-    if (filter.userName) params.set('userName', filter.userName)
-    if (filter.status) params.set('status', filter.status)
-    return deleteJson<{ ok: boolean; deleted: number }>(`/api/dashboard/requests/filter?${params.toString()}`)
-  },
+    callJson('dashboard.session.kill', { params: { id } }) as Promise<{ ok: boolean; id: string }>,
+  getStatus: () => callJson('dashboard.status') as Promise<Record<string, unknown>>,
+  getConfig: () => callJson('dashboard.config') as Promise<ServerConfig>,
+  clearHistory: () => callJson('dashboard.requests.clear') as Promise<{ ok: boolean }>,
+  deleteByFilter: (filter: RequestFilter) =>
+    callJson('dashboard.requests.delete', {
+      query: {
+        endpoint: filter.endpoint || undefined,
+        userName: filter.userName || undefined,
+        status: filter.status || undefined,
+      },
+    }) as Promise<{ ok: boolean; deleted: number }>,
   getUserTimeSeries: (period: string = 'day', days: number = 30) =>
-    fetchJson<UserTimeSeriesEntry[]>(`/api/dashboard/stats/timeseries?period=${period}&days=${days}`),
-  getUsers: (engine: 'all' | 'claude' | 'codex' = 'all') =>
-    fetchJson<UserSummary[]>(`/api/dashboard/users${engine === 'all' ? '' : `?engine=${engine}`}`),
-  getUsersWithBuild: async (
-    engine: 'all' | 'claude' | 'codex' = 'all',
-  ): Promise<{ list: UserSummary[]; building: number | null }> => {
-    const res = await fetch(`/api/dashboard/users${engine === 'all' ? '' : `?engine=${engine}`}`, {
-      headers: authHeaders(),
-    })
-    handle401(res)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const pct = res.headers.get('X-Stats-Building')
-    return { list: (await res.json()) as UserSummary[], building: pct == null ? null : Number(pct) }
+    callJson('dashboard.stats.timeseries', { query: { period, days } }) as Promise<UserTimeSeriesEntry[]>,
+  getUsersWithBuild: async (engineName: string = 'all'): Promise<{ list: UserSummary[]; building: number | null }> => {
+    const response = await http().callResponse('dashboard.users', { query: { engine: engineQuery(engineName) } })
+    const text = await response.text()
+    noteStatus(response.status)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const pct = response.headers.get('X-Stats-Building')
+    return { list: JSON.parse(text) as UserSummary[], building: pct == null ? null : Number(pct) }
   },
-  getUserRequests: (userName: string, limit = 50) =>
-    fetchJson<RequestLogEntry[]>(`/api/dashboard/users/${encodeURIComponent(userName)}/requests?limit=${limit}`),
+  getCosts: (days: number, engineName: string = 'all') =>
+    callJson('dashboard.costs', {
+      query: { days, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, engine: engineQuery(engineName) },
+    }) as Promise<CostSeries>,
 
   // Proxy settings
-  getProxySettings: () => fetchJson<ProxySettings>('/api/dashboard/proxy-settings'),
-  updateProxySettings: async (settings: Partial<ProxySettings>) => {
-    const res = await fetch('/api/dashboard/proxy-settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify(settings),
-    })
-    handle401(res)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return res.json() as Promise<ProxySettings>
+  getProxySettings: () => callJson('dashboard.proxy.read') as Promise<ProxySettings>,
+  updateProxySettings: (settings: Partial<ProxySettings>) =>
+    callJson('dashboard.proxy.update', { json: settings }) as Promise<ProxySettings>,
+  resetProxySettings: () => callJson('dashboard.proxy.reset') as Promise<ProxySettings>,
+  uploadCaCert: (input: File | string) => {
+    const form = new FormData()
+    if (typeof input === 'string') form.append('pem', input)
+    else form.append('cert', input)
+    return callJson('dashboard.proxy.cert', { form }) as Promise<
+      ProxySettings & { path: string; certificates: CaCertificateInfo[] }
+    >
   },
-  resetProxySettings: () => deleteJson<ProxySettings>('/api/dashboard/proxy-settings'),
-  updateToken: async (id: string, patch: { name?: string }) => {
-    const res = await fetch(`/api/dashboard/tokens/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify(patch),
-    })
-    handle401(res)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return res.json()
-  },
-  uploadCaCert: async (file: File) => {
-    const formData = new FormData()
-    formData.append('cert', file)
-    const res = await fetch('/api/dashboard/proxy-settings/cert', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: formData,
-    })
-    handle401(res)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return res.json() as Promise<ProxySettings & { path: string }>
-  },
+  getCaCertInfo: () =>
+    callJson('dashboard.proxy.certInfo') as Promise<{
+      path: string | null
+      certificates: CaCertificateInfo[]
+      error?: string
+    }>,
+}
+
+export interface CaCertificateInfo {
+  subject: string
+  issuer: string
+  validFrom: string
+  validTo: string
+  fingerprint: string
 }
 
 export interface ProxySettings {
   httpProxy: string | null
   httpsProxy: string | null
   noProxy: string | null
+  githubReleasesMirror?: string | null
   caCert: string | null
   logLevel: string
   maxRequests: number
   [key: string]: unknown
-}
-
-export interface AccountInfo {
-  email: string | null
-  plan: string | null
-  organization?: string | null
-  apiKeySource?: string | null
-  expiresAt?: number | null
-  /** End of the stored claude.ai sign-in (ISO), from `claude auth status`. */
-  loginExpiresAt?: string | null
-  displayName?: string | null
-  error?: string
 }
 
 export interface UserEngineSummary {
@@ -208,8 +145,19 @@ export interface UserEngineSummary {
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number }
 }
 
-import type { CodexRateLimits } from '../../../shared/codex-rate-limits'
-export type { CodexRateLimits, CodexLimitBucket, CodexLimitWindow } from '../../../shared/codex-rate-limits'
+import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
+import type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
+export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
+export type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
+
+export interface EngineCostSummary {
+  apiEquivalentUsd: number
+  unpricedTokens: number
+  unpricedModels: string[]
+  pricesAsOf: string | null
+  /** What the amount means, from the server's price table. */
+  note: string
+}
 
 export interface UserSummary {
   userName: string
@@ -219,14 +167,17 @@ export interface UserSummary {
   contextTokens: number
   /** Claude responses at Anthropic API rates. */
   cost: number
-  /** ChatGPT (codex): billed by the ChatGPT plan; API-equivalent list price. */
-  codex?: { apiEquivalentUsd: number; unpricedTokens: number; unpricedModels: string[]; pricesAsOf: string }
+  /** Engines a plan bills, by engine id: API-equivalent list price of their
+   *  tokens and the tokens of models without a published price. */
+  apiEquivalent?: Record<string, EngineCostSummary>
+  /** Every engine's spend, one shape for all (absent on older servers). */
+  costs?: Record<string, EngineSpend>
   /** The same totals per engine (absent on older servers). */
-  engines?: Partial<Record<'claude' | 'codex', UserEngineSummary>>
+  engines?: Record<string, UserEngineSummary>
   firstSeen: string | null
   lastSeen: string | null
   /** Token flow (in + out + cache) over the last 7 / 30 days. */
   periodTokens?: { d7: number; d30: number }
 }
 
-export type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
+export type { PlanUsageData as UsageData } from '@kamin/bridge-contracts/plan-usage'

@@ -27,8 +27,6 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("gear"),
     icon!("panel-left"),
     icon!("kaminoid"),
-    icon!("codicon-loading"),
-    icon!("spinner-arc"),
     icon!("panel-slot-main"),
     icon!("panel-slot-main-bottom"),
     icon!("panel-slot-center"),
@@ -36,7 +34,6 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("panel-slot-right"),
     icon!("panel-slot-right-top"),
     icon!("panel-slot-right-bottom"),
-    icon!("panel-slot-bottom"),
     // Панель поиска редактора рисуется ВЕНДОРНЫМ `Input` и просит иконки по
     // путям `IconName` (`gpui-component/src/icon.rs`). Крейт их не поставляет
     // — без этих файлов кнопки «замена», «дальше/назад», «закрыть» и «регистр»
@@ -44,6 +41,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("chevron-left"),
     icon!("chevron-right"),
     icon!("chevron-down"),
+    icon!("chevron-up"),
     icon!("close"),
     icon!("replace"),
     icon!("case-sensitive"),

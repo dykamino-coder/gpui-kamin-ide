@@ -1,11 +1,12 @@
-//! Сохраняемый кадр: неизменный документ повторяется, любой изменённый вход
-//! (опции хоста, ввод окна, живая анимация, новое дерево) собирает кадр заново.
+//! Retained frame: an unchanged document replays, any changed input (host
+//! options, an input that changed element state, live animation, a new tree)
+//! builds the frame again; inputs that change nothing: `input_replay_tests`.
 
 use super::box_repaint_tests::frames;
 use crate::{Document, RenderOpts};
-use gpui::{
-    Context, IntoElement, Modifiers, Render, TestAppContext, VisualTestContext, Window, point, px,
-};
+use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
+
+mod random_pages;
 
 pub(super) struct View {
     pub(super) doc: Document,
@@ -29,9 +30,10 @@ impl View {
 }
 
 impl Render for View {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.doc.set_viewport(self.viewport).unwrap();
-        self.doc.render_viewport(&self.opts())
+        let root = self.doc.render_viewport(&self.opts());
+        crate::host::pointer::with_pointer(root, cx, |view| &mut view.doc)
     }
 }
 
@@ -42,14 +44,33 @@ pub(super) fn open<'a>(
     open_document(cx, Document::builder(html, "").build().unwrap())
 }
 
+/// `open`, the document drawing every subtree: a reference, or a test of
+/// boxes painted off the screen, which no skipped far subtree stands in for.
+pub(super) fn open_drawn<'a>(
+    cx: &'a mut TestAppContext,
+    html: &str,
+) -> (gpui::Entity<View>, &'a mut VisualTestContext) {
+    let doc = Document::builder(html, "").build().unwrap();
+    doc.state.far.draw_all.set(true);
+    open_document(cx, doc)
+}
+
 /// The host with the document step over an already built document.
 pub(super) fn open_document(
     cx: &mut TestAppContext,
     doc: Document,
 ) -> (gpui::Entity<View>, &mut VisualTestContext) {
+    open_sized(cx, doc, (400., 300.))
+}
+
+pub(super) fn open_sized(
+    cx: &mut TestAppContext,
+    doc: Document,
+    viewport: (f32, f32),
+) -> (gpui::Entity<View>, &mut VisualTestContext) {
     let (view, cx) = cx.add_window_view(|_, _| View {
         doc,
-        viewport: (400., 300.),
+        viewport,
         step: None,
     });
     let stepped = view.clone();
@@ -114,24 +135,6 @@ fn viewport_change_rebuilds(cx: &mut TestAppContext) {
     assert_eq!(frames(&view, cx), (builds + 1, replays));
     frame(cx);
     assert_eq!(frames(&view, cx), (builds + 1, replays + 1));
-}
-
-#[gpui::test]
-fn window_input_rebuilds(cx: &mut TestAppContext) {
-    let expected = super::box_repaint_tests::fresh(cx, PAGE);
-    let (view, cx) = open(cx, PAGE);
-    frame(cx);
-    let (builds, replays) = frames(&view, cx);
-    let inside = super::l0_tests::builds(&view, cx).1;
-    cx.simulate_mouse_move(point(px(30.), px(30.)), None, Modifiers::default());
-    frame(cx);
-    let (after, again) = frames(&view, cx);
-    assert!(after > builds, "input did not rebuild the frame");
-    assert_eq!(again, replays);
-    assert_eq!(super::l0_tests::builds(&view, cx).1, inside);
-    assert_eq!(super::box_repaint_tests::quads(cx), expected);
-    frame(cx);
-    assert_eq!(frames(&view, cx), (after, again + 1));
 }
 
 #[gpui::test]

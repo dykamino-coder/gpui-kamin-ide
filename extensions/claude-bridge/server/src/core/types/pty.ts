@@ -2,52 +2,34 @@
 // PTY Session Types
 // ============================================================================
 
+import type { OutputDebounce } from './output-debounce'
 import type { WebSocket as WS } from 'ws'
+import type { ToolDefinition } from '@kamin/bridge-contracts/session-create-message'
+import type {
+  ExternalPromptDefinition,
+  ExternalResourceDefinition,
+  ExternalResourceTemplateDefinition,
+} from '@kamin/bridge-contracts/client-frames-transfer'
 import type { PendingElicitation } from './elicitation'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
-/** Input side of a session driven by a non-PTY engine (codex app-server).
- *  session-io delegates to it instead of writing a terminal. */
-export interface SessionAgentInput {
-  /** A whole user message; the engine sends receipts itself, carrying
-   *  `userText` (what the user wrote, without Bridge's hidden context). */
-  submit(text: string, submissionId?: string, userText?: string): void
-  /** Raw terminal input. Only Ctrl+C (interrupt) has a meaning; false = ignored. */
-  input(data: string): boolean
-  /** Re-send the engine's live turn state to a newly attached client: an edge
-   *  sent while no client was attached is otherwise lost for good. */
-  replay?(): void
-  /** Work in progress that keeps the chat awake (idle hibernation); null = idle. */
-  liveWork?(): 'turn' | 'submission' | null
-}
+import type { SessionAgentInput } from './session-agent-input'
+import type { McpLogEntry } from './mcp-log'
+import type { NativeHooks } from './native-hooks'
+import type { TranscriptReader } from '../pty/transcript-reader'
+export type { SessionAgentInput } from './session-agent-input'
 
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
 
-/** What a client host declared about itself at session create/resume (INC-2026-0097). */
-export interface HostDeclaration {
-  /** Built-in tool names the host can execute. */
-  tools: string[]
-  /** Node-style platform id: win32, darwin, linux or another short token. */
-  platform: string
-  /** Noun phrase naming where the tools run, e.g. "the user's machine". */
-  place: string
-  /** Client home used by hook path conditions rooted at `~/`. */
-  home?: string
-}
+import type { HostDeclaration } from '@kamin/bridge-contracts/client-tools'
+export type { HostDeclaration } from '@kamin/bridge-contracts/client-tools'
 
 export type SessionState = 'starting' | 'running' | 'exiting' | 'exited'
 
-export interface McpLogEntry {
-  ts: number
-  method: string
-  status: 'ok' | 'error'
-  error?: string
-  durationMs?: number
-  /** Where a forwarded tool call spent its time (mcp-trace). */
-  phases?: import('../pty/mcp-trace').McpPhases
-}
+export type { McpLogEntry }
 
 export interface SessionTeardown {
   startedAt: number
@@ -65,7 +47,8 @@ export interface ConversationBinding {
 
 export interface PtySession {
   id: string
-  /** Agent engine; absent = 'claude' (the PTY-hosted Claude CLI). */
+  generatingImage?: boolean
+  /** Set during registration. Optional for test sessions. */
   engine?: AgentEngineId
   /** Present when the engine is not a PTY CLI (see SessionAgentInput). */
   agentInput?: SessionAgentInput
@@ -93,15 +76,36 @@ export interface PtySession {
   contextTokens: number
   /** Cumulative API throughput: input + cache_read + cache_write + output. */
   totalTokens: number
+  /** Costs reported by each CLI, distinct from Bridge's token-price estimate. */
+  engineCosts?: Record<string, { usd: number; estimated: boolean }>
   /** MCP HTTP request log for debugging (last N entries) */
   mcpLog: McpLogEntry[]
   /** Whether MCP initialize succeeded */
   mcpInitialized: boolean
+  /** The MCP revision negotiated with the engine (initialize answer, or the per-request one). */
+  mcpProtocolVersion?: string
+  /** The revision the engine's initialize asked for. */
+  mcpRequestedVersion?: string
+  /** The instructions the gateway last served this session's CLI (initialize or server/discover). */
+  gatewayInstructions?: string
   /** Last MCP error */
   mcpLastError: string | null
   /** Secret token for MCP HTTP auth (per-session) */
   mcpEndpoint?: { id: string; token: string }
   mcpToken: string
+  nativeHooks?: NativeHooks
+  /** Set by an engine driver that takes the chat's permission mode as a launch
+   *  setting (SessionConfig.permissionMode): the modes the chat may pick. A
+   *  change restarts the engine with it (permission-modes.ts). */
+  permissionModes?: readonly string[]
+  /** Called when a Ctrl+C from the user is about to reach the engine's PTY
+   *  (session-io.ts writeInputToSession): a driver whose engine reports no
+   *  end for an interrupted turn ends it on its next idle state. */
+  onUserInterrupt?: () => void
+  /** Native panel arrows navigate options rather than recalling drafts. */
+  arrowsNavigate?: () => boolean
+  /** Current row of a previously confirmed editor during a partial redraw. */
+  readPasteRow?: () => string | undefined
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else
@@ -110,37 +114,38 @@ export interface PtySession {
   teardown?: SessionTeardown
   /** Accumulated PTY output lines (used by output debounce) */
   outputBuffer: string[]
-  /** Running byte total of outputBuffer, maintained incrementally so the hot
-   *  output path never re-sums the whole (≤5000-line) buffer on every chunk. */
+  /** Running byte total of outputBuffer: the hot output path never re-sums the buffer. */
   outputBufferBytes: number
-  /** Private output batching lifecycle; reset on attachment changes, dispose on teardown. */
-  outputDebounce?: { reset(): void; dispose(): void }
-  /** ms timestamp of the last client `session:resize`. A visible KaminIDE
-   *  console heartbeats a resize every ~5s; silence ⇒ nobody's watching this
-   *  console. Used by the opt-in idle-console PTY shrink. */
+  outputDebounce?: OutputDebounce
+  /** Time (ms) of the last client `session:resize`: a shown console sends one every ~5 s. */
   lastResizeAt: number
-  /** True while the PTY is held at the tiny idle-console size (opt-in shrink);
-   *  cleared the moment a real client resize restores the viewport. */
+  /** The PTY is held at the tiny idle-console size (opt-in shrink) until a real client resize. */
   consoleShrunk: boolean
   /** Watcher of the status-line result file (live limits / context fill). */
   statusLineWatcher?: { stop(): void }
-  /** JSONL file watcher for streaming session logs */
-  jsonlWatcher?: {
+  jsonlWatcher?: TranscriptReader & {
     stop(): void
-    getFilePath(): string | null
     replayAll?(history?: SessionConfig['history']): void
+    historyRewritten?(): void
+    historyEnd?(): { head: string; pos: number } | null // where the delivered paged history ends; a wake goes on from there
     /** Follow an inline /resume reported by the CLI's SessionStart hook. */
     adoptResumedTranscript?(conversationId: string): boolean
-    segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
+    /** An engine's projection moved to another conversation's file (agy's /clear). */
+    followFixedTranscript?(file: string): boolean
+    leaveSharedLog?(settingsDir: string, left: string | null, projected: boolean): void
+    detachedReader?(): TranscriptReader
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
-    /** Send everything after a byte offset — the incremental catch-up for a
-     *  client that already mirrors the transcript. Callers must verify the
-     *  file's fingerprint first. */
+    /** Send everything after a byte offset — the incremental catch-up for a client that
+     *  already mirrors the transcript. Callers must verify the file's fingerprint first. */
     streamFrom?(offset: number, live: () => boolean): Promise<number>
-    /** The CLI signalled activity (a hook); look at the transcript now. */
-    poke?(): void
+    /** The CLI signalled activity (a hook); look at the transcript now. `started`: its SessionStart, which names its chat. */
+    poke?(started?: { session_id?: string; source?: string }): void
+    readSince?(since: number): boolean // a pass begun at or after `since` read to the end; else one is asked for
   }
+  /** The subagent the client's Agents reader has open; a watcher started
+   *  later (a chat woken from its history) streams it too. */
+  subagentSelection?: string | null
   /** What the client host declared it can execute; absent for older clients. */
   host?: HostDeclaration
   /** Tool definitions registered for this session (dynamic list) */
@@ -164,13 +169,14 @@ export interface PtySession {
    *  (codex had no rollout to resume): not an error for the client, but there
    *  is nothing to replay, and the new thread id reaches it with its transcript. */
   resumedOnFreshThread?: boolean
-  /** Set when the chat's conversation spans engines: the client is served the
-   *  conversation's unified log, the engine runs one segment of it. */
+  /** A chat that spans engines: the client is served its unified log, the engine runs one segment. */
   conversation?: ConversationBinding
   /** Copies this segment's native transcript into the unified log. */
-  segmentPump?: { flush(): void; stop(): void }
+  segmentPump?: { flush(): void; stop(leaving?: boolean): void }
   /** Engine switch: attaches the transcript once the switch commits. */
   attachTranscript?: () => void
+  /** Engine switch: the transcript watcher goes on from the records the client shows. */
+  continuedHistory?: SessionConfig['history']
   /** Whether this session is a sub-agent (shorter idle timeout) */
   isSubAgent: boolean
   /** Parent session ID (for agent tree) */
@@ -223,45 +229,29 @@ export interface PtySession {
 // Tool definitions
 // ---------------------------------------------------------------------------
 
-export interface ToolDefinition {
-  name: string
-  description: string
-  inputSchema: Record<string, unknown>
-  /** Routing metadata from the client MCP manager; not part of tools/list JSON. */
-  serverName?: string
-}
+export type { ToolDefinition }
 
-export interface ExternalResourceDefinition {
-  uri: string
-  name: string
-  description?: string
-  mimeType?: string
-  serverId: string
-  rawUri: string
-}
-
-export interface ExternalResourceTemplateDefinition {
-  uriTemplate: string
-  name: string
-  description?: string
-  mimeType?: string
-  serverId: string
-  rawUriTemplate: string
-}
-
-export interface ExternalPromptDefinition {
-  name: string
-  description?: string
-  arguments?: unknown[]
-  serverId: string
-  rawName: string
-}
+export type { ExternalPromptDefinition, ExternalResourceDefinition, ExternalResourceTemplateDefinition }
 
 // ---------------------------------------------------------------------------
 // Session config for creation
 // ---------------------------------------------------------------------------
 
 export interface SessionConfig {
+  hookSyncFailed?: boolean
+  codexHookProtocol?: 1
+  /** Preserve an untouched CLI session's native identity during the first mode change. */
+  pristineClaudeId?: string
+  /** Explicit, per-conversation selection accepted by Bridge for the native CLI launch. */
+  claudePermissionMode?: import('../pty/claude-permissions').ClaudeMode
+  /** The chat ran in Bypass when it was switched to Plan: only then may the
+   *  Plan launch keep Bypass available for the approved plan to return to. */
+  claudeBypassBeforePlan?: boolean
+  /** The chat's permission mode for an engine whose driver declares its modes
+   *  (PtySession.permissionModes); the driver turns it into launch flags. */
+  permissionMode?: string
+  /** Independent host workspace policy, retained across engine switches. */
+  workspacePermission?: ChatPermissionPolicy
   /** Working directory for Claude CLI */
   cwd?: string
   /** Initial terminal dimensions */
@@ -294,7 +284,10 @@ export interface SessionConfig {
   bearerHash?: string
   /** Client streaming-protocol version negotiated at connect (>=1 → deltas). */
   protocolVersion?: number
-  history?: { mode?: 'paged'; cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string } }
+  /** `continued`: the client already got this history from the opening's
+   *  preview (session-history-preview.ts); the watcher goes on from `cursor`
+   *  without announcing a new search. */
+  history?: import('./history').HistoryRequest & { continued?: true }
   /** Absolute dir on the CLIENT machine where the full transcript is mirrored.
    *  Surfaced in the system prompt so Claude can read its own history (the
    *  user-tools file MCP runs on that same machine). */
@@ -306,17 +299,18 @@ export interface SessionConfig {
   engine?: AgentEngineId
   /** Start (or resume) this segment of a multi-engine conversation. Server-set. */
   conversation?: ConversationBinding
-  /** Engine switch (server-set): a new segment's session, in its own settings
-   *  directory; the conversation moves to it only after it started. */
-  segmentStart?: { settingsDir: string }
+  /** Engine switch (server-set): the joining segment's session, in its settings
+   *  directory; the conversation moves to it only after it started. `resume`:
+   *  the engine's own earlier native session of this conversation, continued. */
+  segmentStart?: { settingsDir: string; resume?: string }
   /** Engine switch (server-set): attach the transcript later (attachTranscript). */
   deferTranscript?: boolean
-  /** Server-set on a respawn of the same chat (hibernation wake, effort/model
-   *  restart): the client's MCP registrations carry over before the CLI asks
-   *  for its tool list, so the respawned CLI sees the same tools. */
-  carryRegistrations?: Pick<
-    PtySession,
-    'registeredTools' | 'registeredResources' | 'registeredResourceTemplates' | 'registeredPrompts'
+  /** Engine switch (server-set): the chat's live session this one takes over.
+   *  The chat keeps its place in the session limits (SessionAdmission). */
+  replaces?: PtySession
+  /** This chat's client catalog, available when the engine first connects. */
+  carryRegistrations?: Partial<
+    Pick<PtySession, 'registeredTools' | 'registeredResources' | 'registeredResourceTemplates' | 'registeredPrompts'>
   >
 }
 
@@ -346,58 +340,4 @@ export interface SavedSession {
   folderName: string
   model: string
   lastActivity: string
-  messageCount: number
-}
-
-// ---------------------------------------------------------------------------
-// Per-token sync data (VSIX bridge host → Bridge)
-// ---------------------------------------------------------------------------
-
-export interface SyncPluginData {
-  id: string
-  name: string
-  marketplace: string
-  sourceRoot: string
-  manifest: Record<string, unknown>
-  skills: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string>
-  workflows: Record<string, string>
-  outputStyles: Record<string, string>
-  themes: Record<string, string>
-  hooks: Record<string, unknown>
-  settings?: string
-  /** Hooks module paths relative to the proxy plugin's `hooks/` directory. */
-  modules?: string[]
-  /** Plugin file tree (relativePath → file), present only with `modules`. */
-  files?: Record<string, SyncPluginFile>
-}
-
-export interface SyncPluginFile {
-  encoding: 'utf8' | 'base64'
-  content: string
-}
-
-export interface SyncUserData {
-  skills: Record<string, string> // relativePath → fileContent
-  agents: Record<string, string>
-  commands: Record<string, string> // ~/.claude/commands/*.md — custom slash commands
-  plugins: Record<string, SyncPluginData>
-  settings?: string
-  claudeMd?: string
-  agentsMd?: string // ~/.claude/AGENTS.md (applied only without a user CLAUDE.md)
-}
-
-export interface SyncProjectData {
-  skills: Record<string, string>
-  rules: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string> // .claude/commands/*.md
-  settings?: string // .claude/settings.json (hooks and project config)
-  claudeMd?: string // root CLAUDE.md
-  dotClaudeMd?: string // .claude/CLAUDE.md
-  agentsMd?: string // root AGENTS.md (CLI fallback when the project has no CLAUDE.md)
-  dotAgentsMd?: string // .claude/AGENTS.md
-  claudeJson?: string // .claude.json
-  projectPath: string // for identification
 }

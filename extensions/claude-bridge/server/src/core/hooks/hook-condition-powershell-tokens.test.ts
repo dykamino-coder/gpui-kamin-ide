@@ -1,6 +1,6 @@
 // Expected results sampled from native Windows CLI 2.1.322.
 import { describe, expect, it } from 'vitest'
-import { powershellRuleMatches } from './rule-matchers'
+import { powershellRuleMatches } from './powershell-rule'
 
 describe('PowerShell hook conditions around literal tokens', () => {
   it.each([

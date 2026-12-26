@@ -1,6 +1,6 @@
 import { render } from 'preact'
 import '@xterm/xterm/css/xterm.css'
-import '@fortawesome/fontawesome-free/css/all.min.css'
+import './theme/icons'
 import './theme/global.css'
 import './theme/dark-theme.css'
 import './theme/light-theme.css'
@@ -16,7 +16,18 @@ import { notifyHostReady } from './lib/host-ready'
 import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
+import { connectDrafts, DraftNotice } from './browser/drafts'
+import { holdUntilFirstScreen } from './lib/first-screen'
 
+// Reads the chat's first screen does not need wait until it is drawn
+// (lib/first-screen.ts): its own history is asked first.
+holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
+  'getConfig', 'getMachineId', 'hooksListPendingPluginApprovals', 'isVscodeAvailable',
+  'getEditorSelection', 'listTabSnapshot', 'listSkills',
+])
+
+// Drafts live on the host, not in this document: closing the panel keeps them.
+connectDrafts()
 applyInitialTheme()
 installHljsThemeSwapper()
 installExternalLinkHandler()
@@ -29,5 +40,6 @@ const root = document.getElementById('root') ?? (() => {
 })()
 // Chat = MainPanel (grows) + optional plan/todos aside, laid out in a row.
 root.style.cssText = 'display:flex;flex-direction:row;height:100vh;width:100%;overflow:hidden'
-render(<ChatRoot />, root)
+// The panel has no shell around the chat: a draft problem is shown above the input.
+render(<ChatRoot aboveInput={<DraftNotice problemsOnly />} />, root)
 notifyHostReady()

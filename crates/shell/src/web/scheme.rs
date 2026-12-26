@@ -1,14 +1,18 @@
 //! Отдача нашего HTML браузеру: `http://kamin.localhost/<id>` → стор страниц.
 //!
 //! Чат Bridge и вью расширений грузятся не из сети, а из памяти приложения.
-//! У WebView2 это делал перехват запросов; у CEF роль ту же играет фабрика
-//! обработчиков схемы, зарегистрированная на хост `kamin.localhost`.
+//! Их отдаёт фабрика обработчиков схемы CEF, зарегистрированная на хост
+//! `kamin.localhost`.
 //!
 //! Через неё же идёт обратный канал «страница → приложение»: страница шлёт
 //! POST на `/__ipc` своему же хосту, и отдельный мост не нужен.
 
 use cef::rc::*;
 use cef::*;
+
+#[path = "scheme_response.rs"]
+mod response;
+use response::reply;
 
 /// Прозрачная точка 1×1 — ответ на запрос значка вкладки.
 const TRANSPARENT_DOT: &[u8] = &[
@@ -25,6 +29,11 @@ pub(crate) fn register() {
         Some(&"kamin.localhost".into()),
         Some(&mut factory),
     );
+    register_scheme_handler_factory(
+        Some(&"http".into()),
+        Some(&"kaminwebview.localhost".into()),
+        Some(&mut factory),
+    );
     if ok != 1 {
         println!("[cef] обработчик kamin.localhost не зарегистрирован");
     }
@@ -38,8 +47,24 @@ pub(crate) fn register() {
 /// (`gpu_mode.rs`): через этот обработчик идут ВСЕ наши страницы — и чат, и
 /// вью расширений, — поэтому одна вставка покрывает их разом, а перезагрузка
 /// вью не может её потерять.
-fn html_reply(view_id: &str) -> Option<ResourceHandler> {
-    let html = crate::ui::chat_webview::stored_html(view_id).unwrap_or_else(|| {
+fn document_html(view_id: &str, resource_type: ResourceType) -> Option<String> {
+    if resource_type == ResourceType::from(cef::sys::cef_resource_type_t::RT_MAIN_FRAME) {
+        crate::host::webview_state::begin_document(view_id);
+    }
+    crate::host::webview_documents::stored_html(view_id)
+}
+
+fn html_reply(
+    view_id: &str,
+    owner: &str,
+    incarnation: u64,
+    resource_type: ResourceType,
+) -> Option<ResourceHandler> {
+    let html = super::browsers::with_owner(view_id, owner, |current| {
+        (current == incarnation).then(|| document_html(view_id, resource_type))
+    })
+    .flatten()?
+    .unwrap_or_else(|| {
         println!("[cef] HTML вью {view_id} ещё не готов");
         String::new()
     });
@@ -48,24 +73,10 @@ fn html_reply(view_id: &str) -> Option<ResourceHandler> {
         kamin_theme::current_is_light(),
     );
     let motion = super::gpu_mode::reduced_motion_block();
-    reply("text/html", format!("{theme}{motion}{html}").into_bytes())
-}
-
-/// Ответ произвольным телом.
-///
-/// Тело ВСЕГДА непустое: на пустом потоке ответ не завершался, запросы
-/// копились и упирались в предел одновременных соединений — страница после
-/// десятка сообщений замолкала совсем.
-fn reply(mime: &str, body: Vec<u8>) -> Option<ResourceHandler> {
-    let mut handler = cef::wrapper::byte_read_handler::ByteReadHandler::new(std::sync::Arc::new(
-        std::sync::Mutex::new(cef::wrapper::byte_read_handler::ByteStream::new(body)),
-    ));
-    let stream = stream_reader_create_for_handler(Some(&mut handler))?;
-    Some(
-        cef::wrapper::stream_resource_handler::StreamResourceHandler::new_with_stream(
-            mime.to_string(),
-            stream,
-        ),
+    reply(
+        "text/html",
+        format!("<script>window.__kaminIncarnation={incarnation};</script>{theme}{motion}{html}")
+            .into_bytes(),
     )
 }
 
@@ -73,6 +84,9 @@ fn reply(mime: &str, body: Vec<u8>) -> Option<ResourceHandler> {
 fn post_body(request: &Request) -> Option<String> {
     let data = request.post_data()?;
     let count = data.element_count();
+    if count > 512 {
+        return None;
+    }
     let mut elements: Vec<Option<PostDataElement>> = vec![None; count];
     data.elements(Some(&mut elements));
     let mut out = Vec::new();
@@ -80,6 +94,9 @@ fn post_body(request: &Request) -> Option<String> {
         let size = element.bytes_count();
         if size == 0 {
             continue;
+        }
+        if size > crate::host::webview_inbound::MAX_BODY.saturating_sub(out.len()) {
+            return None;
         }
         let mut buf = vec![0u8; size];
         let got = element.bytes(size, buf.as_mut_ptr());
@@ -94,29 +111,46 @@ wrap_scheme_handler_factory! {
     impl SchemeHandlerFactory {
         fn create(
             &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
             _scheme_name: Option<&CefStringUtf16>,
             request: Option<&mut Request>,
         ) -> Option<ResourceHandler> {
             let request = request?;
             let url = CefStringUtf16::from(&request.url()).to_string();
-            // Путь без хоста; id вью — единственный сегмент (`/{view_id}`),
-            // как в `stage_html`.
-            let path = url.split_once("kamin.localhost/").map(|(_, p)| p).unwrap_or_default();
-            let path = path.split('?').next().unwrap_or_default();
-            // Всё накопленное для вью: `/__pull/{вью}`.
-            if let Some(view_id) = path.strip_prefix("__pull/") {
-                let body = super::outbox::take_all(view_id);
-                return reply("application/json", body.into_bytes());
+            let (current, owner, incarnation)=super::browsers::request_view(browser?)?;
+            let frame=frame?;
+            let (authority, rest)=url.strip_prefix("http://")?.split_once('/')?;
+            let (path,query)=rest.split_once('?').unwrap_or((rest,""));
+            if authority=="kaminwebview.localhost" {
+                let resource=path.strip_prefix("__resource/")?;
+                let (id,encoded)=resource.split_once('/')?;
+                if id!=current { return None; }
+                let (mime,bytes)=super::resources::load(&owner,&format!("/{encoded}"))?;
+                let (mime,bytes)=super::browsers::publish(&current,incarnation,|| (mime,bytes))?;
+                return reply(mime,bytes);
+            }
+            if authority!="kamin.localhost" { return None; }
+            if let Some(view_id)=path.strip_prefix("__pull/") {
+                let document=query.strip_prefix("document=")?.parse::<u64>().ok()?;
+                if view_id!=current || frame.is_main()!=1 { return None; }
+                let messages=super::documents::pull(view_id,&owner,incarnation,document)?;
+                return reply("application/json",messages.into_bytes());
             }
             match path {
+                "__handoff" => {
+                    let accepted = frame.is_main()==1 && post_body(request)
+                        .and_then(|body| serde_json::from_str(&body).ok())
+                        .is_some_and(|message| super::handoff::accept(&current, &owner, incarnation, &message));
+                    reply("text/plain", if accepted { b"ok".to_vec() } else { b"rejected".to_vec() })
+                }
                 // Сообщение страницы расширению.
                 "__ipc" => {
-                    if let Some(body) = post_body(request) {
-                        crate::ui::chat_webview::handle_inbound(body);
-                    }
-                    reply("text/plain", b"ok".to_vec())
+                    let result = if frame.is_main()==1 { post_body(request).map(|body| {
+                        let valid=serde_json::from_str::<serde_json::Value>(&body).ok().is_some_and(|v|v["__view"].as_str()==Some(current.as_str()));
+                        if valid { crate::host::webview_inbound::submit(body) } else { "rejected" }
+                    }).unwrap_or("rejected") } else { "rejected" };
+                    reply("text/plain", result.as_bytes().to_vec())
                 }
                 // Ответ страницы на probe `wveval` (только сборка с probe).
                 #[cfg(feature = "probe")]
@@ -129,8 +163,13 @@ wrap_scheme_handler_factory! {
                 // Своего значка у наших страниц нет — отдаём прозрачную точку,
                 // иначе браузер каждый раз пишет в лог «страницы нет».
                 "favicon.ico" => reply("image/gif", TRANSPARENT_DOT.to_vec()),
-                view_id => html_reply(view_id),
+                view_id if view_id==current => html_reply(view_id, &owner, incarnation, request.resource_type()),
+                _ => None,
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "scheme_tests.rs"]
+mod webview_audit_tests;

@@ -4,7 +4,7 @@ The Kamin Bridge workspace service without a browser UI: the shared BridgeHost
 (the same client engine as KaminIDE), files, shell, terminals, MCP, hooks,
 skills, plugins, user tools and the Module Federation preview proxy. An
 embedding application brings its own sign-in and its own UI; the UI talks to
-the host with [`@kaminide/bridge-browser-client`](../browser-client/README.md).
+the host with [`@kaminide/bridge-browser-client`](../packages/browser-client/README.md).
 
 The bundled container (`dist/cli.cjs`, see [README.md](README.md)) runs the
 same `dist/headless.cjs`: there is one composition, in `src/headless.ts`.
@@ -46,7 +46,7 @@ await workspace.close()                         // idempotent
 
 Declarations (`headless.d.ts`) are generated from `src/headless.ts` at build
 time. Exports: `startHeadlessWorkspace`, `bridgeTokenAuth`, `version`
-(BridgeHost version reported to the server), `SESSION_COOKIE`,
+(BridgeHost version reported to the server), `AuthUnavailable`, `SESSION_COOKIE`,
 `readSessionCookie`, `createSessionCookie`, `sessionCookieHeader`,
 `resetCredentials`, `WorkspacePreview` and the option/result types.
 
@@ -63,6 +63,11 @@ container: sign-in with the Bridge token).
 | `logout(cookie)` | `POST /auth/logout` | Forget the session; the server closes its sockets. |
 | `cookieHeader(cookie, secure)` | after login/logout | Full `Set-Cookie` value. Use `sessionCookieHeader`. |
 | `loginLocal()` | only with `autoLogin: true` | Optional loopback auto-login. Off by default. |
+
+`login`, `loginLocal` and `validate` may throw `AuthUnavailable` when they cannot
+decide now, for example while the Bridge server is silent. A request then gets
+503, and an open socket closes with 1013: the page connects again by itself and
+nobody is signed out.
 
 Cookie name is `kamin_workspace` (`SESSION_COOKIE`); values must be 43
 base64url characters (`createSessionCookie()`). The Bridge token never reaches
@@ -88,6 +93,15 @@ a browser.
 - **One instance per process.** The shared handler registries are process-wide.
 - **Node** `^22.19.0 || ^24 || ^26`, Linux in production. Agent tools run with
   the process's permissions; isolate the workspace in its own container.
+
+### Extensions
+
+Plugins, skills, agents, commands and connectors are installed on this host with
+`client.extensions` of the browser client, and lie in `.kbridge` in the home of
+its user: keep that folder on a persistent volume. The host sends them to the
+Bridge server, which gives them to every engine. A browser can also send a plugin
+or a skill as a folder or a zip; no program unpacks it here. Hooks of a plugin wait for an
+approval; its connectors start at once with the rights of this process.
 
 ### HTTP and WebSocket surface
 
@@ -148,3 +162,7 @@ Studio's first request (kamin-bridge-webclient PR #1) asked for:
    [INC-2026-0094](../runtime-issues/INC-2026-0094.md). The engine currently
    assumes one owner: one Bridge identity, one tab set and one draft state.
 6. Browser client package — **done**: `@kaminide/bridge-browser-client`.
+
+## Footprint
+
+Packed size, cold import time and the size of earlier releases: [client README, Footprint](../packages/client/README.md#footprint).

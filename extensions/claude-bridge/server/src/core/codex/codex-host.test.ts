@@ -1,52 +1,195 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_TRACE, loadTrace, threadByPrompt } from './fixtures/load'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
-import { answerServerRequest, CodexHost, CodexHostRegistry, type ThreadSink } from './codex-host'
-import { JsonRpcError, METHOD_NOT_FOUND } from './jsonrpc'
+import { CodexHost } from './codex-host'
+import type { ThreadSink } from './codex-host-contracts'
+import { CodexHostRegistry } from './codex-host-registry'
+import { METHOD_NOT_FOUND } from './jsonrpc'
 
 function sink() {
   const seen: Array<{ method: string; params: any; at: unknown }> = []
   const exits: unknown[] = []
+  const gaps: number[] = []
   const s: ThreadSink = {
     onNotification: (method, params, at) => seen.push({ method, params, at }),
     onExit: (exit) => exits.push(exit),
+    onGap: (dropped: number) => gaps.push(dropped),
   }
-  return { s, seen, exits }
+  return { s, seen, exits, gaps }
 }
 
 afterEach(() => vi.useRealTimers())
 
-describe('exclusive Codex terminal lease', () => {
-  it('waits for the app-server exit, blocks account/chat acquisition and allows restart on release', async () => {
-    const processes: FakeCodexProcess[] = []
-    const registry = new CodexHostRegistry(async () => {
-      const proc = new FakeCodexProcess()
-      processes.push(proc)
-      return new CodexHost(proc)
-    })
+describe('app-server replaced after an outside sign-in change', () => {
+  it('gives new threads a new app-server at once and closes the old one after its last thread', async () => {
+    const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
     const old = await registry.acquire('/bridge-home')
-    const resume = await registry.suspend('/bridge-home')
-    expect(old.alive).toBe(false)
-    await expect(registry.acquire('/bridge-home')).rejects.toThrow('Codex terminal')
-    await expect(registry.suspend('/bridge-home')).rejects.toThrow('already running')
-    resume()
-    expect(await registry.acquire('/bridge-home')).not.toBe(old)
+    const detach = old.attach('active', sink().s)
+    registry.replace('/bridge-home', 10)
+    const next = await registry.acquire('/bridge-home')
+    expect(next).not.toBe(old)
+    // The running chat is not interrupted.
+    expect(old.alive).toBe(true)
+    expect(old.replaced).toBe(true)
+    // Its thread is still owned: a resume on the new app-server is refused as busy.
+    expect(next.isAttached('active')).toBe(true)
+    detach()
+    expect(next.isAttached('active')).toBe(false)
+    await vi.waitFor(() => expect(old.alive).toBe(false))
+    expect(await registry.acquire('/bridge-home')).toBe(next)
     await registry.closeAll()
   })
-  it('refuses to interrupt an active thread and leaves its app-server available', async () => {
-    const host = new CodexHost(new FakeCodexProcess())
-    const registry = new CodexHostRegistry(async () => host)
-    await registry.acquire('/bridge-home')
-    const detach = host.attach('active', sink().s)
-    await expect(registry.suspend('/bridge-home')).rejects.toThrow('Exit active Codex chats')
-    expect(await registry.acquire('/bridge-home')).toBe(host)
-    expect(host.alive).toBe(true)
+  it('keeps a replaced app-server a caller got just before the replacement until it is done', async () => {
+    const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
+    const old = await registry.acquire('/bridge-home')
+    // No thread yet: the caller is between acquire and thread/start.
+    registry.replace('/bridge-home', 50)
+    await flush()
+    const detach = old.attach('late', sink().s)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(old.alive).toBe(true)
     detach()
+    await vi.waitFor(() => expect(old.alive).toBe(false))
+    await registry.closeAll()
+  })
+  it('ignores a home with no app-server yet', async () => {
+    const start = vi.fn(async () => new CodexHost(new FakeCodexProcess()))
+    const registry = new CodexHostRegistry(start)
+    registry.replace('/bridge-home')
+    const host = await registry.acquire('/bridge-home')
+    expect(await registry.acquire('/bridge-home')).toBe(host)
+    expect(start).toHaveBeenCalledOnce()
     await registry.closeAll()
   })
 })
 
 describe('CodexHost routing', () => {
+  it('owns every resume interval through attachment, failure, eviction and exit', async () => {
+    for (const retired of [false, true]) {
+      for (const outcome of ['attach', 'abort', 'evict', 'exit'] as const) {
+        const proc = new FakeCodexProcess()
+        const host = new CodexHost(proc, { maxBufferedThreads: 1, maxBufferedPerThread: 1 })
+        if (retired) host.attach('resume', sink().s)()
+        const admission = host.reserveResume('resume')
+        expect(host.isAttached('resume')).toBe(true)
+        expect(() => host.reserveResume('resume')).toThrow(/already open/)
+        expect(() => host.attach('resume', sink().s)).toThrow(/already open/)
+        for (let i = 0; i < 12; i++) {
+          proc.notify(i === 11 ? 'turn/completed' : 'item/delta', { threadId: 'resume', index: i })
+        }
+        await flush()
+        if (outcome === 'evict') {
+          proc.notify('turn/started', { threadId: 'other' })
+          await flush()
+          expect(() => admission.attach(sink().s)).toThrow(/early history.*evicted/)
+        } else if (outcome === 'abort') {
+          admission.dispose()
+          proc.notify('item/delta', { threadId: 'resume', index: 100 })
+          await flush()
+          const next = host.reserveResume('resume')
+          const result = sink()
+          next.attach(result.s)()
+          expect(result.seen).toEqual([])
+          next.dispose()
+        } else {
+          if (outcome === 'exit') proc.crash({ code: 7, signal: null })
+          const result = sink()
+          const detach = admission.attach(result.s)
+          expect(result.seen.map((f) => f.params.index)).toEqual([0, 11])
+          expect(result.gaps).toEqual([10])
+          expect(result.exits).toEqual(outcome === 'exit' ? [{ code: 7, signal: null }] : [])
+          admission.dispose() // Consumed reservations cannot detach their successor.
+          if (host.alive) expect(host.isAttached('resume')).toBe(true)
+          detach()
+        }
+        admission.dispose()
+        expect(host.isAttached('resume')).toBe(false)
+        await host.close()
+      }
+    }
+  })
+
+  it('does not resurrect detached threads after the bounded tombstones fill', async () => {
+    const proc = new FakeCodexProcess()
+    const host = new CodexHost(proc)
+    for (let i = 0; i <= 1_000; i++) host.attach(`t${i}`, sink().s)()
+    proc.notify('turn/started', { threadId: 't0', turn: { id: 'late' } })
+    await flush()
+    expect(() => host.attach('t0', sink().s)).toThrow(/early history.*evicted/)
+    expect(host.acceptsNewThreads).toBe(false)
+    await host.close()
+  })
+
+  it('retains completion and exit across random early overflows and reports every discarded frame', async () => {
+    let seed = 42
+    const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+    for (let sample = 0; sample < 30; sample++) {
+      const proc = new FakeCodexProcess()
+      const capacity = 1 + Math.floor(random() * 5)
+      const host = new CodexHost(proc, { maxBufferedPerThread: capacity })
+      const count = capacity + 5 + Math.floor(random() * 25)
+      const completionAt = capacity + Math.floor(random() * (count - capacity))
+      for (let i = 0; i < count; i++) {
+        proc.notify(
+          i === completionAt ? 'turn/completed' : 'item/delta',
+          {
+            threadId: 'early',
+            turn: { id: 'done' },
+            index: i,
+          },
+          i,
+        )
+      }
+      await flush()
+      const crashed = sample % 2 === 0
+      if (crashed) proc.crash({ code: 7, signal: null })
+      const result = sink()
+      const detach = host.attach('early', result.s)
+      expect(result.seen.filter((f) => f.method === 'turn/completed')).toHaveLength(1)
+      expect(result.gaps).toEqual([count - capacity - 1])
+      expect(result.seen).toHaveLength(capacity + 1)
+      expect(result.exits).toEqual(crashed ? [{ code: 7, signal: null }] : [])
+      detach()
+      proc.notify('item/delta', { threadId: 'early' })
+      await flush()
+      expect(result.seen).toHaveLength(capacity + 1)
+      await host.close()
+    }
+  })
+
+  it('refuses an evicted early history explicitly rather than attaching an apparently idle thread', async () => {
+    const proc = new FakeCodexProcess()
+    let first = true
+    const registry = new CodexHostRegistry(async () => {
+      const next = first ? proc : new FakeCodexProcess()
+      first = false
+      return new CodexHost(next, { maxBufferedThreads: 2 })
+    })
+    const host = await registry.acquire('/bounded')
+    const active = sink()
+    host.attach('active', active.s)
+    for (let i = 0; i < 3; i++) proc.notify('turn/completed', { threadId: `t${i}`, turn: { id: 'done' } })
+    await flush()
+    expect(() => host.attach('t0', sink().s)).toThrow(/early history.*evicted/)
+    const retained = sink()
+    host.attach('t2', retained.s)
+    expect(retained.seen[0]?.method).toBe('turn/completed')
+    // More traffic from an evicted ID must not make its history trustworthy.
+    proc.notify('item/delta', { threadId: 't0' })
+    for (let i = 3; i < 50; i++) proc.notify('turn/completed', { threadId: `t${i}`, turn: { id: 'done' } })
+    await flush()
+    expect(() => host.attach('t0', sink().s)).toThrow(/early history.*evicted/)
+    expect(() => host.attach('t49', sink().s)).toThrow(/early history.*evicted/)
+    const next = await registry.acquire('/bounded')
+    expect(next).not.toBe(host)
+    expect(host.replacedBecause).toBe('buffer-overflow')
+    expect(host.alive).toBe(true)
+    proc.notify('turn/completed', { threadId: 'active', turn: { id: 'still-running' } })
+    await flush()
+    expect(active.seen).toHaveLength(1)
+    await registry.closeAll()
+  })
+
   it('routes the interleaved recorded trace to one sink per thread', async () => {
     const proc = new FakeCodexProcess()
     const host = new CodexHost(proc)
@@ -99,7 +242,7 @@ describe('CodexHost routing', () => {
     await flush()
     expect(a.seen).toEqual([])
     const x = sink()
-    host.attach('x', x.s)
+    expect(() => host.attach('x', x.s)).toThrow(/early history.*evicted/)
     expect(x.seen).toEqual([]) // evicted by y (one buffered thread max)
     const y = sink()
     host.attach('y', y.s)
@@ -160,12 +303,6 @@ describe('CodexHost routing', () => {
     expect(proc.closeCalls).toBe(0)
     vi.advanceTimersByTime(1) // …and the grace restarts from its detach
     expect(proc.closeCalls).toBe(1)
-  })
-})
-
-describe('answerServerRequest', () => {
-  it('rejects anything it does not know', () => {
-    expect(() => answerServerRequest('currentTime/read')).toThrow(JsonRpcError)
   })
 })
 

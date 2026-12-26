@@ -9,7 +9,7 @@ import type { SessionsApi } from "./api/sessions.js"
 import type { StatusBar } from "./api/status-bar.js"
 import type { TreeViews } from "./api/tree-views.js"
 import type { Webviews } from "./api/webview.js"
-import type { ShowMessageHook } from "./api-kaminide.js"
+import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
 import type { EnvHost, StorageHost, WorkspaceHost } from "./host-services.js"
 import type { Registry } from "./registry.js"
 
@@ -22,6 +22,8 @@ export interface LoaderOptions {
   emitNotification: (n: { severity: "info" | "warning" | "error"; message: string }) => void
   /** Promise-returning equivalent for `vscode.window.show*Message`. */
   showMessage: ShowMessageHook
+  /** `kaminide.window.closeMessages` — close the toasts of an owner path. */
+  closeMessages: CloseMessagesHook
   /** `vscode.window.showInputBox` implementation. */
   showInputBox: (opts: { prompt?: string; placeHolder?: string; value?: string }) => Promise<string | undefined>
   /** `vscode.window.showQuickPick` — returns chosen item indices, null on cancel. */
@@ -34,6 +36,8 @@ export interface LoaderOptions {
   openExternal: (target: string) => Promise<boolean>
   /** `vscode.env.clipboard.readText` — read the system clipboard via the renderer. */
   readClipboard: () => Promise<string>
+  /** `kaminide.window.readClipboardFiles` — paths of the files on the system clipboard. */
+  readClipboardFiles: () => Promise<string[]>
   /** Output channel events — passthrough to renderer's Logs panel. */
   emitOutputEvent: (event: { channel: string; op: "append" | "replace" | "clear" | "dispose" | "show"; text?: string; extensionId: string }) => void
   /** `vscode.env.clipboard.writeText` — broadcast to the renderer to do the real write. */
@@ -58,4 +62,6 @@ export interface LoaderOptions {
   statusBar: StatusBar
   /** Projects + Sessions registry backing `require('kaminide')` (Phase 3). */
   sessionsApi: SessionsApi
+  /** How long a disable or uninstall waits for `deactivate()`; 5 s by default. */
+  deactivateTimeoutMs?: number | undefined
 }

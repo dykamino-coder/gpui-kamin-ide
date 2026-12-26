@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useRef } from 'preact/hooks'
-import { renderMarkdown } from '../../utils/render-markdown'
+import { GrowingMarkdown, renderMarkdown } from '../../utils/render-markdown'
 
 interface JsonlTextBlockProps {
   text: string
@@ -15,12 +15,14 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
   // (whole-block flicker would re-blur stable text on every update). Old
   // text passes through markdown unchanged so headers/bold/links stay valid.
   const prevLenRef = useRef(0)
+  const growing = useRef<GrowingMarkdown>(undefined)
   if (!isStreaming) {
     prevLenRef.current = text.length
+    growing.current = undefined
     return (
       <div
         class="block-text"
-        dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }}
+        dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { workspaceLinks: true }) }}
       />
     )
   }
@@ -49,14 +51,13 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
   const head = text.slice(0, split)
   const tail = text.slice(split)
   prevLenRef.current = text.length
+  growing.current ??= new GrowingMarkdown()
   return (
     <div class="block-text">
-      {head && (
-        <span
-          class="stream-stable"
-          dangerouslySetInnerHTML={{ __html: renderMarkdown(head) }}
-        />
-      )}
+      {head &&
+        growing.current.render(head, { workspaceLinks: true }).map((html, i) => (
+          <div key={i} dangerouslySetInnerHTML={{ __html: html }} />
+        ))}
       {tail && <StreamingTail text={tail} />}
       <span class="streaming-cursor" aria-hidden="true">▋</span>
     </div>
@@ -98,7 +99,7 @@ function StreamingTail({ text }: { text: string }): JSX.Element {
   const stableEnd = chunks.length ? Math.max(chunks[0].start, cutoff) : text.length
   return (
     <span class="stream-fresh">
-      {stableEnd > 0 && <span class="stream-token">{text.slice(0, stableEnd)}</span>}
+      {stableEnd > 0 && <span>{text.slice(0, stableEnd)}</span>}
       {chunks.map((c) => {
         const s = Math.max(c.start, stableEnd)
         if (s >= c.end) return null

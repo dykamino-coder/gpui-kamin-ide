@@ -1,279 +1,51 @@
-// Durable task owner. Serialized, bounded admission and atomic settlement happen
-// before HTTP handles / WS acknowledgements; transport loss never repeats a tool.
-import { promises as fs } from 'node:fs'
-import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+// The durable store of command tasks. Admission and settlement are persisted
+// before HTTP replies and WebSocket acknowledgements. Every operation runs
+// alone, in the order it was asked for.
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
+import { TaskBodies } from './mcp-task-bodies'
+import { TaskDelivery } from './mcp-task-delivery'
+import { TaskLedger } from './mcp-task-ledger'
+import { TaskMaintenance } from './mcp-task-maintenance'
+import { TaskMarkers } from './mcp-task-markers'
+import { commandRow, newTask, taskDeadline, taskPending, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
+import { TaskRecovery } from './mcp-task-recovery'
+import { TaskRetention } from './mcp-task-retention'
 
-// Sized for one server's ceiling of about 50 Bridge sessions. Commands run on the
-// users' machines, so a working task costs the server only its record.
-const SESSION_CEILING = 50
-export const TASK_LIMITS = {
-  activePerOwner: 8,
-  active: SESSION_CEILING * 8,
-  retained: 2048,
-  perOwner: 256,
-  // Includes worst-case reservations for 400 working results plus the old
-  // 128 MiB store on upgrade. Terminal payloads are not held in the RAM index.
-  bytes: 512 * 1024 * 1024,
-  resultBytes: 512 * 1024,
-  inputBytes: 64 * 1024,
-  ttlMs: 86_400_000,
-  executionMs: 1_800_000,
-  backgroundExecutionMs: 86_340_000, // Leave cancellation grace before the 24-hour retention expires.
-  // A foreground command that settles within this window answers inline, like
-  // native Bash's default 2-minute timeout; only longer runs stay a task.
-  foregroundGraceMs: 120_000,
-  queued: 1024,
-}
-export interface TaskRecord {
-  taskId: string
-  owner: string
-  toolName: string
-  input: Record<string, unknown>
-  status: 'working' | 'completed' | 'failed' | 'cancelled'
-  createdAt: string
-  lastUpdatedAt: string
-  ttlMs: number
-  pollIntervalMs: number
-  executionDeadlineMs?: number
-  background?: boolean
-  command?: string
-  description?: string
-  hiddenFromCommands?: boolean
-  cancelRequested?: boolean
-  delivered?: boolean
-  result?: Record<string, unknown>
-  error?: { code: number; message: string }
-}
-export function taskView(task: TaskRecord): Record<string, unknown> {
-  const {
-    owner: _owner,
-    input: _input,
-    toolName: _tool,
-    delivered: _delivered,
-    cancelRequested: _cancel,
-    executionDeadlineMs: _deadline,
-    background: _background,
-    command: _command,
-    description: _description,
-    hiddenFromCommands: _hidden,
-    ...view
-  } = task
-  return view
-}
-
-export function taskDeadline(task: TaskRecord): number {
-  return task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs
-}
-
+export { taskDeadline, taskPending, taskView, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
 export class McpTaskStore {
-  private records = new Map<string, TaskRecord>()
-  private sizes = new Map<string, number>()
-  private bytes = 0
   private tail: Promise<unknown> = Promise.resolve()
   private queued = 0
-  private loaded = false
-  private inlineOwners = new Map<string, string>()
-  /** Full records kept only in memory: a foreground command that settles
-   *  within the grace window never touches the disk. `persist` writes one when
-   *  it becomes a background task. */
-  private memory = new Map<string, TaskRecord>()
-  /** Waiters for a record leaving `working`, woken right after the record is saved. */
-  private settledWaiters = new Map<string, Set<() => void>>()
+  private ledger = new TaskLedger()
+  private markers: TaskMarkers
+  private bodies: TaskBodies
+  private retention: TaskRetention
+  private recovery: TaskRecovery
+  private delivery: TaskDelivery
   constructor(
-    private directory: string,
+    directory: string,
     private now = Date.now,
-  ) {}
-
+  ) {
+    const maintenance = new TaskMaintenance()
+    const markers = (this.markers = new TaskMarkers(directory, maintenance))
+    this.bodies = new TaskBodies(directory, now, this.ledger, markers)
+    this.retention = new TaskRetention(now, this.ledger, this.bodies)
+    this.recovery = new TaskRecovery(directory, now, this.ledger, markers, this.bodies, maintenance)
+    this.delivery = new TaskDelivery(now, this.bodies, markers)
+  }
   private run<T>(work: () => Promise<T>): Promise<T> {
     if (this.queued >= TASK_LIMITS.queued) return Promise.reject(new TaskPersistenceQueueError())
     this.queued++
     const result = this.tail.then(async () => {
-      await this.load()
-      await this.expire()
+      await this.recovery.load()
+      await this.retention.expire()
       return work()
     })
-    this.tail = result
-      .catch(() => {})
-      .finally(() => {
-        this.queued--
-      })
+    // Never keep the last caller's payload alive through the queue.
+    const release = () => {
+      this.queued--
+    }
+    this.tail = result.then(release, release)
     return result
-  }
-  private async load(): Promise<void> {
-    if (this.loaded) return
-    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
-    const files = (await fs.readdir(this.directory)).filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
-    if (files.length > TASK_LIMITS.retained) throw new Error('Task storage capacity exceeded')
-    const loaded = new Map<string, TaskRecord>()
-    const sizes = new Map<string, number>()
-    let bytes = 0
-    for (const name of files) {
-      const file = path.join(this.directory, name)
-      const size = (await fs.stat(file)).size
-      bytes += size
-      if (size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192 || bytes > TASK_LIMITS.bytes)
-        throw new Error('Task storage byte capacity exceeded')
-      const task = JSON.parse(await fs.readFile(file, 'utf8')) as TaskRecord
-      if (
-        task.taskId + '.json' !== name ||
-        typeof task.owner !== 'string' ||
-        typeof task.toolName !== 'string' ||
-        !task.input ||
-        typeof task.input !== 'object' ||
-        Array.isArray(task.input) ||
-        !Number.isFinite(Date.parse(task.createdAt)) ||
-        !Number.isFinite(task.ttlMs) ||
-        task.ttlMs <= 0 ||
-        task.ttlMs > TASK_LIMITS.ttlMs ||
-        (task.executionDeadlineMs !== undefined &&
-          (!Number.isFinite(task.executionDeadlineMs) ||
-            task.executionDeadlineMs > Date.parse(task.createdAt) + task.ttlMs ||
-            task.executionDeadlineMs < Date.parse(task.createdAt))) ||
-        !['working', 'completed', 'failed', 'cancelled'].includes(task.status)
-      )
-        throw new Error('Invalid task record')
-      loaded.set(task.taskId, this.metadata(task))
-      sizes.set(task.taskId, size)
-    }
-    this.records = loaded
-    this.sizes = sizes
-    this.bytes = bytes
-    this.loaded = true
-  }
-  private async expire(): Promise<void> {
-    for (const [id, task] of this.records) {
-      if (this.now() < Date.parse(task.createdAt) + task.ttlMs) continue
-      await this.remove(id)
-    }
-  }
-  private async remove(id: string): Promise<void> {
-    if (!this.memory.delete(id))
-      await fs.unlink(path.join(this.directory, `${id}.json`)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error
-      })
-    this.records.delete(id)
-    this.bytes -= this.sizes.get(id) ?? 0
-    this.sizes.delete(id)
-    this.wake(id)
-  }
-  private metadata(task: TaskRecord): TaskRecord {
-    const { result, ...metadata } = task
-    return {
-      ...metadata,
-      ...(result ? { result: { isError: result.isError, exitCode: result.exitCode } } : {}),
-    }
-  }
-  private async read(task: TaskRecord): Promise<TaskRecord> {
-    const held = this.memory.get(task.taskId)
-    if (held) return structuredClone(held)
-    if (task.status !== 'completed' || !task.result) return structuredClone(task)
-    return JSON.parse(await fs.readFile(path.join(this.directory, `${task.taskId}.json`), 'utf8')) as TaskRecord
-  }
-  private cost(task: TaskRecord, size: number): number {
-    // Input is released on settlement, but the full original command is retained.
-    const maximumRecord = TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192
-    return task.status === 'working' ? Math.max(size, maximumRecord) : size
-  }
-  private accountedBytes(): number {
-    let bytes = 0
-    for (const [id, task] of this.records) bytes += this.cost(task, this.sizes.get(id)!)
-    return bytes
-  }
-  private checkActive(owner: string): void {
-    const working = [...this.records.values()].filter((task) => task.status === 'working')
-    const inlines = [...this.inlineOwners.values()]
-    if (working.length + inlines.length >= TASK_LIMITS.active) throw new TaskAdmissionError('active_global')
-    if (
-      working.filter((task) => task.owner === owner).length + inlines.filter((id) => id === owner).length >=
-      TASK_LIMITS.activePerOwner
-    )
-      throw new TaskAdmissionError('active_owner')
-  }
-  // Ordinary SSE calls cannot bypass working limits when durable retention is full.
-  // Their leases are process-local, just like the existing ordinary request path.
-  acquireInline(owner: string): Promise<() => void> {
-    return this.run(async () => {
-      this.checkActive(owner)
-      const id = randomUUID()
-      this.inlineOwners.set(id, owner)
-      return () => {
-        this.inlineOwners.delete(id)
-      }
-    })
-  }
-  /** Byte size of `task`, checked against the retained-bytes limit. */
-  private admit(task: TaskRecord, text: string): number {
-    const size = Buffer.byteLength(text)
-    const previous = this.records.get(task.taskId)
-    const previousCost = previous ? this.cost(previous, this.sizes.get(task.taskId)!) : 0
-    if (this.accountedBytes() - previousCost + this.cost(task, size) > TASK_LIMITS.bytes)
-      throw new TaskAdmissionError('retained_bytes')
-    return size
-  }
-  private index(task: TaskRecord, size: number): void {
-    this.records.set(task.taskId, this.metadata(task))
-    this.bytes += size - (this.sizes.get(task.taskId) ?? 0)
-    this.sizes.set(task.taskId, size)
-    if (task.status !== 'working') this.wake(task.taskId)
-  }
-  /** Keeps a record that is not on disk in memory; any other goes to disk. */
-  private async store(task: TaskRecord): Promise<void> {
-    if (this.memory.has(task.taskId)) this.hold(task)
-    else await this.save(task)
-  }
-  private hold(task: TaskRecord): void {
-    const size = this.admit(task, JSON.stringify(task))
-    this.memory.set(task.taskId, task)
-    this.index(task, size)
-  }
-  private async save(task: TaskRecord): Promise<void> {
-    const text = JSON.stringify(task)
-    const size = this.admit(task, text)
-    const file = path.join(this.directory, `${task.taskId}.json`)
-    const temporary = file + '.tmp'
-    try {
-      const handle = await fs.open(temporary, 'w', 0o600)
-      try {
-        await handle.writeFile(text)
-        await handle.sync()
-      } finally {
-        await handle.close()
-      }
-      await fs.rename(temporary, file)
-      // POSIX rename durability needs the directory entry flushed as well.
-      if (process.platform !== 'win32') {
-        const dir = await fs.open(this.directory, 'r')
-        try {
-          await dir.sync()
-        } finally {
-          await dir.close()
-        }
-      }
-    } finally {
-      await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error
-      })
-    }
-    this.index(task, size)
-  }
-  private wake(id: string): void {
-    const waiters = this.settledWaiters.get(id)
-    if (!waiters) return
-    this.settledWaiters.delete(id)
-    for (const wake of waiters) wake()
-  }
-  /** Calls `wake` once when the task is saved in a terminal state; returns the
-   *  unsubscribe. Callers re-read the record afterwards, so a spurious wake is safe. */
-  onSettled(id: string, wake: () => void): () => void {
-    let waiters = this.settledWaiters.get(id)
-    if (!waiters) this.settledWaiters.set(id, (waiters = new Set()))
-    waiters.add(wake)
-    return () => {
-      waiters!.delete(wake)
-      if (waiters!.size === 0 && this.settledWaiters.get(id) === waiters) this.settledWaiters.delete(id)
-    }
   }
   /** Admits a task. A non-durable one lives in memory until `persist`; a
    *  server restart forgets it, as it forgets an ordinary inline call. */
@@ -286,51 +58,34 @@ export class McpTaskStore {
     return this.run(async () => {
       const inputBytes = Buffer.byteLength(JSON.stringify(input))
       if (inputBytes > TASK_LIMITS.inputBytes) throw new TaskAdmissionError('input_bytes')
-      this.checkActive(owner)
-      const all = [...this.records.values()]
-      if (all.length >= TASK_LIMITS.retained) throw new TaskAdmissionError('retained_global')
-      if (all.filter((task) => task.owner === owner).length >= TASK_LIMITS.perOwner)
-        throw new TaskAdmissionError('retained_owner')
-      const timestamp = new Date(this.now()).toISOString()
-      const task: TaskRecord = {
-        taskId: randomUUID(),
-        owner,
-        toolName,
-        input,
-        status: 'working',
-        createdAt: timestamp,
-        lastUpdatedAt: timestamp,
-        ttlMs: TASK_LIMITS.ttlMs,
-        pollIntervalMs: 2000,
-        background: input.run_in_background === true,
-        command: typeof input.command === 'string' ? input.command.slice(0, 512) : toolName,
-        description: typeof input.description === 'string' ? input.description.slice(0, 1024) : undefined,
-        executionDeadlineMs:
-          this.now() + (input.run_in_background === true ? TASK_LIMITS.backgroundExecutionMs : TASK_LIMITS.executionMs),
-      }
-      if (options.durable === false) this.hold(task)
-      else await this.save(task)
+      this.ledger.checkActive(owner, this.recovery.heldBy(owner))
+      const task = newTask(owner, toolName, input, this.now())
+      await this.retention.makeRoom(task)
+      if (options.durable === false) this.bodies.hold(task)
+      else await this.bodies.save(task)
       return structuredClone(task)
+    })
+  }
+  // Ordinary SSE calls cannot bypass working limits when durable retention is full.
+  // Their leases are process-local, just like the existing ordinary request path.
+  acquireInline(owner: string): Promise<() => void> {
+    return this.run(async () => {
+      this.ledger.checkActive(owner, this.recovery.heldBy(owner))
+      return this.ledger.holdInline(owner)
     })
   }
   /** Writes an in-memory task to disk after applying `change`, so it survives a
    *  server restart from then on. A task already on disk is just updated. */
   persist(owner: string, id: string, change: (task: TaskRecord) => void): Promise<TaskRecord | undefined> {
     return this.run(async () => {
-      const held = this.memory.get(id)
-      if (!held || held.owner !== owner) return this.change(owner, id, change)
+      const held = this.bodies.held(id)
+      if (!held || held.owner !== owner) return this.bodies.change(owner, id, change)
       const task = structuredClone(held)
       if (task.status === 'working') {
         change(task)
         task.lastUpdatedAt = new Date(this.now()).toISOString()
       }
-      this.memory.delete(id)
-      try {
-        await this.save(task)
-      } catch (error) {
-        this.memory.set(id, held)
-        throw error
-      }
+      await this.bodies.moveToDisk(held, task)
       return structuredClone(task)
     })
   }
@@ -338,107 +93,109 @@ export class McpTaskStore {
    *  inline; its metadata stays listed until the record expires. */
   release(owner: string, id: string): Promise<void> {
     return this.run(async () => {
-      const held = this.memory.get(id)
-      if (held?.owner === owner && held.status !== 'working') this.memory.set(id, this.metadata(held))
+      const held = this.bodies.held(id)
+      if (held?.owner === owner && held.status !== 'working') this.bodies.dropResult(held)
     })
   }
   /** Whether the task's record is on disk (false for an in-memory or unknown task). */
   isDurable(id: string): boolean {
-    return this.records.has(id) && !this.memory.has(id)
+    return this.ledger.records.has(id) && !this.bodies.held(id)
+  }
+  onSettled(id: string, wake: () => void): () => void {
+    return this.ledger.onSettled(id, wake)
+  }
+  update(owner: string, id: string, change: (task: TaskRecord) => void | false): Promise<TaskRecord | undefined> {
+    return this.run(() => this.bodies.change(owner, id, change))
+  }
+  private async readOwned(owner: string, id: string): Promise<TaskRecord | undefined> {
+    const task = await this.bodies.current(owner, id)
+    return task?.owner === owner ? this.bodies.read(task) : undefined
   }
   get(owner: string, id: string): Promise<TaskRecord | undefined> {
+    return this.run(() => this.readOwned(owner, id))
+  }
+  // A completion between two independent reads would be sent before the new
+  // stream exists. Install it in the same queue slot as the initial snapshot.
+  subscribe<T>(owner: string, ids: readonly string[], open: (tasks: TaskRecord[]) => T): Promise<T> {
     return this.run(async () => {
-      const task = this.records.get(id)
-      return task?.owner === owner ? this.read(task) : undefined
+      const tasks: TaskRecord[] = []
+      for (const id of new Set(ids)) {
+        const task = await this.readOwned(owner, id)
+        if (task) tasks.push(task)
+      }
+      return open(tasks)
+    })
+  }
+  // A permission check must never load a completed result from disk. The
+  // second check only needs liveness, even for a multi-megabyte command.
+  permissionSnapshot(owner: string, id: string, includeInput: boolean) {
+    return this.run(async () => {
+      const task = await this.bodies.current(owner, id)
+      if (
+        task?.owner !== owner ||
+        task.status !== 'working' ||
+        !task.delivered ||
+        task.cancelRequested ||
+        !(this.now() < taskDeadline(task, this.now()))
+      )
+        return
+      return { toolName: task.toolName, input: includeInput ? structuredClone(task.input) : undefined }
     })
   }
   hasWorkingOwner(owner: string): boolean {
-    return [...this.records.values()].some(
-      (task) => task.owner === owner && task.status === 'working' && this.now() < taskDeadline(task) + 60_000,
-    )
+    return this.ledger.isActive(owner)
+  }
+  workingIds(owner: string, ids: readonly string[]): Promise<Set<string>> {
+    return this.run(async () => {
+      const active = new Set<string>()
+      for (const id of ids) {
+        const task = this.ledger.records.get(id)
+        if (task?.owner === owner && taskPending(task)) active.add(id)
+      }
+      return active
+    })
   }
   working(): Promise<TaskRecord[]> {
     return this.run(async () =>
-      [...this.records.values()].filter((task) => task.status === 'working').map((task) => structuredClone(task)),
+      [...this.ledger.records.values()].filter(taskPending).map((task) => structuredClone(task)),
     )
   }
   // Project metadata without copying retained result bodies on every UI poll.
-  commands(owner: string): Promise<TaskRecord[]> {
-    return this.run(async () =>
-      [...this.records.values()]
-        .filter((task) => task.owner === owner && !task.hiddenFromCommands)
-        .map(({ result, ...task }) => ({
-          ...structuredClone(task),
-          result: result ? { isError: result.isError, exitCode: result.exitCode } : undefined,
-        })),
-    )
+  commands(owner: string) {
+    return this.run(async () => {
+      const rows: ReturnType<typeof commandRow>[] = []
+      for (const id of this.ledger.owned(owner)) {
+        const task = this.ledger.records.get(id)
+        if (task?.owner === owner && !task.hiddenFromCommands) rows.push(commandRow(task))
+      }
+      return rows
+    })
   }
   clearCommands(owner: string): Promise<void> {
     return this.run(async () => {
-      for (const task of this.records.values()) {
-        if (task.owner !== owner || task.status === 'working' || task.hiddenFromCommands) continue
-        await this.store({
-          ...(await this.read(task)),
-          hiddenFromCommands: true,
-        })
+      for (const task of this.ledger.records.values()) {
+        if (task.owner !== owner || taskPending(task) || task.hiddenFromCommands) continue
+        await this.bodies.store({ ...(await this.bodies.read(task)), hiddenFromCommands: true })
       }
     })
   }
-  update(owner: string, id: string, change: (task: TaskRecord) => void): Promise<TaskRecord | undefined> {
-    return this.run(() => this.change(owner, id, change))
+  offer(owner: string, id: string, executorId: string, send: (task: TaskRecord) => void): Promise<void> {
+    return this.run(() => this.delivery.offer(owner, id, executorId, send))
   }
-  private async change(owner: string, id: string, change: (task: TaskRecord) => void): Promise<TaskRecord | undefined> {
-    const previous = this.records.get(id)
-    if (!previous || previous.owner !== owner) return undefined
-    if (previous.status !== 'working') return this.read(previous)
-    const task = structuredClone(this.memory.get(id) ?? previous)
-    change(task)
-    // Every terminal path releases input, including execution deadlines.
-    if (task.status !== 'working' && typeof previous.input.command === 'string') task.command = previous.input.command
-    task.lastUpdatedAt = new Date(this.now()).toISOString()
-    await this.store(task)
-    return structuredClone(task)
+  offerLegacy(owner: string, id: string, send: (task: TaskRecord) => boolean): Promise<void> {
+    return this.run(() => this.delivery.offerLegacy(owner, id, send))
   }
-  settle(owner: string, id: string, result: unknown, denied?: string): Promise<TaskRecord | undefined> {
-    return this.update(owner, id, (task) => {
-      if (task.cancelRequested) {
-        task.status = 'cancelled'
-        task.input = {}
-        return
-      }
-      if (denied) {
-        task.status = 'failed'
-        task.error = { code: -32000, message: denied.slice(0, 1024) }
-        task.input = {}
-        return
-      }
-      let normalized =
-        result &&
-        typeof result === 'object' &&
-        !Array.isArray(result) &&
-        Array.isArray((result as Record<string, unknown>).content)
-          ? (result as Record<string, unknown>)
-          : {
-              content: [
-                {
-                  type: 'text',
-                  text: typeof result === 'string' ? result : (JSON.stringify(result) ?? ''),
-                },
-              ],
-            }
-      if (Buffer.byteLength(JSON.stringify(normalized)) > TASK_LIMITS.resultBytes)
-        normalized = {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: 'Tool result exceeded task storage limit; narrow the command output.',
-            },
-          ],
-        }
-      task.status = 'completed'
-      task.result = { ...normalized, resultType: 'complete' }
-      task.input = {}
-    })
+  settle(...outcome: Parameters<TaskDelivery['settle']>): Promise<TaskRecord | undefined> {
+    return this.run(() => this.delivery.settle(...outcome))
+  }
+  /** Called by the HTTP consumer boundary, never by response enqueueing. */
+  issue(owner: string, id: string, releaseResult = false): Promise<void> {
+    return this.run(() => this.delivery.issue(owner, id, releaseResult))
+  }
+  acknowledgeOutcome(owner: string, id: string, executorId: string): Promise<boolean> {
+    return this.run(() => this.delivery.acknowledgeOutcome(owner, id, executorId))
+  }
+  acknowledgesRetired(owner: string, id: string, executorId: string): Promise<boolean> {
+    return this.run(() => this.markers.hasReceipt(owner, id, executorId))
   }
 }

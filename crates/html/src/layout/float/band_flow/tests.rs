@@ -13,7 +13,7 @@ mod sizing;
 mod text_context;
 
 fn block_cx() -> crate::layout::cx::LayoutCx {
-    let mut cx = crate::layout::cx::LayoutCx::default();
+    let mut cx = crate::document::bound_cx();
     cx.constraints.set_avail_w(Some(100.));
     cx
 }
@@ -44,6 +44,7 @@ fn kid(kind: Kind, builds: Rc<Cell<usize>>, bounds: Rc<Cell<Option<Bounds<Pixels
         lead: None,
         lead_base: None,
         margin_offset: 0.,
+        cull: false,
         start_open: true,
         shape: None,
         rtl: false,

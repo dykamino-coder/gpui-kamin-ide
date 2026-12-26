@@ -4,16 +4,19 @@ import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
+import { SourceLeftNotice } from '../sources/SourceLeftNotice'
 import { ConnectButton } from './ConnectButton'
 import { ExportTranscriptsButton } from './ExportTranscriptsButton'
 import { WhisperSettings } from './WhisperSettings'
 import { Switch } from '../../ui/Switch'
-import { Button } from '../../ui/Button'
+import { BasePromptEditor } from './BasePromptEditor'
 import { hasToken } from '../../../signals/ui'
-import { setConfigAndHandleTokenChange } from '../../../lib/tabs-persist'
+import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { serverFetch } from '../../../lib/server-fetch'
 import { isBrowserHost } from '../../../lib/webview-api'
 import styles from './SettingsPanel.module.css'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 export function SettingsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -30,25 +33,28 @@ export function SettingsPanel(): JSX.Element {
   const [streamingShowThinking, setStreamingShowThinking] = useState(true)
   const [streamingLoading, setStreamingLoading] = useState(false)
   const [streamingSaveBusy, setStreamingSaveBusy] = useState(false)
-  const [basePrompt, setBasePrompt] = useState('')
-  const [basePromptSaved, setBasePromptSaved] = useState(false)
-
+  const [configuredToken, setConfiguredToken] = useState<string | null>(null)
   // Don't auto-save while the initial getConfig is still populating the form.
   const hydrated = useRef(false)
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    bridge.getConfig().then((config) => {
+    let active = true
+    hydrated.current = false
+    setLoadFailed(null)
+    ownErrors(bridge).getConfig().then((config) => {
+      if (!active) return
       setServerUrl(config.serverUrl || 'ws://localhost:3456')
       setToken(config.token || '')
+      setConfiguredToken(config.token || '')
       setWhisperUrl(config.whisperUrl || '')
       setWhisperModel(config.whisperModel || '')
       setWhisperToken(config.whisperToken || '')
       hydrated.current = true
-    }).catch(() => { hydrated.current = true })
-    // Standing instructions live outside `config` (keyed by token, so a token
-    // switch can't carry one workspace's prompt into another).
-    bridge.getBasePrompt().then(setBasePrompt).catch(() => { /* none yet */ })
-  }, [bridge])
+    }).catch((error) => { if (active) setLoadFailed(errorText(error)) })
+    return () => { active = false }
+  }, [bridge, retry])
 
   // Persist field edits as they happen (debounced). The panel has no Save
   // button, and the old unmount-only cleanup NEVER ran here: each customize
@@ -65,26 +71,23 @@ export function SettingsPanel(): JSX.Element {
         whisperUrl: whisperUrl || undefined,
         whisperModel: whisperModel || undefined,
         whisperToken: whisperToken || undefined,
-      }).catch(() => {
+      }).then(() => setConfiguredToken(tok)).catch((error) => {
         // A delayed save can finish its config read after browser disconnect.
         // Do not replay the mutation; make its unconfirmed outcome visible.
-        showToast({ type: 'error', title: 'Settings', message: 'Settings could not be confirmed. Check the connection and try again.' })
+        showToast({ type: 'error', title: 'Settings', message: `Settings could not be confirmed: ${errorText(error)}` })
       })
       if (!tok) hasToken.value = false
     }, 600)
     return () => clearTimeout(timer)
   }, [token, serverUrl, whisperUrl, whisperModel, whisperToken])
 
-  // Resolve token → name by querying the server's dashboard API. Cheap
-  // lookup (one HTTP GET) and gives the user confirmation that the
-  // currently-saved token actually corresponds to a known account without
-  // having to click "Test Connect".
+  // Resolve token → name by querying the server's dashboard API: the user
+  // sees that the saved token belongs to a known account.
   // RETRY, don't fire-and-forget. This runs on mount, so it can race the
   // ext-host that actually performs the fetch (serverFetch → `bridge:server-fetch`
-  // invoke). A lost/early invoke NEVER settles — `inv()` has no timeout — so the
-  // old single-shot `.catch(() => {})` left `tokenIdResolved` null FOREVER (the
-  // deps below never change again), which silently hides the whole streaming
-  // section behind its "connect with a valid token" placeholder. Meanwhile "Test
+  // invoke). A lost/early invoke settles only at its deadline, minutes later, so a
+  // single try left `tokenIdResolved` null (the deps below never change again) and
+  // hid the streaming section behind its "connect with a valid token" placeholder. Meanwhile "Test
   // Connect" resolves the SAME endpoint fine because it runs on a click, long
   // after everything is up — the exact "badge says Connected but the checkboxes
   // are gone" report. So: bound each attempt with a timeout and retry a few times.
@@ -101,7 +104,7 @@ export function SettingsPanel(): JSX.Element {
           serverFetch(bridge, httpUrl, '/api/dashboard/tokens/resolve', {
             method: 'POST', body: JSON.stringify({ token }),
           }).catch(() => null),
-          sleep(4000).then(() => null), // the invoke may never settle — bound it
+          sleep(4000).then(() => null),
         ])
         if (cancelled) return
         if (res?.ok) {
@@ -151,21 +154,24 @@ export function SettingsPanel(): JSX.Element {
     const httpUrl = serverUrl.replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
     setStreamingSaveBusy(true)
     try {
-      const response = await serverFetch(bridge, httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`, {
+      const response = await serverFetch(ownErrors(bridge), httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`, {
         method: 'PUT',
         body: JSON.stringify(next),
       })
       if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`)
-    } catch {
+    } catch (error) {
       revert()
-      showToast({ type: 'error', title: 'Setting not saved', message: 'Could not reach the server — reverted.' })
+      showToast({ type: 'error', title: 'Setting not saved', message: `It is back as it was: ${errorText(error)}` })
     } finally { setStreamingSaveBusy(false) }
   }
 
+  if (loadFailed) return <div class={styles.panel}><PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} /></div>
+  if (configuredToken === null) return <div class={styles.panel} role="status">Loading settings…</div>
   return (
     <div class={styles.panel}>
+      <SourceLeftNotice />
       <SettingsSection title="Connection">
-        {browserHost && <p style="font-size:12px;color:var(--text-muted)">The workspace host manages this connection. Agent processes and project files live in the Linux container. Start sessions from the session sidebar.</p>}
+        {browserHost && <p style="font-size:var(--fs-xs);color:var(--text-muted)">The workspace host manages this connection. Agent processes and project files live in the Linux container. Start sessions from the session sidebar.</p>}
         <SettingsInput
           label="Server URL"
           type="text"
@@ -208,46 +214,27 @@ export function SettingsPanel(): JSX.Element {
           conversation settings. */}
 
       <SettingsSection title="Base Prompt">
-        <div style="font-size:12px;color:var(--text-muted);padding:0 0 8px">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:0 0 8px">
           {browserHost
             ? "Standing instructions for new sessions in this workspace container. They are added to Bridge's prompt; your project's CLAUDE.md still applies. Takes effect on the next session."
             : "Standing instructions sent with every session on this token. They are added to Bridge's own prompt about files on your machine; your project's CLAUDE.md still applies. Takes effect on the next session."}
         </div>
-        <textarea
-          value={basePrompt}
-          placeholder="e.g. Always answer in Russian. Prefer podman over docker."
-          rows={6}
-          onInput={(e) => { setBasePrompt((e.target as HTMLTextAreaElement).value); setBasePromptSaved(false) }}
-          style="width:100%;box-sizing:border-box;background:var(--bg-mantle);color:var(--text-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:8px 10px;font-family:var(--font-mono);font-size:12px;resize:vertical"
-        />
-        <div style="display:flex;align-items:center;gap:10px;padding-top:8px">
-          <Button
-            onClick={() => {
-              void bridge.setBasePrompt(basePrompt).then(() => {
-                setBasePromptSaved(true)
-                showToast({ type: 'success', title: 'Base prompt saved', message: 'Applies to the next session.' })
-              }).catch(() => showToast({ type: 'error', title: 'Base prompt not saved', message: 'Check the connection and try again.' }))
-            }}
-          >
-            Save
-          </Button>
-          {basePromptSaved && <span style="font-size:12px;color:var(--accent-green)">Saved</span>}
-        </div>
+        {configuredToken === token.trim() ? <BasePromptEditor /> : <span role="status">Waiting for connection settings…</span>}
       </SettingsSection>
 
       <SettingsSection title="Session Logs">
-        <div style="font-size:12px;color:var(--text-muted);padding:0 0 8px">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:0 0 8px">
           {browserHost ? 'Download conversation transcripts for this token through your browser. Your browser may ask permission to download multiple files — one ' : 'Download every conversation transcript tied to this token into a folder you choose — one '}
           <code style="color:var(--text-secondary)">&lt;id&gt;.jsonl</code> per session.
         </div>
         {token.trim()
           ? <ExportTranscriptsButton />
-          : <div style="font-size:12px;color:var(--text-muted)">Enter a token above to export its logs.</div>}
+          : <div style="font-size:var(--fs-xs);color:var(--text-muted)">Enter a token above to export its logs.</div>}
       </SettingsSection>
 
       <SettingsSection title="Live Response Streaming">
         {!tokenIdResolved && (
-          <div style="font-size:12px;color:var(--text-muted);padding:6px 0">
+          <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:6px 0">
             Streaming preferences are per-user. Connect with a valid token to configure.
           </div>
         )}
@@ -268,7 +255,7 @@ export function SettingsPanel(): JSX.Element {
               }
             />
             {streamingEnabled && (
-              <div style="margin-left:24px;border-left:2px solid var(--bg-surface);padding-left:14px;margin-top:6px">
+              <div style="margin-left:38px;margin-top:6px">
                 <Switch
                   checked={streamingShowThinking}
                   disabled={streamingLoading || streamingSaveBusy}
@@ -291,7 +278,7 @@ export function SettingsPanel(): JSX.Element {
                 />
               </div>
             )}
-            <div style="margin-top:10px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);font-size:11px;color:var(--text-muted);line-height:1.5">
+            <div style="margin-top:10px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--text-muted);line-height:1.5">
               <i class="fas fa-shield" style="margin-right:6px;color:var(--accent-primary)" />
               {browserHost ? 'Streaming runs in the workspace container and continues when this browser page closes. Changes apply to new sessions.' : <>The proxy listens on <code style="color:var(--text-secondary)">127.0.0.1</code>. CA cert is stored at <code style="color:var(--text-secondary)">~/.claude/open-claude-bridge/proxy-ca.pem</code> and trusted only by Bridge-spawned CLI processes (via <code>NODE_EXTRA_CA_CERTS</code>) — your system trust store is not modified. Settings apply to new sessions on next start.</>}
             </div>

@@ -13,8 +13,41 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-.card.resolved {
-  opacity: 0.5;
+.input {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--bg-mantle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.input pre {
+  margin: 0;
+  font: var(--fs-code)/1.45 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 3px 0 6px;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  text-decoration: underline;
+}
+
+.toggle[aria-expanded="true"] + pre {
+  max-height: min(34vh, 360px);
 }
 
 .allowAlways {

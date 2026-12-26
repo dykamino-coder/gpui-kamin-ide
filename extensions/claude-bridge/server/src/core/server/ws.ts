@@ -7,39 +7,35 @@ import { commandSnapshot, commandOutput, stopCommand } from '../pty/commands'
 import { eventBus } from '../events/bus'
 import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
-import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
 import { warnLog } from '../logging'
+import { encodeDashboardFrame, readDashboardClientFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { WIRE } from '@kamin/bridge-contracts/wire-versions'
+import { feedWireRefused } from './feed-wire'
+import { sendFeed } from './feed-writes'
+import { SERVER_CLOSING, SERVICE_RESTART_CLOSE_CODE, serverClosing, setServerClosing } from './closing'
+import {
+  CommandFeed,
+  DashboardFanout,
+  buildDashboardInit,
+  handleCommandMessage,
+  stampDashboardEvent,
+  type CommandMessage,
+} from './dashboard-feed'
+
+const allowedCommands = async (token?: string): Promise<boolean> =>
+  !isDashboardAuthEnabled() || (!!token && !!(await validateDashboardSession(token)))
+
+// One command-snapshot pass per second for all subscribed dashboard tabs.
+const commandFeed = new CommandFeed({
+  sessions: getAllSessions,
+  snapshot: commandSnapshot,
+  allowed: allowedCommands,
+})
 
 // Server boot timestamp — populated once on module load. Surfaced to the
 // dashboard as `stats.startedAt` so the Server status card can show
 // Started + live Uptime.
 const SERVER_STARTED_AT = new Date().toISOString()
-
-// Cache latest health check result so new WS connections get it immediately
-let lastHealth: unknown = null
-let lastHealthAt: number | null = null
-let lastAccount: unknown = null
-let lastAccountAt: number | null = null
-let lastUsage: unknown = null
-eventBus.on('health:updated', (event) => {
-  lastHealth = event.data
-  lastHealthAt = Date.now()
-  // Also cache account data from health updates
-  const h = event.data as { account?: unknown }
-  if (h?.account) {
-    lastAccount = h.account
-    lastAccountAt = Date.now()
-  }
-})
-
-eventBus.on('account:updated', (event) => {
-  lastAccount = event.data
-  lastAccountAt = Date.now()
-})
-
-eventBus.on('usage:updated', (event) => {
-  lastUsage = event.data
-})
 
 // ---------------------------------------------------------------------------
 // WebSocket route registry — multiple WSS on a single HTTP server
@@ -63,6 +59,7 @@ export function registerWsRoute(path: string, wss: WebSocketServer): void {
  */
 export function installUpgradeHandler(server: HttpServer): void {
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (serverClosing()) return void socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
     const pathname = request.url?.split('?')[0]
     for (const route of wsRoutes) {
       if (pathname === route.path) {
@@ -77,13 +74,21 @@ export function installUpgradeHandler(server: HttpServer): void {
   })
 }
 
+/** The shutdown begins: no new client, and none that holds no running session (a
+ *  sleeping chat, one still starting). The others hear how their session ends. */
+export function stopAcceptingClients(): void {
+  setServerClosing()
+  const kept = new Set<unknown>(getAllSessions().map((session) => session.ws))
+  for (const { path, wss } of wsRoutes)
+    if (path === '/ws/session')
+      for (const ws of wss.clients) if (!kept.has(ws)) ws.close(SERVICE_RESTART_CLOSE_CODE, SERVER_CLOSING)
+}
+
 /**
  * Attach WebSocket server for dashboard real-time updates.
  * Path: /ws/dashboard
  *
  * Events are forwarded via eventBus.setBroadcast (single JSON.stringify per event).
- * `stats:updated` is throttled to max 2 sends/sec to avoid flooding WS with
- * 50-100KB payloads on every recordX call.
  */
 export function attachWebSocket(_server: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true })
@@ -91,132 +96,89 @@ export function attachWebSocket(_server: HttpServer): void {
   // Register route
   registerWsRoute('/ws/dashboard', wss)
 
-  wss.on('connection', (ws: WS) => {
-    // The Active PTY Sessions counters are the sessions' live counters, the
-    // same the polled REST list returns (dashboard/pty-session-counters.ts).
-    // The persisted-context lookup is async, so the init send waits for it.
-    const allSessions = getAllSessions()
-    void (async () => {
-      try {
-        const persisted = await persistedContextTokens(allSessions)
+  // A tab whose send buffer is this far behind stops receiving events (a
+  // stalled socket would otherwise grow without bound) and gets a new snapshot
+  // once it caught up, instead of silently staying stale.
+  const MAX_DASH_BUFFERED = 16 * 1024 * 1024
+  const resyncs = new WeakMap<object, () => Promise<void>>()
+  const fanout = new DashboardFanout({
+    maxBuffered: MAX_DASH_BUFFERED,
+    resync: (client) => void resyncs.get(client)?.(),
+    lagged: (_client, bufferedAmount) =>
+      warnLog('dashboard ws: a tab fell behind; it gets a new snapshot once it caught up', { bufferedAmount }),
+  })
 
-        const initData = {
-          stats: {
-            startedAt: SERVER_STARTED_AT,
-          },
-          health: lastHealth,
-          healthCheckedAt: lastHealthAt,
-          account: lastAccount,
-          accountCheckedAt: lastAccountAt,
-          usage: lastUsage,
-          terminalSessions: getTerminalSessionCount(),
-          ptySessions: allSessions.map((s) => {
-            return {
-              id: s.id,
-              userName: s.userName,
-              tokenId: s.tokenId,
-              engine: s.engine ?? 'claude',
-              cwd: s.cwd,
-              state: s.state,
-              createdAt: s.createdAt.toISOString(),
-              lastActivityAt: s.lastActivityAt.toISOString(),
-              mcpCallCount: s.mcpCallCount,
-              inputCount: s.inputCount,
-              mcpInitialized: s.mcpInitialized,
-              mcpLastError: s.mcpLastError,
-              sessionTitle: s.sessionTitle ?? null,
-              cliConversationId: s.cliConversationId ?? null,
-              ...ptySessionCounters(s, persisted),
-              model: s.model ?? null,
-            }
-          }),
-        }
-        if (ws.readyState === WS.OPEN) {
-          ws.send(JSON.stringify({ type: 'init', data: initData, timestamp: Date.now() }))
-        }
+  wss.on('connection', (ws: WS) => {
+    // The snapshot's session list is read at the revision it is sent with
+    // (dashboard-feed.ts): events broadcast while it was built are in it, and
+    // the client applies only the ones after it.
+    let sendingInit = false
+    const sendInit = async (): Promise<void> => {
+      if (sendingInit) return
+      sendingInit = true
+      try {
+        await buildDashboardInit({ sessions: getAllSessions }, ({ seq, data }) => {
+          const initData = {
+            stats: {
+              startedAt: SERVER_STARTED_AT,
+            },
+            terminalSessions: getTerminalSessionCount(),
+            ptySessions: data.ptySessions,
+          }
+          if (ws.readyState === WS.OPEN) {
+            sendFeed(
+              ws,
+              encodeDashboardFrame({ type: 'init', seq, data: initData, timestamp: Date.now(), wire: WIRE.dashboard }),
+            )
+          }
+        })
       } catch (err) {
         // Best effort: the client survives without the init payload.
         warnLog('dashboard ws: init payload failed', { error: String(err) })
-      }
-    })()
-
-    let commandToken: string | undefined
-    let subscribed = false
-    let sendingCommands = false
-    const allowed = async (token?: string): Promise<boolean> =>
-      !isDashboardAuthEnabled() || (!!token && !!(await validateDashboardSession(token)))
-    const sendCommands = async (): Promise<void> => {
-      if (!subscribed || sendingCommands || ws.readyState !== WS.OPEN || ws.bufferedAmount > 1024 * 1024) return
-      sendingCommands = true
-      try {
-        if (!(await allowed(commandToken))) {
-          subscribed = false
-          return
-        }
-        const snapshots = []
-        for (const session of getAllSessions()) snapshots.push(await commandSnapshot(session))
-        if (ws.readyState === WS.OPEN)
-          ws.send(JSON.stringify({ type: 'commands:snapshots', data: snapshots, timestamp: Date.now() }))
       } finally {
-        sendingCommands = false
+        sendingInit = false
       }
     }
-    const commandTimer = setInterval(() => {
-      void sendCommands().catch(() => {})
-    }, 1000)
-    commandTimer.unref?.()
-    ws.once('close', () => clearInterval(commandTimer))
+    resyncs.set(ws, sendInit)
+    void sendInit()
+
+    ws.once('close', () => commandFeed.unsubscribe(ws))
     ws.on('message', (raw) => {
       void (async () => {
         if (Buffer.byteLength(raw.toString()) > 8192) return
-        const msg = JSON.parse(raw.toString()) as { type: string; token?: string; sessionId?: string; id?: string }
-        if (!msg.type.startsWith('commands:') || !(await allowed(msg.token))) return
+        const msg = readDashboardClientFrame(raw.toString())
+        if (!msg) return
+        // The client saw a gap in the event numbers: it gets a new snapshot.
+        if (msg.type === 'dashboard:resync') return sendInit()
         if (msg.type === 'commands:subscribe') {
-          commandToken = msg.token
-          subscribed = true
-          await sendCommands()
+          if (feedWireRefused(ws, msg.wire)) return
+          if (!(await allowedCommands(msg.token ?? undefined))) return
+          commandFeed.subscribe(ws, msg.token ?? undefined)
+          await commandFeed.tick()
           return
         }
-        const session = getAllSessions().find((s) => s.id === msg.sessionId)
-        if (!session || typeof msg.id !== 'string' || msg.id.length > 100) return
-        if (msg.type === 'commands:stop') await stopCommand(session, msg.id)
-        if (msg.type === 'commands:output' && ws.readyState === WS.OPEN)
-          ws.send(
-            JSON.stringify({
-              type: 'commands:output',
-              data: { sessionId: session.id, id: msg.id, output: await commandOutput(session, msg.id) },
-              timestamp: Date.now(),
-            }),
-          )
-      })().catch(() => {})
+        if (msg.type === 'commands:stop' || msg.type === 'commands:output')
+          await handleCommandMessage(ws, msg as CommandMessage, {
+            sessions: getAllSessions,
+            allowed: allowedCommands,
+            stop: stopCommand,
+            output: commandOutput,
+          })
+      })().catch((error: unknown) => warnLog('dashboard ws: message failed', { error: String(error) }))
     })
 
     // No per-client wildcard listener needed — broadcast handles all forwarding
     ws.on('error', () => {})
   })
 
-  // Drop dashboard broadcasts to a client whose send buffer is already this far
-  // behind — a stalled/slow dashboard socket would otherwise let bufferedAmount
-  // grow unbounded (event firehose) until the server OOMs. 16 MiB is generous
-  // for the small JSON events; a client that far behind gets stale data anyway.
-  const MAX_DASH_BUFFERED = 16 * 1024 * 1024
-  function broadcastToAll(json: string): void {
-    for (const client of wss.clients) {
-      if (client.readyState !== WS.OPEN) continue
-      if (client.bufferedAmount > MAX_DASH_BUFFERED) continue
-      try {
-        client.send(json)
-      } catch {
-        /* client gone mid-iteration */
-      }
-    }
-  }
-
   // Set broadcast function on eventBus
   eventBus.setBroadcast((event) => {
+    // Numbered even with no dashboard connected: the REST session list names
+    // the same revision.
+    const stamped = stampDashboardEvent(event)
     // No dashboard connected (the common case) → skip the JSON.stringify
     // entirely; otherwise every session/turn event serializes for nobody.
     if (wss.clients.size === 0) return
-    broadcastToAll(JSON.stringify(event))
+    fanout.send(wss.clients, encodeDashboardFrame(stamped))
   })
 }

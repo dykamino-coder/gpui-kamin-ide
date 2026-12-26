@@ -1,0 +1,67 @@
+.chat-header { position: relative; container-type: inline-size; }
+.header-btn-group .header-btn.retry-reason {
+  display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 7px;
+  color: var(--accent-yellow); background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.retry-reason span { font-size: var(--fs-xs); white-space: nowrap; }
+.header-btn-group .header-btn.retry-reason:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+@container (max-width: 226px) {
+  .retry-reason span { display: none; }
+}
+.session-title {
+  display: flex; align-items: center; min-width: 0; gap: 9px; padding: 5px 9px;
+  border: none; border-radius: var(--radius-md); background: transparent;
+  color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer;
+}
+.session-title span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.session-title i, .open-project i:last-child { font-size: 10px; color: var(--text-secondary); }
+.session-title[aria-expanded=true] i { transform: rotate(180deg); }
+.session-title:hover, .session-title[aria-expanded=true] { background: var(--bg-surface); }
+.session-actions {
+  position: absolute; top: 100%; left: min(30px, 8%); z-index: var(--z-titlebar-popover, 10001);
+  container-type: inline-size; box-sizing: border-box; width: min(304px, 89%); max-height: calc(100dvh - 72px);
+  overflow: auto; padding: 6px; border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+  border-radius: 15px; box-shadow: 0 8px 24px rgb(0 0 0 / 22%); background: var(--bg-surface);
+}
+.session-actions[hidden] { display: none; }
+.session-actions button {
+  display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 7px 10px; width: 100%;
+  box-sizing: border-box; background: transparent; min-height: 33px;
+  border: 0; border-radius: 9px; text-align: left; cursor: pointer;
+  color: var(--text-primary); font: inherit; font-size: var(--fs-base); overflow-wrap: anywhere;
+}
+.session-actions button > i:first-child { width: 16px; flex: none; text-align: center; }
+.session-actions button:disabled { opacity: .5; cursor: default; }
+.session-actions button:not(:disabled):hover, .session-actions button:focus-visible { background: var(--bg-surface-hover); }
+.session-actions button[aria-pressed=true] { background: color-mix(in srgb, var(--accent-primary) 12%, transparent); color: var(--accent-primary); }
+.session-actions .delete-session { color: var(--accent-red); }
+/* A row has its own free end: the mark goes there, not over the row above. */
+.session-actions [data-copied]::after {
+  position: static; transform: none; margin-left: auto; padding: 0; border: 0;
+  background: none; box-shadow: none; font-size: var(--fs-xs);
+}
+.session-actions hr { margin: 5px 9px; border: 0; border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent); }
+.session-actions kbd { white-space: nowrap; margin-left: auto; color: var(--text-muted); font: inherit; font-size: var(--fs-xs); }
+@container (max-width: 255px) {
+  .session-actions button:has(kbd) { display: grid; grid-template-columns: 16px 1fr; row-gap: 2px; }
+  .session-actions kbd { grid-column: 2; margin-left: 0; }
+}
+.session-actions .commands-control { display: block; }
+.session-actions .commands-badge { position: static; margin-left: auto; }
+.session-memory [role=dialog] { padding: 8px; font-size: var(--fs-xs); color: var(--text-secondary); }
+.open-project i:last-child { margin-left: auto; }
+.open-project[aria-expanded=true] i:last-child { transform: rotate(90deg); }
+.session-targets { padding-left: 20px; }
+.session-statistics > button i:last-child { margin-left: auto; font-size: var(--fs-xs); }
+.session-statistics section, .session-statistics > [role=status] {
+  margin: 3px 6px 6px; padding: 9px 11px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary); border-radius: var(--radius-md); font-size: var(--fs-xs);
+}
+.session-statistics dl {
+  margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px; font-variant-numeric: tabular-nums;
+}
+.session-statistics dd { text-align: right; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); }
+.session-statistics dl > :nth-child(-n+2) { font-weight: 600; }
+.session-statistics dl > dt:nth-child(3), .session-statistics dl > dt:nth-child(5) { padding-left: 10px; }

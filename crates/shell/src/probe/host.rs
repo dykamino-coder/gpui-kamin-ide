@@ -1,4 +1,4 @@
-//! Хост-сторона kamin-probe: маршрутизация команд (plan/96 §0).
+//! Хост-сторона kamin-probe: маршрутизация команд.
 //! tree/metric — из probe_registry (bounds пишутся на каждый prepaint);
 //! screenshot — PrintWindow нашего окна (probe_shot);
 //! click/key/... — синтетический ввод, следующая итерация.

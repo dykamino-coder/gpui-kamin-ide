@@ -34,6 +34,7 @@ env:
   IMAGE: dykamino/open-claude-bridge
   SOURCE_URL: https://github.com/dykamino-coder/gpui-kamin-ide
   CONTEXT: extensions/claude-bridge/server
+  PACKAGES_CONTEXT: extensions/claude-bridge/packages
 
 jobs:
   release-context:
@@ -238,9 +239,15 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "26.15.0"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            extensions/claude-bridge/extension/package-lock.json
+            extensions/claude-bridge/workspace/package-lock.json
+            extensions/claude-bridge/packages/browser-client/package-lock.json
 
       - name: Freeze the reviewed release notes
         if: needs.release-context.outputs.notes_sha256 != ''
@@ -292,7 +299,8 @@ jobs:
             --release-sha "$RELEASE_SHA"
 
       # Embedders install these tarballs from the release by their stable names:
-      # kaminide-bridge-{workspace-host,browser-client}-<server version>.tgz.
+      # kaminide-bridge-{workspace-host,browser-client,client}-<server version>.tgz.
+      # The client SDK is distributed only this way, never through a registry.
       # Packed before any publication so a failure cannot leave a partial release.
       - name: Pack the embedding packages from the release commit
         env:
@@ -301,11 +309,11 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          for package in extension workspace browser-client; do
+          for package in extension workspace packages/browser-client; do
             npm --prefix "extensions/claude-bridge/$package" ci --no-audit --no-fund
           done
           node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"
-          for name in workspace-host browser-client; do
+          for name in workspace-host browser-client client; do
             test -s "$RUNNER_TEMP/embedding/kaminide-bridge-${name}-${SERVER_VERSION}.tgz"
           done
 
@@ -357,6 +365,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ env.CONTEXT }}
+          # Shared Bridge packages: see the header of the server Dockerfile.
+          build-contexts: bridge-packages=${{ env.PACKAGES_CONTEXT }}
           file: ${{ env.CONTEXT }}/Dockerfile
           platforms: linux/amd64
           push: true
@@ -452,6 +462,7 @@ jobs:
           packages=(
             "$RUNNER_TEMP/embedding/kaminide-bridge-workspace-host-${SERVER_VERSION}.tgz"
             "$RUNNER_TEMP/embedding/kaminide-bridge-browser-client-${SERVER_VERSION}.tgz"
+            "$RUNNER_TEMP/embedding/kaminide-bridge-client-${SERVER_VERSION}.tgz"
           )
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             tag_sha="$(gh api "/repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"

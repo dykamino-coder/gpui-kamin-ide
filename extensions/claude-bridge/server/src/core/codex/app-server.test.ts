@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs/promises'
 import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
@@ -47,6 +48,65 @@ const initOk = (msg: any, child: FakeChild) => {
 const codex = { command: 'codex', args: [] }
 
 describe('CodexAppServer', () => {
+  it.each([
+    ['active index', 'state_5.sqlite-wal', 2, 60_000],
+    ['stale index', 'state_5.sqlite', 0, 20_000],
+    ['other writes', 'logs_2.sqlite', 5, 20_000],
+    ['continuous writes', 'state_12.sqlite', 30, 180_000],
+  ] as const)('bounds initialization with %s', async (_, name, writes, limit) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const now = Date.now()
+      vi.spyOn(fs, 'readdir').mockResolvedValue([name] as never)
+      const stat = vi.spyOn(fs, 'stat').mockImplementation(
+        async () =>
+          ({
+            mtimeMs: Math.min(Date.now(), now + writes * 20_000),
+          }) as Awaited<ReturnType<typeof fs.stat>>,
+      )
+      const child = fakeChild(() => {})
+      const pending = CodexAppServer.start({
+        command: codex,
+        env: { CODEX_HOME: '/h', CODEX_SQLITE_HOME: '/index' },
+        cwd: '/',
+        spawn: () => child,
+      })
+      const rejected = expect(pending).rejects.toThrow('timed out')
+      await vi.advanceTimersByTimeAsync(limit - 1)
+      expect(child.stdin.writableEnded).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(child.stdin.writableEnded).toBe(true)
+      await rejected
+      if (writes && name.startsWith('state')) expect(stat.mock.calls[0]?.[0]).toContain('index')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
+  })
+
+  it('accepts a slow initialization after progress and cancels the next check', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      vi.spyOn(fs, 'readdir').mockResolvedValue(['state_5.sqlite'] as never)
+      vi.spyOn(fs, 'stat').mockImplementation(
+        async () => ({ mtimeMs: Date.now() }) as Awaited<ReturnType<typeof fs.stat>>,
+      )
+      const child = fakeChild((msg, peer) => {
+        if (msg.method === 'initialize') setTimeout(() => initOk(msg, peer), 25_000)
+      })
+      const pending = CodexAppServer.start({ command: codex, env: { CODEX_HOME: '/h' }, cwd: '/', spawn: () => child })
+      await vi.advanceTimersByTimeAsync(25_000)
+      const server = await pending
+      expect(child.sent.map((m) => m.method)).toEqual(['initialize', 'initialized'])
+      expect(vi.getTimerCount()).toBe(0)
+      await server.close()
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
+  })
+
   it('spawns app-server with overrides and completes the experimental handshake', async () => {
     const child = fakeChild(initOk)
     const spawn = vi.fn<SpawnFn>(() => child)

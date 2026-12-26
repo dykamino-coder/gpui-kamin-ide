@@ -4,24 +4,20 @@
 // the tool itself, total) in the mcp:response. Only durations measured on one
 // clock are combined, so client and server clocks never need to agree.
 
-/** Durations the client host measured, in milliseconds. */
-export interface ClientTiming {
-  /** From receiving mcp:call until the tool started (permission, module load). */
-  queuedMs: number
-  /** The tool itself. */
-  toolMs: number
-  /** From receiving mcp:call until handing the result to the socket. */
-  totalMs: number
-}
+import type { ClientTiming } from '@kamin/bridge-contracts/mcp-timing'
 
 export interface McpPhases {
   /** CLI request received → mcp:call accepted by the socket (admission, task store). */
   serverBeforeMs: number
   /** Socket round trip outside the client host's own work. */
   transportMs: number
-  /** Client host before the tool started. */
+  /** Time waiting for the user to answer a permission card. */
+  permissionWaitMs?: number
+  /** Client host before the tool started, excluding permission card wait. */
   clientQueuedMs: number
-  /** The tool on the client host. */
+  /** TaskCreated/TaskCompleted round trip, including hook execution. */
+  taskHookMs?: number
+  /** Client execution excluding the task check. */
   toolMs: number
   /** Client host after the tool, before the result reached its socket. */
   clientAfterMs: number
@@ -55,9 +51,16 @@ export function traceSent(requestId: string, now = Date.now()): void {
 
 function clientTiming(value: unknown): ClientTiming | undefined {
   if (!value || typeof value !== 'object') return undefined
-  const { queuedMs, toolMs, totalMs } = value as Record<string, unknown>
+  const { queuedMs, toolMs, totalMs, permissionWaitMs, taskHookMs } = value as Record<string, unknown>
   const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
-  return ok(queuedMs) && ok(toolMs) && ok(totalMs) ? { queuedMs, toolMs, totalMs } : undefined
+  if (!ok(queuedMs) || !ok(toolMs) || !ok(totalMs)) return undefined
+  return {
+    queuedMs,
+    toolMs,
+    totalMs,
+    ...(ok(permissionWaitMs) && permissionWaitMs <= queuedMs ? { permissionWaitMs } : {}),
+    ...(ok(taskHookMs) && taskHookMs <= toolMs ? { taskHookMs } : {}),
+  }
 }
 
 /** The client host answered `requestId`, optionally with its own timing. */
@@ -75,12 +78,14 @@ export function traceEnd(requestId: string, now = Date.now()): McpPhases | undef
   traces.delete(requestId)
   if (!trace || trace.sentAt === undefined || trace.answeredAt === undefined || !trace.client) return undefined
   const roundTrip = trace.answeredAt - trace.sentAt
-  const { queuedMs, toolMs, totalMs } = trace.client
+  const { queuedMs, toolMs, totalMs, permissionWaitMs, taskHookMs } = trace.client
   return {
     serverBeforeMs: trace.sentAt - trace.startedAt,
     transportMs: Math.max(0, roundTrip - totalMs),
-    clientQueuedMs: queuedMs,
-    toolMs,
+    clientQueuedMs: queuedMs - (permissionWaitMs ?? 0),
+    ...(permissionWaitMs !== undefined ? { permissionWaitMs } : {}),
+    toolMs: toolMs - (taskHookMs ?? 0),
+    ...(taskHookMs !== undefined ? { taskHookMs } : {}),
     clientAfterMs: Math.max(0, totalMs - queuedMs - toolMs),
     serverAfterMs: now - trace.answeredAt,
   }

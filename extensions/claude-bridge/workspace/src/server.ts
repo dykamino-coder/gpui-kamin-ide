@@ -2,15 +2,21 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
-import { readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
-import { parseClientFrame, type ClientView, type HostAttachment, type WorkspaceBackend } from './protocol.js'
+import { json, readLogin } from './http-json.js'
+import { AuthUnavailable, readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
+import { parseClientFrame, wireAnswerFrame, wireRefusedFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { agreeWire } from '@kamin/bridge-contracts/wire-versions'
+import type { ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
 import { createPreviewFeed } from './preview-feed.js'
 import type { WorkspacePreview } from './preview.js'
 import { proxyHttp, proxyUpgrade } from './preview-proxy.js'
 import type { Duplex } from 'node:stream'
+import { MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
+import { postFrame } from './socket-frames.js'
+import { PageLiveness } from './page-liveness.js'
+import { ExportStream } from './export-stream.js'
+import { recheckSessions } from './session-recheck.js'
 
-const MAX_FRAME = 16 * 1024 * 1024
-const MAX_BUFFER = 32 * 1024 * 1024
 const MAX_INFLIGHT = 64
 
 export interface WorkspaceServerOptions {
@@ -31,23 +37,6 @@ export interface WorkspaceServerOptions {
   serveApp?: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
 }
 
-function json(response: ServerResponse, status: number, value: unknown): void {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-  response.end(JSON.stringify(value))
-}
-
-async function readLogin(request: IncomingMessage): Promise<unknown> {
-  if (request.headers['content-type']?.split(';')[0] !== 'application/json') throw new Error('Expected JSON')
-  let size = 0
-  const chunks: Buffer[] = []
-  for await (const chunk of request) {
-    size += chunk.length
-    if (size > 8192) throw new Error('Request too large')
-    chunks.push(chunk)
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-}
-
 export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   const bind = options.bind ?? '127.0.0.1'
   if (!options.origin && bind !== '127.0.0.1' && bind !== '::1') {
@@ -59,8 +48,9 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     throw new Error('Automatic login requires a loopback browser origin')
   }
   if (options.autoLogin && !options.auth.loginLocal) throw new Error('Automatic login requires an auth policy with loginLocal')
+  const exports = new ExportStream()
   const sockets = new Map<WebSocket, string>()
-  const alive = new Set<WebSocket>()
+  const liveness = new PageLiveness()
   const previewSockets = new Map<Duplex, string>()
   /** Upgrades without a session, open only until their 4001 close is delivered. */
   const signedOut = new Set<Duplex>()
@@ -77,9 +67,10 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
-    void handle(request, response).catch(() => {
-      if (!response.headersSent) json(response, 400, { error: 'Invalid request' })
-      else response.destroy()
+    void handle(request, response).catch(error => {
+      if (response.headersSent) response.destroy()
+      else if (error instanceof AuthUnavailable) json(response, 503, { error: error.message })
+      else json(response, 400, { error: 'Invalid request' })
     })
   })
   server.requestTimeout = 10_000
@@ -135,19 +126,24 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       json(response, 200, { authenticated })
       return
     }
+    if (request.url?.startsWith('/bridge/export/')) return exports.handle(request, response, options.auth)
     if (request.url?.startsWith('/preview/')) {
       if (!options.preview) { json(response, 404, { error: 'Preview is not configured' }); return }
       const session = readSessionCookie(request.headers.cookie)
       if (!await options.auth.validate(session)) { json(response, 401, { error: 'Authentication required' }); return }
       if (request.url === '/preview/state' && request.method === 'GET') {
-        json(response, 200, await options.preview.snapshot()); return
+        const probe = new AbortController()
+        response.once('close', () => probe.abort())
+        const state = await options.preview.snapshot(probe.signal)
+        if (!response.destroyed) json(response, 200, state)
+        return
       }
       const target = options.preview.target(request.url)
       if (target) {
         if (!['GET', 'HEAD'].includes(request.method ?? '') && !sameOrigin(request)) {
           json(response, 403, { error: 'Invalid preview origin' }); return
         }
-        proxyHttp(request, response, target, origin, `/preview/remotes/${options.preview.copy()!.name}`); return
+        proxyHttp(request, response, target, origin, `/preview/remotes/${options.preview.remoteName}`); return
       }
       if (request.method !== 'POST' || !sameOrigin(request)) { json(response, 403, { error: 'Invalid preview origin' }); return }
       if (request.url === '/preview/unmount') { options.preview.unmount(); json(response, 200, null); return }
@@ -205,20 +201,15 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   wss.on('connection', socket => {
     let inflight = 0
     let attachment: HostAttachment
+    // The page's first command names its workspace wire (absent: 1, a page of 1.0.182).
+    let agreed = false, refused = false
     let stopPreview: (() => void) | undefined
-    alive.add(socket)
-    socket.on('pong', () => { alive.add(socket) })
+    liveness.watch(socket)
     socket.on('error', () => { /* close releases the owned attachment */ })
-    socket.once('close', () => { sockets.delete(socket); alive.delete(socket); stopPreview?.(); attachment?.dispose() })
+    socket.once('close', () => { sockets.delete(socket); stopPreview?.(); attachment?.dispose() })
     const view: ClientView = {
-      async postMessage(frame) {
-        if (socket.readyState !== WebSocket.OPEN) return false
-        const text = JSON.stringify(frame)
-        if (Buffer.byteLength(text) > MAX_FRAME || socket.bufferedAmount + Buffer.byteLength(text) > MAX_BUFFER) {
-          socket.close(4008, 'Client too slow'); return false
-        }
-        return new Promise(resolve => socket.send(text, error => resolve(!error)))
-      },
+      offerExport: exports.forSession(sockets.get(socket)!),
+      postMessage: frame => postFrame(socket, frame),
     }
     try { attachment = options.backend.attach(view) } catch { socket.close(1011, 'Host attachment failed'); return }
     // Preview state belongs to this host, not to the shared BridgeHost graph.
@@ -229,6 +220,20 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       let frame
       try { frame = parseClientFrame(raw.toString()) }
       catch { socket.close(4002, 'Invalid frame'); return }
+      if (refused) return
+      if (!agreed && (frame.kind === 'invoke' || frame.kind === 'send')) {
+        agreed = true
+        const wire = agreeWire('workspace', (frame as { wire?: unknown }).wire)
+        if (!wire.ok) {
+          refused = true
+          void view.postMessage(wireRefusedFrame(wire.refusal))
+            .finally(() => socket.close(4002, 'Workspace wire refused'))
+          return
+        }
+        // Only a page that named its wire reads the answer; a 1.0.182 page gets none.
+        const offered = (frame as { wire?: unknown }).wire
+        if (offered !== undefined) void view.postMessage(wireAnswerFrame(wire.version))
+      }
       inflight++
       void Promise.resolve().then(() => attachment.receive(frame)).catch(() => {
         // Backend replies carry handler errors. Unexpected failures close the view.
@@ -237,28 +242,14 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     })
   })
 
-  let validating = false
-  const timer = setInterval(() => {
-    if (validating || closing) return
-    for (const socket of sockets.keys()) {
-      if (!alive.delete(socket)) socket.terminate()
-      else if (socket.readyState === WebSocket.OPEN) socket.ping()
-    }
-    validating = true
-    void Promise.all([...new Set([...sockets.values(), ...previewSockets.values()])].map(async cookie => {
-      if (!await options.auth.validate(cookie)) {
-        for (const [socket, id] of sockets) if (id === cookie) socket.close(4001, 'Session ended')
-        for (const [socket, id] of previewSockets) if (id === cookie) socket.destroy()
-      }
-    })).finally(() => { validating = false })
-  }, options.revalidateMs ?? 15_000)
-  timer.unref()
+  const stopRechecks = recheckSessions({ auth: options.auth, sockets, previewSockets, everyMs: options.revalidateMs ?? 15_000,
+    before: () => { for (const socket of sockets.keys()) liveness.check(socket) } })
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(options.port ?? 3460, bind, () => { server.off('error', reject); resolve() })
     })
-  } catch (error) { clearInterval(timer); detachPreview?.(); previewFeed?.close(); wss.close(); throw error }
+  } catch (error) { stopRechecks(); detachPreview?.(); previewFeed?.close(); wss.close(); throw error }
   const address = server.address() as AddressInfo
   if (!origin) origin = `http://${bind === '::1' ? '[::1]' : bind}:${address.port}`
   options.preview?.blockPorts([address.port])
@@ -270,7 +261,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       closing = true
       detachPreview?.()
       previewFeed?.close()
-      clearInterval(timer)
+      stopRechecks()
       for (const socket of previewSockets.keys()) socket.destroy()
       for (const socket of signedOut) socket.destroy()
       for (const socket of sockets.keys()) socket.terminate()

@@ -1,6 +1,6 @@
 import 'reflect-metadata'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 const fixture = vi.hoisted(() => {
   const fs = require('node:fs')
@@ -23,7 +23,8 @@ vi.mock('../pty/session-core', () => ({ getAllSessions: () => fixture.sessions }
 vi.mock('../pty/session-settings', () => ({ refreshSessionSkills: fixture.refresh }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 
-import { createSyncRoutes, tokenHash } from './routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createSyncRoutes } from './routes'
 import { recordSkillsSnapshot } from './skills-reload-telemetry'
 import {
   clearSessionInputState,
@@ -33,7 +34,6 @@ import {
 } from '../pty/session-input-coordinator'
 import fs from 'node:fs'
 import path from 'node:path'
-
 let app: ReturnType<typeof createSyncRoutes>
 let sequence = 0
 let owner: string
@@ -141,6 +141,20 @@ describe('BR-08 actual sync to PTY diagnostic correlation', () => {
     const text = JSON.stringify(trace)
     for (const privateValue of [owner, hash, session.id, session.cwd!, 'private-skill', 'confidential body'])
       expect(text).not.toContain(privateValue)
+  })
+  it('reloads a session that was still starting when its client first synced changed skills', async () => {
+    // A session restored or resumed before its client's first sync: the CLI
+    // may have read the previous skills while it booted.
+    session.state = 'starting'
+    session.detachedAt = null
+    await post('user', { 'late/SKILL.md': 'synced after the start' })
+    expect((await events()).at(-1)).toMatchObject({ stage: 'queued', changed: true, blockedBy: 'not-running' })
+    expect(writes).toEqual([])
+    session.state = 'running'
+    setSessionPromptReady(session, true)
+    vi.advanceTimersByTime(0)
+    complete()
+    expect(writes).toEqual(['\x15', '\x1b[200~/reload-skills\x1b[201~', '\r'])
   })
   it('identifies no-op/omitted syncs without scheduling another reload', async () => {
     const snapshot = { 'same/SKILL.md': 'same' }

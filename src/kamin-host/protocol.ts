@@ -50,12 +50,18 @@ export const EVT_FATAL = "kamin-host:fatal"
 
 /** Methods the shell exposes to the kamin-host (renderer-facing UX). */
 export const SHELL_SHOW_MESSAGE = "shell.showMessage"
+/** `(owner)` — close every toast whose owner is `owner` or nested under it. */
+export const SHELL_CLOSE_MESSAGES = "shell.closeMessages"
 export const SHELL_SHOW_INPUT_BOX = "shell.showInputBox"
 export const SHELL_SHOW_QUICK_PICK = "shell.showQuickPick"
 export const SHELL_SHOW_OPEN_DIALOG = "shell.showOpenDialog"
 export const SHELL_SHOW_SAVE_DIALOG = "shell.showSaveDialog"
 export const SHELL_OPEN_EXTERNAL = "shell.openExternal"
+/** `(path)` - show it in Explorer; answers null, or why it could not. */
+export const SHELL_REVEAL_PATH = "shell.revealPath"
 export const SHELL_READ_CLIPBOARD = "shell.readClipboard"
+/** The paths of the files and folders on the OS clipboard. */
+export const SHELL_READ_CLIPBOARD_FILES = "shell.readClipboardFiles"
 
 /** Methods the kamin-host exposes to the shell. */
 export const HOST_SNAPSHOT = "host.snapshot"

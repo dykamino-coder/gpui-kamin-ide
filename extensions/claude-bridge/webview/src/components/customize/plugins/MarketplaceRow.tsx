@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import type { MarketplaceInfo } from '../../../../shared/types'
+import type { MarketplaceInfo } from '@kamin/bridge-contracts/types'
 import { MarketplaceChip } from './MarketplaceChip'
 import { MarketplaceAddButton } from './MarketplaceAddButton'
 import styles from './MarketplaceRow.module.css'

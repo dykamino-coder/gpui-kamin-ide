@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const CLEAR_SETTLE_MS = 50
 

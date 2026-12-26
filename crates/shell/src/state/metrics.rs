@@ -1,7 +1,6 @@
 //! Метрики кадра: размеры вьюпорта и производные ширины колонок.
 //!
-//! Блок вынесен из `render` как есть (`plan/100-refactor-250.md`): те же
-//! вычисления в том же порядке, включая побочные эффекты (масштабирование
+//! Включает побочные эффекты (масштабирование
 //! колонок при смене ширины окна и починку инварианта слотов).
 
 use crate::state::model::RootView;
@@ -49,8 +48,8 @@ impl RootView {
         // грипов при драге.
         let sidebar_w = (self.layout.sidebar_width_px as f32).round();
         // Ресайз ОКНА → viewport adapter (`layout-autosave.ts:176-206`).
-        // Пол вьюпорта: свёрнутое окно рапортует крошечные размеры (в
-        // WebView2 ~146px), и обработка такого кадра схлопывает размеры из
+        // Пол вьюпорта: свёрнутое окно рапортует крошечные размеры,
+        // и обработка такого кадра схлопывает размеры из
         // ratio и ОТРАВЛЯЕТ базу фактора — на восстановлении колонки
         // взрываются. Ниже пола адаптер не работает вовсе
         let settled = match self.viewport_settle {
@@ -86,7 +85,7 @@ impl RootView {
         {
             // Сайдбар И правая колонка масштабируются фактором окна
             // (`max(min, round(px · factor))`); клампа «0.6 вьюпорта» у
-            // оригинала нет ни у одной из них (ревью ц.35)
+            // оригинала нет ни у одной из них
             if self.last_viewport_w > 1.0 {
                 let factor = viewport_w / self.last_viewport_w;
                 let sb = (self.layout.sidebar_width_px as f32 * factor)
@@ -102,29 +101,10 @@ impl RootView {
                 // каждом цикле бут→максимизация дожимал пропорции («лейаут
                 // сбросился/плющит» — жалобы юзера). Диск хранит канонические
                 // значения (end_drag), а бут теперь открывается в прежних
-                // габаритах окна (windowBounds ниже) — рассинхрона нет.
+                // габаритах окна (`window_place`) — рассинхрона нет.
             }
             self.last_viewport_w = viewport_w;
             self.file_w_live = None;
-            // Габариты окна тоже персистим: бут открывался ДЕФОЛТНЫМ
-            // размером, фактор-масштаб выше пересчитывал и ЗАПИСЫВАЛ
-            // урезанные ширины, а краш до максимизации оставлял их на
-            // диске навсегда (корень «лейаут сбросился на дерьмо»).
-            // Рестор в main.rs: бут в прежнем размере → factor 1.
-            let (b, maxed) = match window.window_bounds() {
-                gpui::WindowBounds::Maximized(b) => (b, true),
-                gpui::WindowBounds::Fullscreen(b) => (b, true),
-                gpui::WindowBounds::Windowed(b) => (b, false),
-            };
-            crate::layout_store::save_patch(serde_json::json!({
-                "windowBounds": {
-                    "x": f32::from(b.origin.x),
-                    "y": f32::from(b.origin.y),
-                    "w": f32::from(b.size.width),
-                    "h": f32::from(b.size.height),
-                    "maximized": maxed,
-                }
-            }));
         }
         let file_w = self
             .file_w_live
@@ -144,7 +124,7 @@ impl RootView {
         // Ведущий размер — ВЫСОТА НИЖНЕЙ КАРТЫ в пикселях, как у оригинала
         // (`FilePanel.tsx:145`: `max(100, round(ratio · innerHeight))`),
         // а верх получает остаток. Доля от body_h давала недобор ~37 px
-        // (замер ц.19) и минимум 83 вместо 100.
+        // и минимум 83 вместо 100.
         let file_bottom_px = (bottom_ratio * viewport_h)
             .round()
             .max(m::BOTTOM_PANE_MIN_HEIGHT)

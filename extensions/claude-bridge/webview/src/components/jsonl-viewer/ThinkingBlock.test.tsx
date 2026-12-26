@@ -6,9 +6,10 @@ import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { renderContentBlocks } from './ContentBlocks'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { ThinkingBlock, thoughtLabel } from './ThinkingBlock'
-import { contentWithThinkingDuration } from './thinking-duration'
-import { mergeAssistantEntriesByMessageId } from './utils'
-import { mergeAssistantEntry } from '../../signals/merge-assistant'
+import { StepThinkingBlock } from './step-expansion'
+import { contentWithThinkingDuration, joinAnswer, mergeAssistantEntriesByMessageId } from '@kamin/bridge-client/chat-view'
+import { activeTabId } from '../../signals/tabs'
+import { setThinkingExpanded, clearThinkingExpanded } from '../../signals/thinking-display'
 
 interface VNodeLike { type: unknown; props: Record<string, unknown> & { children?: unknown } }
 
@@ -19,27 +20,40 @@ function kids(node: VNodeLike): VNodeLike[] {
 
 const LONG = Array.from({ length: 400 }, (_, i) => `Synthetic reasoning line ${String(i)} with **markdown**.`).join('\n')
 
-it('renders the full thinking text through the assistant text renderer, marked by a lightbulb', () => {
-  const node = ThinkingBlock({ thinking: LONG }) as unknown as VNodeLike
-  expect(node.props.class).toBe('block-thinking')
-  const [mark, body, ...rest] = kids(node)
+it('follows the native thinking preference without inventing a duration', () => {
+  activeTabId.value = 'native-thinking'
+  setThinkingExpanded('native-thinking', true)
+  expect((ThinkingBlock({ thinking: 'Native text', expanded: false }) as unknown as VNodeLike).props.open).toBe(true)
+  setThinkingExpanded('native-thinking', false)
+  expect((ThinkingBlock({ thinking: 'Native text', expanded: true }) as unknown as VNodeLike).props.open).toBe(false)
+  expect(thoughtLabel()).toBe('thought')
+  clearThinkingExpanded('native-thinking')
+  activeTabId.value = null
+})
+
+it('folds the thinking under a brain row and keeps the full text inside through the assistant text renderer', () => {
+  const node = ThinkingBlock({ thinking: LONG, durationMs: 4400 }) as unknown as VNodeLike
+  // A native fold, closed until the reader opens it.
+  expect(node.type).toBe('details')
+  expect(node.props.class).toBe('block-thinking thinking-fold')
+  expect(node.props.open).toBeUndefined()
+  const [summary, body, ...rest] = kids(node)
   expect(rest).toHaveLength(0)
+  expect(summary!.type).toBe('summary')
+  const [mark, note] = kids(summary!)
   expect(mark!.type).toBe('i')
-  expect(String(mark!.props.class)).toContain('fa-lightbulb')
+  expect(String(mark!.props.class)).toContain('fa-brain')
   expect(mark!.props['aria-label']).toBe('Thinking')
+  expect(note!.props.children).toBe('thought 4 s')
   // Same component as assistant prose, whole text, no preview slicing.
   expect(body!.type).toBe(JsonlTextBlock)
   expect(body!.props.text).toBe(LONG)
-  // No visible label and no toggle row.
-  expect(kids(node).some((k) => typeof k.props.onClick === 'function')).toBe(false)
-  expect(JSON.stringify(node.props.children)).not.toContain('thinking-toggle')
 })
-
 it('marks a signature-only thinking block with "thought N s" instead of drawing nothing (INC-2026-0098)', () => {
   const node = ThinkingBlock({ thinking: '', durationMs: 4400 }) as unknown as VNodeLike
   expect(node.props.class).toBe('block-thinking thinking-hidden')
   const [mark, note] = kids(node)
-  expect(String(mark!.props.class)).toContain('fa-lightbulb')
+  expect(String(mark!.props.class)).toContain('fa-brain')
   expect(note!.props.children).toBe('thought 4 s')
   const blank = ThinkingBlock({ thinking: ' \n\t' }) as unknown as VNodeLike
   expect(kids(blank)[1]!.props.children).toBe('thought')
@@ -60,7 +74,7 @@ it('keeps each thinking row\'s duration on its block through the message merges'
   const [first] = renderContentBlocks(blocks) as unknown as VNodeLike[]
   expect(first!.props.durationMs).toBe(7000)
   expect((rows[0]!.message!.content as ContentBlock[])[0]!.durationMs).toBeUndefined()
-  const folded = mergeAssistantEntry(rows[0]!, rows[1]!)
+  const folded = joinAnswer(rows[0]!, rows[1]!)
   expect((folded.message!.content as ContentBlock[])[0]!.durationMs).toBe(7000)
 })
 
@@ -70,15 +84,16 @@ it('streams only the active thinking block and keeps finished ones static', () =
     { type: 'thinking', thinking: 'growing thought' },
   ] as ContentBlock[]
   const live = renderContentBlocks(content, undefined, 1) as unknown as VNodeLike[]
-  expect(live.map((n) => n.type)).toEqual([ThinkingBlock, ThinkingBlock])
+  expect(live.map((n) => n.type)).toEqual([StepThinkingBlock, StepThinkingBlock])
   expect(live.map((n) => n.props.isStreaming)).toEqual([false, true])
   const restored = renderContentBlocks(content) as unknown as VNodeLike[]
   expect(restored.map((n) => n.props.isStreaming)).toEqual([false, false])
   const streamed = ThinkingBlock({ thinking: 'growing thought', isStreaming: true }) as unknown as VNodeLike
   expect(kids(streamed)[1]!.props.isStreaming).toBe(true)
+  expect(kids(kids(streamed)[0]!)[1]!.props.children).toBe('thinking…')
 })
 
-it('keeps the compact fallback for redacted thinking instead of a lightbulb row', () => {
+it('keeps the compact fallback for redacted thinking instead of a thinking row', () => {
   const content = [{ type: 'redacted_thinking', data: 'opaque' }] as unknown as ContentBlock[]
   const [node] = renderContentBlocks(content) as unknown as VNodeLike[]
   expect(node!.type).toBe('div')

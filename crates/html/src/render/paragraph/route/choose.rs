@@ -88,13 +88,21 @@ pub(crate) fn route_pieces(
         let native = wrap_rules.is_some()
             && native_request
                 .is_some_and(|request| request.accepts(&pieces, !line_atoms.is_empty()));
-        let selectable = inherited.reset_context.no_select != Some(true)
+        let selectable = inherited.tree.selection.no_select() != Some(true)
             && inherited.inh.ui.pointer_events_none != Some(true);
-        if !native && !selectable {
-            return gpui::StyledText::new(super::finish::own_text(text, shared))
+        // Even without selection, text with its own cursor/editability needs
+        // its own target: StyledText leaves only the ancestor's box target.
+        let cursor_target = !selectable
+            && (crate::interactive::hitbox::box_cursor(inherited).is_some()
+                || pieces.iter().any(|piece| {
+                    matches!(piece, inline::Piece::Text { style, .. }
+                        if crate::interactive::hitbox::box_cursor(style).is_some())
+                }));
+        if !native && !selectable && !cursor_target {
+            let text = gpui::StyledText::new(super::finish::own_text(text, shared))
                 .with_ligature_breaking(false)
-                .with_runs(runs)
-                .into_any_element();
+                .with_runs(runs);
+            return measured(text.into_any_element(), opts, flow);
         }
         // Native construction remains available without installing selection handlers.
         if let Some(wrap) = wrap_rules {
@@ -140,7 +148,7 @@ pub(crate) fn route_pieces(
         // только для кусков, стоячих ЦЕЛИКОМ: смешанный кусок потребовал бы
         // резки на прогоны по ориентации.
         let vert_style;
-        let style = if style.wm().turned()
+        let style = if style.turned_line()
             && !style.wm().sideways()
             && t.chars().any(upright_in_mixed)
             && t.chars().all(|c| c.is_whitespace() || upright_in_mixed(c))
@@ -183,67 +191,24 @@ pub(crate) fn route_pieces(
         indent.px,
         inherited.inh.text_flow.nowrap == Some(true),
         &mut render_text,
-        !inherited.wm().vertical() && !inherited.wm().turned(),
-        (inherited.wm().turned()).then_some(inherited.wm().block_rl()),
+        !inherited.wm().vertical() && !inherited.turned_line(),
+        (inherited.turned_line()).then_some(inherited.wm().block_rl()),
         &opts.cx,
     );
-    match record {
+    let row = match record {
         Some(r) => r.row(row),
         None => row,
-    }
+    };
+    measured(row, opts, flow)
+}
+
+/// `el`, a paragraph that places no line fragments (no native paragraph
+/// paints it), keeping its ink overflow in the slot of the box of its flow
+/// instead (`layout::retained::measured`).
+fn measured(el: AnyElement, opts: &RenderOpts, flow: Option<crate::dom::BoxId>) -> AnyElement {
+    let target = crate::layout::reuse::fragment_target(opts, flow);
+    crate::layout::retained::measured(el, target)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::style::computed::Computed;
-
-    #[test]
-    fn physical_rows_keep_overlay_only_content_out_of_the_turned_paragraph() {
-        for physical in [false, true] {
-            for text in ["", "text"] {
-                let mut opts = RenderOpts {
-                    text: gpui::TextStyle::default(),
-                    viewport: (800.0, 600.0),
-                    normal_line_height: 1.2,
-                    cx: Default::default(),
-                    frag: Default::default(),
-                };
-                opts.cx.inline.pure_atom_paragraph = physical;
-                let inherited = Computed {
-                    reset_context: crate::style::computed::StyleGroup::new(
-                        crate::style::computed::ResetContext {
-                            no_select: Some(true),
-                            ..Default::default()
-                        },
-                    ),
-                    ..Default::default()
-                };
-                let pieces = vec![
-                    inline::Piece::Text {
-                        text: text.into(),
-                        style: BoxStyle::from(inherited.clone()),
-                    },
-                    inline::Piece::Overlay(div().into_any_element(), Default::default()),
-                ];
-                let mut element = route_pieces(
-                    pieces,
-                    &BoxStyle::from(inherited.clone()),
-                    &opts,
-                    None,
-                    Default::default(),
-                    None,
-                    None,
-                    vec![],
-                    None,
-                    (None, None),
-                );
-                assert_eq!(
-                    element.downcast_mut::<gpui::StyledText>().is_some(),
-                    !physical || !text.is_empty(),
-                    "physical={physical}, text={text:?}",
-                );
-            }
-        }
-    }
-}
+mod tests;

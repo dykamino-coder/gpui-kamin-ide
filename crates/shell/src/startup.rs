@@ -2,8 +2,12 @@
 
 use crate::{actions, assets, theme_sync};
 
+mod ahead;
 mod gpu;
+pub use ahead::begin as begin_ahead;
 pub use gpu::run;
+#[cfg(windows)]
+pub use gpu::window_adapter_luid;
 
 // Шелл не зависит от HTML-движка: окружение читает собственный host запуска.
 #[allow(
@@ -20,6 +24,7 @@ fn instrumentation() -> gpui::InstrumentationConfig {
     };
     gpui::InstrumentationConfig {
         prepaint: std::env::var("KAMIN_PREPAINT_PROF").as_deref() == Ok("1"),
+        request_layout: false,
         gpu_timing: std::env::var("KAMIN_DIAG_GPU_TIMING").as_deref() == Ok("1"),
         scale_factor: std::env::var("KAMIN_FORCE_SCALE")
             .ok()
@@ -33,7 +38,7 @@ pub fn configure(cx: &mut gpui::App) {
     // ClearType шелла не зависит от системной настройки сглаживания.
     // GPUI локально оставляет grayscale для прозрачных поверхностей и точных глифов.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Subpixel);
-    // Шрифты вложены в бинарь (plan/22: Bricolage задаёт всю метрику).
+    // Шрифты вложены в бинарь (Bricolage задаёт всю метрику).
     // Сабсеты ТЕ ЖЕ, что шипит kamin-ide; name-таблица починена
     // (апстрим: family «96pt ExtraBold», STAT-синтез — см. память).
     cx.text_system()
@@ -71,6 +76,10 @@ pub fn configure(cx: &mut gpui::App) {
     // действия шелла и до чата не доходили. `Not` в предикате проверяет
     // ВЕСЬ стек контекстов (`keymap/context.rs:284`) — глубина работает.
     // Палитра — глобальная, работает и из страницы.
+    // В терминале Enter, Tab, Escape, F2 и сочетания readline/vim — его
+    // программе (`state/term_input.rs`); приложению, как в VS Code, остаются
+    // палитра и поиски.
+    let shell_keys = Some("Root && !webview && !Terminal");
     cx.bind_keys([
         gpui::KeyBinding::new("ctrl-shift-p", actions::TogglePalette, Some("Root")),
         gpui::KeyBinding::new("ctrl-p", actions::ToggleQuickOpen, Some("Root && !webview")),
@@ -79,30 +88,19 @@ pub fn configure(cx: &mut gpui::App) {
             actions::ToggleFindInFiles,
             Some("Root && !webview"),
         ),
-        gpui::KeyBinding::new(
-            "ctrl-t",
-            actions::ToggleWorkspaceSymbols,
-            Some("Root && !webview"),
-        ),
-        gpui::KeyBinding::new("escape", actions::CloseOverlay, Some("Root && !webview")),
+        gpui::KeyBinding::new("ctrl-t", actions::ToggleWorkspaceSymbols, shell_keys),
+        gpui::KeyBinding::new("escape", actions::CloseOverlay, shell_keys),
+        gpui::KeyBinding::new("escape", actions::CloseOverlay, Some("Overlay")),
         // Enter обрабатывается ЗДЕСЬ, в главном окне: обработчики
         // оверлеев висят на элементах overlay-слоя и не получают
-        // клавиатуру — фокус инпута живёт в main (ревью ц.7).
-        gpui::KeyBinding::new("enter", actions::PressEnter, Some("Root && !webview")),
-        gpui::KeyBinding::new("tab", actions::FocusNext, Some("Root && !webview")),
-        gpui::KeyBinding::new(
-            "shift-tab",
-            actions::FocusPrevious,
-            Some("Root && !webview"),
-        ),
-        gpui::KeyBinding::new("ctrl-s", actions::SaveFile, Some("Root && !webview")),
-        gpui::KeyBinding::new(
-            "ctrl-b",
-            actions::ToggleSidebarAction,
-            Some("Root && !webview"),
-        ),
-        gpui::KeyBinding::new("ctrl-z", actions::UndoFileOp, Some("Root && !webview")),
-        gpui::KeyBinding::new("f2", actions::RenameActiveSession, Some("Root && !webview")),
+        // клавиатуру — фокус инпута живёт в main.
+        gpui::KeyBinding::new("enter", actions::PressEnter, shell_keys),
+        gpui::KeyBinding::new("tab", actions::FocusNext, shell_keys),
+        gpui::KeyBinding::new("shift-tab", actions::FocusPrevious, shell_keys),
+        gpui::KeyBinding::new("ctrl-s", actions::SaveFile, shell_keys),
+        gpui::KeyBinding::new("ctrl-b", actions::ToggleSidebarAction, shell_keys),
+        gpui::KeyBinding::new("ctrl-z", actions::UndoFileOp, shell_keys),
+        gpui::KeyBinding::new("f2", actions::RenameActiveSession, shell_keys),
     ]);
     // Тема gpui-component: полный сет + оверрайды палитры KaminIDE
     // (общая точка с Appearance-переключателем — theme_sync).

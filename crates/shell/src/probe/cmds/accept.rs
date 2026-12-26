@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use crate::activity::PanelSlot;
-use crate::host::events::{TermEvent, TreeEvent};
+use crate::events::{TermEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 use crate::probe::wv_eval;
 use serde_json::{Value, json};
@@ -57,7 +57,7 @@ return await window.bridgeCmd.{call}(...{args});"
             };
             let ev = match slot(req) {
                 Some(s) => ShellEvent::PinTool(s, id.to_string()),
-                None => ShellEvent::Tree(TreeEvent::RevealView(id.to_string(), None)),
+                None => ShellEvent::Tree(TreeEvent::RevealView(id.to_string(), None, false)),
             };
             send(ev)
         }

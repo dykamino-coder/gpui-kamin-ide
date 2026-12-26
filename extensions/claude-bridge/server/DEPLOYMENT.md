@@ -1,10 +1,9 @@
 # Bridge на Linux: ручное развёртывание и обновление
 
-Этот runbook — пример для оператора **одного** Bridge-контейнера на Linux-хосте
-с Docker Engine. Он не задаёт registry, сетевой адрес, TLS/proxy, доступ к
-Docker host или значения credentials: эти параметры зависят от окружения и
-хранятся вне публичного репозитория. Имена контейнера и volumes, а также host
-port в командах ниже служат примерами; сверяйте их с действующим deployment.
+Инструкция для одного контейнера Bridge в Docker Engine на Linux.
+Имена контейнера и томов, адрес реестра, сетевые параметры и секреты
+задаёт оператор. Храните их вне публичного репозитория.
+
 Публикация новой версии происходит через
 [release flow](../../../CONTRIBUTING.md#8-автоматическая-публикация-после-merge);
 на Linux-хосте оператор разворачивает уже опубликованный versioned image, а не
@@ -14,6 +13,46 @@ port в командах ниже служат примерами; сверяй�
 Файл `docker-compose.yml` рядом с этим runbook предназначен для локальной
 сборки: в нём есть `build`, bind mount `./installer` и legacy sync volume. Его
 нельзя запускать как production-манифест без проверки фактического deployment.
+
+## Какое действие нужно
+
+| Что меняется                      | Где хранится и как применяется                                                                                                                                                                                                                                                                      |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP Proxy, HTTPS Proxy, NO_PROXY | **Configuration → Settings → Network / Proxy → Save**. Bridge записывает значения в `/app/data/proxy.duckdb` и обновляет настройки работающего сервера. Приоритет у непустого значения в БД, затем у `CLAUDE_PROXY_HTTP_PROXY`, `CLAUDE_PROXY_HTTPS_PROXY`, `CLAUDE_PROXY_NO_PROXY` соответственно. |
+| CA Certificate                    | Загрузка сразу сохраняет файл в `/app/data/certs` и путь в БД. Если путь не задан, используется `CLAUDE_PROXY_CA_CERT` внутри контейнера. Наличие файла не подтверждает успешную проверку TLS.                                                                                                      |
+| Log Level, DB Max Requests        | Панель хранит их в той же БД. Резервные значения для формы задают `CLAUDE_PROXY_LOG_LEVEL` и `CLAUDE_PROXY_MAX_REQUESTS`. Серверный логгер выбирает уровень при старте по флагам и окружению.                                                                                                       |
+| Доступ к панели, режим TLS        | `DASHBOARD_USER` и `DASHBOARD_PASSWORD` задавайте вместе через защищённый `--env-file` или систему развёртывания. Без одного из них авторизация панели отключена. `BRIDGE_TLS_VERIFY` управляет проверкой TLS. При изменении окружения пересоздайте контейнер даже при том же образе.               |
+| Имя, образ, порты, сеть, тома     | Параметры Docker. Для новой версии укажите опубликованный тег или digest из Docker Hub либо зеркала (например, Harbor). Порядок замены ниже.                                                                                                                                                        |
+
+### Зеркало для установки GitHub MCP
+
+В **Configuration → Settings → Download Mirrors → GitHub Releases** администратор
+указывает корень HTTPS-зеркала, например `https://mirror.example.org/github/`.
+После **Save** Bridge хранит адрес в таблице `settings` в `/app/data/proxy.duckdb`.
+Пустое поле или общий **Reset to Defaults** возвращает загрузку с GitHub.
+
+Обновите сервер и клиенты. При **Add Connector → GitHub → Save** клиент Windows
+запрашивает адрес у Bridge и сам скачивает официальный ZIP по относительному пути
+`github/github-mcp-server/releases/download/v<версия>/<архив>`. Всем ПК нужен
+доступ к зеркалу с доверенным сертификатом, без авторизации и перенаправлений.
+Клиент проверяет размер и SHA-256 из поставки IDE. Если Bridge не ответил
+или зеркало вернуло ошибку, установка остановится без обхода через GitHub.
+
+Изменение действует для следующих установок без перезапуска. Установленные
+коннекторы сохраняются. Авторизация пользователя в GitHub и доступ к GitHub API
+по-прежнему нужны отдельно. Настройка едина для Claude Code, Codex и Antigravity.
+
+### Только смена прокси
+
+1. Согласуйте изменение с другими администраторами. После **Save** дождитесь **Saved** и заново откройте форму. Для проверки без браузера используйте авторизованный `GET /api/dashboard/proxy-settings`. Он показывает текущие настройки сервера. Не публикуйте ответ. **Reset to Defaults** очищает все переопределения в таблице `settings`.
+2. Bridge передаёт прокси дочерним процессам при запуске. У работающих Claude Code и Codex могут остаться прежние значения. Несколько чатов Codex используют общий `app-server`, поэтому открытие нового чата не гарантирует смену маршрута. Пустой `HTTP_PROXY` в окружении Docker совместим с настроенным прокси в панели.
+3. Для применения ко всем пользователям предупредите их и дождитесь окончания задач. Перезапуск прерывает активные сеансы. Задайте `BRIDGE_CONTAINER` по выводу `sudo docker ps` и выполните только эту команду.
+
+```bash
+sudo docker restart --time 60 "${BRIDGE_CONTAINER:?set existing container name}"
+```
+
+4. После запуска сверьте настройки и запустите **новую** проверку Dashboard → Network check. Проверьте реальный запрос в возобновлённой сессии. Для смены прокси через панель скачивать образ и заменять контейнер не требуется.
 
 ## Corporate TLS inspection / корпоративная проверка TLS
 
@@ -40,24 +79,14 @@ CA дополняет стандартные корни. Debian runtime уста
 составной `NODE_EXTRA_CA_CERTS`: Bridge MITM CA, корпоративный CA и стандартные/
 системные корни. `NODE_TLS_REJECT_UNAUTHORIZED=0` устанавливать не нужно.
 
-Пример `docker run` на Linux-хосте, **вместо** обычного запуска контейнера:
-задайте `BRIDGE_IMAGE` с утверждённой версией/digest и `BRIDGE_ENV_FILE` как в
-основном runbook. Сохраните реальные имена volumes, ports и restart policy.
-Host bundle должен содержать корпоративный корень, быть читаемым пользователем
-`bridge` и не содержать private keys. Пример монтирует host bundle только для
-чтения как отдельный операторский PEM; системные корни контейнера сохраняются:
+Для системного bundle Linux добавьте к `docker run` перед именем образа
+следующие параметры. Убедитесь, что bundle содержит нужный корень, доступен
+пользователю `bridge` и не содержит закрытых ключей.
 
 ```bash
-sudo docker run -d --name open-claude-bridge --restart unless-stopped \
-  --env-file "$BRIDGE_ENV_FILE" \
-  -e BRIDGE_TLS_VERIFY=1 \
-  -e CLAUDE_PROXY_CA_CERT=/app/certs/corporate-ca.pem \
-  --mount type=bind,source=/etc/ssl/certs/ca-certificates.crt,target=/app/certs/corporate-ca.pem,readonly \
-  --mount type=volume,source=open-claude-bridge-data,target=/app/data \
-  --mount type=volume,source=open-claude-bridge-claude,target=/home/bridge/.claude \
-  --mount type=volume,source=open-claude-bridge-codex,target=/home/bridge/.codex \
-  --mount type=volume,source=open-claude-bridge-lifecycle-logs,target=/app/logs/lifecycle \
-  -p 127.0.0.1:3456:3456 "$BRIDGE_IMAGE"
+-e BRIDGE_TLS_VERIFY=1 \
+-e CLAUDE_PROXY_CA_CERT=/app/certs/corporate-ca.pem \
+--mount type=bind,source=/etc/ssl/certs/ca-certificates.crt,target=/app/certs/corporate-ca.pem,readonly
 ```
 
 Вместо host bundle можно смонтировать отдельный корпоративный root PEM по тому
@@ -68,7 +97,7 @@ sudo docker run -d --name open-claude-bridge --restart unless-stopped \
 к непроверенному режиму. После изменения bind-mounted bundle перезапустите
 контейнер; загрузка CA через dashboard обновляет серверные dispatchers, новые
 CLI-сессии получают новый составной файл. Для существующих CLI-сессий нужен
-перезапуск сессии. `BRIDGE_TLS_VERIFY` меняется только перезапуском контейнера.
+перезапуск сессии. Для смены `BRIDGE_TLS_VERIFY` пересоздайте контейнер с новым окружением.
 
 В режиме по умолчанию опустите `-e BRIDGE_TLS_VERIFY=1` (или явно задайте `0`).
 Корпоративный PEM всё равно полезен CLI для HTTPS-трафика вне MITM; warning и
@@ -84,14 +113,15 @@ Node к upstream API.
 
 ## Что сохранять
 
-| Путь в контейнере           | Данные                                                                                                                                                      | Правило                                                                                                                                                                                                    |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/app/data`                 | DuckDB (`proxy.duckdb`), настройки, токены и новые sync snapshots (`bridge-sync/`)                                                                          | Сохранять существующий named volume и делать согласованный backup при остановленном Bridge.                                                                                                                |
-| `/home/bridge/.claude`      | Claude credentials/config, JSONL истории в `projects/`, настройки Bridge-сессий в `bridge-sessions/`                                                        | Сохранять существующий named volume; считать его и backup секретными.                                                                                                                                      |
-| `/home/bridge/.codex`       | ChatGPT-аккаунт сервера (Codex: auth, сессии, config Bridge). До 1.0.95 лежал в `~/.claude/codex-home` и переносится оттуда автоматически при первом старте | Отдельный named volume `open-claude-bridge-codex`; считать секретным.                                                                                                                                      |
-| `/home/bridge/.claude.json` | Claude onboarding/account metadata                                                                                                                          | **Не входит** в два volume выше. Entrypoint создаёт базовый файл заново; перед заменой сохраните его отдельно и проверьте auth после запуска. Полную сохранность этого файла текущая схема не гарантирует. |
-| `/app/logs/lifecycle`       | Allowlisted lifecycle journal, максимум 5 MiB                                                                                                               | Отдельный named volume; не монтировать весь `/app/logs`, содержащий raw payloads.                                                                                                                          |
-| `/home/bridge/bridge-sync`  | Возможные legacy snapshots                                                                                                                                  | Если путь смонтирован в действующем контейнере, сохранять mount и backup до подтверждённой миграции по [BR-13](../RUNTIME_RELIABILITY.md).                                                                 |
+| Путь в контейнере           | Данные                                                                                                                                                                                                                                             | Правило                                                                                                                                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/app/data`                 | DuckDB (`proxy.duckdb`), настройки, токены и новые sync snapshots (`bridge-sync/`)                                                                                                                                                                 | Сохранять существующий named volume и делать согласованный backup при остановленном Bridge.                                                                                                                   |
+| `/home/bridge/.claude`      | Claude credentials/config, JSONL истории в `projects/`, настройки Bridge-сессий в `bridge-sessions/`                                                                                                                                               | Сохранять существующий named volume; считать его и backup секретными.                                                                                                                                         |
+| `/home/bridge/.codex`       | ChatGPT-аккаунт сервера (Codex: auth, сессии, config Bridge). До 1.0.95 лежал в `~/.claude/codex-home` и переносится оттуда автоматически при первом старте                                                                                        | Отдельный named volume `$CODEX_VOLUME`; считать секретным.                                                                                                                                                    |
+| `/home/bridge/.antigravity` | Google-аккаунт сервера для Antigravity: дом CLI `agy` (вход, настройки и родные журналы бесед **всех** пользователей в `brain/`). Вход делает администратор из консоли дашборда, один на сервер; сессионные MCP-настройки лежат в каталогах сессий | Отдельный named volume `$ANTIGRAVITY_VOLUME`, владелец `bridge`, режим `0700`; считать секретным.                                                                                                             |
+| `/home/bridge/.claude.json` | Claude onboarding/account metadata                                                                                                                                                                                                                 | **Не входит** в перечисленные тома. Entrypoint создаёт базовый файл заново; перед заменой сохраните его отдельно и проверьте auth после запуска. Полную сохранность этого файла текущая схема не гарантирует. |
+| `/app/logs`                 | Логи сервера могут содержать приватные данные.                                                                                                                                                                                                     | Сверьте существующий том и ограничьте доступ. В актуальном образе журнал жизненного цикла находится в `/app/data/logs/lifecycle`.                                                                             |
+| `/home/bridge/bridge-sync`  | Возможные legacy snapshots                                                                                                                                                                                                                         | Если путь смонтирован в действующем контейнере, сохранять mount и backup до подтверждённой миграции по [BR-13](../RUNTIME_RELIABILITY.md).                                                                    |
 
 Содержимое `/app/installer` поставляется с versioned image. Не подменяйте его
 старым bind mount из локального compose: это может показать клиенту не тот
@@ -128,150 +158,121 @@ Store резервирует место для результата до зап�
 Сбой записи не вызывает автоматического повторного выполнения команды.
 Полный контракт и ограничения — [MCP_TASK_RETENTION.md](MCP_TASK_RETENTION.md).
 
-## Перед первым запуском или заменой контейнера
+## Обновление образа через Docker
 
-1. Уточните у владельца deployment нужные registry/image digest, способ
-   доступа клиентов (TLS, reverse proxy, VPN), расположение secret file и
-   место шифрованных backup. В публичный репозиторий эти сведения не записывайте.
-2. Если контейнер уже существует, сверьте его image, **имена и назначения**
-   mounts, restart policy и legacy sync mount. Не переносите данные в новые
-   volume только потому, что они так названы в примере ниже. Не выводите
-   `Config.Env` в ticket или общий лог: там могут быть credentials.
+Для контейнера, созданного через `docker run`, используйте его исходную команду
+запуска с новой версией образа. Если сервисом управляет Compose, обновите образ
+в рабочем манифесте и используйте тот же проект Compose. Соседний файл для
+локальной сборки не описывает вашу установку.
 
-   ```bash
-   sudo docker inspect open-claude-bridge \
-     --format 'image={{.Config.Image}} mounts={{range .Mounts}}{{.Type}}:{{.Name}}:{{.Source}}:{{.Destination}} {{end}} restart={{.HostConfig.RestartPolicy.Name}}'
-   sudo docker volume inspect open-claude-bridge-data open-claude-bridge-claude
-   ```
+### 1. Проверить параметры и скачать образ
 
-3. Перед остановкой назначьте окно обслуживания: `docker stop` завершает
-   работающие PTY-процессы, а новый контейнер может восстановить историю из
-   JSONL, но **не продолжает выполнявшийся процесс с того же места**. Сверьте
-   число активных сессий и предупредите пользователей. Сначала `docker pull`
-   целевой versioned image, затем остановка и backup; не используйте
-   `docker rm -f` как шаг обновления.
-4. Для нового deployment создайте named volumes явно. Для существующего
-   сначала убедитесь через `docker volume inspect`, что используете именно его
-   старые volumes; Docker может автоматически создать пустой volume при опечатке
-   в имени. Secret file держите вне Git, с доступом только операторам:
-   `DASHBOARD_USER` и `DASHBOARD_PASSWORD` сейчас читаются из environment.
-   Для локального env file проверьте владельца и режим `0600`; не создавайте
-   его пустым поверх уже действующего файла при обновлении. `--env-file` ниже —
-   способ передачи credentials в этом примере, а не обязательный файл Bridge.
-   Если deployment уже передаёт environment variables иначе, сохраните его
-   способ и не используйте `BRIDGE_ENV_FILE`/`--env-file` из примера.
-   `--env-file` убирает пароль из shell history, но **не скрывает** его от
-   администраторов Docker и `docker inspect`. Если это не соответствует требованиям
-   deployment, нужен подходящий secret manager и отдельная поддержка file-based
-   secret в Bridge; текущий env file не является Docker secret.
-   Dashboard credentials защищают dashboard, но не заменяют сетевую изоляцию
-   всего Bridge API и TLS. Для первой установки (не при обновлении) volumes
-   создаются так:
-
-   ```bash
-   sudo docker volume create open-claude-bridge-data
-   sudo docker volume create open-claude-bridge-claude
-    sudo docker volume create open-claude-bridge-codex
-   sudo docker volume create open-claude-bridge-lifecycle-logs
-   ```
-
-Если существующий `/home/bridge/.claude.json` содержит настройки, которые
-нельзя потерять, остановитесь и согласуйте его перенос/отдельное persistence
-до замены контейнера: текущие два mounts этот файл не сохраняют.
-
-## Backup перед обновлением
-
-Остановите контейнер штатно, пока он ещё существует, и снимите backup каждого
-фактически смонтированного volume. Для DuckDB нельзя считать простое копирование
-живого файла согласованным backup. Пример использует `BACKUP_IMAGE` — выбранный
-оператором utility image с `tar`; подставьте реальный защищённый путь
-и **проверенные** имена volumes из предыдущего шага:
-
-Перед выполнением задайте `BRIDGE_IMAGE` (целевой image/digest), `BACKUP_IMAGE`,
-`BRIDGE_BACKUP_DIR`, `BRIDGE_ENV_FILE` и уникальное имя
-`BRIDGE_PREVIOUS_CONTAINER`. Ни один из этих параметров не должен содержать
-секрет в командной строке. Проверьте, что обязательные значения заданы:
+Задайте `BRIDGE_CONTAINER` (текущее имя), `BRIDGE_IMAGE` (полный путь с тегом
+или digest) и `BRIDGE_ENV_FILE` (путь к закрытому файлу вне Git, режим `0600`).
+Файл содержит переменные в формате `ИМЯ=значение`. Сохраните используемый
+способ передачи секретов, если он другой. Не печатайте `Config.Env` и не
+копируйте пароли в команды, чат или репозиторий. У администраторов Docker
+есть доступ к окружению контейнера.
 
 ```bash
-: "${BRIDGE_IMAGE:?set approved versioned image}"
-: "${BACKUP_IMAGE:?set approved tar-capable image}"
-: "${BRIDGE_BACKUP_DIR:?set restricted backup directory}"
-: "${BRIDGE_ENV_FILE:?set restricted env-file path}"
-: "${BRIDGE_PREVIOUS_CONTAINER:?set unique previous-container name}"
-sudo docker pull "$BRIDGE_IMAGE"
+sudo docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+sudo docker inspect "${BRIDGE_CONTAINER:?set container name}" \
+  --format 'image={{.Config.Image}} network={{.HostConfig.NetworkMode}} restart={{.HostConfig.RestartPolicy.Name}} ports={{json .HostConfig.PortBindings}}{{range .Mounts}}{{printf "\n%s %s %s -> %s rw=%t" .Type .Name .Source .Destination .RW}}{{end}}'
+sudo docker pull "${BRIDGE_IMAGE:?set versioned image}"
 ```
+
+Выполняйте шаги по очереди. При любой ошибке остановитесь и проверьте состояние через `sudo docker ps -a`. При ошибке загрузки оставьте работающий контейнер на месте. Сверьте digest,
+наличие env-файла и все параметры запуска до остановки. Имя контейнера не
+определяет имена томов. Если образ уже скачан, сверьте локальный digest.
+
+### 2. Остановить прежнюю версию
+
+Согласуйте перерыв. Сохраните параметры запуска и подготовьте команду из шага 3 заранее. После остановки проверьте состояние. Код 137 означает
+возможное принудительное завершение. Проверьте `OOMKilled` и журнал перед
+продолжением. Такой код сам по себе не доказывает нехватку памяти.
 
 ```bash
-sudo docker stop --time 30 open-claude-bridge
-sudo docker run --rm \
-  --mount type=volume,source=open-claude-bridge-data,target=/source,readonly \
-  --mount type=bind,source="$BRIDGE_BACKUP_DIR",target=/backup \
-  --entrypoint tar "$BACKUP_IMAGE" -C /source -cf /backup/bridge-data.tar .
-sudo docker run --rm \
-  --mount type=volume,source=open-claude-bridge-claude,target=/source,readonly \
-  --mount type=bind,source="$BRIDGE_BACKUP_DIR",target=/backup \
-  --entrypoint tar "$BACKUP_IMAGE" -C /source -cf /backup/claude-home.tar .
-sudo docker cp open-claude-bridge:/home/bridge/.claude.json \
-  "$BRIDGE_BACKUP_DIR/claude.json"
+sudo docker stop --time 60 "$BRIDGE_CONTAINER"
+sudo docker inspect "$BRIDGE_CONTAINER" --format 'state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}'
 ```
 
-Backup directory должен уже существовать с режимом `0700`, а готовые файлы
-должны быть доступны только операторам (`0600`). Если есть
-legacy или дополнительные mounts, сохраните их отдельно. Проверьте ненулевой
-размер, читаемость архивов, checksums и возможность восстановить копию в **новые
-тестовые volumes**; не тестируйте restore на действующих данных. Храните backup
-и манифест `image digest + mount names + время + checksums` в защищённом хранилище.
-Не отправляйте архивы, `docker inspect` целиком или логи в public repo.
+### Backup перед обновлением
 
-## Запуск обновлённого контейнера
+Проверьте наличие согласованной копии данных по правилам вашей установки.
+Для новой копии снимите snapshot томов при остановленном сервере, включая
+дополнительные mounts, и отдельно сохраните важные данные вне томов
+(в частности, `/home/bridge/.claude.json`). Не копируйте работающую DuckDB.
+Храните копии в закрытом хранилище и проверяйте восстановление на отдельных
+томах. Повторное скачивание образа восстанавливает программу, но не данные.
 
-После подтверждённого backup переименуйте остановленный контейнер для
-диагностики и запуска прежнего image при необходимости. Пустой новый volume
-создавать не нужно: укажите **те же** имена. Пример слушает только loopback
-Docker host; внешний доступ требует отдельно настроенного TLS reverse proxy/VPN
-с поддержкой WebSocket и нужных длительных соединений.
-При первой установке (без старого контейнера) пропустите `docker rename`:
+### 3. Запустить новую версию
+
+В примере один временно переименованный контейнер позволяет повторно подключить
+его тома через `--volumes-from`. Используйте этот вариант, только если **все**
+старые mounts подходят новой версии. Сначала исключите подмену `/app/installer`.
+Имя для прежнего контейнера должно быть свободно. Подставьте прежние настройки
+сети, публикации порта, restart policy и дополнительные параметры своего запуска.
+`BRIDGE_PUBLISH` задаёт привязку порта, например `127.0.0.1:3456:3456` для
+локального reverse proxy. Не запускайте два Bridge на одной DuckDB.
+Если старый контейнер автоматически запускается при рестарте Docker, после
+остановки отключите для него автозапуск через `sudo docker update --restart=no "$BRIDGE_CONTAINER"`.
+Для нового сохраните исходную политику.
 
 ```bash
-sudo docker rename open-claude-bridge "$BRIDGE_PREVIOUS_CONTAINER"
+: "${BRIDGE_ENV_FILE:?set private env file}" "${BRIDGE_PUBLISH:?set port binding}" \
+  "${BRIDGE_NETWORK:?set network}" "${BRIDGE_RESTART:?set restart policy}" \
+  "${BRIDGE_PREVIOUS_CONTAINER:?set temporary name}" "${BRIDGE_IMAGE:?set versioned image}" &&
+sudo docker rename "$BRIDGE_CONTAINER" "$BRIDGE_PREVIOUS_CONTAINER" &&
+sudo docker run -d --pull=never --name "$BRIDGE_CONTAINER" \
+  --env-file "$BRIDGE_ENV_FILE" --network "$BRIDGE_NETWORK" \
+  --restart "$BRIDGE_RESTART" --publish "$BRIDGE_PUBLISH" \
+  --volumes-from "$BRIDGE_PREVIOUS_CONTAINER" "$BRIDGE_IMAGE"
 ```
+
+Для **первой установки** пропустите осмотр старого контейнера, остановку и
+переименование. Задайте имена новых томов и замените `--volumes-from` в
+`docker run` следующими аргументами перед `"$BRIDGE_IMAGE"`. При обновлении
+с явными именами проверьте каждый через `sudo docker volume inspect`. Опечатка
+может создать пустой том. Сохраните и дополнительные mounts вашей установки.
 
 ```bash
-sudo docker run -d --name open-claude-bridge \
-  --restart unless-stopped --stop-timeout 30 \
-  --publish 127.0.0.1:3456:3456 \
-  --health-cmd "node -e 'fetch(\"http://127.0.0.1:3456/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'" \
-  --health-interval 15s --health-timeout 5s --health-retries 5 --health-start-period 30s \
-  --env-file "$BRIDGE_ENV_FILE" \
-  --mount type=volume,source=open-claude-bridge-data,target=/app/data \
-  --mount type=volume,source=open-claude-bridge-claude,target=/home/bridge/.claude \
-  --mount type=volume,source=open-claude-bridge-codex,target=/home/bridge/.codex \
-  --mount type=volume,source=open-claude-bridge-lifecycle-logs,target=/app/logs/lifecycle \
-  "$BRIDGE_IMAGE"
+-v "${DATA_VOLUME:?}:/app/data" \
+-v "${CLAUDE_VOLUME:?}:/home/bridge/.claude" \
+-v "${CODEX_VOLUME:?}:/home/bridge/.codex" \
+-v "${ANTIGRAVITY_VOLUME:?}:/home/bridge/.antigravity" \
+-v "${LOGS_VOLUME:?}:/app/logs"
 ```
 
-`BRIDGE_IMAGE` — утверждённый versioned image/digest из registry, а не
-копия команды для предыдущей версии. Если старый контейнер использует
-legacy sync mount, добавьте его **с тем же volume** и сохраните до закрытия
-BR-13. Для первой установки создайте все три named volumes до `docker run` и
-авторизуйте Claude поддерживаемым способом внутри контейнера; результаты
-`claude auth status` и dashboard-login проверяйте локально, не публикуя их.
+### 4. Проверить результат
+
+```bash
+sudo docker exec "$BRIDGE_CONTAINER" node -e '
+fetch("http://127.0.0.1:" + (process.env.CLAUDE_PROXY_PORT || 3456) + "/health", {signal: AbortSignal.timeout(5000)})
+  .then(async r => { if (!r.ok) throw Error(String(r.status))
+    const {status, version} = await r.json()
+    console.log(status, version)
+  }).catch(() => { console.error("Health check failed"); process.exitCode = 1 })'
+```
 
 После запуска проверьте версию в `GET /health`, `claude auth status`, доступ
 авторизованного dashboard/клиента, прежние токены/настройки и историю сессий,
 а также выдачу нужного installer. `/health` сообщает состояние процесса и
 версию, **но не доказывает** работоспособность DuckDB, Claude auth или sync.
-`unhealthy` помогает обнаружить сбой, но Docker restart policy перезапускает
-контейнер при завершении процесса, а не только из-за `unhealthy`.
-Проверьте `sudo docker logs --tail 200 open-claude-bridge` на ошибки запуска;
+Если в исходной команде есть healthcheck, сохраните его. Сам по себе
+статус `unhealthy` не запускает Docker restart policy.
+Если запуск не удался до записи в тома, проверьте, свободно ли прежнее имя,
+и что другой Bridge не запущен. Вернуть имя можно через
+`sudo docker rename "$BRIDGE_PREVIOUS_CONTAINER" "$BRIDGE_CONTAINER"`, затем
+восстановите исходную политику и выполните `sudo docker start "$BRIDGE_CONTAINER"`.
+Проверьте `sudo docker logs --tail 200 "$BRIDGE_CONTAINER"` на ошибки запуска;
 логи также считайте приватной диагностикой.
 
 Если новая версия не прошла проверку, остановите её и исследуйте причину.
 Простой запуск старого image на уже изменённых новым image volumes не является
 гарантированным rollback: миграции данных могли изменить формат. Для отката
 восстановите проверенный backup в отдельные volumes и только затем поднимайте
-прежний image. Старый контейнер, image и backup удаляйте после приёмки и
-закреплённого срока хранения. `docker image prune -a` в процессе обновления
+прежний image. После приёмки удалите только прежний остановленный контейнер командой
+`sudo docker rm "$BRIDGE_PREVIOUS_CONTAINER"` без `-v`. Для копий соблюдайте срок хранения. `docker image prune -a` в процессе обновления
 не запускайте: команда удаляет неиспользуемые images, включая возможный
 rollback image после удаления старого контейнера; volumes она не заменяет и
 не копирует.
@@ -284,7 +285,7 @@ rollback image после удаления старого контейнера; 
 
 ## Lifecycle journal (BR-17)
 
-Постоянный журнал находится в `/app/logs/lifecycle/lifecycle.jsonl`, backups —
+Образ задаёт `BRIDGE_LIFECYCLE_LOG_DIR=/app/data/logs/lifecycle`. При запуске без этой переменной используется `/app/logs/lifecycle`. Файл `lifecycle.jsonl`, резервные копии —
 `.1`–`.4` (новейший — `.1`). Каждый файл ограничен 1 MiB, всего не более 5 MiB.
 Один server process владеет этим каталогом; несколько реплик используют разные
 volumes. Новый image создаёт каталог с владельцем `bridge`; новый named volume
@@ -303,6 +304,11 @@ error text в journal не копируются. На рестарте `server_s
 не восстанавливает. Границы startup/shutdown отмечаются при запуске/остановке
 server reaper после HTTP listen/в начале shutdown.
 
+События чатов ChatGPT: `codex_recover_*` (app-server остановился, беседа
+возобновлена на новом), `codex_move_*` (app-server заменён, причина в `reason`),
+`codex_thread_replaced` (`/clear` или `/resume`) и `codex_turn_stalled`. Поле
+`failure` называет только класс ошибки или системный код, без её текста.
+
 Записи низкой частоты синхронные: нет неограниченной очереди или потерянного
 буфера при обычном exit. Ошибка файловой системы не прерывает session lifecycle;
 фиксированное предупреждение выводится не чаще раза в минуту. В этом случае
@@ -313,8 +319,9 @@ server reaper после HTTP listen/в начале shutdown.
 Оператор может читать или копировать **только** этот каталог без остановки PTY:
 
 ```bash
-docker exec open-claude-bridge cat /app/logs/lifecycle/lifecycle.jsonl
-docker cp open-claude-bridge:/app/logs/lifecycle "$PRIVATE_CAPTURE_DIR/lifecycle"
+BRIDGE_JOURNAL=$(sudo docker exec "$BRIDGE_CONTAINER" node -p 'process.env.BRIDGE_LIFECYCLE_LOG_DIR || "/app/logs/lifecycle"')
+sudo docker exec "$BRIDGE_CONTAINER" cat "$BRIDGE_JOURNAL/lifecycle.jsonl"
+sudo docker cp "$BRIDGE_CONTAINER:${BRIDGE_JOURNAL:?}" "$PRIVATE_CAPTURE_DIR/lifecycle"
 ```
 
 `PRIVATE_CAPTURE_DIR` — новая внешняя private inbox по diagnostic intake, не
@@ -331,7 +338,7 @@ privacy-safe journal. Для Docker замену на Podman выполняйт�
 остановки активных PTY:
 
 ```bash
-docker exec open-claude-bridge node -e 'const fs=require("fs"); const base="/app/logs/lifecycle/lifecycle.jsonl"; for(let n=0;n<=4;n++) fs.rmSync(n?base+"."+n:base,{force:true})'
+sudo docker exec "$BRIDGE_CONTAINER" node -e 'const fs=require("fs"); const base=require("path").join(process.env.BRIDGE_LIFECYCLE_LOG_DIR || "/app/logs/lifecycle","lifecycle.jsonl"); for(let n=0;n<=4;n++) fs.rmSync(n?base+"."+n:base,{force:true})'
 ```
 
 Следующее lifecycle-событие создаст новый файл; конкурентная запись при очистке
@@ -379,6 +386,77 @@ CLI готов принять ввод; клиент показывает ста
 из 20 одновременных пробуждений на 10 CPU занимает около 8 секунд. В lifecycle
 journal пишутся события `session_hibernate` и `session_wake`.
 
+Туда же пишется связь Bridge с модом Claude CLI: `cli_mod_lost` (CLI молчит
+дольше 3 с; `cliState` — состояние процесса в Linux, например `T` для
+остановленного), `cli_mod_back` с длительностью `silentMs`,
+`cli_mod_not_connected` (мод не подключился за 15 с после запуска),
+`cli_mod_not_loaded` (мод не загружен: `modSkip` и версии) и
+`cli_mod_unconfirmed` (CLI не подтвердил доставку сообщения).
+
+`chat_readiness` пишется при каждой смене готовности чата или того, что его
+держит: `ready`, `turnOpen` (мод не закрыл ход), `terminal` (`working` или
+`blocked`), `screen` (`panel` или `busy` закрывает поле ввода), `startRefused`.
+`lastedMs` — сколько длилось предыдущее состояние. Событие есть у чатов Claude
+и Antigravity; у ChatGPT нет терминала, его ход виден по событиям app-server.
+
+### Схемы инструментов
+
+`BRIDGE_TOOL_SCHEMAS` задаёт, когда движок видит схемы инструментов Bridge
+(`server/src/core/config/tool-schemas.ts`). Значение читается при старте
+сервера; любое другое значение, кроме двух ниже, останавливает старт.
+
+- `lazy` (по умолчанию). Сразу объявлен общий набор (`upFrontTool`):
+  Read, Write, Edit, Glob, Grep, Bash, PowerShell и инструменты, ждущие
+  человека (вопрос, переходы плана). Остальные инструменты движок находит по
+  запросу: Claude — через tool search, Codex — через `tool_search`,
+  Antigravity — через файлы схем по запросу. Claude получает общий набор с
+  `anthropic/alwaysLoad`. Antigravity объявляет общий набор, пять
+  инструментов, оставленных сразу после случая 06.12 (BashOutput, KillShell,
+  WebFetch, TodoList, TodoWrite), и инструменты плана и навыков Bridge.
+  Codex пока объявляет сразу только вопросы и переходы плана: Codex
+  откладывает схемы целым MCP-сервером, а не по инструменту, поэтому каждый
+  инструмент Bridge, включая общий набор, стоит ему шага поиска. Разделение
+  сервера — отдельное изменение с живой проверкой на Codex.
+- `eager`. Все схемы объявлены сразу: Claude получает
+  `ENABLE_TOOL_SEARCH=false`, сервер `bridge` в Codex —
+  `omit_tools_from: ['deferred']`, Antigravity — `eager` для всех
+  инструментов.
+
+Список инструментов в обоих режимах один и тот же. Режим `eager` нужен для
+A/B-сравнения задачи 6 плана владельца. У Antigravity общий бюджет объявлений:
+при переполнении он молча отбрасывает часть схем. Предупреждение о неявленных
+встроенных инструментах (`antigravity-eager-tools.ts`) работает в обоих
+режимах.
+
+Замер на Claude (19.12, Claude Code 2.1.336, новый чат на каждый прогон, медиана
+трёх прогонов; `bench/tool-schema-scenarios.ts` по журналам чатов).
+«lazy 6.3.262» — lazy до общего набора (сразу только вопросы и план),
+«lazy» — текущий:
+
+| Сценарий                             | Режим        | Токены первого запроса | Шаги поиска | До первого инструмента, с | Ход, с | Стоимость, USD |
+| ------------------------------------ | ------------ | ---------------------: | ----------: | ------------------------: | -----: | -------------: |
+| без инструментов                     | lazy 6.3.262 |                  13646 |           0 |                         – |    2.6 |         0.0225 |
+| без инструментов                     | lazy         |                  16609 |           0 |                         – |    2.4 |         0.0231 |
+| без инструментов                     | eager        |                  29684 |           0 |                         – |    2.7 |         0.0258 |
+| команда оболочки                     | lazy 6.3.262 |                  13664 |           1 |                       5.8 |    8.1 |         0.1080 |
+| команда оболочки                     | lazy         |                  16629 |           0 |                       3.1 |    4.8 |         0.0964 |
+| команда оболочки                     | eager        |                  29704 |           0 |                       3.1 |    5.4 |         0.0973 |
+| редкий инструмент (LspDiagnostics)   | lazy 6.3.262 |                  13672 |           1 |                       7.9 |    9.6 |         0.1074 |
+| редкий инструмент (LspDiagnostics)   | lazy         |                  16635 |           1 |                       7.4 |   12.2 |         0.1177 |
+| редкий инструмент (LspDiagnostics)   | eager        |                  29714 |           0 |                       4.0 |    6.0 |         0.0995 |
+| тот же редкий инструмент, второй ход | lazy         |                      – |           0 |                       2.9 |    4.5 |              – |
+| вопрос (AskUserQuestion)             | lazy 6.3.262 |                  13672 |           0 |                       3.1 |    3.1 |         0.0247 |
+| вопрос (AskUserQuestion)             | lazy         |                  16634 |           0 |                       3.0 |    3.0 |         0.0253 |
+| вопрос (AskUserQuestion)             | eager        |                  29712 |           0 |                       3.1 |    3.1 |         0.0279 |
+
+`lazy` с общим набором уменьшает первый запрос на 13 тыс. токенов против
+`eager`. Чат без инструментов в этом режиме дешевле на 10%. Команда
+оболочки обходится без шага поиска: до первого вызова и по стоимости — как
+`eager`. Редкий инструмент стоит один шаг ToolSearch только при первом
+вызове: во втором ходе тот же инструмент вызывается без поиска. Длительность
+хода с LspDiagnostics зависит от ответа LSP. Строка «без инструментов, eager»
+— два прогона. Codex и Antigravity ещё не замерены.
+
 ## Чтение соседних бесед проекта (INC-2026-0072)
 
 CLI-сессия получает read-only MCP-инструменты `project_sessions_list`,
@@ -396,3 +474,8 @@ credential-подобные строки заменяются на `[REDACTED:<k
 в Bridge log; содержимое, запросы поиска и raw id в journal не попадают.
 Отключить инструменты для всего сервера: `KAMIN_PROJECT_SESSION_TOOLS=off`
 (в env-file, затем пересоздать контейнер).
+
+### New ChatGPT sessions
+
+ChatGPT subagents are available for every model, with the runtime the model's catalog entry declares (Codex decides it; Bridge does not name models). Children run under the same tool lockdown and Bridge endpoint as their chat and appear in the Agents panel. `BRIDGE_CODEX_SUBAGENTS_TOKEN_ID` is no longer read. A thread created while subagents were off keeps that restriction when resumed; start a new chat to use them.
+Set `BRIDGE_CODEX_DEFAULT_EFFORT=xhigh` in the Bridge service environment to use Extra high across new Codex chats on that deployment. Bridge checks the selected model's advertised reasoning levels. A model that omits the configured level uses its native default. An existing chat keeps its selected level when resumed. An explicit choice for a chat takes precedence.

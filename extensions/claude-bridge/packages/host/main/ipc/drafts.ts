@@ -1,0 +1,220 @@
+// The host keeps each chat's draft, as the browser workspace host does. In
+// KaminIDE the chat panel's own document state dies with the panel, so a draft
+// kept there was lost when the panel closed. Same channels, same store (CAS by
+// revision, one file per chat) and the same client in the webview.
+import { createHash } from 'node:crypto'
+import { ipcMain } from '@kaminide/host-compat'
+import { WorkspaceDrafts } from '../../draft-state'
+import { WorkspaceRefusalRestores } from '../../refusal-restores'
+import type { DraftReturn, Returned } from '../../draft-recovery'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import type { DraftRef } from '../../submission-window'
+import type { CheckedDraft, WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+
+export interface DraftsIpcContext {
+  storageDir: () => string
+  config: () => { serverUrl?: string; token?: string }
+  /** The draft a tab's connection kept for a refused message (taken once). */
+  claimRestore?: (tabId: string, id: string) => CheckedDraft | undefined
+  /** A refused draft the input could not take: kept by the tab, and its
+   *  receipt (kept, with the reason) told to every view. */
+  savedRestore?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
+  keepRestore?: (tabId: string, id: string, draft: WorkspaceDraft) => void
+  keptNotice?: (tabId: string, update: Record<string, unknown>) => void
+  /** Every view hears an accepted draft (workspace:draft:state). */
+  published: (id: string, state: unknown) => void
+  /** Every view hears the tab's draft notice (workspace:draft:notice). */
+  notice?: (tabId: string, text: string) => void
+  /** The chats that are open: a draft of any other is gone with its chat. */
+  tabIds: () => string[]
+  /** The scope drafts are filed under besides server and token. */
+  root?: string
+}
+
+/** Which chat a tab shows. A tab id lives only as long as the process; the
+ *  chat outlives it (KaminIDE gives its tabs new ids at every start), so the
+ *  draft is filed under the chat. Without an owner a tab is its own chat. */
+export interface DraftChats {
+  key(tabId: string): string
+  /** Every chat that still exists, open in a tab or not. */
+  live(): string[]
+}
+
+export interface NativeDrafts {
+  prune(): void
+  /** Files drafts by the owner's chats from now on. */
+  useChats(chats: DraftChats): void
+  /** The tab now belongs to its chat: a draft typed before that moves with it. */
+  bound(tabId: string): void
+  /** Every frame the host sends its views: a refused message goes back into
+   *  its chat's draft here, with or without a panel open (refusal-restores.ts,
+   *  the browser host's mechanism). */
+  observe(frame: HostFrame): void
+  /** The chat a tab shows now (its store key). */
+  chat(tabId: string): string
+  /** Hears every tab that is bound to its chat (other per-chat state follows). */
+  onBound(listener: (tabId: string) => void): void
+  /** The draft a message is sent from, when the store holds exactly it
+   *  (its text and attachments): its revision and digest, else undefined. */
+  sentFrom(tabId: string, source: SentSource): DraftRef | undefined
+  /** The message sent from sent is accepted: that draft is cleared, unless
+   *  it changed since (a newer revision is the user's next text). */
+  clearSent(tabId: string, sent: DraftRef): void
+  /** A message was accepted while the store did not hold its text yet: the
+   *  page's save of exactly that text, based on the store as it is now, is
+   *  cleared when it lands (the message is on its way already). */
+  expectSent(tabId: string, source: SentSource): void
+  /** The tab's queued messages come back to the input (Escape, a dismissed
+   *  queue row, a refusal): the next save is the user's text, never a late
+   *  copy of a message on its way, so it is not cleared. */
+  forgetSent(tabId: string): void
+  /** A message was accepted for sending: what its draft holds now was there
+   *  before it, so a refusal of it is not kept from that text. */
+  sent(tabId: string, id: string): void
+  returned: Returned
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean
+}
+
+/** What a message was composed from: the input's text and attachments. */
+export interface SentSource {
+  text: string
+  attachments: ReadonlyArray<{ path: string }>
+}
+
+/** What `pty-submit-text` was composed from: its draft argument when the
+ *  page sent one (the message differs from the input, send-message.ts), else
+ *  the message itself with no attachments. */
+export function sentSource(message: string, draft: unknown): SentSource {
+  if (draft && typeof draft === 'object') {
+    const { text, attachments } = draft as { text?: unknown; attachments?: unknown }
+    if (typeof text === 'string' && Array.isArray(attachments) &&
+        attachments.every((item) => !!item && typeof (item as { path?: unknown }).path === 'string')) {
+      return { text, attachments: attachments as Array<{ path: string }> }
+    }
+  }
+  return { text: message, attachments: [] }
+}
+
+const draftDigest = (draft: SentSource): string =>
+  createHash('sha256').update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest('hex')
+
+/** Drafts are scoped to the profile's server and token, like the browser host's. */
+const NATIVE_ROOT = 'kaminide-native'
+/** How long a save of an accepted message's text is still taken for the one
+ *  the page had on its way when it sent. */
+const IN_FLIGHT_MS = 5000
+
+export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
+  let current: { key: string; drafts: WorkspaceDrafts } | undefined
+  const drafts = (): WorkspaceDrafts => {
+    const { serverUrl = '', token = '' } = ctx.config()
+    const key = JSON.stringify([serverUrl, token])
+    if (current?.key !== key) current = { key, drafts: new WorkspaceDrafts(ctx.storageDir(), ctx.root ?? NATIVE_ROOT, serverUrl, token) }
+    return current.drafts
+  }
+  let chats: DraftChats = { key: (id) => id, live: () => ctx.tabIds() }
+  ipcMain.handle('workspace:draft:get', (_event: unknown, id: unknown) => drafts().get(chats.key(String(id))))
+  // Messages accepted while the page's save of their text was still on its way
+  // (a send right after typing): that save, when it lands, is cleared at once.
+  const inFlight = new Map<string, { revision: number; digest: string; until: number }>()
+  ipcMain.handle('workspace:draft:update', (_event: unknown, id: unknown, revision: unknown, value: unknown) => {
+    const tabId = String(id)
+    let result = drafts().update(chats.key(tabId), revision, value)
+    if (result.accepted) ctx.published(tabId, result.state)
+    const sent = inFlight.get(tabId)
+    if (result.accepted || (sent && sent.until <= Date.now())) inFlight.delete(tabId)
+    if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision &&
+        draftDigest(drafts().get(chats.key(tabId)).value) === sent.digest) {
+      const cleared = drafts().update(chats.key(tabId), result.state.revision, { text: '', attachments: [] })
+      if (cleared.accepted) {
+        ctx.published(tabId, cleared.state)
+        result = cleared
+      }
+    }
+    return result
+  })
+  // The same store under the tab's chat: what a view sees for this tab.
+  const byTab = {
+    get: (tabId: string) => drafts().get(chats.key(tabId)),
+    update: (tabId: string, revision: unknown, value: unknown, batch?: DraftReturn) => drafts().update(chats.key(tabId), revision, value, batch),
+    // Tabs of one chat share its draft: a refusal comes back into it once.
+    owner: (tabId: string) => chats.key(tabId),
+  }
+  const refusals = new WorkspaceRefusalRestores(
+    byTab,
+    (tabId, id) => ctx.claimRestore?.(tabId, id),
+    (tabId, state) => ctx.published(tabId, state),
+    (tabId, text) => ctx.notice?.(tabId, text),
+    // Only a host that can keep a refusal and tell its views may hold one back
+    // from the draft; without both it joins the draft instead of being lost.
+    ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, keep: ctx.keepRestore, notice: ctx.keptNotice },
+    // A refused message comes back to the input: its save is the user's text.
+    (tabId) => inFlight.delete(tabId),
+  )
+  ipcMain.handle('submission:resolve-kept', (_event: unknown, tabId: unknown, id: unknown, action: unknown) => {
+    if (typeof tabId !== 'string' || !ctx.tabIds().includes(tabId) || typeof id !== 'string' || !id)
+      throw new Error('Unknown draft or message')
+    return refusals.resolve(tabId, id, action)
+  })
+  const boundListeners: Array<(tabId: string) => void> = []
+  const guard = (what: string, run: () => void): void => {
+    try {
+      run()
+    } catch (error) {
+      console.warn(`[bridge] Could not ${what}`, error)
+    }
+  }
+  return {
+    prune: () => guard('drop the drafts of closed chats', () => {
+      const open = new Set(ctx.tabIds())
+      for (const [id, sent] of inFlight) if (!open.has(id) || sent.until <= Date.now()) inFlight.delete(id)
+      drafts().prune(chats.live())
+    }),
+    useChats: (next) => {
+      chats = next
+    },
+    bound: (tabId) => {
+      guard('file a draft under its chat', () => {
+        const moved = drafts().move(tabId, chats.key(tabId))
+        if (moved) ctx.published(tabId, moved)
+      })
+      for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
+    },
+    observe: (frame) => refusals.observe(frame),
+    sent: (tabId, id) => guard('note a sent message', () => refusals.sent(tabId, id)),
+    returned: (tabId) => drafts().returned(chats.key(tabId)),
+    returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
+    chat: (tabId) => chats.key(tabId),
+    onBound: (listener) => {
+      boundListeners.push(listener)
+    },
+    sentFrom: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return undefined
+      let found: DraftRef | undefined
+      // A draft store that cannot be read never stops the message itself.
+      guard('find the draft of a message', () => {
+        const state = byTab.get(tabId)
+        const digest = draftDigest(source)
+        if (state.revision > 0 && draftDigest(state.value) === digest) found = { revision: state.revision, digest }
+      })
+      return found
+    },
+    expectSent: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return
+      guard('note a message sent before its draft was saved', () => {
+        inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS })
+      })
+    },
+    forgetSent: (tabId) => {
+      inFlight.delete(tabId)
+    },
+    clearSent: (tabId, sent) => {
+      guard('clear the draft of a sent message', () => {
+        const state = byTab.get(tabId)
+        if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return
+        const result = byTab.update(tabId, sent.revision, { text: '', attachments: [] })
+        if (result.accepted) ctx.published(tabId, result.state)
+      })
+    },
+  }
+}

@@ -3,7 +3,7 @@
 // not stop such a CLI: its timer lives inside the process. The transcript is
 // where the server sees the call, so every live batch of entries passes here.
 
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 /** Longest delay the CLI accepts; anything larger is clamped by it, too. */
 const MAX_DELAY_S = 3600

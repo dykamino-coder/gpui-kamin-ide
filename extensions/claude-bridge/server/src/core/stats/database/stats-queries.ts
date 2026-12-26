@@ -1,32 +1,23 @@
 // Dashboard read model over the stats rollup (see rollup.ts).
-//
-// Readers use the smallest level that answers the question: per-user totals
-// and costs come from stats_user_model, rolling-window token flow from
-// stats_user_hour, first/last activity and session context from
-// stats_session_live. Only the legacy per-session hourly overview reads level
-// 1. Every level carries the live owner, maintained through dirty marks on
-// event, owner and soft-delete changes. The metric formulas are the ones the
+// Readers use the smallest level that answers: per-user totals and costs come
+// from stats_user_model, rolling-window token flow from stats_user_hour,
+// first/last activity and session context from stats_session_live. Only the
+// legacy per-session hourly overview reads level 1. Usage belongs to the owner;
+// lists and chat counts to live chats. Dirty marks follow both. The metric formulas are the ones the
 // raw-event endpoints used before the rollup (user/assistant message counts,
 // effective input = input + cache_read + cache_write, "session tokens" = last
 // top-level context per session); only the source changed. Rolling 7d/30d
 // windows start at the UTC hour containing now − N days.
 
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { derivedSource, rollupReady, rollupSource } from './rollup'
+import { derivedSource, rollupReady, rollupSource } from './rollup-source'
 import type { EngineFilter } from '../engine-filter'
-
-export type Range = 'all' | '30d' | '7d'
+import { type KeyedSpendRow, spendRows } from './engine-costs'
+import { rangeStart, type Range } from './stats-window'
+export { rangeStart, type Range }
 const n = (v: unknown): number => Number(v ?? 0)
 
 const TOKEN_SUM = `(input_tokens + cache_read_tokens + cache_write_tokens)`
-
-/** Hour-aligned start of a rolling window, as a TIMESTAMP literal. */
-export function rangeStart(range: Range, now = Date.now()): string | null {
-  const days = range === '7d' ? 7 : range === '30d' ? 30 : null
-  if (days == null) return null
-  const ms = Math.floor((now - days * 86_400_000) / 3_600_000) * 3_600_000
-  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ')
-}
 
 async function rows<T>(db: DuckDBConnection, sql: string, params: unknown[] = []): Promise<T[]> {
   return (await db.runAndReadAll(sql, params as never[])).getRowObjects() as T[]
@@ -43,6 +34,7 @@ export interface UserTotalsRow {
   cache_creation: number
   first_seen: string | null
   last_seen: string | null
+  context_tokens: number
   tokens_7d: number
   tokens_30d: number
 }
@@ -58,12 +50,12 @@ export async function userTotals(
         SUM(output_tokens) AS output_tokens, SUM(cache_read_tokens) AS cache_read,
         SUM(cache_write_tokens) AS cache_creation
         FROM ${derivedSource('stats_user_model', engine)} WHERE u != '' GROUP BY u),
-      s AS (SELECT u, MIN(first_ts) AS first_seen, MAX(last_ts) AS last_seen
+      s AS (SELECT u, MIN(first_ts) AS first_seen, MAX(last_ts) AS last_seen, SUM(ctx) AS context_tokens
         FROM ${derivedSource('stats_session_live', engine)} WHERE u != '' GROUP BY u),
       w AS (SELECT u, SUM(CASE WHEN hour >= ?::TIMESTAMP THEN tk + ot ELSE 0 END) AS tokens_7d,
         SUM(tk + ot) AS tokens_30d
         FROM ${derivedSource('stats_user_hour', engine)} WHERE u != '' AND hour >= ?::TIMESTAMP GROUP BY u)
-    SELECT t.*, t.u AS user_name, s.first_seen, s.last_seen,
+    SELECT t.*, t.u AS user_name, s.first_seen, s.last_seen, s.context_tokens,
       COALESCE(w.tokens_7d, 0) AS tokens_7d, COALESCE(w.tokens_30d, 0) AS tokens_30d
     FROM t LEFT JOIN s ON s.u = t.u LEFT JOIN w ON w.u = t.u`,
     [rangeStart('7d', now), rangeStart('30d', now)],
@@ -77,70 +69,20 @@ export async function userTotals(
     cache_creation: n(r.cache_creation),
     first_seen: (r.first_seen as string | null) ?? null,
     last_seen: (r.last_seen as string | null) ?? null,
+    context_tokens: n(r.context_tokens),
     tokens_7d: n(r.tokens_7d),
     tokens_30d: n(r.tokens_30d),
   }))
 }
 
-export interface UserCostRow {
-  user_name: string
-  model: string
-  long_prompt: boolean
-  engine: string
-  long_context: boolean
-  input_tokens: number
-  output_tokens: number
-  cache_read_tokens: number
-  cache_write_tokens: number
-  cache_write_1h_tokens: number
-}
-
-export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = null): Promise<UserCostRow[]> {
+/** Totals of every owner (`key`) by model and price flags. */
+export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = null): Promise<KeyedSpendRow[]> {
   const raw = await rows<Record<string, unknown>>(
     db,
-    `SELECT u AS user_name, model, engine, long_prompt, long_context, input_tokens, output_tokens, cache_read_tokens,
-      cache_write_tokens, cache_write_1h_tokens
-    FROM ${derivedSource('stats_user_model', engine)} WHERE u != '' AND assistant_msgs > 0 AND model != ''`,
+    `SELECT u AS k, * FROM ${derivedSource('stats_user_model', engine)} WHERE u != ''
+      AND input_tokens + output_tokens + cache_read_tokens + cache_write_tokens > 0`,
   )
-  return raw.map((r) => ({
-    user_name: String(r.user_name),
-    model: String(r.model),
-    long_prompt: Boolean(r.long_prompt),
-    engine: String(r.engine),
-    long_context: Boolean(r.long_context),
-    input_tokens: n(r.input_tokens),
-    output_tokens: n(r.output_tokens),
-    cache_read_tokens: n(r.cache_read_tokens),
-    cache_write_tokens: n(r.cache_write_tokens),
-    cache_write_1h_tokens: n(r.cache_write_1h_tokens),
-  }))
-}
-
-/** Σ over sessions of the last top-level context, per user ('' key = all users). */
-async function sessionContext(
-  db: DuckDBConnection,
-  where: string,
-  params: unknown[],
-  engine: EngineFilter = null,
-): Promise<Map<string, number>> {
-  const raw = await rows<{ u: string | null; g: number; ctx: unknown }>(
-    db,
-    `SELECT u, GROUPING(u) AS g, SUM(ctx) AS ctx FROM ${derivedSource('stats_session_live', engine)}
-    WHERE ctx IS NOT NULL ${where} GROUP BY GROUPING SETS ((u), ())`,
-    params,
-  )
-  const out = new Map<string, number>()
-  for (const r of raw) out.set(Number(r.g) === 1 ? '' : (r.u ?? '\0null'), n(r.ctx))
-  return out
-}
-
-export async function userContextTokens(
-  db: DuckDBConnection,
-  engine: EngineFilter = null,
-): Promise<Map<string, number>> {
-  const all = await sessionContext(db, `AND u != ''`, [], engine)
-  all.delete('')
-  return all
+  return spendRows(raw)
 }
 
 // ── /api/dashboard/tokens/:user/sessions ────────────────────────────────
@@ -235,9 +177,16 @@ export async function userSessionsPage(
 
 export async function legacyOverview(
   db: DuckDBConnection,
-  o: { range: Range; tokenId: string | null; compact: boolean; tzOffsetMin: number; engine?: EngineFilter },
+  o: {
+    range: Range
+    tokenId: string | null
+    compact: boolean
+    tzOffsetMin: number
+    engine?: EngineFilter
+    now?: number
+  },
 ): Promise<Record<string, unknown>> {
-  const since = rangeStart(o.range)
+  const since = rangeStart(o.range, o.now)
   const own = o.tokenId ? 'AND u = ?' : ''
   const ownP = o.tokenId ? [o.tokenId] : []
   const win = since ? `AND bucket >= TIMESTAMP '${since}'` : ''
@@ -253,7 +202,7 @@ export async function legacyOverview(
     ? (
         await rows<Record<string, unknown>>(
           db,
-          `SELECT COUNT(DISTINCT sid) AS sessions, SUM(user_msgs) AS user_messages,
+          `SELECT COUNT(DISTINCT sid) FILTER (WHERE live) AS sessions, SUM(user_msgs) AS user_messages,
             SUM(assistant_msgs) AS assistant_messages FROM ${l1}`,
           ownP,
         )
@@ -268,8 +217,12 @@ export async function legacyOverview(
           [...ownP, ...ownP],
         )
       )[0]
-  const ctx = await sessionContext(db, own, ownP, engine)
-  const splits = await engineRollupStats(db, { range: o.range, subject: o.tokenId ?? '*', engine })
+  const [ctx] = await rows<{ total: unknown }>(
+    db,
+    `SELECT SUM(ctx) AS total FROM ${derivedSource('stats_session_live', engine)} WHERE ctx IS NOT NULL ${own}`,
+    ownP,
+  )
+  const splits = await engineRollupStats(db, { range: o.range, subject: o.tokenId ?? '*', engine, now: o.now })
   const models = splits[o.tokenId ?? '*']?.models ?? []
   // Compact (heatmap) answer in a whole-hour offset: per-(user, hour) level.
   const compactSmall = !engine && o.compact && rollupReady() && o.tzOffsetMin % 60 === 0
@@ -280,9 +233,9 @@ export async function legacyOverview(
           SUM(user_msgs) AS user_msgs, SUM(assistant_msgs) AS assistant_msgs, SUM(tk) AS model_tokens
         FROM ${uh} GROUP BY hour, model ORDER BY utc_hour`
       : `SELECT strftime(bucket, '%Y-%m-%dT%H') AS utc_hour, model,
-          ${o.compact ? `'' AS session_id,` : 'session_id,'}
+          ${o.compact ? '' : `CASE WHEN live THEN session_id ELSE '' END AS session_id,`}
           SUM(user_msgs) AS user_msgs, SUM(assistant_msgs) AS assistant_msgs, SUM(${TOKEN_SUM}) AS model_tokens
-        FROM ${l1} GROUP BY utc_hour, model${o.compact ? '' : ', session_id'} ORDER BY utc_hour`,
+        FROM ${l1} GROUP BY ALL ORDER BY utc_hour`,
     ownP,
   )
   let dailySessions: Array<{ date: string; sessions: number }> | undefined
@@ -306,7 +259,7 @@ export async function legacyOverview(
           WHERE TRUE ${since ? `AND x.hour >= ${sinceTs}` : ''} ${own.replace('u =', 'x.u =')}
           GROUP BY t.d ORDER BY t.d`
         : `SELECT strftime(bucket - to_minutes(CAST(? AS BIGINT)), '%Y-%m-%d') AS local_day,
-            COUNT(DISTINCT sid) AS sessions FROM ${l1} GROUP BY local_day ORDER BY local_day`,
+            COUNT(DISTINCT sid) FILTER (WHERE live) AS sessions FROM ${l1} GROUP BY local_day ORDER BY local_day`,
       [o.tzOffsetMin, ...ownP],
     )
     dailySessions = daily.map((r) => ({ date: String(r.local_day), sessions: n(r.sessions) }))
@@ -318,7 +271,7 @@ export async function legacyOverview(
     sessions: n(counters?.sessions),
     userMessages: n(counters?.user_messages),
     assistantMessages: n(counters?.assistant_messages),
-    totalTokens: ctx.get('') ?? 0,
+    totalTokens: n(ctx?.total),
     favoriteModel: models[0]?.name ?? null,
     models,
     hourly: hourly.map((r) => ({
@@ -350,27 +303,28 @@ export interface EngineRollupStats {
  *  in both engine groups; the page's overall session count remains distinct. */
 export async function engineRollupStats(
   db: DuckDBConnection,
-  o: { range?: Range; subject?: string | null; engine?: EngineFilter } = {},
+  o: { range?: Range; subject?: string | null; engine?: EngineFilter; now?: number; rosterOnly?: boolean } = {},
 ): Promise<Record<string, EngineRollupStats>> {
-  const since = rangeStart(o.range ?? 'all')
+  const since = rangeStart(o.range ?? 'all', o.now)
   const subject = o.subject
   const own = subject && subject !== '*' ? 'AND u = ?' : ''
   const params = own ? [subject] : []
   const src = `${rollupSource(o.engine)} WHERE u IS NOT NULL ${own} ${since ? `AND bucket >= TIMESTAMP '${since}'` : ''}`
-  const out: Record<string, EngineRollupStats> = {}
+  const out: Record<string, EngineRollupStats> = Object.create(null)
   const get = (r: Record<string, unknown>) => {
     const k = Number(r.g) === 1 ? '*' : String(r.u)
     return (out[k] ??= { engines: {}, models: [] })
   }
-  const groups = 'GROUPING SETS ((u, engine), (engine))'
-  // Keep u in the grouping expression even for the all-only request; it is
-  // omitted by GROUPING SETS and produces the all-users sentinel.
+  const page = !subject && !o.rosterOnly
+  const who = page ? 'GROUPING(u) AS g, u' : subject === '*' ? '1 AS g, NULL AS u' : '0 AS g, u'
+  const group = (keys: string) =>
+    page ? `GROUPING SETS ((u, ${keys}), (${keys}))` : subject === '*' ? keys : 'u, ' + keys
   const raw = await rows<Record<string, unknown>>(
     db,
-    `SELECT GROUPING(u) AS g, u, engine,
-      COUNT(DISTINCT sid) AS sessions, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am,
+    `SELECT ${who}, engine,
+      COUNT(DISTINCT sid) FILTER (WHERE live) AS sessions, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am,
       SUM(input_tokens) AS it, SUM(output_tokens) AS ot, SUM(cache_read_tokens) AS cr, SUM(cache_write_tokens) AS cw
-    FROM ${src} GROUP BY ${groups}`,
+    FROM ${src} GROUP BY ${group('engine')}`,
     params,
   )
   for (const r of raw)
@@ -382,14 +336,14 @@ export async function engineRollupStats(
       outTokens: n(r.ot),
       tokens: { input: n(r.it), output: n(r.ot), cacheRead: n(r.cr), cacheCreation: n(r.cw) },
     }
+  if (o.rosterOnly) return out
   const modelSource = since ? src : `${derivedSource('stats_user_model', o.engine)} WHERE TRUE ${own}`
-  const modelGroups = 'GROUPING SETS ((u, model, engine), (model, engine))'
   const models = await rows<Record<string, unknown>>(
     db,
-    `SELECT GROUPING(u) AS g, u, model, engine,
+    `SELECT ${who}, model, engine,
       SUM(${TOKEN_SUM}) AS it, SUM(output_tokens) AS ot
     FROM (SELECT * FROM ${modelSource}) WHERE model IS NOT NULL AND model != ''
-    GROUP BY ${modelGroups} HAVING SUM(assistant_msgs) > 0 ORDER BY (it + ot) DESC, model, engine`,
+    GROUP BY ${group('model, engine')} HAVING SUM(assistant_msgs) > 0 OR it + ot > 0 ORDER BY (it + ot) DESC, model, engine`,
     params,
   )
   for (const r of models)
@@ -398,5 +352,5 @@ export async function engineRollupStats(
     const total = v.models.reduce((s, m) => s + m.in + m.out, 0)
     for (const m of v.models) m.pct = total ? ((m.in + m.out) / total) * 100 : 0
   }
-  return subject ? (out[subject] ? { [subject]: out[subject] } : {}) : out
+  return out
 }

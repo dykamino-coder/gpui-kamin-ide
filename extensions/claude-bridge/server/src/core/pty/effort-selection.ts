@@ -2,10 +2,10 @@
 // A successful live /effort command changes only that process. Until a newer
 // assistant row records its actual effort, the user's choice must win over
 // the transcript and the spawn default. Keep the existing model store intact.
-import fs from 'fs'
 import path from 'path'
 import { getDataDir } from '../stats/database/lifecycle'
-import { debugLog, warnLog } from '../logging'
+import { debugLog } from '../logging'
+import { readJsonStore, writeJsonStore } from '../utils/json-store'
 import { isEffortLevel, type EffortLevel } from './live-switch'
 import { lastEffortEntryForResume } from './session-resume-helpers'
 
@@ -13,33 +13,13 @@ interface Selection {
   effort: EffortLevel
   at: string
 }
-type Store = Record<string, Selection>
 const MAX_ENTRIES = 2000
 
 function effortStorePath(): string {
   return path.join(getDataDir(), 'effort-selection.json')
 }
 
-function readEfforts(): Store {
-  try {
-    const raw = JSON.parse(fs.readFileSync(effortStorePath(), 'utf8')) as unknown
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-    return raw as Store
-  } catch {
-    return {}
-  }
-}
-
-function writeEfforts(store: Store): void {
-  try {
-    fs.mkdirSync(path.dirname(effortStorePath()), { recursive: true })
-    const tmp = `${effortStorePath()}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(store, null, 2))
-    fs.renameSync(tmp, effortStorePath())
-  } catch (e) {
-    warnLog('Effort selection store write failed', { error: String(e) })
-  }
-}
+const readEfforts = () => readJsonStore<Selection>(effortStorePath())
 
 /** Remember the effort level the user picked for a conversation. */
 export function rememberEffortSelection(conversationId: string, effort: string, at = new Date()): void {
@@ -53,7 +33,7 @@ export function rememberEffortSelection(conversationId: string, effort: string, 
       .slice(0, ids.length - MAX_ENTRIES)
       .forEach((id) => delete store[id])
   }
-  writeEfforts(store)
+  writeJsonStore(effortStorePath(), store)
   debugLog('Effort selection remembered', { conversationId, effort })
 }
 
@@ -69,7 +49,7 @@ export function forgetEffortSelection(conversationId: string): void {
   const store = readEfforts()
   if (!(conversationId in store)) return
   delete store[conversationId]
-  writeEfforts(store)
+  writeJsonStore(effortStorePath(), store)
 }
 
 /** Which effort a resuming Claude session is spawned with: the same rule as

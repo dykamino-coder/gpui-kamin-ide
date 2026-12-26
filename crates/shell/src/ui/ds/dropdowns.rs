@@ -1,10 +1,9 @@
 //! Семплы выпадающих меню и чекбокс-меню.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::design_samples::COLOR_MODE;
 use crate::ui::design_samples::DEVICE_DESKTOP;
 use crate::ui::design_samples::LIGHTBULB;
@@ -12,7 +11,9 @@ use crate::ui::design_samples::{CHECK, CHEVRON_DOWN};
 use crate::ui::ds::buttons::menu_group_label;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::ds::state::DesignAction;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
+use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -29,6 +30,7 @@ pub fn sample_dropdown(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
+    viewport: [f32; 2],
 ) -> AnyElement {
     let items: [(
         &'static str,
@@ -42,13 +44,15 @@ pub fn sample_dropdown(
     ];
     let tx_t = tx.clone();
     let trigger = ds_btn(DsBtn::Secondary, "ds-dropdown-trigger", "", p)
+        .relative()
+        .child(crate::probe::registry::probe_area("ds-dropdown-trigger"))
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
         .child(codicon(COLOR_MODE, m::FS_MD))
         .child("Theme")
         .child(codicon(CHEVRON_DOWN, m::FS_MD))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx_t.try_send(ShellEvent::Cz(CzEvent::DesignSample(
                 DesignAction::ToggleDropdown,
             )));
@@ -56,19 +60,12 @@ pub fn sample_dropdown(
 
     let mut anchor = div().relative().flex().child(trigger);
     if open {
+        let bounds =
+            crate::probe::registry::bounds_of("ds-dropdown-trigger").unwrap_or([0., 0., 30., 30.]);
+        let frame = fit(bounds, [220., 150.], viewport, Side::Below, m::SPACE_1);
         let mut menu = div()
-            .absolute()
-            // `top: calc(100% + 4px)` — низ триггера + 4
-            .top(gpui::relative(1.0))
-            .mt(px(m::SPACE_1))
-            .left(px(0.))
-            // `min-width: 220` + `.dropdownItem { width: 100% }`: у нас меню
-            // абсолютное, и процент ребёнка taffy не резолвит — заливка
-            // выбранного пункта была короче меню на 58 px, а hint с галкой
-            // не прижимались вправо. Даём ЯВНУЮ ширину (ревью ц.18).
-            // `.dropdownMenu { min-width: 220px }` — жёсткая ширина не
-            // давала меню расти под длинный пункт (ревью ц.35)
-            .min_w(px(220.0))
+            .id("ds-dropdown-menu")
+            .map(|d| frame.apply(d, [0., 0.]))
             .flex()
             .flex_col()
             .gap(px(1.0))
@@ -83,6 +80,7 @@ pub fn sample_dropdown(
             let hover_bg = tint(rgba(p.bg_surface), 0.6);
             let mut item = div()
                 .id(id)
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -99,7 +97,7 @@ pub fn sample_dropdown(
                 .child(div().flex_1().child(label));
             if let Some(h) = hint {
                 // `[data-theme=light] .dropdownItemPicked .dropdownItemHint`
-                // — hint выбранного тоже перекрашивается (ревью ц.18)
+                // — hint выбранного тоже перекрашивается
                 let hint_color = if is_picked && light {
                     rgba(p.accent_action_fg)
                 } else {
@@ -116,7 +114,7 @@ pub fn sample_dropdown(
             if is_picked && light {
                 // `[data-theme=light] .dropdownItemPicked` — сплошная заливка
                 // accent, а текст, глиф, hint и галка перекрашены в
-                // accent-action-fg; вес 600 (ревью ц.15)
+                // accent-action-fg; вес 600
                 item = item
                     .bg(rgba(p.accent_primary))
                     .text_color(rgba(p.accent_action_fg))
@@ -134,13 +132,13 @@ pub fn sample_dropdown(
             // (0,1,0) — тёмный выбранный пункт на ховере серый. Но
             // `[data-theme=light] .dropdownItemPicked` (`:356-360`) — тоже
             // (0,2,0) и объявлен ПОЗЖЕ, значит в светлой теме выбранный
-            // пункт под курсором ОСТАЁТСЯ accent-заливкой (ревью ц.25:
-            // подпись выцветала на сером фоне)
+            // пункт под курсором ОСТАЁТСЯ accent-заливкой
+            // (иначе подпись выцветала на сером фоне)
             if !(is_picked && light) {
                 item = item.hover(move |s| s.bg(hover_bg));
             }
             let ev_id = id.to_string();
-            let item = item.on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            let item = item.on_press(move |_, _| {
                 let _ = tx_i.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Pick(
                     ev_id.clone(),
                 ))));
@@ -156,7 +154,7 @@ pub fn sample_dropdown(
         }
         // `z-index: var(--z-dropdown)` — в gpui порядок отрисовки задаётся
         // deferred-приоритетом, иначе следующие блоки семплов рисуются ПОВЕРХ
-        anchor = anchor.child(gpui::deferred(menu).with_priority(60));
+        anchor = anchor.child(crate::ui::overlay_cover::window_overlay(menu, 60));
     }
     anchor.into_any_element()
 }
@@ -204,6 +202,7 @@ pub fn sample_checkbox_dropdown(
         menu = menu.child(
             div()
                 .id(*label)
+                .focus_ring(label, 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -217,7 +216,7 @@ pub fn sample_checkbox_dropdown(
                 .hover(move |s| s.bg(hover_bg))
                 .child(check)
                 .child(div().flex_1().child(*label))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                .on_press(move |_, _| {
                     let _ = tx_i.try_send(ShellEvent::Cz(CzEvent::DesignSample(
                         DesignAction::ToggleCheck(i),
                     )));

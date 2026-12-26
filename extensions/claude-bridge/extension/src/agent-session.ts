@@ -5,7 +5,7 @@
 // keeps the engine of its transcript (the server decides; the stored value is
 // only a hint). A brand-new session takes, in order: the engine written on it,
 // the engine of a pending "open a GPT chat" request, the user's main agent.
-import { isAgentEngine, type AgentEngine } from "./shared/types"
+import { isAgentEngine, type AgentEngine } from "@kamin/bridge-host/shared/types"
 
 export interface BridgeMeta {
   conversationId?: string | null

@@ -19,8 +19,12 @@
 mod fold;
 mod levels;
 mod paths;
+mod quirks;
 mod rebox;
 pub(in crate::document) mod roots;
+mod shadow_scope;
+mod transition_start;
+mod why_rebuild;
 mod why_value;
 
 use super::boxes::Boxes;
@@ -42,8 +46,6 @@ struct Restyle {
     tag: String,
     handle: markup5ever_rcdom::Handle,
     damage: (Damage, &'static str),
-    /// The new hover layer, when it changes (paint values only).
-    hover: Option<Box<Computed>>,
     old: Box<Computed>,
     new: Box<Computed>,
 }
@@ -82,24 +84,31 @@ impl Document {
         if !batch.texts.is_empty() {
             return refuse(&why::REFUSED_PLAN_TEXT);
         }
-        if values.quirks() {
-            return roots::fall_back_document("quirks");
-        }
         let input = why::why(values.traversal.take_source(), &why::REFUSED_PLAN_STATE)?;
         // The probes leave the cache in the state of the DOM after the
         // batch: it goes back only with a plan (otherwise the document is
         // rebuilt, and a fresh cache starts from its DOM).
         let mut kept = self.restyle.take().unwrap_or_default();
-        let levels = kept.ids(&values.traversal.elements()).map(|index| {
+        let at = std::time::Instant::now();
+        let ids = kept.ids(&values.traversal.elements());
+        why::add_since(&why::PROBE_INDEX_NS, at);
+        let probe = std::time::Instant::now();
+        let levels = ids.map(|index| {
             let levels =
                 self.restyles(batch, changed, (&input, &index), theme_css, &mut kept.cache);
             (levels, index)
         });
+        why::add_since(&why::PROBE_NS, probe);
         let Some((levels, index)) = levels else {
             values.traversal.retain(input);
             return roots::fall_back_document("index");
         };
-        let Some(boxes) = kept.boxes(&self.nodes) else {
+        // DevTools `why`: records of this plan are kept only if it holds.
+        let ledger = kamin_style::journal::Pending::start();
+        let at = std::time::Instant::now();
+        let boxes = kept.boxes(&self.nodes);
+        why::add_since(&why::BOXES_NS, at);
+        let Some(boxes) = boxes else {
             values.traversal.retain(input);
             return roots::fall_back_document("boxes");
         };
@@ -108,9 +117,12 @@ impl Document {
             values.traversal.retain(input);
             let plan = self.restyled(batch, &changed.elements, &boxes, &levels.restyles, None)?;
             why::add(&why::DAMAGE_PAINT, levels.restyles.len() as u64);
+            why_rebuild::applied(levels.restyled, &levels.restyles);
+            ledger.commit();
             self.restyle.set(Some(kept));
             return Some(plan);
         }
+        let rebox = std::time::Instant::now();
         let reboxed = self.reboxed(
             batch,
             roots,
@@ -119,6 +131,7 @@ impl Document {
             theme_css,
             &mut kept,
         );
+        why::add_since(&why::REBOX_NS, rebox);
         values.traversal.retain(input);
         let reboxed = match reboxed {
             Ok(reboxed) => reboxed,
@@ -127,7 +140,9 @@ impl Document {
                 return roots::fall_back_document(&format!("{cause} ({causes})"));
             }
         };
+        why_rebuild::reboxed(&levels, &reboxed);
         // Paint restyles outside the rebuilt subtrees are written in place.
+        let restyled = levels.restyled;
         let restyles: HashMap<u64, Restyle> = levels
             .restyles
             .into_iter()
@@ -140,6 +155,8 @@ impl Document {
         };
         why::add(&why::DAMAGE_PAINT, restyles.len() as u64);
         why::add(&why::REBOX_UNITS, reboxed.0.len() as u64);
+        why_rebuild::applied(restyled, &restyles);
+        ledger.commit();
         reboxed.commit(values);
         kept.reshaped();
         self.restyle.set(Some(kept));
@@ -205,17 +222,6 @@ impl Document {
                 return roots::fall_back_document("a box path");
             };
             e.style.set_cascaded_paint(&r.new);
-            let hovered = match (&r.hover, &mut e.hover) {
-                (None, _) => true,
-                (Some(hover), Some(layer)) => {
-                    layer.set_cascaded_paint(hover);
-                    true
-                }
-                (Some(_), None) => false,
-            };
-            if !hovered {
-                return roots::fall_back_document("the build adjusted a value of the box");
-            }
         }
         let mut restyled: Vec<u64> = restyles.keys().copied().collect();
         let damage = match units {

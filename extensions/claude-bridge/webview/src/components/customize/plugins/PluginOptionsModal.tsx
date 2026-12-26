@@ -1,8 +1,11 @@
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
+import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './PluginOptionsModal.module.css'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   pluginId: string  // "name@marketplace"
@@ -29,14 +32,21 @@ interface OptionSchema {
 
 export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: Props): JSX.Element {
   const bridge = useBridge()
+  const confirm = usePluginFeedback()
   const [schema, setSchema] = useState<Record<string, OptionSchema>>({})
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [sensitiveKeys, setSensitiveKeys] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    bridge.getPluginOptionsSchema(pluginId).then(({ schema, values, sensitiveKeys }) => {
+    let active = true
+    setLoading(true)
+    setLoadFailed(null)
+    ownErrors(bridge).getPluginOptionsSchema(pluginId).then(({ schema, values, sensitiveKeys }) => {
+      if (!active) return
       setSchema(schema ?? {})
       // Prefill with saved non-sensitive values, then fall back to defaults
       // from the schema. Sensitive ones show as blank with a placeholder —
@@ -49,8 +59,11 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       setValues(merged)
       setSensitiveKeys(new Set(sensitiveKeys ?? []))
       setLoading(false)
+    }).catch((error) => {
+      if (active) { setLoading(false); setLoadFailed(errorText(error)) }
     })
-  }, [pluginId])
+    return () => { active = false }
+  }, [pluginId, retry])
 
   function updateValue(key: string, v: unknown): void {
     setValues(prev => ({ ...prev, [key]: v }))
@@ -83,8 +96,9 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
 
     setSaving(true)
     try {
-      await bridge.savePluginOptions(pluginId, payload)
-      showToast({ type: 'success', title: pluginName, message: 'Options saved' })
+      const result = await ownErrors(bridge).savePluginOptions(pluginId, payload)
+      if (!result?.ok) throw new Error('Could not save plugin options')
+      confirm(`${pluginName} · Options saved${result.restartRequired ? '. Reopen existing chats to apply.' : ''}`)
       onSaved?.()
       onClose()
     } catch (err: any) {
@@ -176,10 +190,11 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
           <button class={styles.closeBtn} onClick={onClose}><i class="fas fa-times" /></button>
         </div>
         {loading && <div class={styles.empty}>Loading schema…</div>}
-        {!loading && entries.length === 0 && (
+        {loadFailed && <PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} />}
+        {!loading && !loadFailed && entries.length === 0 && (
           <div class={styles.empty}>This plugin does not declare any user-configurable options.</div>
         )}
-        {!loading && entries.length > 0 && (
+        {!loading && !loadFailed && entries.length > 0 && (
           <div class={styles.body}>
             {entries.map(([key, s]) => (
               <div class={styles.field} key={key}>
@@ -187,7 +202,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
                   <span class={styles.keyName}>
                     {key}
                     {s.required && <span class={styles.required}>*</span>}
-                    {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in .credentials.json" style="margin-left:6px;font-size:10px;opacity:0.6" />}
+                    {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" style="margin-left:6px;font-size:10px;opacity:0.6" />}
                   </span>
                   {s.description && s.type !== 'boolean' && <span class={styles.desc}>{s.description}</span>}
                 </label>
@@ -198,7 +213,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
         )}
         <div class={styles.footer}>
           <button class={styles.cancelBtn} onClick={onClose} disabled={saving}>Cancel</button>
-          <button class={styles.saveBtn} onClick={handleSave} disabled={saving || loading || entries.length === 0}>
+          <button class={styles.saveBtn} onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>

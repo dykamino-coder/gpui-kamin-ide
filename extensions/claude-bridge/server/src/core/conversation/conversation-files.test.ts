@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import {
   activeSegment,
   loadManifest,
@@ -12,7 +12,10 @@ import {
   type ConversationManifest,
 } from './manifest'
 import { SegmentPump } from './segment-pump'
-import { ENGINE_SWITCH_SUBTYPE, UnifiedLog, lastUuidIn, seedUnifiedLog } from './unified-log'
+import { seedUnifiedLog } from './switched-log'
+import { UnifiedLog } from './unified-log'
+import { lastUuidIn } from './log-read'
+import { ENGINE_SWITCH_SUBTYPE } from './switch-record'
 
 const roots: string[] = []
 afterEach(() => {

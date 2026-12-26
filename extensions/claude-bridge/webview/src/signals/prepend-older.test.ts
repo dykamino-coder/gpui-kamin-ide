@@ -3,7 +3,7 @@
 // can't interleave it, deduped on uuid so an overlapping page can't double a row.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { jsonlEntriesByTab, jsonlSeenUuidsByTab, prependJsonlEntries, appendJsonlEntries } from './jsonl'
-import { orderEntries } from './order-entries'
+import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import type { JsonlEntryData } from '../types/jsonl'
 
 const TAB = 'tab-1'

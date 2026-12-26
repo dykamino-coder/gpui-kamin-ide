@@ -2,7 +2,6 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
-import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
@@ -10,26 +9,13 @@ import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { AgentDescription } from './AgentDescription'
+import { SkillActions } from '../skills/SkillActions'
 import { SkillContent } from '../skills/SkillContent'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
-interface AgentInfo {
-  name: string
-  fileName: string
-  description: string
-  model: string | null
-  tools: string[]
-  path: string
-  source: string
-  color?: string
-  effort?: string | number
-  maxTurns?: number
-  disallowedTools?: string[]
-  memory?: string
-  isolation?: string
-  background?: boolean
-}
+type AgentInfo = import('@kamin/bridge-contracts/agent-info').AgentInfo
 
 // Map Claude's agent-color tokens to visible hex accents. Fallback to the
 // catppuccin green if the plugin author used a non-standard value.
@@ -97,10 +83,10 @@ function AgentListItem({
 
 function AgentBody({ path, body }: { path: string; body: string | null | undefined }): JSX.Element {
   if (body === undefined) {
-    return <div style="padding:12px 0;color:var(--text-muted);font-size:12px;font-style:italic">Loading…</div>
+    return <div style="padding:12px 0;color:var(--text-muted);font-size:var(--fs-xs);font-style:italic">Loading…</div>
   }
   if (!body) {
-    return <div style="padding:12px 0;color:var(--text-muted);font-size:12px;font-style:italic">No body content.</div>
+    return <div style="padding:12px 0;color:var(--text-muted);font-size:var(--fs-xs);font-style:italic">No body content.</div>
   }
   return <SkillContent key={path} content={body} />
 }
@@ -112,17 +98,17 @@ export function AgentsPanel(): JSX.Element {
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [bodyCache, setBodyCache] = useState<Map<string, string | null>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   async function refresh(): Promise<void> {
-    setLoadError(false)
+    setLoadError(null)
     try {
-      const result = await bridge.listAgents()
+      const result = await ownErrors(bridge).listAgents()
       const list = result ?? []
       setAgents(list)
       writePanelCache('agents.list.v1', list)
-    } catch {
-      setLoadError(true)
+    } catch (error) {
+      setLoadError(errorText(error))
     } finally {
       setLoading(false)
     }
@@ -145,17 +131,9 @@ export function AgentsPanel(): JSX.Element {
     bridge.readSkill(selectedPath).then(raw => {
       if (cancelled) return
       const body = (raw ?? '').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim()
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, body || null)
-        return next
-      })
+      setBodyCache(prev => new Map(prev).set(selectedPath, body || null))
     }).catch(() => {
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, null)
-        return next
-      })
+      setBodyCache(prev => new Map(prev).set(selectedPath, null))
     })
     return () => { cancelled = true }
   }, [selectedPath, bridge])
@@ -191,20 +169,19 @@ export function AgentsPanel(): JSX.Element {
         onSearchChange={setFilter}
         searchPlaceholder="Search agents..."
       >
+        {loadError && <PanelError message={loadError} kept={agents.length > 0} onRetry={() => { setLoading(true); void refresh() }} />}
         {loading && agents.length === 0 ? (
           <ListSkeleton rows={7} />
-        ) : loadError && agents.length === 0 ? (
-          <PanelError message="Could not load agents." onRetry={() => { setLoading(true); void refresh() }} />
-        ) : filtered.length === 0 ? (
-          <div style="padding:16px;color:var(--text-disabled);font-size:12px">
+        ) : loadError && agents.length === 0 ? null : filtered.length === 0 ? (
+          <div style="padding:16px;color:var(--text-disabled);font-size:var(--fs-xs)">
             {q ? 'No agents match your search.' : 'No agents found.'}
-            {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.claude/agents in this workspace container. Plugins can also provide agents.</p>}
+            {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.kbridge/agents in this workspace container. Plugins can also provide agents.</p>}
           </div>
         ) : (
           <>
             {groups.map(([groupName, items]) => (
               <div key={groupName}>
-                <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">{groupName}</div>
+                <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">{groupName}</div>
                 {items.map(a => (
                   <AgentListItem
                     key={a.path}
@@ -226,28 +203,28 @@ export function AgentsPanel(): JSX.Element {
           <div style="padding:20px;overflow-y:auto;height:100%">
             <div style="margin-bottom:12px">
               <h2 style="font-size: var(--fs-lg);font-weight:600;color:var(--text-primary);margin:0 0 4px">{selected.name}</h2>
-              <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-disabled);margin-top:4px;flex-wrap:wrap">
-                <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--accent-primary)">{sourceBadgeLabel(selected.source)}</span>
+              <div style="display:flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--text-disabled);margin-top:4px;flex-wrap:wrap">
+                <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-primary)">{sourceBadgeLabel(selected.source)}</span>
                 {selected.model && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--accent-purple)">model: {selected.model}</span>
+                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-purple)">model: {selected.model}</span>
                 )}
                 {selected.effort !== undefined && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--accent-yellow)">effort: {String(selected.effort)}</span>
+                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-yellow)">effort: {String(selected.effort)}</span>
                 )}
                 {selected.maxTurns !== undefined && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--accent-orange)">maxTurns: {selected.maxTurns}</span>
+                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-orange)">maxTurns: {selected.maxTurns}</span>
                 )}
                 {selected.color && agentAccent(selected.color) && (
-                  <span style={`padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:${agentAccent(selected.color)}`}>color: {selected.color}</span>
+                  <span style={`padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:${agentAccent(selected.color)}`}>color: {selected.color}</span>
                 )}
                 {selected.memory && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--accent-teal)">memory: {selected.memory}</span>
+                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-teal)">memory: {selected.memory}</span>
                 )}
                 {selected.isolation && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--accent-pink)">isolation: {selected.isolation}</span>
+                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-pink)">isolation: {selected.isolation}</span>
                 )}
                 {selected.background && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;background:var(--bg-surface);color:var(--text-secondary)">background</span>
+                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--text-secondary)">background</span>
                 )}
                 <span>{selected.fileName}</span>
               </div>
@@ -259,45 +236,30 @@ export function AgentsPanel(): JSX.Element {
               </div>
             )}
 
-            <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
-              {isBrowserHost() ? <ContainerPathButton path={selected.path} /> : <>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:12px;cursor:pointer;border:1px solid var(--accent-action);background:var(--accent-action);color:var(--accent-action-fg);font-weight:500;transition:opacity .15s"
-                onClick={() => bridge.openSkill(selected.path)}
-              >
-                Open in editor
-              </button>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:12px;cursor:pointer;border:1px solid var(--bg-overlay);background:var(--bg-surface);color:var(--text-secondary);transition:background .15s"
-                onClick={() => bridge.showSkillInFolder(selected.path)}
-              >
-                <i class="fas fa-folder-open" /> Show in Explorer
-              </button>
-              </>}
-            </div>
+            <SkillActions path={selected.path} />
 
             {selected.tools.length > 0 && (
               <>
-                <div style="font-size:12px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Tools</div>
+                <div style="font-size:var(--fs-xs);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Tools</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">
                   {selected.tools.map(t => (
-                    <span key={t} style="background:var(--bg-primary);border:1px solid var(--bg-surface);color:var(--text-secondary);padding:2px 8px;border-radius:var(--radius-xs);font-size:11px;font-family:monospace">{t}</span>
+                    <span key={t} style="background:var(--bg-primary);border:1px solid var(--bg-surface);color:var(--text-secondary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-code);font-family:monospace">{t}</span>
                   ))}
                 </div>
               </>
             )}
             {selected.disallowedTools && selected.disallowedTools.length > 0 && (
               <>
-                <div style="font-size:12px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Disallowed tools</div>
+                <div style="font-size:var(--fs-xs);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Disallowed tools</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">
                   {selected.disallowedTools.map(t => (
-                    <span key={t} style="background:var(--bg-primary);border:1px solid var(--bg-tint-red-soft);color:var(--accent-red);padding:2px 8px;border-radius:var(--radius-xs);font-size:11px;font-family:monospace;text-decoration:line-through">{t}</span>
+                    <span key={t} style="background:var(--bg-primary);border:1px solid var(--bg-tint-red-soft);color:var(--accent-red);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-code);font-family:monospace;text-decoration:line-through">{t}</span>
                   ))}
                 </div>
               </>
             )}
 
-            <div style="font-size:11px;color:var(--text-disabled);font-family:monospace;word-break:break-all;margin-bottom:12px">{selected.path}</div>
+            <div style="font-size:var(--fs-code);color:var(--text-disabled);font-family:monospace;word-break:break-all;margin-bottom:12px">{selected.path}</div>
 
             <AgentBody path={selected.path} body={bodyCache.get(selected.path)} />
           </div>

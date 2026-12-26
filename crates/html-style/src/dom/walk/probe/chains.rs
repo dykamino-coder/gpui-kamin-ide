@@ -18,7 +18,7 @@
 //!   target keeps it too: its new style differs in paint values only;
 //! - a mutated element is a target, and the record of a target on a kept
 //!   path is replaced by the one its entry gives (`entered`): ancestor
-//!   compounds read the attributes the batch left;
+//!   compounds read the attributes and the element states the batch left;
 //! - the census of the children of a parent counts their names, so each probe
 //!   of a batch whose names a rule reads in a sibling compound drops the
 //!   contexts of the mutated elements' parents (`forget_parents`,
@@ -175,7 +175,7 @@ impl Chains {
             let Some(record) = context.path.get(above) else {
                 continue;
             };
-            if record.key != me.key || record.attrs == me.attrs {
+            if record.key != me.key || record.attrs == me.attrs && record.state == me.state {
                 continue;
             }
             context.path[above] = me.clone();

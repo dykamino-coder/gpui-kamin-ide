@@ -15,40 +15,10 @@ use crate::document::revision::mutation::Batch;
 use crate::document::revision::source_index::SourceIndex;
 use crate::dom::ProbedRest;
 use crate::style::computed::Damage;
-use markup5ever_rcdom::Handle;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-/// An element whose boxes change (or the document), with the value that decides it.
-#[derive(Clone)]
-pub(super) struct Deeper {
-    /// The source element; the document node for a document-wide damage.
-    pub(super) handle: Handle,
-    pub(super) why: &'static str,
-}
-
-/// The elements a batch restyles, by their damage: the restyles a box takes
-/// in place (paint or layout values) by box number, and the elements whose
-/// boxes change.
-#[derive(Default)]
-pub(super) struct Levels {
-    pub(super) restyles: HashMap<u64, Restyle>,
-    pub(super) deeper: Vec<Deeper>,
-}
-
-impl Levels {
-    fn deeper(&mut self, handle: &Handle, why: &'static str) {
-        let handle = handle.clone();
-        self.deeper.push(Deeper { handle, why });
-    }
-
-    /// The whole document restyles: its rules or its cascades did not resolve.
-    pub(super) fn document(document: &Handle, why: &'static str) -> Self {
-        let mut levels = Self::default();
-        levels.deeper(document, why);
-        levels
-    }
-}
+mod set;
+pub(super) use set::Levels;
 
 impl Document {
     /// The damage of each element whose style the batch changes.
@@ -63,18 +33,15 @@ impl Document {
         let values = &self.state.values;
         let document = &input.dom.document;
         let media = self.state.media();
-        let Ok(Some(probe)) = cache.probe(input, theme_css, media, values) else {
+        let Ok(probe) = cache.probe(input, theme_css, media, values) else {
             return Levels::document(document, "probe");
         };
-        let mutated: Vec<_> = batch.elements.iter().map(|c| c.element.clone()).collect();
-        let mut targets = cache.targets(&probe, changed, &mutated);
+        let (mutated, after) = batch.mutated();
+        let mut targets = cache.targets(&probe, changed, (&mutated, &after));
         // `attr()` reads an attribute of the element its declaration applies
         // to (css-values-5 §7.7): a changed name the sheets or a mutated
         // element's own `style=""` read restyles the mutated elements.
-        let own = batch
-            .elements
-            .iter()
-            .flat_map(|c| c.old.iter().chain(&c.new));
+        let own = (batch.elements.iter()).flat_map(|c| c.old.iter().chain(&c.new));
         let styles = own.filter(|a| &*a.name.local == "style").map(|a| &*a.value);
         let reads = probe.reads_attr().with_styles(styles);
         let reads = reads.reads_any_of(changed.attrs.iter().map(String::as_str));
@@ -109,13 +76,16 @@ impl Document {
                 }
             }
         }
-        crate::paint_path::add(&crate::paint_path::RESTYLED_ELEMENTS, targets.len() as u64);
-        // Unwrapped `html`/`body` (`document::unwrap_document`) fold their
-        // values into the cascades of their children's boxes: the probe
-        // folds them the same way.
+        levels.restyled = targets.len() as u64;
+        crate::paint_path::add(&crate::paint_path::RESTYLED_ELEMENTS, levels.restyled);
+        // Unwrapped `html`/`body` (`document::unwrap_document`) fold their values into
+        // the cascades of their children's boxes: the probe folds them the same way.
         let Some(unwrapped) = fold::Unwrapped::add(&self.nodes, document, &mut targets) else {
             return Levels::document(document, "unwrapped");
         };
+        if let Some(why) = super::shadow_scope::refused(&probe, changed, &targets) {
+            return Levels::document(document, why);
+        }
         // The styles before the batch are those the last probe of each
         // target left (Blink and Stylo keep the old style on the element);
         // only targets no edit has probed yet are cascaded.
@@ -137,8 +107,8 @@ impl Document {
             },
             None => None,
         };
-        let entries = targets
-            .iter()
+        let quirks = values.quirks();
+        let entries = (targets.iter())
             .zip(before.into_iter().zip(after))
             .enumerate();
         for (i, (target, (old, new))) in entries {
@@ -154,24 +124,25 @@ impl Document {
                     continue;
                 }
             };
+            // The style change event comes first: a restyle that also
+            // changes a box of the element transitions as well.
+            let restyled = *old.style != *new.style;
+            if restyled
+                && let Some(why) =
+                    self.start_transition(&mut batch.states, target, &old.style, &new.style)
+            {
+                levels.deeper(target, why);
+                continue;
+            }
             if let Some(why) = rest_change(&old.rest, &new.rest) {
                 levels.deeper(target, why);
                 continue;
             }
-            // The hover layer of the box is a cascaded stage of its own
-            // (`walk::pseudo_styles`): a paint change of it is written in
-            // place with the box's, any other change rebuilds the box.
-            let hover = match (&old.rest.hover, &new.rest.hover) {
-                (a, b) if a == b => None,
-                (Some(a), Some(b)) if parent.is_none() && a.damage(b, false).0 <= Damage::Paint => {
-                    Some(b.clone())
-                }
-                _ => {
-                    levels.deeper(target, "hover");
-                    continue;
-                }
-            };
-            if *old.style == *new.style && hover.is_none() {
+            if !restyled {
+                continue;
+            }
+            if let Some(why) = super::quirks::reach(quirks, target, &old.style, &new.style) {
+                levels.deeper(target, why);
                 continue;
             }
             // A restyled unwrapped wrapper: its values reach every top-level
@@ -193,7 +164,8 @@ impl Document {
             };
             let borders = painted_borders(&old) && painted_borders(&new);
             let damage = match old.damage(&new, borders) {
-                (Damage::None, _) => (Damage::Paint, "hover"),
+                // Values no stage reads: written in place, nothing redrawn.
+                (Damage::None, _) => (Damage::Paint, "value"),
                 (Damage::Rebox, why) => {
                     super::why_value::note(why, &old, &new);
                     levels.deeper(target, why);
@@ -209,7 +181,6 @@ impl Document {
                 tag: super::super::adopt::tag_of(target),
                 handle: target.clone(),
                 damage,
-                hover,
                 old,
                 new,
             };
@@ -227,7 +198,7 @@ impl Document {
     }
 }
 
-/// The first output of the walk's entry beside the style and the hover layer
+/// The first output of the walk's entry beside the style
 /// that differs: each is a box of the element (pseudo-elements, a list marker, a shadow tree)
 /// or reaches its descendants' cascades (custom properties).
 fn rest_change(a: &ProbedRest, b: &ProbedRest) -> Option<&'static str> {

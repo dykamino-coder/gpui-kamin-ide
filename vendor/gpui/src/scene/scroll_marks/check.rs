@@ -3,6 +3,7 @@
 //! builds every scroll step names what it painted (`ScrollRefusal`).
 
 use super::super::{PaintOperation, Scene};
+use super::SceneSpace;
 use crate::{ScrollNodeId, ScrollRefusal};
 use std::ops::Range;
 
@@ -14,8 +15,8 @@ impl Scene {
     }
 
     /// Whether `range` can be replayed scrolled: its commands keep their
-    /// orders under one shift (no bottom layer or depth sorting, balanced
-    /// layers), and inside each node's scene range (`nodes`) every command is
+    /// orders under one shift (balanced layers and depth metadata), and
+    /// inside each node's scene range (`nodes`) every command is
     /// a marked primitive, a marked layer of one node holding marked
     /// primitives of it, or a reservoir with what it drew. Otherwise the
     /// first command that refuses.
@@ -24,23 +25,39 @@ impl Scene {
         range: &Range<usize>,
         nodes: impl Iterator<Item = Range<usize>>,
     ) -> Result<(), ScrollRefusal> {
-        let mut layers = 0usize;
+        let (mut layers, mut contexts, mut planes) = (0usize, 0usize, 0usize);
         for operation in &self.paint_operations[range.clone()] {
             match operation {
                 PaintOperation::StartLayer(..) => layers += 1,
                 PaintOperation::EndLayer => layers = layers.checked_sub(1).ok_or(ScrollRefusal::UnbalancedLayer)?,
                 PaintOperation::StartBottomLayer => return Err(ScrollRefusal::BottomLayer),
-                PaintOperation::StartDepthContext
-                | PaintOperation::EndDepthContext
-                | PaintOperation::StartDepthPlane(_)
-                | PaintOperation::EndDepthPlane => return Err(ScrollRefusal::DepthSort),
+                PaintOperation::StartDepthContext => contexts += 1,
+                PaintOperation::EndDepthContext => contexts = contexts.checked_sub(1).ok_or(ScrollRefusal::DepthSort)?,
+                PaintOperation::StartDepthPlane(_) => planes += 1,
+                PaintOperation::EndDepthPlane => planes = planes.checked_sub(1).ok_or(ScrollRefusal::DepthSort)?,
                 _ => {}
             }
         }
         if layers != 0 {
             return Err(ScrollRefusal::UnbalancedLayer);
         }
-        nodes.into_iter().try_for_each(|node| self.node_check(&node).map_err(|(refusal, _)| refusal))
+        if contexts != 0 || planes != 0 {
+            return Err(ScrollRefusal::DepthSort);
+        }
+        nodes.into_iter().try_for_each(|node| self.node_check(&node, &|_| false).map_err(|(refusal, _)| refusal))
+    }
+
+    /// `scroll_check` where a node range may also draw a retained layer
+    /// whose scene `still` names: the copy draws it as it was, all it holds
+    /// unmoved (`Window::plan_scrolled_replay`, `scroll_still`).
+    pub(crate) fn scroll_check_still(
+        &self,
+        range: &Range<usize>,
+        nodes: impl Iterator<Item = Range<usize>>,
+        still: &dyn Fn(SceneSpace) -> bool,
+    ) -> Result<(), ScrollRefusal> {
+        self.scroll_check(range, std::iter::empty())?;
+        nodes.into_iter().try_for_each(|node| self.node_check(&node, still).map_err(|(refusal, _)| refusal))
     }
 
     /// The command of the first node range (`nodes`) that refuses a scrolled
@@ -48,7 +65,7 @@ impl Scene {
     /// scroll steps names the paint that holds no node mark.
     pub(crate) fn scroll_refusal_detail(&self, nodes: impl Iterator<Item = Range<usize>>) -> Option<String> {
         nodes.into_iter().find_map(|node| {
-            let (refusal, at) = self.node_check(&node).err()?;
+            let (refusal, at) = self.node_check(&node, &|_| false).err()?;
             let what = match self.paint_operations.get(at) {
                 Some(PaintOperation::Primitive(primitive)) => primitive_name(primitive, "primitive"),
                 Some(PaintOperation::Dormant(primitive)) => primitive_name(primitive, "dormant"),
@@ -66,7 +83,7 @@ impl Scene {
         })
     }
 
-    fn node_check(&self, node: &Range<usize>) -> Result<(), (ScrollRefusal, usize)> {
+    fn node_check(&self, node: &Range<usize>, still: &dyn Fn(SceneSpace) -> bool) -> Result<(), (ScrollRefusal, usize)> {
         let mut marks = self.scroll.within(node).iter().peekable();
         // The node of each layer open in the range.
         let mut layers: Vec<ScrollNodeId> = Vec::new();
@@ -85,10 +102,12 @@ impl Scene {
                     return Err((ScrollRefusal::Unmarked, at));
                 }
                 (PaintOperation::StartLayer(..), None) => return Err((ScrollRefusal::UnmarkedLayer, at)),
+                (PaintOperation::Layer(layer), None) if layers.is_empty() && layer.cell.upgrade().is_some_and(|cell| still(cell.content.borrow().scene().scroll.space)) => {}
                 (PaintOperation::Layer(_), _) => return Err((ScrollRefusal::RetainedLayer, at)),
                 (PaintOperation::Reservoir(_), _) => return Err((ScrollRefusal::LayerReservoir, at)),
                 (PaintOperation::StartBottomLayer, _) => return Err((ScrollRefusal::BottomLayer, at)),
                 (PaintOperation::EndLayer, _) => return Err((ScrollRefusal::UnbalancedLayer, at)),
+                (PaintOperation::StartDepthContext | PaintOperation::EndDepthContext | PaintOperation::StartDepthPlane(_) | PaintOperation::EndDepthPlane, None) => {}
                 _ => return Err((ScrollRefusal::DepthSort, at)),
             }
             at += 1;

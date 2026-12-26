@@ -1,4 +1,4 @@
-import type { KaminBridgeApi } from "../../shared/types";
+import type { KaminBridgeApi } from "@kamin/bridge-contracts/types";
 
 type SessionSubmitBridge = Pick<KaminBridgeApi, "submitText">;
 

@@ -9,8 +9,11 @@
 
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import { LongWork } from '../utils/long-work'
 
 export const CHUNK_BYTES = 64 * 1024
+const DENSE_ROWS = 4096
+const SEQUENTIAL_BYTES = 1024 * 1024
 export const MAX_LINE_BYTES = 16 * 1024 * 1024
 
 export interface Line {
@@ -35,60 +38,99 @@ export async function openTranscript(file: string): Promise<fsp.FileHandle> {
 
 /**
  * Yield lines starting at byte `start` (which must be a line start) with index
- * `startIndex`. Stops at EOF or when `shouldStop` returns true for a line.
+ * `startIndex`. Read to EOF unless the caller stops iterating.
  * The trailing unterminated fragment is yielded too (a torn write is still text).
+ * A filter may reject complete windows or rows. For split rows, decoding
+ * is skipped only when every fragment fails the relaxed check.
+ * Such rows yield empty text so byte budgets and continuation offsets still advance.
  */
 export async function* readLines(
   fh: fsp.FileHandle,
   start = 0,
   startIndex = 0,
   maxLineBytes = MAX_LINE_BYTES,
+  signal?: AbortSignal,
+  possible?: (fragment: Buffer, split: boolean) => boolean,
 ): AsyncGenerator<Line> {
-  const buf = Buffer.allocUnsafe(CHUNK_BYTES)
+  let buf = Buffer.allocUnsafe(CHUNK_BYTES)
   let pos = start
   let index = startIndex
   let lineStart = start
-  let parts: Buffer[] = []
-  let partBytes = 0
-  let oversized = false
+  // Most lines fit in one chunk. Only copy fragments that must outlive the
+  // next read into buf, and decode split UTF-8 sequences once per whole line.
+  const parts: Buffer[] = []
+  // Reuse storage for multi-megabyte tool results across rows. Limit the
+  // pool to large fragments so short lines don't retain a full read window.
+  const windows: Buffer[] = []
+  let used = 0
+  const work = new LongWork(true)
+  const decodeParts = (length: number) =>
+    possible && !parts.some((part) => possible(part, true)) ? '' : Buffer.concat(parts, length).toString('utf8')
   for (;;) {
-    const { bytesRead } = await fh.read(buf, 0, CHUNK_BYTES, pos)
+    signal?.throwIfAborted()
+    // Amortize file I/O on long scans. Keep short reads and dense streams of
+    // tiny rows on small windows.
+    if (buf.length === CHUNK_BYTES && pos - start >= SEQUENTIAL_BYTES && index - startIndex < DENSE_ROWS) {
+      buf = Buffer.allocUnsafe(SEQUENTIAL_BYTES)
+    }
+    const { bytesRead } = await fh.read(buf, 0, buf.length, pos)
+    signal?.throwIfAborted()
     if (bytesRead === 0) break
+    const chunk = buf.subarray(0, bytesRead)
+    // A rejected window rules out every complete row in it. Split rows still
+    // need the other fragments, including an escape at the previous boundary.
+    let skipWindow: boolean | undefined
     let from = 0
-    for (;;) {
-      const nl = buf.indexOf(10, from)
-      const stop = nl === -1 || nl >= bytesRead ? bytesRead : nl
-      const piece = stop - from
-      if (!oversized) {
-        if (partBytes + piece > maxLineBytes) {
-          oversized = true
-          parts = []
-          partBytes = 0
-        } else if (piece > 0) {
-          parts.push(Buffer.from(buf.subarray(from, stop)))
-          partBytes += piece
-          if (partBytes > readerStats.peakBufferedBytes) readerStats.peakBufferedBytes = partBytes
+    while (from < bytesRead) {
+      const nl = chunk.indexOf(10, from)
+      const stop = nl < 0 ? bytesRead : nl
+      const end = pos + stop
+      const length = end - lineStart
+      if (length > maxLineBytes) {
+        parts.length = 0
+      } else {
+        if (length > readerStats.peakBufferedBytes) readerStats.peakBufferedBytes = length
+        if (nl < 0) {
+          const tail = chunk.subarray(from)
+          if (tail.length < SEQUENTIAL_BYTES / 2) parts.push(Buffer.from(tail))
+          else {
+            const window = (windows[used++] ??= Buffer.allocUnsafe(SEQUENTIAL_BYTES))
+            tail.copy(window)
+            parts.push(window.subarray(0, tail.length))
+          }
         }
       }
-      if (stop === bytesRead) break
-      const end = pos + nl
-      yield { index, start: lineStart, end, text: oversized ? null : Buffer.concat(parts, partBytes).toString('utf8') }
+      if (nl < 0) break
+      let text: string | null = null
+      if (length <= maxLineBytes) {
+        if (parts.length === 0) {
+          if (possible && skipWindow === undefined) skipWindow = !possible(chunk, false)
+          text =
+            skipWindow || (possible && !possible(chunk.subarray(from, nl), false))
+              ? ''
+              : chunk.toString('utf8', from, nl)
+        } else {
+          parts.push(chunk.subarray(from, nl))
+          text = decodeParts(length)
+          parts.length = 0
+        }
+      }
+      used = 0
+      yield { index, start: lineStart, end, text }
       index++
       lineStart = end + 1
-      parts = []
-      partBytes = 0
-      oversized = false
       from = nl + 1
+      if (work.over()) {
+        await work.pause()
+        signal?.throwIfAborted()
+      }
     }
     pos += bytesRead
   }
   if (lineStart < pos) {
-    yield {
-      index,
-      start: lineStart,
-      end: pos,
-      text: oversized ? null : Buffer.concat(parts, partBytes).toString('utf8'),
-    }
+    const length = pos - lineStart
+    const text = length > maxLineBytes ? null : decodeParts(length)
+    yield { index, start: lineStart, end: pos, text }
   }
 }
 
@@ -103,21 +145,34 @@ export async function isLineStart(fh: fsp.FileHandle, offset: number): Promise<b
   return bytesRead === 1 && b[0] === 10
 }
 
+// Positional reads can be short even before EOF. Never decode the unused
+// bytes of a scratch buffer or treat a short read as a line boundary.
+export async function readWindow(fh: fsp.FileHandle, buf: Buffer, from: number): Promise<Buffer> {
+  let filled = 0
+  while (filled < buf.length) {
+    const { bytesRead } = await fh.read(buf, filled, buf.length - filled, from + filled)
+    if (!bytesRead) break
+    filled += bytesRead
+  }
+  return filled === buf.length ? buf : buf.subarray(0, filled)
+}
+
 /** Read bytes [from, to) of a file, shrinking `to` back to a UTF-8 boundary so
  *  a chunked huge line never splits a character. Returns the bytes actually used. */
 export async function readByteRange(fh: fsp.FileHandle, from: number, to: number, lineEnd: number): Promise<Buffer> {
   const len = Math.max(0, to - from)
-  const b = Buffer.alloc(len)
-  const { bytesRead } = await fh.read(b, 0, len, from)
-  let n = bytesRead
-  if (from + n < lineEnd) {
-    // Step back over continuation bytes (10xxxxxx) and the lead byte they follow.
-    let k = n
-    while (k > 0 && (b[k - 1]! & 0xc0) === 0x80) k--
-    if (k > 0 && b[k - 1]! >= 0xc0) k--
-    if (k > 0) n = k
-  }
-  return b.subarray(0, n)
+  const bytes = await readWindow(fh, Buffer.allocUnsafe(len), from)
+  return from + bytes.length < lineEnd ? utf8Prefix(bytes) : bytes
+}
+
+function utf8Prefix(b: Buffer): Buffer {
+  const length = b.length
+  let start = length - 1
+  while (start > 0 && (b[start]! & 0xc0) === 0x80) start--
+  if (start < 0) return b.subarray(0, length)
+  const lead = b[start]!
+  const width = lead < 0xc0 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+  return b.subarray(0, start + width > length ? start : length)
 }
 
 /** Continue inside a long line at byte `from`: up to `max` bytes, stopping at the
@@ -129,47 +184,26 @@ export async function readLineContinuation(
   from: number,
   max: number,
 ): Promise<{ bytes: Buffer; lineEnded: boolean }> {
-  const b = Buffer.alloc(max)
-  const { bytesRead } = await fh.read(b, 0, max, from)
-  const nl = b.subarray(0, bytesRead).indexOf(10)
-  if (nl !== -1) return { bytes: b.subarray(0, nl), lineEnded: true }
-  if (bytesRead < max) return { bytes: b.subarray(0, bytesRead), lineEnded: true }
-  return { bytes: await readByteRange(fh, from, from + max, Number.MAX_SAFE_INTEGER), lineEnded: false }
+  const bytes = await readWindow(fh, Buffer.allocUnsafe(max), from)
+  const nl = bytes.indexOf(10)
+  if (nl !== -1) return { bytes: bytes.subarray(0, nl), lineEnded: true }
+  if (bytes.length < max) return { bytes, lineEnded: true }
+  return { bytes: utf8Prefix(bytes), lineEnded: false }
 }
 
-/** Count physical lines (including a trailing unterminated fragment). */
-export async function countLines(fh: fsp.FileHandle): Promise<number> {
-  const buf = Buffer.allocUnsafe(CHUNK_BYTES)
-  let pos = 0
-  let count = 0
-  let last = 10
-  for (;;) {
-    const { bytesRead } = await fh.read(buf, 0, CHUNK_BYTES, pos)
-    if (bytesRead === 0) break
-    let i = buf.indexOf(10, 0)
-    while (i !== -1 && i < bytesRead) {
-      count++
-      i = buf.indexOf(10, i + 1)
-    }
-    last = buf[bytesRead - 1]!
-    pos += bytesRead
-  }
-  return last === 10 ? count : count + 1
-}
-
-/** First and last `bytes` of a file as text (partial lines dropped at the cut). */
-export async function headTail(fh: fsp.FileHandle, bytes: number): Promise<{ head: string[]; tail: string[] }> {
+// Read overlapping windows together. The caller can count lines directly
+// in the returned prefix without another read of the same bytes.
+export async function headTail(fh: fsp.FileHandle, bytes: number) {
   const size = (await fh.stat()).size
-  const headLen = Math.min(size, bytes)
-  const h = Buffer.alloc(headLen)
-  await fh.read(h, 0, headLen, 0)
-  const headLines = h.toString('utf8').split('\n')
-  if (headLen < size) headLines.pop()
-  if (size <= bytes) return { head: headLines, tail: headLines }
-  const tailLen = Math.min(size, bytes)
-  const t = Buffer.alloc(tailLen)
-  await fh.read(t, 0, tailLen, size - tailLen)
-  const tailLines = t.toString('utf8').split('\n')
-  tailLines.shift()
-  return { head: headLines, tail: tailLines }
+  const together = size <= 2 * bytes
+  const prefix = await readWindow(fh, Buffer.allocUnsafe(together ? size : bytes), 0)
+  const head = prefix.toString('utf8', 0, bytes).split('\n')
+  if (size <= bytes) return { head, tail: head, prefix }
+  head.pop()
+  // Include the preceding byte so a line starting exactly at the cut survives.
+  const start = size - bytes - 1
+  const last = together ? prefix.subarray(start) : await readWindow(fh, Buffer.allocUnsafe(bytes + 1), start)
+  const nl = last.indexOf(10)
+  const tail = nl < 0 ? [] : last.toString('utf8', nl + 1).split('\n')
+  return { head, tail, prefix }
 }

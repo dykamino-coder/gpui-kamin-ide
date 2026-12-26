@@ -39,4 +39,5 @@ git -C "$PROJECT_DIR" diff --exit-code -- \
   builtin-extensions/claude-bridge/extension.js \
   builtin-extensions/claude-bridge/chat.html \
   builtin-extensions/claude-bridge/customize.html \
-  builtin-extensions/claude-bridge/tools.html
+  builtin-extensions/claude-bridge/tools.html \
+  builtin-extensions/claude-bridge/pages

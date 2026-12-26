@@ -24,6 +24,14 @@ pub struct BoxStyleInput {
     /// box belongs to, or 0 for an anonymous box. A fact of the element, not a
     /// computed value, so equal computed styles of siblings stay one value.
     pub decor_box: u64,
+    /// The used cross-axis placement block layout gave a block-level box
+    /// (`SharedStyle::set_flow_align`). A fact of the box, not `align-self`:
+    /// the author's `align-self` stays in the computed values.
+    pub flow_align: Option<Align>,
+    /// What the box's ancestors establish (`box_facts::TreeFacts`).
+    pub tree: crate::style::computed::TreeFacts,
+    /// The text decorations propagated to the box (`BoxStyle::decors`).
+    pub decors: std::rc::Rc<[crate::style::computed::Decor]>,
 }
 
 impl BoxStyleInput {
@@ -44,6 +52,9 @@ impl BoxStyleInput {
             background_paint,
             canvas_background,
             try_source: None,
+            flow_align: None,
+            tree: Default::default(),
+            decors: Default::default(),
         }
     }
 }

@@ -72,7 +72,7 @@ pub(super) fn belongs(
     false
 }
 
-pub(super) fn parent(node: &Handle) -> Option<Handle> {
+pub(in crate::document::revision) fn parent(node: &Handle) -> Option<Handle> {
     let weak = node.parent.take();
     let parent = weak
         .as_ref()

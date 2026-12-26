@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   approvalSelectionKey,
+  eventHint,
   formatHookDeclaration,
   formatReviewText,
+  handlerSummary,
+  splitSummary,
+  handlerTimeout,
   handlerTypeLabel,
   initiallySelectedHookHashes,
   isReviewableHandler,
@@ -84,5 +88,44 @@ describe('hook approval display', () => {
     expect(declaration).toContain('node[U+202E]evil.mjs')
     expect(declaration).toContain('literal-value')
     expect(formatReviewText('Bash\u202E|Read')).toBe('Bash[U+202E]|Read')
+  })
+})
+
+describe('hook approval row summary', () => {
+  it('names the moment an event fires and stays empty for unknown events', () => {
+    expect(eventHint('SessionStart')).toBe('when a session starts')
+    expect(eventHint('PreToolUse')).toBe('before a tool runs')
+    expect(eventHint('SomethingNew')).toBe('')
+  })
+
+  it('summarises each handler type on one redacted line', () => {
+    expect(handlerSummary({ type: 'command', command: 'node\n  hook.mjs', args: ['Stop'] })).toBe('node hook.mjs Stop')
+    expect(handlerSummary({ type: 'http', url: 'https://user:pw@example.test/h?token=abc' }))
+      .toBe('HTTP https://***:***@example.test/h?token=***')
+    expect(handlerSummary({ type: 'prompt', prompt: 'Check it' })).toBe('Prompt: Check it')
+    expect(handlerSummary({ type: 'mcp_tool', server: 's', tool: 't' })).toBe('MCP s → t')
+    expect(handlerSummary({ type: 'command' })).toBe('Invalid declaration')
+  })
+
+  it('reads a positive numeric timeout only', () => {
+    expect(handlerTimeout({ type: 'command', command: 'x', timeout: 900 })).toBe(900)
+    expect(handlerTimeout({ type: 'command', command: 'x', timeout: '5' })).toBeNull()
+    expect(handlerTimeout(null)).toBeNull()
+  })
+})
+
+describe('splitSummary', () => {
+  it.each([
+    ['C:/diag/tools/node-26.15.0/node.exe C:/work/hooks/count.mjs --log out.txt', 'C:/diag/tools/node-26.15.0/node.exe C:/work/hooks/', 'count.mjs --log out.txt'],
+    ['"C:\\Program Files\\nodejs\\node.exe" "C:\\my hooks\\done.js" Stop', '"C:\\Program Files\\nodejs\\node.exe" "C:\\my hooks\\', 'done.js" Stop'],
+    ['node hook.mjs', 'node ', 'hook.mjs'],
+    ['/usr/local/bin/notify --title Done', '/usr/local/bin/', 'notify --title Done'],
+    ['"C:\\Program Files\\App\\notify.exe" --now', '"C:\\Program Files\\App\\', 'notify.exe" --now'],
+    ['echo done > /tmp/x', '', 'echo done > /tmp/x'],
+    // A second command after the script is never in the part that is cut.
+    ['bash /a/b/run.sh && rm -rf /', 'bash /a/b/', 'run.sh && rm -rf /'],
+  ])('keeps what runs out of the part that is cut: %s', (summary, head, tail) => {
+    expect(splitSummary(summary)).toEqual([head, tail])
+    expect(head + tail).toBe(summary)
   })
 })

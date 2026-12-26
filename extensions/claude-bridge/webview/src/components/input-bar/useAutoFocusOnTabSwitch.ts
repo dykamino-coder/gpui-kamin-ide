@@ -6,7 +6,10 @@
 // don't steal focus back on subsequent re-renders. State for the tab
 // (promptReady, mcpLoading, etc.) may not have propagated yet when the
 // switch event fires, so we retry across [0, 80, 200, 500] ms and bail on
-// first non-disabled focusable textarea.
+// first non-disabled focusable textarea. The intent belongs to that one switch:
+// once the user focuses something else, presses on another control, or leaves
+// this document (another panel), the pending attempts are dropped — a late
+// retry must not pull their keystrokes into the chat.
 
 import { useEffect, useRef } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
@@ -23,6 +26,21 @@ export function useAutoFocusOnTabSwitch(
     const targetTab = tabId
     const delays = [0, 80, 200, 500]
     const timers: ReturnType<typeof setTimeout>[] = []
+    const doc = textareaRef.current?.ownerDocument ?? document
+    const view = doc.defaultView
+    const stop = (): void => {
+      for (const t of timers) clearTimeout(t)
+      timers.length = 0
+      doc.removeEventListener('focusin', onFocusIn, true)
+      doc.removeEventListener('pointerdown', onPointerDown, true)
+      view?.removeEventListener('blur', stop)
+    }
+    // The user's own choice of another control ends the intent.
+    function onFocusIn(e: Event): void { if (e.target !== textareaRef.current) stop() }
+    function onPointerDown(e: Event): void { if (e.target !== textareaRef.current) stop() }
+    doc.addEventListener('focusin', onFocusIn, true)
+    doc.addEventListener('pointerdown', onPointerDown, true)
+    view?.addEventListener('blur', stop)
     for (const d of delays) {
       timers.push(setTimeout(() => {
         if (activeTabId.value !== targetTab) return
@@ -30,9 +48,10 @@ export function useAutoFocusOnTabSwitch(
         const el = textareaRef.current
         if (!el || el.disabled) return
         lastAutoFocusedTabRef.current = targetTab
+        stop()
         el.focus()
       }, d))
     }
-    return () => { for (const t of timers) clearTimeout(t) }
+    return stop
   }, [tabId])
 }

@@ -5,11 +5,12 @@
 import fs from 'fs'
 import path from 'path'
 import { buildClaudeArgs } from './session-env'
-import type { SessionConfig } from './types'
+import { SESSION_PLUGINS } from './session-paths'
+import type { SessionConfig } from '../types/pty'
 
 /** Absolute proxy-plugin roots to pass as repeated `--plugin-dir` arguments. */
 export function getSessionPluginDirs(settingsDir: string): string[] {
-  const root = path.join(settingsDir, '.bridge-plugins')
+  const root = path.join(settingsDir, SESSION_PLUGINS)
   if (!fs.existsSync(root)) return []
   try {
     return fs

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "bin/*.ts",
+    "bench/**/*.ts",
+    "test-support/**/*.{mjs,mts}",
+    "test-support/native-format-map/{main,*.test,*.test-support}.ts",
+    "src/core/project-sessions/regex-worker.ts",
+    "src/cli-mod/hooks/*.js",
+    "src/**/*.test.ts",
+    "src/**/*.test-support.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,mts,js,mjs}",
+    "bin/**/*.ts",
+    "bench/**/*.ts",
+    "test-support/**/*.{mjs,mts}",
+    "test-support/native-format-map/*.ts"
+  ],
+  "ignore": ["src/ui/**"],
+  "ignoreIssues": {
+    "src/shared/**": ["exports", "types"]
+  },
+  "ignoreExportsUsedInFile": true,
+  "tags": ["-lintignore"],
+  "include": ["files", "exports", "types", "duplicates"]
+}

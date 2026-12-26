@@ -11,8 +11,7 @@
 //
 // Run: from the kamin-ide repo root →  npx tsx <abs path to this file>
 
-import { groupConsecutiveToolCalls, NON_RENDERING_ENTRY_TYPES, isVisibleAttachment, isToolOnlyAssistantEntry } from './utils.ts'
-import { entryIsVisible } from './prepare-jsonl-entries.ts'
+import { entryIsVisible, groupConsecutiveToolCalls, isToolOnlyAssistantEntry, isVisibleAttachment, NON_RENDERING_ENTRY_TYPES } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 let failures = 0
@@ -73,7 +72,7 @@ console.log('Scenario 2: a real message still splits (the filter must not over-r
 // ── Scenario 3: nothing that draws null may count as visible ────────────────
 console.log('Scenario 3: every declared type is hidden')
 {
-  const ctx = { uuidsInRange: null, range: undefined, entries: [], toolResults: undefined, isLatestSegment: true, chainUuids: null }
+  const ctx = { toolResults: undefined, isLatestSegment: true, chainUuids: null }
   for (const t of NON_RENDERING_ENTRY_TYPES) {
     assert(!entryIsVisible(bookkeeping(t), ctx), `S3 '${t}' is not visible`)
     assert(!RENDERABLE.has(t), `S3 '${t}' is declared non-rendering AND is not renderable — the two lists agree`)
@@ -101,7 +100,7 @@ console.log('Scenario 4: every type from a real session is either renderable or 
 // it counted them: the same blank-chat mechanism as `mode`, keyed on subtype.
 console.log('Scenario 5: content-less system rows are hidden, real ones are not')
 {
-  const ctx = { uuidsInRange: null, range: undefined, entries: [], toolResults: undefined, isLatestSegment: true, chainUuids: null }
+  const ctx = { toolResults: undefined, isLatestSegment: true, chainUuids: null }
   const sys = (subtype: string, content?: string): JsonlEntryData =>
     ({ type: 'system', uuid: `s${uid++}`, subtype, ...(content !== undefined ? { content } : {}) }) as never
 

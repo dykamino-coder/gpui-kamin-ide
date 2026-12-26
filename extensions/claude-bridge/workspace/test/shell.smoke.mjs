@@ -1,4 +1,5 @@
 import './linux-browser-only.mjs'
+import { waitForHost } from './fixtures/host-read.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
@@ -20,7 +21,7 @@ test('shell session actions and dock commits survive another page and zero brows
   await strip.locator('[data-tab-id]').waitFor()
   const first = await strip.locator('[data-tab-id]').getAttribute('data-tab-id')
   await strip.getByRole('button', { name: 'Pin tab', exact: true }).press('Enter')
-  await page.waitForFunction(async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first)
+  await waitForHost(page, 15000, async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first)
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.ws-session-tabs [data-tab-id]').length === 2)
   await strip.locator(`[data-tab-id="${first}"]`).press('Enter')
@@ -30,23 +31,23 @@ test('shell session actions and dock commits survive another page and zero brows
   await page.evaluate(() => { window.__chatRoot = document.querySelector('.chat-panel') })
   await page.getByRole('button', { name: 'bottom panel menu', exact: true }).click()
   await page.getByRole('button', { name: 'Move to right', exact: true }).click()
-  await page.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
+  await page.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.__chatRoot === document.querySelector('.chat-panel')), true)
   await page.getByRole('separator', { name: 'Resize sessions sidebar', exact: true }).press('ArrowRight')
   await page.waitForFunction(() => Math.round(document.querySelector('.ws-sidebar-frame').getBoundingClientRect().width) === 290)
   const second = await context.newPage()
   await second.goto(fixture.origin)
-  await second.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
+  await second.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
   await second.waitForFunction(() => Math.round(document.querySelector('.ws-sidebar-frame').getBoundingClientRect().width) === 290)
   await second.getByRole('button', { name: /Type a command/ }).click()
   await second.getByRole('combobox', { name: 'Type a command', exact: true }).fill('layout.restore')
   await second.getByRole('combobox', { name: 'Type a command', exact: true }).press('Enter')
-  await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
-  if (process.env.BRIDGEWEB_ACC_CONTAINER) await page.screenshot({ path: '/reports/browser-shell.png' })
+  await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
+  if (process.env.BRIDGEWEB_ACC_CONTAINER) await page.screenshot({ path: '/reports/workspace-dock.png' })
   await second.close(); await page.close()
   page = await context.newPage()
   await page.goto(fixture.origin)
-  await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'Bridge Console', exact: true }).waitFor()
+  await page.getByRole('tablist', { name: 'bottom panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
   await page.waitForFunction(() => Math.round(document.querySelector('.ws-sidebar-frame').getBoundingClientRect().width) === 290)
   assert.equal((await page.evaluate(() => window.kaminBridge.listTabs())).length, 2)
   // Pinning uses the shared client persistence contract, rather than browser storage.

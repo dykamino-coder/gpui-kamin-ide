@@ -1,0 +1,8 @@
+[
+  "[\"package.json\",\"devDependencies\",\"@rspack/core\"]",
+  "[\"package.json\",\"devDependencies\",\"@rspack/dev-server\"]",
+  "[\"package.json\",\"devDependencies\",\"@rspack/plugin-react-refresh\"]",
+  "[\"package.json\",\"devDependencies\",\"webpack-dev-server\"]",
+  "[\"src/browser/browser-renderer.tsx\",\"exports\",\"mount\"]",
+  "[\"src/components/agent-tiles/agents-panel-fixture.ts\",\"files\"]"
+]

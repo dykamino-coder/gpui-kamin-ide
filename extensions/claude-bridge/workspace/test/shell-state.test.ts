@@ -3,9 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
+import { applyShellOperation, defaultShellState, validateShellState } from '@kamin/bridge-contracts/workspace-shell'
 import { withWorkspaceShell } from '../src/shell-state.js'
-import type { ClientFrame, HostFrame } from '../src/protocol.js'
+import type { ClientFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 test('dock moves keep every tool mounted in exactly one slot and select a valid fallback', () => {
   let state = defaultShellState()
@@ -44,6 +44,8 @@ test('host serializes concurrent view operations, broadcasts commits and restore
     second.receive(request(2, { type: 'move', panel: 'agents', slot: 'bottom' })),
   ])
   for (const frames of [a, b]) assert.deepEqual(frames.filter(f => f.kind === 'event').map(f => (f.args as any)[0].revision), [1, 2])
+  assert.equal((a.find(frame => frame.kind === 'invoke-reply')?.result as any).revision, 1)
+  assert.equal((b.find(frame => frame.kind === 'invoke-reply')?.result as any).revision, 2)
   first.dispose(); second.dispose()
   const restored = withWorkspaceShell(inner, file)
   const frames: HostFrame[] = []
@@ -53,7 +55,7 @@ test('host serializes concurrent view operations, broadcasts commits and restore
   assert.equal(snapshot.sidebarVisible, false)
   assert.equal(snapshot.revision, 2)
   assert.deepEqual(snapshot.panels.bottom, ['console', 'agents'])
-  assert.deepEqual(forwarded.map(f => f.channel), ['workspace:sync'])
+  assert.deepEqual(forwarded.map(f => 'channel' in f && f.channel), ['workspace:sync'])
   await reopened.receive(request(3, { type: 'move', panel: 'chat', slot: 'invalid' }))
   assert.equal(frames.at(-1)?.ok, false)
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).revision, 2)

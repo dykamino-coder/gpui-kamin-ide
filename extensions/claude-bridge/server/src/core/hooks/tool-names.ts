@@ -4,7 +4,7 @@
 // as `mcp__user-tools__Write`. This module makes a hook written for the native
 // name work for the Bridge tool that replaces it.
 
-import { NATIVE_REPLACED_TOOL_NAMES } from '../pty/mcp-tools-defs'
+import { NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import type { HookInputPayload } from './types'
 
 export const BRIDGE_TOOL_PREFIX = 'mcp__user-tools__'

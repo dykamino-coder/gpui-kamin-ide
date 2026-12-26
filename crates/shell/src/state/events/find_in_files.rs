@@ -14,24 +14,12 @@ impl RootView {
         let _ = cx;
         match event {
             ShellEvent::ToggleFindInFiles => {
-                self.sov.fif_open = !self.sov.fif_open;
-                if !self.sov.fif_open {
-                    self.sov.fif_input = None;
-                    self.sov.fif_sub = None;
-                    self.sov.fif_results.clear();
-                    self.sov.fif_query_len = 0;
-                    self.sov.fif_busy = false;
-                }
+                self.sov.toggle_find();
             }
             ShellEvent::CloseFindInFiles => {
-                self.sov.fif_open = false;
-                self.sov.fif_input = None;
-                self.sov.fif_sub = None;
-                self.sov.fif_results.clear();
-                self.sov.fif_query_len = 0;
-                self.sov.fif_busy = false;
+                self.sov.close_find();
             }
-            ShellEvent::FindInFilesResults(hits) => {
+            ShellEvent::FindInFilesResults(g, hits) if self.sov.accepts_find(g) => {
                 self.sov.fif_results = hits;
                 self.sov.fif_busy = false;
             }

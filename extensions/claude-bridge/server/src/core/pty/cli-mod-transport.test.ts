@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import fs from 'node:fs'
-import { CliModTransport, POLL_HOLD_MS, createCliModTransport, resetCliVersionProbes } from './cli-mod-transport'
+import { CLI_MOD_VERSION, CliModTransport, POLL_HOLD_MS } from './cli-mod-transport'
+import { createCliModTransport } from './cli-mod-start'
+import { resetCliVersionProbes } from './cli-version-probe'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
-
 const transports: CliModTransport[] = []
 const versionProbe = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ execFile: versionProbe }))
@@ -34,7 +35,7 @@ async function setup() {
           protocol: 1,
           session: 'session-a',
           instance: 'one',
-          version: '2.1.328',
+          version: CLI_MOD_VERSION,
           turnId: null,
           ...extra,
         }),
@@ -42,7 +43,6 @@ async function setup() {
     })
   return { transport, call }
 }
-
 // The transport is Linux-only in production (createCliModTransport); Windows has no AF_UNIX path listen.
 const socketIt = it.skipIf(process.platform === 'win32')
 
@@ -61,7 +61,9 @@ describe('private mod transport', () => {
   socketIt('enables the pinned CLI by default, using the session invocation and environment', async () => {
     vi.stubEnv('BRIDGE_CLI_MOD', undefined)
     vi.stubGlobal('process', { ...process, platform: 'linux' })
-    versionProbe.mockImplementation((_cmd, _args, _options, callback) => callback(null, '2.1.328 (Claude Code)\n'))
+    versionProbe.mockImplementation((_cmd, _args, _options, callback) =>
+      callback(null, `${CLI_MOD_VERSION} (Claude Code)\n`),
+    )
     const cli = { command: '/cli/claude', prefix: ['--custom'], env: { PATH: '/cli' } }
     const transport = await createCliModTransport('default', cli)
     expect(transport).toBeDefined()
@@ -92,7 +94,10 @@ describe('private mod transport', () => {
     expect(await createCliModTransport('unused')).toBeUndefined()
   })
   socketIt('disposes a transport whose socket cannot listen', async () => {
-    versionProbe.mockImplementation((_cmd, _args, _options, callback) => callback(null, '2.1.328 (Claude Code)'))
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    versionProbe.mockImplementation((_cmd, _args, _options, callback) =>
+      callback(null, `${CLI_MOD_VERSION} (Claude Code)`),
+    )
     vi.spyOn(CliModTransport.prototype, 'listen').mockRejectedValue(new Error('socket unavailable'))
     const dispose = vi.spyOn(CliModTransport.prototype, 'dispose')
     expect(await createCliModTransport('unused')).toBeUndefined()
@@ -123,7 +128,7 @@ describe('private mod transport', () => {
     expect(transport.abort('a', vi.fn())).toBe(true)
     expect((await call('/poll')).commands).toEqual([{ kind: 'abort', id: 2, turnId: 'a' }])
   })
-  socketIt('falls back only for unclaimed commands and reports uncertain claimed delivery', async () => {
+  socketIt('retains commands on lease expiry and retires them only on instance replacement', async () => {
     const { transport, call } = await setup()
     const fallback = vi.fn(),
       uncertain = vi.fn()
@@ -135,10 +140,13 @@ describe('private mod transport', () => {
     const now = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(now + 4000)
     expect(transport.healthy()).toBe(false)
-    expect(fallback).toHaveBeenCalledOnce()
-    expect(uncertain).toHaveBeenCalledOnce()
+    expect(fallback).not.toHaveBeenCalled()
+    expect(uncertain).not.toHaveBeenCalled()
     expect(transport.submit('next', fallback)).toBe(false)
     expect((await call('/poll')).status).toBe(409)
+    await call('/hello', { instance: 'replacement' })
+    expect(fallback).toHaveBeenCalledOnce()
+    expect(uncertain).toHaveBeenCalledOnce()
   })
   socketIt('bounds queue/text and cleans only its own paths', async () => {
     const { transport, call } = await setup()
@@ -201,7 +209,9 @@ describe('private mod transport', () => {
     await call('/hello')
     const req = http.request({ socketPath: transport.socketPath, path: '/hooks/prepare', method: 'POST' })
     req.on('error', () => {})
-    req.end(JSON.stringify({ protocol: 1, session: 'session-a', version: '2.1.328', instance: 'one', generation: 'a' }))
+    req.end(
+      JSON.stringify({ protocol: 1, session: 'session-a', version: CLI_MOD_VERSION, instance: 'one', generation: 'a' }),
+    )
     await ready
     const cancelled = new Promise<void>((resolve) =>
       observed.addEventListener('abort', () => resolve(), { once: true }),

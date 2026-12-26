@@ -9,7 +9,9 @@ pub(crate) use geometry::tile_size;
 
 mod area_corners;
 mod drawing;
+mod pattern;
 pub(super) use drawing::draw_tiles;
+use pattern::pattern_grid;
 
 use crate::paint::background::*;
 use crate::style::computed::{BgRepeat, Computed};
@@ -73,6 +75,11 @@ pub(super) fn paint_layer_in(
     vcx: ValueCx<'_>,
 ) {
     let layer = paint.layer;
+    // A fixed layer is placed against the viewport, which a scroll does not
+    // move: a scrolled replay of the nodes around it builds instead.
+    if layer.fixed == Some(true) {
+        window.paint_viewport_dependent();
+    }
     let positioning = geometry.map_or(bounds, |geometry| geometry.positioning(bounds));
     let Some(src) = layer.image.clone() else {
         return;

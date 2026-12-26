@@ -1,0 +1,1 @@
+Layer box runs: a run recorded again lands under the scroll node its first recording landed under (own mask, drawn with own ∩ chain, marked), and the layer splices the run's scroll marks with its commands, so an edit in place draws and scrolls as a fresh paint.
