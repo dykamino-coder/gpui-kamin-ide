@@ -119,7 +119,7 @@ fn stopped_hover_transition_changes_once_then_holds_the_sample(cx: &mut TestAppC
 
 #[gpui::test]
 fn live_hover_transition_requests_its_next_sample(cx: &mut TestAppContext) {
-    let html = "<!doctype html><style>body{margin:0}.b{height:20px;width:20px;background:red;transition:1s}\
+    let html = "<!doctype html><style>body{margin:0}.b{height:20px;width:20px;background:red;transition:30s}\
         .b:hover{width:100px}</style><div class=b></div>";
     let doc = Document::builder(html, "").build().unwrap();
     let (view, cx) = open_document(cx, doc);

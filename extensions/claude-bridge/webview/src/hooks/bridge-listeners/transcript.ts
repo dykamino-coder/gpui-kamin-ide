@@ -156,7 +156,7 @@ export function listenToTranscript(
       } else replaceTranscript(tabId, show)
       if (tabId === activeTabId.value) askUntilRefilled(bridge, tabId, () => disposed)
     }
-    noteReplacementStatus(tabId, status.replayComplete === true)
+    noteReplacementStatus(tabId, status.replayComplete === true, status.historyId)
   })
 
   // Compact index for the chat strip; agents and lists older than the page's rows.

@@ -30,7 +30,7 @@ import {
 import { installVscodeRequireHook } from "./loader-hook.js"
 import { installFromDir, uninstallSideloaded, type KnownEntry, type SideloadOps } from "./loader-install.js"
 import {
-  DEACTIVATE_TIMEOUT_MS, deactivateWithin, disposeQuietly, isRetired, recordActivationFailure, settleWithin, type ExtModule,
+  DEACTIVATE_TIMEOUT_MS, deactivateForExit, deactivateWithin, disposeQuietly, isRetired, recordActivationFailure, settleWithin, type ExtModule,
 } from "./loader-lifetime.js"
 import type { LoaderOptions } from "./loader-options.js"
 import { evictCommonJs, nextLoad } from "./module-generation.js"
@@ -202,6 +202,7 @@ export class ExtensionLoader {
       // This load runs the files on disk now, not a previous load's modules.
       evictCommonJs(this.requireFromHere.cache, extPath)
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p), nextLoad()) as ExtModule
+      if (isRetired(entry)) return
       entry.module = ext
       const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, id)
       if (typeof ext.activate === "function") exports = await Promise.resolve(ext.activate(context))
@@ -214,7 +215,7 @@ export class ExtensionLoader {
       return
     }
     if (isRetired(entry)) {
-      await this.release(entry)
+      if (!entry.deactivated) await this.release(entry)
       return
     }
     entry.descriptor.active = true
@@ -232,6 +233,8 @@ export class ExtensionLoader {
     }
     disposeQuietly(id, entry.subscriptions.splice(0))
   }
+
+  shutdown(): Promise<void> { return deactivateForExit(this.loaded.values(), this.teardowns.values()) }
 
   async unloadAll(): Promise<void> {
     const unloads = [...this.loaded.keys()].map((id) => this.unloadOne(id))

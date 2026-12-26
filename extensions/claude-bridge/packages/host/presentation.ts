@@ -3,7 +3,7 @@ import { QuestionLedger } from '@kamin/bridge-client/transcript'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, retainDeliveryProgress, withoutBridgeContext,
+import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, repeatsSpent, retainDeliveryProgress, withoutBridgeContext,
   type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { Returned } from './draft-recovery.js'
 import { RestoredSubmissions } from './restored-submissions.js'
@@ -84,11 +84,10 @@ export class WorkspacePresentation {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        this.receipts.settle(args[0], this.receipts.entries(args[0]))
-      }
+      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
       if (receipt.kept !== undefined) this.journal.save()
       else this.journal.persist()
+      if (repeatsSpent(previous, args[1], receipt)) return false
     }
     if (channel === 'tab:created' && typeof args[0]?.id === 'string' && typeof args[0]?.engine === 'string') {
       this.engines.set(args[0].id, args[0].engine)

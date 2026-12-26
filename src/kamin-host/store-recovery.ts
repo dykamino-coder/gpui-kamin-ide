@@ -10,10 +10,20 @@ export const record = (v: unknown): v is Fields => v !== null && typeof v === "o
 let publish: ((channel: string, payload: unknown) => void) | undefined
 export function setStoreReporter(fn: typeof publish): void { publish = fn }
 
-export function notice(path: string, reason: string): void {
-  console.warn(`JsonStore: ${path} — ${reason}`)
+// What a person loses with each file. The path alone says nothing to them.
+const CONTENTS: Record<string, string> = {
+  sessions: "Projects and sessions", config: "Settings", "app-prefs": "App preferences",
+  workspace: "Open folder", "global-state": "Extension data", "workspace-state": "Extension data",
+  secrets: "Extension secrets", "webview-panels": "Open panels",
+}
+
+/** The toast shows the first lines only: what happened first, paths last. A notice
+ *  about lost data waits until it is closed. */
+export function notice(path: string, state: string, message: string, sticky = false): void {
+  console.warn(`JsonStore: ${path} — ${state}. ${message}`)
   publish?.("kamin:notification:show", {
-    id: `storage:${path}`, title: "KaminIDE", severity: "warning", message: `${path} — ${reason}`,
+    id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminIDE data"}: ${state}`,
+    severity: "warning", message, sticky,
   })
 }
 
@@ -60,9 +70,11 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
   const prior = !current && previous ? read(previous) : undefined
   const fallback = prior && parse(prior, repair)
   const restored = fallback && !fallback.damaged ? fallback.parsed : undefined
-  const source = restored ? `Restored from ${previous ?? ""}.` : "Loaded only valid entries."
-  const destination = backup ? `Check the damaged file copy at ${backup} for missing data.` : "Could not verify a backup. Changes are in memory only. Copy your work before restarting and check disk access."
-  notice(path, `${source} ${destination}`)
+  const [state, source] = restored
+    ? ["restored", "The file was damaged. The previous save is in use, so the latest changes can be missing."]
+    : current ? ["partly restored", "The file was damaged. Everything that could be read is in use."]
+      : ["could not be read", "The file was damaged and has no earlier save. KaminIDE starts without this data."]
+  notice(path, state, `${source}\n${backup ? `Damaged file: ${backup}` : "Changes are not saved now, because the damaged file could not be copied. Check access to the disk and restart KaminIDE."}`, true)
   return { fields: current?.parsed ?? restored ?? {}, good: false, memoryOnly: !backup }
 }
 

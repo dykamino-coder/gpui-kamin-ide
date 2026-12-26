@@ -49,7 +49,7 @@ it('answers a page with the version and the saved settings', async () => {
   const frames: Frame[] = []
   const host = startHost(home.dir, '1.2.3', frame => { frames.push(frame) })
   try {
-    host.config.set({ ...host.config.get(), serverUrl: 'ws://127.0.0.1:1' })
+    await host.config.set({ ...host.config.get(), serverUrl: 'ws://127.0.0.1:1' })
     host.send({ kind: 'invoke', generation: 'load-1', id: 1, channel: 'get-version', args: [] })
     host.send({ kind: 'invoke', generation: 'load-1', id: 2, channel: 'get-config', args: [] })
     const reply = (id: number) => frames.find(frame => frame.kind !== 'event' && frame.id === id)

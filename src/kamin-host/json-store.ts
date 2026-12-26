@@ -54,11 +54,11 @@ export class JsonStore<T extends object> {
       if (load()) return
       Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS)
     }
-    notice(this.path, "Temporarily unavailable. Retrying automatically. Wait for recovery before making changes.")
+    notice(this.path, "file is busy", "Another program holds the file. KaminIDE loads it as soon as it is free.")
     const retry = (ms: number): void => {
       setTimeout(() => {
         if (!load()) { retry(Math.min(ms * 2, MAX_RETRY_MS)); return }
-        if (this.good) notice(this.path, "Storage is available again. Retry any rejected changes.")
+        if (this.good) notice(this.path, "loaded", "The file is free again. You can make changes.")
         for (const listener of this.listeners) listener()
         this.listeners.clear()
       }, ms).unref()

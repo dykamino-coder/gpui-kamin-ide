@@ -176,7 +176,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     // The page keeps only the window it shows; its start reply is followed by
     // that window, as its replay requests are (snapshot below).
     // It also shows the customize sections (`shell`).
-    const subscription = host.attach(webview, 'chat', { windowed: true, shell: true })
+    const subscription = host.attach(webview, 'chat', { windowed: true, shell: true, packs: false })
     host.setWebviewVisible(webview, true)
     // The page's catch-up, composed by the library as for a KaminIDE view;
     // captured now, so later live events queue behind it in the view's queue.
@@ -193,7 +193,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
-            snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
+            const { syncId, waiting } = readWorkspaceSync(frame.args)
+            if (waiting) host.readsPacks(webview, waiting)
+            snapshot(undefined, true, syncId)
             return
           }
           if (frame.kind === 'send' && frame.channel === 'workspace:chat-visible') { host.setChatVisible(webview, frame.args[0] !== false); return }
