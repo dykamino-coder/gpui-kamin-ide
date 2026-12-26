@@ -73,6 +73,8 @@ export interface PersistedPanel {
 
 /** Disk persistence of open panels (injected; backed by a JsonStore in the host). */
 export interface WebviewStore {
+  available?: () => boolean
+  onRecovery?: (fn: () => void) => () => void
   load: (root?: string | null) => PersistedPanel[]
   save: (panels: PersistedPanel[], root?: string | null) => void
   loadViewState?: (key: string) => unknown
