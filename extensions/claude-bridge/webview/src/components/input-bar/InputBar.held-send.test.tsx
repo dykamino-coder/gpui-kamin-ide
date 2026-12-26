@@ -34,6 +34,7 @@ vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 import { InputBar } from './InputBar'
 import { HELD_SEND_LIMIT_MS, HELD_SEND_NOTICE } from './send-gate'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { tabActivity } from '../../signals/ui'
@@ -90,6 +91,27 @@ afterEach(async () => {
 })
 
 describe('Enter while the chat still loads', () => {
+  it('sends the editor context captured on Enter even if the editor moves on', async () => {
+    const before = attachActiveFile.peek()
+    try {
+      await type('review this')
+      attachActiveFile.value = true
+      hostEditorSelection.value = { path: '/first', startLine: 1, endLine: 2, text: 'original selection' }
+      await act(() => setReplayProgress(id, 10))
+      await enter()
+      hostEditorSelection.value = { path: '/later', startLine: 3, endLine: 4, text: 'later selection' }
+      await act(() => setReplayProgress(id, null))
+      await tick()
+      expect(f.sent).toHaveBeenCalledOnce()
+      expect(f.sent.mock.calls[0]![2]).toContain('original selection')
+      expect(f.sent.mock.calls[0]![2]).not.toContain('/later')
+      expect(field().value).toBe('')
+    } finally {
+      hostEditorSelection.value = null
+      attachActiveFile.value = before
+    }
+  })
+
   it.each([false, true])('does not authorize replacement text (synchronized: %s)', async (restored) => {
     await type('confirmed')
     await act(() => setReplayProgress(id, 10))

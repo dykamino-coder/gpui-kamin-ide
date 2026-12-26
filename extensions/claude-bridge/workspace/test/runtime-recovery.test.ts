@@ -106,10 +106,14 @@ test('every workspace document receives recovery counts from disk and runtime fa
     label: `#${i + 1}`, createdAt: '2026-12-04T00:00:00Z',
   }))
   const store = new WorkspaceSessionState(storage, root, upstreamUrl, 'synthetic-workspace-token')
+  const conversationId = '00000000-0000-4000-8000-000000000011'
+  tabs.push(Object.assign({ ...tabs[4], id: 'resume-me', label: '#6' }, { conversationId }))
+  tabs.push({ ...tabs[4], id: 'close-me', label: '#7' })
   store.save(tabs, tabs[0].id)
   const drafts = () => new WorkspaceDrafts(storage, root, upstreamUrl, 'synthetic-workspace-token')
   const original = { text: 'resume after remount', attachments: [] }
   drafts().update(tabs[4].id, 0, original)
+  drafts().update('resume-me', 0, original)
   const file = path.join(storage, 'workspace-sessions.json')
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
@@ -125,7 +129,7 @@ test('every workspace document receives recovery counts from disk and runtime fa
     socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
     const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start')
     assert.deepEqual(snapshot.args[0].map((tab: any) => tab.id), tabs.slice(0, 3).map(tab => tab.id))
-    assert.equal(snapshot.args[2].skipped, 4)
+    assert.equal(snapshot.args[2].skipped, 6)
     assert.equal(snapshot.args[2].reasons['invalid session record'], 1)
     assert.equal(snapshot.args[2].reasons['duplicate ID'], 1)
     assert.equal(snapshot.args[2].reasons['Unavailable session engine'], 1)
@@ -141,6 +145,21 @@ test('every workspace document receives recovery counts from disk and runtime fa
         assert.ok(ids.includes(tabs[4].id), 'skipped chat retained')
       }
       assert.deepEqual(drafts().get(tabs[4].id).value, original)
+      const savedIds = () => JSON.parse(fs.readFileSync(file, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
+      socket.send(JSON.stringify({ kind: 'invoke', id: 2, generation: 'recovery', channel: 'session:resume', args: [{ cwd: root, conversationId }] }))
+      const resumed = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 2)
+      assert.equal(resumed.ok, true)
+      assert.ok(!savedIds().includes('resume-me'))
+      assert.deepEqual(drafts().get(resumed.result).value, original)
+      socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [resumed.result] }))
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !savedIds().includes(resumed.result))
+      assert.ok(!savedIds().includes('resume-me'))
+      assert.ok(!savedIds().includes(tabs[3].id))
+      assert.ok(!savedIds().includes('bad-shape'))
+      socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: ['close-me'] }))
+      socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'recovery', channel: 'tab:list', args: [] }))
+      await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 3)
+      assert.ok(!savedIds().includes('close-me'))
     }
     socket.terminate()
   }

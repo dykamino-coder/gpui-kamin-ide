@@ -72876,6 +72876,10 @@ function registerDraftsIPC(ctx) {
     }
   };
   return {
+    refile: (from, to) => {
+      const moved2 = drafts().move(from, to);
+      if (moved2) ctx.published(to, moved2);
+    },
     prune: () => guard("drop the drafts of closed chats", () => {
       const open = new Set(ctx.tabIds());
       for (const [id, sent] of inFlight2) if (!open.has(id) || sent.until <= Date.now()) inFlight2.delete(id);

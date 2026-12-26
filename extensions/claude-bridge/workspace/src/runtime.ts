@@ -9,7 +9,7 @@ import { ipcMain } from '@kamin/bridge-host/shim/host-compat'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
-import { WorkspaceSessionState } from './session-state.js'
+import { SkippedProjects, WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
@@ -77,7 +77,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
   const saved = sessionState.load()
-  const skipped: typeof saved.tabs = []
+  const skipped = new SkippedProjects()
   // A close also schedules host pruning independently of the list observer.
   // Until both snapshots commit, protect the last membership and all live tabs.
   let committed = saved.tabs.map(tab => tab.id)
@@ -88,7 +88,11 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   function persistSessions(): boolean {
     if (disposed || restoring) return false
     try {
-      const tabs = [...sessions.listTabs(), ...skipped]
+      const tabs = skipped.reconcile(sessions.listTabs(), (from, to) => {
+        const drafts = host.getDrafts()
+        if (!drafts?.refile) throw new Error('Cannot restore draft ownership')
+        drafts.refile(from, to)
+      })
       sessionState.save(tabs, sessions.getActiveTabId())
       committed = tabs.map(tab => tab.id)
       return true
@@ -123,11 +127,16 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      openSessionRecord(sessions, config.get(),
-        sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
+      const record = sessionRecordOf({ ...tab, engine }, 'inherit', cwd => {
+        try { return projectDirectory(root, cwd) }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code && !cwd?.includes('\0')) skipped.remember(tab)
+          throw error
+        }
+      })
+      openSessionRecord(sessions, config.get(), record,
         { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
-      skipped.push(tab)
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
   }
@@ -196,6 +205,10 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(UNSUPPORTED_REQUEST), { code: 'UNSUPPORTED_CHANNEL' })
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
+          if (frame.kind === 'send' && frame.channel === 'tab:close' && typeof args[0] === 'string' && skipped.close(args[0])) {
+            if (persistSessions()) host.getDrafts()?.prune()
+            return
+          }
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
           if (frame.channel === 'pty-submit-text' && !sessions.getConnection(String(args[0]))) throw new Error('Unknown submission session')
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))

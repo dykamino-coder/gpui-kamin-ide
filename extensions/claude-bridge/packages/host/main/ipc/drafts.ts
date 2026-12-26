@@ -46,6 +46,8 @@ export interface NativeDrafts {
   useChats(chats: DraftChats): void
   /** The tab now belongs to its chat: a draft typed before that moves with it. */
   bound(tabId: string): void
+  /** History reopened a recoverable workspace chat under a new tab id. */
+  refile?(from: string, to: string): void
   /** Every frame the host sends its views: a refused message goes back into
    *  its chat's draft here, with or without a panel open (refusal-restores.ts,
    *  the browser host's mechanism). */
@@ -165,6 +167,10 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     }
   }
   return {
+    refile: (from, to) => {
+      const moved = drafts().move(from, to)
+      if (moved) ctx.published(to, moved)
+    },
     prune: () => guard('drop the drafts of closed chats', () => {
       const open = new Set(ctx.tabIds())
       for (const [id, sent] of inFlight) if (!open.has(id) || sent.until <= Date.now()) inFlight.delete(id)

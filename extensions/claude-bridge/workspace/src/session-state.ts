@@ -20,6 +20,26 @@ export interface OpenSession {
   createdAt: string
 }
 
+/** Only an unavailable directory can be retried at the next start. A resume
+ * from history takes over both the saved membership and the previous draft. */
+export class SkippedProjects {
+  private readonly records = new Map<string, OpenSession>()
+
+  remember(tab: OpenSession): void { this.records.set(tab.id, tab) }
+  close(id: string): boolean { return this.records.delete(id) }
+
+  reconcile(live: OpenSession[], transfer: (from: string, to: string) => void): OpenSession[] {
+    const byConversation = new Map(live.filter(tab => tab.conversationId).map(tab => [tab.conversationId, tab.id]))
+    for (const [id, tab] of this.records) {
+      const replacement = tab.conversationId && byConversation.get(tab.conversationId)
+      if (!replacement) continue
+      if (replacement !== id) transfer(id, replacement)
+      this.records.delete(id)
+    }
+    return [...live, ...this.records.values()]
+  }
+}
+
 interface SessionState {
   version: 1
   scope: string
