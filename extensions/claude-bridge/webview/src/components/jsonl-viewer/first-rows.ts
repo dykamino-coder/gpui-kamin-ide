@@ -1,10 +1,13 @@
 import { untracked } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { displayedMessage } from '../../signals/message-display'
+import { prepareReplacements } from '../../signals/transcript-replacement'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { markdownReady, renderMarkdown } from '../../utils/render-markdown'
 
 const CHAT = { workspaceLinks: true }
+/** Rows a replaced chat draws first; several of the transcript make one of the screen. */
+const REPLACED_ROWS = 100
 
 /** The texts the last `limit` of `rows` draw as Markdown. */
 export function markdownOf(tab: string, rows: readonly JsonlEntryData[], limit: number, end = rows.length): string[] {
@@ -24,12 +27,39 @@ function inNextTask(next: () => void): void {
   else setTimeout(next, 0)
 }
 
+/** Makes each text in a task of its own, then calls `done`. Returns what stops it. */
+function prepareMarkdown(texts: readonly string[], done: () => void): () => void {
+  let left = false
+  const waiting = texts.filter((text) => !markdownReady(text, CHAT))
+  const step = (): void => {
+    if (left) return
+    const text = waiting.shift()
+    if (text === undefined) return done()
+    renderMarkdown(text, CHAT)
+    inNextTask(step)
+  }
+  // One text gains nothing from a task of its own.
+  if (waiting.length < 2) waiting.length = 0
+  if (waiting.length) inNextTask(step)
+  else step()
+  return () => {
+    left = true
+  }
+}
+
 /** The first rows of a chat that comes in behind the loading cover. Their
  *  Markdown is the larger half of the work, and the parser and the highlighter
  *  run for the first time: together with the drawing it held the page for 60 ms
  *  and more. So the cover stays until each text is made, one in a task, and the
  *  rows are then drawn all at once. A chat that is on the screen never waits. */
 export function useFirstRows(tab: string | null, held: number) {
+  // A chat on the screen gets another transcript: its old rows are the cover.
+  useLayoutEffect(
+    () => prepareReplacements((id, rows, done) => {
+      prepareMarkdown(id === tab ? markdownOf(id, rows, REPLACED_ROWS) : [], done)
+    }),
+    [tab],
+  )
   const covered = useRef<string | null>(null)
   const texts = useRef<string[]>([])
   const [, redraw] = useState(0)
@@ -37,27 +67,12 @@ export function useFirstRows(tab: string | null, held: number) {
 
   useLayoutEffect(() => {
     if (!preparing) return
-    let left = false
-    const waiting = texts.current.filter((text) => !markdownReady(text, CHAT))
+    const waiting = texts.current
     texts.current = []
-    const step = (): void => {
-      if (left) return
-      const text = waiting.shift()
-      if (text === undefined) {
-        covered.current = null
-        redraw((n) => n + 1)
-        return
-      }
-      renderMarkdown(text, CHAT)
-      inNextTask(step)
-    }
-    // One text gains nothing from a task of its own.
-    if (waiting.length < 2) waiting.length = 0
-    if (waiting.length) inNextTask(step)
-    else step()
-    return () => {
-      left = true
-    }
+    return prepareMarkdown(waiting, () => {
+      covered.current = null
+      redraw((n) => n + 1)
+    })
   }, [preparing, tab])
 
   return {

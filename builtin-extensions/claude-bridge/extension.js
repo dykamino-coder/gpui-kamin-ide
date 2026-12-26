@@ -60802,9 +60802,16 @@ async function toolUsageHistory(toolName, max = 60) {
 // ../packages/client/host/chat-history-replay.ts
 init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
+function unreadHistory(store2, streams) {
+  const { status } = store2.state;
+  if (!store2.conversationId)
+    return status !== "authenticated" || store2.emptyBeforeFirstTurn(streams) ? { status: "watching", replayComplete: true } : void 0;
+  return status === "disconnected" ? { status: "offline", historyOffline: true } : void 0;
+}
 function getViewSnapshot(maxRecords = 200) {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
   const streams = this.streams.snapshot();
+  const unsaid = this.cachedJsonlEntries.length ? { status: "watching", replayComplete: this.state.status !== "authenticated" } : unreadHistory(this, streams.length) ?? { status: "watching", replayComplete: false };
   return {
     entries: this.getChatEntries(count),
     streams,
@@ -60814,10 +60821,7 @@ function getViewSnapshot(maxRecords = 200) {
       entries: slot.entries.slice(-count)
     })),
     boundaries: this.lastSegmentIndex,
-    status: this.cachedJsonlStatus ?? {
-      status: "watching",
-      replayComplete: this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(streams.length)
-    }
+    status: this.cachedJsonlStatus ?? unsaid
   };
 }
 function replayJsonlToRenderer(opts = {}) {
@@ -60829,11 +60833,8 @@ function replayJsonlToRenderer(opts = {}) {
     for (const entry of this.streams.snapshot()) send("streaming-entry", this.tabId, entry);
   };
   if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
-    if (!this.conversationId && (this.state.status !== "authenticated" || this.emptyBeforeFirstTurn(this.streams.snapshot().length))) {
-      send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
-    } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
-      send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
-    }
+    const known2 = unreadHistory(this, this.streams.snapshot().length);
+    if (known2 && !(known2.historyOffline && opts.mirrorPainted)) send("jsonl-status", this.tabId, known2);
     if (this.state.status === "authenticated") replayStreams();
     return;
   }

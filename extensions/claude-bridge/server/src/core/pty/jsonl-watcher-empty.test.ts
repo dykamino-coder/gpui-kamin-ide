@@ -94,6 +94,38 @@ describe('JsonlWatcher — empty transcript', () => {
     expect(statuses.filter((s) => s.replayComplete === true)).toHaveLength(1)
   })
 
+  it('ends no history before the first search for its file did', async () => {
+    // A client that attaches in the first milliseconds of a session was told that
+    // the chat is empty, and its rows came right behind.
+    const dir = mkdtempSync(join(tmpdir(), 'jsonl-watcher-'))
+    dirs.push(dir)
+    const file = join(dir, 'chat.jsonl')
+    writeFileSync(
+      file,
+      JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hello' } }) + '\n',
+    )
+    const seen: string[] = []
+    const w = new JsonlWatcher(
+      Date.now(),
+      () => {
+        seen.push('rows')
+        return true
+      },
+      (s) => {
+        if (s.replayComplete) seen.push('complete')
+      },
+      undefined,
+      dir,
+    )
+    watchers.push(w)
+
+    w.start(file)
+    w.replayAll()
+
+    await expect.poll(() => seen).toContain('complete')
+    expect(seen).toEqual(['rows', 'complete'])
+  })
+
   it('keeps the completion when discovery falls back to slow polling', async () => {
     // The client caches the last lifecycle status and re-sends it on reveal; a
     // bare `searching` here replaced the completion for every later reveal.

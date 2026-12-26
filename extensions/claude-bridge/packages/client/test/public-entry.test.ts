@@ -205,7 +205,7 @@ const TRANSCRIPT = [
   'lineEngine',
   'mergeAssistantEntry',
   'minimumOrdinal',
-  'orderEntries',
+  'heldBefore', 'orderEntries',
   'prependInOrder',
   'projectAgentReplayRow',
   'projectForTools',

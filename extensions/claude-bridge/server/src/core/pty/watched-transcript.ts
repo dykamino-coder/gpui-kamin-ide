@@ -18,6 +18,8 @@ export class WatchedTranscript {
   filePath: string | null = null
   started = false
   stopped = false
+  /** A search for the file ended with none: the chat has no history yet. */
+  searched = false
   /** Where the delivered part of the file ends. */
   lastOffset = 0
   /** dev:ino of the file that `lastOffset` belongs to. */

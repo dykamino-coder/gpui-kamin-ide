@@ -1,6 +1,7 @@
 // How much of a transcript a tab keeps resident, and which tabs owe a refill.
 import { heldRows, getJsonlEntries, replaceRows } from './jsonl-store'
 import { activeTabId } from './tabs'
+import { awaitsReplacement } from './transcript-replacement'
 
 // ── Store memory cap (the OOM backstop) ──────────────────────────────────
 // The resident-store bounds. Canonical home is here, in the signal layer that
@@ -89,6 +90,7 @@ export function oweRefill(tabId: string): void {
  *  for again. */
 export function tabOwesHistory(tabId: string): boolean {
   if (!needsRefill.has(tabId)) return false
+  if (awaitsReplacement(tabId)) return true // the rows it shows are of the old transcript
   const entries = getJsonlEntries(tabId)
   return !entries.some((e) => e.type === 'user' || e.type === 'assistant')
 }
