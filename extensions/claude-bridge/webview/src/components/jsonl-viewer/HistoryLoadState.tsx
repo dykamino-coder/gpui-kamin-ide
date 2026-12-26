@@ -22,9 +22,11 @@ const COPY: Record<HistoryLoadKind, { icon: string; title: string; action: strin
   offline: { icon: 'fa-cloud', title: 'History not loaded yet', action: 'Load history', actionIcon: 'fa-cloud-arrow-down', variant: 'primary' },
 }
 
-export function HistoryLoadState({ tabId, reason, kind, pct, onAction }: {
+export function HistoryLoadState({ tabId, reason, kind, pct, calm, onAction }: {
   tabId: string | null
   pct?: number
+  /** The chat may as well be empty: loading is named only when it takes time. */
+  calm?: boolean
   reason?: string
   kind: HistoryLoadKind
   onAction: (reconnect: boolean) => void
@@ -33,7 +35,7 @@ export function HistoryLoadState({ tabId, reason, kind, pct, onAction }: {
   // already delivering history. Keep this subscription out of JsonlViewer.
   const tab = tabs.value.find(t => t.id === tabId)
   const retrying = kind === 'failed' && pct === undefined && tab?.status === 'connecting' && !!tab.retryAttempt
-  if (!reason && !retrying) return <HistoryLoading tabId={tabId} pct={pct} />
+  if (!reason && !retrying) return <HistoryLoading tabId={tabId} pct={pct} calm={calm} />
   const copy = COPY[retrying ? 'reconnecting' : kind]
   const detail = retrying
     ? tab.refusal ? refusalLabel(tab.refusal)

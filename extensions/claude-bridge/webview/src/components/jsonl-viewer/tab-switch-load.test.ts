@@ -67,6 +67,9 @@ describe('tab switching', () => {
     switchTabLocal('b')
     h.mount('b')
     expect(h.requested).toEqual(['a', 'b'])
+    // Asked for, and bound all the same: history-first-frame.test.tsx has what is shown.
+    expect(h.replaying()).toBe('b')
+    h.reply('b', { replayComplete: true })
     expect(h.replaying()).toBeNull()
   })
 

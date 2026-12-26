@@ -91,6 +91,42 @@ it('the window drawn on return reaches back to the anchored row', () => {
   expect(anchorWindowCap(entries, 'steps-tool-group-u700', 150)).toBe(anchorWindowCap(entries, 'u700', 150))
 })
 
+/** Drawn rows that stand for 80px each until they are laid out, on a screen of 500px. */
+function guessed(real: number[]) {
+  const near = new Set<number>()
+  let scrollTop = 0
+  const height = (i: number) => near.has(i) ? real[i]! : 80
+  const rows = real.map((_, i) => ({
+    getAttribute: () => `row-${i}`,
+    setAttribute: () => { near.add(i) },
+    getBoundingClientRect: () => {
+      const top = real.slice(0, i).reduce((sum, _, n) => sum + height(n), 0) - scrollTop
+      return { top, bottom: top + height(i) }
+    },
+  }))
+  const host = { get scrollTop() { return scrollTop }, set scrollTop(top) { scrollTop = top }, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) }
+  return { near, rows, host, container: { querySelectorAll: () => rows } }
+}
+
+it('lays out the rows above the place that stand on the screen, and none above them', () => {
+  const { near, rows, host, container } = guessed([700, 30, 30, 400, 400, 400])
+  host.scrollTop = 0
+  expect(restoreAnchor(host, container, { key: 'row-3', offset: 50 })).toBe(true)
+  expect(rows[3]!.getBoundingClientRect().top).toBe(50)
+  expect([...near].sort()).toEqual([1, 2, 3, 4, 5])
+})
+
+it('measures the place in rows that are laid out: a guessed height puts the line being read past its row', () => {
+  // The first row is three screens tall.
+  const real = [1500, 40, 40, 300, ...Array.from({ length: 8 }, () => 300)]
+  const { near, rows, host, container } = guessed(real)
+  expect(restoreAnchor(host, container, { key: 'row-0', offset: -1200 })).toBe(true)
+  expect(rows[0]!.getBoundingClientRect()).toEqual({ top: -1200, bottom: 300 })
+  // The screen is filled with real rows, and no more of them are laid out than that takes.
+  expect(near.has(3)).toBe(true)
+  expect(near.size).toBeLessThan(real.length)
+})
+
 it('keeps the place by the row below when an older page renames the folded turn at the top', () => {
   const drawn = [['steps-older', 0], ['answer', 420]] as const
   const rows = { querySelectorAll: () => drawn.map(([key, top]) => ({

@@ -150,6 +150,9 @@ export function useChatScrollPin(
       if (movedUp && (intendsUp() || (!atBottom && !motion.pending && !restoringRef.current))) {
         motion.cancel()
         stickRef.current = false
+        // On a busy page a chat opens for longer than a reader waits. His place was
+        // not remembered then, and he came back to the end.
+        restoringRef.current?.end()
       } else if (atBottom && (stickRef.current || movedDown || gap <= 1)) {
         stickRef.current = true
         // Returning to the end consumes the prior upward gesture. Trimming
@@ -190,7 +193,7 @@ export function useChatScrollPin(
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
       // The layout of this frame is done and nothing of it is painted yet.
-      restoringRef.current?.()
+      restoringRef.current?.place()
       follow(motion.land)
       fillIfShort()
     }) : null

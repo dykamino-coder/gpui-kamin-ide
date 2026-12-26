@@ -51,6 +51,7 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
     frames.push(callback)
     return frames.length
   })
+  vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} })
   let laidOut = () => {}
   vi.stubGlobal(
@@ -206,6 +207,7 @@ it('an opening lasts until the rows keep their heights, and ends when the reader
   on.wheel!({ deltaY: -300 })
   host.scrollTop -= 300
   on.scroll!()
+  expect(harness.memory.get('tab'), 'his place is kept from the first scroll').toMatchObject({ atBottom: false, scrollTop: host.scrollTop })
   expect(frame(60)).toBe(360)
   expect(chatAtBottom.value).toBe(false)
 })
