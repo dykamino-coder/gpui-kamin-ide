@@ -29,8 +29,6 @@ export const INVOKE = {
   getMachineId: 'get-machine-id',
   getLayout: 'layout:get',
   getNotifications: 'notifications:get',
-  getTerminalPrefs: 'terminal:get-prefs',
-  setTerminalPrefs: 'terminal:set-prefs',
   testNotification: 'notifications:test',
   whisperTranscribe: 'whisper:transcribe',
   getCwd: 'get-cwd',

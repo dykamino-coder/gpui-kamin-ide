@@ -6,18 +6,17 @@
 import { type ChildProcess, fork } from "node:child_process"
 import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
-import type { EnvCollectionSnapshot, HostFs, IndexedFileRef, WatchEvent } from "../../exthost/host-services.js"
+import type { HostFs, IndexedFileRef, WatchEvent } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
 import { RpcEndpoint, RpcPeerDisconnectedError } from "../rpc.js"
-import { dropEnvCollection, syncEnvCollection } from "../services/env-collection.js"
 import { serveBroadcast } from "./broadcast.js"
 import {
   CHILD_INVOKE, CHILD_READY,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
-  type ExtHostSeed, type HostEnvOp, type HostFsOp, type HostSessionOp,
-  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_ENV, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
+  type ExtHostSeed, type HostFsOp, type HostSessionOp,
+  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 
@@ -195,18 +194,11 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     }
   }
 
-  const onEnv = (op: HostEnvOp, a: unknown[]): void => {
-    const extId = a[0] as string
-    if (op === "sync") syncEnvCollection(extId, a[1] as EnvCollectionSnapshot)
-    else dropEnvCollection(extId)
-  }
-
   const serve = (ep: RpcEndpoint): void => {
     ep.handle(HOST_SEED, () => seed())
     ep.handle(HOST_FS, (op, ...a) => onFs(op as HostFsOp, a))
     ep.handle(HOST_LIST_FILES, () => deps.listFiles())
     ep.handle(HOST_SESSION, (op, ...a) => onSession(op as HostSessionOp, a))
-    ep.handle(HOST_ENV, (op, ...a) => { onEnv(op as HostEnvOp, a) })
     ep.handle(HOST_REQUEST_RENDERER, (method, params) => deps.request(method as string, ...(params as unknown[])))
     serveBroadcast(ep, deps.broadcast)
     ep.onEvent((channel, payload) => {

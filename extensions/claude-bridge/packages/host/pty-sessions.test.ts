@@ -79,3 +79,11 @@ describe.skipIf(process.platform === "win32")("owned POSIX PTY disposal", () => 
     expect(a.proc.kill.mock.calls).toEqual([[], ["SIGKILL"]])
   })
 })
+
+it("does not spawn a terminal after disposal during discovery", async () => {
+  const sessions = new PtySessions({ onData: vi.fn(), onExit: vi.fn() }, () => Promise.resolve(pty))
+  const pending = sessions.createSession({})
+  sessions.disposeAllSessions()
+  await expect(pending).rejects.toThrow("cancelled")
+  expect(pty.spawn).not.toHaveBeenCalled()
+})

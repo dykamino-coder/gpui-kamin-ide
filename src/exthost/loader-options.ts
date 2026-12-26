@@ -10,7 +10,7 @@ import type { StatusBar } from "./api/status-bar.js"
 import type { TreeViews } from "./api/tree-views.js"
 import type { Webviews } from "./api/webview.js"
 import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
-import type { EnvHost, StorageHost, WorkspaceHost } from "./host-services.js"
+import type { StorageHost, WorkspaceHost } from "./host-services.js"
 import type { Registry } from "./registry.js"
 
 export interface LoaderOptions {
@@ -46,8 +46,6 @@ export interface LoaderOptions {
   workspaceHost: WorkspaceHost
   /** Extension persistence backing globalState/workspaceState/secrets (B9). */
   storage: StorageHost
-  /** environmentVariableCollection sink — applied to terminal spawns (#11). */
-  env: EnvHost
   /** Shared language-feature provider registry (B6). */
   languageFeatures: LanguageFeatures
   /** Shared diagnostic registry (B6c). */

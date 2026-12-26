@@ -1,5 +1,5 @@
-// PARENT boot — the kamin-host process that owns the user-facing services (PTY,
-// fs, file index, watcher, workspace, sessions) and the renderer WS link, and
+// PARENT boot — the kamin-host process that owns the user-facing services (file
+// index, watcher, workspace, sessions) and the renderer WS link, and
 // forks the ext-host CHILD for native-crash isolation. Split from kamin-host.ts
 // (now a thin role dispatcher) so the child path never statically pulls this.
 import { mkdirSync } from "node:fs"
@@ -7,11 +7,7 @@ import { join } from "node:path"
 import type { HostFs } from "../exthost/host-services.js"
 import { exthostMethods } from "./exthost-bridge/parent-methods.js"
 import { forkExtHost } from "./exthost-bridge/parent.js"
-import { createFreezeWatchdog } from "./freeze-watchdog.js"
-import {
-  EVT_FATAL, EVT_READY,
-  HOST_DISPOSE, HOST_EXECUTE_COMMAND, HOST_LIST_EXTENSIONS, HOST_SNAPSHOT,
-} from "./protocol.js"
+import { EVT_FATAL, EVT_READY } from "./protocol.js"
 import type { RpcEndpoint } from "./rpc.js"
 import * as fileIndex from "./services/file-index.js"
 import * as fsIo from "./services/file-io.js"
@@ -21,11 +17,8 @@ import * as watcher from "./services/watcher.js"
 import * as workspace from "./services/workspace.js"
 import { startWsRpcServer, type WsRpcServer } from "./ws-server.js"
 
-// Отключение простаивающей сессии в dev-обвязке (было магическое 90_000).
-const IDLE_DISCONNECT_MS = 90_000
-
-// Must exceed GRACEFUL_EXIT_DELAY_MS (250ms) in services: exiting sooner kills
-// the PTY teardown timer before it fires and orphans the shells it owns.
+// The end of the extension process tree is a program of its own (taskkill): it has
+// to be started before this process is gone.
 const EXIT_GRACE_MS = 500
 
 function argValue(name: string): string | null {
@@ -53,34 +46,6 @@ function buildHostFs(): HostFs {
 }
 
 export async function runHost(endpoint: RpcEndpoint): Promise<void> {
-  // KAMIN_CPU_PROF_LIVE=1 — диагностика стартовых блокировок event loop
-  // РОДИТЕЛЯ (наблюдались куски по 4-7с, душившие все ответы вебвью): пишет
-  // CPU-профиль первых 90с в temp, не дожидаясь graceful-выхода (--cpu-prof
-  // при жёстком завершении не флашится, а --inspect через env наследуется
-  // exthost-ребёнком и конфликтует портом).
-  if (process.env.KAMIN_CPU_PROF_LIVE === "1") {
-    void (async () => {
-      const inspector = await import("node:inspector")
-      const { writeFileSync } = await import("node:fs")
-      const os = await import("node:os")
-      const session = new inspector.Session()
-      session.connect()
-      session.post("Profiler.enable", () => {
-        session.post("Profiler.start", () => {
-          setTimeout(() => {
-            session.post("Profiler.stop", (err, res) => {
-              if (!err) {
-                const out = join(os.tmpdir(), `kamin-host-${process.pid}.cpuprofile`)
-                writeFileSync(out, JSON.stringify(res.profile))
-                console.error(`[cpu-prof] written ${out}`)
-              }
-              session.disconnect()
-            })
-          }, IDLE_DISCONNECT_MS)
-        })
-      })
-    })()
-  }
   // The parent runs only services now — an uncaught throw here is a genuine host
   // bug (extensions are isolated in the child). Escalate so the shell restarts us.
   const onFatal = (err: unknown, kind: string): void => {
@@ -106,15 +71,8 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const userExtDir = join(dataDir, "extensions")
   mkdirSync(userExtDir, { recursive: true })
 
-  // Freeze watchdog: sees the renderer's heartbeat stop and logs the culprit to
-  // <dataDir>/freeze.log. `noteSend` records what we push at the renderer.
-  const freezeWatchdog = createFreezeWatchdog(dataDir)
-
   let ws: WsRpcServer | null = null
-  const broadcast = (channel: string, payload: unknown): boolean => {
-    freezeWatchdog.noteSend(channel)
-    return ws?.broadcast(channel, payload) ?? false
-  }
+  const broadcast = (channel: string, payload: unknown): boolean => ws?.broadcast(channel, payload) ?? false
   const request = <T,>(method: string, ...params: unknown[]): Promise<T> =>
     ws ? ws.request<T>(method, ...params) : Promise.reject(new Error("kamin-host: renderer not ready"))
 
@@ -124,7 +82,6 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
     legacyWorkspacePath: argValue("legacy-workspace"),
     openFolderPath: argValue("open-folder"),
     broadcast,
-    ownExtHostServices: false, // extensions run in the forked child
   })
 
   const exthost = forkExtHost({
@@ -158,9 +115,6 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
 
   for (const [m, fn] of exthostMethods(exthost, userExtDir)) methods.set(m, fn)
 
-  // Renderer liveness beacon → freeze watchdog (see freeze-watchdog.ts).
-  methods.set("kamin:diag:hb", (hb) => { freezeWatchdog.onHeartbeat(hb); return undefined })
-
   // Диагностика памяти (#74 RAM-диета): срез usage и heap-снапшоты ОБОИХ
   // node-процессов по запросу. Внешний инспектор (`process._debugProcess`)
   // блокируется защитным ПО (OpenProcess errno 87) — единственный
@@ -186,11 +140,6 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
 
   ws = await startWsRpcServer(methods)
 
-  // Shell aliases + lifecycle on the native Rust shell's stdio link.
-  for (const [m, fn] of methods) endpoint.handle(m, fn)
-  endpoint.handle(HOST_SNAPSHOT, () => exthost.invoke("snapshot"))
-  endpoint.handle(HOST_EXECUTE_COMMAND, (id, ...args) => exthost.invoke("executeCommand", id, ...args))
-  endpoint.handle(HOST_LIST_EXTENSIONS, () => exthost.invoke("listExtensions"))
   let stopping = false
   const stop = (): void => {
     if (stopping) return
@@ -198,13 +147,8 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
     exthost.dispose()
     disposeServices()
     ws.close()
-    // disposeServices() schedules the PTY graceful teardown (SIGTERM/taskkill /T)
-    // at GRACEFUL_EXIT_DELAY_MS (250ms). Exiting at 0ms killed that timer before
-    // it fired — on posix the shells + their children (npm dev servers) orphaned
-    // every quit. Wait past the teardown window before exiting.
     setTimeout(() => { process.exit(0) }, EXIT_GRACE_MS)
   }
-  endpoint.handle(HOST_DISPOSE, stop)
   // The shell closes this process's stdin when its window is gone, and the
   // system closes it if the shell died.
   if (process.env.KAMIN_HOST_TRANSPORT === "stdio") {
@@ -214,7 +158,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
 
   // Emit READY the instant the WS server is up — do NOT wait for the child to
   // finish activating extensions. The renderer connects and hydrates the
-  // PARENT-owned UI state immediately (sessions, file tree, open folder, PTY),
+  // PARENT-owned UI state immediately (sessions, open folder),
   // instead of staring at an empty window for seconds while heavy extensions
   // (GitLens et al.) activate in the child. Extensions then stream into the UI
   // via registry/status-bar broadcasts as the child activates in parallel; the
