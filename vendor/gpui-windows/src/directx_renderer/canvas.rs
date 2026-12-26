@@ -12,6 +12,7 @@
 //! (`Retained::pending`), and frame capture reads the canvas itself.
 
 use super::*;
+use gpui::DamageRegion;
 
 /// What a frame drew into the canvas, for `--why` (`RasterReport`).
 #[derive(Clone, Default)]
@@ -29,18 +30,6 @@ pub(super) struct Drawn {
 }
 
 impl Region {
-    /// The bounding rectangle of both.
-    pub(super) fn union(self, o: Self) -> Self {
-        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
-        let right = (self.x + self.width).max(o.x + o.width);
-        let bottom = (self.y + self.height).max(o.y + o.height);
-        Self {
-            x,
-            y,
-            width: right - x,
-            height: bottom - y,
-        }
-    }
 
     /// From `[x, y, width, height]`, cut to a `w`×`h` target (at least a pixel).
     pub(super) fn of(r: [u32; 4], w: u32, h: u32) -> Self {
@@ -114,16 +103,16 @@ impl DirectXRenderer {
         Ok(())
     }
 
-    /// Copy what back buffer `slot` lacks from the canvas into it; the
-    /// rectangle copied (x0, y0, x1, y1), the whole target when unknown, or
-    /// `None` when it lacks nothing. Every pixel outside it is the frame the
-    /// buffer showed, so it bounds what this present changes (dirty rects).
-    pub(super) fn copy_to_back_buffer(&mut self) -> Result<Option<[u32; 4]>> {
+    /// Copy what the current back buffer lacks from the canvas into it; the
+    /// rectangles copied (x, y, width, height), the whole target when unknown,
+    /// none when it lacks nothing. Every pixel outside them is the frame the
+    /// buffer showed, so they hold what this present changes (dirty rects).
+    pub(super) fn copy_to_back_buffer(&mut self) -> Result<Vec<[u32; 4]>> {
         let Some(back) = self.res().back_buffer.clone() else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let Some(slot) = self.buffer_slot() else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let canvas = self
             .res()
@@ -132,35 +121,26 @@ impl DirectXRenderer {
             .context("render target missing")?;
         let ctx = self.dev().device_context.clone();
         let (w, h) = (self.width, self.height);
-        let rect = match std::mem::replace(&mut self.retained.pending[slot], SceneDamage::Unchanged)
-        {
-            SceneDamage::Unchanged => return Ok(None),
-            SceneDamage::Unknown => [0, 0, w, h],
-            SceneDamage::Rect {
-                x,
-                y,
-                width,
-                height,
-            } => [x.min(w), y.min(h), (x + width).min(w), (y + height).min(h)],
+        let lacks = std::mem::replace(&mut self.retained.pending[slot], DamageRegion::unchanged());
+        let rects = match lacks {
+            DamageRegion::Unknown => vec![[0, 0, w, h]],
+            DamageRegion::Known(set) => set.within((w, h)).pixels(),
         };
-        if rect[0] >= rect[2] || rect[1] >= rect[3] {
-            return Ok(None);
-        }
-        if rect == [0, 0, w, h] {
+        if rects == [[0, 0, w, h]] {
             unsafe { ctx.CopyResource(&back, &canvas) };
-        } else {
+            return Ok(rects);
+        }
+        for &[x, y, width, height] in &rects {
             let b = D3D11_BOX {
-                left: rect[0],
-                top: rect[1],
+                left: x,
+                top: y,
                 front: 0,
-                right: rect[2],
-                bottom: rect[3],
+                right: x + width,
+                bottom: y + height,
                 back: 1,
             };
-            unsafe {
-                ctx.CopySubresourceRegion(&back, 0, rect[0], rect[1], 0, &canvas, 0, Some(&b))
-            };
+            unsafe { ctx.CopySubresourceRegion(&back, 0, x, y, 0, &canvas, 0, Some(&b)) };
         }
-        Ok(Some(rect))
+        Ok(rects)
     }
 }

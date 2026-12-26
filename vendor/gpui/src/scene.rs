@@ -12,7 +12,7 @@ pub(crate) mod image_resources;
 mod heap_masks;
 mod record; mod group_replay; pub(crate) use group_replay::GroupLabel;
 #[doc(hidden)]
-pub use damage::{DAMAGE_TILE, FrameShift, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_RECTS, SceneDamage, ShiftStats, set_shift_budget_us};
+pub use damage::{DAMAGE_RECTS, DAMAGE_TILE, DamageRegion, FrameShift, RectSet, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_RECTS, SceneDamage, ShiftStats, set_shift_budget_us};
 mod vector_transform;
 pub(crate) mod corner_clip;
 pub use corner_clip::{CornerClip, Curve, CurveId, with_corner_clips};
@@ -274,12 +274,12 @@ pub(crate) struct SceneBook {
     /// since they were last drawn: with no fresh paint, the frame differs
     /// from the one it replays only there (`Scene::damage`).
     pub(crate) fresh: u32,
-    pub(crate) layer_damage: Option<Bounds<ScaledPixels>>,
-    pub(crate) damage: Option<Option<Bounds<ScaledPixels>>>,
+    pub(crate) layer_damage: RectSet,
+    pub(crate) damage: Option<RectSet>,
     /// `damage` of a frame that replays the last one but draws effect groups:
     /// it holds only when every group paints the image the group of the same
     /// index painted (`DamageIndex::group_base`), which is known later.
-    pub(crate) grouped_damage: Option<Option<Bounds<ScaledPixels>>>,
+    pub(crate) grouped_damage: Option<RectSet>,
     /// Union of the placed bounds within their content masks of every
     /// primitive command, kept where a command is added: the bounds of a
     /// layer finished from this scene (`SceneLayer::finish`) without a second
@@ -501,7 +501,7 @@ impl Scene {
         self.book.layer_order.clear();
         self.book.layer_sources.clear();
         self.book.fresh = 0;
-        self.book.layer_damage = None;
+        self.book.layer_damage = RectSet::default();
         self.book.damage = None;
         self.book.grouped_damage = None;
         self.book.primitive_ink = None;
@@ -1205,9 +1205,7 @@ impl Scene {
                     let (fresh, damage) = (self.book.fresh, cell.damage.take());
                     self.insert_layer(&LayerHandle(cell), layer.bounds);
                     self.book.fresh = fresh;
-                    if let Some(rect) = damage {
-                        self.book.layer_damage = Some(self.book.layer_damage.map_or(rect, |d| d.union(&rect)));
-                    }
+                    self.book.layer_damage.extend(&damage);
                 }
             }
             PaintOperation::StartLayer(bounds, _) => self.push_layer(bounds),

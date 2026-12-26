@@ -117,8 +117,8 @@ impl Window {
         let written = layer.0.damage.take();
         if fresh {
             frame.scene.book.fresh += 1;
-        } else if let Some(rect) = written {
-            frame.scene.book.layer_damage = Some(frame.scene.book.layer_damage.map_or(rect, |d| d.union(&rect)));
+        } else {
+            frame.scene.book.layer_damage.extend(&written);
         }
         let source = content.scene();
         if !source.hoisted_backdrops.is_empty() {

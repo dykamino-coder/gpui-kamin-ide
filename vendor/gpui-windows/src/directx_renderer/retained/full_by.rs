@@ -64,6 +64,8 @@ impl DirectXRenderer {
         use gpui::batch_cost::FramePlan;
         let window = self.width as f64 * self.height as f64;
         let area = |r: &super::Region| r.width as u64 * r.height as u64;
+        let sum = |all: &[super::Region]| all.iter().map(area).sum::<u64>() as f64;
+        let list = |all: &[super::Region]| all.iter().map(|r| [r.x, r.y, r.width, r.height]).collect();
         let (w, h) = (self.width, self.height);
         let (counted, drawn) = match plan {
             Plan::Keep => (FramePlan::Keep, Drawn { plan: "keep", ..Default::default() }),
@@ -71,13 +73,12 @@ impl DirectXRenderer {
                 let reason = self.retained.full_by.name();
                 (FramePlan::Full(reason), Drawn { plan: "full", full_by: Some(reason), rects: vec![[0, 0, w, h]], ..Default::default() })
             }
-            Plan::Within(r) => (
-                FramePlan::Within(area(r) as f64),
-                Drawn { plan: "within", rects: vec![[r.x, r.y, r.width, r.height]], ..Default::default() },
+            Plan::Within(rects) => (
+                FramePlan::Within(sum(rects)),
+                Drawn { plan: "within", rects: list(rects), ..Default::default() },
             ),
             Plan::Shift { delta, copy, redraw } => {
-                let px: u64 = redraw.iter().map(area).sum();
-                let rects = redraw.iter().map(|r| [r.x, r.y, r.width, r.height]).collect();
+                let rects = list(redraw);
                 // A frame compared in place (`FrameShift::in_place`) only redraws.
                 let drawn = match *delta {
                     (0, 0) => Drawn { plan: "within", rects, ..Default::default() },
@@ -89,7 +90,7 @@ impl DirectXRenderer {
                         ..Default::default()
                     },
                 };
-                (FramePlan::Within(px as f64), drawn)
+                (FramePlan::Within(sum(redraw)), drawn)
             }
         };
         self.retained.drawn = super::super::canvas::Drawn { shift_miss, shift_stats, ..drawn };

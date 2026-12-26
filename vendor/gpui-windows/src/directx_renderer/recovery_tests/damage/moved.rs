@@ -82,9 +82,9 @@ fn a_frame_compared_in_place_redrawn_apart_equals_the_whole_frame() {
     r.draw(&first, WindowBackgroundAppearance::Opaque).unwrap();
     let mut second = edited();
     second.note_frame_damage_moved(&first, 2, (W, H), Some(Ok((0, 0))));
-    let shift = second.frame_shift().cloned().expect("changes far apart");
-    assert!(shift.in_place() && shift.redraw.len() >= 2, "{shift:?}");
     r.draw(&second, WindowBackgroundAppearance::Opaque).unwrap();
+    let rects = &r.retained.drawn.rects;
+    assert!(rects.len() >= 2, "changes far apart are redrawn apart: {rects:?}");
     let got = target_bytes(&mut r);
     let mut whole = offscreen(&device, W, H);
     let mut fresh = edited();

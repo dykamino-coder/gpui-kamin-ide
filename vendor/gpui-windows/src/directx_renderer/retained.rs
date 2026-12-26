@@ -2,13 +2,11 @@
 //! only where its scene paints otherwise (`Scene::frame_damage`), or as the
 //! last frame moved and redrawn within a few rectangles (`Scene::frame_shift`).
 //!
-//! The canvas (`canvas`) carries the damage accumulated since it was last
-//! drawn, and every back buffer of the flip-model swap chain the damage
-//! since it last received the canvas: a frame unites its own damage into
-//! all of them, redraws the canvas only within its union, scissored, and
-//! present copies the current buffer's union from the canvas. Chromium keeps
-//! the same per-buffer union for partial swap (`DirectRenderer::DrawFrame`,
-//! buffer age); WebRender keeps it per tile (`dirty_rect` of each picture tile).
+//! The canvas (`canvas`) carries the damage since it was last drawn, every
+//! back buffer the damage since it last received the canvas, both as a few
+//! disjoint rectangles (`gpui::RectSet`): two small edits far apart cost their
+//! own pixels. A frame adds its own to all of them and redraws the canvas only
+//! within them; present copies the current buffer's from the canvas.
 //!
 //! Anything the scene does not describe forces a full frame: another size,
 //! background or opaque backdrop colour, an atlas change that may alter the
@@ -17,6 +15,7 @@
 //! not compared with the one drawn last, or a failed draw.
 
 use super::*;
+use gpui::DamageRegion;
 mod full_by;
 use full_by::FullBy;
 
@@ -36,9 +35,9 @@ pub(super) struct Retained {
     /// scene whose damage was united into `pending`.
     last: Option<(u64, Target)>,
     /// Damage since the canvas was last drawn.
-    pub(super) canvas: SceneDamage,
+    pub(super) canvas: DamageRegion,
     /// Damage since each back buffer last received the canvas, by index.
-    pub(super) pending: [SceneDamage; BUFFER_COUNT],
+    pub(super) pending: [DamageRegion; BUFFER_COUNT],
     /// Staging texture of frame capture, kept while the size is the same.
     pub(super) staging: Option<(u32, u32, ID3D11Texture2D)>,
     /// Scratch texture of a canvas move (`canvas`), kept while the size is the same.
@@ -75,8 +74,8 @@ pub(super) enum Plan {
     Keep,
     /// Draw everything.
     Full,
-    /// Draw within the rectangle only.
-    Within(Region),
+    /// Draw within these disjoint rectangles only.
+    Within(Vec<Region>),
     /// Move the canvas by `delta` (its pixels land at `copy`, x, y, w, h),
     /// then draw within the rectangles.
     Shift { delta: (i32, i32), copy: [u32; 4], redraw: Vec<Region> },
@@ -138,13 +137,16 @@ impl DirectXRenderer {
         };
         let retarget = self.retained.last.is_some_and(|(_, t)| t != target);
         self.retained.full_by = FullBy::of(external, retarget, damage, frame);
-        let frame = frame.union(external);
+        let mut changed = match frame {
+            SceneDamage::Rect { .. } => scene.frame_region(),
+            frame => frame.into(),
+        };
+        changed.merge(&external.into());
         self.retained.last = Some((id, target));
         // The canvas held exactly the compared frame: a move of it is this one.
-        let held_base = self.retained.canvas == SceneDamage::Unchanged && self.retained.chain == Some((false, base));
-        self.retained.canvas = self.retained.canvas.union(frame);
-        for pending in &mut self.retained.pending {
-            *pending = pending.union(frame);
+        let held_base = self.retained.canvas.is_unchanged() && self.retained.chain == Some((false, base));
+        for held in std::iter::once(&mut self.retained.canvas).chain(&mut self.retained.pending) {
+            held.merge(&changed);
         }
         if self.buffer_slot().is_none() || !enabled() {
             self.retained.full_by = FullBy::Disabled;
@@ -156,7 +158,7 @@ impl DirectXRenderer {
             return Plan::Full;
         }
         // The canvas holds this frame; the screen too unless the last present was dropped.
-        if frame == SceneDamage::Unchanged && !self.unpresented {
+        if changed.is_unchanged() && !self.unpresented {
             return Plan::Keep;
         }
         if held_base
@@ -167,17 +169,15 @@ impl DirectXRenderer {
             let redraw = shift.redraw.iter().map(|&r| Region::of(r, w, h)).collect();
             return Plan::Shift { delta: shift.delta, copy: shift.copy, redraw };
         }
-        match self.retained.canvas {
-            SceneDamage::Unchanged => Plan::Keep,
-            SceneDamage::Unknown => Plan::Full,
-            SceneDamage::Rect { x, y, width, height } => {
-                let region = Region::of([x, y, width, height], self.width, self.height);
-                if region == Region::full(self.width, self.height) {
-                    self.retained.full_by = FullBy::Region;
-                    Plan::Full
-                } else {
-                    Plan::Within(region)
-                }
+        match &self.retained.canvas {
+            DamageRegion::Unknown => Plan::Full,
+            DamageRegion::Known(set) if set.is_empty() => Plan::Keep,
+            DamageRegion::Known(set) if set.pixels() == [[0, 0, self.width, self.height]] => {
+                self.retained.full_by = FullBy::Region;
+                Plan::Full
+            }
+            DamageRegion::Known(set) => {
+                Plan::Within(set.pixels().into_iter().map(|r| Region::of(r, self.width, self.height)).collect())
             }
         }
     }
@@ -188,7 +188,7 @@ impl DirectXRenderer {
             // An incomplete frame is not a base for the next one.
             self.forget_frames();
         } else if !matches!(plan, Plan::Keep) {
-            self.retained.canvas = SceneDamage::Unchanged;
+            self.retained.canvas = DamageRegion::unchanged();
         }
     }
 
@@ -205,13 +205,13 @@ impl DirectXRenderer {
     pub(super) fn forget_target(&mut self) {
         self.retained.last = None;
         self.retained.chain = None;
-        self.retained.canvas = SceneDamage::Unknown;
+        self.retained.canvas = DamageRegion::Unknown;
         self.forget_buffers();
     }
 
     /// The back buffers hold no known frame (an occluded present); the canvas still does.
     pub(super) fn forget_buffers(&mut self) {
-        self.retained.pending = [SceneDamage::Unknown; BUFFER_COUNT];
+        self.retained.pending = Default::default();
     }
 
     /// The device is lost: drop its objects along with the kept frames.

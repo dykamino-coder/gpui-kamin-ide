@@ -1,4 +1,4 @@
-use crate::scene::{FrameShift, Scene, SceneDamage};
+use crate::scene::{DamageRegion, FrameShift, Scene, SceneDamage};
 use crate::{
     Background, ContentMask, Hsla, Quad, ScaledPixels, blue, bounds, green, point, red, size,
 };
@@ -98,23 +98,22 @@ fn a_frame_compared_in_place_redraws_each_change_apart() {
     let mut new = page(0.0, false);
     new.quads[1].background = Background::from(green());
     new.quads[6].background = Background::from(green());
-    let (shift, damage) = step(page(0.0, false), new, (0, 0));
-    let shift = shift.expect("two changes far apart cost less apart");
+    let mut old = page(0.0, false);
+    old.note_frame_damage(&Scene::default(), 1, (W, H));
+    let plan = new.plan_shift(&old, (W, H), (0, 0), &mut Default::default());
+    let shift = plan.expect("two changes far apart cost less apart");
     assert!(shift.in_place(), "{shift:?}");
     assert_eq!(shift.redraw.len(), 2, "{shift:?}");
     assert!(shift.redraw_area() <= 2 * 128 * 64, "{shift:?}");
-    // The damage is the redraws' bounds, not the window the copy would cover.
-    let [x, y, width, height] = shift.bounds();
-    assert_eq!(
-        damage,
-        SceneDamage::Rect {
-            x,
-            y,
-            width,
-            height
-        }
-    );
-    assert!(height < H, "{shift:?}");
+    // What changes is the redraws, not the window the copy would cover.
+    assert_eq!(shift.region().pixels(), shift.redraw);
+    // The damage of the frame itself keeps them apart, so no comparison is needed.
+    new.note_frame_damage(&old, 2, (W, H));
+    let DamageRegion::Known(region) = new.frame_region() else {
+        panic!("the frame was compared");
+    };
+    assert_eq!(region.pixels().len(), 2, "{region:?}");
+    assert!(region.area() <= shift.redraw_area() as f64, "{region:?} {shift:?}");
 }
 
 #[test]

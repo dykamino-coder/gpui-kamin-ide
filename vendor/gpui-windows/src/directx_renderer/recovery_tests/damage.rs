@@ -20,6 +20,8 @@ mod groups;
 // KaminIDE patch: a scroll step drawn as the canvas moved; path batches in a rectangle.
 mod moved;
 mod paths;
+// KaminIDE patch: edits far apart redrawn apart, not with the pixels between.
+mod sparse;
 // KaminIDE patch: a colour sprite reads the same pixels at any atlas place.
 mod sprites;
 // KaminIDE patch: output-merger blend series equal their formulas.

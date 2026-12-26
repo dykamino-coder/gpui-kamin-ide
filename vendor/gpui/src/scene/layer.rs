@@ -43,7 +43,7 @@ pub use boxes::{HostRun, LayerPainter};
 pub(crate) use boxes::{BoxContents, BoxEnv, RunPainter, BoxRange, OpenBox, ink_of};
 pub(crate) use frame::{LayerOp, LayerSlot};
 pub(crate) use placed::{Placed, PlacedMap, RecordRuns, Unheld, place_run, release_unheld};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -143,9 +143,9 @@ pub struct LayerHandle(pub(crate) Rc<LayerCell>);
 
 pub(crate) struct LayerCell {
     pub(crate) content: RefCell<Rc<SceneLayer>>,
-    /// Union of the rectangles written since a frame last took the layer
+    /// The rectangles written since a frame last took the layer
     /// (`Scene::push_layer_slot`): that frame's damage from this layer.
-    pub(crate) damage: Cell<Option<Bounds<ScaledPixels>>>,
+    pub(crate) damage: RefCell<super::RectSet>,
 }
 
 impl Clone for SceneLayer {
@@ -301,7 +301,7 @@ impl SceneLayer {
 
 impl LayerHandle {
     pub(crate) fn new(layer: SceneLayer) -> Self {
-        Self(Rc::new(LayerCell { content: RefCell::new(Rc::new(layer)), damage: Cell::new(None) }))
+        Self(Rc::new(LayerCell { content: RefCell::new(Rc::new(layer)), damage: RefCell::default() }))
     }
 
     /// The current content.
