@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
 import { conversationFiles, deleteConversationFiles } from '../conversation/delete-conversation'
+import { manifestLayout } from '../conversation/manifest'
 import { slugDirOf } from '../conversation/native-paths'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetDigest } from '../engine/transcript-digest'
@@ -65,27 +66,28 @@ export async function deleteSessionByConversationId(
   })
   const meta = readArchiveMeta(conversationId)
   let target: { settingsDir: string; jsonlPath: string } | undefined
-  // Root names may be inspected, but only caller-owned directories are entered.
-  for (const tokenPath of tokenPaths) {
-    for (const entry of fs.readdirSync(tokenPath, { withFileTypes: true })) {
+  // A resumed ID can have several locations. Prefer the manifest over a
+  // standalone transcript, even when the archive still names an earlier folder.
+  search: for (const tokenPath of tokenPaths) {
+    for (const entry of await fsp.readdir(tokenPath, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
       const settingsDir = path.join(tokenPath, entry.name)
-      if (!isPlainDirectory(settingsDir)) continue
-      // The CLI's own folder: a long path is cut and hashed (native-paths).
+      if (!(await plainFolder(settingsDir, false))) continue
       const projectDir = slugDirOf(settingsDir)
-      const slug = path.basename(projectDir)
-      const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
-      // The server-written archive slug preserves legitimate deletion after CLI
-      // expiry. An absent namespace or conflicting archive ownership fails closed.
-      if (meta && meta.slug !== slug) continue
-      // A deletion that failed part-way left its mark: the repeat finishes it.
-      const marked = fs.existsSync(path.join(settingsDir, deletionMark(conversationId)))
-      if (meta?.slug === slug || marked || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
+      const jsonlPath = path.join(projectDir, conversationId + '.jsonl')
+      const archivedHere = meta?.slug === path.basename(projectDir)
+      if (
+        !archivedHere &&
+        !fs.existsSync(path.join(settingsDir, deletionMark(conversationId))) &&
+        !((await plainFolder(projectDir, false)) && fs.existsSync(jsonlPath))
+      )
+        continue
+      if (manifestLayout(settingsDir)?.id === conversationId) {
         target = { settingsDir, jsonlPath }
-        break
+        break search
       }
+      if (!meta || archivedHere) target ??= { settingsDir, jsonlPath }
     }
-    if (target) break
   }
   if (!target) refuse()
   await waitForEndingSessions(tokenId, conversationId)
@@ -99,19 +101,31 @@ export async function deleteSessionByConversationId(
   const layout = layoutOf(target.settingsDir, conversationId)
   const all = layout ? conversationFiles(layout) : [{ dir: target.settingsDir, id: conversationId }]
   if (layout && path.resolve(layout.dir) !== path.resolve(target.settingsDir)) refuse()
+  // Only verified locations of this exact ID may vouch for its single archive.
+  const verified = new Set<(typeof all)[number]>()
+  const slugs = new Map<string, Set<string>>()
+  for (const part of all) {
+    const { dir, id } = part
+    const project = slugDirOf(dir)
+    if (
+      !owned(dir) ||
+      !tokenRoots.includes(path.dirname(dir)) ||
+      !(await plainFolder(dir, false)) ||
+      !(await plainFolder(project, true))
+    )
+      continue
+    verified.add(part)
+    const locations = slugs.get(id) ?? new Set<string>()
+    locations.add(path.basename(project))
+    slugs.set(id, locations)
+  }
   const natives: typeof all = []
   const skippedDirs = new Set<string>()
   for (const part of all) {
     const { dir, id } = part
     const main = dir === target.settingsDir && id === conversationId
-    const project = slugDirOf(dir)
-    const safe =
-      owned(dir) &&
-      tokenRoots.includes(path.dirname(dir)) &&
-      (await plainFolder(dir, false)) &&
-      (await plainFolder(project, true))
-    const archived = safe && readArchiveMeta(id)
-    if (!safe || (archived && archived.slug !== path.basename(project))) {
+    const archived = verified.has(part) && readArchiveMeta(id)
+    if (!verified.has(part) || (archived && !slugs.get(id)?.has(archived.slug))) {
       if (main) refuse()
       skippedDirs.add(dir)
       warnLog('Skipped inaccessible or unowned transcript during deletion', { conversationId, id })
