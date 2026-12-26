@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { costByTab } from '../../signals/session-usage'
 import { engineName } from '../../lib/engine-icon'
 
-const number = new Intl.NumberFormat()
+// Made for the opened panel: the first formatter of a page loads the locale data.
+let numbers: Intl.NumberFormat | undefined
+const written = (value: number): string => (numbers ??= new Intl.NumberFormat()).format(value)
 
 export function ChatStatistics({ tabId }: { tabId: string }) {
   const [open, setOpen] = useState(false)
@@ -20,12 +22,12 @@ export function ChatStatistics({ tabId }: { tabId: string }) {
     {open && (stats ? <section aria-label="Chat statistics">
       {stats.updating && <div role="status">Updating…</div>}
       <dl>
-        <dt>Messages</dt><dd>{number.format(stats.userMessages + stats.assistantMessages)}</dd>
-        <dt>You</dt><dd>{number.format(stats.userMessages)}</dd>
-        <dt>Assistant</dt><dd>{number.format(stats.assistantMessages)}</dd>
-        <dt>Tool calls</dt><dd>{number.format(stats.toolCalls)}</dd>
-        <dt>Compactions</dt><dd>{number.format(stats.compactions)}</dd>
-        <dt>Tokens used</dt><dd>{stats.tokens == null ? 'Unavailable' : number.format(stats.tokens)}</dd>
+        <dt>Messages</dt><dd>{written(stats.userMessages + stats.assistantMessages)}</dd>
+        <dt>You</dt><dd>{written(stats.userMessages)}</dd>
+        <dt>Assistant</dt><dd>{written(stats.assistantMessages)}</dd>
+        <dt>Tool calls</dt><dd>{written(stats.toolCalls)}</dd>
+        <dt>Compactions</dt><dd>{written(stats.compactions)}</dd>
+        <dt>Tokens used</dt><dd>{stats.tokens == null ? 'Unavailable' : written(stats.tokens)}</dd>
         <dt>Engines</dt><dd>{stats.engines.map(id => engineName(id)).join(', ') || '—'}</dd>
       </dl>
     </section> : <div role="status">No statistics received for this chat yet.</div>)}
