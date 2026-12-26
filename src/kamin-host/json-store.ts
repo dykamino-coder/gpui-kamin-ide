@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto"
 import { renameSync, rmSync, writeFileSync } from "node:fs"
 import { rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { notice, recover, retainPrevious, type Repair } from "./store-recovery.js"
+import { cleanStoreTemps, notice, recover, retainPrevious, type Repair } from "./store-recovery.js"
 
 const FLUSH_DEBOUNCE_MS = 200
 const READ_RETRIES = 3
@@ -39,6 +39,7 @@ export class JsonStore<T extends object> {
 
   constructor(dataDir: string, name: string, defaults: T, repair?: Repair) {
     this.path = join(dataDir, `${name}.json`)
+    cleanStoreTemps(this.path)
     this.previous = name === "sessions" || name === "config" ? `${this.path}.previous` : undefined
     const load = (): boolean => {
       try {
@@ -53,16 +54,20 @@ export class JsonStore<T extends object> {
       if (load()) return
       Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS)
     }
-    notice(this.path, "Пока недоступен. Изменения отклонены, чтение будет повторено.")
+    notice(this.path, "Temporarily unavailable. Retrying automatically. Wait for recovery before making changes.")
     const retry = (ms: number): void => {
       setTimeout(() => {
         if (!load()) { retry(Math.min(ms * 2, MAX_RETRY_MS)); return }
-        if (this.good) notice(this.path, "Данные снова доступны.")
+        if (this.good) notice(this.path, "Storage is available again. Retry any rejected changes.")
         for (const listener of this.listeners) listener()
         this.listeners.clear()
       }, ms).unref()
     }
     retry(FLUSH_DEBOUNCE_MS)
+  }
+
+  whenAvailable(): Promise<void> | undefined {
+    return this.available ? undefined : new Promise(resolve => { this.onRecovery(resolve) })
   }
 
   get available(): boolean { return this.cache !== undefined }
@@ -73,7 +78,7 @@ export class JsonStore<T extends object> {
   }
 
   get(): T {
-    if (!this.cache) throw new Error(`STORE_UNAVAILABLE: ${this.path} пока недоступен. Повторите позже.`)
+    if (!this.cache) throw new Error(`STORE_UNAVAILABLE: ${this.path} is temporarily unavailable. Try again later.`)
     return this.cache
   }
 

@@ -78,6 +78,25 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     },
   }
 
+  // Install mirror listeners first. The parent keeps serving workspace RPCs
+  // while the extension registry waits for authoritative synchronous getters.
+  const waiting = [...storage.pendingStorage(), config.pendingConfig()].filter(task => task !== undefined)
+  if (!sessionsSnap) {
+    waiting.push(new Promise<void>(resolve => {
+      const loaded = () => { sessionChange.delete(loaded); resolve() }
+      sessionChange.add(loaded)
+    }))
+  }
+  if (waiting.length) {
+    const id = "storage:activation"
+    broadcast("kamin:notification:show", {
+      id, severity: "warning", title: "Waiting for extension data",
+      message: "Extensions will start automatically when storage is available. You can browse files now.",
+    })
+    await Promise.all(waiting)
+    broadcast("kamin:notification:show", { id, severity: "info", message: "Storage recovered. Starting extensions." })
+  }
+
   // Диагностика бюджета старта: сколько занимает подъём exthost до момента,
   // когда становится доступна таблица CHILD_INVOKE (до этого ВСЕ RPC ждут).
   const tStart = Date.now()

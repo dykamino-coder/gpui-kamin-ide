@@ -1,7 +1,7 @@
 //! Keep exact recovery copies. Never include parser diagnostics or file contents in notices.
 import { createHash, randomUUID } from "node:crypto"
-import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, constants } from "node:fs"
-import { dirname } from "node:path"
+import { copyFileSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, constants } from "node:fs"
+import { basename, dirname, join } from "node:path"
 
 export type Fields = Record<string, unknown>
 export type Repair = (fields: Fields, invalid: () => void) => void
@@ -60,8 +60,8 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
   const prior = !current && previous ? read(previous) : undefined
   const fallback = prior && parse(prior, repair)
   const restored = fallback && !fallback.damaged ? fallback.parsed : undefined
-  const source = restored ? `Восстановлено из ${previous ?? ""}.` : "Загружены только исправные данные."
-  const destination = backup ? `Копия повреждённого файла: ${backup}` : "Копия не проверена. Изменения сохраняются только в памяти."
+  const source = restored ? `Restored from ${previous ?? ""}.` : "Loaded only valid entries."
+  const destination = backup ? `Check the damaged file copy at ${backup} for missing data.` : "Could not verify a backup. Changes are in memory only. Copy your work before restarting and check disk access."
   notice(path, `${source} ${destination}`)
   return { fields: current?.parsed ?? restored ?? {}, good: false, memoryOnly: !backup }
 }
@@ -77,4 +77,26 @@ export function retainPrevious(path: string, previous: string): void {
   }
   try { renameSync(temp, previous) }
   finally { rmSync(temp, { force: true }) }
+}
+
+const HOUR_MS = 3_600_000
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+export function cleanStoreTemps(path: string): void {
+  const dir = dirname(path)
+  const prefix = `${basename(path)}.`
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.startsWith(prefix)) continue
+      const suffix = name.slice(prefix.length)
+      const id = suffix.startsWith("previous.") ? suffix.slice("previous.".length)
+        : suffix.endsWith(".tmp") ? suffix.slice(0, -".tmp".length) : ""
+      if (!uuid.test(id)) continue
+      const file = join(dir, name)
+      try {
+        const stat = lstatSync(file)
+        if (stat.isFile() && Date.now() - stat.mtimeMs > HOUR_MS) rmSync(file)
+      } catch { /* Another process can still own the file. */ }
+    }
+  } catch { /* Missing or inaccessible directory. Recovery handles reads. */ }
 }

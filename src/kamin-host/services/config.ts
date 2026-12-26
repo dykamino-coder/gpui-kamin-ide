@@ -161,3 +161,5 @@ export function onConfigChange(fn: (keys: readonly string[]) => void): () => voi
 function fire(keys: readonly string[]): void {
   for (const fn of changeListeners) fn(keys)
 }
+
+export const pendingConfig = () => globalStore?.whenAvailable()

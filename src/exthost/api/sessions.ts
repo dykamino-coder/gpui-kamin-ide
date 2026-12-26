@@ -48,7 +48,7 @@ export class SessionsApi {
   readonly onDidChangeProjects = this.projectsEmitter.event
   private current: SessionsSnapshot | null
   private snapshot(): SessionsSnapshot {
-    if (!this.current) throw new Error("STORE_UNAVAILABLE: sessions.json пока недоступен. Повторите позже.")
+    if (!this.current) throw new Error("STORE_UNAVAILABLE: sessions.json is temporarily unavailable. Try again later.")
     return this.current
   }
   private readonly subs: { dispose(): void }[]

@@ -150,5 +150,5 @@ it.each(["write", "verification"])("uses memory only after failed backup %s", fa
   expect(getAppPrefs().skipDeleteConfirm).toBe(true)
   JsonStore.flushAllSync()
   expect(fs.readFileSync(path, "utf8")).toBe("{invalid")
-  expect(JSON.stringify(broadcast.mock.calls)).toContain("только в памяти")
+  expect(JSON.stringify(broadcast.mock.calls)).toContain("in memory only")
 })

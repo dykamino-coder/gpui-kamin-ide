@@ -172,3 +172,7 @@ export function storageDir(extId: string): string | null {
   const fk = folderKey()
   return fk ? ensureDir(join(dataRoot, "workspaceStorage", fk, safeId(extId))) : null
 }
+
+export function pendingStorage() {
+  return [globalStore?.whenAvailable(), secretStore?.whenAvailable(), wsStore?.whenAvailable()]
+}
