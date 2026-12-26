@@ -17,10 +17,6 @@ import * as watcher from "./services/watcher.js"
 import * as workspace from "./services/workspace.js"
 import { startWsRpcServer, type WsRpcServer } from "./ws-server.js"
 
-// The end of the extension process tree is a program of its own (taskkill): it has
-// to be started before this process is gone.
-const EXIT_GRACE_MS = 500
-
 function argValue(name: string): string | null {
   const prefix = `--${name}=`
   const hit = process.argv.find((a) => a.startsWith(prefix))
@@ -72,7 +68,12 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   mkdirSync(userExtDir, { recursive: true })
 
   let ws: WsRpcServer | null = null
-  const broadcast = (channel: string, payload: unknown): boolean => ws?.broadcast(channel, payload) ?? false
+  const notices: unknown[] = []
+  const broadcast = (channel: string, payload: unknown): boolean => {
+    if (ws?.broadcast(channel, payload)) return true
+    if (channel === "kamin:notification:show" && String((payload as { id?: string }).id).startsWith("storage:")) notices.push(payload)
+    return false
+  }
   const request = <T,>(method: string, ...params: unknown[]): Promise<T> =>
     ws ? ws.request<T>(method, ...params) : Promise.reject(new Error("kamin-host: renderer not ready"))
 
@@ -101,8 +102,8 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
       onChange: (fn) => workspace.onWorkspaceChange(fn),
     },
     sessions: {
-      list: () => sessions.listSessions(),
-      getActive: () => sessions.getActiveSession(),
+      list: () => sessions.sessionsAvailable() ? sessions.listSessions() : null,
+      getActive: () => sessions.sessionsAvailable() ? sessions.getActiveSession() : null,
       onChange: (fn) => { sessions.onSessionsChange(fn) },
       onActiveChange: (fn) => { sessions.onActiveSessionChange(fn) },
       create: (projectId, name) => sessions.newSession(projectId, name),
@@ -138,16 +139,21 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
     }
   })
 
-  ws = await startWsRpcServer(methods)
+  ws = await startWsRpcServer(methods, {
+    connected: client => {
+      for (const payload of notices.splice(0)) client.emit("kamin:notification:show", payload)
+    },
+  })
 
   let stopping = false
   const stop = (): void => {
     if (stopping) return
     stopping = true
-    exthost.dispose()
-    disposeServices()
-    ws.close()
-    setTimeout(() => { process.exit(0) }, EXIT_GRACE_MS)
+    void exthost.dispose().then(() => {
+      disposeServices()
+      ws.close()
+      process.exit(0)
+    })
   }
   // The shell closes this process's stdin when its window is gone, and the
   // system closes it if the shell died.

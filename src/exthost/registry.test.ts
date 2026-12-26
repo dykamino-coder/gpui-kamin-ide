@@ -121,11 +121,20 @@ describe("Registry — B4 contributions", () => {
     expect(r.snapshot().menus["view/title"]).toHaveLength(0)
   })
 
-  it("evaluateWhen resolves against live context keys", () => {
+  it("preserves menu and keybinding conditions across context changes", () => {
     const r = new Registry()
-    expect(r.evaluateWhen("editorFocus")).toBe(false)
+    const when = "editorFocus && resourceLangId == typescript"
+    r.registerMenuItem("editor/context", { command: "a.do", when })
+    r.registerKeybinding({ key: "ctrl+k", command: "a.do", when })
+    r.setContext("editorFocus", false)
+    const before = r.snapshot()
     r.setContext("editorFocus", true)
-    expect(r.evaluateWhen("editorFocus")).toBe(true)
-    expect(r.evaluateWhen(undefined)).toBe(true)
+    const after = r.snapshot()
+    expect(before.contextKeys.editorFocus).toBe(false)
+    expect(after.contextKeys.editorFocus).toBe(true)
+    for (const snap of [before, after]) {
+      expect(snap.menus["editor/context"]?.[0]?.when).toBe(when)
+      expect(snap.keybindings[0]?.when).toBe(when)
+    }
   })
 })

@@ -10,34 +10,81 @@
 // fires rapidly) + every extension globalState/secrets/config write, stalling
 // all renderer IPC → UI jank. A synchronous last-chance flush on process exit
 // preserves durability on clean shutdown.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { renameSync, rmSync, writeFileSync } from "node:fs"
 import { rename, rm, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
+import { cleanStoreTemps, notice, recover, retainPrevious, type Repair } from "./store-recovery.js"
 
 const FLUSH_DEBOUNCE_MS = 200
+const READ_RETRIES = 3
+const READ_DELAY_MS = 20
 const MAX_RETRY_MS = 6400
 
 export class JsonStore<T extends object> {
-  private cache: T
+  private cache?: T
+  private memoryOnly = false
+  private good = false
+  private readonly previous: string | undefined
+  private readonly listeners = new Set<() => void>()
   private readonly path: string
   private dirty = false
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
-  private active: { renaming: boolean; superseded: boolean } | null = null
+  private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
 
   // Stores with an unflushed write, flushed synchronously on process exit.
   private static readonly pending = new Set<JsonStore<object>>()
   private static exitHookInstalled = false
 
-  constructor(dataDir: string, name: string, defaults: T) {
+  constructor(dataDir: string, name: string, defaults: T, repair?: Repair) {
     this.path = join(dataDir, `${name}.json`)
-    this.cache = this.hydrate(defaults)
+    cleanStoreTemps(this.path)
+    this.previous = name === "sessions" || name === "config" ? `${this.path}.previous` : undefined
+    const load = (): boolean => {
+      try {
+        const result = recover(this.path, this.previous, repair)
+        this.cache = { ...defaults, ...result.fields }
+        this.good = result.good
+        this.memoryOnly = result.memoryOnly
+        return true
+      } catch { return false }
+    }
+    for (let attempt = 0; attempt < READ_RETRIES; attempt++) {
+      if (load()) return
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS)
+    }
+    notice(this.path, "file is busy", "Another program holds the file. KaminIDE loads it as soon as it is free.")
+    const retry = (ms: number): void => {
+      setTimeout(() => {
+        if (!load()) { retry(Math.min(ms * 2, MAX_RETRY_MS)); return }
+        if (this.good) notice(this.path, "loaded", "The file is free again. You can make changes.")
+        for (const listener of this.listeners) listener()
+        this.listeners.clear()
+      }, ms).unref()
+    }
+    retry(FLUSH_DEBOUNCE_MS)
   }
 
-  get(): T { return this.cache }
+  whenAvailable(): Promise<void> | undefined {
+    return this.available ? undefined : new Promise(resolve => { this.onRecovery(resolve) })
+  }
+
+  get available(): boolean { return this.cache !== undefined }
+
+  onRecovery(fn: () => void): () => void {
+    if (!this.available) this.listeners.add(fn)
+    return () => { this.listeners.delete(fn) }
+  }
+
+  get(): T {
+    if (!this.cache) throw new Error(`STORE_UNAVAILABLE: ${this.path} is temporarily unavailable. Try again later.`)
+    return this.cache
+  }
 
   set(patch: Partial<T>): void {
-    this.cache = { ...this.cache, ...patch } // in-memory truth is immediate
+    this.cache = { ...this.get(), ...patch }
+    if (this.memoryOnly) return
     this.dirty = true
     this.scheduleFlush()
   }
@@ -60,22 +107,25 @@ export class JsonStore<T extends object> {
    *  keeps the on-disk file atomic. */
   private async flush(): Promise<void> {
     while (this.dirty) {
-      const write = { renaming: false, superseded: false }
+      const write = { tmp: `${this.path}.${randomUUID()}.tmp`, renaming: false, superseded: false }
       this.active = write
       this.dirty = false
-      const tmp = `${this.path}.tmp`
+      const tmp = write.tmp
       try {
-        await writeFile(tmp, JSON.stringify(this.cache, null, 2))
+        await writeFile(tmp, JSON.stringify(this.cache, null, 2), { flag: "wx", flush: true, mode: 0o600 })
         if (write.superseded) {
           await rm(tmp, { force: true })
         } else {
+          if (this.previous && this.good) retainPrevious(this.path, this.previous)
           write.renaming = true
           await rename(tmp, this.path)
+          this.good = true
           this.retryMs = FLUSH_DEBOUNCE_MS
         }
       } catch (err) {
         // A successful forced save invalidates a pending rename. Its ENOENT
         // is expected and must not schedule another write of the old state.
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") void rm(tmp, { force: true }).catch(() => undefined)
         if (!write.superseded) {
           this.dirty = true
           console.warn(`JsonStore(${this.path}): flush failed, will retry:`, err)
@@ -94,15 +144,17 @@ export class JsonStore<T extends object> {
    *  its source before publishing, so either it committed first or it cannot
    *  replace this newer snapshot. */
   private flushSync(): boolean {
-    const tmp = `${this.path}.flush.tmp`
+    const tmp = `${this.path}.${randomUUID()}.tmp`
     try {
-      writeFileSync(tmp, JSON.stringify(this.cache, null, 2))
-      if (this.active?.renaming) rmSync(`${this.path}.tmp`, { force: true })
+      writeFileSync(tmp, JSON.stringify(this.cache, null, 2), { flag: "wx", flush: true, mode: 0o600 })
+      if (this.active?.renaming) rmSync(this.active.tmp, { force: true })
+      if (this.previous && this.good) retainPrevious(this.path, this.previous)
       renameSync(tmp, this.path)
+      this.good = true
     } catch (err) {
       this.dirty = true
       this.scheduleFlush(true)
-      try { rmSync(tmp, { force: true }) } catch { /* keep the original save error */ }
+      try { if ((err as NodeJS.ErrnoException).code !== "EEXIST") rmSync(tmp, { force: true }) } catch { /* keep the original save error */ }
       console.warn(`JsonStore(${this.path}): forced save failed:`, err)
       return false
     }
@@ -130,20 +182,5 @@ export class JsonStore<T extends object> {
     if (JsonStore.exitHookInstalled) return
     JsonStore.exitHookInstalled = true
     process.on("exit", () => { JsonStore.flushAllSync() })
-  }
-
-  private hydrate(defaults: T): T {
-    if (!existsSync(this.path)) {
-      mkdirSync(dirname(this.path), { recursive: true })
-      return { ...defaults }
-    }
-    try {
-      const raw = readFileSync(this.path, "utf8")
-      const parsed = JSON.parse(raw) as Partial<T>
-      return { ...defaults, ...parsed }
-    } catch (err) {
-      console.warn(`JsonStore(${this.path}): corrupt JSON, falling back to defaults:`, err)
-      return { ...defaults }
-    }
   }
 }

@@ -15,7 +15,7 @@ export class WebviewWorkspace {
     this.root = host?.getFolderPath() ?? null
   }
 
-  load(): PersistedPanel[] { return this.store?.load(this.root) ?? [] }
+  load(): PersistedPanel[] { return this.store?.available?.() === false ? [] : this.store?.load(this.root) ?? [] }
 
   project(): string | null { return this.root }
   active(): boolean { return !this.suspended }
@@ -35,11 +35,12 @@ export class WebviewWorkspace {
   }
 
   save(entries: PersistedPanel[]): void {
-    if (!this.suspended) this.store?.save(entries, this.root)
+    if (!this.suspended && this.store?.available?.() !== false) this.store?.save(entries, this.root)
   }
 
   listen(clear: () => void, restore: (saved: PersistedPanel[]) => void, persist: () => void): void {
-    this.unsubscribe = this.host?.onDidChangeFolder?.(root => {
+    const recovered = this.store?.onRecovery?.(() => { restore(this.load()) })
+    const folders = this.host?.onDidChangeFolder?.(root => {
       if (root === this.root) return
       persist()
       this.suspended = true
@@ -49,6 +50,7 @@ export class WebviewWorkspace {
       }
       restore(this.load())
     })
+    this.unsubscribe = () => { recovered?.(); folders?.() }
   }
 
   dispose(): void {

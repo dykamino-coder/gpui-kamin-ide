@@ -76,6 +76,23 @@ it.each([true, false])('counts a live row and its file replay once, live first %
   } finally { manager.dispose() }
 })
 
+it('names the same history in live status and snapshots until the file or conversation changes', () => {
+  const { manager, internal, send } = child()
+  try {
+    const id = () => manager.getViewSnapshot().status.historyId
+    const first = id()
+    expect(first).toBeTruthy()
+    internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+    expect(send.mock.calls.at(-1)?.[2].historyId).toBe(first)
+    expect(id()).toBe(first)
+    internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true })
+    const second = id()
+    expect(second).not.toBe(first)
+    internal.session.history.resetForNewConversation()
+    expect(id()).not.toBe(second)
+  } finally { manager.dispose() }
+})
+
 describe('BR-04 replay from a replacement child', () => {
   it.each([
     { generation: 1, cached: false, cursorExpected: true, tool: 'Read' },
@@ -139,6 +156,20 @@ describe('BR-04 replay from a replacement child', () => {
     manager.dispose()
   })
 
+  // The browser's page asks for this window. It was told "complete" with no row
+  // while the chat still connected, and showed an empty conversation until the rows came.
+  it.each([
+    { status: 'connecting', said: { status: 'watching', replayComplete: false } },
+    { status: 'connected', said: { status: 'watching', replayComplete: false } },
+    { status: 'authenticated', said: { status: 'watching', replayComplete: false } },
+    { status: 'disconnected', said: { status: 'offline', historyOffline: true } },
+  ])('the window of a chat whose history is on the server does not end it while $status', ({ status, said }) => {
+    const { manager, internal } = child()
+    internal.session.connection.state = { status }
+    expect(manager.getViewSnapshot()).toMatchObject({ entries: [], status: said })
+    manager.dispose()
+  })
+
   it('does not contradict a chat the local mirror has already painted', () => {
     const { manager, internal, send } = child()
     internal.session.connection.state = { status: 'disconnected' }
@@ -183,13 +214,13 @@ describe('BR-04 replay from a replacement child', () => {
     expect(send.mock.calls).toEqual([
       ['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: false }],
       ['jsonl-entries', 'stable-tab', rows],
-      ['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: true }],
+      ['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: true, historyId: manager.getViewSnapshot().status.historyId }],
     ])
     send.mockClear()
     internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true, replayComplete: true })
     send.mockClear()
     manager.replayJsonlToRenderer()
-    expect(send.mock.calls.at(-1)).toEqual(['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: true }])
+    expect(send.mock.calls.at(-1)).toEqual(['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: true, historyId: manager.getViewSnapshot().status.historyId }])
     manager.dispose()
   })
 })

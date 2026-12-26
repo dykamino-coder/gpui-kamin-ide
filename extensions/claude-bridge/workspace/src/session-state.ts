@@ -20,6 +20,34 @@ export interface OpenSession {
   createdAt: string
 }
 
+/** Only an unavailable directory can be retried at the next start. A resume
+ * from history takes over both the saved membership and the previous draft. */
+export class SkippedProjects {
+  private readonly records = new Map<string, OpenSession>()
+  private readonly warned = new Set<string>()
+
+  remember(tab: OpenSession): void { this.records.set(tab.id, tab) }
+  close(id: string): boolean { return this.records.delete(id) }
+
+  reconcile(live: OpenSession[], transfer: (from: string, to: string) => void): OpenSession[] {
+    const byConversation = new Map(live.filter(tab => tab.conversationId).map(tab => [tab.conversationId, tab.id]))
+    for (const [id, tab] of this.records) {
+      const replacement = tab.conversationId && byConversation.get(tab.conversationId)
+      if (!replacement) continue
+      try {
+        if (replacement !== id) transfer(id, replacement)
+      } catch (error) {
+        // Retain the source for another attempt without blocking other chats.
+        if (!this.warned.has(id)) console.warn('Could not transfer a saved draft. Keeping the original chat.', error)
+        this.warned.add(id)
+        continue
+      }
+      this.records.delete(id)
+    }
+    return [...live, ...this.records.values()]
+  }
+}
+
 interface SessionState {
   version: 1
   scope: string
@@ -65,6 +93,8 @@ export class WorkspaceSessionState {
     // Neither connection credentials nor a reusable bearer are written to disk.
     this.scope = workspaceScope(root, serverUrl, token)
   }
+
+  get canPersist(): boolean { return this.writable }
 
   recordSkippedSession(id: string, reason: string): void {
     this.recovery.skipped++

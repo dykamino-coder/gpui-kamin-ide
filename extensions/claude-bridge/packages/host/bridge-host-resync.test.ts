@@ -4,6 +4,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: { emit: () => {} } }))
 
 import { pageHostOf, settle as settled, type TestFrame as Frame } from './bridge-host.test-support'
 import { catchUp, resyncParts } from './catch-up'
+import { PACK_CHARS } from '@kamin/bridge-contracts/message-parts'
 import { SEND_WINDOW } from './view-outbox'
 import { FIRST_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
 
@@ -20,7 +21,7 @@ afterEach(() => { vi.useRealTimers() })
 
 const settle = () => settled(40)
 
-function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = false) {
+function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = false, row = '') {
   const page: Frame[] = []
   const state = { refusing: true }
   // A slow page: it takes small live notices, refuses transcript and catch-up frames.
@@ -31,7 +32,7 @@ function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = fals
   }
   const connection = {
     replayJsonlToRenderer: ({ to }: { to: (channel: string, ...args: unknown[]) => void }) => {
-      for (let i = 0; i < 10; i++) to('jsonl-entries', 'a', [{ uuid: `e${i}` }])
+      for (let i = 0; i < 10; i++) to('jsonl-entries', 'a', [{ uuid: `e${i}`, ...(row ? { row } : {}) }])
       to('jsonl-status', 'a', { status: 'watching', replayComplete: true })
     },
   }
@@ -160,7 +161,8 @@ it.each(['backoff', 'stalled'] as const)('recovers a Tools gap on reveal during 
 })
 
 it('drops queued replay frames on hide and ignores late refusals after a fresh Tools reveal', async () => {
-  const f = stand('tools')
+  // Rows too large to share a message: the queue holds the rest of the replay.
+  const f = stand('tools', false, 'x'.repeat(PACK_CHARS))
   let release!: (ok: boolean) => void
   const delayed = new Promise<boolean>(resolve => { release = resolve })
   f.view.postMessage.mockImplementation(() => delayed)
@@ -170,7 +172,7 @@ it('drops queued replay frames on hide and ignores late refusals after a fresh T
   await settle()
   expect(f.view.postMessage).toHaveBeenCalledTimes(SEND_WINDOW)
   f.host.setWebviewVisible(f.view as never, false)
-  f.view.postMessage.mockImplementation(async frame => { f.page.push(frame); return true })
+  f.view.postMessage.mockImplementation(async frame => { f.page.push(...(frame.kind === 'pack' ? frame.frames : [frame])); return true })
   f.host.setWebviewVisible(f.view as never, true)
   f.forgotten.mockClear()
   release(false)

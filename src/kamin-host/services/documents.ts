@@ -29,13 +29,29 @@ type DocListener = (doc: DocState) => void
 type ChangeListener = (doc: DocState, changes: readonly DocChange[]) => void
 
 const docs = new Map<string, DocState>()
+// A full-text refresh is another open for the same tab, not a new owner.
+// Older shells have one implicit owner per path.
+const owners = new Map<string, Set<string | undefined>>()
 const openListeners = new Set<DocListener>()
 const changeListeners = new Set<ChangeListener>()
 const closeListeners = new Set<DocListener>()
 const saveListeners = new Set<DocListener>()
 
 /** Renderer opened a document (or first reported an already-open one). */
-export function syncDocOpen(doc: DocState): void {
+export function syncDocOpen(doc: DocState, owner?: string): void {
+  const tabs = owners.get(doc.uri) ?? new Set<string | undefined>()
+  tabs.add(owner)
+  owners.set(doc.uri, tabs)
+  publishOpen(doc)
+}
+
+// Extensions can read a file before its first tab opens. Disk reads own no
+// tab and must never overwrite a newer editor buffer while awaiting I/O.
+export function openFromDisk(doc: DocState): void {
+  if (!docs.has(doc.uri)) publishOpen(doc)
+}
+
+function publishOpen(doc: DocState): void {
   const stored = { ...doc }
   docs.set(doc.uri, stored)
   for (const fn of openListeners) fn(stored)
@@ -70,7 +86,13 @@ export function syncDocSetLanguage(uri: string, languageId: string): void {
   for (const fn of openListeners) fn(updated) // LSP didOpen under the real language
 }
 
-export function syncDocClose(uri: string): void {
+export function syncDocClose(uri: string, owner?: string): void {
+  const tabs = owners.get(uri)
+  if (tabs) {
+    tabs.delete(owner)
+    if (tabs.size) return
+    owners.delete(uri)
+  }
   const d = docs.get(uri)
   if (!d) return
   docs.delete(uri)
