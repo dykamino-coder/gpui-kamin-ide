@@ -74,6 +74,12 @@ pub(super) fn layout_sizing(
         Some(Position::Absolute) | Some(Position::Fixed)
     ) {
         d.style().sizing_keywords = Some(intrinsic_size::keywords_with_dimensions(c, sizes));
+    } else if c.reset_box_layout.stretch_size[..2].contains(&true) {
+        // Stretch fills the margin box, even on a normal block whose
+        // intrinsic keywords would otherwise be handled by a wrapper.
+        let keywords = intrinsic_size::keywords_with_dimensions(c, sizes);
+        d.style().sizing_keywords =
+            Some(keywords.map(|k| k.filter(|v| matches!(v, gpui::CssSizingKeyword::Stretch))));
     }
     // Explicit flex constraints must preserve the preferred size / flex basis.
     // Native layout measures their intrinsic border-box sizes independently.
