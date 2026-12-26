@@ -72,15 +72,30 @@ async function onWorkspaceChanged(path: string | null): Promise<void> {
   }
 }
 
+// The broadcast still carries the snapshot. Only callers that explicitly
+// request an acknowledgement can skip the second copy (quit checks the list).
+function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknown {
+  try {
+    if (reply === "ack" && !sessions.listSessions().sessions.some(s => s.id === id)) {
+      throw new Error("Cannot update a missing session")
+    }
+    const result = write()
+    return reply === "ack" ? true : result
+  } catch (err) {
+    console.error("Session update failed", err)
+    throw err
+  }
+}
+
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
   initAppPrefs(opts.dataDir)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
-  watcher.addEventSink((batch) => {
+  watcher.addEventSink((_events, index) => {
     // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
     // trigger a full O(n) key rebuild PER event (O(n²)) and freeze the host.
-    void fileIndex.applyFsEventBatch(batch)
+    void fileIndex.applyFsEventBatch(index)
   })
   // Prime watcher+index for a folder restored from disk, before the
   // renderer's first Ctrl+P.
@@ -147,13 +162,15 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:sessions:newNoFolderSession", () => sessions.newNoFolderSession())
   methods.set("kamin:sessions:rename", (id, name) => sessions.renameSession(id as string, name as string))
   methods.set("kamin:sessions:setColor", (id, color) => sessions.setSessionColor(id as string, color as string | null))
-  methods.set("kamin:sessions:setPinned", (id, pinned) => sessions.setSessionPinned(id as string, pinned as boolean))
+  methods.set("kamin:sessions:setPinned", (id, pinned, reply) =>
+    sessionWrite(id, reply, () => sessions.setSessionPinned(id as string, pinned as boolean)))
   methods.set("kamin:sessions:delete", (id) => sessions.deleteSession(id as string))
   methods.set("kamin:sessions:deleteProject", (projectId) => sessions.deleteProject(projectId as string))
   methods.set("kamin:sessions:setActive", (id, reply, again) => sessions.setActiveSession(id as string | null, reply, again))
   methods.set("kamin:sessions:deactivate", (id) => sessions.deactivateSession(id as string))
   methods.set("kamin:sessions:reorder", (id, beforeId) => sessions.moveSessionBefore(id as string, beforeId as string | null))
-  methods.set("kamin:sessions:setState", (id, st) => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1]))
+  methods.set("kamin:sessions:setState", (id, st, reply) =>
+    sessionWrite(id, reply, () => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1])))
   // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object
   // убивает node раньше 200мс-дебаунса, и последний лейаут сессии терялся.
   methods.set("kamin:sessions:flush", () => JsonStore.flushAllSync())
