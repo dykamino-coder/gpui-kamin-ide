@@ -55,11 +55,17 @@ pub(super) fn boundary_gap_after_box(
 ///
 /// Распорка строчной коробки пропускается: в её трекинге лежит поле коробки, а
 /// не межбуквенный интервал, и перебивать его нельзя.
-pub(in crate::text::inline) fn set_boundary_spacing(pieces: &mut [Piece], spacing: Option<Len>) {
-    let last = pieces.iter_mut().rev().find_map(|p| match p {
-        Piece::Text { text, style } if !text.is_empty() && text != SPACER => Some(style),
+fn last_text(pieces: &mut [Piece]) -> Option<&mut BoxStyle> {
+    pieces.iter_mut().rev().find_map(|p| match p {
+        Piece::Text { text, style } if text != SPACER && text.chars().any(|c| !bidi_format(c)) => {
+            Some(style)
+        }
         _ => None,
-    });
+    })
+}
+
+pub(in crate::text::inline) fn set_boundary_spacing(pieces: &mut [Piece], spacing: Option<Len>) {
+    let last = last_text(pieces);
     if let Some(style) = last
         && style.reset_text_box.letter_spacing_after != spacing
     {
@@ -73,10 +79,7 @@ pub(in crate::text::inline) fn set_boundary_spacing(pieces: &mut [Piece], spacin
 /// последний знак `<span>` с трекингом сохранял СВОЙ зазор на границе
 /// (`letter-spacing-nesting-001/002`).
 pub(super) fn set_parent_boundary_spacing(pieces: &mut [Piece], parent: Option<Len>) {
-    let last = pieces.iter_mut().rev().find_map(|p| match p {
-        Piece::Text { text, style } if !text.is_empty() && text != SPACER => Some(style),
-        _ => None,
-    });
+    let last = last_text(pieces);
     if let Some(style) = last {
         let after = match parent {
             Some(len) => Some(len),
@@ -86,5 +89,39 @@ pub(super) fn set_parent_boundary_spacing(pieces: &mut [Piece], parent: Option<L
         if style.reset_text_box.letter_spacing_after != after {
             style.reset_text_box.letter_spacing_after = after;
         }
+    }
+}
+
+/// Children are collected into separate vectors. Record their inline edges
+/// in closing order and resolve them only once collapsed runs are known.
+#[derive(Default)]
+pub(in crate::text::inline) struct Edges(Vec<(std::ops::Range<usize>, Option<Len>)>);
+
+impl Edges {
+    pub(super) fn start(&self) -> usize {
+        self.0.len()
+    }
+
+    /// A containing block or anchor can add a pair of overlay markers.
+    pub(super) fn append(&mut self, start: usize, offset: usize) {
+        if offset != 0 {
+            for (range, _) in &mut self.0[start..] {
+                range.start += offset;
+                range.end += offset;
+            }
+        }
+    }
+
+    pub(super) fn close(&mut self, range: std::ops::Range<usize>, spacing: Option<Len>) {
+        if !range.is_empty() {
+            self.0.push((range, spacing));
+        }
+    }
+
+    pub(super) fn apply(&self, pieces: &mut [Piece]) {
+        for (range, spacing) in &self.0 {
+            set_parent_boundary_spacing(&mut pieces[range.clone()], *spacing);
+        }
+        set_boundary_spacing(pieces, None);
     }
 }

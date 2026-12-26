@@ -29,7 +29,7 @@ pub(super) fn collect_text(
     }
 }
 
-pub(super) fn normalize(pieces: &mut Vec<Piece>) {
+pub(super) fn normalize(pieces: &mut Vec<Piece>, edges: &super::boundary_spacing::Edges) {
     // Synthetic box-edge markers can be empty on entry. Only erase a run
     // emptied by normalization, exactly as the retained adapter does.
     let mut flow = Normalizer::default();
@@ -42,6 +42,8 @@ pub(super) fn normalize(pieces: &mut Vec<Piece>) {
             _ => {}
         }
     }
+    flow.finish();
+    edges.apply(pieces);
     let mut transform = Transform::default();
     pieces.retain_mut(|piece| {
         match piece {

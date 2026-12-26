@@ -19,7 +19,6 @@ pub use box_paint::band_of;
 use crate::dom::Element;
 use crate::style::values::value::Len;
 use crate::text::inline::collect::boundary_spacing::boundary_gap_after_box;
-use crate::text::inline::collect::boundary_spacing::set_parent_boundary_spacing;
 use crate::text::inline::collect::overlays::shift_overlays;
 use crate::text::inline::*;
 
@@ -205,9 +204,11 @@ pub(super) async fn collect_element(
         cx.inline_cb_depth += 1;
     }
     crate::text::inline::atom_parent::open(&mut cx.inline_parents, e, inherited, vcx);
+    let start = cx.edges.start();
     let kids = stk
         .run(|stk| list_item::children(stk, e, &merged, atom, has_text, cx))
         .await;
+    let count = kids.len();
     cx.inline_parents.pop();
     let kids = if cb_here {
         cx.inline_cb_depth = cx.inline_cb_depth.saturating_sub(1);
@@ -217,6 +218,7 @@ pub(super) async fn collect_element(
     };
     let anchors = &cx.layout.layout().anchors;
     let kids = crate::text::inline::inline_box::mark_inline_box(kids, e, &merged, anchors);
+    cx.edges.append(start, out.len() + (kids.len() - count) / 2);
     out.extend(shift_overlays(kids, &st, merged.turned_line()));
     if let Some(mark) = close {
         out.push(piece(mark.to_string(), control()));
@@ -239,9 +241,6 @@ pub(super) async fn collect_element(
     if atomic {
         out.push(box_paint::atomic_marker(marker));
     }
-    // Зазор между последним знаком этого элемента и первым знаком
-    // того, что идёт следом, лежит ВНУТРИ текущего узла — значит,
-    // и величина его отсюда (css-text-3 §8.2). Ставится всегда, а
-    // снимается ниже с последнего куска: за ним границы уже нет.
-    set_parent_boundary_spacing(&mut out[from..], inherited.inh.text_flow.letter_spacing);
+    cx.edges
+        .close(from..out.len(), inherited.inh.text_flow.letter_spacing);
 }

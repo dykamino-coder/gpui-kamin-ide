@@ -93,26 +93,35 @@ pub(crate) struct Normalizer<'a> {
 
 impl<'a> Normalizer<'a> {
     pub(crate) fn atom(&mut self) {
+        self.finish();
         *self = Self::default();
     }
 
-    /// CSS Text 3 §4.1.3. Keep the space in the first run's style until
-    /// its right neighbour is known, even across empty runs and bidi controls.
-    fn resolve(&mut self, after: char, local: Option<usize>, out: &mut String) {
-        let drop_space = after == '\n'
+    /// An atom or the end of the flow is opaque. The left neighbour
+    /// alone can still suppress a segment break.
+    pub(crate) fn finish(&mut self) {
+        if let Some((text, at)) = self.pending.take()
+            && self.discard(None)
+        {
+            text.remove(at);
+        }
+    }
+
+    fn discard(&self, after: Option<char>) -> bool {
+        after == Some('\n')
             || self.segment_break
-                && (self.before.is_some_and(wide_cjk) && wide_cjk(after)
-                    || self.before.is_some_and(wide_punct)
-                    || wide_punct(after)
-                    || self.before == Some('\u{200b}')
-                    || after == '\u{200b}');
-        let pending = self.pending.take();
-        if drop_space {
-            if let Some((text, at)) = pending {
-                text.remove(at);
-            } else if let Some(at) = local {
-                out.remove(at);
-            }
+                && (self.before.is_some_and(wide_cjk) && after.is_some_and(wide_cjk)
+                    || [self.before, after]
+                        .into_iter()
+                        .flatten()
+                        .any(|c| wide_punct(c) || c == '\u{200b}'))
+    }
+
+    fn remove(&mut self, local: &mut Option<usize>, out: &mut String) {
+        if let Some((text, at)) = self.pending.take() {
+            text.remove(at);
+        } else if let Some(at) = local.take() {
+            out.remove(at);
         }
     }
 
@@ -132,7 +141,12 @@ impl<'a> Normalizer<'a> {
                 continue;
             }
             if !keep && matches!(ch, ' ' | '\t' | '\r') {
-                self.segment_break |= ch == '\r';
+                // CSS Text 3 §4.1.1 removes adjacent spaces before transforming
+                // a break. The first LF therefore owns the replacement space.
+                if ch == '\r' && !self.segment_break {
+                    self.remove(&mut local, &mut out);
+                    self.segment_break = true;
+                }
                 if local.is_none() && self.pending.is_none() && self.before != Some('\n') {
                     local = Some(out.len());
                     out.push(' ');
@@ -140,7 +154,11 @@ impl<'a> Normalizer<'a> {
                 continue;
             }
             if local.is_some() || self.pending.is_some() {
-                self.resolve(ch, local.take(), &mut out);
+                if self.discard(Some(ch)) {
+                    self.remove(&mut local, &mut out);
+                }
+                local = None;
+                self.pending = None;
             }
             self.segment_break = false;
             self.before = Some(ch);
@@ -168,6 +186,8 @@ impl Transform {
 #[cfg(test)]
 pub(super) fn normalize_spaces(raw: &str) -> String {
     let mut text = source(raw, &Computed::default(), false);
-    Normalizer::default().text(&mut text, false);
+    let mut flow = Normalizer::default();
+    flow.text(&mut text, false);
+    flow.finish();
     text
 }

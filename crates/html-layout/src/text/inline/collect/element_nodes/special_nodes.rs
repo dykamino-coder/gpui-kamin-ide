@@ -75,10 +75,13 @@ pub(super) async fn special_node(
     // (`display-contents-inline-001` «красное видно»).
     if e.style.used().reset_box_layout.display == Some(crate::style::computed::Display::Contents) {
         let merged = box_style(inherited, &e.style, vcx);
+        let start = cx.edges.start();
+        let offset = out.len();
         out.extend(
             stk.run(|stk| collect_stack(stk, &e.children, &merged, atom, has_text, cx))
                 .await,
         );
+        cx.edges.append(start, offset);
         return true;
     }
     false

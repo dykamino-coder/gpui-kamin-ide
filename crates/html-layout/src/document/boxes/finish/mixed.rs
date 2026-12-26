@@ -53,6 +53,7 @@ pub(super) fn normalize(
     for (raw, input) in &mut runs {
         normalizer.text(raw, input.inh.text_flow.keep_spaces == Some(true));
     }
+    normalizer.finish();
     let mut transform = Transform::default();
     let mut runs = runs.into_iter();
     for item in source.items() {

@@ -215,6 +215,7 @@ fn collect_cx(
 ) -> collect::CollectCx {
     collect::CollectCx {
         layout: cx.clone(),
+        edges: Default::default(),
         inline_parents: Vec::new(),
         inline_cb_depth: 0,
         ruby_space: false,

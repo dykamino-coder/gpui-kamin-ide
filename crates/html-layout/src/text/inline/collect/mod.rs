@@ -120,6 +120,7 @@ use crate::text::inline::*;
 /// the paragraph block (`LayoutCx`; its available width is the containing
 /// block of inline-box percentages).
 pub(crate) struct CollectCx {
+    pub(super) edges: boundary_spacing::Edges,
     pub(super) layout: crate::layout::cx::LayoutCx,
     /// BoxStyle styles of the open inline ancestors (`atom_parent`): an atom
     /// inherits from the nearest one.
@@ -160,7 +161,9 @@ pub(super) fn collect_with_empty_metrics(
             .finish()
     });
     if cx.runs.is_none() {
-        text_nodes::normalize(&mut pieces);
+        text_nodes::normalize(&mut pieces, &cx.edges);
+    } else {
+        cx.edges.apply(&mut pieces);
     }
     pieces
 }
@@ -218,10 +221,6 @@ async fn collect_stack(
             }
         }
     }
-    // За последним куском границы внутри ЭТОГО узла нет: зазор там задаст тот
-    // предок, у которого дальше идёт своё содержимое. Он и поставит его на
-    // этот же кусок, когда сборка вернётся к нему.
-    set_boundary_spacing(&mut out, None);
     if gap_at.is_some_and(|at| at + 1 == out.len()) {
         out.pop();
     }

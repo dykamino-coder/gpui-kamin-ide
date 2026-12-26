@@ -145,5 +145,5 @@ pub(super) fn drop_hanging_tail(mut pieces: Vec<Piece>) -> Vec<Piece> {
 /// его нет вовсе: css-text-3 §4.1 — «ignoring bidi formatting characters as
 /// if they were not there» (`white-space-collapsing-bidi-001/002`).
 pub(super) fn bidi_format(ch: char) -> bool {
-    matches!(ch as u32, 0x202A..=0x202E | 0x2066..=0x2069)
+    matches!(ch as u32, 0x061C | 0x200E..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069)
 }
