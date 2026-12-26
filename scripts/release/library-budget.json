@@ -1,7 +1,7 @@
 {
  "workspace-host": {
   "packed": 482304,
-  "jsGzip": 476160,
+  "jsGzip": 477184,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
    "packages/client/composer/draft.ts": 1716,
@@ -538,7 +538,7 @@
    "packages/host/page-start.ts": 714,
    "packages/host/picked-attachments.ts": 903,
    "packages/host/plugin-runtime.ts": 3024,
-   "packages/host/presentation.ts": 11239,
+   "packages/host/presentation.ts": 11303,
    "packages/host/process-tree.ts": 4885,
    "packages/host/pty-sessions.ts": 3374,
    "packages/host/refusal-restores.ts": 6862,
@@ -552,7 +552,7 @@
    "packages/host/shells.ts": 4537,
    "packages/host/shim/host-compat.ts": 3730,
    "packages/host/state-writer.ts": 4298,
-   "packages/host/submission-journal.ts": 3592,
+   "packages/host/submission-journal.ts": 3562,
    "packages/host/submission-state.ts": 7625,
    "packages/host/submission-window.ts": 6497,
    "packages/host/sync-namespace.ts": 283,

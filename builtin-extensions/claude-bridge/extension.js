@@ -73525,7 +73525,7 @@ var SubmissionJournal = class {
   }
   pending;
   writing = /* @__PURE__ */ new Set();
-  accept(held2, refused2) {
+  accept(held2, publish2, refused2) {
     const { tabId, receipt } = held2;
     this.writing.add(receipt);
     const finish = (ok) => {
@@ -73536,7 +73536,7 @@ var SubmissionJournal = class {
         refused2();
         return false;
       }
-      this.publish("session:submission", tabId, receipt);
+      publish2();
       return true;
     };
     const saved = this.save();
@@ -73796,7 +73796,7 @@ var WorkspacePresentation = class {
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now }
       };
       const held2 = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
-      return this.journal.accept(held2, () => refuse(STORAGE_REFUSED_WARNING));
+      return this.journal.accept(held2, () => this.publish("session:submission", held2.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING));
     }
     return this.questions.answer(channel, args);
   }

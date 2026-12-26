@@ -173,7 +173,7 @@ export class WorkspacePresentation {
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
       // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      return this.journal.accept(held, () => refuse(STORAGE_REFUSED_WARNING))
+      return this.journal.accept(held, () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
     }
     return this.questions.answer(channel, args)
   }

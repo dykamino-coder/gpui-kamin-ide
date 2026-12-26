@@ -66,7 +66,7 @@ export class SubmissionJournal {
   private pending?: Promise<boolean>
   readonly writing = new Set<SubmissionUpdate>()
 
-  accept(held: Held, refused: () => void): boolean | Promise<boolean> {
+  accept(held: Held, publish: () => void, refused: () => void): boolean | Promise<boolean> {
     const { tabId, receipt } = held
     this.writing.add(receipt)
     const finish = (ok: boolean) => {
@@ -77,7 +77,7 @@ export class SubmissionJournal {
         refused()
         return false
       }
-      this.publish('session:submission', tabId, receipt)
+      publish()
       return true
     }
     const saved = this.save()
