@@ -167,7 +167,7 @@ it('a snapshot of the chat on the screen takes the place of its rows in one step
     expect(held()).toBe('one two stub-gone stub-live')
     send('jsonl-status', 'shown', { status: 'watching', replayComplete: true })
     send('workspace:snapshot-end')
-    expect(held()).toBe('two three stub-live')
+    expect(held(), 'the host sends the end of the chat: the row before it stays').toBe('one two three stub-live')
     expect(seen.filter(rows => !rows.includes('two')), 'no moment without the rows').toEqual([])
 
     vi.advanceTimersByTime(1_000)
@@ -176,9 +176,18 @@ it('a snapshot of the chat on the screen takes the place of its rows in one step
     send('jsonl-status', 'shown', { status: 'watching', replayComplete: false })
     send('workspace:snapshot-end')
     vi.advanceTimersByTime(10_000)
-    expect(held()).toContain('two three')
+    expect(held()).toContain('one two three')
     send('jsonl-entries', 'shown', [row('two'), row('three'), row('four')])
-    expect(held()).toBe('two three four')
+    expect(held()).toBe('one two three four')
+
+    vi.advanceTimersByTime(1_000)
+    // More was written meanwhile than the host sends: nothing joins the held rows to it.
+    send('workspace:snapshot-start', [], 'shown')
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: false })
+    send('jsonl-entries', 'shown', [row('nine'), row('ten')])
+    send('jsonl-status', 'shown', { status: 'watching', replayComplete: true })
+    send('workspace:snapshot-end')
+    expect(held()).toBe('nine ten')
   } finally { stop(); forgetJsonlTab('shown'); vi.useRealTimers() }
 })
 

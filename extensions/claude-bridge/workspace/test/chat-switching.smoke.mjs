@@ -72,6 +72,8 @@ test('a chat whose connection came back keeps its rows, and the reader keeps the
     window.__mark = row.dataset.rowKey
     return Math.round(row.getBoundingClientRect().top)
   })
+  const mark = Number((await page.evaluate(() => window.__mark)).split('-').at(-1))
+  assert.ok(mark < ROWS - 12, `the reader is above what the host sends again: row ${mark}`)
   const reading = await reconnect()
   assert.deepEqual(reading.filter(frame => frame.mark === null || Math.abs(frame.mark - place) > 1), [], `away from the place at ${place}`)
 })

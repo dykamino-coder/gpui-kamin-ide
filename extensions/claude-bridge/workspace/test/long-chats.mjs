@@ -21,9 +21,9 @@ function hostOfLongChats({ tabs, config, count, answer, browser }) {
     'tabs:restore-state': [], 'session:get-saved': [], 'layout:get': {}, 'skills:list': [], 'mcp:status': [], 'hooks:list-pending-plugin-approvals': [],
     'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {}, 'view:start': { config, tabs, persisted: [], activeTabId: tabs[0].id } }
   const event = (channel, ...args) => window.postMessage({ kind: 'event', channel, args }, '*')
-  const replay = tab => {
+  const replay = (tab, first = 0) => {
     // In batches, as a host sends them: the rows on the screen are replaced as they come.
-    for (let from = 0; from < count; from += 500) event('jsonl-entries', tab, Array.from({ length: 500 }, (_, i) => row(tab, from + i)))
+    for (let from = first; from < count; from += 500) event('jsonl-entries', tab, Array.from({ length: Math.min(500, count - from) }, (_, i) => row(tab, from + i)))
     event('jsonl-status', tab, { status: 'watching', replayComplete: true })
   }
   // A server that takes a chat again from its start: the wipe, then the rows.
@@ -32,11 +32,13 @@ function hostOfLongChats({ tabs, config, count, answer, browser }) {
   window.__ended = tab => event('jsonl-status', tab, { status: 'watching', replayComplete: true })
   /** The connection of the shown chat came back: the page asks for a snapshot. */
   window.__reconnected = () => event('bridge:reconnected')
-  let shown = tabs[0].id
+  let shown = tabs[0].id, sent = false
   const snapshot = () => {
     event('workspace:snapshot-start', tabs, shown)
     event('jsonl-status', shown, { status: 'watching', replayComplete: false })
-    replay(shown)
+    // A host sends the end of the chat: what the reader paged in is the page's own.
+    replay(shown, sent ? count - 12 : 0)
+    sent = true
     event('workspace:snapshot-end')
   }
   const port = browser ? { onHostMessage(receive) {
