@@ -3186,6 +3186,25 @@ var init_receipt_identities = __esm({
   }
 });
 
+// ../packages/submission-contract/spent-receipts.ts
+function spentReceipt(receipt) {
+  if (receipt.localResponse !== void 0 || receipt.navigation || receipt.kept || receipt.cutIn) return false;
+  if (receipt.state === "cancelled") return true;
+  return !!receipt.committed && (receipt.state === "read" || receipt.state !== "fallback" && !receipt.uuid);
+}
+function repeatsSpent(previous, update, merged) {
+  return !!previous && spentReceipt(previous) && spentReceipt(merged) && !update.actionRejected && merged.notice === previous.notice;
+}
+function rowOwnersNeeded(receipts) {
+  return receipts.some(unresolvedReceipt);
+}
+var init_spent_receipts = __esm({
+  "../packages/submission-contract/spent-receipts.ts"() {
+    "use strict";
+    init_submission_queue();
+  }
+});
+
 // ../packages/submission-contract/navigation.ts
 function parseNavigationDraft(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
@@ -3477,6 +3496,7 @@ var init_submission_contract = __esm({
     init_submission_queue();
     init_submission_lifecycle();
     init_receipt_identities();
+    init_spent_receipts();
     init_submission_validation();
     init_submission_validation();
     init_wire_version();
@@ -73460,11 +73480,10 @@ var WorkspacePresentation = class {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id));
       if (held2) this.submissions.update(held2, receipt);
       else this.submissions.add(args[0], args[1].id, receipt);
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        this.receipts.settle(args[0], this.receipts.entries(args[0]));
-      }
+      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]));
       if (receipt.kept !== void 0) this.journal.save();
       else this.journal.persist();
+      if (repeatsSpent(previous, args[1], receipt)) return false;
     }
     if (channel === "tab:created" && typeof args[0]?.id === "string" && typeof args[0]?.engine === "string") {
       this.engines.set(args[0].id, args[0].engine);
@@ -74156,6 +74175,13 @@ var AttachedViews = class {
     if (role !== "customize" && CUSTOMIZE_ONLY_CHANNELS.has(channel)) return !!page.shell;
     return true;
   }
+  readsPacks(view) {
+    return this.attached.get(view)?.packs !== false;
+  }
+  saidPacks(view) {
+    const page = this.attached.get(view);
+    if (page) page.packs = true;
+  }
   drawsConsole(view) {
     const page = this.attached.get(view);
     return !!page?.console || !!page?.shell;
@@ -74175,24 +74201,117 @@ var AttachedViews = class {
   }
 };
 
+// ../packages/host/catch-up.ts
+init_submission_contract();
+
+// ../packages/contracts/socket-limits.ts
+var MAX_FRAME = 16 * 1024 * 1024;
+var MAX_BUFFER = 32 * 1024 * 1024;
+
+// ../packages/contracts/message-parts.ts
+var PART_CHARS = 256 * 1024;
+var MAX_PARTS = 512;
+var PACK_CHARS = 64 * 1024;
+var packOf = (frames) => ({ kind: "pack", frames });
+var serial = 0;
+function postsFor(msg, partChars = PART_CHARS) {
+  const json = JSON.stringify(msg);
+  return json === void 0 ? [msg] : partsOf(json, partChars) ?? [msg];
+}
+function partsOf(json, partChars = PART_CHARS) {
+  if (!Number.isSafeInteger(partChars) || partChars <= 0 || partChars > PART_CHARS) throw new RangeError("Invalid part size");
+  if (json.length <= partChars) return null;
+  const key2 = `${Date.now().toString(36)}-${++serial}`;
+  const count = Math.ceil(json.length / partChars);
+  if (count > MAX_PARTS) return [];
+  const parts = [];
+  for (let index = 0; index < count; index++)
+    parts.push({ kind: "part", key: key2, index, count, data: json.slice(index * partChars, (index + 1) * partChars) });
+  return parts;
+}
+
+// ../packages/host/frame-packs.ts
+function leftAfter(value2, budget = PACK_CHARS) {
+  if (budget < 0) return budget;
+  if (typeof value2 === "string") return budget - value2.length - 2;
+  if (!value2 || typeof value2 !== "object") return budget - 8;
+  let left = budget - 2;
+  if (Array.isArray(value2)) {
+    for (const item2 of value2) if ((left = leftAfter(item2, left - 1)) < 0) break;
+    return left;
+  }
+  for (const key2 in value2) if ((left = leftAfter(value2[key2], left - key2.length - 4)) < 0) break;
+  return left;
+}
+
+// ../packages/host/send-slices.ts
+var SLICE_MS = 8;
+var SendSlices = class {
+  constructor(now = () => performance.now(), nextTurn5 = (run2) => {
+    setImmediate(run2);
+  }) {
+    this.now = now;
+    this.nextTurn = nextTurn5;
+  }
+  now;
+  nextTurn;
+  until;
+  waiting = /* @__PURE__ */ new Set();
+  /** Whether the caller may send one more message now; if not, `again` is
+   *  called in a later turn. */
+  take(again) {
+    if (this.until === void 0) {
+      this.until = this.now() + SLICE_MS;
+      this.nextTurn(() => this.turn());
+    }
+    if (this.now() < this.until) return true;
+    this.waiting.add(again);
+    return false;
+  }
+  turn() {
+    this.until = void 0;
+    const queued2 = [...this.waiting];
+    this.waiting.clear();
+    const unreached = [];
+    for (const run2 of queued2) {
+      if (this.spent()) unreached.push(run2);
+      else run2();
+    }
+    if (unreached.length) this.waiting = /* @__PURE__ */ new Set([...unreached, ...this.waiting]);
+  }
+  spent() {
+    return this.until !== void 0 && this.now() >= this.until;
+  }
+};
+var sendSlices = new SendSlices();
+
 // ../packages/host/view-outbox.ts
 var SEND_WINDOW = 8;
 var MAX_WAITING = 4096;
 var FRAME_BUDGET = 4 * 1024 * 1024;
 var FRAME_ENTRIES = 200;
 var ViewOutbox = class {
-  constructor(deliver2) {
+  /** `packs`: whether the view reads packed frames now. */
+  constructor(deliver2, packs = () => false) {
     this.deliver = deliver2;
+    this.packs = packs;
   }
   deliver;
+  packs;
   waiting = [];
   live = 0;
   inFlight = 0;
   closed = false;
+  /** A snapshot frame already produced that did not fit into the last pack. */
+  ahead;
+  woken = false;
+  resume = () => {
+    this.pump();
+  };
   /** Resolves when the transport took the frame (false after close). */
   post(frame) {
     if (this.closed) return Promise.resolve(false);
-    if (!this.waiting.length) return this.deliver(frame).catch(() => false);
+    if (!this.waiting.length && !this.ahead) return this.deliver(frame).catch(() => false);
     return new Promise((done) => {
       this.waiting.push({ frame, done });
       if (++this.live > MAX_WAITING) this.flush();
@@ -74205,17 +74324,29 @@ var ViewOutbox = class {
   stream(frames, each, current3) {
     if (this.closed) return;
     this.waiting.push({ frames: frames[Symbol.iterator](), each, current: current3 });
-    this.pump();
+    if (!this.packs()) return this.pump();
+    if (this.woken) return;
+    this.woken = true;
+    queueMicrotask(() => {
+      this.woken = false;
+      this.pump();
+    });
   }
   close() {
     this.closed = true;
     for (const item2 of this.waiting.splice(0)) if ("done" in item2) item2.done(false);
     this.live = 0;
+    this.ahead = void 0;
   }
-  next() {
+  /** `snapshot`: only a snapshot's frame, not a live one behind it. */
+  next(snapshot2 = false) {
+    const ahead = this.ahead;
+    this.ahead = void 0;
+    if (ahead && (!ahead.current || ahead.current())) return ahead;
     while (this.waiting.length) {
       const head3 = this.waiting[0];
       if ("frame" in head3) {
+        if (snapshot2) return void 0;
         this.waiting.shift();
         this.live--;
         return head3;
@@ -74225,10 +74356,29 @@ var ViewOutbox = class {
         continue;
       }
       const step = head3.frames.next();
-      if (!step.done) return { frame: step.value, each: head3.each };
+      if (!step.done) return { frame: step.value, each: head3.each, current: head3.current };
       this.waiting.shift();
     }
     return void 0;
+  }
+  /** `first` with the small snapshot frames right behind it. */
+  packed(first) {
+    if (first.done || !this.packs()) return first;
+    let left = leftAfter(first.frame, PACK_CHARS);
+    if (left < 0) return first;
+    const items2 = [first];
+    for (let item2 = this.next(true); item2; item2 = this.next(true)) {
+      left = leftAfter(item2.frame, left);
+      if (left < 0) {
+        this.ahead = item2;
+        break;
+      }
+      items2.push(item2);
+    }
+    if (items2.length === 1) return first;
+    return { frame: { ...packOf(items2.map((item2) => item2.frame)) }, each: (ok) => {
+      for (const item2 of items2) item2.each?.(ok);
+    } };
   }
   send(item2) {
     const delivered = this.deliver(item2.frame).catch(() => false);
@@ -74244,10 +74394,11 @@ var ViewOutbox = class {
     });
   }
   pump() {
-    while (!this.closed && this.inFlight < SEND_WINDOW) {
+    while (!this.closed && this.inFlight < SEND_WINDOW && (this.waiting.length || this.ahead)) {
+      if (!sendSlices.take(this.resume)) return;
       const item2 = this.next();
       if (!item2) return;
-      this.send(item2);
+      this.send(this.packed(item2));
     }
   }
   flush() {
@@ -74276,6 +74427,22 @@ function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
 }
+function* usedReceipts(frames, waitedFor) {
+  const chats3 = /* @__PURE__ */ new Map();
+  for (const frame of frames) {
+    const chat = receiptChat(frame);
+    if (chat === void 0) continue;
+    const receipts = chats3.get(chat);
+    if (receipts) receipts.push(frame.args[1]);
+    else chats3.set(chat, [frame.args[1]]);
+  }
+  const claimed = new Set([...chats3].filter(([, receipts]) => rowOwnersNeeded(receipts)).map(([chat]) => chat));
+  for (const frame of frames) {
+    const chat = receiptChat(frame);
+    const receipt = frame.args[1];
+    if (chat === void 0 || !spentReceipt(receipt) || receipt.uuid && claimed.has(chat) || waitedFor(chat, receipt.id)) yield frame;
+  }
+}
 function resyncParts(tabId) {
   return {
     list: true,
@@ -74303,12 +74470,12 @@ function catchUp(host, views, parts, sink) {
   if (parts.delivery || parts.receipts) {
     const shown2 = typeof parts.delivery === "object" ? parts.delivery.shown : void 0;
     const scope = typeof parts.delivery === "object" ? parts.delivery : !parts.delivery && parts.receipts ? { receipts: parts.receipts } : void 0;
-    const frames = host.catchUpFrames?.(scope) ?? host.openQuestions?.() ?? [];
-    for (const frame of frames) {
+    const frames = (host.catchUpFrames?.(scope) ?? host.openQuestions?.() ?? []).filter((frame) => {
       const chat = receiptChat(frame);
-      if (parts.delivery ? chat === void 0 || shown2 === void 0 || chat === shown2 : chat === parts.receipts)
-        send(frame.channel, ...frame.args);
-    }
+      return parts.delivery ? chat === void 0 || shown2 === void 0 || chat === shown2 : chat === parts.receipts;
+    });
+    const waitedFor = host.waitedFor?.(views);
+    for (const frame of waitedFor ? usedReceipts(frames, waitedFor) : frames) send(frame.channel, ...frame.args);
   }
   if (parts.bracket) send("workspace:snapshot-end");
 }
@@ -74872,6 +75039,7 @@ var ResyncTracker = class {
 };
 
 // ../packages/host/view-frames.ts
+init_submission_contract();
 var CONSOLE_OUTPUT = "pty-output";
 var CONSOLE_MISSED = "pty-missed";
 var NEUTRAL = /* @__PURE__ */ new Set([
@@ -74906,9 +75074,34 @@ var ViewFrames = class {
   hooked = /* @__PURE__ */ new Set();
   /** Per view, the chats whose console output it was not given. */
   missed = /* @__PURE__ */ new WeakMap();
+  /** Per view and chat, the messages it may still show as on their way. */
+  waiting = /* @__PURE__ */ new WeakMap();
+  /** `view` shows this message as on its way: a catch-up says how it ended. */
+  waitsFor(view, tabId, id) {
+    let chats3 = this.waiting.get(view);
+    if (!chats3) this.waiting.set(view, chats3 = /* @__PURE__ */ new Map());
+    const ids = chats3.get(tabId);
+    if (ids) ids.add(id);
+    else chats3.set(tabId, /* @__PURE__ */ new Set([id]));
+  }
+  /** Whether `view` waits for this message's end, once. */
+  takeWaiting(view, tabId, id) {
+    const chats3 = this.waiting.get(view);
+    const ids = chats3?.get(tabId);
+    if (!ids?.delete(id)) return false;
+    if (!ids.size) chats3.delete(tabId);
+    return true;
+  }
+  forgetChat(view, tabId) {
+    this.waiting.get(view)?.delete(tabId);
+  }
   /** `view` did not get this frame. Lost console output cannot be sent again
    *  from here: the view is told, and asks for the consoles it draws. */
   miss(view, { channel, args }) {
+    if (channel === "session:submission" && Array.isArray(args) && typeof args[0] === "string") {
+      const receipt = args[1];
+      if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id);
+    }
     if (!Array.isArray(args) || channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return;
     const tabs2 = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0];
     let missed = this.missed.get(view);
@@ -75078,35 +75271,12 @@ var ViewResyncs = class {
 
 // ../packages/host/view-transport.ts
 var import_node_console = require("node:console");
-
-// ../packages/contracts/socket-limits.ts
-var MAX_FRAME = 16 * 1024 * 1024;
-var MAX_BUFFER = 32 * 1024 * 1024;
-
-// ../packages/contracts/message-parts.ts
-var PART_CHARS = 256 * 1024;
-var MAX_PARTS = 512;
-var serial = 0;
-function postsFor(msg, partChars = PART_CHARS) {
-  const json = JSON.stringify(msg);
-  return json === void 0 ? [msg] : partsOf(json, partChars) ?? [msg];
-}
-function partsOf(json, partChars = PART_CHARS) {
-  if (!Number.isSafeInteger(partChars) || partChars <= 0 || partChars > PART_CHARS) throw new RangeError("Invalid part size");
-  if (json.length <= partChars) return null;
-  const key2 = `${Date.now().toString(36)}-${++serial}`;
-  const count = Math.ceil(json.length / partChars);
-  if (count > MAX_PARTS) return [];
-  const parts = [];
-  for (let index = 0; index < count; index++)
-    parts.push({ kind: "part", key: key2, index, count, data: json.slice(index * partChars, (index + 1) * partChars) });
-  return parts;
-}
-
-// ../packages/host/view-transport.ts
 init_submission_contract();
 var ACK_WAIT_MS = 9e3;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
+function frameForView(frame) {
+  return frame.kind === "event" && frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame;
+}
 var ViewTransport = class {
   /** `partedPosts`: the host bounds one post (KaminIDE: 1 MiB). */
   constructor(views, partedPosts) {
@@ -75133,7 +75303,9 @@ var ViewTransport = class {
   }
   /** A frame of a catch-up, paced by what the page takes. */
   stream(view, frame, settled, current3) {
-    this.queue(view).box.stream([frame], settled, current3);
+    this.queue(view).box.stream((function* () {
+      yield frameForView(frame);
+    })(), settled, current3);
   }
   close(view) {
     this.queues.get(view)?.box.close();
@@ -75157,7 +75329,7 @@ var ViewTransport = class {
       } catch {
         return Promise.resolve(fail(frame));
       }
-    });
+    }, () => this.views.readsPacks(view));
     const queue = { box, failed: failed2 };
     if (this.views.has(view)) this.queues.set(view, queue);
     return queue;
@@ -75170,7 +75342,7 @@ var ViewTransport = class {
    *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
    *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   async deliver(view, frame) {
-    const shown2 = frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args) ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame;
+    const shown2 = frameForView(frame);
     const posts = this.partedPosts ? postsFor(shown2) : [shown2];
     if (!posts.length) return false;
     const before = this.partedTails.get(view);
@@ -75312,6 +75484,17 @@ var ViewFeed = class {
   takeMissedConsoles(views) {
     return this.frames.takeMissed(views);
   }
+  /** The page reads packed frames, and shows these messages as on their way. */
+  readsPacks(view, waiting4) {
+    this.views.saidPacks(view);
+    for (const [tabId, id] of waiting4) this.frames.waitsFor(view, tabId, id);
+  }
+  /** Which messages that are over `views` still wait for, each asked once;
+   *  undefined: an older page is told of every one. */
+  waitedFor(views) {
+    if (!views.every((view) => this.views.readsPacks(view))) return void 0;
+    return (tabId, id) => views.filter((view) => this.frames.takeWaiting(view, tabId, id)).length > 0;
+  }
   /** One frame to every page that draws it. */
   post(frame) {
     const channel = typeof frame.channel === "string" ? frame.channel : "";
@@ -75319,11 +75502,13 @@ var ViewFeed = class {
     const args = frame.kind === "event" && Array.isArray(frame.args) ? frame.args : void 0;
     if (args) this.frames.observe(channel, args);
     for (const view of this.views.all()) {
+      if (args && channel === "tab:closed") this.frames.forgetChat(view, args[0]);
       if (!this.views.renders(view, channel)) continue;
       if (args && channel === CONSOLE_OUTPUT && !this.views.drawsConsole(view) && !this.frames.outputNeeded(args[0])) continue;
       if (this.views.withheld(view, resyncable)) continue;
       if (this.resync.isHidden(view)) {
         if (resyncable) this.missedBy(view, frame);
+        else this.frames.miss(view, frame);
         continue;
       }
       if (args && !this.frames.admit(view, channel, args)) continue;
@@ -75391,6 +75576,7 @@ var ViewFeed = class {
     }
     this.frames.forget(view);
     if (!resyncable) {
+      this.frames.miss(view, frame);
       transportLog.warn("[bridge] one-shot webview delivery refused");
       return;
     }
@@ -75530,6 +75716,8 @@ var PageHost = class {
   takeMissedConsoles(views) {
     return this.feed.takeMissedConsoles(views);
   }
+  readsPacks = (view, waiting4) => this.feed.readsPacks(view, waiting4);
+  waitedFor = (views) => this.feed.waitedFor(views);
   /** The question cards still waiting for an answer. */
   openQuestions() {
     return this.submissions?.openQuestions() ?? [];
