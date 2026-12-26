@@ -112,6 +112,11 @@ impl Document {
             .zip(before.into_iter().zip(after))
             .enumerate();
         for (i, (target, (old, new))) in entries {
+            // Part of a definition that drawings elsewhere show, with or
+            // without a box of its own: they are drawn again with it.
+            if !values.masks.apart_from(target.key().packed()) {
+                return Levels::document(document, "a shared SVG definition");
+            }
             // A target the cascade walk does not enter before or after (in a
             // `display: none` subtree, a dropped tag) generates no box either
             // time (css-display-3 §2.5): its new style paints nothing. One

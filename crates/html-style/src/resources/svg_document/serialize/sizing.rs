@@ -131,6 +131,7 @@ pub fn serialize_viewport(
             Node::Element(el) => write_with(el, &mut out, &ids, cx, vcx),
         }
     }
+    vcx.doc.masks.shared().write_missing(e, &mut out);
     out.push_str("</svg>");
     out
 }

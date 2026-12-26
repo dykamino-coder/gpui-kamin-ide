@@ -6,4 +6,5 @@ pub mod foreign_rasters;
 pub use clip::ClipIds;
 pub mod masks;
 pub mod serialize;
+pub mod shared;
 pub mod size;
