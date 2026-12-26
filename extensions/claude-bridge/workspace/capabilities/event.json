@@ -64,7 +64,7 @@
   {"id":"event:pty-output","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/tab-parts.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:pty:data","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"packages/contracts/page-events.ts":1,"workspace/src/terminals.ts":1}},
   {"id":"event:pty:exit","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"packages/contracts/page-events.ts":1,"workspace/src/terminals.ts":2}},
-  {"id":"event:saved-sessions:changed","status":"explicitly-not-applicable-with-reason","reason":"Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.","evidence":"webview/src/hooks/bridge-listeners/host.ts","sources":{"packages/contracts/page-events.ts":1}},
+  {"id":"event:saved-sessions:changed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/bridge-host.ts":1}},
   {"id":"event:engine-switch-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:session-restarted","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-frames.ts":6,"packages/contracts/page-events.ts":1}},
   {"id":"event:session:activity","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},

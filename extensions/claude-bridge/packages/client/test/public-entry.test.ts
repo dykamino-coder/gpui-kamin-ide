@@ -123,7 +123,7 @@ const TRANSCRIPT = [
   'TODO_STATUSES',
   'TodoItem',
   'TodoStatus',
-  'lateAnswerKind', 'planAnswerMessage', 'questionAnswerMessage',
+  'asked', 'Asked', 'lateAnswerKind', 'planAnswerMessage', 'questionAnswerMessage',
   'QUESTION_CHANNELS',
   'QuestionLedger',
 

@@ -13,6 +13,7 @@ import type { SessionLink } from '../transport/link.js'
 import type { ChatHistoryStore } from './chat-history-store.js'
 import { nextState } from './connection-state.js'
 import type { ConversationDeletion } from './deletion.js'
+import { LeftCards } from './left-cards.js'
 import type { TabElicitations } from './elicitations.js'
 import { FrameIdentity } from './frame-identity.js'
 import { createHandlerCtx } from './handler-ctx.js'
@@ -59,6 +60,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
   readonly console: TabConsole
   /** The questions this session asked and the person has not answered yet. */
   readonly elicitations: TabElicitations
+  /** Its open cards whose calls have ended. */
+  readonly left = new LeftCards(() => this.history.orderedEntries())
   readonly deletion: ConversationDeletion
   todos: TabTodos
   settingsDir: string | null = null
