@@ -35,7 +35,7 @@ export function FormSelect({ value, options, onChange }: Props): JSX.Element {
             width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
             background:var(--bg-base);border:1px solid var(--control-border);
             border-radius:var(--radius-sm);color:var(--text-primary);
-            padding:6px 10px;font-size:var(--fs-base);font-family:inherit;cursor:pointer;
+            padding:6px 10px;font-size:var(--fs-base);cursor:pointer;
           "
         >
           <span style="display:inline-flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left">

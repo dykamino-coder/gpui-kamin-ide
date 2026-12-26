@@ -5,6 +5,9 @@ body {
   line-height: var(--leading-normal); color: var(--text-primary);
   background: var(--canvas-bg); min-height: 100vh; overflow: hidden;
 }
+/* A browser gives buttons and fields a font of its own. They speak with the
+   page's; sizes stay with each component, so this is not the `font` shorthand. */
+button, input, textarea, select { font-family: inherit; }
 #app { height: 100vh; display: flex; }
 a { color: var(--accent-blue); text-decoration: none; }
 a:hover { text-decoration: underline; }

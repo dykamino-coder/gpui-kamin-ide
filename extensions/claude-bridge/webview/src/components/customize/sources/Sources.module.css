@@ -6,8 +6,6 @@
   height: 100%;
 }
 
-.panel button, .dialog button { font-family: inherit; }
-
 .top { padding: 16px 16px 8px; flex-shrink: 0; }
 .top h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
 .top h2 > i { margin-right: 6px; color: var(--accent-primary); }

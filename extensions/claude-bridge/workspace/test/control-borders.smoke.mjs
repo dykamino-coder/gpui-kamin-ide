@@ -33,7 +33,18 @@ function faintControls() {
   })
 }
 
-for (const theme of ['light', 'dark']) test(`every field and outlined button of the settings is seen in the ${theme} theme`, { timeout: 60_000 }, async t => {
+/** The controls whose letters are neither the page's nor of one width. A browser
+ *  gives buttons and fields a font of its own when no rule says otherwise. */
+function strangeFonts() {
+  const page = getComputedStyle(document.body).fontFamily
+  return [...document.querySelectorAll('button, input:not([type=checkbox], [type=radio]), select, textarea')]
+    .filter(control => control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !control.closest('.xterm'))
+    .map(control => [control.getAttribute('aria-label') || control.placeholder || control.textContent.trim(), getComputedStyle(control).fontFamily])
+    .filter(([, font]) => font !== page && !/mono|consolas/i.test(font))
+    .map(([name, font]) => `${name}: ${font}`)
+}
+
+for (const theme of ['light', 'dark']) test(`every field and outlined button of the settings is seen in the ${theme} theme and has the font of the page`, { timeout: 60_000 }, async t => {
   const fixture = await previewFixture(t, {})
   const browser = await chromium.launch()
   t.after(() => browser.close())
@@ -43,13 +54,15 @@ for (const theme of ['light', 'dark']) test(`every field and outlined button of 
   await page.getByRole('button', { name: 'Customize', exact: true }).click()
   await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme)
   const sections = page.locator('.ws-settings-nav button')
+  await sections.filter({ hasText: 'Stats' }).waitFor()
   const names = (await sections.allInnerTexts()).map(name => name.trim()).filter(name => !name.endsWith('Sessions'))
   assert.ok(names.includes('Plugins') && names.includes('MCP Servers'), names.join())
-  const faint = {}
+  const faint = {}, strange = {}
   const look = async name => {
     await page.waitForTimeout(300)
-    const found = await page.evaluate(faintControls)
+    const found = await page.evaluate(faintControls), fonts = await page.evaluate(strangeFonts)
     if (found.length) faint[name] = found
+    if (fonts.length) strange[name] = fonts
   }
   for (const name of names) {
     await sections.filter({ hasText: name }).first().click()
@@ -58,5 +71,5 @@ for (const theme of ['light', 'dark']) test(`every field and outlined button of 
     await page.getByRole('button', { name: 'Add connector' }).click()
     await look('a new connector')
   }
-  assert.deepEqual(faint, {})
+  assert.deepEqual({ faint, strange }, { faint: {}, strange: {} })
 })

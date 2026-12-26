@@ -118,7 +118,6 @@
 .input {
   padding: 8px 12px;
   font-size: 14px;
-  font-family: var(--font-sans);
   color: var(--text-primary);
   background: var(--bg-tertiary);
   border: 1px solid var(--border-primary);
@@ -136,7 +135,6 @@
   padding: 10px 20px;
   font-size: 14px;
   font-weight: 600;
-  font-family: var(--font-sans);
   color: #fff;
   background: var(--accent-coral);
   border: none;

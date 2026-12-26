@@ -97,7 +97,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const fieldStyle = `
     width:100%;background:var(--bg-base);border:1px solid var(--control-border);
     border-radius:var(--radius-sm);color:var(--text-primary);
-    padding:6px 10px;font-size:var(--fs-base);font-family:inherit;
+    padding:6px 10px;font-size:var(--fs-base);
   `
   // Field owns the label and the column; this is the space between the fields.
   const rowStyle = `margin-bottom:var(--space-3)`

@@ -42,7 +42,6 @@
   font-size: var(--fs-sm);
   outline: none;
   resize: vertical;
-  font-family: inherit;
 }
 
 .textarea:focus {

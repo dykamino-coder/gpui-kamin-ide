@@ -73,7 +73,6 @@
   color: var(--text-primary);
   font-size: var(--fs-sm);
   outline: none;
-  font-family: inherit;
 }
 
 .input:focus {

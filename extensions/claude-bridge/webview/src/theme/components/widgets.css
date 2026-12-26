@@ -83,7 +83,6 @@
   border: none;
   color: var(--text-primary);
   padding: var(--composer-pad-y) var(--composer-pad-x);
-  font-family: inherit;
   font-size: var(--fs-md);
   resize: none;
   max-height: 160px;
@@ -135,7 +134,7 @@
   max-width: 100%; min-width: 0;
   background: transparent; border: none; color: var(--text-muted);
   padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); font-size: var(--fs-sm);
-  font-family: inherit; cursor: pointer;
+  cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
 .perm-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -420,7 +419,6 @@
   padding: 6px 10px;
   border-radius: var(--radius-xs);
   font-size: var(--fs-md);
-  font-family: inherit;
   outline: none;
 }
 .widget-schema-field input:focus,
