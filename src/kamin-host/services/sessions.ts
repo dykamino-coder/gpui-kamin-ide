@@ -1,25 +1,9 @@
-// Projects + Sessions store (Phase 2). A project = an explicitly opened folder;
-// a session = a named, persisted context inside a project. The renderer's file
-// tree follows the active session's project (wired in services/index.ts).
-//
-// Two notification surfaces, both required:
-//   1. broadcast("kamin:sessions:changed", snapshot) → renderer signals.
-//   2. an in-process listener bus (onSessionsChange / onActiveSessionChange) —
-//      the seam the Phase-3 exthost `kaminide` API subscribes to without a
-//      renderer round-trip (mirrors editors.ts's activeListeners pattern).
+//! Native session mutations publish snapshots to the shell and extension listeners.
 import { randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { join, normalize } from "node:path"
+import { normalize } from "node:path"
 import type { KaminProject, KaminSession, SessionsSnapshot } from "../../api/types.js"
-import { JsonStore } from "../json-store.js"
-
-interface Persisted {
-  projects: KaminProject[]
-  sessions: KaminSession[]
-  activeSessionId: string | null
-  /** One-shot marker: the Electron Bridge's saved sessions have been seeded. */
-  bridgeImported?: boolean
-}
+import type { JsonStore } from "../json-store.js"
+import { loadSessions, seedSessions, type Persisted } from "./seed-sessions.js"
 
 let store: JsonStore<Persisted> | null = null
 let state: Persisted = { projects: [], sessions: [], activeSessionId: null }
@@ -29,105 +13,37 @@ const changeListeners = new Set<(snap: SessionsSnapshot) => void>()
 const activeListeners = new Set<(session: KaminSession | null) => void>()
 
 export function initSessions(dataDir: string, bc: (channel: string, payload: unknown) => void): void {
+  store = null
+  const loaded = loadSessions(dataDir)
+  store = loaded.store
+  state = loaded.state
   broadcast = bc
-  store = new JsonStore<Persisted>(dataDir, "sessions", { projects: [], sessions: [], activeSessionId: null })
-  state = { ...store.get() }
-  // Dormant chats get no live events until selected. Drop the old process's
-  // indicators before the first snapshot. Reattached tabs report fresh state.
-  for (const { metadata } of state.sessions) {
-    delete metadata?.bridgeWorking
-    delete metadata?.bridgeStatus
-    delete metadata?.bridgeAsks
-  }
-  // Keep the active session open in both the sidebar and the file panel.
-  if (state.activeSessionId) {
-    const act = state.sessions.find((s) => s.id === state.activeSessionId)
-    if (!act) state.activeSessionId = null
-    else act.open = true // the active session is open by definition
-  }
   importBridgeSessions()
 }
 
-interface LegacyBridgeSavedSession { conversationId?: string; cwd?: string; label?: string; folderName?: string; lastActivity?: string }
-
-/** One-shot: seed the native project/session tree from the Electron Bridge's
- *  saved sessions so a user upgrading from the Electron app sees their old
- *  projects in the sidebar (the visible tree reads THIS store, not the Bridge
- *  VSIX's own saved-session list). Reads the Electron app's on-disk store
- *  directly — all token buckets, since this tree isn't token-scoped and resume
- *  resolves the JSONL server-side by conversationId. Imported sessions are
- *  inactive (saved, not open tabs), grouped by cwd, and deduped against anything
- *  already carrying the same bridge.conversationId. Runs once (guarded);
- *  best-effort. `force` re-scans even after the one-shot guard — used by the
- *  "remove old Bridge" flow to guarantee nothing is lost before the Electron
- *  config is deleted (idempotent: dedupe by conversationId adds only new ones).
- *  Returns the number of sessions newly imported. */
 function importBridgeSessions(force = false): number {
+  if (!store) throw new Error("Session store unavailable")
   if (state.bridgeImported && !force) return 0
-  const appData = process.env.APPDATA
-  const files = appData
-    ? [
-        join(appData, "open-claude-bridge-electron", "open-claude-bridge-config.json"),
-        join(appData, "Electron", "open-claude-bridge-config.json"),
-      ]
-    : []
-  const seen = new Set<string>()
-  for (const s of state.sessions) {
-    const cid = (s.metadata?.bridge as { conversationId?: string } | undefined)?.conversationId
-    if (cid) seen.add(cid)
-  }
-  const toMs = (v: string | undefined): number => {
-    const t = v ? Date.parse(v) : NaN
-    return Number.isFinite(t) ? t : Date.now()
-  }
-  let imported = 0
-  for (const file of files) {
-    let raw: { savedSessionsByToken?: Record<string, LegacyBridgeSavedSession[]> }
-    try { raw = JSON.parse(readFileSync(file, "utf8")) as typeof raw } catch { continue }
-    for (const arr of Object.values(raw.savedSessionsByToken ?? {})) {
-      if (!Array.isArray(arr)) continue
-      for (const es of arr) {
-        if (!es.conversationId || seen.has(es.conversationId)) continue
-        seen.add(es.conversationId)
-        const proj = findOrCreateProject(es.cwd ?? null)
-        const when = toMs(es.lastActivity)
-        state.sessions = [...state.sessions, {
-          id: randomUUID(),
-          name: es.label ?? es.folderName ?? "Session",
-          projectId: proj.id,
-          open: false,
-          lastOpened: when,
-          createdAt: when,
-          metadata: { bridge: { conversationId: es.conversationId } },
-        }]
-        imported++
-      }
-    }
-  }
+  const imported = seedSessions(state, findOrCreateProject)
   state.bridgeImported = true
   if (imported > 0) {
     emit(false)
     console.info(`[sessions] seeded ${imported} Electron Bridge session(s) into the project tree`)
   } else {
-    store?.set(state)
+    store.set(state)
   }
   return imported
 }
 
-/** Force a re-scan of the Electron Bridge store and import any sessions not yet
- *  present. Idempotent (deduped by conversationId). Returns the count newly
- *  added. Backs the "remove old Bridge" cleanup: run this before the Electron
- *  config is deleted so no session is lost. */
 export function reimportBridgeSessions(): number {
   return importBridgeSessions(true)
 }
 
 function snapshot(): SessionsSnapshot {
+  if (!store) throw new Error("Session store unavailable")
   return { projects: state.projects, sessions: state.sessions, activeSessionId: state.activeSessionId }
 }
 
-/** Persist + fire both notification surfaces. `activeChanged` also fans out the
- *  in-process active-session bus (Phase-3 seam). */
 function emit(activeChanged: boolean): void {
   store?.set(state)
   const snap = snapshot()
@@ -141,9 +57,6 @@ function emit(activeChanged: boolean): void {
 
 export function listSessions(): SessionsSnapshot { return snapshot() }
 
-// Both buses return a Disposable (vscode `Event<T>` convention) so the Phase-3
-// `kaminide` namespace can expose them as real `Event<T>` and callers can push
-// the result into `context.subscriptions`.
 export function onSessionsChange(fn: (snap: SessionsSnapshot) => void): { dispose(): void } {
   changeListeners.add(fn); return { dispose: () => { changeListeners.delete(fn) } }
 }
@@ -186,8 +99,6 @@ function addSession(projectId: string, name?: string): KaminSession {
   return session
 }
 
-/** New session in `folderPath`'s project (folder deduped, session always added),
- *  activated. Backs the sidebar "New session" (which picks a folder first). */
 export function newSessionInFolder(folderPath: string): KaminSession {
   const proj = findOrCreateProject(folderPath)
   const session = addSession(proj.id)

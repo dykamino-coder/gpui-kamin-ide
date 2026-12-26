@@ -37,7 +37,8 @@ export function initWorkspace(
   legacyPath: string | null,
   openFolder?: string | null,
 ): WorkspaceFolderState {
-  store = new JsonStore<WorkspaceFolderState>(dataDir, "workspace", { path: null })
+  store = new JsonStore<WorkspaceFolderState>(dataDir, "workspace", { path: null },
+    data => data.path === null || typeof data.path === "string")
   if (openFolder && existsSync(openFolder)) {
     current = { path: normalize(openFolder) }
     store.set({ path: current.path })

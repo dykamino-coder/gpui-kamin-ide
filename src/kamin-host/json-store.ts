@@ -10,11 +10,14 @@
 // fires rapidly) + every extension globalState/secrets/config write, stalling
 // all renderer IPC → UI jank. A synchronous last-chance flush on process exit
 // preserves durability on clean shutdown.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 const FLUSH_DEBOUNCE_MS = 200
+const READ_RETRIES = 3
+const READ_DELAY_MS = 20
 const MAX_RETRY_MS = 6400
 
 export class JsonStore<T extends object> {
@@ -29,9 +32,9 @@ export class JsonStore<T extends object> {
   private static readonly pending = new Set<JsonStore<object>>()
   private static exitHookInstalled = false
 
-  constructor(dataDir: string, name: string, defaults: T) {
+  constructor(dataDir: string, name: string, defaults: T, validate?: (data: Record<string, unknown>) => boolean) {
     this.path = join(dataDir, `${name}.json`)
-    this.cache = this.hydrate(defaults)
+    this.cache = this.hydrate(defaults, validate)
   }
 
   get(): T { return this.cache }
@@ -132,18 +135,48 @@ export class JsonStore<T extends object> {
     process.on("exit", () => { JsonStore.flushAllSync() })
   }
 
-  private hydrate(defaults: T): T {
-    if (!existsSync(this.path)) {
-      mkdirSync(dirname(this.path), { recursive: true })
-      return { ...defaults }
-    }
+  private hydrate(defaults: T, validate?: (data: Record<string, unknown>) => boolean): T {
+    const bytes = this.readSnapshot()
+    if (!bytes) return { ...defaults }
     try {
-      const raw = readFileSync(this.path, "utf8")
-      const parsed = JSON.parse(raw) as Partial<T>
-      return { ...defaults, ...parsed }
+      const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
+      if (isRecord(parsed) && (!validate || validate(parsed))) return { ...defaults, ...parsed }
+    } catch {
+      // Parser errors can contain snippets of private state. Never log them.
+    }
+    // Repeated startup attempts must not fill the drive or replace a prior backup.
+    const hash = createHash("sha256").update(bytes).digest("hex")
+    const backup = `${this.path}.${hash}.corrupt`
+    try {
+      writeFileSync(backup, bytes, { flag: "wx", mode: 0o600 })
     } catch (err) {
-      console.warn(`JsonStore(${this.path}): corrupt JSON, falling back to defaults:`, err)
-      return { ...defaults }
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw new Error(`Invalid store ${this.path}, backup failed. Original untouched.`, { cause: err })
+      }
+    }
+    throw new Error(`Invalid store ${this.path}. Restore a valid snapshot before restarting.`)
+  }
+
+  // Construction precedes RPC registration. Never hand a caller a writable
+  // cache until we have either read the file or confirmed it is absent.
+  private readSnapshot(): Buffer | undefined {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return readFileSync(this.path)
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === "ENOENT" && !lstatSync(this.path, { throwIfNoEntry: false })) {
+          mkdirSync(dirname(this.path), { recursive: true })
+          return undefined
+        }
+        if (attempt >= READ_RETRIES || !["EBUSY", "EAGAIN", "EINTR", "EPERM", "EACCES", "EIO", "EMFILE", "ENFILE"].includes(code ?? "")) throw err
+        // Bound the synchronous startup delay to 140 ms for a locked store.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS * 2 ** attempt)
+      }
     }
   }
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
 }

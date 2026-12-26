@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
-import { JsonStore } from "../json-store.js"
+import { JsonStore, isRecord } from "../json-store.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
 
 interface GlobalConfig { values: Record<string, unknown> }
@@ -25,7 +25,7 @@ const changeListeners = new Set<(keys: readonly string[]) => void>()
  *  `setWorkspaceFolder` updates its `current` BEFORE firing listeners, so the
  *  `getAllConfig()` below already reads the new folder's settings. */
 export function initConfig(dataDir: string): void {
-  globalStore = new JsonStore<GlobalConfig>(dataDir, "config", { values: {} })
+  globalStore = new JsonStore<GlobalConfig>(dataDir, "config", { values: {} }, data => isRecord(data.values))
   onWorkspaceChange(() => {
     wsCache = null
     wsCacheFolder = null

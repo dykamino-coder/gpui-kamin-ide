@@ -26,7 +26,8 @@ let store: JsonStore<AppPrefs> | null = null
 
 /** Called once at host boot. */
 export function initAppPrefs(dataDir: string): void {
-  store = new JsonStore(dataDir, "app-prefs", DEFAULTS)
+  store = new JsonStore(dataDir, "app-prefs", DEFAULTS, data =>
+    Object.keys(DEFAULTS).every(key => !(key in data) || typeof data[key] === "boolean"))
 }
 
 export function getAppPrefs(): AppPrefs {
