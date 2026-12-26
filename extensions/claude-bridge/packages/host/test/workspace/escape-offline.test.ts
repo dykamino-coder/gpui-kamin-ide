@@ -22,7 +22,9 @@ function open(root: string) {
   const drafts = new WorkspaceDrafts(root, '/work', 'ws://fixture', 'fixture')
   const storage = new WorkspaceSubmissionState(root, '/work', 'ws://fixture', 'fixture')
   const seen: SubmissionUpdate[] = []
-  const ledger = new WorkspacePresentation(() => {}, () => [], storage, undefined, key => drafts.returned(key))
+  const ledger = new WorkspacePresentation((channel, _, receipt) => {
+    if (channel === 'session:submission') observe(receipt as SubmissionUpdate)
+  }, () => [], storage, undefined, key => drafts.returned(key))
   // The standalone session has no composer. Supply the submitted draft from
   // the journal where a tab would claim it from its connection.
   const returns = new WorkspaceRefusalRestores(drafts, (key, item) => {
@@ -41,12 +43,15 @@ function open(root: string) {
     if (ledger.observe(frame, returns) !== false) seen.push(receiptForView(update))
   }
   ledger.restored.load(new Set([tab]))
-  return { ledger, drafts, returns, seen, observe }
+  return { ledger, drafts, returns, seen, observe, storage }
 }
 
-for (const newer of [false, true]) test(`offline Escape survives a host restart (newer input: ${newer})`, t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-escape-'))
-  t.after(() => fs.rmSync(root, { recursive: true }))
+const cases = [false, true].flatMap(newer => [false, true].map(crash => ({ newer, crash })))
+for (const { newer, crash } of cases) test(`offline Escape survives a host restart (newer input: ${newer}, crash: ${crash})`, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-escape-'))
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  const root = path.join(dir, 'host')
+  fs.mkdirSync(root)
   const first = open(root)
   const net = fakeSockets()
   const chat = new BridgeSession({ serverUrl: 'ws://fixture', token: 'fixture', cwd: '/work',
@@ -57,21 +62,30 @@ for (const newer of [false, true]) test(`offline Escape survives a host restart 
   net.latest().frame({ type: 'session:created', sessionId: 's1' })
   net.latest().drop()
   chat.onReceipt(first.observe)
-  assert.equal(first.ledger.accept(send), true)
+  assert.equal(await first.ledger.accept(send), true)
   first.returns.sent(tab, id)
   assert.equal(chat.submit('second with context', { id, original }), id)
   assert.equal(first.seen.at(-1)?.warning, HOLD_WARNING)
   if (newer) first.drafts.update(tab, 0, { text: 'new draft', attachments: [] })
   chat.escape()
-  assert.deepEqual(first.seen.map(r => r.state), ['queued', 'cancelled'])
+  assert.deepEqual(first.seen.map(r => r.state), ['queued', 'queued', 'cancelled'])
   assert.equal(!!first.seen.at(-1)?.kept, newer)
   assert.equal(net.latest().last('session:submitText'), undefined)
-  first.ledger.flush()
+  // Freeze the files before the asynchronous journal writer gets a turn.
+  // The draft may already be durable while the receipt on disk is still queued.
+  const restart = crash ? path.join(dir, 'restart') : root
+  if (crash) {
+    assert.equal(first.storage.load().submissions[0]?.receipt.state, 'queued')
+    fs.cpSync(root, restart, { recursive: true })
+  }
+  await first.ledger.flush()
   chat.close()
 
-  const after = open(root)
+  const after = open(restart)
+  if (!newer) assert.equal(after.ledger.restored.awaitsServer(tab), false)
+  after.ledger.restored.serverTracks(tab, new Set())
   after.observe({ id, state: 'queued', warning: HOLD_WARNING })
-  assert.equal(after.ledger.accept(send), false)
+  assert.equal(await after.ledger.accept(send), false)
   const states = after.ledger.snapshot().flatMap(f =>
     f.channel === 'session:submission' && Array.isArray(f.args) ? [f.args[1].state] : [])
   assert.deepEqual(states, ['cancelled'])
@@ -80,6 +94,13 @@ for (const newer of [false, true]) test(`offline Escape survives a host restart 
     assert.equal(after.returns.resolve(tab, id, 'restore'), 'done')
     assert.equal(after.returns.resolve(tab, id, 'restore'), 'missing')
   }
-  assert.deepEqual(after.drafts.get(tab).value, { ...original, text: newer ? 'second\nnew draft' : 'second' })
-  after.ledger.flush()
+  const expected = { ...original, text: newer ? 'second\nnew draft' : 'second' }
+  assert.deepEqual(after.drafts.get(tab).value, expected)
+  await after.ledger.flush()
+  const again = open(restart)
+  again.ledger.restored.serverTracks(tab, new Set())
+  assert.deepEqual(again.drafts.get(tab).value, expected)
+  assert.equal(again.returns.resolve(tab, id, 'restore'), 'missing')
+  assert.equal(await again.ledger.accept(send), false)
+  await again.ledger.flush()
 })

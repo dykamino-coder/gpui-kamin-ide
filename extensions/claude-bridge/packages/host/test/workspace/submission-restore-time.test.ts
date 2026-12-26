@@ -25,11 +25,11 @@ function storageFor(t: { after: (fn: () => void) => void }) {
   return new WorkspaceSubmissionState(root, root, 'ws://fixture', 'synthetic-restore-token')
 }
 
-test('a filed message keeps its send time across a restart', (t) => {
+test('a filed message keeps its send time across a restart', async (t) => {
   const storage = storageFor(t)
   const before = host(storage)
   const sentAt = Date.now()
-  assert.equal(before.state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['a', 'sent before the restart', '1'] }), true)
+  assert.equal(await before.state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['a', 'sent before the restart', '1'] }), true)
   const filed = before.receipts()[0]
   assert.ok(filed.createdAt >= sentAt && filed.createdAt <= Date.now())
   const after = host(storage)
@@ -39,9 +39,9 @@ test('a filed message keeps its send time across a restart', (t) => {
   assert.equal(restored.createdAt, filed.createdAt)
 })
 
-test('a message filed before receipts carried a time gets the time it was queued', (t) => {
+test('a message filed before receipts carried a time gets the time it was queued', async (t) => {
   const storage = storageFor(t)
-  storage.save({
+  await storage.save({
     submissions: [
       {
         tabId: 'a',
