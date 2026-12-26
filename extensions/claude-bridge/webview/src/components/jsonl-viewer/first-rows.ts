@@ -16,14 +16,12 @@ export function markdownOf(tab: string, rows: readonly JsonlEntryData[], limit: 
   })
 }
 
-/** Runs `next` in a task of its own: the page answers to input in between. */
+/** Runs `next` in a task of its own: the page answers to input in between.
+ *  A timer is the way of a browser without a scheduler: it waits 4 ms from the fifth on. */
 function inNextTask(next: () => void): void {
-  const { port1, port2 } = new MessageChannel()
-  port1.onmessage = () => {
-    port1.close()
-    next()
-  }
-  port2.postMessage(null)
+  const { scheduler } = globalThis as { scheduler?: { postTask?(run: () => void, options: { priority: string }): Promise<void> } }
+  if (scheduler?.postTask) void scheduler.postTask(next, { priority: 'user-blocking' })
+  else setTimeout(next, 0)
 }
 
 /** The first rows of a chat that comes in behind the loading cover. Their
