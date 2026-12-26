@@ -72,8 +72,6 @@ pub struct WindowsPlatform {
     headless: bool,
     // KaminIDE patch: instance-owned device creation policy, never environment state.
     gpu_adapter_preference: GpuAdapterPreference,
-    // KaminIDE patch: a device made before the platform, for its first windowing.
-    device_ahead: RefCell<Option<DeviceAhead>>,
     icon: HICON,
     background_executor: BackgroundExecutor,
     foreground_executor: ForegroundExecutor,
@@ -295,7 +293,6 @@ impl WindowsPlatform {
             live_windows: Rc::new(Cell::new(0)),
             headless,
             gpu_adapter_preference: preference,
-            device_ahead: RefCell::new(None),
             icon,
             background_executor,
             foreground_executor,
@@ -426,11 +423,6 @@ impl WindowsPlatform {
         self.inner.state.directx_devices.borrow().is_some()
     }
 
-    /// KaminIDE patch: take the device a thread makes instead of making one.
-    pub fn use_device(&self, ahead: DeviceAhead) {
-        *self.device_ahead.borrow_mut() = Some(ahead);
-    }
-
     /// Connects in the initial windowing mode, before the app finishes launching.
     ///
     /// # Panics
@@ -456,15 +448,10 @@ impl WindowsPlatform {
 
     /// Creates the DirectX devices that windows draw with, and starts vsync.
     fn attach_gpu(&self) -> Result<()> {
-        let preference = self.gpu_adapter_preference.clone();
-        let instrumentation = self.inner.state.instrumentation.borrow().clone();
-        let made = self.device_ahead.borrow_mut().take().and_then(|ahead| {
-            ahead.finish(&preference, instrumentation.config().debug_device)
-        });
-        let devices = match made {
-            Some(made) => DirectXDevices::adopt(made, preference, instrumentation),
-            None => DirectXDevices::with_instrumentation(preference, instrumentation),
-        }
+        let devices = DirectXDevices::with_instrumentation(
+            self.gpu_adapter_preference.clone(),
+            self.inner.state.instrumentation.borrow().clone(),
+        )
         .context("Creating DirectX devices")?;
         if let Some(text_system) = &self.direct_write_text_system {
             text_system.handle_gpu_lost(&devices)?;

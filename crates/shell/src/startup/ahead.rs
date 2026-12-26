@@ -1,15 +1,8 @@
 //! Работа запуска, которой не нужно окно: идёт в своих потоках, пока главный
 //! поднимает CEF. Раньше она стояла на главном потоке уже после него.
 
-/// То, что запуск ждёт от этих потоков.
-#[derive(Default)]
-pub struct Ahead {
-    #[cfg(windows)]
-    pub(super) device: Option<gpui_windows::DeviceAhead>,
-}
-
 /// Начать до `web::init`.
-pub fn begin() -> Ahead {
+pub fn begin() {
     #[cfg(windows)]
     spawn("start-fonts", || {
         if let Err(e) = system_fonts() {
@@ -17,16 +10,6 @@ pub fn begin() -> Ahead {
         }
     });
     spawn("start-icons", crate::icon_raster::prepare);
-    // Первое устройство Direct3D процесса грузит драйвер видеокарты. Неверную
-    // настройку адаптера назовёт сам запуск окна.
-    #[cfg(windows)]
-    let device = super::gpu::preference()
-        .ok()
-        .and_then(gpui_windows::DeviceAhead::begin);
-    Ahead {
-        #[cfg(windows)]
-        device,
-    }
 }
 
 fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
