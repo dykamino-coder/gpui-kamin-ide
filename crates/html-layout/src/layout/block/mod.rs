@@ -29,8 +29,7 @@ pub(crate) fn anonymous_block(mut d: gpui::Div, flow: [bool; 3]) -> gpui::Div {
     let style = gpui::Styled::style(&mut d);
     style.block_container = Some(true);
     style.block_flow = Some(flow);
-    style.position = Some(gpui::Position::Static);
-    d
+    gpui::Styled::not_positioned(d)
 }
 
 /// The block flow of a box for layout (`gpui::Style::block_flow`): vertical,
