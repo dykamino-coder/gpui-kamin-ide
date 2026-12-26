@@ -30,13 +30,13 @@ export class SkippedProjects {
   remember(tab: OpenSession): void { this.records.set(tab.id, tab) }
   close(id: string): boolean { return this.records.delete(id) }
 
-  reconcile(live: OpenSession[], transfer: (from: string, to: string) => void): OpenSession[] {
+  async reconcile(live: OpenSession[], transfer: (from: string, to: string) => void | Promise<void>): Promise<OpenSession[]> {
     const byConversation = new Map(live.filter(tab => tab.conversationId).map(tab => [tab.conversationId, tab.id]))
     for (const [id, tab] of this.records) {
       const replacement = tab.conversationId && byConversation.get(tab.conversationId)
       if (!replacement) continue
       try {
-        if (replacement !== id) transfer(id, replacement)
+        if (replacement !== id) await transfer(id, replacement)
       } catch (error) {
         // Retain the source for another attempt without blocking other chats.
         if (!this.warned.has(id)) console.warn('Could not transfer a saved draft. Keeping the original chat.', error)
@@ -161,13 +161,20 @@ export class WorkspaceSessionState {
     return [main, backup].map(s => [s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':')).join('/')
   }
 
-  save(tabs: OpenSession[], active: string | null): Promise<void> {
+  private snapshot(tabs: OpenSession[], active: string | null): SessionState {
     if (tabs.length > 500 || tabs.some(tab => !validTab(tab)) || new Set(tabs.map(tab => tab.id)).size !== tabs.length ||
         (active !== null && !tabs.some(tab => tab.id === active))) throw new Error('Invalid session snapshot; existing data preserved')
-    const state: SessionState = { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
+    return { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
+  }
+
+  save(tabs: OpenSession[], active: string | null, reconcile?: (live: OpenSession[]) => Promise<OpenSession[]>): Promise<void> {
+    const snapshot = this.snapshot(tabs, active)
     if (!this.checked) this.load()
     if (!this.writable) throw new Error('Unreadable session snapshot; refusing to overwrite recovery data')
     return enqueueState(this.file, async () => {
+      // Transfer a recovered chat's draft before dropping its old id from
+      // membership. Running inside the queue keeps a slow transfer in order.
+      const state = reconcile ? this.snapshot(await reconcile(snapshot.tabs), active) : snapshot
       await this.commit(state)
       this.committed = state.tabs.map(tab => tab.id)
     }, this)

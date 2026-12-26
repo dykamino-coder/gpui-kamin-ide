@@ -4,6 +4,19 @@
 const disk = require('node:fs/promises')
 const rename = disk.rename
 process.on('message', message => {
+  if (message === 'fail-membership') {
+    disk.rename = async (from, to) => {
+      if (to.endsWith('workspace-sessions.json')) throw new Error('disk full')
+      return rename(from, to)
+    }
+    process.send('membership-blocked')
+    return
+  }
+  if (message === 'allow-membership') {
+    disk.rename = rename
+    process.send('membership-allowed')
+    return
+  }
   if (message !== 'hold-membership') return
   disk.rename = async (from, to) => {
     if (to.endsWith('workspace-sessions.json')) {
@@ -50,7 +63,9 @@ async function main() {
     root, storage: path.join(root, 'storage'), serverUrl: upstream, token: 'synthetic-workspace-token', version: 'fixture',
     environment: browser?.environment ?? {
       clipboard: { readText: async () => clipboard, writeText: async text => { clipboard = text } },
-      message: async () => undefined,
+      message: async (level, text) => {
+        if (level === 'warning' && text.includes('Open chats')) process.send('storage-warning')
+      },
       pickPaths: async () => { throw new Error('No browser path chooser in this fixture') },
       savePath: async () => { throw new Error('No browser save dialog in this fixture') },
       openExternal: async () => { throw new Error('No browser navigation in this fixture') },

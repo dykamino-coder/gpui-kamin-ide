@@ -19,7 +19,7 @@ export interface SessionsIpcContext {
   getTabManager: () => TabManager | null
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
-  savedTabs?: (id?: string) => Promise<void>
+  afterOpening?: () => Promise<void>
   claimedRestore?: (tabId: string, id: string) => void
   forgetDeliverySessions?: () => void
 }
@@ -65,8 +65,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   }
 
   // Only the workspace owns a persistent open set. Keep desktop calls synchronous.
-  function saved<T>(value: T, id?: string): T | Promise<T> {
-    return ctx.savedTabs ? ctx.savedTabs(id).then(() => value) : value
+  function opened(id: string): string | Promise<string> {
+    return ctx.afterOpening ? ctx.afterOpening().then(() => id) : id
   }
 
   // ─── Tabs ──────────────────────────────────────────
@@ -76,7 +76,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     const { tabId: requested, ...tabConfig } = config
     const id = requestedTabId(requested)
     const created = requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {})
-    return saved(created, created)
+    return opened(created)
   })
 
   ipcMain.on('tab:close', (_event: IpcMainEvent, tabId: string) => {
@@ -106,17 +106,17 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   ipcMain.handle('tab:list', () => {
-    return saved(tm()?.listTabs() ?? [])
+    return tm()?.listTabs() ?? []
   })
 
   // The whole list with its revision: a view takes it when it starts listening
   // and when it is shown a tab it does not know (tab-list-sync.ts).
   ipcMain.handle('tab:list-snapshot', () => {
-    return saved(tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] })
+    return tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] }
   })
 
   ipcMain.handle('tab:get-active', () => {
-    return saved(tm()?.getActiveTabId() ?? null)
+    return tm()?.getActiveTabId() ?? null
   })
 
   // A page's start in one reply. Each read below was its own round trip, asked
@@ -200,7 +200,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       if (cwd) resumeConfig.cwd = cwd
       const { label, permission } = savedOpening(ctx.configStore, config.conversationId)
       const resumed = manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
-      return saved(resumed, resumed)
+      return opened(resumed)
     },
   )
 

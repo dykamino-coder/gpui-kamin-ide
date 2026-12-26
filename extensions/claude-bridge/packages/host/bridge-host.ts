@@ -44,7 +44,7 @@ export type { InboundMessage } from './page-invokes'
 /** How an embedder sets up the host. */
 export interface BridgeHostOptions extends Pick<PageHostOptions, 'partedPosts'> {
   persistConnectionToken?: boolean
-  savedTabs?: (id?: string) => Promise<void>
+  afterOpening?: () => Promise<void>
   sessionInstructions?: (cwd?: string) => string
   /** What the embedding host is and has. */
   hostTraits: HostTraits
@@ -133,7 +133,7 @@ export class BridgeHost extends PageHost {
   }
 
   /** The handlers behind the pages' calls. */
-  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine, savedTabs }: BridgeHostOptions): void {
+  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine, afterOpening }: BridgeHostOptions): void {
     const { configStore, tabManager: tabs, mcpManager: connectors } = this
     const config = () => configStore.get()
     const getTabManager = () => tabs
@@ -150,7 +150,7 @@ export class BridgeHost extends PageHost {
           this.broadcast('session:submission', tabId, { id, state: 'cancelled', rejected: true, kept: null })
       },
     }
-    registerSessionsIPC({ ...shared, savedTabs })
+    registerSessionsIPC({ ...shared, afterOpening })
     registerConfigIPC(shared)
     registerTabsIPC({ configStore })
     registerSkillsAgentsIPC({ getTabManager, getUserCwd })

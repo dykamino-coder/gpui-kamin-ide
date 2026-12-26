@@ -72,8 +72,8 @@ export async function syncParent(file: string): Promise<void> {
 }
 
 /** Run inside the path's queue. Each process owns only its exclusive temp. */
-export async function replaceFile(file: string, data: string | AsyncIterable<string>, durable = true): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true })
+export async function replaceFile(file: string, data: string | AsyncIterable<string>, durable = true, createDirectory = true): Promise<void> {
+  if (createDirectory) await fs.mkdir(path.dirname(file), { recursive: true })
   const temp = file + '.' + randomUUID() + '.tmp'
   const handle = await fs.open(temp, 'wx', 0o600)
   try {

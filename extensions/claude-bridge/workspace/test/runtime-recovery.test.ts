@@ -112,8 +112,8 @@ test('every workspace document receives recovery counts from disk and runtime fa
   await store.save(tabs, tabs[0].id)
   const drafts = () => new WorkspaceDrafts(storage, root, upstreamUrl, 'synthetic-workspace-token')
   const original = { text: 'resume after remount', attachments: [] }
-  drafts().update(tabs[4].id, 0, original)
-  drafts().update('resume-me', 0, original)
+  await drafts().update(tabs[4].id, 0, original)
+  await drafts().update('resume-me', 0, original)
   const file = path.join(storage, 'workspace-sessions.json')
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
@@ -135,17 +135,31 @@ test('every workspace document receives recovery counts from disk and runtime fa
     assert.equal(snapshot.args[2].reasons['Unavailable session engine'], 1)
     assert.match(Object.keys(snapshot.args[2].reasons).join('\n'), /missing/i)
     if (document === 1) {
-      const armed = once(child, 'message')
-      child.send('hold-membership')
-      assert.equal((await armed)[0], 'membership-armed')
+      let id = 0
+      const invoke = (channel: string, ...args: unknown[]) => {
+        const n = ++id
+        socket.send(JSON.stringify({ kind: 'invoke', id: n, generation: 'recovery', channel, args }))
+        return waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === n, channel)
+      }
+      const control = async (op: string, expected: string) => {
+        const reply = once(child, 'message')
+        child.send(op)
+        assert.equal((await reply)[0], expected)
+      }
+      const select = (tabId: string) => socket.send(JSON.stringify({ kind: 'send', channel: 'tab:switch', args: [tabId] }))
+      await control('hold-membership', 'membership-armed')
       const held = once(child, 'message')
-      socket.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'tab:create', args: [{ cwd: root }] }))
+      const creating = invoke('tab:create', { cwd: root, tabId: 'held-chat' })
       assert.equal((await held)[0], 'membership-held')
-      socket.send(JSON.stringify({ kind: 'invoke', id: 2, generation: 'recovery', channel: 'get-config', args: [] }))
-      await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 2)
+      select(tabs[1].id)
+      await waitFrame(frames, events, f => f.channel === 'tab:switched' && f.args[0] === tabs[1].id)
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((t: any) => t.id === 'held-chat'))
+      assert.equal((await invoke('tab:get-active')).result, tabs[1].id)
+      assert.equal((await invoke('tab:list')).result.length, 4)
+      assert.equal((await invoke('tab:list-snapshot')).result.tabs.length, 4)
       assert.ok(!frames.some(f => f.kind === 'invoke-reply' && f.id === 1))
       child.send('release-membership')
-      const reply = await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 1)
+      const reply = await creating
       assert.equal(reply.ok, true)
       for (const snapshotFile of [file, file + '.bak']) {
         const ids = JSON.parse(fs.readFileSync(snapshotFile, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
@@ -154,21 +168,40 @@ test('every workspace document receives recovery counts from disk and runtime fa
       }
       await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result))
       assert.deepEqual(drafts().get(tabs[4].id).value, original)
+      const onDisk = async (done: () => boolean) => {
+        const watcher = fs.watch(storage)
+        try {
+          const signal = AbortSignal.timeout(10000)
+          while (!done()) await once(watcher, 'change', { signal })
+        } finally { watcher.close() }
+      }
       const savedIds = () => JSON.parse(fs.readFileSync(file, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
-      socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'recovery', channel: 'session:resume', args: [{ cwd: root, conversationId }] }))
-      const resumed = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 3)
+      const resumed = await invoke('session:resume', { cwd: root, conversationId })
       assert.equal(resumed.ok, true)
       assert.ok(!savedIds().includes('resume-me'))
       assert.deepEqual(drafts().get(resumed.result).value, original)
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [resumed.result] }))
-      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !savedIds().includes(resumed.result))
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !f.args[0].some((t: any) => t.id === resumed.result))
+      await onDisk(() => !savedIds().includes(resumed.result))
       assert.ok(!savedIds().includes('resume-me'))
       assert.ok(!savedIds().includes(tabs[3].id))
       assert.ok(!savedIds().includes('bad-shape'))
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: ['close-me'] }))
-      socket.send(JSON.stringify({ kind: 'invoke', id: 4, generation: 'recovery', channel: 'tab:list', args: [] }))
-      await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 4)
-      assert.ok(!savedIds().includes('close-me'))
+      await onDisk(() => !savedIds().includes('close-me'))
+
+      await control('fail-membership', 'membership-blocked')
+      const warned = once(child, 'message')
+      const request = { cwd: root, tabId: 'survives-failure' }
+      assert.equal((await invoke('tab:create', request)).result, request.tabId)
+      assert.equal((await warned)[0], 'storage-warning')
+      assert.equal((await invoke('tab:create', request)).result, request.tabId)
+      assert.equal((await invoke('tab:get-active')).result, request.tabId)
+      assert.equal((await invoke('tab:list-snapshot')).result.tabs.length, 5)
+      assert.equal((await invoke('tab:list')).result.filter((t: any) => t.id === request.tabId).length, 1)
+      assert.ok(!savedIds().includes(request.tabId))
+      await control('allow-membership', 'membership-allowed')
+      select(tabs[0].id)
+      await onDisk(() => savedIds().includes(request.tabId))
     }
     socket.terminate()
   }

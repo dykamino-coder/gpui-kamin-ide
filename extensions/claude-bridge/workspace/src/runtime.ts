@@ -59,7 +59,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     extension: { packageJSON: { version: options.version } },
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
-    savedTabs,
+    afterOpening: async () => { await latest },
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
     // The host keeps drafts and the delivery state of messages, as in KaminIDE;
     // here they are filed under this workspace and by tab (tab ids outlive a
@@ -84,19 +84,27 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (!sessionState.canPersist) throw new Error('Unknown saved membership, preserving all drafts')
     return [...committed, ...sessions.listTabs().map(tab => tab.id)]
   } })
+  let warned = false
   async function persistSessions(): Promise<boolean> {
     if (disposed || restoring) return false
     try {
-      const tabs = skipped.reconcile(sessions.listTabs(), (from, to) => {
+      await sessionState.save(sessions.listTabs(), sessions.getActiveTabId(), live => skipped.reconcile(live, (from, to) => {
         const drafts = host.getDrafts()
         if (!drafts?.refile) throw new Error('Cannot restore draft ownership')
-        drafts.refile(from, to)
-      })
-      await sessionState.save(tabs, sessions.getActiveTabId())
+        return drafts.refile(from, to)
+      }))
+      warned = false
       committed = [...sessionState.committed]
       return true
     }
-    catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
+    catch (error) {
+      console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error))
+      if (!warned && !disposed) {
+        warned = true
+        const text = 'Open chats could not be saved. You can keep working, but some chats may not reopen after restart. Check available storage.'
+        void options.environment.message('warning', text, []).catch(() => {})
+      }
+    }
     return false
   }
   const priorPermissionHook = sessions.hooks.onWorkspacePermission
@@ -112,10 +120,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (restoring || disposed) return
     latest = persistSessions()
     void latest.then(saved => { if (saved && !disposed) host.getDrafts()?.prune() })
-  }
-  async function savedTabs(id?: string) {
-    if (!latest) return
-    if (!await latest || (id && !committed.includes(id))) throw new Error('Could not save workspace sessions')
   }
   const unsubscribe = host.getTabManager().onDidChangeTabs(changed)
   for (const tab of saved.tabs) {
@@ -159,15 +163,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     let listener: ((frame: ClientFrame) => unknown) | undefined
     let detached = false
     const webview = {
-      async postMessage(frame: HostFrame) {
-        // A live switch is emitted just before the tab observer runs.
-        // Bracketed catch-up reads a snapshot and retains its own order.
-        if (frame.kind === 'event' && !('syncId' in frame)) {
-          if (frame.channel === 'tab:switched') { await Promise.resolve(); await latest }
-          else if (frame.channel === 'tab:list-changed') await latest
-        }
-        return !detached && view.postMessage(redact(frame) as HostFrame)
-      },
+      postMessage: (frame: HostFrame) => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame),
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {
         listener = callback
         return { dispose() { listener = undefined } }
