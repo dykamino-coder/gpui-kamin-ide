@@ -24,6 +24,7 @@ import {
 import type { HealthCheck } from './core'
 import type { Server } from 'node:http'
 import { errorLog } from './core/logging'
+import { installCrashPolicy } from './core/server/crash-policy'
 import { listen } from './core/server/listen'
 import { getSetting } from './core/config/settings'
 import { engineProcessEnv } from './core/network/process-env'
@@ -251,129 +252,7 @@ async function shutdown(): Promise<void> {
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
 
-// Crash-loop breaker for the survive-by-default uncaughtException policy: if we
-// keep catching exceptions this fast, the process is thrashing on corrupt state —
-// stop surviving and exit so the supervisor restarts clean.
-const CRASH_WINDOW_MS = 10_000
-const CRASH_LOOP_MAX = 20
-const crashTimes: number[] = []
-
-// Handle uncaught errors
-process.on('uncaughtException', (error) => {
-  errorLog('Uncaught exception', { message: error.message, stack: error.stack })
-
-  // node-pty on Windows produces benign "write EOF" and "AttachConsole failed" errors
-  // when PTY subprocesses exit. These are NOT fatal — do not crash the server.
-  // undici raises a bare `Error("terminated")` when a streaming WebSocket /
-  // mockttp tunnel closes mid-flight (HTTP/2 stream RST or peer abort).
-  // It happens on Linux prod under intermittent network blips and must NOT
-  // tear down the whole bridge — every PTY session would die with it.
-  const benign = [
-    'write EOF',
-    'write EPIPE',
-    'AttachConsole failed',
-    'read ECONNRESET',
-    'terminated',
-    'ERR_STREAM_PREMATURE_CLOSE',
-    'UND_ERR_SOCKET',
-    'UND_ERR_CONNECT_TIMEOUT',
-    // undici timeouts on a slow/black-holed upstream, and OS-level connect
-    // failures — all transient network conditions, never a corruption of our
-    // own logic, so they must NOT tear down every PTY session on the box.
-    'Headers Timeout Error',
-    'Body Timeout Error',
-    'Headers Overflow Error',
-    'other side closed',
-    'Secure Proxy Connection failed',
-    // Hono/undici body stream that has already been fully consumed (e.g.
-    // long-lived SSE turn whose client tab navigated away) — node tries
-    // to push one final chunk into the already-closed ReadableStream and
-    // throws asynchronously. Cosmetic on Linux prod, fatal on the
-    // default uncaughtException policy. Tearing the whole bridge down
-    // for it kills every PTY session.
-    'ReadableStream is already closed',
-    'Invalid state: ReadableStream is already closed',
-  ]
-  // Match by error.code / cause.code / name too — far more robust than a
-  // message substring, since the SAME reset can surface with wildly different
-  // message text ("read ECONNRESET" vs "ECONNRESET: Connection reset by peer"
-  // vs "socket hang up"). These are all transient connection breaks that the
-  // per-request handlers already clean up; the process must survive them.
-  const benignCodes = new Set([
-    'ECONNRESET',
-    'EPIPE',
-    'ECONNREFUSED',
-    'ENOTFOUND',
-    'ENETUNREACH',
-    'EHOSTUNREACH',
-    'ETIMEDOUT',
-    'ECONNABORTED',
-    'ERR_STREAM_PREMATURE_CLOSE',
-    'ERR_STREAM_DESTROYED',
-    'ABORT_ERR',
-    'UND_ERR_SOCKET',
-    'UND_ERR_CONNECT_TIMEOUT',
-    'UND_ERR_HEADERS_TIMEOUT',
-    'UND_ERR_BODY_TIMEOUT',
-    'UND_ERR_ABORTED',
-    'UND_ERR_CLOSED',
-    'UND_ERR_DESTROYED',
-  ])
-  const anyErr = error as { code?: string; name?: string; cause?: { code?: string } }
-  const code = anyErr.code ?? anyErr.cause?.code
-  const isBenign =
-    (code != null && benignCodes.has(code)) ||
-    anyErr.name === 'AbortError' ||
-    (typeof error.message === 'string' && benign.some((b) => error.message.includes(b)))
-  if (isBenign) {
-    console.error(`[bridge] Non-fatal exception (ignored): ${error.message}${code ? ` [${code}]` : ''}`)
-    return
-  }
-
-  // SURVIVE-BY-DEFAULT. A stray throw reaching this handler has already unwound
-  // the offending request/timer task; the V8 heap is intact and every OTHER live
-  // PTY session + the HTTP/WS servers are still fully functional. Tearing them all
-  // down to "escape an unknown state" is strictly worse than logging + continuing.
-  // (Mirrors the always-survive `unhandledRejection` policy below.) Two genuinely
-  // unrecoverable conditions still exit for a clean supervised restart:
-  const msg = typeof error.message === 'string' ? error.message : ''
-
-  // (a) Best-effort out-of-memory catch. NOTE: real V8 heap exhaustion almost
-  // always aborts the process via V8's own native fatal handler BEFORE this
-  // JS handler runs, so this branch rarely fires — it's a backstop, not the
-  // primary OOM defence. A stack-overflow RangeError is deliberately NOT matched
-  // (its frame is already unwound → recoverable, so we survive that one).
-  const isOom = error instanceof RangeError && /heap out of memory|out of memory/i.test(msg)
-  if (isOom) {
-    console.error(`[bridge] Fatal: out of memory — exiting for restart: ${msg}`)
-    void shutdown()
-    return
-  }
-
-  // (b) Crash-loop: too many uncaught exceptions in a short window means we're
-  // spinning on corrupt state — exit so the supervisor restarts clean.
-  const nowTs = Date.now()
-  crashTimes.push(nowTs)
-  while (crashTimes.length > 0 && nowTs - crashTimes[0]! > CRASH_WINDOW_MS) crashTimes.shift()
-  if (crashTimes.length > CRASH_LOOP_MAX) {
-    console.error(
-      `[bridge] Crash-loop: ${crashTimes.length} uncaught exceptions in ${CRASH_WINDOW_MS}ms — exiting for restart`,
-    )
-    void shutdown()
-    return
-  }
-
-  console.error(
-    `[bridge] Uncaught exception SURVIVED (logged, continuing): ${error.message}${code ? ` [${code}]` : ''}`,
-  )
-})
-
-process.on('unhandledRejection', (reason) => {
-  errorLog('Unhandled rejection', {
-    reason: reason instanceof Error ? { message: reason.message, stack: reason.stack } : String(reason),
-  })
-  console.error(`[bridge] Unhandled rejection: ${reason}`)
-})
+installCrashPolicy(shutdown)
 
 // Start
 startup().catch((error) => {
